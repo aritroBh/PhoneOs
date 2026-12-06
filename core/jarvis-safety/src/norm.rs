@@ -444,8 +444,124 @@ fn folds_to_ascii_letter(c: char) -> bool {
 /// ([`script_family`]: `Ѕеㅣㅣ`, Cyrillic look-alikes and Hangul): a mixed-script look-alike
 /// word, an intruder whatever its row. A word in one script (Russian, Greek, Japanese) is
 /// left to the other-language rules.
+///
+/// Review pass 40 (F1): a text drawn in another order than it is stored is an intruder too
+/// ([`Intruder::Direction`], [`direction_change`]).
 pub(crate) fn has_intruder(text: &str) -> bool {
-    !text.is_ascii() && text.split(char::is_whitespace).any(word_has_intruder)
+    intruder_of(text).is_some()
+}
+
+/// Review pass 40: why a text holds an intruder ([`intruder_of`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Intruder {
+    /// A character the tables do not know inside a Latin word (a multi-letter form beside
+    /// letters, a drawn format character included).
+    Unknown,
+    /// A word of look-alike letters beside letters of another script family.
+    MixedScripts,
+    /// Review pass 40: the text may be drawn in another order than it is stored.
+    Direction,
+}
+
+/// Review pass 40: [`has_intruder`] with its reason: a direction change first (it explains
+/// what the owner sees), then the first word's.
+pub(crate) fn intruder_of(text: &str) -> Option<Intruder> {
+    if text.is_ascii() {
+        return None;
+    }
+    let (override_, opener) = direction_controls(text);
+    if override_ {
+        return Some(Intruder::Direction);
+    }
+    // One normalisation per character: the words' own reading counts the Latin words too.
+    let (mut latin, mut found) = (0usize, None);
+    for w in text.split(char::is_whitespace) {
+        let (got, reads_latin) = if w.is_ascii() {
+            (None, w.bytes().any(|b| b.is_ascii_alphabetic()))
+        } else {
+            word_intruder(w)
+        };
+        latin += usize::from(reads_latin);
+        if opener && latin >= 2 {
+            return Some(Intruder::Direction);
+        }
+        if found.is_none() && got.is_some() {
+            found = got;
+            if !opener {
+                return found;
+            }
+        }
+    }
+    found
+}
+
+/// Review pass 40: whether `text` holds a directional override (U+202D, U+202E), and
+/// whether it holds an embedding or isolate opener (U+202A, U+202B, U+2066..U+2068) or a
+/// character of Bidi_Class R or AL ([`is_rtl`]: right-to-left letters, signs and marks).
+fn direction_controls(text: &str) -> (bool, bool) {
+    let (mut override_, mut opener) = (false, false);
+    for c in text.chars() {
+        let u = u32::from(c);
+        if u < 0x590 {
+            continue;
+        }
+        match u {
+            0x202D | 0x202E => override_ = true,
+            0x202A | 0x202B | 0x2066..=0x2068 => opener = true,
+            _ => opener |= is_rtl(c),
+        }
+    }
+    (override_, opener)
+}
+
+/// Review pass 40: a Bidi_Control character ([`crate::compat::BIDI_CONTROLS`], PropList.txt
+/// 15.1.0: U+061C, U+200E, U+200F, U+202A..U+202E, U+2066..U+2069).
+pub(crate) fn is_bidi_control(c: char) -> bool {
+    let u = u32::from(c);
+    (0x61C..=0x2069).contains(&u) && crate::compat::BIDI_CONTROLS.binary_search(&u).is_ok()
+}
+
+/// Review pass 40: a character of Bidi_Class R or AL ([`crate::compat::RTL_RANGES`],
+/// DerivedBidiClass.txt 15.1.0 with its defaults: a right-to-left letter, sign or mark, the
+/// right-to-left mark U+200F and the Arabic letter mark U+061C included).
+pub(crate) fn is_rtl(c: char) -> bool {
+    let u = u32::from(c);
+    if !matches!(u, 0x590..=0x8FF | 0x200F | 0xFB1D..=0xFEFE | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF)
+    {
+        return false;
+    }
+    let r = &crate::compat::RTL_RANGES;
+    let k = r.partition_point(|&(_, hi)| hi < u);
+    r.get(k).is_some_and(|&(lo, _)| lo <= u)
+}
+
+/// Review pass 40 (F1): whether `text` may be drawn with its Latin letters or words in
+/// another order than they are stored — not by simulating the bidirectional algorithm, but
+/// by what could reorder them:
+///
+/// * a directional override (U+202D LRO, U+202E RLO) anywhere: the letters after it are
+///   drawn in the override's direction (`U+202E tnuoccA eteleD` is drawn "Delete Account");
+/// * a Bidi_Control character inside a word that reads as Latin, between two of its letters
+///   or digits ([`word_intruder`]: an embedding or isolate there can turn part of the word
+///   around, a mark there has no use in a real label);
+/// * review pass 40 (word order): two or more words that read as Latin, and anywhere in the
+///   text an embedding or isolate of either direction (U+202A, U+202B, U+2066..U+2068: in
+///   a right-to-left paragraph a left-to-right one is drawn as a block in right-to-left
+///   order too), a right-to-left mark (U+200F, U+061C) or a right-to-left letter or sign
+///   (Bidi_Class R, AL): with them, whole words can be drawn in another order (`out sign`
+///   drawn "sign out"). One Latin word cannot be reordered against itself that way, and
+///   phrase matches depend on word order, so the count is two.
+///
+/// A pop (U+202C, U+2069) or a left-to-right mark (U+200E) alone, and a control at the edge
+/// of a single word, do not reorder Latin letters: read as drawn.
+///
+/// The words read as Latin are those [`has_intruder`] reads (an ASCII letter after the
+/// normalisation or a multi-letter form; or letters the fold table reads as ASCII and none
+/// of a script the tables do not read). In a text with one, the first reason is the
+/// direction change when both hold.
+#[cfg(any(test, feature = "reference"))]
+pub(crate) fn direction_change(text: &str) -> bool {
+    intruder_of(text) == Some(Intruder::Direction)
 }
 
 thread_local! {
@@ -455,18 +571,20 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// [`has_intruder`] for one word.
-fn word_has_intruder(word: &str) -> bool {
-    if word.is_ascii() {
-        return false;
-    }
+/// [`intruder_of`] for one word outside ASCII, and whether the word reads as Latin (review
+/// pass 40: an ASCII letter after the normalisation or a multi-letter form, or letters the
+/// fold table reads as ASCII and none of a script the tables do not read).
+fn word_intruder(word: &str) -> (Option<Intruder>, bool) {
     WORD.with(|cell| match cell.try_borrow_mut() {
-        Ok(mut buf) => word_has_intruder_in(word, &mut buf),
-        Err(_) => word_has_intruder_in(word, &mut Vec::new()),
+        Ok(mut buf) => word_intruder_in(word, &mut buf),
+        Err(_) => word_intruder_in(word, &mut Vec::new()),
     })
 }
 
-fn word_has_intruder_in(word: &str, buf: &mut Vec<(char, Option<Piece>, bool)>) -> bool {
+fn word_intruder_in(
+    word: &str,
+    buf: &mut Vec<(char, Option<Piece>, bool)>,
+) -> (Option<Intruder>, bool) {
     buf.clear();
     let (mut ascii, mut folded, mut foreign) = (false, false, false);
     // Review pass 39: letters from characters other than multi-letter forms, and how many
@@ -515,25 +633,44 @@ fn word_has_intruder_in(word: &str, buf: &mut Vec<(char, Option<Piece>, bool)>) 
             last = k;
         }
     }
+    let latin = ascii || (folded && !foreign);
     if !ascii && folded && mixed {
         // Review pass 39 (F7): look-alike letters mixed with another script's.
-        return true;
+        return (Some(Intruder::MixedScripts), latin);
     }
-    if !ascii && !(folded && !foreign) {
-        return false;
+    if !latin {
+        return (None, false);
     }
+    (
+        word_unknown(buf, first, last, multi == 1 && !own_letters),
+        true,
+    )
+}
+
+/// The second half of [`word_intruder_in`] on a word that reads as Latin: the first
+/// character not known there (`multi_known`: a multi-letter form is the word's one source of
+/// letters).
+fn word_unknown(
+    buf: &[(char, Option<Piece>, bool)],
+    first: usize,
+    last: usize,
+    multi_known: bool,
+) -> Option<Intruder> {
     // Review pass 39: a multi-letter form is known only as the word's one source of letters.
-    let multi_known = multi == 1 && !own_letters;
     let mut prev: Option<char> = None;
     for (k, &(raw, p, is_multi)) in buf.iter().enumerate() {
         let next = buf.get(k + 1).map(|&(c, _, _)| c);
         let edge = k <= first || k >= last;
         if is_multi {
             if !multi_known {
-                return true;
+                return Some(Intruder::Unknown);
             }
             prev = Some(raw);
             continue;
+        }
+        // Review pass 40 (F1): a bidi control between two letters or digits of the word.
+        if k > first && k < last && is_bidi_control(raw) {
+            return Some(Intruder::Direction);
         }
         let known = match p {
             None | Some(Piece::Narrow) => true,
@@ -550,11 +687,11 @@ fn word_has_intruder_in(word: &str, buf: &mut Vec<(char, Option<Piece>, bool)>) 
             }
         };
         if !known {
-            return true;
+            return Some(Intruder::Unknown);
         }
         prev = Some(raw);
     }
-    false
+    None
 }
 
 /// The narrow space [`normalized`] writes for every [`Piece::Narrow`] (the thin space).

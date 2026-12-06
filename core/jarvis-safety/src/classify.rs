@@ -8,7 +8,7 @@ use jarvis_proto::{
 };
 
 use crate::gestures::{drag_gesture, finger_direction, GestureKind};
-use crate::norm::has_intruder;
+use crate::norm::{has_intruder, intruder_of, Intruder};
 use crate::phrases::{
     action_tables, covers_all, in_app, match_label, match_label_read, match_tokens, match_whole,
     max_risk, severity, sf_symbol_risk, LabelRisk, Phrase, RuleTarget, ACTION_PHRASES, APP_RULES,
@@ -618,6 +618,11 @@ fn element_tokens(el: &Element, r: &Reader<'_>, text: &str) -> std::rc::Rc<Vec<S
 
 /// Review pass 39: whether `el`'s label or value holds an intruder, once per look.
 fn intruder_cached(el: &Element, r: &Reader<'_>) -> bool {
+    intruder_why(el, r).is_some()
+}
+
+/// Review pass 40: [`intruder_cached`] with its reason.
+fn intruder_why(el: &Element, r: &Reader<'_>) -> Option<Intruder> {
     let at = position(r.screen, el);
     if let Some(hit) =
         at.and_then(|k| look_get(r.screen, |c| c.intruders.get(&k).copied()).flatten())
@@ -671,6 +676,8 @@ pub(crate) struct PressReadings {
     /// Review pass 39 (F3, F4): something whose words the gate reads cannot be read
     /// ([`cannot_be_read`]).
     pub unreadable: bool,
+    /// Review pass 40 (F2): why, the first reason found (`Some` exactly when `unreadable`).
+    pub why: Option<Unreadable>,
 }
 
 /// Review pass 39: [`PressReadings`] for `action` on `screen`.
@@ -681,11 +688,15 @@ pub(crate) fn press_readings(action: &Action, screen: &CompactScreen) -> PressRe
         element, submit, ..
     } = action
     {
-        out.unreadable = typing_unreadable(*element, *submit, screen);
+        out.why = typing_unreadable(*element, *submit, screen);
+        out.unreadable = out.why.is_some();
         return out;
     }
     for (el, tap) in read_targets(action, screen) {
-        out.unreadable |= cannot_read_in(el, &r);
+        if let Some(why) = cannot_read_in(el, &r) {
+            out.unreadable = true;
+            out.why.get_or_insert(why);
+        }
         if !tap {
             continue;
         }
@@ -971,8 +982,8 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
 
 /// Review pass 38: whether `el`'s label or value holds an intruder
 /// ([`crate::norm::has_intruder`]).
-fn intruder_in(el: &Element) -> bool {
-    has_intruder(&el.label) || el.value.as_deref().is_some_and(has_intruder)
+fn intruder_in(el: &Element) -> Option<Intruder> {
+    intruder_of(&el.label).or_else(|| el.value.as_deref().and_then(intruder_of))
 }
 
 /// Review pass 39: the elements whose words the gate reads to decide `action`, each with
@@ -1051,26 +1062,100 @@ pub(crate) fn cannot_be_read(action: &Action, screen: &CompactScreen) -> bool {
     press_readings(action, screen).unreadable
 }
 
+/// Review pass 40 (F2): why [`cannot_be_read`] holds for `action` on `screen` (the first
+/// reason found, in the order the gate reads the targets), `None` when it does not. The
+/// question for such an action says it first (`crate::evaluate::unreadable_warning`).
+pub(crate) fn unreadable_cause(action: &Action, screen: &CompactScreen) -> Option<Unreadable> {
+    press_readings(action, screen).why
+}
+
+/// Review pass 40 (F2): the element the question's "cannot be read" warning describes: for
+/// typing, the field typed into; otherwise the first element the gate reads for `action`
+/// whose text cannot be read, else the first it reads at all (its role and place are told).
+pub(crate) fn unreadable_element<'a>(
+    action: &Action,
+    screen: &'a CompactScreen,
+) -> Option<&'a Element> {
+    if let Action::Type { element, .. } = action {
+        return type_target(*element, screen);
+    }
+    let r = Reader::new(screen);
+    let targets = read_targets(action, screen);
+    targets
+        .iter()
+        .find(|(el, _)| cannot_read_in(el, &r).is_some())
+        .or_else(|| targets.first())
+        .map(|(el, _)| *el)
+}
+
+/// Review pass 40 (F2): why the gate cannot read a control's text (the flag of
+/// `cannot_be_read`), as the question states it to the owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Unreadable {
+    /// A character the tables do not know inside a word that reads as Latin (a symbol or a
+    /// letter of another script between letters, a multi-letter square beside letters, a
+    /// format character a font draws).
+    UnknownCharacter,
+    /// Longer than the gate reads: `chars` characters (the label's or value's, whichever is
+    /// longer, after the multi-letter forms are written as their letters).
+    TooLong {
+        /// How many characters.
+        chars: usize,
+    },
+    /// Broken up into more pieces than any real label has (more soft boundaries than
+    /// `MAX_SOFT_BOUNDARIES`).
+    TooBrokenUp,
+    /// A word of look-alike letters mixed with letters of another script.
+    MixedScripts,
+    /// Review pass 40 (F1): a hidden direction change: the text may be drawn in another
+    /// order than it is stored (a directional override; an embedding, isolate or
+    /// right-to-left mark or letter that can turn its Latin letters or words around).
+    DirectionChange,
+}
+
+impl From<Intruder> for Unreadable {
+    fn from(i: Intruder) -> Self {
+        match i {
+            Intruder::Unknown => Unreadable::UnknownCharacter,
+            Intruder::MixedScripts => Unreadable::MixedScripts,
+            Intruder::Direction => Unreadable::DirectionChange,
+        }
+    }
+}
+
+/// Review pass 40: the length [`Unreadable::TooLong`] reports for `text` (after the
+/// multi-letter forms are written as their letters, as [`too_long`] counts).
+fn long_chars(text: &str) -> usize {
+    crate::norm::expanded(text).chars().count()
+}
+
 /// Review pass 39: whether the drawing of `el`'s words cannot be read for an attack-shaped
 /// reason — an intruder in its label or value ([`crate::norm::has_intruder`]: an unknown
 /// character inside a Latin word, a multi-letter form beside letters, a drawn format
-/// character, a mixed-script look-alike word), a label or value longer than
-/// [`MAX_CONTROL_LABEL_CHARS`], or more soft boundaries than
-/// [`crate::sets::MAX_SOFT_BOUNDARIES`]. Every role whose words are read (a text input's
-/// are not: a tap only focuses it). Not the merely unknown (another script, an unknown
-/// symbol name): that is `Unverified` alone.
-/// Once per element per look.
-fn cannot_read_in(el: &Element, r: &Reader<'_>) -> bool {
+/// character, a mixed-script look-alike word; review pass 40: a text drawn in another order
+/// than it is stored), a label or value longer than [`MAX_CONTROL_LABEL_CHARS`], or more
+/// soft boundaries than [`crate::sets::MAX_SOFT_BOUNDARIES`]. Every role whose words are
+/// read (a text input's are not: a tap only focuses it). Not the merely unknown (another
+/// script, an unknown symbol name): that is `Unverified` alone. Review pass 40: with its
+/// reason. Once per element per look.
+fn cannot_read_in(el: &Element, r: &Reader<'_>) -> Option<Unreadable> {
     let at = position(r.screen, el);
     if let Some(hit) = at.and_then(|k| look_get(r.screen, |c| c.unread.get(&k).copied()).flatten())
     {
         return hit;
     }
-    let unread = !el.role.is_text_input()
-        && (intruder_cached(el, r)
-            || too_long(&el.label)
-            || el.value.as_deref().is_some_and(too_long)
-            || too_soft(&element_text(el)));
+    let unread = if el.role.is_text_input() {
+        None
+    } else if let Some(i) = intruder_why(el, r) {
+        Some(Unreadable::from(i))
+    } else if too_long(&el.label) || el.value.as_deref().is_some_and(too_long) {
+        let chars = long_chars(&el.label).max(el.value.as_deref().map_or(0, long_chars));
+        Some(Unreadable::TooLong { chars })
+    } else if too_soft(&element_text(el)) {
+        Some(Unreadable::TooBrokenUp)
+    } else {
+        None
+    };
     if let Some(k) = at {
         look_put(r.screen, |c| {
             c.unread.insert(k, unread);
@@ -1081,23 +1166,44 @@ fn cannot_read_in(el: &Element, r: &Reader<'_>) -> bool {
 
 /// Review pass 39: typing into `element` (the focused field without one), and Return with
 /// `submit`: the field's label or placeholder holds an intruder or is longer than the
-/// matcher reads, or a Return key label holds an intruder.
-fn typing_unreadable(element: Option<u32>, submit: bool, screen: &CompactScreen) -> bool {
+/// matcher reads, or a Return key label holds an intruder. Review pass 40: with its reason.
+fn typing_unreadable(
+    element: Option<u32>,
+    submit: bool,
+    screen: &CompactScreen,
+) -> Option<Unreadable> {
     let over = |s: &str| s.len() > MAX_LABEL_CHARS && s.chars().count() > MAX_LABEL_CHARS;
-    let field = type_target(element, screen).is_some_and(|t| {
-        field_intruder(t) || over(&t.label) || t.placeholder.as_deref().is_some_and(over)
-    });
-    let key = submit
-        && (screen
-            .cues
-            .return_key_words()
-            .iter()
-            .any(|l| has_intruder(l))
-            || screen
+    if let Some(t) = type_target(element, screen) {
+        let intruder =
+            intruder_of(&t.label).or_else(|| t.placeholder.as_deref().and_then(intruder_of));
+        if let Some(i) = intruder {
+            return Some(Unreadable::from(i));
+        }
+        if over(&t.label) || t.placeholder.as_deref().is_some_and(over) {
+            let chars = t
+                .label
+                .chars()
+                .count()
+                .max(t.placeholder.as_deref().map_or(0, |p| p.chars().count()));
+            return Some(Unreadable::TooLong { chars });
+        }
+    }
+    if !submit {
+        return None;
+    }
+    screen
+        .cues
+        .return_key_words()
+        .iter()
+        .find_map(|l| intruder_of(l))
+        .or_else(|| {
+            screen
                 .elements
                 .iter()
-                .any(|e| e.role == Role::Key && has_intruder(&e.label)));
-    field || key
+                .filter(|e| e.role == Role::Key)
+                .find_map(|e| intruder_of(&e.label))
+        })
+        .map(Unreadable::from)
 }
 
 /// The element `Type` lands in: the given one, or the focused text input.
@@ -1749,14 +1855,14 @@ pub(crate) struct LookCache {
     tally: Option<Tally>,
     risks: HashMap<usize, (RiskCategory, RiskCategory, bool)>,
     points: HashMap<(u64, u64), (RiskCategory, Option<usize>)>,
-    /// Review pass 39: each element's [`cannot_read_in`].
-    unread: HashMap<usize, bool>,
+    /// Review pass 39: each element's [`cannot_read_in`] (review pass 40: with its reason).
+    unread: HashMap<usize, Option<Unreadable>>,
     /// Review pass 39: each element's signal to the context (with `tally`).
     signals: Option<std::rc::Rc<Vec<Signal>>>,
     /// Review pass 39: each element's tokens ([`element_tokens`]).
     toks: HashMap<usize, std::rc::Rc<Vec<String>>>,
     /// Review pass 39: whether each element holds an intruder ([`intruder_cached`]).
-    intruders: HashMap<usize, bool>,
+    intruders: HashMap<usize, Option<Intruder>>,
 }
 
 thread_local! {

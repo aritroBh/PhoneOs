@@ -75,19 +75,30 @@ pub use classify::classify;
 pub fn cannot_be_read(action: &jarvis_proto::Action, screen: &jarvis_proto::CompactScreen) -> bool {
     classify::cannot_be_read(action, screen)
 }
+pub use classify::Unreadable;
+/// Review pass 40 (F2): why [`cannot_be_read`] holds (`None` when it does not): what the
+/// question for such an action says first (`unreadable_warning`).
+pub fn unreadable_cause(
+    action: &jarvis_proto::Action,
+    screen: &jarvis_proto::CompactScreen,
+) -> Option<Unreadable> {
+    classify::unreadable_cause(action, screen)
+}
 pub use confine::check_confinement;
 pub use evaluate::{
     classify_from, egress_owned, evaluate, evaluate_confined, evaluate_egress, evaluate_flowing,
     evaluate_from, evaluate_owned, evaluate_sheeted, evaluate_with, first_use_app,
     first_use_request, flow_note, flow_note_fit, flow_note_into, flow_note_kinds, flow_request,
     handoff_note, heading_like_name, in_alert, not_owner_note, owner_gave_url, paste_note,
-    presumed_submit, presumed_submit_owned, question_noted, question_with, recipient_field_name,
-    return_question, return_question_noted, return_summary, sensitive_note,
-    strong_recipient_field_name, summarize, summary_for, summary_with, verb_of, Decision,
-    ScreenSource, ScreenTree, TypedText, FLOW_NAMES_BUDGET, INCOMPLETE_SCREEN_WARNING,
-    QUESTION_HEADINGS, QUESTION_KEYWORDS, QUESTION_MARKERS, RECIPIENT_FIELD_HEADS,
-    RECIPIENT_FIELD_NEGATIVES, RECIPIENT_FIELD_QUALIFIERS, RECIPIENT_FIELD_STRONG_HEADS,
-    RECIPIENT_FIELD_WEAK_HEADS, UNVERIFIED_SCREEN_WARNING,
+    presumed_submit, presumed_submit_owned, question_noted, question_noted_unreadable,
+    question_with, recipient_field_name, return_question, return_question_noted,
+    return_question_noted_unreadable, return_summary, sensitive_note, strong_recipient_field_name,
+    summarize, summary_for, summary_with, unreadable_warning, verb_of, Decision, ScreenSource,
+    ScreenTree, TypedText, FLOW_NAMES_BUDGET, INCOMPLETE_SCREEN_WARNING,
+    MAX_UNREADABLE_WARNING_CHARS, QUESTION_HEADINGS, QUESTION_KEYWORDS, QUESTION_MARKERS,
+    RECIPIENT_FIELD_HEADS, RECIPIENT_FIELD_NEGATIVES, RECIPIENT_FIELD_QUALIFIERS,
+    RECIPIENT_FIELD_STRONG_HEADS, RECIPIENT_FIELD_WEAK_HEADS, UNREADABLE_CONTROL_WARNING,
+    UNVERIFIED_SCREEN_WARNING,
 };
 pub use evaluate::{
     incomplete, planned_drag, planned_path, round3_question_notes, source_rule,
@@ -146,6 +157,22 @@ pub mod reference {
     /// as Latin (`crate::norm::has_intruder`).
     pub fn has_intruder(text: &str) -> bool {
         crate::norm::has_intruder(text)
+    }
+
+    /// Review pass 40: whether `text` may be drawn with its Latin letters or words in
+    /// another order than they are stored (`crate::norm::direction_change`).
+    pub fn direction_change(text: &str) -> bool {
+        crate::norm::direction_change(text)
+    }
+
+    /// Review pass 40: whether `c` is of Bidi_Class R or AL (`crate::compat::RTL_RANGES`).
+    pub fn is_rtl(c: char) -> bool {
+        crate::norm::is_rtl(c)
+    }
+
+    /// Review pass 40: whether `c` is a Bidi_Control character.
+    pub fn is_bidi_control(c: char) -> bool {
+        crate::norm::is_bidi_control(c)
     }
 
     /// Review pass 39: `text` with every multi-letter compatibility form written as its

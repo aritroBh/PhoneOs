@@ -55,7 +55,8 @@ pub fn gate(policy: &Policy, category: RiskCategory) -> Gate {
 /// * `StepByStep`: denied categories are denied; every action that [`changes_state`]
 ///   needs confirmation; the rest follows [`gate`].
 /// * `Trusted`: denied categories are denied; [`TRUSTED_ALLOWED`] categories are
-///   allowed; the rest follows [`gate`].
+///   allowed (review pass 40: `Unverified` only while no category is denied); the rest
+///   follows [`gate`].
 /// * `Guarded`: [`gate`].
 pub fn gate_in(
     policy: &Policy,
@@ -72,6 +73,15 @@ pub fn gate_in(
             other => other,
         },
         TrustLevel::Trusted => match gate(policy, category) {
+            // Review pass 40: while the owner denies any category, a control the phrase net
+            // cannot read (`Unverified`: another language, an unknown symbol name) may be of
+            // it: the Trusted tier does not cover it, it is asked (on the phone: the category
+            // is never approved remotely).
+            Gate::Confirm
+                if category == RiskCategory::Unverified && !policy.deny_categories.is_empty() =>
+            {
+                Gate::Confirm
+            }
             Gate::Confirm if TRUSTED_ALLOWED.contains(&category) => Gate::Allow,
             other => other,
         },

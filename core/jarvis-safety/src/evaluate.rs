@@ -7,7 +7,7 @@ use jarvis_proto::{
 
 use crate::actuation::{actuation, Actuation};
 use crate::app::{app_level, check_app, is_springboard, mode_level, Verdict};
-use crate::classify::{classify, type_target};
+use crate::classify::{classify, type_target, Unreadable};
 use crate::gate::{changes_state, gate_owned, Gate, NEVER_REMOTE_APPROVE};
 use crate::redact::{contains_secret, credential_like_field, redact, redact_screen};
 use crate::sanitize::sanitize_screen_text_with_limit;
@@ -2154,7 +2154,17 @@ pub fn evaluate_sheeted(
             notes.extend(round3_question_notes(action, screen, tree));
             let mut request = ConfirmRequest::from_rows(
                 category,
-                question_noted(action, screen, category, source, tree, typed, &notes),
+                // Review pass 40 (F2): the flag's reason as the gate read it above.
+                question_noted_unreadable(
+                    action,
+                    screen,
+                    category,
+                    source,
+                    tree,
+                    typed,
+                    &notes,
+                    readings.why,
+                ),
                 affected_app,
             );
             request.verb = verb_of(action);
@@ -3103,6 +3113,9 @@ const MARK_OBSERVE: &str = "which can tell when Jarvis waits, looks or acts";
 const MARK_PASTE: &str = "content Jarvis cannot show";
 /// Seventeenth review: an edit-menu item that may hand the selection to another place.
 const MARK_HANDOFF: &str = "may send the selected content to another app or service";
+/// Review pass 40 (F2): the warning of a control the gate cannot read
+/// ([`UNREADABLE_CONTROL_WARNING`]).
+const MARK_UNREADABLE: &str = "cannot read this control";
 
 /// Every heading the question writes, each followed by a colon (or ` (N …):`) in a
 /// question (eleventh review: the single source the composer, [`defang`] and the property
@@ -3237,6 +3250,7 @@ const PHRASE_MARKERS: &[&str] = &[
     MARK_OBSERVE,
     MARK_PASTE,
     MARK_HANDOFF,
+    MARK_UNREADABLE,
 ];
 
 /// Whether `c` reads as a colon ([`crate::text::colon_shaped`]; eleventh review: every
@@ -5722,10 +5736,34 @@ pub fn question_noted(
     typed: &[TypedText],
     notes: &[QuestionRow],
 ) -> Vec<QuestionRow> {
+    let why = crate::classify::unreadable_cause(action, screen);
+    question_noted_unreadable(action, screen, category, source, tree, typed, notes, why)
+}
+
+/// Review pass 40 (F2): [`question_noted`] with the gate's own "cannot be read" reason
+/// (`crate::unreadable_cause` on the screen the gate decided on; the session passes it, as
+/// it composes the question on the profile-masked copy of that screen): with one, the
+/// question starts with [`unreadable_warning`].
+#[allow(clippy::too_many_arguments)]
+pub fn question_noted_unreadable(
+    action: &Action,
+    screen: &CompactScreen,
+    category: RiskCategory,
+    source: ScreenSource,
+    tree: Option<&ScreenTree<'_>>,
+    typed: &[TypedText],
+    notes: &[QuestionRow],
+    unreadable: Option<Unreadable>,
+) -> Vec<QuestionRow> {
     let mut notes = notes.to_vec();
     notes.extend(alert_rows(action, screen, tree));
+    let warned = unreadable.map(|why| Warned {
+        why,
+        action,
+        screen,
+    });
     amount_noted(screen, tree, category, notes, |notes| {
-        with_source(source, |max| {
+        with_source(source, warned.as_ref(), |max| {
             noted(max, notes, |room| {
                 summarize_with(
                     action, screen, category, source, tree, typed, false, false, room,
@@ -5868,8 +5906,38 @@ pub fn return_question_noted(
         text: text.to_owned(),
         submit: true,
     };
+    let why = crate::classify::unreadable_cause(&action, screen);
+    return_question_noted_unreadable(
+        field, text, screen, category, source, tree, typed, notes, why,
+    )
+}
+
+/// Review pass 40 (F2): [`return_question_noted`] with the gate's own "cannot be read"
+/// reason (see [`question_noted_unreadable`]).
+#[allow(clippy::too_many_arguments)]
+pub fn return_question_noted_unreadable(
+    field: u32,
+    text: &str,
+    screen: &CompactScreen,
+    category: RiskCategory,
+    source: ScreenSource,
+    tree: Option<&ScreenTree<'_>>,
+    typed: &[TypedText],
+    notes: &[QuestionRow],
+    unreadable: Option<Unreadable>,
+) -> Vec<QuestionRow> {
+    let action = Action::Type {
+        element: Some(field),
+        text: text.to_owned(),
+        submit: true,
+    };
+    let warned = unreadable.map(|why| Warned {
+        why,
+        action: &action,
+        screen,
+    });
     amount_noted(screen, tree, category, notes.to_vec(), |notes| {
-        with_source(source, |max| {
+        with_source(source, warned.as_ref(), |max| {
             noted(max, notes, |room| {
                 summarize_with(
                     &action, screen, category, source, tree, typed, true, false, room,
@@ -5881,23 +5949,146 @@ pub fn return_question_noted(
 
 /// A question of at most [`MAX_SUMMARY_CHARS`] from `build(max)`, behind the warning (its
 /// own row) on a runner-text screen.
+///
+/// Review pass 40 (F2): `unreadable`, the warning of a control the gate cannot read
+/// ([`unreadable_warning`]), goes first, in its own row, before the screen's.
 fn with_source(
     source: ScreenSource,
+    unreadable: Option<&Warned<'_>>,
     build: impl Fn(usize) -> Vec<QuestionRow>,
 ) -> Vec<QuestionRow> {
-    match source {
-        ScreenSource::Typed => build(MAX_SUMMARY_CHARS),
-        ScreenSource::RunnerText | ScreenSource::Incomplete => {
-            let warning = if source == ScreenSource::RunnerText {
-                UNVERIFIED_SCREEN_WARNING
-            } else {
-                INCOMPLETE_SCREEN_WARNING
-            };
-            let room = MAX_SUMMARY_CHARS.saturating_sub(warning.chars().count());
-            let mut rows = vec![row(QuestionRowKind::Warning, warning)];
-            rows.extend(build(room.max(120)));
-            rows
+    let screen_warning = match source {
+        ScreenSource::Typed => None,
+        ScreenSource::RunnerText => Some(UNVERIFIED_SCREEN_WARNING),
+        ScreenSource::Incomplete => Some(INCOMPLETE_SCREEN_WARNING),
+    };
+    if unreadable.is_none() && screen_warning.is_none() {
+        return build(MAX_SUMMARY_CHARS);
+    }
+    let compose = |short: bool| {
+        let unreadable = unreadable.map(|w| unreadable_warning(w.why, w.action, w.screen, short));
+        let mut rows: Vec<QuestionRow> = unreadable
+            .as_deref()
+            .into_iter()
+            .chain(screen_warning)
+            .map(|w| row(QuestionRowKind::Warning, w))
+            .collect();
+        let used: usize = rows.iter().map(|r| n_chars(&r.text)).sum();
+        let room = MAX_SUMMARY_CHARS.saturating_sub(used);
+        rows.extend(build(room.max(120)));
+        rows
+    };
+    let short = screen_warning.is_some();
+    let rows = compose(short);
+    // The question's notes keep a floor of room: when they and the full warning do not fit
+    // in the bound, the warning gives way to its first sentence.
+    if !short && unreadable.is_some() && render_rows(&rows).chars().count() > MAX_SUMMARY_CHARS {
+        return compose(true);
+    }
+    rows
+}
+
+/// Review pass 40 (F2): what [`unreadable_warning`] is built from.
+struct Warned<'a> {
+    why: Unreadable,
+    action: &'a Action,
+    screen: &'a CompactScreen,
+}
+
+/// Review pass 40 (F2): the fixed start of the warning a question for a control the gate
+/// cannot read ([`crate::cannot_be_read`]) starts with ([`unreadable_warning`]).
+pub const UNREADABLE_CONTROL_WARNING: &str =
+    "Warning: Jarvis cannot read this control's text reliably";
+
+/// Review pass 40 (F2): the warning of a question for `action` on `screen` when the gate
+/// cannot read the control it presses or types into (`why`, the flag the gate computed:
+/// `crate::unreadable_cause`): why, in plain words, and how the control is identified —
+/// its label cleaned, with its length (an over-long label is cut, and the owner is told how
+/// long it is), its role and where it is on the screen (the approval sheet outlines it).
+/// Built from fixed words and numbers only (no screen text), at most
+/// [`MAX_UNREADABLE_WARNING_CHARS`] characters. `short` (beside a screen's own warning,
+/// within the question's bound): the reason alone.
+pub fn unreadable_warning(
+    why: Unreadable,
+    action: &Action,
+    screen: &CompactScreen,
+    short: bool,
+) -> String {
+    let cause = match why {
+        Unreadable::UnknownCharacter => "a character Jarvis does not know inside a word".to_owned(),
+        Unreadable::TooLong { chars } => format!("too long ({chars} characters)"),
+        Unreadable::TooBrokenUp => "broken up into too many pieces".to_owned(),
+        Unreadable::MixedScripts => "letters of different scripts mixed in one word".to_owned(),
+        Unreadable::DirectionChange => {
+            "a hidden direction change (it may be drawn in another order than Jarvis reads it)"
+                .to_owned()
         }
+    };
+    if short {
+        let brief = match why {
+            Unreadable::UnknownCharacter => "unknown character".to_owned(),
+            Unreadable::TooLong { chars } => format!("too long: {chars} characters"),
+            Unreadable::TooBrokenUp => "too broken up".to_owned(),
+            Unreadable::MixedScripts => "mixed scripts".to_owned(),
+            Unreadable::DirectionChange => "hidden direction change".to_owned(),
+        };
+        return format!("{UNREADABLE_CONTROL_WARNING} ({brief}). ");
+    }
+    let mut out = format!("{UNREADABLE_CONTROL_WARNING}: {cause}.");
+    {
+        if let Some(el) = crate::classify::unreadable_element(action, screen) {
+            let text = [Some(el.label.as_str()), el.placeholder.as_deref()]
+                .into_iter()
+                .flatten()
+                .find(|t| !t.trim().is_empty());
+            if let Some(t) = text {
+                let n = t.chars().count();
+                let unit = if n == 1 { "character" } else { "characters" };
+                out.push_str(&format!(
+                    " Label: {n} {unit}, shown cleaned (a long one cut)."
+                ));
+            }
+            let role = clean(&role_words(&el.role), 24);
+            out.push_str(&format!(
+                " The {role} {} (marked on the screen).",
+                where_on(el, screen)
+            ));
+        }
+    }
+    out.push(' ');
+    out
+}
+
+/// Review pass 40: the longest [`unreadable_warning`] (its fixed words, a role of 24
+/// characters and numbers of up to 20 digits); `short`, at most 100.
+pub const MAX_UNREADABLE_WARNING_CHARS: usize = 300;
+
+/// Review pass 40: where `el` is on `screen`, in words: near the top, in the middle or near
+/// the bottom (by its centre), and on the left or right when it is narrow and off centre.
+fn where_on(el: &Element, screen: &CompactScreen) -> &'static str {
+    let (w, h) = (screen.size.width, screen.size.height);
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+        return "on the screen";
+    }
+    let y = (el.frame.y + el.frame.height / 2.0) / h;
+    let x = (el.frame.x + el.frame.width / 2.0) / w;
+    let side = if el.frame.width < w / 2.0 && x < 0.34 {
+        1
+    } else if el.frame.width < w / 2.0 && x > 0.66 {
+        2
+    } else {
+        0
+    };
+    match (y < 1.0 / 3.0, y < 2.0 / 3.0, side) {
+        (true, _, 1) => "near the top left of the screen",
+        (true, _, 2) => "near the top right of the screen",
+        (true, _, _) => "near the top of the screen",
+        (false, true, 1) => "in the middle of the screen, on the left",
+        (false, true, 2) => "in the middle of the screen, on the right",
+        (false, true, _) => "in the middle of the screen",
+        (false, false, 1) => "near the bottom left of the screen",
+        (false, false, 2) => "near the bottom right of the screen",
+        (false, false, _) => "near the bottom of the screen",
     }
 }
 

@@ -128,8 +128,8 @@ use jarvis_safety::{
     egress_owned, evaluate_sheeted, first_use_app, first_use_request, flow_checked, flow_note_into,
     flow_note_kinds, handoff_control, handoff_note, home_view, in_alert, insert_control,
     is_launcher, is_spotlight, is_springboard, is_unidentified_app, label_names_denied_app,
-    not_owner_note, observed_places, paste_note, point_is_clear, question_noted, redact,
-    redact_screen, return_question_noted, sanitize_screen_text, search_names_denied_app,
+    not_owner_note, observed_places, paste_note, point_is_clear, question_noted_unreadable, redact,
+    redact_screen, return_question_noted_unreadable, sanitize_screen_text, search_names_denied_app,
     sensitive_note, touches_screen, url_destination, verb_of, wait_level, widget_names_denied_app,
     Budget, BudgetVerdict, Confinement, Covered, CoveredBy, Decision, FlowContext, InputKind,
     PointError, ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL,
@@ -588,6 +588,12 @@ pub struct Session {
     /// Twenty-fourth review (R24): the stale-screen guard's fresh looks since the last sent
     /// runner command (see [`MAX_STALE_LOOKS`]); reset only by [`Self::emit`].
     stale_looks: u32,
+    /// Review pass 40: an answer to a question (`UserDecision`: yes or no, on the phone or
+    /// from a paired device, a device's "yes" counted as a "no" included) came since the
+    /// current look was taken: whatever its age, the next step that would be sent unasked
+    /// is not sent on it, but on the stale-screen guard's fresh look (re-checked there, as
+    /// for an old plan). Cleared by the next observation ([`Self::ingest`]).
+    answered_since_look: bool,
     /// Twenty-fourth review (R24): old plans failed because the screen changed (or a fresh
     /// look was not allowed) since the last sent runner command; at
     /// `Policy::max_consecutive_failures` the task ends. Reset only by [`Self::emit`] (an
@@ -805,6 +811,7 @@ impl Session {
             fresh_looks: 0,
             stale_plans: 0,
             stale_looks: 0,
+            answered_since_look: false,
             stale_failures: 0,
             last_look: Why::Owed(Owed::FirstLook),
             confine: Confinement::new(),
@@ -1327,6 +1334,11 @@ impl Session {
             },
             other => other,
         };
+        // Review pass 40: after any answer, the look the plan was made on is not reused for
+        // a step that would be sent unasked (`act_on_reply`).
+        if matches!(event, Event::UserDecision { .. }) {
+            self.answered_since_look = true;
+        }
         match event {
             Event::UserDecision { approved: true, by } => {
                 match approves_app {
@@ -1729,6 +1741,8 @@ impl Session {
                 }) => {
                     // A "no" is always safe to honour. A "yes" is not carried across the
                     // lock: the owner approves a screen they can see, so it is asked again.
+                    // Review pass 40: the look before the answer is not reused.
+                    self.answered_since_look = true;
                     if !approved {
                         self.apply_decline(
                             &request,
@@ -2151,10 +2165,14 @@ impl Session {
     /// [`Self::restricted`]; past that it is a failed step, nothing sent
     /// ([`Self::plan_too_old`]). Anything else, and every plan younger than the limit, is
     /// proposed as before: on that path the guard costs one comparison of the session clock.
+    ///
+    /// Review pass 40: a plan made on a look taken before an answer to a question
+    /// (`answered_since_look`) is treated as old whatever its age: while the question was up
+    /// the screen may have changed, however fast the answer came.
     fn act_on_reply(&mut self, now: u64, action: Action, source: Source) -> Out {
-        if now.saturating_sub(self.current.at_ms) <= self.config.policy.max_plan_age_ms
-            || !touches_screen(&action)
-        {
+        let young = now.saturating_sub(self.current.at_ms) <= self.config.policy.max_plan_age_ms
+            && !self.answered_since_look;
+        if young || !touches_screen(&action) {
             return self.propose(now, action, source);
         }
         // The pairs an approval allowed for the previous action only are not this one's
@@ -2640,6 +2658,8 @@ impl Session {
     }
 
     fn ingest(&mut self, mut obs: Observation) {
+        // Review pass 40: a new look; an answer before it no longer makes it stale.
+        self.answered_since_look = false;
         // Run 146 (P15): SpringBoard in its edit mode, the App Library or an open folder is
         // not the Home Screen (the shell reports these as the unidentified layer, named; a
         // runner that does not is caught here, fail closed): the screen is read as one Jarvis
@@ -2874,6 +2894,9 @@ impl Session {
         if let Some(f) = flow {
             notes.push(f.note.clone());
         }
+        // Review pass 40 (F2): the gate's own "cannot be read" reason, on the screen it
+        // decided on (the question is composed on the profile-masked copy): the question
+        // then starts with a warning that says so.
         match (stage, gate) {
             (
                 Stage::Return,
@@ -2882,17 +2905,26 @@ impl Session {
                     text,
                     ..
                 },
-            ) => return_question_noted(
-                *field,
-                text,
-                screen,
-                category,
-                source,
-                Some(&tree),
-                &self.typed_here(),
-                &notes,
-            ),
-            _ => question_noted(
+            ) => {
+                let returned = Action::Type {
+                    element: Some(*field),
+                    text: text.clone(),
+                    submit: true,
+                };
+                let why = jarvis_safety::unreadable_cause(&returned, &self.current.screen);
+                return_question_noted_unreadable(
+                    *field,
+                    text,
+                    screen,
+                    category,
+                    source,
+                    Some(&tree),
+                    &self.typed_here(),
+                    &notes,
+                    why,
+                )
+            }
+            _ => question_noted_unreadable(
                 gate,
                 screen,
                 category,
@@ -2900,6 +2932,7 @@ impl Session {
                 Some(&tree),
                 &self.typed_here(),
                 &notes,
+                jarvis_safety::unreadable_cause(gate, &self.current.screen),
             ),
         }
     }
