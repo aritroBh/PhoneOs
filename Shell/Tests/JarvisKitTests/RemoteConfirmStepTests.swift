@@ -225,10 +225,16 @@ struct RemoteConfirmStepTests {
         doc["device_key"] = String(repeating: "ab", count: 32)
         let forged = String(decoding: try JSONSerialization.data(withJSONObject: doc), as: UTF8.self)
         c.disconnect()
-        for _ in 0..<5 {
-            _ = try? await InProcessRemote.connect(credentials: Redacted(forged), over: r.transport, timeout: .milliseconds(500))
+        // The forger keeps going until the lockout is armed, checked after every attempt: an
+        // attempt that times out before the phone reads it is not counted, and on a loaded
+        // host five attempts of 500 ms each did not always arm it (the Linux run of a9f6038;
+        // the same was seen and fixed in ControllerBreakitTests after Mac run 164).
+        var armed = false
+        for _ in 0..<40 where !armed {
+            _ = try? await InProcessRemote.connect(credentials: Redacted(forged), over: r.transport, timeout: .seconds(2))
+            armed = r.service.deviceLockedUntilMs(id) > r.service.nowMs()
         }
-        #expect(r.service.deviceLockedUntilMs(id) > r.service.nowMs())
+        #expect(armed, "the lockout was not armed")
         // Confirm-step break-it review F1: the lockout never refuses the device's own key
         // (this test used to expect the refusal here and the slow retries below from it).
         c.reconnect()
