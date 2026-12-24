@@ -63,20 +63,43 @@ fn equivalent_at<S: AsRef<str>>(norms: &[S], i: usize) -> Option<(usize, &'stati
 }
 
 /// Replaces variant spellings in already-normalised words (see [`EQUIVALENT_PHRASES`]).
+///
+/// Filler words between the words of a phrase are skipped ("turn, please, off the lights"):
+/// the key drops them, so a phrase seen only without them would be seen the next time the
+/// key is read from disk, and the flow stored under it would no longer be found.
 fn merge_equivalents(ws: Vec<Word>) -> Vec<Word> {
-    let norms: Vec<&str> = ws.iter().map(|w| w.norm.as_str()).collect();
+    let fillers = filler_flags(&ws);
+    // The words a key keeps: their places in `ws`, and their normal forms.
+    let kept: Vec<usize> = fillers
+        .iter()
+        .enumerate()
+        .filter(|(_, filler)| !**filler)
+        .map(|(i, _)| i)
+        .collect();
+    let norms: Vec<&str> = kept
+        .iter()
+        .filter_map(|i| ws.get(*i))
+        .map(|w| w.norm.as_str())
+        .collect();
     let mut out: Vec<Word> = Vec::with_capacity(ws.len());
-    let mut i = 0usize;
+    let (mut i, mut k) = (0usize, 0usize);
     while let Some(w) = ws.get(i) {
-        match equivalent_at(&norms, i) {
+        let is_kept = kept.get(k) == Some(&i);
+        let phrase = if is_kept {
+            equivalent_at(&norms, k)
+        } else {
+            None
+        };
+        match phrase {
             Some((len, canon)) => {
-                let end = ws.get(i + len - 1).map_or(w.end, |last| last.end);
+                let last = kept.get(k + len - 1).copied().unwrap_or(i);
                 out.push(Word {
                     norm: canon.to_owned(),
                     start: w.start,
-                    end,
+                    end: ws.get(last).map_or(w.end, |l| l.end),
                 });
-                i += len;
+                i = last + 1;
+                k += len;
             }
             None => {
                 out.push(Word {
@@ -85,6 +108,7 @@ fn merge_equivalents(ws: Vec<Word>) -> Vec<Word> {
                     end: w.end,
                 });
                 i += 1;
+                k += usize::from(is_kept);
             }
         }
     }

@@ -8,6 +8,7 @@ import XCTest
 ///   "Hit targets"), except the parts of standard iOS controls, whose size is the system's.
 /// - Nothing reaches past the left or right edge of the screen.
 /// - No two controls and no two texts lie on each other.
+/// - At the end of a page nothing is left behind the tab bar (`behindTabBar`).
 ///
 /// Each finding is one line. `accepted` lists the ones that are right as they are, with the
 /// reason.
@@ -66,6 +67,23 @@ enum ScreenChecks {
             if node.identifier.hasPrefix(prefix), !found.contains(node.identifier) { found.append(node.identifier) }
         }
         return found
+    }
+
+    /// What the tab bar covers. Only a finding when the page cannot scroll any further: until
+    /// then content passes under the bar.
+    static func behindTabBar(on app: XCUIApplication) -> [String] {
+        guard let root = try? app.snapshot() else { return ["the screen could not be read"] }
+        var bar = CGRect.null
+        visit(root, inside: []) { node, _ in
+            if node.elementType == .tabBar { bar = node.frame }
+        }
+        var lines: [String] = []
+        visit(root, inside: []) { node, ancestors in
+            guard touchable.contains(node.elementType) || node.elementType == .staticText, !ancestors.contains(.tabBar),
+                  !node.frame.isEmpty, bar.contains(CGPoint(x: node.frame.midX, y: node.frame.midY)) else { return }
+            lines.append("behind the tab bar: \(describe(node))")
+        }
+        return lines
     }
 
     // MARK: Xcode's audit

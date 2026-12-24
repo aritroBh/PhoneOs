@@ -411,7 +411,7 @@ fn take<T: PartialEq>(
 
 fn to_element(v: &LVal) -> Option<u32> {
     match v {
-        LVal::Num(n) if n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX) => {
+        LVal::Num(n, _) if n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX) => {
             Some(*n as u32)
         }
         LVal::Str(s) => {
@@ -433,8 +433,8 @@ fn to_element(v: &LVal) -> Option<u32> {
 fn to_text(v: &LVal) -> Option<String> {
     match v {
         LVal::Str(s) => Some(s.clone()),
-        LVal::Num(n) if n.fract() == 0.0 && n.abs() < 1e15 => Some(format!("{}", *n as i64)),
-        LVal::Num(n) => Some(n.to_string()),
+        // As written: `02134`, `+44…`, `10.00` and long numbers are not their double.
+        LVal::Num(_, written) => Some(written.clone()),
         _ => None,
     }
 }
@@ -442,8 +442,8 @@ fn to_text(v: &LVal) -> Option<String> {
 fn to_bool(v: &LVal) -> Option<bool> {
     match v {
         LVal::Bool(b) => Some(*b),
-        LVal::Num(n) if *n == 0.0 => Some(false),
-        LVal::Num(n) if *n == 1.0 => Some(true),
+        LVal::Num(n, _) if *n == 0.0 => Some(false),
+        LVal::Num(n, _) if *n == 1.0 => Some(true),
         LVal::Str(s) => match s.trim().to_lowercase().as_str() {
             "true" | "yes" | "1" => Some(true),
             "false" | "no" | "0" => Some(false),
@@ -466,7 +466,7 @@ fn to_direction(v: &LVal) -> Option<Direction> {
 
 fn to_number(v: &LVal) -> Option<f64> {
     match v {
-        LVal::Num(n) => Some(*n),
+        LVal::Num(n, _) => Some(*n),
         LVal::Str(s) => s.trim().parse::<f64>().ok().filter(|n| n.is_finite()),
         _ => None,
     }
