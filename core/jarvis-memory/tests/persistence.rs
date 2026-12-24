@@ -162,7 +162,7 @@ fn fifty_thousand_flows_load_quickly_and_are_bounded() {
         r#"{{"flows":{{"flows":[{}]}}}}"#,
         vec![one; 50_000].join(",")
     );
-    let t = std::time::Instant::now();
+    let t = jarvis_testkit::CpuTimer::now();
     let store = MemoryStore::from_json(&json).unwrap();
     assert!(t.elapsed().as_secs() < 5);
     assert!(store.flows.len() <= 200);

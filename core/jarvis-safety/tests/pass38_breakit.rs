@@ -693,7 +693,7 @@ fn sound_hostile_labels_under_the_bound_cost_bounded_work() {
             .collect();
         let s = app_screen(els);
         let b = walk_steps();
-        let t = std::time::Instant::now();
+        let t = jarvis_testkit::CpuTimer::now();
         for a in [
             Action::Tap { element: 1 },
             Action::TapPoint {
@@ -848,7 +848,7 @@ fn sound_a_twenty_thousand_element_screen_costs_what_an_ordinary_one_does() {
     let time = |s: &CompactScreen| {
         (0..1)
             .map(|_| {
-                let t = std::time::Instant::now();
+                let t = jarvis_testkit::CpuTimer::now();
                 let _ = evaluate(
                     &Policy::default(),
                     &Action::Tap { element: 30_001 },

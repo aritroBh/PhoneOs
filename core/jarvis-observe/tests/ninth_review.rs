@@ -355,12 +355,12 @@ fn probe9_huge_forms_summarise_in_bounded_time() {
             UiNode::new(Role::Other("Other".into()), size).with_children(kids),
         ])]);
     let s = screen("com.example.shop", "Shop", root, false);
-    let t0 = std::time::Instant::now();
+    let t0 = jarvis_testkit::CpuTimer::now();
     let view = jarvis_observe::compact_view(&s);
     let t_view = t0.elapsed();
     let t = tree(&view);
     let pay = find(&view, "Pay now");
-    let t1 = std::time::Instant::now();
+    let t1 = jarvis_testkit::CpuTimer::now();
     let d = evaluate_with(
         &Policy::default(),
         &Action::Tap { element: pay.index },

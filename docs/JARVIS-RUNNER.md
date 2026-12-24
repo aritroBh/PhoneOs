@@ -1,6 +1,6 @@
 # Jarvis's own runner
 
-Date: 2026-11-24. Status: the protocol and both ends are built and tested on Linux. The simulator test runs both ends in one process over real sockets. **Nothing here has run on a phone.** Section 5 says what is unproven and which device spike settles each point.
+Date: 2026-11-24, last changed 2026-12-24 (a runner that starts by itself, section 4b). Status: the protocol, both ends and the runner's life cycle are built and tested on Linux. The simulator tests run both ends over real sockets, in one process and in two. **Nothing here has run on a phone.** Section 5 says what is unproven and which device spike settles each point.
 
 ## 1. Why
 
@@ -20,12 +20,15 @@ The core trusts a typed UI tree: roles, frames and flags. The safety gate decide
 | `RunnerServer`: any `PhoneRunner` on any stream | `.../RunnerServer.swift` | Linux |
 | `JarvisRunnerClient`: a `PhoneRunner` | `.../JarvisRunnerClient.swift` | Linux |
 | `RunnerKeySource`, `ProvisionedRunnerKeySource` | `.../RunnerKeySource.swift` | Linux |
-| Setting `runner_kind` (`text_runner` default, `jarvis`), coordinator choice | `JarvisSettings`, `JarvisCoordinator` | Linux |
-| NWListener / NWConnection streams | `Shell/App/RunnerNetwork/NWRunnerTransport.swift` | not compiled here |
-| The serving UI test | `Shell/App/JarvisRunner/JarvisRunnerServeTests.swift`, target and scheme `JarvisRunner` | not compiled here |
-| XCUITest runner (moved, shared by both test bundles) | `Shell/App/RunnerXCUITest/` | simulator QA |
-| Simulator proof | `Shell/App/JarvisUITests/JarvisRunnerLoopbackTests.swift` | not run yet |
-| App wiring (key adoption, client, Apps picker, status) | `AppModel.swift`, `AppsView.swift` | not compiled here |
+| `RunnerHost`: the runner from the start of its process on (key, port, opening Jarvis, what its screen says) | `.../RunnerHost.swift` | Linux |
+| `RunnerReadiness`, `RunnerWatch`: where the runner stands, for the owner; the app finds it by itself | `.../RunnerReadiness.swift` | Linux |
+| `JarvisBundleIds`: which app is Jarvis, which is its runner, from facts of the running package | `Shell/Sources/JarvisKit/Support/JarvisBundleIds.swift` | Linux |
+| Setting `runner_kind` (`jarvis` default, `text_runner`), coordinator choice | `JarvisSettings`, `JarvisCoordinator` | Linux |
+| NWListener / NWConnection streams | `Shell/App/RunnerNetwork/NWRunnerTransport.swift` | simulator QA |
+| The serving UI test | `Shell/App/JarvisRunner/JarvisRunnerServeTests.swift`, target and scheme `JarvisRunner` | `Shell/scripts/runner-alone-sim.sh` (simulator) |
+| XCUITest runner, the runner's screen, opening Jarvis (shared by both test bundles) | `Shell/App/RunnerXCUITest/` | simulator QA |
+| Simulator proofs: both ends in one process; the hand-over between two | `Shell/App/JarvisUITests/JarvisRunnerLoopbackTests.swift`, `RunnerHandoverTests.swift` | simulator QA |
+| App wiring (key adoption, client, watch, Apps screen) | `AppModel.swift`, `AppsView.swift` | simulator QA |
 
 ## 3. Protocol (version 3)
 
@@ -99,6 +102,32 @@ Result: no HIGH, one MED, four LOW; all fixed or accepted here, the reviewer's 1
 - **LOW-3, requests had no expiry.** Fixed: `not_after_ms` (protocol version 2).
 - **LOW-4, the fixed port reveals a runner.** Accepted (section 4).
 
+## 4b. A runner that starts by itself
+
+Until 2026-12-24 the runner served only when Xcode's scheme told it to. On an iPhone it now serves whenever its process runs: started by its icon, by `devicectl` or by Xcode. (In the simulator it still needs `JARVIS_RUNNER_SERVE=1`.) Does that open a new hole?
+
+**The order** (`RunnerHost`): a new 32-byte key from the system's random source; then the port; then Jarvis, opened by the runner with the key in its launch environment. From its first moment the port answers only to a client that proves that key. There is no time in which the runner serves without one.
+
+**Who can give Jarvis a key?** Only a process that can set another app's launch environment. On an iPhone that is the test framework's system service, on behalf of a runner app whose UI automation the owner allowed with the passcode, or a Mac this iPhone trusts. An ordinary app can open another one through a URL; that carries no environment. Another UI-automation runner the owner installed (LoopCtrl, iCTRL) could do it: such an app already reads every screen and taps every button, so it gains nothing. *Device check: R2 (b).*
+
+**Who can start the runner?** The owner; a trusted Mac; and perhaps another app: the runner declares no URL scheme, but SideStore gives every app it signs one of its own (`sidestore-<id>`). An app that uses it to start a runner that is not running makes the runner open Jarvis afresh: whatever Jarvis was doing without a runner is interrupted. An app that uses it while the runner runs only brings the runner's screen to the front: nothing starts over, and Jarvis is not touched. It gets no key and no answer either way. Accepted: a nuisance, no more than opening any app is.
+
+**What can a third app do between the start and the hand-over?**
+
+| It tries to | What happens |
+|---|---|
+| take the port first | The runner cannot listen, says so on its screen, does not open Jarvis, and tries again. Jarvis, looking for its runner, meets a program that cannot prove the key and sends it nothing (`wrongKey`). |
+| take the port beside a running runner | Refused by the system: the runner does not share its port (`allowLocalEndpointReuse` is off, for this reason). |
+| connect to the runner before Jarvis does | It has no key: closed at the first wrong proof, or after 5 s of silence. |
+| be opened in Jarvis's place and receive the key | It would need exactly the bundle id the runner works out from its own signed package (`JarvisBundleIds`): the id it was built with, or that id with the signer's own team id added. Both are registered to the account that signed the runner, so no app from a store can have them. For any other id the runner hands out no key and serves nothing. |
+| read the key | Another app sees neither Jarvis's environment nor its Keychain. The key is in no log, file, URL or error, and Jarvis removes it from its environment once it has it. |
+
+**Later.** The key stays the same for the life of the runner's process. "Open Jarvis" on the runner's screen first brings Jarvis to the front as it is; only when Jarvis then does not use the runner within 8 s (it was installed again and has no key) is it opened afresh with the key. A runner that is started again has a new key, and Jarvis gets it by being opened with it; the old one is worth nothing from then on.
+
+**What is on the screen is not kept.** XCTest films UI tests by default. The runner turns that off, and its own log holds kinds of events only.
+
+**Left as it is:** a third app can keep the port busy, or hold the one connection for 5 s at a time. Then Jarvis has no runner and says so (section 4, denial of service).
+
 The fixed port is also what keeps a relay out today: an app that bound the runner's port could only forward bytes it cannot read, and no other port carries Jarvis's traffic. A port chosen by the runner (and passed with the key) would let a stranger sit between the two processes and hold requests back; that must not land without the request expiry, which now exists.
 
 Unverified items the review listed (added as spikes R6 and R7 below):
@@ -111,22 +140,21 @@ Unverified items the review listed (added as spikes R6 and R7 below):
 Proven here:
 
 - Rust: 33 new tests, plus 19 review probes and 7 expiry tests (twenty-first review).
-- Shell, Swift Testing on Linux: 15 new tests over in-memory pipes with the real core channels, plus 11 for the twenty-first review (runner-side stale check, timeouts, leaked connections, idle timeout, expiry).
+- Shell, Swift Testing on Linux: 15 new tests over in-memory pipes with the real core channels, plus 11 for the twenty-first review (runner-side stale check, timeouts, leaked connections, idle timeout, expiry), plus 19 for the runner that starts by itself (order of the start, a taken port, a port the system closed, a new key, an unknown installation, the statuses, finding it again).
 - `cargo check` for `aarch64-apple-ios`.
 - The Swift smoke test of the bindings.
+- Simulator: `JarvisRunnerLoopbackTests` (both ends in one process).
 
 Not proven:
 
-- **Not compiled.** The Mac-only files: `NWRunnerTransport.swift`, `JarvisRunnerServeTests.swift`, `JarvisRunnerLoopbackTests.swift`, the `AppModel` and `AppsView` changes and the new XcodeGen target. They follow the patterns of `RemoteAdapters.swift` and the existing UI tests. A CI run (`scripts/sim-qa.sh`) is the first compile.
-- **Not run.** `JarvisRunnerLoopbackTests` on the simulator.
 - **Not run on a phone.** Nothing.
+- Written on 2026-12-24 and not run when this was written: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh` (simulator). The newest `ios` and `ios27` runs say how they went.
 
 Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 
-- **R1: starting and keeping the runner alive without a Mac.** A UI-test bundle is normally started by Xcode (`xcodebuild test`) and lives while that test runs. The open questions:
-  - Does `JarvisRunner-Runner.app` start from its icon on iOS 27 with a free Apple ID? It needs a mounted Developer Disk Image (LoopCtrl mounts it in-app; iCTRL uses StikDebug), and possibly a loopback VPN.
-  - Does `testServeUntilStopped` run when started that way?
-  - Does the scheme's `JARVIS_RUNNER_SERVE=1` reach it? If not, the skip condition must change.
+- **R1: starting and keeping the runner alive without a Mac.** A UI-test bundle is normally started by Xcode (`xcodebuild test`) and lives while that test runs. What is known from others (sources in `docs/spikes/S1-runner.md`): a runner app without its own copy of Apple's test libraries can be started on its own while the developer disk image is mounted. Started that way it is in front, and the test framework gives it 30 s to get to the background; with the disk image of Xcode 27 that failed on iOS 26.5 to 26.7 and worked on iOS 27.0; one report from iOS 27.2, of a runner that never answers, has no diagnosis. The open questions:
+  - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, with a free Apple ID?
+  - If it stays in front and closes after half a minute: does it get through when the owner swipes to the Home Screen at once?
   - How long does it live? LoopCtrl adds `SilentAudioKeepAlive` (not done here).
   - What survives a reboot (the DDI must be mounted again)?
   - Measure each. Record whether the 3-app free-ID limit holds with Jarvis, `JarvisRunner-Runner` and SideStore.
@@ -163,7 +191,10 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 
 ## 6. Using it
 
-1. Run the `JarvisRunner` scheme's test on the phone (with a Mac today; without one after R1). It relaunches Jarvis with a fresh key and serves on 127.0.0.1:47831.
-2. In Jarvis: Apps → Endpoints → Runner → **Jarvis runner**. The status line says whether the runner answered and proved its key.
+Installing both apps and starting the runner: `docs/INSTALL.md`. Started, the runner opens Jarvis with a fresh key and serves on 127.0.0.1:47831.
+
+A fresh install uses this runner. Apps → Connections says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
+
+For developers: the `JarvisRunner` scheme runs it from Xcode, on an iPhone or in the simulator.
 
 If no key is set up, a run with the Jarvis runner does not start, and the app says why. It never falls back to the text runner.

@@ -495,7 +495,7 @@ fn s3_many_stacked_controls_stay_linear_and_name_the_denied_one() {
         let v = compact_view(&stack(n));
         let mut deny = config().policy;
         deny.deny_categories = vec![RiskCategory::Delete];
-        let t = std::time::Instant::now();
+        let t = jarvis_testkit::CpuTimer::now();
         assert!(matches!(decide_on(&deny, &point, &v), Decision::Deny(_)));
         times.push(t.elapsed().as_secs_f64());
         let Decision::Confirm(q) = decide_on(&config().policy, &point, &v) else {
