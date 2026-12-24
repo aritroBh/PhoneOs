@@ -192,6 +192,7 @@ struct SetupServiceTests {
         let runner = FakeCheck(.runner, noun: "the runner", RunnerCheck.state(.notRunning))
         let model = FakeCheck(.model, noun: "a model", ModelCheck.state(.none))
         let installation = FakeCheck(.installation, .ready("Jarvis runs for 6 more days."), needs: ReadinessNeeds(helpful: [.task]))
+        let voice = FakeCheck(.voice, noun: "the microphone", VoiceCheck.state(.notAsked), needs: ReadinessNeeds(required: [.voice]))
         var saved: [SetupProgress] = []
         var busy = false
         /// How often the service asked whether a task runs.
@@ -199,7 +200,7 @@ struct SetupServiceTests {
         private(set) var setup: SetupService!
 
         init(_ progress: SetupProgress = SetupProgress(phase: .finished)) {
-            setup = SetupService(checks: [runner, model, installation], progress: progress, phone: PhoneVersion([27, 0, 1]),
+            setup = SetupService(checks: [runner, model, installation, voice], progress: progress, phone: PhoneVersion([27, 0, 1]),
                                  isBusy: { [unowned self] in
                                      busyAsked += 1
                                      return busy
@@ -318,6 +319,41 @@ struct SetupServiceTests {
         rig.runner.answer(RunnerCheck.state(.notRunning))
         await rig.setup.list.look()
         #expect(rig.setup.notice?.title == "Jarvis is not ready yet", "an old refusal came back")
+    }
+
+    @Test("the microphone tapped with only the microphone missing: the notice names it, and only then")
+    func microphone() async {
+        let rig = Rig()
+        rig.allReady()
+        rig.voice.answer(VoiceCheck.state(.microphoneOff))
+        await rig.setup.list.look()
+        #expect(rig.setup.notice == nil, "a typed task needs no microphone")
+        rig.setup.startWasBlocked(for: .voice)
+        #expect(rig.setup.refusedStarts == 1)
+        #expect(rig.setup.notice?.title == "Your task did not start")
+        #expect(rig.setup.notice?.sentence == VoiceCheck.state(.microphoneOff).sentence)
+        #expect(rig.setup.notice?.action.kind == .systemSettings)
+        #expect(rig.setup.notice?.check == .voice)
+
+        // Still off, and the owner types instead: the task runs, and the notice is gone.
+        rig.setup.taskEvent(.sessionStarted(session("Turn off Wi-Fi")))
+        #expect(rig.setup.notice == nil)
+
+        // Allowed in Settings meanwhile.
+        rig.setup.startWasBlocked(for: .voice)
+        #expect(rig.setup.notice != nil)
+        rig.voice.answer(VoiceCheck.state(.ready))
+        await rig.setup.list.look()
+        #expect(rig.setup.notice == nil)
+
+        // More is missing than the microphone: both are named, the runner first.
+        rig.voice.answer(VoiceCheck.state(.microphoneOff))
+        rig.runner.answer(RunnerCheck.state(.notRunning))
+        await rig.setup.list.look()
+        rig.setup.startWasBlocked(for: .voice)
+        #expect(rig.setup.notice?.sentence == "Two things are missing: the runner and the microphone.")
+        rig.setup.taskEvent(.sessionRefused(session("Turn off Wi-Fi"), rig.setup.report.block(for: .task)!))
+        #expect(rig.setup.notice?.sentence == RunnerCheck.state(.notRunning).sentence, "a typed task was told about the microphone")
     }
 
     @Test("the first task is judged by this phone's own version; another task says nothing about it")

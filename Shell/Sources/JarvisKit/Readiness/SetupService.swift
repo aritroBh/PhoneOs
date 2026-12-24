@@ -31,8 +31,10 @@ public final class SetupService {
     /// Starts that did not happen because something was missing. It only counts up: the app
     /// brings the notice into view at each new one.
     public private(set) var refusedStarts = 0
-    /// The last one's notice says so, until a task starts or nothing is missing any more.
-    public private(set) var lastStartRefused = false
+    /// What the last of them was for: the notice says that it did not start and names what *it*
+    /// lacks (a spoken task needs the microphone too), until a task starts or nothing it needs
+    /// is missing any more.
+    private var refusedUse: ReadinessUse?
     /// How the first task went, once it has been tried since Jarvis was opened.
     public private(set) var tryIt: TryIt.Result?
     /// Called after every change of anything above, `list.report` included.
@@ -66,12 +68,12 @@ public final class SetupService {
     // MARK: - The notice on Ask
 
     public var notice: SetupNotice? {
-        if let block = report.knownBlock(for: .task) {
+        if let block = report.knownBlock(for: refusedUse ?? .task) {
             var progress: Double?
             if block.missing.count == 1, case .working(_, let share) = block.missing[0].state { progress = share }
             // With several things missing the first run leads through them, if it is still open.
-            let resume = block.missing.count > 1 && self.progress.phase == .left
-            return SetupNotice(kind: .missing, title: lastStartRefused ? "Your task did not start" : "Jarvis is not ready yet",
+            let resume = report.missing(for: .task).count > 1 && self.progress.phase == .left
+            return SetupNotice(kind: .missing, title: refusedUse != nil ? "Your task did not start" : "Jarvis is not ready yet",
                                sentence: block.sentence, action: resume ? Self.goOn : block.action, check: block.actionOwner,
                                progress: progress)
         }
@@ -113,7 +115,7 @@ public final class SetupService {
     public func watch() async {
         while !Task.isCancelled {
             if !isBusy() { await list.look(at: Set(report.rows.map(\.id)).subtracting(watchedElsewhere())) }
-            try? await Task.sleep(for: report.missing(for: .task).isEmpty ? Self.whileReady : Self.whileMissing)
+            try? await Task.sleep(for: report.missing(for: refusedUse ?? .task).isEmpty ? Self.whileReady : Self.whileMissing)
         }
     }
 
@@ -123,7 +125,7 @@ public final class SetupService {
     }
 
     private func reportChanged() {
-        if report.missing(for: .task).isEmpty { lastStartRefused = false }
+        if let use = refusedUse, report.missing(for: use).isEmpty { refusedUse = nil }
         onChange?()
     }
 
@@ -191,32 +193,28 @@ public final class SetupService {
         switch event {
         case .sessionRefused(let session, _):
             // A paired device hears of it on its own screen; the owner did not ask for that task.
-            if !session.origin.isRemote { startRefused() }
+            if !session.origin.isRemote { startWasBlocked(for: .task) }
         case .workflowRefused(let slot, _):
-            if !slot.origin.isRemote { startRefused() }
+            if !slot.origin.isRemote { startWasBlocked(for: .task) }
         case .sessionStarted(let session):
-            lastStartRefused = false
+            refusedUse = nil
             if session.isTryIt { tryIt = nil }
             onChange?()
         case .sessionFinished(let session, let outcome):
             if session.isTryIt { tryIt = TryIt.judge(outcome.outcome, on: phone) }
             onChange?()
         case .workflowStarted:
-            lastStartRefused = false
+            refusedUse = nil
             onChange?()
         case .session, .workflowFinished:
             break
         }
     }
 
-    /// A start that was not even tried, because something is known to be missing (the
-    /// microphone was tapped).
-    public func startWasBlocked() {
-        startRefused()
-    }
-
-    private func startRefused() {
-        lastStartRefused = true
+    /// Something `use` needs is missing, so it did not start: a task that was asked for, or a
+    /// request that was not even listened to because the microphone is known to be off.
+    public func startWasBlocked(for use: ReadinessUse) {
+        refusedUse = use
         refusedStarts += 1
         onChange?()
     }

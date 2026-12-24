@@ -166,7 +166,7 @@ extension AppModel {
     func voiceIsBlocked() -> Bool {
         guard let block = setup.report.knownBlock(for: .voice) else { return false }
         if block.missing.count == 1, block.missing[0].id == .voice, block.action.kind == .systemQuestion { return false }
-        setup.startWasBlocked()
+        setup.startWasBlocked(for: .voice)
         return true
     }
 
