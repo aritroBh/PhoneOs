@@ -307,6 +307,25 @@ fn a_damaged_entry_and_a_retired_routine_stay_on_the_phone() {
         .map(|l| (l.name.as_str(), l.why))
         .collect();
     assert_eq!(names, [("bad", Why::Unreadable), ("", Why::Unreadable)]);
+
+    // A routine no restore would take is not said to be in the file.
+    let mut old = empty_phone();
+    let mut empty = flow("open the gate", "com.example.gate");
+    empty.steps.clear();
+    old.memory.flows.upsert(empty);
+    old.memory
+        .flows
+        .upsert(flow("open garden", "com.example.garden"));
+    let collected = collect(&old).unwrap();
+    assert_eq!(collected.routines, 1);
+    assert_eq!(
+        collected.left_out,
+        [LeftOut {
+            kind: PartKind::Routines,
+            name: "open the gate".to_owned(),
+            why: Why::Unreadable
+        }]
+    );
 }
 
 #[test]
