@@ -40,6 +40,7 @@ struct FirstRunView: View {
                 .preferredColorScheme(.dark)
         }
         .ownerPrompts(active: !model.showingRun)
+        .modifier(OpenedBackupScene(active: !model.showingRun))
     }
 
     private var header: some View {
@@ -79,6 +80,10 @@ private struct FirstRunWelcome: View {
     var body: some View {
         FirstRunList(title: FirstRunCopy.neverTitle, icon: .denied, lines: FirstRunCopy.never, identifier: "firstRun.never")
         FirstRunList(title: FirstRunCopy.asksTitle, icon: .guardrail, lines: FirstRunCopy.asks, identifier: "firstRun.asks")
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: BackupText.usedBefore.text)
+            RestoreBackupRow().card()
+        }
     }
 }
 
@@ -224,15 +229,16 @@ private struct FirstRunButtons: View {
 // MARK: - Over the tabs
 
 /// The setup's pages as sheets. Applied to the tabs and to the first run; only one of them is
-/// active at a time (nothing can be presented from under a full-screen cover).
+/// active at a time (nothing can be presented from under a full-screen cover). A page makes room
+/// for a question of Jarvis's, which is a sheet as well, and comes back when it is answered.
 private struct SetupPages: ViewModifier {
     @EnvironmentObject private var model: AppModel
     var active: Bool
 
     func body(content: Content) -> some View {
         content.sheet(item: Binding(
-            get: { active ? model.setupPage : nil },
-            set: { page in if active { model.setupPage = page } }
+            get: { active && model.prompt == nil ? model.setupPage : nil },
+            set: { page in if active, model.prompt == nil { model.setupPage = page } }
         )) { page in
             SetupPageSheet(page: page)
                 .environmentObject(model)

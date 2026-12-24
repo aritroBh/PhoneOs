@@ -138,8 +138,11 @@ fn targets() {
     run.act(tap(180.0, 415.0)); // on the label inside the button
     run.act(tap(5.0, 600.0)); // on the window only
     let t = run.timeline();
-    assert_eq!(t.steps[0].target.as_ref().unwrap().role, "StaticText");
-    assert_eq!(t.steps[0].target.as_ref().unwrap().depth, 1);
+    // The control that was tapped. Before (VIEW-1): the deepest node under the point, here
+    // the button's own label.
+    let target = t.steps[0].target.as_ref().unwrap();
+    assert_eq!(target.role, "Button");
+    assert_eq!(target.frame, jarvis_viewer::ViewerRect::from(SEND_FRAME));
     assert!(t.steps[1].target.is_none());
     assert_eq!(t.steps[1].caption, "Tap");
 }
