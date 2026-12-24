@@ -4,20 +4,20 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| REM-1 | high | A controller paired by typed address cannot reconnect once Jarvis (or its listener) restarts on the phone: every start takes a new random port, and the stored address cannot be changed | reported |
-| REM-2 | medium | A question abandoned because the phone locked is never withdrawn from the devices | reported |
-| REM-3 | medium | Removing a device does not stop the task it started after remote control was switched off and on, or when the Keychain write of the removal fails | reported |
-| REM-4 | medium | A device whose "Start and stop tasks" is switched off during a task stays at "Task running" and cannot start tasks after it is switched on again | reported |
-| REM-5 | medium | A default device that connects or reconnects while the phone waits for an unlock is never told, and one told "waiting" before a drop keeps saying it after the task went on | reported |
-| REM-6 | medium | The controller never notices a phone that stopped answering: it stays "Connected", a Stop has no effect and a typed task is lost | reported |
-| REM-7 | low | A device with "Approve for you" but not "Start and stop tasks" gets a question only if it is connected at the moment the question is asked | reported |
-| REM-8 | low | After remote control was off, a device with "See what Jarvis sees" gets the last screen of an earlier task as the current one | reported |
-| REM-9 | low | What was shown under a permission stays on the device after the permission is switched off during a task | reported |
-| REM-10 | low | A Keychain failure while pairing is reported as "The phone did not accept the code", and the phone keeps a device that has no key | reported |
-| REM-11 | low | "Stop watching" followed at once by "Watch" ends the new stream on the device while the phone keeps streaming to it | reported |
-| REM-12 | low | A task of more than 2,000 characters typed on the controller is lost | reported |
-| REM-13 | low | Confirm tapped just after a pending device ran out of time leaves its connection open and untold | reported |
-| REM-14 | low | After a rebuilt hub the running task is unknown to remote control, and a failed reload leaves the listener running with no way to switch it off | reported |
+| REM-1 | high | A controller paired by typed address cannot reconnect once Jarvis (or its listener) restarts on the phone: every start takes a new random port, and the stored address cannot be changed | fixed in 7ecc22f (core 6adefb1, app 20d1b5a) |
+| REM-2 | medium | A question abandoned because the phone locked is never withdrawn from the devices | fixed in 7ecc22f |
+| REM-3 | medium | Removing a device does not stop the task it started after remote control was switched off and on, or when the Keychain write of the removal fails | fixed in 7ecc22f (hub 6adefb1); the second reader is right that no screen of today leads there, the service itself failed the test |
+| REM-4 | medium | A device whose "Start and stop tasks" is switched off during a task stays at "Task running" and cannot start tasks after it is switched on again | fixed in 7ecc22f (hub 6adefb1) |
+| REM-5 | medium | A default device that connects or reconnects while the phone waits for an unlock is never told, and one told "waiting" before a drop keeps saying it after the task went on | fixed in 6adefb1 (controller 7ecc22f) |
+| REM-6 | medium | The controller never notices a phone that stopped answering: it stays "Connected", a Stop has no effect and a typed task is lost | fixed in 7ecc22f (limits 6adefb1) |
+| REM-7 | low | A device with "Approve for you" but not "Start and stop tasks" gets a question only if it is connected at the moment the question is asked | fixed in 6adefb1 |
+| REM-8 | low | After remote control was off, a device with "See what Jarvis sees" gets the last screen of an earlier task as the current one | fixed in 7ecc22f; the second reader is right that no screen of today leads there, the service itself failed the test |
+| REM-9 | low | What was shown under a permission stays on the device after the permission is switched off during a task | fixed in 6adefb1 and 7ecc22f; the second reader is right that no screen of today leads there, the service itself failed the test |
+| REM-10 | low | A Keychain failure while pairing is reported as "The phone did not accept the code", and the phone keeps a device that has no key | fixed in 7ecc22f |
+| REM-11 | low | "Stop watching" followed at once by "Watch" ends the new stream on the device while the phone keeps streaming to it | fixed in 6adefb1 |
+| REM-12 | low | A task of more than 2,000 characters typed on the controller is lost | fixed in 7ecc22f (rule 6adefb1) |
+| REM-13 | low | Confirm tapped just after a pending device ran out of time leaves its connection open and untold | fixed in 6adefb1 |
+| REM-14 | low | After a rebuilt hub the running task is unknown to remote control, and a failed reload leaves the listener running with no way to switch it off | fixed in 7ecc22f |
 
 ## REM-1. A controller paired by typed address cannot reconnect once Jarvis (or its listener) restarts on the phone: every start takes a new random port, and the stored address cannot be changed
 

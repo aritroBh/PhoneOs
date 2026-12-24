@@ -939,8 +939,10 @@ do {
     _ = try feed(.effectCompleted(effect: .act(command: type), event: .actResult(result: RunnerResult(ok: true, error: nil))))
     _ = try feed(.finished(status: .success))
     let timeline = try viewer.timeline()
+    // The row that was tapped, by its words as the core lists it (before, VIEW-1: the text
+    // under the point).
     check("viewer: two steps with captions",
-          timeline.steps.map(\.caption) == ["Tap \u{201C}Wi-Fi\u{201D}", "Type text"], "\(timeline.steps.map(\.caption))")
+          timeline.steps.map(\.caption) == ["Tap \u{201C}Wi-Fi, HomeNet\u{201D}", "Type text"], "\(timeline.steps.map(\.caption))")
     check("viewer: the activity is finished",
           timeline.activity == .finished(outcome: .success) && timeline.activityCaption == "Done")
     let firstScreen = timeline.steps.first?.screenId ?? 0
@@ -970,7 +972,7 @@ do {
     let replayed = try viewer.scene(query: query(80_000))
     check("viewer: replay shows step 1 with its position",
           status.positionText == "Step 1 of 2" && replayed.stepNumber == 1 && replayed.positionIndex == 1
-              && replayed.accessibilityValue == "Tap \u{201C}Wi-Fi\u{201D}, Step 1 of 2" && replayed.targetInView != nil,
+              && replayed.accessibilityValue == "Tap \u{201C}Wi-Fi, HomeNet\u{201D}, Step 1 of 2" && replayed.targetInView != nil,
           "\(status) \(replayed)")
 } catch {
     check("viewer checks", false, "\(error)")
