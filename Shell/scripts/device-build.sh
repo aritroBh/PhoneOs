@@ -2,9 +2,11 @@
 # Builds Jarvis and Jarvis's own runner for a real iPhone (arm64), without signing, and packs
 # each as an .ipa. Used by CI (.github/workflows/ios-build.yml) and on a Mac.
 #
-#   scripts/device-build.sh [--skip-bootstrap] [--out DIR]
+#   scripts/device-build.sh [--skip-bootstrap] [--with-ui-tests] [--out DIR]
 #
 #   --skip-bootstrap    do not rebuild the Rust core / xcframework (reuse Frameworks/)
+#   --with-ui-tests     also compile the UI tests (not packed): then every line that only a Mac
+#                       can compile has been compiled
 #   --out DIR           where the .ipa files and logs go (default: Shell/build/device)
 #
 # Result: DIR/Jarvis-unsigned.ipa and DIR/JarvisRunner-unsigned.ipa. An unsigned .ipa does not
@@ -18,6 +20,7 @@ shell="$(dirname "$here")"
 out="$shell/build/device"
 derived="$shell/build/DerivedData-device"
 skip_bootstrap=0
+with_ui_tests=0
 
 die() { echo "device-build: $*" >&2; exit 2; }
 log() { echo "device-build: $*" >&2; }
@@ -25,8 +28,9 @@ log() { echo "device-build: $*" >&2; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --skip-bootstrap) skip_bootstrap=1; shift ;;
+    --with-ui-tests) with_ui_tests=1; shift ;;
     --out) [ "$#" -ge 2 ] || die "--out needs a directory"; out="$2"; shift 2 ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
@@ -77,4 +81,8 @@ pack "$derived/Build/Products/Release-iphoneos/Jarvis.app" "$out/Jarvis-unsigned
 # The runner is a UI-test bundle: Xcode wraps it in an app of its own ("-Runner.app").
 build runner -scheme JarvisRunner -configuration Debug build-for-testing
 pack "$derived/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app" "$out/JarvisRunner-unsigned.ipa"
+
+if [ "$with_ui_tests" -eq 1 ]; then
+  build ui-tests -scheme Jarvis -configuration Debug build-for-testing
+fi
 log "done: $out"

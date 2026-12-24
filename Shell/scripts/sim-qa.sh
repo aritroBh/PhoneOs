@@ -2,12 +2,15 @@
 # One command for the iPhone Simulator QA, used by CI (.github/workflows/ios.yml) and on a Mac.
 #
 #   scripts/sim-qa.sh [--only-testing ID]... [--skip-testing ID]... [--skip-bootstrap]
-#                     [--device NAME] [--out DIR]
+#                     [--sign-in-probes] [--device NAME] [--out DIR]
 #
 #   --only-testing ID   run only this test (repeatable), e.g. JarvisUITests/SomeTests/testFoo
 #   --skip-testing ID   leave this test or class out (repeatable). CI splits the suites over
 #                       machines with it: what one machine leaves out, another runs.
 #   --skip-bootstrap    do not rebuild the Rust core / xcframework (reuse Frameworks/)
+#   --sign-in-probes    what CredentialProbeTests need: the simulator build of the app gets the
+#                       entitlements of Sign in with Apple and Apple Pay (never a device build),
+#                       and this script answers the probes' requests to show the simulator a face
 #   --device NAME       simulator device name to use instead of the automatic pick
 #   --out DIR           artifact directory (default: Shell/build/qa)
 #
@@ -25,6 +28,7 @@ shell="$(dirname "$here")"
 qa="$shell/build/qa"
 derived="$shell/build/DerivedData"
 skip_bootstrap=0
+sign_in_probes=0
 device_name=""
 only_testing=()
 skip_testing=()
@@ -41,9 +45,10 @@ while [ "$#" -gt 0 ]; do
     --skip-testing) [ "$#" -ge 2 ] || die "--skip-testing needs a test identifier"
                     skip_testing+=("-skip-testing:$2"); shift 2 ;;
     --skip-bootstrap) skip_bootstrap=1; shift ;;
+    --sign-in-probes) sign_in_probes=1; shift ;;
     --device) [ "$#" -ge 2 ] || die "--device needs a name"; device_name="$2"; shift 2 ;;
     --out) [ "$#" -ge 2 ] || die "--out needs a directory"; qa="$2"; shift 2 ;;
-    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
@@ -219,6 +224,41 @@ wait "$watchdog_pid" 2>/dev/null || true
 xcrun simctl list devices | grep -F "$udid" || true
 endgroup
 
+# What only the host can do to a simulator, for the sign-in probes
+# (App/JarvisUITests/Support/SimulatorHost.swift): a probe leaves a file with one fixed word in
+# the temporary folder of its container, this loop answers it beside it with the exit status and
+# the output. Words, never commands: nothing a request holds is run.
+serve_host_requests() {
+  local root="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Containers/Data/Application"
+  local enrolment="com.apple.BiometricKit.enrollmentChanged" face="com.apple.BiometricKit_Sim.pearl"
+  local notify="xcrun simctl spawn $udid notifyutil"
+  local f word out rc
+  while :; do
+    for f in "$root"/*/tmp/jarvis-sim-host/*.request; do
+      [ -f "$f" ] || continue
+      word="$(head -c 40 "$f" | tr -cd 'a-z-')"
+      rc=0
+      case "$word" in
+        enrol) out="$( { $notify -s "$enrolment" 1 && $notify -p "$enrolment"; } 2>&1)" || rc=$? ;;
+        unenrol) out="$( { $notify -s "$enrolment" 0 && $notify -p "$enrolment"; } 2>&1)" || rc=$? ;;
+        match) out="$($notify -p "$face.match" 2>&1)" || rc=$? ;;
+        no-match) out="$($notify -p "$face.nomatch" 2>&1)" || rc=$? ;;
+        *) out="unknown request"; rc=2 ;;
+      esac
+      rm -f "$f"
+      printf '%s %s %s\n' "$rc" "$word" "$out" > "${f%.request}.part"
+      mv "${f%.request}.part" "${f%.request}.answer"
+      echo "sim-qa: host request $word: exit $rc $out" >&2
+    done
+    sleep 0.2
+  done
+}
+if [ "$sign_in_probes" -eq 1 ]; then
+  serve_host_requests &
+  host_requests_pid=$!
+  trap 'kill "$host_requests_pid" 2>/dev/null || true' EXIT
+fi
+
 # ---------------------------------------------------------------- 4. build + test
 # Pipes through xcbeautify only when it is installed; the raw log is always kept.
 run_xcodebuild() { # run_xcodebuild LOGFILE args...
@@ -241,6 +281,35 @@ common=(
   -derivedDataPath "$derived"
   CODE_SIGNING_ALLOWED=NO
 )
+# Signing is off here, so Xcode embeds no entitlements; a simulator app then has them in two
+# sections of its executable (the property list, and the same in DER form), which is where the
+# simulator's system services look. project.yml adds these flags to the app target only, for the
+# simulator only, and only when this script passes them.
+if [ "$sign_in_probes" -eq 1 ]; then
+  ents="$shell/build/probe-entitlements"
+  mkdir -p "$ents"
+  cat > "$ents/probe.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.developer.applesignin</key>
+  <array><string>Default</string></array>
+  <key>com.apple.developer.in-app-payments</key>
+  <array><string>merchant.dev.jarvis.probe</string></array>
+</dict>
+</plist>
+PLIST
+  flags="-Wl,-sectcreate,__TEXT,__entitlements,$ents/probe.plist"
+  if derq query -f xml -i "$ents/probe.plist" -o "$ents/probe.der" --raw && [ -s "$ents/probe.der" ]; then
+    flags="$flags -Wl,-sectcreate,__TEXT,__ents_der,$ents/probe.der"
+  else
+    log "WARNING: derq did not write the DER form of the probe entitlements; only the property list is embedded"
+  fi
+  # The debug build keeps the app's code in a library beside a small executable; the sections
+  # must be in the executable itself.
+  common+=("JARVIS_PROBE_LDFLAGS=$flags" ENABLE_DEBUG_DYLIB=NO)
+fi
 result="$qa/Jarvis.xcresult"
 build_result="$qa/Jarvis-build.xcresult"
 rm -rf "$result" "$build_result"
@@ -334,16 +403,33 @@ for entry in json.load(open(manifest)):
     test = re.sub(r"[^A-Za-z0-9._-]+", "_", str(entry.get("testIdentifier", "unknown")))
     for att in entry.get("attachments", []):
         src = os.path.join(root, att.get("exportedFileName", ""))
-        if not os.path.isfile(src):
+        # The screen gallery's files go to its contact sheet instead.
+        if not os.path.isfile(src) or (att.get("suggestedHumanReadableName") or "").startswith(("gallery--", "checks--")):
             continue
         human = re.sub(r"[^A-Za-z0-9._-]+", "_", att.get("suggestedHumanReadableName") or att["exportedFileName"])
         dest_dir = os.path.join(root, "by-test", test)
         os.makedirs(dest_dir, exist_ok=True)
         shutil.copyfile(src, os.path.join(dest_dir, human))
 PY
+  # The screen gallery (when it ran): every picture on one page, with what the checks found.
+  python3 -I "$here/contact-sheet.py" "$qa/attachments" "$qa" || log "WARNING: no contact sheet"
   endgroup
 else
   log "WARNING: no result bundle at $result (the test run did not get far enough)"
+fi
+
+# The launch screen shows only until the app has drawn itself, too short for a UI test: take
+# pictures in a row while it starts. The first ones may still show the Home Screen.
+if [ -d "$qa/gallery" ]; then
+  group "launch screen"
+  xcrun simctl terminate "$udid" dev.jarvis.app >/dev/null 2>&1 || true
+  xcrun simctl launch "$udid" dev.jarvis.app -jarvis-playground -jarvis-reset -jarvis-regular-tabs >/dev/null 2>&1 &
+  launch_pid=$!
+  for n in 1 2 3 4 5 6; do
+    xcrun simctl io "$udid" screenshot "$qa/gallery/launch.$n.png" >/dev/null 2>&1 || true
+  done
+  wait "$launch_pid" || log "WARNING: the app did not start for the launch pictures"
+  endgroup
 fi
 
 # ---------------------------------------------------------------- 6. summary

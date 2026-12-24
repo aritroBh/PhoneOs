@@ -61,7 +61,7 @@ struct ControlView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.activity")
-                        if model.launch.playground {
+                        if model.launch.showsPlayground {
                             // The Playground tab takes the Workflows slot in QA builds.
                             RowDivider()
                             NavigationLink {

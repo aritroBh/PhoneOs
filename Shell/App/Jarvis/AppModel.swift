@@ -33,6 +33,11 @@ struct LaunchOptions {
     /// `-jarvis-voice-scripted-long` (with `-jarvis-playground`): voice uses `ScriptedVoice`'s
     /// ports with the wake word off; push to talk hears `ScriptedVoice.uiTestLongTranscript`.
     var voiceScriptedLong: Bool
+    /// The screen gallery's states (playground mode only).
+    var gallery: GalleryStates
+
+    /// The Playground tab is there (it takes the Workflows tab's place).
+    var showsPlayground: Bool { playground && !gallery.regularTabs }
 
     static let current = LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
 
@@ -46,6 +51,7 @@ struct LaunchOptions {
         seedRemoteDevice = arguments.contains("-jarvis-seed-remote-device")
         voiceScripted = arguments.contains("-jarvis-voice-scripted")
         voiceScriptedLong = arguments.contains("-jarvis-voice-scripted-long")
+        gallery = GalleryStates(arguments: arguments)
     }
 }
 
@@ -321,6 +327,7 @@ final class AppModel: ObservableObject {
         self.paths = paths
         paths.removeLeftovers()
         Self.seedSkills(launch, at: paths.skills)
+        launch.gallery.seed(paths)
         let settingsGate = SettingsGate(store: SettingsStore(fileURL: paths.settings))
         self.settingsGate = settingsGate
         // Jarvis's own runner hands its key over in the launch environment when it starts
@@ -354,7 +361,9 @@ final class AppModel: ObservableObject {
             configuration: launch.playground
                 ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
                 : DriverConfiguration(),
-            demoLockedPolls: launch.playground && launch.demoLocked ? 12 : 0,
+            demoDelay: launch.gallery.demoDelay,
+            demoLockedPolls: launch.gallery.demoLockedPolls(startsLocked: launch.playground && launch.demoLocked),
+            demoPicture: launch.gallery.demoPicture,
             maxLockedWaitOverrideMs: launch.playground ? 20_000 : nil,
             // No key on this phone: the run does not start (never the text runner instead).
             jarvisRunner: { () -> (any PhoneRunner)? in
@@ -405,6 +414,7 @@ final class AppModel: ObservableObject {
         if launch.playground && launch.seedRemoteDevice {
             settings.remoteControlEnabled = true
         }
+        if launch.gallery.demoPictures { settings.liveViewScreenshots = true }
         if settings.remoteControlEnabled { remote.setEnabled(true) }
         if let runnerKeyProblem { setupError = runnerKeyProblem }
         if launch.playground && launch.seedRemoteDevice { seedRemoteDevice() }

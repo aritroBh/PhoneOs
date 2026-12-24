@@ -27,14 +27,20 @@ public final class DemoPhone: PhoneRunner {
         var lockedPolls = 0
     }
 
+    /// Draws a page as the picture a phone would send with its tree (`nil`: no picture).
+    public typealias Picture = @Sendable (UiNode, Size) -> CapturedScreenshot?
+
     private let state = Mutex(State())
     private let delay: Duration
+    private let picture: Picture?
 
     /// `delay` is spent in every call, so the demo is watchable. With `lockedPolls > 0` the
     /// phone starts locked and unlocks itself after that many lock-state polls (the app's
-    /// "Unlock to continue" demo and its UI test).
-    public init(delay: Duration = .zero, lockedPolls: Int = 0) {
+    /// "Unlock to continue" demo and its UI test). With `picture` it answers a request for a
+    /// screenshot like a real phone; without, it has none (its screens show as outlines).
+    public init(delay: Duration = .zero, lockedPolls: Int = 0, picture: Picture? = nil) {
         self.delay = delay
+        self.picture = picture
         state.withLock { $0.lockedPolls = max(0, lockedPolls) }
     }
 
@@ -64,13 +70,24 @@ public final class DemoPhone: PhoneRunner {
                 appBundleId: "com.apple.springboard", appName: nil, screenSize: Self.screenSize, deviceLocked: true
             )
         }
+        let tree = Self.tree(for: page)
+        var screenshot: CapturedScreenshot?
+        if includeScreenshot { screenshot = picture?(tree, Self.screenSize) }
         return RunnerObservation(
-            root: Self.tree(for: page),
+            root: tree,
             appBundleId: Self.bundleId,
             appName: Self.appName,
             screenSize: Self.screenSize,
+            screenshot: screenshot,
             lockState: .unlocked
         )
+    }
+
+    /// The Live view's picture ("Show real screen in Live view"): the page as it is now, never
+    /// of a locked phone.
+    public func viewerScreenshot() async throws -> CapturedScreenshot? {
+        let (page, locked) = state.withLock { ($0.page, $0.lockedPolls > 0) }
+        return locked ? nil : picture?(Self.tree(for: page), Self.screenSize)
     }
 
     public func perform(_ command: RunnerCommand) async throws -> RunnerResult {
@@ -154,6 +171,10 @@ public final class DemoPhone: PhoneRunner {
         .tap("Delete account", role: "Button"),
         .done("The account is deleted", when: ["Account deleted"]),
     ]
+
+    /// The script for a task that starts with "Ask me" (a question in words, answered in the
+    /// app, then the Wi-Fi task).
+    public static let askOwnerScript: [ScriptStep] = [.ask(question: "Which network should be off tonight?")] + wifiOffScript
 
     /// Known apps for the demo.
     public static let knownApps = [AppInfo(bundleId: bundleId, name: appName)]
