@@ -191,8 +191,8 @@ public protocol ModelMemoryReading: Sendable {
     /// What Jarvis may take now in addition to what it has.
     func availableBytes() -> Int64?
     /// The most it may ever have on this phone, with what it has now. It depends on the phone
-    /// and on how Jarvis was signed (docs/research/iphone/cpu-speed.md: about 3.3 GB without
-    /// Apple's memory entitlement), not on what else runs.
+    /// and on how Jarvis was signed (docs/research/iphone/memory.md: 3,376 MB, or 6,144 MB
+    /// with Apple's memory entitlement), not on what else runs.
     func limitBytes() -> Int64?
 }
 

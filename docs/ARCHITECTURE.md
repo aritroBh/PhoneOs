@@ -720,7 +720,7 @@ A settings file from before keeps its server. When the chosen way cannot run, no
 
 **Which models.** `LocalModelCatalog.standard` is the one list: name, one honest line, address, size, SHA-256, licence, prompt template, window, memory. The address names a commit, so the bytes behind it never change. The size and the hash were computed from the downloaded files, and the notes repeat `docs/MODEL-EVAL.md`.
 
-**Getting one** (`ModelLibrary`). Nothing starts without a touch. A model that needs more memory than iOS ever gives Jarvis on this phone (it depends on how Jarvis was signed: about 3.3 GB without Apple's memory entitlement, `docs/research/iphone/cpu-speed.md`) is shown with that reason and not offered, and no task starts on it. Before a download starts: the phone has room for the file, one piece and 500 MB to spare; on mobile data, a hotspot or in Low Data Mode the owner is told the size and asked, and without a yes every request forbids iOS to use such a network. The file is fetched in pieces of 64 MiB (`ModelPiecePlan`), each asked for at the catalog's address:
+**Getting one** (`ModelLibrary`). Nothing starts without a touch. A model that needs more memory than iOS ever gives Jarvis on this phone (it depends on how Jarvis was signed: 3,376 MB, or 6,144 MB with Apple's memory entitlement, `docs/research/iphone/memory.md`) is shown with that reason and not offered, and no task starts on it. The catalog's numbers count the file too, which is right for an engine that copies the weights into memory and too much for one that leaves them mapped: they have to be set for the engine that is built in. Before a download starts: the phone has room for the file, one piece and 500 MB to spare; on mobile data, a hotspot or in Low Data Mode the owner is told the size and asked, and without a yes every request forbids iOS to use such a network. The file is fetched in pieces of 64 MiB (`ModelPiecePlan`), each asked for at the catalog's address:
 
 - Why not the system's own "resume data": Hugging Face answers with the address of a storage server that works for one hour (measured: 3,599 s), so a download that is slow or paused for longer could not go on. A piece is small enough for the hour, a finished one stays on the disk, and after a drop, a pause or a restart only the missing ones are fetched.
 - A server that ignores ranges is cut off as soon as it announces more than the piece, and asked for the whole file once.
@@ -737,7 +737,7 @@ A file the owner brings from Files is "your own file": Jarvis records its size, 
 
 **Network use.** The only one of this feature is the download the owner touches: `huggingface.co` and the storage server it names, over HTTPS, without cookies or an account. They see the phone's internet address, the name "Jarvis" and which file is fetched. The server under Advanced is contacted only when it is chosen.
 
-**Not measured yet**: anything on a real iPhone. The memory each model needs comes from llama.cpp's own report on a Linux computer; how long the check before loading takes, the speed, the heat, and whether iOS lets Jarvis have the memory are unknown. Apple's model has not been evaluated on the test tasks.
+**Not measured yet**: anything on a real iPhone. The memory each model needs comes from llama.cpp's own report on a Linux computer (above); how long the check before loading takes, the speed, the heat, and whether iOS lets Jarvis have the memory are unknown. Apple's model has not been evaluated on the test tasks.
 
 ## Background running and Live Activity
 

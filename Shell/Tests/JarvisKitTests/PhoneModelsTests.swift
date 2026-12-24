@@ -302,20 +302,27 @@ struct GuidedSchemaTests {
         let names = actions.map { action -> String in
             guard case .object(let properties) = action, properties.count >= 2, properties[0].name == "thought",
                   case .constant(let name) = properties[1].schema else { return "?" }
-            #expect(properties[0].isOptional && !properties[1].isOptional && properties[1].name == "action")
+            // Both are required: a thought that may be left out is one a model need not think.
+            #expect(!properties[0].isOptional && !properties[1].isOptional && properties[1].name == "action")
             return name
         }
         #expect(names.count == 16 && Set(names).count == 16 && !names.contains("?"))
         let tap = try #require(actions.first { "\($0)".contains("constant(\"tap\")") })
+        // Five digits: the core's schema names a largest element number, the same as its
+        // grammar and its parser (it had none before).
         #expect(tap == .object([
-            .init(name: "thought", schema: .text, isOptional: true),
+            .init(name: "thought", schema: .text, isOptional: false),
             .init(name: "action", schema: .constant("tap"), isOptional: false),
-            .init(name: "element", schema: .integer(minimum: 1, maximum: nil), isOptional: false),
+            .init(name: "element", schema: .integer(minimum: 1, maximum: 99_999), isOptional: false),
         ]))
-        // The field is named before the text that goes into it.
-        let type = try #require(actions.first { "\($0)".contains("constant(\"type\")") })
-        if case .object(let properties) = type {
-            #expect(properties.map(\.name) == ["thought", "action", "element", "text", "submit"])
+        // The fields stand in the order in which the core wrote them, which is the order a model
+        // decides in: the field before the text that goes into it, a tool before its arguments.
+        let written = try actionJsonSchema().components(separatedBy: #""properties":{"#).dropFirst()
+        #expect(written.count == actions.count)
+        for (action, text) in zip(actions, written) {
+            guard case .object(let properties) = action else { continue }
+            let places = try properties.map { try #require(text.range(of: "\"\($0.name)\":"), "\($0.name)").lowerBound }
+            #expect(places == places.sorted(), "\(properties.map(\.name))")
         }
         // A tool's arguments have any shape: they are asked for as a text, which the core reads.
         let tool = try #require(actions.first { "\($0)".contains("constant(\"call_tool\")") })
@@ -347,6 +354,7 @@ struct GuidedSchemaTests {
             #"{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}"#,
             ##"{"type":"object","properties":{"a":{"$ref":"#/x"}},"additionalProperties":false}"##,
             #"{"const":1}"#, #"{"enum":["a"]}"#, #"{"oneOf":[]}"#, #"{"type":"string","enum":["a",1]}"#, "[]", #"{"type":"object"}"#,
+            #"{"type":"object","properties":{"a":{"type":"string"}},"required":["b"],"additionalProperties":false}"#,
         ]
         for text in refused {
             #expect(throws: GuidedSchema.NotExpressible.self, "\(text)") { _ = try GuidedSchema(jsonSchema: text) }
