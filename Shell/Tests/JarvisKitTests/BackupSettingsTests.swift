@@ -99,7 +99,10 @@ struct BackupSettingsTests {
         bold.liveActivityAppName = true
 
         let there = try part { $0 = bold }.changes(on: careful)
-        #expect(there.count == 1 + RiskCategoryOption.allCases.count + 3 + careful.appTrust.count + 5)
+        // First use, a category each, three limits, an app each, five switches. (Typed, outside
+        // #expect: the Mac's compiler gives up on longer sums in it.)
+        let lines: Int = 1 + RiskCategoryOption.allCases.count + 3 + careful.appTrust.count + 5
+        #expect(there.count == lines)
         #expect(there.allSatisfy { $0.loosens }, "\(there.filter { !$0.loosens }.map(\.id))")
         // The way back is the same list, and none of it needs a switch.
         let back = try part { $0 = careful }.changes(on: bold)
@@ -111,7 +114,8 @@ struct BackupSettingsTests {
         strict.policyMode = .stepByStep
         strict.denyCategories = RiskCategoryOption.allCases
         let loosened = try part { $0 = careful }.changes(on: strict)
-        #expect(loosened.count == 1 + RiskCategoryOption.allCases.count && loosened.allSatisfy(\.loosens))
+        #expect(loosened.count == RiskCategoryOption.allCases.count + 1)
+        #expect(loosened.allSatisfy { $0.loosens })
         #expect(try part { $0 = strict }.changes(on: careful).allSatisfy { !$0.loosens })
     }
 
