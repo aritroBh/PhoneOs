@@ -126,5 +126,6 @@ pub(crate) fn failed(error: String) -> ToolResult {
         ok: false,
         output: String::new(),
         error: Some(error),
+        unanswered: false,
     }
 }

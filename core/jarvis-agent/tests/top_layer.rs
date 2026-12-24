@@ -408,6 +408,7 @@ fn an_approval_whose_look_finds_an_alert_is_stale() {
                 ok: true,
                 output: "hello".into(),
                 error: None,
+                unanswered: false,
             }),
             Effect::Confirm(req) => {
                 confirmed |= req.summary.starts_with("Tap \"Fact probes\"");

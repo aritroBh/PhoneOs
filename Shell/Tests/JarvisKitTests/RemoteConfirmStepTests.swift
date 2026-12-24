@@ -15,7 +15,7 @@ private let confirmPolicy = ControllerReconnectPolicy(initialDelayMs: 20, maxDel
 private func controller(_ r: RemoteHarness, secrets: any SecretStore = InMemorySecretStore(),
                         policy: ControllerReconnectPolicy = confirmPolicy, name: String = "Controller") -> RemoteControllerModel {
     RemoteControllerModel(secrets: secrets, random: GeneratorRandomSource(), dialer: InMemoryRemoteDialer(transport: r.transport),
-                          deviceName: name, policy: policy, keepAlive: .seconds(3_600), handshakeTimeout: .seconds(5))
+                          deviceName: name, policy: policy, heartbeat: .never, handshakeTimeout: .seconds(5))
 }
 
 /// Remote control on, the scripted owner NOT confirming, a controller paired and waiting.
@@ -31,6 +31,26 @@ private func pendingController(_ r: RemoteHarness, secrets: any SecretStore = In
     try await eventually("the waiting notice") { c.state.awaitingConfirmation != nil }
     try await eventually("the pending row on the phone") { r.service.pendingDevices.count == 1 }
     return (c, try #require(r.service.pendingDevices.first))
+}
+
+@Suite("The end of a pairing code, in words")
+struct RemotePairingEndTests {
+    private func device(_ id: String) -> DeviceInfo {
+        DeviceInfo(id: id, name: id, permissions: RemotePermissions(startTasks: true, seeProgress: true, seeScreenText: false, approve: false),
+                   pairedAtMs: 0, watchScreen: false)
+    }
+
+    @Test("Done only when a device was paired with this code (UI-18)")
+    func words() {
+        let mac = device("mac"), iPad = device("ipad")
+        #expect(RemotePairingEnd(before: ["mac"], now: [mac], waited: false) == .expired)
+        #expect(RemotePairingEnd(before: ["mac"], now: [mac], waited: true) == .removed)
+        #expect(RemotePairingEnd(before: ["mac"], now: [mac, iPad], waited: true) == .paired)
+        #expect(RemotePairingEnd(before: [], now: [iPad], waited: true) == .paired)
+        // Another device was removed meanwhile.
+        #expect(RemotePairingEnd(before: ["mac"], now: [], waited: false) == .expired)
+        #expect(RemotePairingEnd.paired.text.hasPrefix("Done.") && RemotePairingEnd.expired.text.hasPrefix("This code has expired."))
+    }
 }
 
 @Suite("Remote control: confirm a new device on the phone", .timeLimit(.minutes(2)))
