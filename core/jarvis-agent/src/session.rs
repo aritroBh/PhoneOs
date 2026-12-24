@@ -421,6 +421,31 @@ fn settles(action: &Action) -> bool {
     )
 }
 
+/// The number of the field a `type` or `clear` names.
+fn typed_into(action: &Action) -> Option<u32> {
+    match action {
+        Action::Type { element, .. } => *element,
+        Action::Clear { element } => Some(*element),
+        _ => None,
+    }
+}
+
+/// Whether the field a `type` goes into already holds exactly `text` (as it would be typed).
+fn already_typed(screen: &CompactScreen, element: Option<u32>, text: &str) -> bool {
+    let field = match element {
+        Some(i) => screen.get(i),
+        None => screen
+            .elements
+            .iter()
+            .find(|e| e.focused && e.role.is_text_input()),
+    };
+    !text.trim().is_empty()
+        && field
+            .filter(|e| e.role.is_text_input() && !e.secure)
+            .and_then(|e| e.value.as_deref())
+            .is_some_and(|v| v.trim() == text.trim())
+}
+
 /// Sliders, pickers and controls labelled like a stepper or pager.
 fn is_adjuster(e: &jarvis_proto::Element) -> bool {
     if matches!(
@@ -2469,10 +2494,11 @@ impl Session {
     fn after_focus_tap(&mut self, now: u64, check: FocusCheck) -> Out {
         let FocusCheck {
             queue,
-            pending,
+            mut pending,
             settled,
             retapped,
         } = check;
+        self.follow_field(&mut pending);
         // Review pass 30 (M3): the text (or Deletes, or Return) of a step goes only to the
         // place it was decided and approved on: the field's places on this look must be the
         // step's (`Pending::places`: app, host, frame or page place, picker, top layer).
@@ -2535,6 +2561,39 @@ impl Session {
             self.record_failure(&pending, prompt::RESULT_FOCUS_MOVED);
         }
         self.decide(now)
+    }
+
+    /// The focusing tap brings up the keyboard: the rows under it leave the list, and a field
+    /// below them (a search field or a message composer at the bottom of the screen, where
+    /// iOS 26 has them) is listed under another number. The number is only the line it stands
+    /// on: when exactly one input is the planned one (its fingerprint, from the same raw node),
+    /// `gate` names it by its number on this screen. Anything else stays as it is, for
+    /// [`Self::focus_holds`] to refuse.
+    fn follow_field(&self, pending: &mut Pending) {
+        let Some(planned) = typed_into(&pending.action).and_then(|i| pending.before.get(i)) else {
+            return;
+        };
+        let mut same = self
+            .current
+            .screen
+            .elements
+            .iter()
+            .filter(|e| e.role.is_text_input() && e.fingerprint == planned.fingerprint);
+        let (Some(field), None) = (same.next(), same.next()) else {
+            return;
+        };
+        let mut gate = pending.gate.clone();
+        match &mut gate {
+            Action::Type {
+                element: Some(number),
+                ..
+            }
+            | Action::Clear { element: number } => *number = field.index,
+            _ => return,
+        }
+        if self.target_source(&gate) == pending.before_target_source {
+            pending.gate = gate;
+        }
     }
 
     /// Run 147: the typing's field did not take focus: a failed step, nothing typed.
@@ -2648,24 +2707,21 @@ impl Session {
 
     /// Whether the typing of `pending` may go to the focused field of the current screen:
     /// its target (a `type`'s or `clear`'s element) is the same control as planned (the same
-    /// number, identity and raw node), and no other text input has focus. A screen that
+    /// identity and raw node, see [`Self::follow_field`]), and no other text input has focus. A
+    /// screen that
     /// shows no focused input at all (focus not readable) does not refuse: the runner's own
     /// typing check and the typed-text check after typing stay.
     fn focus_holds(&self, pending: &Pending) -> bool {
-        let i = match &pending.gate {
-            Action::Type {
-                element: Some(i), ..
-            }
-            | Action::Clear { element: i } => *i,
-            _ => return true,
+        let Some(i) = typed_into(&pending.gate) else {
+            return true;
         };
         let screen = &self.current.screen;
         let Some(field) = screen.get(i) else {
             return false;
         };
-        let same = pending
-            .before
-            .get(i)
+        // `action` numbers the field as it was planned, `gate` as this screen lists it.
+        let same = typed_into(&pending.action)
+            .and_then(|planned| pending.before.get(planned))
             .is_some_and(|e| e.fingerprint == field.fingerprint)
             && self.target_source(&pending.gate) == pending.before_target_source;
         same && focus_is(screen, field.fingerprint)
@@ -3939,6 +3995,14 @@ impl Session {
         let decision = self.gate_decision(&executed, &gate, tool);
         if let Decision::Deny(reason) = &decision {
             return Err(Reject::Failed(format!("not allowed: {reason}")));
+        }
+        // Typing adds to what a field holds, and a small model that did not notice that a text
+        // arrived types it again ("NadiaNadia", then a third time). Whatever is refused above
+        // stays refused for its own reason.
+        if let Action::Type { element, text, .. } = &executed {
+            if already_typed(screen, *element, text) {
+                return Err(Reject::NotDone(prompt::RESULT_ALREADY_TYPED.to_owned()));
+            }
         }
         let described = describe(&normalized, &self.current.safe);
         // 4. How to carry it out.

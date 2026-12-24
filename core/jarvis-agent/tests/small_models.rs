@@ -479,7 +479,9 @@ fn a_loop_on_a_changing_screen_is_warned_twice_then_stopped() {
 
 /// The eval's other loop: the same message typed again and again into the same field.
 /// Typed-text verification accepts each (the text is appended after the prior text), so
-/// it is the repeat rule that sees it.
+/// it is the repeat rule that sees it. The field starts with a greeting: a field that holds
+/// exactly the text is refused at the second try already (`typing_feedback.rs`), before the
+/// repeat rule has anything to count.
 #[test]
 fn typing_the_same_text_into_the_same_field_again_is_a_loop() {
     let compose = |value: &str| {
@@ -503,7 +505,7 @@ fn typing_the_same_text_into_the_same_field_again_is_a_loop() {
             true,
         )
     };
-    let phone = Phone::new(compose(""), move |cmd, s: &Screen| match cmd {
+    let phone = Phone::new(compose("Hi! "), move |cmd, s: &Screen| match cmd {
         RunnerCommand::TypeText { text, .. } => {
             let prior = jarvis_observe::compact(s).elements[0]
                 .value
@@ -523,7 +525,7 @@ fn typing_the_same_text_into_the_same_field_again_is_a_loop() {
     );
     let third = &run.requests[3].user;
     assert!(
-        third.contains("field now \"running laterunning laterunning"),
+        third.contains("field now \"Hi!running laterunning laterunn"),
         "{third}"
     );
     assert!(third.contains("3 times in a row"), "{third}");

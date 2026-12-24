@@ -264,6 +264,9 @@ pub(crate) const RESULT_RETURN_LOCKED: &str =
 /// focused.
 pub(crate) const RESULT_NO_FOCUSED_FIELD: &str =
     "no field is focused; tap a field first (or give the field's element number)";
+/// History result: the field already holds exactly the text to type.
+pub(crate) const RESULT_ALREADY_TYPED: &str =
+    "not done: the field already holds exactly this text; go on with the result you need or the button that sends or saves it";
 /// History result: the runner never answered the command (`RunnerFailure::Unanswered`).
 pub(crate) const RESULT_UNANSWERED: &str =
     "interrupted: no answer from the phone's runner; it may or may not have happened, check the screen";

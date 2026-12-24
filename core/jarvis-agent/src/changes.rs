@@ -193,6 +193,28 @@ fn cap(s: String) -> String {
     t
 }
 
+/// What a typing changed besides its field: the Send button that came, the rows a search left.
+/// A model that is only told what its field holds searches again. What the keyboard covers has
+/// not gone, so nothing counts as gone while it is up.
+fn besides_the_field(before: &CompactScreen, after: &CompactScreen, field: u64) -> String {
+    let there = |s: &CompactScreen| -> HashSet<u64> { listed(s).map(|e| e.fingerprint).collect() };
+    let (was, is) = (there(before), there(after));
+    let missing = |e: &&Element, other: &HashSet<u64>| {
+        e.fingerprint != field && !other.contains(&e.fingerprint)
+    };
+    let new: Vec<&Element> = listed(after).filter(|e| missing(e, &was)).collect();
+    let gone = if after.keyboard_visible {
+        0
+    } else {
+        listed(before).filter(|e| missing(e, &is)).count()
+    };
+    match new.as_slice() {
+        [] if gone == 0 => String::new(),
+        [one] if gone == 0 => format!("; new {}", name(one)),
+        _ => format!("; the list changed: {} new, {gone} gone", new.len()),
+    }
+}
+
 /// What visibly changed between `before` (the prompt-safe screen the action was chosen on)
 /// and `after` (the prompt-safe screen now), for the history line of `action`.
 pub(crate) fn describe_change(
@@ -217,10 +239,11 @@ pub(crate) fn describe_change(
             .and_then(|t| after.find_by_fingerprint(t.fingerprint))
             .filter(|f| !f.secure);
         if let (Some(f), false) = (field, title_changed) {
-            return cap(match f.value.as_deref().filter(|v| !v.is_empty()) {
+            let now = match f.value.as_deref().filter(|v| !v.is_empty()) {
                 Some(v) => format!("field now {}", quoted(v)),
                 None => "field now empty".to_owned(),
-            });
+            };
+            return cap(now + &besides_the_field(before, after, f.fingerprint));
         }
     }
     let (items, churn) = element_changes(before, after);
@@ -339,10 +362,11 @@ mod reference {
                 .and_then(|t| after.find_by_fingerprint(t.fingerprint))
                 .filter(|f| !f.secure);
             if let (Some(f), false) = (field, title_changed) {
-                return cap(match f.value.as_deref().filter(|v| !v.is_empty()) {
+                let now = match f.value.as_deref().filter(|v| !v.is_empty()) {
                     Some(v) => format!("field now {}", quoted(v)),
                     None => "field now empty".to_owned(),
-                });
+                };
+                return cap(now + &besides_the_field(before, after, f.fingerprint));
             }
         }
         let (items, churn) = element_changes(before, after);
@@ -520,6 +544,43 @@ mod tests {
         );
         let out = describe_change(&typed, &field(None, true), &field(None, true));
         assert_eq!(out, "screen unchanged");
+    }
+
+    /// A typing says what else it changed: the button that came, the rows a search left. Rows
+    /// the keyboard covers are not told as gone.
+    #[test]
+    fn typing_tells_what_changed_besides_the_field() {
+        let field = |v: Option<&str>| el(9, Role::SearchField, "Search", v, 700.0, 9);
+        let row = |i: u32| {
+            let y = 100.0 + 50.0 * f64::from(i);
+            el(i, Role::Cell, &format!("Mail {i}"), None, y, u64::from(i))
+        };
+        let shown = |rows: &[u32], more: Vec<Element>, v: Option<&str>, keyboard: bool| {
+            let all = rows.iter().map(|i| row(*i)).chain(more);
+            let mut s = screen("com.apple.mobilemail", all.chain([field(v)]).collect());
+            s.keyboard_visible = keyboard;
+            s
+        };
+        let typed = Action::Type {
+            element: Some(9),
+            text: "3".into(),
+            submit: true,
+        };
+        let before = shown(&[1, 2, 3], vec![], None, false);
+        let tell = |after: &CompactScreen| describe_change(&typed, &before, after);
+        assert_eq!(
+            tell(&shown(&[3], vec![], Some("3"), false)),
+            "field now \"3\"; the list changed: 0 new, 2 gone"
+        );
+        assert_eq!(
+            tell(&shown(&[1], vec![], Some("3"), true)),
+            "field now \"3\""
+        );
+        let send = el(4, Role::Button, "Send", None, 720.0, 44);
+        assert_eq!(
+            tell(&shown(&[1], vec![send], Some("3"), true)),
+            "field now \"3\"; new Button \"Send\""
+        );
     }
 
     #[test]

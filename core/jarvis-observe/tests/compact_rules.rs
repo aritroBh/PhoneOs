@@ -784,3 +784,26 @@ fn the_return_key_label_is_a_cue_and_numbering_is_unchanged() {
         "{key}"
     );
 }
+
+/// iOS keeps the focused field clear of the keyboard, over the rows of the list, and typing
+/// into it needs no tap: its line does not say it is covered (Spotlight's field in the captured
+/// tree of probe run 134 did). Without the focus it would, and so do the rows.
+#[test]
+fn a_focused_field_is_not_called_covered() {
+    let line = |focused: bool| {
+        let row = |y: f64| button("Row", 0.0, y, 393.0, 60.0);
+        let mut field = UiNode::new(Role::SearchField, r(16.0, 300.0, 361.0, 44.0))
+            .with_label("Search")
+            .hittable(true);
+        field.focused = focused;
+        // The list is drawn after the field here, so a tap on the field would hit a row.
+        let c = compacted(vec![field, row(290.0)]);
+        let text = jarvis_observe::render(&c, 1_000);
+        text.lines()
+            .find(|l| l.contains("SearchField"))
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(line(false), "[2] SearchField \"Search\" (covered)");
+    assert_eq!(line(true), "[2] SearchField \"Search\" (focused)");
+}

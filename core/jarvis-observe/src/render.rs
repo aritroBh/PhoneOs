@@ -119,12 +119,18 @@ pub fn cover_marker(by: CoverKind) -> &'static str {
 pub const UNPLACED_MARKER: &str = " (position not known: cannot be tapped)";
 
 /// `e`'s line, with the cover marker when the screen's cues say a tap on it is refused, or
-/// the position marker when its position is not known.
+/// the position marker when its position is not known. A focused input needs no tap: iOS keeps
+/// it clear of the keyboard, over the rows of the list (Spotlight's field in probe run 134),
+/// and typing goes into it as it is.
 fn line_of(screen: &CompactScreen, e: &Element, cap: Option<usize>) -> String {
     let mut line = element_line(e, cap);
     if screen.cues.is_unplaced(e.index) {
         line.push_str(UNPLACED_MARKER);
-    } else if let Some(by) = screen.cues.cover_of(e.index) {
+    } else if let Some(by) = screen
+        .cues
+        .cover_of(e.index)
+        .filter(|_| !(e.focused && e.role.is_text_input()))
+    {
         line.push_str(cover_marker(by));
     }
     line
