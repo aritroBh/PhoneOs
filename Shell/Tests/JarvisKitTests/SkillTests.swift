@@ -52,7 +52,10 @@ struct SkillLibraryTests {
         let updated = try library.save(draft)
         #expect(updated.summary == "Evening routine")
         #expect(updated.kind == .written)
-        #expect(updated.params.map(\.name) == ["who"], "a declared parameter without a slot is kept")
+        // Was ["who"] ("a declared parameter without a slot is kept"): the skill then asked for
+        // "who" at every use, and no screen could remove it. One that never was a slot stays
+        // (WorkflowReviewTests, `leftBehind`).
+        #expect(updated.params.isEmpty, "a value whose {slot} was removed is still asked for")
 
         try library.setEnabled(false, id: "lights-out")
         let reloaded = SkillLibrary(fileURL: url)
