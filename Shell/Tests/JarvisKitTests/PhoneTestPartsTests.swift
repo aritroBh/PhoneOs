@@ -400,6 +400,8 @@ struct PhoneTestPartsTests {
             #expect(engine.alive == 1)
         }
         #expect(engine.state.withLock { $0.opens.map(\.options.threads) } == [1, 2, 4])
+        // The steps count what they use and pause themselves: the engine must not rest as well.
+        #expect(engine.state.withLock { $0.inFront } == [true, true, true])
         let requests = engine.requests
         #expect(requests[0].user != requests[1].user, "the prompt before would not be read again")
         #expect(engine.threads == [PhoneTestModelLoad.threadName], "\(engine.threads)")

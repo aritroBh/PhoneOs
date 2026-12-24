@@ -179,6 +179,9 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
                 contextTokens: model.entry.windowTokens, threads: UInt32(max(threads, 1)), template: model.entry.template.core
             ))
             guard model.isStill(stamp) else { throw WrongModelFile() }
+            // The steps decide when it works and when it pauses, also behind another app: the
+            // engine must not rest by itself in between.
+            opened.setInFront(inFront: true)
             _ = try opened.warmUp(system: Self.system)
             state.withLock { $0.open = Open(threads: threads, model: opened) }
         }
