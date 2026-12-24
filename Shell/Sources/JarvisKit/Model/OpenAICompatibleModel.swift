@@ -116,6 +116,9 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
 
     /// Seconds a warm-up may take.
     static let warmUpTimeout: TimeInterval = 5
+    /// The most of an answer that is read. One action is a few hundred characters of JSON; a
+    /// server that never stops writing must not take the phone's memory.
+    static let maxResponseBytes = 4 * 1_048_576
 
     /// A client. `screenshots` must be the store the `SessionDriver` writes to.
     public init(
@@ -127,7 +130,7 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         self.configuration = configuration
         self.screenshots = screenshots
         self.annotator = annotator
-        self.transport = transport ?? URLSessionTransport(timeout: configuration.timeout)
+        self.transport = transport ?? URLSessionTransport(timeout: configuration.timeout, maxResponseBytes: Self.maxResponseBytes)
     }
 
     public func generate(_ request: ModelRequest) async throws -> String {
@@ -183,6 +186,8 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
             (data, response) = try await transport.send(http)
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as HTTPTransportError where error.isAnAnswer {
+            throw ModelError.malformedResponse(error.description)
         } catch {
             throw ModelError.transport(String(describing: error))
         }

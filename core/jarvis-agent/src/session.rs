@@ -3237,7 +3237,9 @@ impl Session {
             self.exposed.insert(FlowContext::Memory);
         }
         self.last_repeat_key = None;
-        if action.is_ui() || matches!(action, Action::Look) {
+        // The owner's question counts too: a model that keeps asking the same thing on the same
+        // screen had the owner answer it once per step, 40 times, until the budget ended it.
+        if action.is_ui() || matches!(action, Action::Look | Action::AskUser { .. }) {
             let key = (self.current.hash, asked);
             self.last_repeat_key = Some(key.clone());
             let count = self.repeats.entry(key).or_insert(0);

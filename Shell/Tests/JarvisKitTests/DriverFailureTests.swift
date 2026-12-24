@@ -16,7 +16,10 @@ struct DriverFailureTests {
         #expect(updates.contains(.ioFailed(.act, message: "runner connection reset", willRetry: false)))
         let failedAct = updates.contains { update in
             if case .effectCompleted(.act, .actResult(let r)) = update {
-                return !r.ok && r.error == "runner connection reset"
+                // It said "runner connection reset" only. The model read "failed: runner
+                // connection reset" and took it for "it did not happen", while the command may
+                // well have reached the phone before the connection went.
+                return !r.ok && r.error == "no answer, so it may have happened; check the screen (runner connection reset)"
             }
             return false
         }

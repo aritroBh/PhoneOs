@@ -109,6 +109,9 @@ public actor SessionDriver {
     private var strictUnlockWait = false
     private static let shortUnlockWait: Duration = .seconds(1)
     private static let suspectWindow: Duration = .seconds(10)
+    /// A look that failed only after this share (one n-th) of `observeTimeout` is not
+    /// repeated by the driver: a runner that hangs would cost every deadline three times.
+    private static let slowLookShare = 4
     /// The number of the effect being carried out (names the Live view's frames).
     private var currentEffectNumber = 0
     /// A Live view frame of the last observation, kept only once the core's answer to that
@@ -267,6 +270,7 @@ public actor SessionDriver {
         let attempts = max(1, configuration.observeAttempts)
         var lastError = "no attempt made"
         for attempt in 1...attempts {
+            let began = wallClock.now
             do {
                 // Exactly what the core asked for, whatever the Live view option says.
                 let observation = try await io(.observe, configuration.observeTimeout) {
@@ -284,7 +288,11 @@ public actor SessionDriver {
                 return stop(.cancelled)
             } catch {
                 lastError = describe(error)
-                let retry = attempt < attempts
+                // Trying again at once helps against a connection that broke. After a look
+                // that took a good part of its deadline to fail it only makes the owner wait
+                // for that deadline again: the core looks again itself, and counts.
+                let slow = wallClock.now - began >= configuration.observeTimeout / Self.slowLookShare
+                let retry = attempt < attempts && !slow
                 emit(.ioFailed(.observe, message: lastError, willRetry: retry))
                 guard retry else { break }
                 let delay = configuration.observeRetryDelay
@@ -329,9 +337,12 @@ public actor SessionDriver {
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
         } catch {
+            // No answer is not a "no": the command may have reached the phone before the
+            // runner went silent. The model hears that first (the core cuts the text), so it
+            // looks before it decides to do it again.
             let message = describe(error)
             emit(.ioFailed(.act, message: message, willRetry: false))
-            return .actResult(result: RunnerResult(ok: false, error: message))
+            return .actResult(result: RunnerResult(ok: false, error: Self.unansweredCommand(message)))
         }
     }
 
@@ -681,6 +692,11 @@ public actor SessionDriver {
 
     private func emit(_ update: DriverUpdate) {
         continuation.yield(update)
+    }
+
+    /// What the core is told when a command got no answer (`message`: why).
+    static func unansweredCommand(_ message: String) -> String {
+        "no answer, so it may have happened; check the screen (\(message))"
     }
 
     private func describe(_ error: any Error) -> String {

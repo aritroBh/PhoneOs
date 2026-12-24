@@ -56,6 +56,18 @@ public enum IOKind: String, Sendable, Equatable, CaseIterable {
     case attention
     /// The Live view's best-effort screenshot (never reported as an IO failure).
     case viewerScreenshot
+
+    /// Who or what the driver was waiting for, in words for the owner.
+    var awaited: String {
+        switch self {
+        case .observe, .act, .lockState, .viewerScreenshot: "the runner"
+        case .infer: "the model"
+        case .tool: "the tool"
+        case .confirm, .answer, .attention: "the owner"
+        case .saveMemory: "the memory file"
+        case .awaitUnlock: "the lock"
+        }
+    }
 }
 
 /// How a run ended.

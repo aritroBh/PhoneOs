@@ -56,6 +56,8 @@ final class LoopCtrlRPCClient: Sendable {
             (data, response) = try await transport.send(sealed)
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as HTTPTransportError where error.isAnAnswer {
+            throw LoopCtrlError.malformedResponse(method: method, reason: error.description)
         } catch {
             throw LoopCtrlError.transport(String(describing: error))
         }
