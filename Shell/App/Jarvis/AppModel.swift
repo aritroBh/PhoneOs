@@ -704,8 +704,8 @@ final class AppModel: ObservableObject {
                              appActive: appIsActive)
     }
 
-    /// The wireframe of the evaluated screen (the "Layout from the app's data" / "Layout
-    /// from the runner's text" backdrop).
+    /// The outline of the evaluated screen (the "Outline of the screen" / "Outline, less
+    /// certain" backdrop).
     func approvalScreen(_ preview: ApprovalPreview) -> CoreViewerScreen? {
         viewer.screen(id: preview.screenId)
     }
@@ -1214,6 +1214,9 @@ final class AppModel: ObservableObject {
     func name(ofApp bundleId: String) -> String {
         appAccess.first { $0.bundleId == bundleId }?.name ?? bundleId
     }
+
+    /// How a run ended, in the owner's words.
+    func outcomeText(_ summary: String) -> String { OwnerText.outcome(summary, appName: name(ofApp:)) }
 
     // MARK: - Away mode
 

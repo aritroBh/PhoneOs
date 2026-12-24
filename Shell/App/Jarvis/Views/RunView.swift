@@ -228,6 +228,7 @@ private struct UnlockCard: View {
 
 /// The finished run: status in icon, colour and words.
 private struct ResultCard: View {
+    @EnvironmentObject private var model: AppModel
     var result: RunResult
 
     private var success: Bool { result.outcome.status == .success }
@@ -246,7 +247,7 @@ private struct ResultCard: View {
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityIdentifier("run.status")
             }
-            Text(result.outcome.summary)
+            Text(model.outcomeText(result.outcome.summary))
                 .font(Theme.body)
                 .foregroundStyle(Theme.textSoft)
                 .accessibilityIdentifier("run.result")

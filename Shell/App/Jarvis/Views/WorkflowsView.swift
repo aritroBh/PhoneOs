@@ -448,7 +448,7 @@ struct WorkflowDetailView: View {
                                 .foregroundStyle(outcome.status.isGood ? Theme.connected : Theme.errorText)
                             Text(outcome.status.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                         }
-                        Text(outcome.summary).font(Theme.body).foregroundStyle(Theme.textSoft)
+                        Text(model.outcomeText(outcome.summary)).font(Theme.body).foregroundStyle(Theme.textSoft)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(Theme.gutter)
@@ -994,7 +994,7 @@ struct WorkflowRunView: View {
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityIdentifier("workflow.run.status")
             }
-            Text(outcome.summary)
+            Text(model.outcomeText(outcome.summary))
                 .font(Theme.body)
                 .foregroundStyle(Theme.textSoft)
                 .fixedSize(horizontal: false, vertical: true)

@@ -197,7 +197,7 @@ private struct ActivityRow: View {
                     Text(meta).font(Theme.meta).foregroundStyle(Theme.textSecondary)
                     // Why it did not work out; what a task did is in its words already.
                     if record.status != .success, !record.summary.isEmpty {
-                        Text(record.summary).font(Theme.meta).foregroundStyle(Theme.textSoft).lineLimit(4)
+                        Text(model.outcomeText(record.summary)).font(Theme.meta).foregroundStyle(Theme.textSoft).lineLimit(4)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
