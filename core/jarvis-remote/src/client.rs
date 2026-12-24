@@ -38,7 +38,7 @@ use crate::pairing::parse_code;
 use crate::permissions::remotely_approvable;
 use crate::store::clean_name;
 use crate::text::clean_text;
-use crate::viewer::{ViewerEvent, ViewerMessage, ViewerRequest};
+use crate::viewer::{ViewerEndReason, ViewerEvent, ViewerMessage, ViewerRequest};
 use jarvis_viewer::delta::{peek, Admit, DeltaClass, DeltaError, StreamCursor};
 
 /// What a remote keeps after pairing. Contains the device key: store it in the platform
@@ -466,6 +466,13 @@ impl RemoteClient {
     ) -> Result<(), ClientError> {
         let (part, parts) = match &msg {
             ViewerMessage::ViewerSnapshot { part, parts, .. } => (Some(*part), *parts),
+            // The phone says "stopped" only as its answer to a stop, and this side's stop
+            // ends the watch here at once. So while it watches, the answer belongs to a stop
+            // sent before the newest start (both tapped within one round trip): the stream
+            // that start asked for goes on.
+            ViewerMessage::ViewerEnded {
+                reason: ViewerEndReason::Stopped,
+            } if self.viewer.watching => return Ok(()),
             ViewerMessage::ViewerEnded { reason } => {
                 self.viewer.watching = false;
                 out.viewer.push(ViewerEvent::Ended { reason: *reason });
@@ -662,7 +669,6 @@ fn clean_entries(entries: Vec<CatalogEntry>) -> Vec<CatalogEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::viewer::ViewerEndReason;
 
     /// A client established on a channel, and the phone's end of it.
     fn pair_of_channels() -> (RemoteClient, Channel) {
