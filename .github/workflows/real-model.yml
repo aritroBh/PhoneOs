@@ -107,9 +107,11 @@ jobs:
       - name: Bootstrap (Rust core, bindings, xcframework)
         if: ${{ !contains(env.ARGUMENTS, '--measure-only') }}
         timeout-minutes: 45
-        run: |
-          command -v xcodegen >/dev/null || brew install xcodegen
-          Shell/scripts/bootstrap.sh
+        run: Shell/scripts/bootstrap.sh
+
+      - name: Install xcodegen
+        if: ${{ !contains(env.ARGUMENTS, '--measure-only') }}
+        run: Shell/scripts/install-xcodegen.sh
 
       - name: Real tasks
         id: tasks
