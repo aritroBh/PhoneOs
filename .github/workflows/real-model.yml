@@ -1,0 +1,165 @@
+name: real-model
+
+# A real local model does real tasks in real iOS apps on the simulator: RealModelAgentTests, run
+# by Shell/scripts/real-model-qa.sh (the same command runs on a developer Mac). The results are
+# in docs/REAL-TASKS.md.
+#
+# Started by hand, or by a push that changes the files of this test. Never on every push: GitHub
+# is short of Macs, and a run holds one for a long time. Standard machines only (free for a
+# public repository); labels ending in -large or -xlarge cost money.
+on:
+  push:
+    paths:
+      - ".github/workflows/real-model.yml"
+      - "Shell/scripts/real-model-qa.sh"
+      - "Shell/scripts/real-model-host.py"
+      - "Shell/App/JarvisUITests/RealModel*.swift"
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: Runner label
+        type: choice
+        options: [xcode-27, macos-26, macos-26-intel]
+        default: xcode-27
+      arguments:
+        description: Arguments for real-model-qa.sh (see its --help), e.g. --rounds 3
+        type: string
+        default: ""
+
+concurrency:
+  group: real-model-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The file's SHA-256 (real-model-qa.sh checks it on every run) is its name and the cache's key.
+  MODEL_SHA256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_ENV_HINTS: "1"
+
+jobs:
+  real-model:
+    name: real-model (${{ matrix.machine }})
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.machine) || '["xcode-27", "macos-26", "macos-26-intel"]') }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARGUMENTS: ${{ github.event_name == 'workflow_dispatch' && inputs.arguments || '--measure-only' }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Environment
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          printf '%s\n' /Applications/Xcode*.app
+          python3 -I Shell/scripts/real-model-host.py machine
+
+      # Package.swift declares iOS 26: Xcode 27 when it is there, else the image's own from 26 on.
+      - name: Select Xcode
+        run: |
+          for app in /Applications/Xcode_27.2.app "$(xcode-select -p | sed 's|/Contents/Developer$||')"; do
+            [ -d "$app" ] || continue
+            major="$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')"
+            if [ "${major:-0}" -ge 26 ]; then
+              echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
+              echo "using $app"
+              exit 0
+            fi
+          done
+          echo "::error::no Xcode 26 or newer"
+          exit 1
+
+      - name: Model from an earlier run
+        id: model
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/jarvis-models/${{ env.MODEL_SHA256 }}.gguf
+          key: model-${{ env.MODEL_SHA256 }}
+
+      - name: Rust targets
+        if: ${{ !contains(env.ARGUMENTS, '--measure-only') }}
+        working-directory: core
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ !contains(env.ARGUMENTS, '--measure-only') }}
+        with:
+          workspaces: core
+          shared-key: ${{ matrix.machine == 'xcode-27' && 'ios-27' || 'ios' }}
+          save-if: false
+
+      - name: Bootstrap (Rust core, bindings, xcframework)
+        if: ${{ !contains(env.ARGUMENTS, '--measure-only') }}
+        timeout-minutes: 20
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          Shell/scripts/bootstrap.sh
+
+      - name: Real tasks
+        id: tasks
+        timeout-minutes: 210
+        # Unquoted on purpose: a list of arguments, written by whoever may start this workflow.
+        run: Shell/scripts/real-model-qa.sh --skip-bootstrap $ARGUMENTS
+
+      # Before anything can fail the job for good: the cache's own "save at the end" runs only
+      # after a successful job, and a failed task is no reason to fetch 2.7 GB again.
+      - name: Keep the model for the next run
+        if: always() && steps.model.outputs.cache-hit != 'true' && hashFiles('Shell/build/real-model/llama-version.txt') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/jarvis-models/${{ env.MODEL_SHA256 }}.gguf
+          key: model-${{ env.MODEL_SHA256 }}
+
+      # In the log itself: whoever looks into a failure reads job logs, not artifacts.
+      - name: Results
+        if: always()
+        run: |
+          out=Shell/build/real-model
+          for f in "$out"/machine-before.txt "$out"/measure.txt "$out"/real-tasks.md; do
+            [ -f "$f" ] && { echo "::group::$f"; cat "$f"; echo "::endgroup::"; }
+          done
+          for f in "$out"/build/xcodebuild-build.log "$out"/round-*/xcodebuild-test.log; do
+            [ -f "$f" ] || continue
+            echo "::group::errors in $f"
+            grep -E "error:|Test Case .* (failed|skipped)|\*\* (BUILD|TEST).* FAILED" "$f" | sort -u | head -n 80 || true
+            echo "::endgroup::"
+          done
+          for f in "$out"/llama-*.log; do
+            [ -f "$f" ] && { echo "::group::end of $f"; tail -n 40 "$f"; echo "::endgroup::"; }
+          done
+          exit 0
+
+      - name: Zip result bundles
+        if: always()
+        run: |
+          for b in Shell/build/real-model/*/*.xcresult; do
+            [ -d "$b" ] || continue
+            ditto -c -k --sequesterRsrc --keepParent "$b" "$b.zip"
+          done
+          exit 0
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: real-model-${{ github.run_number }}-${{ matrix.machine }}
+          path: |
+            Shell/build/real-model/**
+            !Shell/build/real-model/*/*.xcresult
+            !Shell/build/real-model/*/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 30

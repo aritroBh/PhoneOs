@@ -4,6 +4,15 @@ import Security
 import Synchronization
 import JarvisKit
 
+/// The names Jarvis's secrets are kept under. They are labels inside this app's own part of the
+/// Keychain, which no other app can read; they are not bundle ids, so they stay the same under
+/// whatever id Jarvis is installed.
+enum KeychainService {
+    static let remote = "jarvis.remote"
+    static let controller = "jarvis.controller"
+    static let runner = "jarvis.runner"
+}
+
 /// Remote control's state in the Keychain: a generic password per key, readable after the
 /// first unlock (so remote control works while the phone is locked), never synchronized,
 /// never written anywhere else. Errors carry the OSStatus only, never the value.
@@ -13,7 +22,7 @@ struct KeychainSecretStore: SecretStore {
         var description: String { "Keychain error \(status)" }
     }
 
-    var service = "dev.jarvis.app.remote"
+    var service = KeychainService.remote
 
     private func base(_ key: String) -> [String: Any] {
         [

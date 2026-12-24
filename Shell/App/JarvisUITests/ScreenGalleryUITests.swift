@@ -20,7 +20,8 @@ class ScreenGalleryUITests: XCTestCase {
     }
 
     @MainActor func testAsk() { walk(GalleryScreens.ask) }
-    @MainActor func testRun() { walk(GalleryScreens.run) }
+    // Not `testRun`: every XCTestCase already has a property of that name.
+    @MainActor func testRunStates() { walk(GalleryScreens.run) }
     @MainActor func testQuestions() { walk(GalleryScreens.questions) }
     @MainActor func testSkills() { walk(GalleryScreens.skills) }
     @MainActor func testWorkflows() { walk(GalleryScreens.workflows) }
