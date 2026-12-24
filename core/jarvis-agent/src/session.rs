@@ -421,6 +421,16 @@ fn settles(action: &Action) -> bool {
     )
 }
 
+/// `text` without case, punctuation and spacing, to tell whether two questions are one.
+fn same_words(text: &str) -> String {
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<String> = words
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    words.join(" ")
+}
+
 /// The number of the field a `type` or `clear` names.
 fn typed_into(action: &Action) -> Option<u32> {
     match action {
@@ -565,6 +575,9 @@ pub struct Session {
     /// The screens the model has read, the last one of each place (`Settings > Wi-Fi`): a step
     /// that leads back to one says what is different there ([`describe_return`]).
     read: BTreeMap<String, Arc<CompactScreen>>,
+    /// The model's last question while nothing was done since its answer: the owner is not
+    /// asked the same thing twice in a row.
+    asked: Option<String>,
     stuck_hinted: bool,
     vision_hash: Option<u64>,
     last_request_vision: bool,
@@ -829,6 +842,7 @@ impl Session {
             repeats: BTreeMap::new(),
             left: BTreeMap::new(),
             read: BTreeMap::new(),
+            asked: None,
             stuck_hinted: false,
             vision_hash: None,
             last_request_vision: false,
@@ -3498,6 +3512,7 @@ impl Session {
                 question,
                 described,
             }) => {
+                self.asked = Some(same_words(&question));
                 self.state = State::AwaitingAnswer { described };
                 Out::ask_user(question)
             }
@@ -4020,6 +4035,10 @@ impl Session {
         // 4. How to carry it out.
         let exec = match &executed {
             Action::AskUser { question } => {
+                let again = same_words(&clean(question, 300));
+                if self.asked.as_ref() == Some(&again) {
+                    return Err(Reject::NotDone(prompt::RESULT_JUST_ANSWERED.to_owned()));
+                }
                 return Ok(Prepared::Ask {
                     question: clean(question, 300),
                     described,
@@ -5418,6 +5437,7 @@ impl Session {
             pending.source == Source::Replay,
         );
         self.budget.record_success();
+        self.asked = None;
         self.log_step(&pending.action, true);
         let from = screen_hash(&pending.before);
         if pending.source == Source::Model && from != self.current.hash {

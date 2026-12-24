@@ -293,6 +293,9 @@ pub(crate) const RESULT_RETURN_LOCKED: &str =
 /// focused.
 pub(crate) const RESULT_NO_FOCUSED_FIELD: &str =
     "no field is focused; tap a field first (or give the field's element number)";
+/// History result: the model asks the owner what they have just answered.
+pub(crate) const RESULT_JUST_ANSWERED: &str =
+    "not asked: the owner has just answered this question; go on with that answer, find another way, or use fail";
 /// History result: the field already holds exactly the text to type.
 pub(crate) const RESULT_ALREADY_TYPED: &str =
     "not done: the field already holds exactly this text; go on with the result you need or the button that sends or saves it";
