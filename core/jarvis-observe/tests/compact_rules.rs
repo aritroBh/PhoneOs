@@ -860,3 +860,77 @@ fn a_focused_field_is_not_called_covered() {
     assert_eq!(line(false), "[2] SearchField \"Search\" (covered)");
     assert_eq!(line(true), "[2] SearchField \"Search\" (focused)");
 }
+
+/// A list of reminders: every row starts with the same button. Its line names the row, or a
+/// model that reads "Mark as completed", "Pay rent", "Mark as completed" takes the wrong one of
+/// the two. A button that is there once needs no name, and gets none.
+#[test]
+fn buttons_that_read_the_same_name_their_row() {
+    let row = |title: &str, y: f64| {
+        UiNode::new(Role::Cell, r(0.0, y, 393.0, 48.0)).with_children(vec![other(vec![
+            button("Mark as completed", 16.0, y + 10.0, 24.0, 24.0),
+            label(title, 56.0, y + 12.0),
+            button("Details", 350.0, y + 10.0, 24.0, 24.0),
+        ])])
+    };
+    let lines = |rows: Vec<UiNode>| {
+        let text = jarvis_observe::render(&compacted(rows), 4_000);
+        text.lines().skip(1).map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        lines(vec![row("Pay rent", 100.0), row("Water the plants", 150.0)]),
+        [
+            "[1] Button \"Mark as completed\" for \"Pay rent\"",
+            "[2] StaticText \"Pay rent\"",
+            "[3] Button \"Details\" for \"Pay rent\"",
+            "[4] Button \"Mark as completed\" for \"Water the plants\"",
+            "[5] StaticText \"Water the plants\"",
+            "[6] Button \"Details\" for \"Water the plants\"",
+        ]
+    );
+    assert_eq!(
+        lines(vec![row("Pay rent", 100.0)])[0],
+        "[1] Button \"Mark as completed\""
+    );
+}
+
+/// A tab that reads like the back button (captured: the Playground's "Toggles" screen) is not
+/// named after the tab beside it: only words name a row.
+#[test]
+fn a_tab_is_not_named_after_its_neighbour() {
+    let c = compacted(vec![
+        other(vec![button("Playground", 20.0, 62.0, 44.0, 44.0)]),
+        UiNode::new(Role::TabBar, r(0.0, 770.0, 393.0, 82.0)).with_children(vec![
+            button("Playground", 25.0, 780.0, 90.0, 54.0),
+            button("Ask", 120.0, 780.0, 90.0, 54.0),
+        ]),
+    ]);
+    assert_eq!(labels(&c), ["Playground", "Playground", "Ask"]);
+    assert!(c.cues.named_by.is_empty(), "{:?}", c.cues);
+}
+
+/// Rows without cells, all in one container (a web page's list): the text on the same line
+/// names the button, and a button with no text near it stays as it is.
+#[test]
+fn in_a_flat_list_the_text_beside_a_button_names_it() {
+    let mut kids = Vec::new();
+    for (name, y) in [("Oat milk", 100.0), ("Rye bread", 170.0), ("Butter", 240.0)] {
+        kids.push(label(name, 16.0, y));
+        kids.push(button("Add", 300.0, y - 8.0, 60.0, 36.0));
+    }
+    kids.push(button("Add", 300.0, 600.0, 60.0, 36.0));
+    let c = compacted(kids);
+    let names: Vec<Option<&str>> = c
+        .elements
+        .iter()
+        .filter(|e| e.label == "Add")
+        .map(|e| {
+            let by = c.cues.row_name_of(e.index)?;
+            c.get(by).map(|n| n.label.as_str())
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [Some("Oat milk"), Some("Rye bread"), Some("Butter"), None]
+    );
+}

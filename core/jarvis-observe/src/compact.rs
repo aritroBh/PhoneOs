@@ -41,12 +41,13 @@
 //! say (`Wool socks, trash`): the tap lands there, so that is what classification and the
 //! owner's question read.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ptr;
 use std::rc::Rc;
 
 use jarvis_proto::{
-    BarNode, CompactScreen, Element, RawInput, RawNode, Rect, Role, Screen, ScreenCues, UiNode,
+    BarNode, CompactScreen, Element, NamedBy, RawInput, RawNode, Rect, Role, Screen, ScreenCues,
+    UiNode,
 };
 
 use crate::fingerprint::{identity_key, FingerprintAssigner};
@@ -1136,9 +1137,11 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut slots: Vec<Option<(Cand, Rect)>> = kept.into_iter().map(Some).collect();
     let mut elements = Vec::with_capacity(slots.len());
     let mut sources = Vec::with_capacity(slots.len());
+    let mut groups = Vec::with_capacity(slots.len());
     for i in reading_order(&frames) {
         if let Some((c, frame)) = slots.get_mut(i).and_then(Option::take) {
             sources.push(c.source);
+            groups.push(c.group);
             elements.push(Element {
                 index: u32::try_from(elements.len() + 1).unwrap_or(u32::MAX),
                 role: c.role,
@@ -1187,6 +1190,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         })
         .map(|(e, _)| e.index)
         .collect();
+    screen_out.cues.named_by = row_names(&screen_out.elements, &groups);
     // Which listed controls a tap would be refused for (the tap path's own decision).
     screen_out.cues.covered = crate::cover::covered_controls(
         &screen_out,
@@ -1229,6 +1233,53 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         webviews,
     }
 }
+
+/// How many places in the list the element that names a control's row may stand from it.
+const ROW_NAME_REACH: usize = 4;
+/// How far apart (points) their centres may be: less than a row's usual height (44), because the
+/// rows of a flat list share one container, and so do a back button and the large title under it.
+const ROW_NAME_DISTANCE: f64 = 40.0;
+
+/// Controls that read the same as another listed one, each with the element that names its row:
+/// of its cell-mates or siblings (`groups`, by position), the nearest text, link or picture whose
+/// words are on the screen once (a button beside it, like the next tab of a tab bar, is no
+/// name). In a list of reminders every row starts with "Mark as completed", and a model
+/// that read the button above and the one below a title took the wrong one.
+fn row_names(elements: &[Element], groups: &[usize]) -> Vec<NamedBy> {
+    let mut times: HashMap<(&Role, &str), u32> = HashMap::new();
+    for e in elements {
+        *times.entry((&e.role, e.label.as_str())).or_insert(0) += 1;
+    }
+    let once = |e: &Element| times.get(&(&e.role, e.label.as_str())) == Some(&1);
+    let name = |e: &Element| {
+        let words = matches!(
+            e.role,
+            Role::StaticText | Role::Link | Role::Image | Role::Cell
+        );
+        (words || e.role.is_text_input()) && !e.label.is_empty() && once(e)
+    };
+    let named = elements.iter().zip(groups).enumerate();
+    named
+        .filter(|(_, (e, _))| {
+            let pressed = e.role.is_interactive() && !e.role.is_text_input() && e.enabled;
+            pressed && e.role != Role::Cell && !e.label.is_empty() && !once(e)
+        })
+        .filter_map(|(at, (e, group))| {
+            let y = e.frame.center().y;
+            let near = elements
+                .iter()
+                .zip(groups)
+                .skip(at.saturating_sub(ROW_NAME_REACH));
+            near.take(at.min(ROW_NAME_REACH) + 1 + ROW_NAME_REACH)
+                .filter(|(o, g)| *g == group && name(o))
+                .map(|(o, _)| ((o.frame.center().y - y).abs(), o.index))
+                .filter(|(away, _)| *away <= ROW_NAME_DISTANCE)
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                .map(|(_, by)| NamedBy { index: e.index, by })
+        })
+        .collect()
+}
+
 /// Whether a raw node (not a web view) is content of its own for the structural-wrapper
 /// test: a label, a shown value or a control role. A scroll view's indicator ("Vertical
 /// scroll bar, 1 page": WebKit puts two beside the innermost of Safari's wrappers) is the
