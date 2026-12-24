@@ -14,7 +14,7 @@ struct FirstRunView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            // A new page starts at its top.
+            // A new page starts at its top, and so does the one with the first task's result.
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     ScreenTitle(title: page.title.text, subtitle: page.intro.text, identifier: "firstRun.title")
@@ -28,7 +28,7 @@ struct FirstRunView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
-            .id(step)
+            .id("\(step) \(model.setup.tryIt != nil)")
             FirstRunButtons()
         }
         .screenBackground()

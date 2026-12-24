@@ -63,6 +63,8 @@ public struct RunActivityState: Sendable, Equatable {
 public struct RunActivityTracker: Sendable, Equatable {
     /// Names the run (Stop carries it back); `nil` before the first one.
     public private(set) var run: String?
+    /// When it began.
+    public private(set) var startedAt = Date()
     /// How it ended, once it has.
     public private(set) var ended: RunActivityState.Phase?
     /// The run waits for the owner to unlock the phone.
@@ -148,10 +150,11 @@ public protocol RunActivityPort: Sendable {
     /// Takes every activity of Jarvis's off the phone at once, whoever started it: those of a
     /// Jarvis that was closed, and an ended one that still shows its result.
     func removeAll() async
-    /// Starts showing `state` for `run`. Throws when iOS refuses (off in Settings; it allows a
-    /// start only while the app is in front).
-    func start(run: String, _ state: RunActivityState, staleAfter: Duration) async throws
-    /// `staleAfter`: from then on iOS marks what it shows as out of date.
+    /// Starts showing `state` for `run`, which began at `since`. Throws when iOS refuses (off in
+    /// Settings; it allows a start only while the app is in front).
+    func start(run: String, since: Date, _ state: RunActivityState, staleAfter: Duration) async throws
+    /// `staleAfter`: from then on iOS marks what it shows as out of date. iOS may drop an update,
+    /// or the end, from the background without an error.
     func update(_ state: RunActivityState, staleAfter: Duration) async
     /// Ends it with `state`, which iOS takes away after `dismissAfter`.
     func end(_ state: RunActivityState, dismissAfter: Duration) async
@@ -163,24 +166,27 @@ public protocol RunActivityPort: Sendable {
 public final class RunActivityController {
     /// Between two updates.
     public static let minGap: Duration = .seconds(1)
-    /// When Jarvis was suspended or closed nobody updates the activity any more; iOS then marks
-    /// it as out of date, and it says that there is no news instead of "Working". While Jarvis
-    /// runs, the same state is sent again every `refreshEvery`.
-    public static let staleAfter: Duration = .seconds(90)
-    static let refreshEvery: Duration = .seconds(30)
+    /// How long what the activity shows counts as the present. After that iOS marks it as out of
+    /// date, and it says only since when the task runs, which iOS counts by itself. Short,
+    /// because iOS is reported to drop everything an app says that runs behind others only by
+    /// playing sound: the state in which Jarvis left the front must not stay up as the state of
+    /// now, and neither must that of a Jarvis that was suspended or closed. While Jarvis's word
+    /// arrives, the same state is told again every `refreshEvery`.
+    public static let staleAfter: Duration = .seconds(15)
+    static let refreshEvery: Duration = .seconds(5)
     /// How long the result stays on the lock screen: long enough to be seen by an owner who
     /// has put the phone down, gone before the next hour.
     public static let dismissAfter: Duration = .seconds(300)
 
     private enum Wish: Equatable {
         case nothing
-        case shown(run: String, RunActivityState)
+        case shown(run: String, since: Date, RunActivityState)
         case over(run: String, RunActivityState)
     }
 
     private enum Step {
         case removeAll
-        case start(run: String, RunActivityState)
+        case start(run: String, since: Date, RunActivityState)
         case update(RunActivityState)
         case end(RunActivityState, dismissAfter: Duration)
     }
@@ -218,9 +224,9 @@ public final class RunActivityController {
     /// At launch: whatever a closed Jarvis left on the lock screen goes.
     public func start() { carryOut() }
 
-    /// The newest state of `run`. A final one ends the activity.
-    public func show(_ state: RunActivityState, for run: String) {
-        wish = state.phase.isOver ? .over(run: run, state) : .shown(run: run, state)
+    /// The newest state of `run`, which began at `since`. A final one ends the activity.
+    public func show(_ state: RunActivityState, for run: String, since: Date = Date()) {
+        wish = state.phase.isOver ? .over(run: run, state) : .shown(run: run, since: since, state)
         carryOut()
     }
 
@@ -249,11 +255,11 @@ public final class RunActivityController {
         case .nothing:
             guard let shown else { return nil }
             return .end(shown, dismissAfter: .zero)
-        case .shown(let run, let state):
-            guard shownRun == run, let shown else { return refusedRun == run ? nil : .start(run: run, state) }
-            let since = now &- toldAtMs
-            guard since >= Self.minGap.wholeMilliseconds else { return nil }
-            let isDue = state != shown || again || since >= Self.refreshEvery.wholeMilliseconds
+        case .shown(let run, let since, let state):
+            guard shownRun == run, let shown else { return refusedRun == run ? nil : .start(run: run, since: since, state) }
+            let age = now &- toldAtMs
+            guard age >= Self.minGap.wholeMilliseconds else { return nil }
+            let isDue = state != shown || again || age >= Self.refreshEvery.wholeMilliseconds
             return isDue ? .update(state) : nil
         case .over(let run, let state):
             // One that was never shown is not started only to say that it is over.
@@ -276,11 +282,11 @@ public final class RunActivityController {
         case .removeAll:
             clean = true
             await port.removeAll()
-        case .start(let run, let state):
+        case .start(let run, let since, let state):
             // The result of the run before may still be up: only one is ever shown.
             await port.removeAll()
             do {
-                try await port.start(run: run, state, staleAfter: Self.staleAfter)
+                try await port.start(run: run, since: since, state, staleAfter: Self.staleAfter)
                 (shownRun, shown, toldAtMs, again) = (run, state, clock.nowMs(), false)
             } catch {
                 (shownRun, shown, refusedRun) = (nil, nil, run)

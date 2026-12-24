@@ -83,6 +83,8 @@ enum GalleryScreens {
 
     static let control: [GalleryScreen] = [
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
+        .start("about", .tab("Control"), .tap("control.about"), .wait("about.title")),
+        .then("about-licence", .tap("about.part.aead"), .wait("about.licence.text")),
     ]
 
     static let connections: [GalleryScreen] = [

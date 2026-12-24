@@ -412,8 +412,12 @@ public actor SessionDriver {
             return .actResult(result: checked.result)
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
-        } catch let error where error is Suspended || error is CommandOutdated {
-            return .actResult(result: RunnerResult(ok: false, error: Self.givenUp))
+        } catch is Suspended {
+            // It had left already, so it may have happened. The core hears of a missed lock
+            // instead and looks again (`afterSuspension`); this is what the owner sees.
+            return .actResult(result: .unanswered(Self.givenUp))
+        } catch let error as CommandOutdated {
+            return .actResult(result: RunnerResult(ok: false, error: describe(error)))
         } catch {
             // No answer is not a "no": the command may have reached the phone before the
             // runner went silent. The core tells the model so and does not count on it.
@@ -434,7 +438,7 @@ public actor SessionDriver {
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
         } catch is Suspended {
-            return .toolResult(result: ToolResult(ok: false, output: "", error: Self.givenUp))
+            return .toolResult(result: ToolResult(ok: false, output: "", error: Self.unansweredTool(Self.givenUp)))
         } catch {
             // As for a command: a tool that did not answer may have done it.
             let message = describe(error)

@@ -14,13 +14,22 @@ struct ConnectionsScreen: Equatable {
     var asking: Set<ConnectionGroup> = []
     /// Groups that stayed off because iOS did not allow them, until the next touch.
     var refused: Set<ConnectionGroup> = []
+    /// The alarms and timers Jarvis set that have not rung yet.
+    var alarms: [SetAlarm] = []
+    /// Why the last touch on Cancel did nothing.
+    var alarmProblem: String?
 }
 
 extension AppModel {
     /// The playground gets a phone in memory: no permission is asked for and nothing of the
     /// owner's is read, unless a test wants the simulator's own (`-jarvis-real-connections`).
     static func makeNativeToolkit(_ launch: LaunchOptions, _ paths: JarvisPaths) -> NativeToolkit {
-        if launch.playground, !launch.realConnections { return NativeToolsDemo.toolkit(alarms: paths.alarms, used: launch.seedConnections) }
+        if launch.playground, !launch.realConnections {
+            // The demo's Shortcuts answers through iOS, so its links come in as real ones do.
+            return NativeToolsDemo.toolkit(alarms: paths.alarms, used: launch.seedConnections) { link in
+                Task { @MainActor in await UIApplication.shared.open(link) }
+            }
+        }
         return NativeToolkit(ports: NativeToolAdapters.ports(), alarms: paths.alarms)
     }
 
@@ -30,6 +39,21 @@ extension AppModel {
         var permissions: [ConnectionGroup: ConnectionPermission] = [:]
         for group in ConnectionGroup.allCases { permissions[group] = await native.ports.permissions.state(of: group) }
         if permissions != connections.permissions { connections.permissions = permissions }
+        await readAlarms()
+    }
+
+    private func readAlarms() async {
+        let alarms = await native.alarmsSet()
+        if alarms != connections.alarms { connections.alarms = alarms }
+    }
+
+    /// The owner cancels an alarm Jarvis set.
+    func cancelAlarm(_ id: UUID) {
+        Task {
+            let problem = await native.cancelAlarm(id)
+            if problem != connections.alarmProblem { connections.alarmProblem = problem }
+            await readAlarms()
+        }
     }
 
     /// The tools a task would get now (the Apps screen shows them).

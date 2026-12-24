@@ -112,7 +112,7 @@ struct BackgroundLaunchTests {
         let (notices, screen) = (SimulatedNotices(), SimulatedRunActivity())
         await notices.post(.needsYourOK, after: .zero)
         await notices.post(.interrupted, after: .zero)
-        try await screen.start(run: "before", RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
+        try await screen.start(run: "before", since: Date(), RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
         let running = BackgroundRunning(
             center: app.center,
             ports: BackgroundPorts(audio: AudioSessionCoordinator(port: SimulatedAudioSession()), time: SimulatedBackgroundTime(),
@@ -375,7 +375,7 @@ struct StopFromActivityTests {
         let h = BackgroundHarness("stop-settles", rules: .init(approve: []), delay: .milliseconds(20))
         defer { h.cleanUp() }
         // iOS started Jarvis for the button of a run that died with the Jarvis before.
-        await h.running.stopAndSettle(run: "a run of a closed Jarvis")
+        await h.running.stopAndSettle(run: "a run of a closed Jarvis", within: .seconds(60))
         #expect(h.screen.now.removals == 1, "what was left behind is gone")
 
         let task = try h.app.center.start("Turn off Wi-Fi").get()
@@ -385,7 +385,9 @@ struct StopFromActivityTests {
         await h.running.stopAndSettle(run: "a run of a closed Jarvis")
         #expect(h.app.center.isBusy)
         h.leave()
-        await h.running.stopAndSettle(run: run)
+        // A generous limit: other tests may hold the main actor for seconds, and it returns as
+        // soon as the run has ended.
+        await h.running.stopAndSettle(run: run, within: .seconds(60))
         #expect(!h.app.center.isBusy)
         #expect(h.screen.now.up == nil)
         #expect(h.screen.now.history.last?.hasPrefix("stopped") == true)
