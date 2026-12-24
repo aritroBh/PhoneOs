@@ -46,11 +46,13 @@ public func startPromptWarmUp(for model: any ModelProvider, system: String) {
 /// URL parts when the request has a screenshot), `max_tokens`, `temperature: 0`, and when
 /// the core sends a JSON schema and `constrainedDecoding == .jsonSchema`, a
 /// `response_format` of type `json_schema`. With `.gbnfGrammar` the GBNF goes in a
-/// top-level `grammar` field (a llama.cpp server extension).
+/// top-level `grammar` field (a llama.cpp server extension). When the server refuses the
+/// format, the request is sent again with less (`json_object` with the schema beside it,
+/// then no format), and what worked is kept for this client's later requests.
 public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
     /// Server and model settings.
     public struct Configuration: Sendable {
-        /// Server base URL, e.g. `http://127.0.0.1:8080` (the path below is appended).
+        /// Server base URL, e.g. `http://127.0.0.1:8080`, with or without `/v1`.
         public var baseURL: URL
         /// Path of the endpoint.
         public var path: String
@@ -106,13 +108,16 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
     private let annotator: any ScreenshotAnnotator
     private let transport: any HTTPTransport
 
-    private struct CacheState {
+    /// What this client has learned about its server.
+    private struct ServerState {
         /// The server rejected `cache_prompt` (automatic mode only).
-        var unsupported = false
+        var noCachePrompt = false
+        /// The strongest reply constraint the server has not refused.
+        var constraint: ReplyConstraint
         var warmInFlight = false
         var warmedPrompts: Set<Int> = []
     }
-    private let cacheState = Mutex(CacheState())
+    private let server: Mutex<ServerState>
 
     /// Seconds a warm-up may take.
     static let warmUpTimeout: TimeInterval = 5
@@ -128,30 +133,57 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         self.screenshots = screenshots
         self.annotator = annotator
         self.transport = transport ?? URLSessionTransport(timeout: configuration.timeout)
+        server = Mutex(ServerState(constraint: ReplyConstraint(configuration.capabilities.constrainedDecoding)))
     }
 
+    /// A refused field costs one more HTTP call, made with the full `configuration.timeout`:
+    /// the refusal was an answer, not a timeout. The caller's own deadline (the driver's
+    /// per-call timeout) covers `generate` as a whole. Every round but the last gives one
+    /// thing up, so there are at most four.
     public func generate(_ request: ModelRequest) async throws -> String {
-        let body = try await requestBody(for: request)
-        do {
-            return try await post(body, timeout: configuration.timeout)
-        } catch let ModelError.httpStatus(code, text)
-            where configuration.promptCaching == .automatic && body.hasCachePrompt
-                && (code == 400 || code == 422) && Self.mentionsCacheField(text) {
-            // The server does not know `cache_prompt`: remember, and retry once without it.
-            // Timeouts: the rejected call was an answer, not a timeout, and the retry is a
-            // fresh HTTP call with the full `configuration.timeout`; the caller's own
-            // deadline (the driver's per-call timeout) covers `generate` as a whole, so the
-            // retry adds one HTTP call and no extra attempt in the caller's accounting.
-            cacheState.withLock { $0.unsupported = true }
-            return try await post(body.removingCachePrompt(), timeout: configuration.timeout)
+        let body = try await chatRequest(for: request)
+        while true {
+            let constraint = body.constraint(server.withLock { $0.constraint })
+            let cachePrompt = sendsCachePrompt
+            do {
+                return try await post(try body.encoded(constraint, cachePrompt: cachePrompt), timeout: configuration.timeout)
+            } catch let ModelError.httpStatus(code, text) {
+                switch Self.refused(code: code, text, constraint: constraint, cachePrompt: cachePrompt && configuration.promptCaching == .automatic) {
+                case .cachePrompt: server.withLock { $0.noCachePrompt = true }
+                case .constraint: server.withLock { $0.constraint = constraint.next }
+                case nil: throw ModelError.httpStatus(code, body: text)
+                }
+            }
         }
     }
 
-    /// Whether an error body names the rejected field (conservative on purpose).
-    static func mentionsCacheField(_ text: String) -> Bool {
+    /// A field of a request that a server may not know.
+    enum Refused: Equatable {
+        case cachePrompt
+        case constraint
+    }
+
+    /// Which optional field an error answer is about, if it is about one that was sent
+    /// (conservative: any other answer is reported as it is).
+    ///
+    /// Servers refuse a reply format in their own words, and llama-cpp-python answers 500
+    /// for it, so its names count with every error status. An answer that only says there
+    /// was a field too many means one that is not in the OpenAI API: `cache_prompt` first,
+    /// then `grammar`.
+    static func refused(code: Int, _ text: String, constraint: ReplyConstraint, cachePrompt: Bool) -> Refused? {
         let t = text.lowercased()
-        return ["cache_prompt", "unrecognized", "unknown field", "extra fields", "additional properties"]
-            .contains { t.contains($0) }
+        func says(_ words: String...) -> Bool { words.contains { t.contains($0) } }
+        let badRequest = code == 400 || code == 422
+        if cachePrompt, badRequest, says("cache_prompt") { return .cachePrompt }
+        if constraint != .none, code >= 400,
+           says("response_format", "json_schema", "json schema", "json_object", "grammar") {
+            return .constraint
+        }
+        if badRequest, says("unrecognized", "unknown field", "extra fields", "additional properties") {
+            if cachePrompt { return .cachePrompt }
+            if constraint == .grammar { return .constraint }
+        }
+        return nil
     }
 
     /// Whether the next request carries `cache_prompt`.
@@ -159,12 +191,12 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         switch configuration.promptCaching {
         case .on: true
         case .off: false
-        case .automatic: !cacheState.withLock { $0.unsupported }
+        case .automatic: !server.withLock { $0.noCachePrompt }
         }
     }
 
-    private func post(_ body: JSONValue, timeout: TimeInterval) async throws -> String {
-        var http = URLRequest(url: configuration.baseURL.appendingPathComponent(String(configuration.path.drop(while: { $0 == "/" }))))
+    private func post(_ body: Data, timeout: TimeInterval) async throws -> String {
+        var http = URLRequest(url: ModelEndpoint.url(configuration.baseURL, configuration.path))
         http.httpMethod = "POST"
         http.timeoutInterval = timeout
         http.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -172,11 +204,7 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         if let key = configuration.apiKey {
             http.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
-        do {
-            http.httpBody = try body.encoded()
-        } catch {
-            throw ModelError.malformedResponse("request not encodable: \(error)")
-        }
+        http.httpBody = body
         let data: Data
         let response: HTTPURLResponse
         do {
@@ -199,14 +227,15 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
     /// `timeout` is a parameter for tests.
     func warmUp(system: String, force: Bool, timeout: TimeInterval) async {
         let key = system.hashValue
-        let go = cacheState.withLock { s -> Bool in
+        let go = server.withLock { s -> Bool in
             if s.warmInFlight || (!force && s.warmedPrompts.contains(key)) { return false }
             s.warmInFlight = true
             s.warmedPrompts.insert(key)
             return true
         }
         guard go else { return }
-        var body: [String: JSONValue] = [
+        let cachePrompt = sendsCachePrompt
+        let body = chatRequest(fields: [
             "model": .string(configuration.model),
             "messages": [
                 ["role": "system", "content": .string(system)],
@@ -215,24 +244,29 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
             "max_tokens": 1,
             "temperature": 0,
             "stream": false,
-        ]
-        if sendsCachePrompt { body["cache_prompt"] = true }
-        let request = JSONValue.object(body)
+        ])
         // Bounded by its own deadline even when the transport ignores cancellation: the
         // first of {reply, deadline} resumes the waiter and the other is cancelled.
         await Deadline.race(seconds: timeout) { [self] in
             do {
-                _ = try await post(request, timeout: timeout)
+                _ = try await post(try body.encoded(.none, cachePrompt: cachePrompt), timeout: timeout)
             } catch ModelError.httpStatus(let code, let text)
-                where configuration.promptCaching == .automatic && (code == 400 || code == 422) && Self.mentionsCacheField(text) {
-                cacheState.withLock { $0.unsupported = true }
+                where Self.refused(code: code, text, constraint: .none, cachePrompt: cachePrompt && configuration.promptCaching == .automatic) == .cachePrompt {
+                server.withLock { $0.noCachePrompt = true }
             } catch {}
         }
-        cacheState.withLock { $0.warmInFlight = false }
+        server.withLock { $0.warmInFlight = false }
     }
 
-    /// The chat-completions body for `request` (internal for tests).
-    func requestBody(for request: ModelRequest) async throws -> JSONValue {
+    private func chatRequest(fields: [String: JSONValue], schema: String? = nil, grammar: String? = nil) -> ChatRequest {
+        ChatRequest(
+            fields: fields, schema: schema, grammar: grammar,
+            schemaName: configuration.schemaName, strictSchema: configuration.strictSchema
+        )
+    }
+
+    /// The chat-completions body for `request`.
+    private func chatRequest(for request: ModelRequest) async throws -> ChatRequest {
         var userContent: JSONValue = .string(request.user)
         if let image = request.image {
             guard configuration.capabilities.supportsVision else { throw ModelError.visionUnsupported }
@@ -246,7 +280,16 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
                 ["type": "image_url", "image_url": ["url": .string(url)]],
             ]
         }
-        var body: [String: JSONValue] = [
+        if let schema = request.jsonSchema, configuration.capabilities.constrainedDecoding == .jsonSchema {
+            do {
+                _ = try JSONValue(parsing: schema)
+            } catch {
+                throw ModelError.invalidSchema(String(describing: error))
+            }
+        }
+        // The system prompt stays first, byte-for-byte as given, so the server's prefix
+        // cache matches at every step.
+        return chatRequest(fields: [
             "model": .string(configuration.model),
             "messages": [
                 ["role": "system", "content": .string(request.system)],
@@ -255,36 +298,7 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
             "max_tokens": .number(Double(request.maxTokens)),
             "temperature": .number(configuration.temperature),
             "stream": false,
-        ]
-        // The messages above keep the system prompt first, byte-for-byte as given, so the
-        // server's prefix cache matches at every step.
-        if sendsCachePrompt { body["cache_prompt"] = true }
-        switch configuration.capabilities.constrainedDecoding {
-        case .jsonSchema:
-            if let schemaText = request.jsonSchema {
-                let schema: JSONValue
-                do {
-                    schema = try JSONValue(parsing: schemaText)
-                } catch {
-                    throw ModelError.invalidSchema(String(describing: error))
-                }
-                body["response_format"] = [
-                    "type": "json_schema",
-                    "json_schema": [
-                        "name": .string(configuration.schemaName),
-                        "schema": schema,
-                        "strict": .bool(configuration.strictSchema),
-                    ],
-                ]
-            }
-        case .gbnfGrammar:
-            if let grammar = request.grammar {
-                body["grammar"] = .string(grammar)
-            }
-        case .none:
-            break
-        }
-        return .object(body)
+        ], schema: request.jsonSchema, grammar: request.grammar)
     }
 
     /// `choices[0].message.content` of a response body.
@@ -315,19 +329,6 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         default:
             throw ModelError.malformedResponse("content is \(content.typeName)")
         }
-    }
-}
-
-extension JSONValue {
-    fileprivate var hasCachePrompt: Bool {
-        if case .object(let o) = self { return o["cache_prompt"] != nil }
-        return false
-    }
-
-    fileprivate func removingCachePrompt() -> JSONValue {
-        guard case .object(var o) = self else { return self }
-        o["cache_prompt"] = nil
-        return .object(o)
     }
 }
 

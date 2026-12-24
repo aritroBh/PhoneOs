@@ -819,7 +819,7 @@ The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (
 - iOS's question about notifications comes at the first start of a task by touch, before the task begins, so it never lies over the screen that Jarvis reads. It is not asked for a task confirmed by voice, which has to start within seconds.
 - An address outside the phone (a model server, the text runner) is not contacted before the owner has tapped "Look for it" or "Check again" once (`local_network_asked`): the first contact makes iOS ask about the local network.
 
-**The first run** (`SetupProgress`, `SetupService`): what Jarvis is and what it never does, the runner, a model, a first task. It comes up by itself once, can be closed on every page, and goes on from Ask or from Setup on the page it was left on, or the next one that still has something to do. Its place is kept in the settings, because starting the runner starts Jarvis anew.
+**The first run** (`SetupProgress`, `SetupService`): what Jarvis is and what it never does, the runner, a model, a first task. It comes up by itself once, can be closed on every page, and goes on from Ask or from Setup on the page it was left on, or the next one that still has something to do. Its place is kept in the settings, because the runner's first start starts Jarvis anew.
 
 **The first task** (`TryIt`): open Settings, General, About, and say which version of iOS it is. It changes nothing, one question comes first (may Jarvis work in Settings), and the answer can be judged: it must contain this phone's own version, whatever the model says about itself. The result page never repeats the model's words.
 

@@ -52,14 +52,14 @@ public struct SetupGuide: Sendable, Equatable {
         parts: [
             Part(steps: [
                 Step("Open the app JarvisRunner-Runner on your Home Screen."),
-                Step("If this iPhone asks for your passcode, enter it there.",
+                Step("If this iPhone asks for your passcode, enter it there within a minute.",
                      note: "iOS asks, not Jarvis: it allows the runner to see the screen and to tap. Jarvis never asks for your passcode and never sees it."),
                 Step("Wait until Jarvis opens by itself.", note: "If the runner stays in front, go to the Home Screen and wait half a minute."),
                 Step("Leave the runner open in the background.", note: "Closing it in the app switcher stops it."),
             ]),
             Part("If it opens and closes again", steps: [
                 Step("Connect this iPhone to your Mac and unlock it.",
-                     note: "A restart removes the developer files that the runner needs; the Mac puts them back."),
+                     note: "A restart usually removes the developer files that the runner needs; the Mac puts them back."),
                 Step("On the Mac, in the folder of Jarvis, run this command.", command: "Shell/scripts/install-on-iphone.sh --start"),
             ]),
             Part("While the runner works", ordered: false, steps: [
@@ -84,16 +84,17 @@ public struct SetupGuide: Sendable, Equatable {
 
     public static let installation = SetupGuide(
         title: "Renew Jarvis",
-        intro: "You signed Jarvis yourself with a free Apple ID. Apple lets such an app run for seven days; then iOS opens neither Jarvis nor the runner until you renew them. Your settings, skills and history stay.",
+        intro: "You signed Jarvis yourself with a free Apple ID. Apple lets such an app run for seven days; then iOS opens neither Jarvis nor the runner until you renew them. Renew them with the same Apple ID: then your settings, skills and history stay.",
         parts: [
             Part("From your Mac", steps: [
-                Step("Connect this iPhone to the Mac and unlock it."),
+                Step("Connect this iPhone to the Mac and unlock it.", note: "It has to be online: iOS checks the new signature with Apple."),
                 Step("On the Mac, in the folder of Jarvis, run this command.", command: "Shell/scripts/install-on-iphone.sh --refresh"),
                 Step("Look at the runner's line in Setup, and start the runner if it is not running."),
             ]),
             Part("With SideStore", steps: [
                 Step("Switch on the VPN that SideStore uses."),
-                Step("Open SideStore and refresh all apps."),
+                Step("Open SideStore and refresh all apps.",
+                     note: "Signed this way with a free Apple ID, Jarvis gets less memory from iOS, and only small models run."),
             ]),
             Part("If Jarvis and the runner are from different versions", steps: [
                 Step("Connect this iPhone to the Mac and unlock it."),
@@ -102,7 +103,7 @@ public struct SetupGuide: Sendable, Equatable {
             Part("What is different on this iPhone since you installed Jarvis", ordered: false, steps: [
                 Step("Developer Mode is on.",
                      note: "iOS runs an app you signed yourself only with it. It makes this iPhone less protected: apps that Apple has not checked can run on it, and a computer you trust can control it. When you no longer use Jarvis, switch it off in Settings, Privacy & Security, Developer Mode."),
-                Step("Your own Apple ID is trusted as a developer.",
+                Step("The Apple ID you signed with is trusted as a developer.",
                      note: "Any app signed with it can run here. It stands in Settings, General, VPN & Device Management."),
             ]),
         ]

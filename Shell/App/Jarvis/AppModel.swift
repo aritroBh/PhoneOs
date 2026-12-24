@@ -230,9 +230,9 @@ final class AppModel: ObservableObject {
     private(set) lazy var setup: SetupService = makeSetup()
     /// The page of the setup that lies over the screen.
     @Published var setupPage: SetupPage?
-    /// The words last sent from Ask. When their task does not start because something is
-    /// missing, they go back into the field (`unstartedText`).
-    private(set) var askedText: String?
+    /// The words sent from Ask, until what they ask for has begun. When it does not begin
+    /// because something is missing, they go back into the field (`unstartedText`).
+    var askedText: String?
     @Published var unstartedText: String?
     // [voice background]
 
@@ -509,33 +509,30 @@ final class AppModel: ObservableObject {
 
     // MARK: - Asking
 
-    /// The owner's request from Ask: `resolveUtterance` decides whether a workflow or a
-    /// skill runs it, whether to ask which one, or whether values are missing (ignored while
-    /// something runs).
-    func ask(_ text: String) {
+    /// The owner's request from Ask: a workflow or a skill runs it, or a sheet asks which one
+    /// or for missing values, or it is refused (`AskDesk`).
+    @discardableResult
+    func ask(_ text: String) -> AskDesk.Answer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !center.isBusy else { return }
         setupError = nil
-        askedText = trimmed
-        do {
-            switch try workflows.resolve(trimmed) {
-            case .plain:
-                startRun(trimmed, skill: nil)
-            case .runWorkflow(let workflow):
-                startWorkflow(workflow.id)
-            case .runSkill(_, let context):
-                startRun(trimmed, skill: context)
-            case .askArguments(let candidate):
-                skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill,
-                                         params: candidate.missingParams)
-            case .choose(let workflows, let candidates):
-                skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
-            }
-        } catch {
-            // The matcher failing must not stop the owner's task: run it as words.
-            startRun(trimmed, skill: nil)
-            setupError = "Skills and workflows could not be matched (\(error)); the task ran as you said it."
+        let answer = AskDesk(workflows: workflows, center: center, runner: workflowRunner).ask(trimmed)
+        switch answer {
+        case .startedTask(let note):
+            // It runs once Jarvis has looked whether anything is missing (AppModel+Setup.swift).
+            askedText = trimmed
+            isRunning = center.isBusy
+            setupError = note
+        case .startedWorkflow:
+            askedText = trimmed
+            isRunning = center.isBusy
+        case .askArguments(let candidate):
+            skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
+        case .choose(let workflows, let candidates):
+            skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
+        case .refused(let why):
+            setupError = why
         }
+        return answer
     }
 
     /// The owner picked `candidate` in the chooser.
@@ -1503,8 +1500,8 @@ final class AppModel: ObservableObject {
     }
 
     /// While Jarvis is in front it keeps looking for its own runner, so a runner that comes up
-    /// is found without a touch and one that went is noticed. Not while a task runs: that one
-    /// talks to the runner itself.
+    /// is found without a touch and one that went is noticed. While a task runs it looks once,
+    /// when Jarvis comes to the front; the task talks to the runner itself.
     private func watchRunner(_ on: Bool) {
         runnerWatch?.cancel()
         runnerWatch = nil

@@ -44,7 +44,13 @@ extension AppModel {
         center.observe { [weak self] event in
             guard let self else { return }
             self.setup.taskEvent(event)
-            if case .sessionRefused(let session, _) = event, session.text == self.askedText { self.unstartedText = session.text }
+            switch event {
+            case .sessionStarted, .workflowStarted: self.askedText = nil
+            case .sessionRefused, .workflowRefused:
+                if let words = self.askedText { self.unstartedText = words }
+                self.askedText = nil
+            default: break
+            }
         }
         // Rules that cannot be read say nothing about the first run either.
         if settingsProblem == nil { setup.openAtLaunch() }

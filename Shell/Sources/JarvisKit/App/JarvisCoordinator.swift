@@ -542,7 +542,7 @@ public enum ConnectionStatus: Sendable, Equatable {
     }
 }
 
-/// Probes endpoints with one GET each: any HTTP answer means the server is up.
+/// Probes endpoints with one GET each: an HTTP answer means the server is up.
 public struct ConnectionProbe: Sendable {
     private let transport: any HTTPTransport
 
@@ -553,22 +553,30 @@ public struct ConnectionProbe: Sendable {
     /// LoopCtrl answers `/whoami` without pairing [readme]; any HTTP status counts, and the
     /// words do not name it: to the owner "answered HTTP 404" would read as a failure.
     public func runner(_ baseURL: String) async -> ConnectionStatus {
-        await probe(baseURL, path: "/whoami", what: "runner")
+        await probe(baseURL, what: "runner") { $0.appendingPathComponent("whoami") }
     }
 
-    /// OpenAI-compatible servers list models at `/v1/models`.
+    /// OpenAI-compatible servers list models at `/v1/models`, beside the endpoint the model
+    /// calls use. 404 there means that a server answers but not one that a task can use, so
+    /// it counts as not reachable; any other status counts.
     public func model(_ baseURL: String) async -> ConnectionStatus {
-        await probe(baseURL, path: "/v1/models", what: "model")
+        await probe(baseURL, what: "model", refused: [404]) { ModelEndpoint.url($0, "/v1/models") }
     }
 
-    func probe(_ base: String, path: String, what: String) async -> ConnectionStatus {
-        guard let url = try? ModelBackendFactory.validURL(base) else {
+    private func probe(
+        _ base: String, what: String, refused: Set<Int> = [], endpoint: (URL) -> URL
+    ) async -> ConnectionStatus {
+        guard let server = try? ModelBackendFactory.validURL(base) else {
             return .unreachable("“\(base)” is not an address: it has to start with http:// or https://.")
         }
-        var request = URLRequest(url: url.appendingPathComponent(String(path.dropFirst())))
+        let url = endpoint(server)
+        var request = URLRequest(url: url)
         request.httpMethod = "GET"
         do {
-            _ = try await transport.send(request)
+            let (_, response) = try await transport.send(request)
+            guard !refused.contains(response.statusCode) else {
+                return .unreachable("Something answers at \(base), but there is no \(what) at \(url.absoluteString).")
+            }
             return .reachable("The \(what) answers.")
         } catch {
             return .unreachable("The \(what) does not answer at \(base) (\(error)).")

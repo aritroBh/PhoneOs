@@ -228,11 +228,12 @@ struct AskView: View {
     }
 
     private func send() {
-        let task = text
-        guard !task.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        // The keyboard goes in any case: the reason for a refusal is on the page behind it.
         composerFocused = false
-        text = ""
-        model.ask(task)
+        let answer = model.ask(text)
+        if !answer.keepsWords { text = "" }
+        if case .refused(let why?) = answer { announce(why) }
     }
 }
 

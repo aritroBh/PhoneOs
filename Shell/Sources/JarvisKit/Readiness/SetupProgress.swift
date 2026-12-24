@@ -1,7 +1,7 @@
 import Foundation
 
-/// How far the owner is in the first run. Kept with the settings: starting the runner starts
-/// Jarvis anew, and the flow must be where it was.
+/// How far the owner is in the first run. Kept with the settings: the runner's first start
+/// starts Jarvis anew, and the flow must be where it was.
 public struct SetupProgress: Codable, Sendable, Equatable {
     /// The pages of the first run, in order.
     public enum Step: String, Codable, Sendable, CaseIterable, Identifiable {

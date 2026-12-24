@@ -8,7 +8,7 @@ public enum SetupFixture {
     public static let ready = "ready"
     /// A phone on which Jarvis was just installed.
     public static let fresh = "fresh"
-    /// The same after the runner was started: starting it has started Jarvis anew.
+    /// The same after the runner was started, which starts Jarvis anew the first time.
     public static let runnerStarted = "runner-started"
     public static let downloading = "downloading"
     /// Nothing is missing, and the installation ends tomorrow.

@@ -232,7 +232,7 @@ struct SetupServiceTests {
         first.setup.next()
         #expect(first.saved == [SetupProgress(phase: .open, step: .welcome), SetupProgress(phase: .open, step: .runner)])
 
-        // Starting the runner starts Jarvis anew: the same page, now with the runner there.
+        // The runner's first start starts Jarvis anew: the same page, now with the runner there.
         let again = Rig(first.saved.last!)
         again.setup.openAtLaunch()
         #expect(again.setup.progress == SetupProgress(phase: .open, step: .runner))

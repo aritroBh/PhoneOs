@@ -2,8 +2,8 @@ import SwiftUI
 import JarvisKit
 
 /// The first run: four pages, from "just installed" to a first task that worked. It can be left
-/// on every page and goes on there later; starting the runner starts Jarvis anew, and then it is
-/// on the same page again (`SetupProgress`).
+/// on every page and goes on there later. The runner's first start starts Jarvis anew, and then
+/// it is on the same page again (`SetupProgress`).
 struct FirstRunView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var textSize
