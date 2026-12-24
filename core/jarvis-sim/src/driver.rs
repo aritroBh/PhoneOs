@@ -133,6 +133,8 @@ pub struct RunReport {
     pub model_real_ms: u64,
     /// Tokens and time of every model call, when the model reports them.
     pub usage: Option<ModelUsage>,
+    /// The same for each call, in order.
+    pub calls: Vec<ModelUsage>,
 }
 
 impl RunReport {
@@ -244,6 +246,7 @@ pub fn run_with(
         memory: MemoryStore::new(),
         model_real_ms: 0,
         usage: None,
+        calls: Vec::new(),
     };
     let mut event = Event::Start;
     let mut finished = false;
@@ -366,6 +369,7 @@ pub fn run_with(
                 }
                 if let Some(u) = model.take_usage() {
                     report.usage.get_or_insert_with(ModelUsage::default).add(&u);
+                    report.calls.push(u);
                 }
                 let note = model
                     .take_note()
