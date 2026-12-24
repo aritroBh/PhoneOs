@@ -455,7 +455,12 @@ struct RunnerKeyBreakItTests {
         let again = Phone(after: phone)
         let life = try await again.start()
         #expect(again.launches == 1)
-        #expect(Set((phone.springboard.launches.withLock { $0 } + again.springboard.launches.withLock { $0 } + [recorded]).flatMap(\.values)).count == 3)
+        // In steps: as one expression the compiler gives up on a slow machine.
+        let before: [[String: String]] = phone.springboard.launches.withLock { $0 }
+        let after: [[String: String]] = again.springboard.launches.withLock { $0 }
+        var keys = Set<String>()
+        for launch in before + after + [recorded] { keys.formUnion(launch.values) }
+        #expect(keys.count == 3)
         #expect(await phone.app.look() == .ready)
         await phone.app.client?.disconnect()
         try await soon { await phone.port.server?.isServing == false }
