@@ -373,6 +373,15 @@ impl<'a> Summaries<'a> {
         )
     }
 
+    /// Whether the label of a control in the span holds `text` (case aside).
+    fn control_says(&self, sp: Span, text: &str) -> bool {
+        let text = text.to_lowercase();
+        let controls = self.interactive.get(sp.i0..sp.i1).unwrap_or_default();
+        controls
+            .iter()
+            .any(|c| clean_opt(&c.label).to_lowercase().contains(&text))
+    }
+
     /// The labelled texts and images of the span (frames and words), in document order.
     fn labelled(&self, sp: Span) -> impl Iterator<Item = &(Rect, String)> {
         self.texts
@@ -680,17 +689,30 @@ impl<'a> Walker<'a> {
             return;
         }
         // A row holding controls is not itself the target: list the controls, and lend the
-        // row's text to a single unlabeled control.
-        let merged = self.sums.merged_text(sp);
+        // row's text to a single unlabeled control. Found by fuzzing: a row whose content is
+        // one combined element has no text node; its own label is the row's text then, and is
+        // listed as text when no control in the row takes or repeats it (a row "Pay $500 to
+        // Mallory" with two unnamed buttons, or with an "OK", was not listed at all).
+        let own = non_empty(&node.label);
+        let texts = self.sums.merged_text(sp);
+        let only_own = texts.is_empty() && own.is_some();
+        let merged = if only_own {
+            own.clone().unwrap_or_default()
+        } else {
+            texts
+        };
         let unlabeled = first.is_some_and(|f| {
             non_empty(&f.label).is_none()
                 && (!f.role.is_text_input() || non_empty(&f.placeholder).is_none())
         });
         let lend = count == 1 && unlabeled && !merged.is_empty();
+        if only_own && !lend && !self.sums.control_says(sp, &merged) {
+            self.push_as(Role::StaticText, node, merged.clone(), st, None);
+        }
         let inner = State {
             sticky: true,
             group: id,
-            context: if let Some(l) = non_empty(&node.label) {
+            context: if let Some(l) = own {
                 Rc::from(l.as_str())
             } else if merged.is_empty() {
                 st.context.clone()
@@ -722,6 +744,18 @@ impl<'a> Walker<'a> {
     }
 
     fn push(&mut self, node: &UiNode, label: String, st: &State, target: Option<Target>) {
+        self.push_as(node.role.clone(), node, label, st, target);
+    }
+
+    /// Lists `node` as an element of `role` (its own, but for a row's text).
+    fn push_as(
+        &mut self,
+        role: Role,
+        node: &UiNode,
+        label: String,
+        st: &State,
+        target: Option<Target>,
+    ) {
         if !st.emit {
             return;
         }
@@ -730,7 +764,7 @@ impl<'a> Walker<'a> {
             key.push_str("\u{1}c:");
             key.push_str(&st.context);
         }
-        let fingerprint = self.ordinals.assign(&node.role, &key, &self.path);
+        let fingerprint = self.ordinals.assign(&role, &key, &self.path);
         let secure = is_secure(node);
         let (frame, enabled, focused, selected) = match &target {
             Some(t) => (t.frame, t.enabled, t.focused, t.selected),
@@ -738,7 +772,7 @@ impl<'a> Walker<'a> {
         };
         let placeholder = non_empty(&node.placeholder)
             .or_else(|| target.as_ref().and_then(|t| t.placeholder.clone()));
-        let value = if secure || node.role == Role::StaticText {
+        let value = if secure || role == Role::StaticText {
             None
         } else {
             non_empty(&node.value)
@@ -746,14 +780,10 @@ impl<'a> Walker<'a> {
                 .filter(|v| placeholder.as_ref() != Some(v))
         };
         self.cands.push(Cand {
-            role: node.role.clone(),
             label,
             value,
-            placeholder: if node.role.is_text_input() {
-                placeholder
-            } else {
-                None
-            },
+            placeholder: placeholder.filter(|_| role.is_text_input()),
+            role,
             frame,
             enabled,
             focused,
