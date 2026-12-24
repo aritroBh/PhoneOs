@@ -466,6 +466,9 @@ fn lookup_config() -> jarvis_proto::SessionConfig {
         risk: RiskCategory::None,
         app: None,
         self_contained: true,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     });
     c
 }
@@ -904,7 +907,7 @@ fn many_keyboards_compact_in_linear_time() {
         let s = many_keyboards(k);
         (0..3)
             .map(|_| {
-                let t = std::time::Instant::now();
+                let t = jarvis_testkit::CpuTimer::now();
                 let v = compact_view(&s);
                 assert!(v.screen.cues.return_key_unknown);
                 t.elapsed().as_secs_f64()

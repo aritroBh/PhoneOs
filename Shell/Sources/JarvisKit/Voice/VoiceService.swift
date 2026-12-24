@@ -98,6 +98,8 @@ public final class VoiceService {
     private var recognizing = false
     private var armId: UInt64 = 0
     private var armed = false
+    /// What the active audio session was last activated for (nil: not active).
+    private var audioUse: VoiceAudioUse?
     /// Bumped by `stop()` (which replaces the core): effects of a step from before it are not
     /// carried out, and request ids of the old core are not passed to the new one.
     private var generation: UInt64 = 0
@@ -222,6 +224,7 @@ public final class VoiceService {
         let (recognition, arming, wasRecognizing, wasArmed) = (recognitionId, armId, recognizing, armed)
         recognizing = false
         armed = false
+        audioUse = nil
         // Tracked, after any earlier cleanup: `start()` awaits it.
         let previous = cleanup
         cleanup = Task {
@@ -355,7 +358,9 @@ public final class VoiceService {
 
     private func audio(_ event: AudioSessionEvent) {
         switch event {
-        case .interruptionBegan: send(.audioInterrupted(began: true, shouldResume: false))
+        case .interruptionBegan:
+            audioUse = nil
+            send(.audioInterrupted(began: true, shouldResume: false))
         case .interruptionEnded(let shouldResume): send(.audioInterrupted(began: false, shouldResume: shouldResume))
         case .routeChanged: send(.routeChanged)
         }
@@ -384,6 +389,13 @@ public final class VoiceService {
         case .sessionFinished(let session, let outcome):
             guard session.origin.workflow == nil else { return }
             report(session, Self.taskEnd(outcome.outcome))
+        case .sessionRefused(let session, _):
+            // Only voice's own request waits for this answer; it was never said to have
+            // started. What is missing stands on the phone.
+            guard session.voiceRequest != nil else { return }
+            report(session, .startRefused(busy: false))
+        case .workflowRefused:
+            break
         case .workflowStarted:
             send(.task(event: .started))
         case .workflowFinished(_, let outcome):
@@ -400,7 +412,7 @@ public final class VoiceService {
     private func report(_ session: TaskCenter.Session, _ event: VoiceTaskEvent) {
         let token = session.voiceRequest.flatMap { tokens[$0] }
         switch event {
-        case .finishedOk, .failed, .stopped:
+        case .finishedOk, .failed, .stopped, .startRefused:
             if let id = session.voiceRequest { tokens[id] = nil }
         default:
             break
@@ -443,10 +455,13 @@ public final class VoiceService {
                 await poison(error)
                 break
             }
+            // The core activates one session for listening and speaking; which of the two
+            // this step is about says its other effects.
+            let listens = effects.contains { $0.usesMicrophone }
             for effect in effects {
                 // `stop()` while this step's effects were carried out: the rest are dropped.
                 guard running, generation == self.generation else { break }
-                await perform(effect)
+                await perform(effect, listens: listens)
             }
             guard generation == self.generation else { continue }
             if let now = try? core.status() { status = now }
@@ -461,7 +476,11 @@ public final class VoiceService {
         working = false
     }
 
-    private func perform(_ effect: VoiceEffect) async {
+    private func perform(_ effect: VoiceEffect, listens: Bool) async {
+        if effect.usesMicrophone, audioUse == .speaking {
+            // The session was activated for speech only; the microphone needs more.
+            await activateAudio(for: .listening)
+        }
         switch effect {
         case .armWakeWord:
             armId &+= 1
@@ -507,17 +526,24 @@ public final class VoiceService {
         case .stopTask:
             stopTask()
         case .activateAudioSession:
-            do {
-                try await ports.audio.activate()
-            } catch {
-                lastError = "The audio session could not start (\(error)). Voice is paused."
-                // As an interruption that ended without "resume": nothing listens until the
-                // owner acts again (the mic button, the settings, coming back to Jarvis).
-                send(.audioInterrupted(began: true, shouldResume: false))
-                send(.audioInterrupted(began: false, shouldResume: false))
-            }
+            await activateAudio(for: listens ? .listening : .speaking)
         case .deactivateAudioSession:
+            audioUse = nil
             await ports.audio.deactivate()
+        }
+    }
+
+    private func activateAudio(for use: VoiceAudioUse) async {
+        do {
+            try await ports.audio.activate(for: use)
+            audioUse = use
+        } catch {
+            audioUse = nil
+            lastError = "The audio session could not start (\(error)). Voice is paused."
+            // As an interruption that ended without "resume": nothing listens until the
+            // owner acts again (the mic button, the settings, coming back to Jarvis).
+            send(.audioInterrupted(began: true, shouldResume: false))
+            send(.audioInterrupted(began: false, shouldResume: false))
         }
     }
 
@@ -530,6 +556,7 @@ public final class VoiceService {
         if armed { await ports.wakeWord.disarm(id: armId) }
         recognizing = false
         armed = false
+        audioUse = nil
         await ports.synthesizer.stopSpeaking()
         await ports.audio.deactivate()
         transcript = nil
@@ -537,5 +564,15 @@ public final class VoiceService {
 
     private func changed() {
         onChange?()
+    }
+}
+
+extension VoiceEffect {
+    /// Starts something that listens.
+    var usesMicrophone: Bool {
+        switch self {
+        case .armWakeWord, .startRecognizer: true
+        default: false
+        }
     }
 }

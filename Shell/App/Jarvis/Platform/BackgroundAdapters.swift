@@ -1,0 +1,300 @@
+import ActivityKit
+import AVFoundation
+import Foundation
+import UIKit
+import UserNotifications
+import JarvisKit
+
+// iOS behind `BackgroundRunning` (JarvisKit/Background): the audio session, the seconds at the
+// switch to the background, the notifications and the Live Activity. They decide nothing.
+// Mac-only: not compiled on Linux.
+
+/// The app's one `AVAudioSession` and the silence that keeps Jarvis running. Only
+/// `AudioSessionCoordinator` uses it: voice and staying awake both go through the coordinator.
+///
+/// Mode `.default`, not `.voiceChat`: that mode is for calls (it applies the system's voice
+/// processing and call-style gain, and on iOS changes how other audio is mixed and routed);
+/// Jarvis's echo rule does not depend on it — the core ignores what it hears while it speaks and
+/// for a tail after, and anything contained in what it just said.
+final class SystemAudioSession: AudioSessionPort, @unchecked Sendable {
+    private struct PlayerRefused: LocalizedError {
+        var errorDescription: String? { "the silent player did not start" }
+    }
+
+    private let stream: AsyncStream<AudioSystemEvent>
+    private let sink: AsyncStream<AudioSystemEvent>.Continuation
+    private var observers: [NSObjectProtocol] = []
+    /// Guards `player`: the coordinator's calls and the notifications come on different threads.
+    private let lock = NSLock()
+    private var player: AVAudioPlayer?
+
+    init() {
+        (stream, sink) = AsyncStream.makeStream(of: AudioSystemEvent.self)
+        let center = NotificationCenter.default
+        let sink = sink
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { note in
+            guard let info = note.userInfo,
+                  let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            switch type {
+            case .began:
+                sink.yield(.interruptionBegan)
+            case .ended:
+                let options = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                sink.yield(.interruptionEnded(shouldResume: options.contains(.shouldResume)))
+            @unknown default:
+                break
+            }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+                .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            switch reason {
+            case .oldDeviceUnavailable:
+                // Headphones unplugged: speech must not carry on out of the speaker.
+                sink.yield(.routeChanged)
+                sink.yield(.outputChanged)
+            case .newDeviceAvailable:
+                sink.yield(.outputChanged)
+            default:
+                // Also what Jarvis's own change of the category causes: only a look.
+                sink.yield(.silenceStopped)
+            }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { _ in
+            sink.yield(.servicesReset)
+        })
+    }
+
+    deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    func events() -> AsyncStream<AudioSystemEvent> { stream }
+
+    func setCategory(_ category: AudioSessionConfiguration.Category, options: AudioSessionConfiguration.Options) throws {
+        var system: AVAudioSession.CategoryOptions = []
+        if options.contains(.mixWithOthers) { system.insert(.mixWithOthers) }
+        if options.contains(.duckOthers) { system.insert(.duckOthers) }
+        if options.contains(.defaultToSpeaker) { system.insert(.defaultToSpeaker) }
+        let name: AVAudioSession.Category = switch category {
+        case .playback: .playback
+        case .playAndRecord: .playAndRecord
+        }
+        try AVAudioSession.sharedInstance().setCategory(name, mode: .default, options: system)
+    }
+
+    func activate() throws {
+        let session = AVAudioSession.sharedInstance()
+        // A call that only rings (shown as a banner), or that the owner declines, then does not
+        // take the session away. Only a wish: without it everything works as before.
+        try? session.setPrefersNoInterruptionsFromSystemAlerts(true)
+        try session.setActive(true)
+    }
+
+    func deactivate() throws {
+        try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// Always a new player: one that lost its output, or lived through a restart of the audio
+    /// service, may never sound again.
+    func startSilence() throws {
+        try lock.withLock {
+            player?.stop()
+            let new = try AVAudioPlayer(data: Self.silence, fileTypeHint: AVFileType.wav.rawValue)
+            new.numberOfLoops = -1
+            player = new
+            guard new.play() else { throw PlayerRefused() }
+        }
+    }
+
+    func stopSilence() {
+        lock.withLock {
+            player?.stop()
+            player = nil
+        }
+    }
+
+    var isPlayingSilence: Bool { lock.withLock { player?.isPlaying ?? false } }
+
+    var isOtherAudioPlaying: Bool { AVAudioSession.sharedInstance().isOtherAudioPlaying }
+
+    /// One second of silence as a WAV file in memory (8 kHz, 16 bit, one channel: the least
+    /// work for the audio hardware's driver), played over and over.
+    private static let silence: Data = {
+        let rate: UInt32 = 8_000
+        let bytesPerSample: UInt16 = 2
+        let samples = Data(count: Int(rate) * Int(bytesPerSample))
+        var wav = Data()
+        func text(_ s: String) { wav.append(contentsOf: s.utf8) }
+        func number<T: FixedWidthInteger>(_ n: T) { withUnsafeBytes(of: n.littleEndian) { wav.append(contentsOf: $0) } }
+        text("RIFF")
+        number(UInt32(36 + samples.count))
+        text("WAVEfmt ")
+        number(UInt32(16)) // length of the format block
+        number(UInt16(1)) // PCM
+        number(UInt16(1)) // channels
+        number(rate)
+        number(rate * UInt32(bytesPerSample)) // bytes a second
+        number(bytesPerSample) // bytes of one frame
+        number(bytesPerSample * 8) // bits of one sample
+        text("data")
+        number(UInt32(samples.count))
+        return wav + samples
+    }()
+}
+
+/// `beginBackgroundTask`. iOS closes an app that keeps one past its time, so it is always
+/// given back when the time is up.
+@MainActor
+final class SystemBackgroundTime: BackgroundTimePort {
+    private var tasks: [Int: UIBackgroundTaskIdentifier] = [:]
+    private var last = 0
+
+    func begin(expired: @escaping @MainActor () -> Void) -> Int? {
+        last += 1
+        let id = last
+        let task = UIApplication.shared.beginBackgroundTask(withName: "Jarvis run") { [weak self] in
+            // iOS calls this on the main thread and waits for it.
+            MainActor.assumeIsolated {
+                expired()
+                self?.end(id)
+            }
+        }
+        guard task != .invalid else { return nil }
+        tasks[id] = task
+        return id
+    }
+
+    func end(_ id: Int) {
+        guard let task = tasks.removeValue(forKey: id) else { return }
+        UIApplication.shared.endBackgroundTask(task)
+    }
+}
+
+/// Jarvis's own notifications. Without the owner's permission nothing is posted, and it is not
+/// asked for here (`NotificationPermission`). They carry no action: a tap opens Jarvis, and
+/// an approval is a touch on its sheet.
+struct SystemNotices: NoticePort {
+    func post(_ notice: OwnerNotice, after delay: Duration) async {
+        guard await NotificationPermission.current() == .allowed else { return }
+        let content = UNMutableNotificationContent()
+        content.body = notice.text
+        content.sound = .default
+        let trigger = delay > .zero
+            ? UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(max(1, delay.components.seconds)), repeats: false)
+            : nil
+        // The same identifier replaces the one before, shown or waiting.
+        try? await UNUserNotificationCenter.current()
+            .add(UNNotificationRequest(identifier: notice.identifier, content: content, trigger: trigger))
+    }
+
+    func remove(_ notice: OwnerNotice) async {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [notice.identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [notice.identifier])
+    }
+}
+
+/// Taps on Jarvis's notifications.
+///
+/// With completion handlers, not `async`: UIKit wants its answer on the main thread, and an
+/// `async` delegate method may give it on another one.
+final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {
+    private let opened: @MainActor @Sendable () -> Void
+
+    init(opened: @escaping @MainActor @Sendable () -> Void) {
+        self.opened = opened
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let opened = opened
+        nonisolated(unsafe) let done = completionHandler
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { opened() }
+            done()
+        }
+    }
+
+    /// Jarvis is in front: its own screen shows what the notification would say.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([])
+    }
+}
+
+/// The Live Activity through ActivityKit.
+final class SystemRunActivity: RunActivityPort, @unchecked Sendable {
+    /// The controller calls one thing at a time; the lock is for the compiler's sake as much
+    /// as for ours.
+    private let lock = NSLock()
+    private var current: Activity<JarvisActivityAttributes>?
+    private let time: SystemBackgroundTime
+
+    @MainActor
+    init() { time = SystemBackgroundTime() }
+
+    /// How many iOS shows now, without those that have ended (QA).
+    static var up: Int {
+        Activity<JarvisActivityAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }.count
+    }
+
+    func removeAll() async {
+        lock.withLock { current = nil }
+        for activity in Activity<JarvisActivityAttributes>.activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
+    /// Throws when the owner has them off for Jarvis in Settings, and from the background.
+    func start(run: String, since: Date, _ state: RunActivityState, staleAfter: Duration) async throws {
+        let activity = try Activity.request(
+            attributes: JarvisActivityAttributes(run: run, startedAt: since),
+            content: Self.content(state, staleAfter: staleAfter), pushType: nil
+        )
+        lock.withLock { current = activity }
+    }
+
+    func update(_ state: RunActivityState, staleAfter: Duration) async {
+        let activity = lock.withLock { current }
+        await holdingTime { await activity?.update(Self.content(state, staleAfter: staleAfter)) }
+    }
+
+    /// iOS drops, without an error, what an app says about its activity that runs behind others
+    /// "only playing background media". While Jarvis holds a background task, that is not its
+    /// only reason to run. Nobody is known to have tried whether this lets the update through:
+    /// it costs nothing, and the activity stays true without it (`staleAfter`).
+    private func holdingTime(_ tell: () async -> Void) async {
+        let id = await time.begin(expired: {})
+        await tell()
+        if let id { await time.end(id) }
+    }
+
+    func end(_ state: RunActivityState, dismissAfter: Duration) async {
+        let activity = lock.withLock { () -> Activity<JarvisActivityAttributes>? in
+            defer { current = nil }
+            return current
+        }
+        let policy: ActivityUIDismissalPolicy = dismissAfter > .zero
+            ? .after(Date(timeIntervalSinceNow: TimeInterval(dismissAfter.components.seconds)))
+            : .immediate
+        await holdingTime { await activity?.end(Self.content(state, staleAfter: nil), dismissalPolicy: policy) }
+    }
+
+    private static func content(_ state: RunActivityState,
+                                staleAfter: Duration?) -> ActivityContent<JarvisActivityAttributes.ContentState> {
+        let phase: JarvisActivityAttributes.ContentState.Phase = switch state.phase {
+        case .working: .working
+        case .needsOK: .needsOK
+        case .needsUnlock: .needsUnlock
+        case .done: .done
+        case .stopped: .stopped
+        case .failed: .failed
+        }
+        return ActivityContent(
+            state: .init(phase: phase, step: state.step, maxSteps: state.maxSteps, appName: state.appName),
+            staleDate: staleAfter.map { Date(timeIntervalSinceNow: TimeInterval($0.components.seconds)) }
+        )
+    }
+}

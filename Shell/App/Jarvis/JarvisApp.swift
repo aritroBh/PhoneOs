@@ -3,6 +3,7 @@ import JarvisKit
 
 @main
 struct JarvisApp: App {
+    @UIApplicationDelegateAdaptor(JarvisAppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
@@ -47,7 +48,8 @@ struct RootView: View {
                     .tabItem { Label("Workflows", systemImage: JarvisIcon.workflows.rawValue) }
                     .tag(AppTab.workflows)
             }
-            AppsView()
+            // The Model tile opens the model screen.
+            NavigationStack { AppsView().toolbar(.hidden, for: .navigationBar) }
                 .tabItem { Label("Apps", systemImage: JarvisIcon.apps.rawValue) }
                 .tag(AppTab.apps)
             ControlView()
@@ -63,7 +65,11 @@ struct RootView: View {
                 .preferredColorScheme(.dark)
         }
         // The run view covers the tabs (the tab bar is hidden while Jarvis acts).
-        .fullScreenCover(isPresented: $model.showingRun) {
+        // The first run shows the run of its first task itself.
+        .fullScreenCover(isPresented: Binding(
+            get: { model.showingRun && !model.setup.isFirstRunOpen },
+            set: { presented in if !presented { model.showingRun = false } }
+        )) {
             RunView()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
@@ -77,7 +83,8 @@ struct RootView: View {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
-        .ownerPrompts(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off)
+        .ownerPrompts(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
+            && !model.setup.isFirstRunOpen)
         // Away mode: the explanation the first time, then the black screen.
         .fullScreenCover(isPresented: Binding(
             get: { model.awayPhase != .off && !model.showingRun },
@@ -95,10 +102,8 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)
         }
-        // [on-device model] scene
-        // [background] scene
-        // [native tools] scene
-        // [setup] scene
+        .modifier(BackgroundScene(tab: $tab))
+        .setupScreens(tab: $tab)
         // [voice background] scene
         .task {
             await model.refresh()

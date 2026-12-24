@@ -49,7 +49,7 @@ pub use session::{
 };
 pub use skill::SkillContext;
 pub use task::{AppInfo, CatalogApp, SessionConfig, TaskOrigin, TaskSpec};
-pub use tool::{ParamKind, Tier, ToolCall, ToolParam, ToolResult, ToolSpec};
+pub use tool::{ParamKind, Tier, ToolCall, ToolParam, ToolResult, ToolSpec, SHORTCUT_TOOL_PREFIX};
 pub use ui::{
     cut_tree, drop_iteratively, ImageRef, Observation, Orientation, Role, Screen, UiNode,
 };

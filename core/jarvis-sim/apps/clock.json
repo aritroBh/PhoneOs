@@ -1,0 +1,22 @@
+{
+  "id": "clock",
+  "bundle_id": "com.apple.mobiletimer",
+  "name": "Clock",
+  "start": "list",
+  "state": {
+    "alarms": []
+  },
+  "screens": {
+    "list": {
+      "title": "Alarms",
+      "elements": [
+        {
+          "id": "alarms", "role": "table", "frame": [0, 150, 393, 702], "layout": "column", "gap": 1,
+          "children": [
+            { "kind": "row", "for_each": "alarms", "item": "a", "h": 56, "label": "{a.title}", "detail": "{a.when}" }
+          ]
+        }
+      ]
+    }
+  }
+}

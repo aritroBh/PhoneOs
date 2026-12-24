@@ -165,6 +165,10 @@ fn param_kind_variant(k: &p::ParamKind) -> usize {
         p::ParamKind::Integer => 1,
         p::ParamKind::Number => 2,
         p::ParamKind::Boolean => 3,
+        p::ParamKind::Date => 4,
+        p::ParamKind::DateTime => 5,
+        p::ParamKind::Duration => 6,
+        p::ParamKind::Choice(_) => 7,
     }
 }
 
@@ -468,6 +472,10 @@ fn all_tools() -> Vec<p::ToolSpec> {
         p::ParamKind::Integer,
         p::ParamKind::Number,
         p::ParamKind::Boolean,
+        p::ParamKind::Date,
+        p::ParamKind::DateTime,
+        p::ParamKind::Duration,
+        p::ParamKind::Choice(vec!["play".to_owned(), "pause".to_owned()]),
     ];
     let tiers = [p::Tier::Native, p::Tier::Shortcut, p::Tier::Ui];
     p::RiskCategory::ALL
@@ -482,15 +490,18 @@ fn all_tools() -> Vec<p::ToolSpec> {
                 .map(|(j, kind)| p::ToolParam {
                     name: format!("p{j}"),
                     description: String::new(),
-                    kind: *kind,
+                    kind: kind.clone(),
                     required: j % 2 == 0,
                 })
-                .take(i % 5)
+                .take(i % (kinds.len() + 1))
                 .collect(),
             tier: tiers[i % tiers.len()],
             risk: *risk,
             app: (i % 2 == 0).then(|| "com.apple.MobileSMS".to_owned()),
-            self_contained: false,
+            self_contained: i % 2 == 1,
+            public_fact: i % 3 == 1,
+            always_ask: i % 4 == 1,
+            keywords: (0..i % 3).map(|k| format!("word{k}")).collect(),
         })
         .collect()
 }
@@ -751,7 +762,7 @@ fn tools_round_trip() {
         tools
             .iter()
             .flat_map(|t| t.params.iter().map(|p| param_kind_variant(&p.kind))),
-        4,
+        8,
         "ParamKind",
     );
     for t in tools {

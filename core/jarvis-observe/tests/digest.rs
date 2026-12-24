@@ -13,7 +13,8 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use jarvis_testkit::CpuTimer;
+use std::time::Duration;
 
 use common::ios::fixture;
 use common::*;
@@ -363,7 +364,7 @@ fn the_digest_of_a_huge_tree_is_cheap() {
         .collect();
     let s = app_screen(kids);
     assert!(s.root.count() > 5000);
-    let t = Instant::now();
+    let t = CpuTimer::now();
     let d = screen_digest(&s);
     let took = t.elapsed();
     println!("5,000 nodes: digest {took:?}");

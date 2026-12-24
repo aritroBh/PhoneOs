@@ -11,7 +11,7 @@
 //!
 //! Two kinds of control live here. **Structural controls** do not depend on reading labels:
 //! the per-app deny list and trust levels ([`app_level`]), first-use approval of every new
-//! app ([`first_use_app`], enforced by the agent), `StepByStep` mode, which confirms every
+//! app, web site and tool ([`first_use()`], enforced by the agent), `StepByStep` mode, which confirms every
 //! action that [`changes_state`], categories that are never executed
 //! (`Policy::deny_categories`), URL scheme checks (tool arguments included) and budgets.
 //! A **keyword net** reads English labels and nearby text through phrase tables plus a few
@@ -25,8 +25,9 @@
 //! app the owner has approved, an English-labelled control with no risky word or context
 //! (a "Next" that actually pays) runs without asking; only `StepByStep` closes that gap,
 //! at the cost of a prompt per step. The foreign-word table is small, so many non-English
-//! labels still read as harmless. `OpenUrl` and tools that declare no app are not
-//! first-use gated, because their target app is unknown. Sanitising breaks known delimiter
+//! labels still read as harmless. A link's first use is asked by its site: which app iOS
+//! opens for it (a universal link, another default browser) is not known, and that app's own
+//! first use is asked when Jarvis acts in it. Sanitising breaks known delimiter
 //! and chat-template forms but cannot stop a model from *following* injected prose;
 //! redaction is pattern-based and will miss secrets in unusual formats.
 //!
@@ -45,6 +46,7 @@ mod classify;
 mod compat;
 mod confine;
 mod evaluate;
+mod first_use;
 mod flow;
 mod gate;
 pub mod gestures;
@@ -85,6 +87,7 @@ pub fn unreadable_cause(
     classify::unreadable_cause(action, screen)
 }
 pub use confine::check_confinement;
+pub use evaluate::egress_owned_by;
 pub use evaluate::{
     classify_from, egress_owned, evaluate, evaluate_confined, evaluate_egress, evaluate_flowing,
     evaluate_from, evaluate_owned, evaluate_sheeted, evaluate_with, first_use_app,
@@ -104,6 +107,7 @@ pub use evaluate::{
     incomplete, planned_drag, planned_path, round3_question_notes, source_rule,
     EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE, ROW_SWIPE_NOTE,
 };
+pub use first_use::{first_use, first_use_question, link_app, FirstUse};
 pub use flow::{
     copy_control, edit_menu_shape, edit_menu_view, few_actionable, flow_checked, grid_cell,
     handoff_control, home_menu_row, home_screen_mode, home_view, insert_control, inside_text_input,
@@ -114,14 +118,14 @@ pub use flow::{
     MIN_ACTIONABLE, SCREEN_PICTURE, SHARE_SHEET_IDS, SPOTLIGHT, SYSTEM_ALERT, SYSTEM_BROWSER,
     UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX, UNREADABLE_SCREEN_SUFFIX,
 };
-pub use flow::{picker_node, PickerKind, SYSTEM_PICKER_IDS};
+pub use flow::{picker_node, tool_place, PickerKind, SYSTEM_PICKER_IDS};
 pub use gate::{
     changes_incomplete_screen, changes_state, gate, gate_in, gate_on, gate_owned, Gate,
     NEVER_REMOTE_APPROVE, TRUSTED_ALLOWED,
 };
 pub use hit::{
-    control_at, point_is_clear, system_bar, takes_taps, tap_spot, tap_spot_under, Bar, Covered,
-    CoveredBy, Edge, OccluderRule, PointError, GRID as TAP_GRID, OCCLUDER_RULE,
+    control_at, cover_near, point_is_clear, system_bar, takes_taps, tap_spot, tap_spot_under, Bar,
+    Covered, CoveredBy, Edge, OccluderRule, PointError, GRID as TAP_GRID, OCCLUDER_RULE,
     PAGE_MIN_BAR_HEIGHTS, PAGE_MIN_WIDTH, SYSTEM_BAR_BOTTOM_REGION, SYSTEM_BAR_MAX_BOTTOM_HEIGHT,
     SYSTEM_BAR_MAX_TOP_HEIGHT, SYSTEM_BAR_MIN_CAP, SYSTEM_BAR_MIN_WIDTH, SYSTEM_BAR_TOP_REGION,
 };

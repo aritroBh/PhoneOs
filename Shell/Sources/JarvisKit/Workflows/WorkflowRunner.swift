@@ -68,6 +68,8 @@ public final class WorkflowRunner {
         case core(String)
         /// The owner's rules cannot be used yet (`TaskCenter.Refusal.settingsUnavailable`).
         case settingsUnavailable(String)
+        /// A step runs a task and no model can (`TaskCenter.Refusal.modelUnavailable`).
+        case modelUnavailable(String)
 
         public var description: String {
             switch self {
@@ -75,7 +77,7 @@ public final class WorkflowRunner {
             case .busy(let why): why
             case .notFound(let key): "There is no workflow \u{201C}\(key)\u{201D}."
             case .core(let message): message
-            case .settingsUnavailable(let why): why
+            case .settingsUnavailable(let why), .modelUnavailable(let why): why
             }
         }
     }
@@ -120,6 +122,11 @@ public final class WorkflowRunner {
         return center.workflowRefusal
     }
 
+    /// Whether `workflow` has to wait for a model: one of its steps runs a task and no model can.
+    func waitsForModel(_ workflow: Workflow) -> Bool {
+        workflow.runsTasks && center.modelRefusal != nil
+    }
+
     /// Starts workflow `id`. Refused while a workflow or a task runs.
     public func start(id: String, origin: TaskOrigin = .owner) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
         if task != nil, let running = progress {
@@ -133,10 +140,14 @@ public final class WorkflowRunner {
             return .failure(.core(String(describing: error)))
         }
         let slot = TaskCenter.WorkflowSlot(runId: UUID().uuidString, workflowId: workflow.id, name: workflow.name, origin: origin)
-        if let refusal = center.beginWorkflow(slot) {
+        // A workflow that runs tasks needs what a task needs, and is told so before its first
+        // step: a note sent or a question asked for a workflow that then cannot go on is worse.
+        let looksFirst = center.looksForMissing && workflow.runsTasks
+        if let refusal = center.beginWorkflow(slot, needsModel: workflow.runsTasks, announced: !looksFirst) {
             switch refusal {
             case .workflowRunning(let name): return .failure(.alreadyRunning(name))
             case .settingsUnavailable(let why): return .failure(.settingsUnavailable(why))
+            case .modelUnavailable(let why): return .failure(.modelUnavailable(why))
             case .emptyTask, .busy: return .failure(.busy(refusal.description))
             }
         }
@@ -149,6 +160,13 @@ public final class WorkflowRunner {
         let task = Task { @MainActor [weak self] () -> WorkflowOutcome in
             guard let self else {
                 return WorkflowOutcome(status: .cancelled, stepsRun: 0, summary: "Jarvis went away.", failedStep: nil)
+            }
+            if looksFirst {
+                if let block = await self.center.missingForTask(origin) {
+                    self.refused(slot, block)
+                    return WorkflowOutcome(status: .failed, stepsRun: 0, summary: block.sentence.text, failedStep: nil)
+                }
+                self.center.announceWorkflow(slot)
             }
             let outcome = await self.drive(run, slot: slot)
             self.finish(slot, outcome: outcome, startedMs: started)
@@ -247,6 +265,14 @@ public final class WorkflowRunner {
         }
     }
 
+    /// The run did not begin: no progress to show, nothing in the history.
+    private func refused(_ slot: TaskCenter.WorkflowSlot, _ block: ReadinessBlock) {
+        progress = nil
+        task = nil
+        center.refuseWorkflow(slot, block)
+        changed()
+    }
+
     private func finish(_ slot: TaskCenter.WorkflowSlot, outcome: WorkflowOutcome, startedMs: UInt64) {
         if var p = progress, p.runId == slot.runId {
             for i in p.states.indices where p.states[i] == .running {
@@ -305,4 +331,17 @@ public final class WorkflowRunner {
     }
 
     private func changed() { onChange?() }
+}
+
+extension Workflow {
+    /// Whether a step runs a task on the phone, which needs a runner and a model (as opposed to
+    /// only asking, notifying, waiting).
+    var runsTasks: Bool {
+        steps.contains { step in
+            switch step {
+            case .runSkill, .runTask: true
+            default: false
+            }
+        }
+    }
 }

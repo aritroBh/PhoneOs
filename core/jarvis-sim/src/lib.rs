@@ -35,14 +35,18 @@ pub mod harness;
 #[cfg(feature = "http")]
 pub mod http;
 pub mod human;
+pub mod ios26;
 pub mod model;
 pub mod phone;
 pub mod runner_text;
+pub mod screens;
+pub mod tools;
 
 pub use driver::{run, run_with, RunCounts, RunOptions, RunReport, TranscriptStep};
 pub use error::SimError;
-pub use faults::{DropChars, Faults, LockSpec, ObserveFault, ScreenChange};
-pub use harness::{run_task, RunSetup};
+pub use faults::{AutoCorrect, DropChars, Faults, LockSpec, ObserveFault, ScreenChange};
+pub use harness::{run_task, PhoneSet, RunSetup};
 pub use human::Human;
-pub use model::{Model, ModelError, ScriptedModel};
+pub use model::{Model, ModelError, ModelUsage, ScriptedModel};
 pub use phone::{ClockCosts, ObserveMode, SimObservation, SimPhone, SimSnapshot};
+pub use tools::SimTool;

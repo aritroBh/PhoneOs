@@ -1,0 +1,260 @@
+import Foundation
+import UIKit
+import JarvisCore
+import JarvisKit
+
+/// What the model screen shows: a copy of what `PhoneModels` says, taken after every change,
+/// and what belongs to the screen alone.
+struct ModelScreenState: Equatable {
+    var items: [ModelItem] = []
+    /// Why no model file can be used or fetched now, in the owner's words.
+    var problem: String?
+    /// Something about a model that has no row any more.
+    var notice: String?
+    var isImporting = false
+    var apple = AppleModelAvailability.notSupported
+    /// The model tasks run on, as the owner chose it.
+    var chosenName = ""
+    /// Why it cannot run a task now.
+    var refusal: String?
+
+    /// Why the last touch on a model's row (by its id), or on Import (`importKey`), did not do
+    /// what it says.
+    var messages: [String: String] = [:]
+    static let importKey = "import"
+    /// The question whether a download may use mobile data.
+    var mobileData: MobileDataQuestion?
+    var isTrying = false
+    var trial: ModelTrial?
+    var trialProblem: String?
+
+    struct MobileDataQuestion: Equatable {
+        var id: String
+        var name: String
+        /// Bytes that are still to come.
+        var bytes: Int64
+    }
+}
+
+/// The models on this phone: which way runs the tasks, and the touches of the model screen.
+/// The rules are in JarvisKit (`PhoneModels`, `ModelLibrary`, `LocalModelRuntime`).
+extension AppModel {
+    static func makePhoneModels(_ launch: LaunchOptions, _ paths: JarvisPaths) -> PhoneModels {
+        if launch.playground {
+            // No network and no model: two small files, made in this process. A download takes
+            // about 2 s, with the slow demo phone about 30 s (to look at it, and to stop it).
+            return ScriptedModels.phoneModels(directory: paths.models, network: launch.modelOnMobileData ? .limited : .open,
+                                              littleMemory: launch.modelLittleMemory,
+                                              step: launch.gallery.demoSlow ? .seconds(3) : .milliseconds(250))
+        }
+        let files = ModelFiles(directory: paths.models)
+        let memory = ProcessMemory()
+        return PhoneModels(
+            library: ModelLibrary(files: files, transfer: ModelDownloader.session(files: files), network: PhoneNetwork(), memory: memory),
+            runtime: LocalModelRuntime(engine: CoreLocalEngine(), memory: memory),
+            apple: AppleModel()
+        )
+    }
+
+    /// At the end of `init`.
+    func startPhoneModels() {
+        let library = phoneModels.library
+        library.onChange = { [weak self] in self?.mirrorModels() }
+        library.onInstalled = { [weak self] in self?.modelInstalled($0) }
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.phoneModels.runtime.memoryWarning() }
+        }
+        refreshAppleModel()
+        mirrorModels()
+        Task { await library.start() }
+    }
+
+    /// Jarvis is in front again: the owner may have unlocked the phone, or switched Apple
+    /// Intelligence on.
+    func phoneModelsBecameActive() {
+        refreshAppleModel()
+        mirrorModels()
+        Task { [phoneModels] in await phoneModels.library.reloadIfBlocked() }
+    }
+
+    /// iOS woke Jarvis because its downloads have ended (`JarvisAppDelegate`): the file is
+    /// checked before Jarvis is suspended again. 20 s: Apple names no limit for this wake-up,
+    /// and 30 s for others; what is not done by then goes on the next time Jarvis runs.
+    func modelDownloadsEnded() async {
+        await phoneModels.library.settle(within: .seconds(20))
+    }
+
+    private func refreshAppleModel() {
+        let apple = phoneModels.appleAvailability
+        if apple != modelScreen.apple { modelScreen.apple = apple }
+    }
+
+    private func mirrorModels() {
+        let library = phoneModels.library
+        var screen = modelScreen
+        screen.items = library.items
+        screen.problem = library.problem ?? phoneModels.engineProblem
+        screen.notice = library.notice
+        screen.isImporting = library.isImporting
+        screen.chosenName = phoneModels.name(for: settings)
+        screen.refusal = phoneModels.refusal(for: settings)
+        // Only a change redraws the screens (a download reports many times a second).
+        if screen != modelScreen { modelScreen = screen }
+        setupModelsChanged()
+        if !launch.playground, let status = phoneModels.status(for: settings), status != modelStatus { modelStatus = status }
+    }
+
+    // MARK: - What the rest of the app asks
+
+    /// Why no task can start for want of a model; nil when one can. The playground's tasks run
+    /// on the scripted demo model and need none, unless a test asks for the rule.
+    var modelProblem: String? {
+        if launch.playground, !launch.modelNeeded { return nil }
+        return phoneModels.refusal(for: settings)
+    }
+
+    var modelIsOnThisPhone: Bool { !launch.playground && settings.modelBackend != .openAICompatible }
+
+    /// The state of the chosen model for the Model tile; a server is asked over the network.
+    func modelConnection(_ probe: ConnectionProbe) async -> ConnectionStatus {
+        if let status = phoneModels.status(for: settings) { return status }
+        return await probe.model(settings.modelBaseURL)
+    }
+
+    /// Any change of the settings.
+    func modelSettingsChanged(from old: JarvisSettings) {
+        if settings.modelBackend != old.modelBackend || settings.onDeviceModel != old.onDeviceModel {
+            phoneModels.settingsChanged(settings)
+            modelScreen.trial = nil
+            modelScreen.trialProblem = nil
+            // A server has to be asked again.
+            if !launch.playground { modelStatus = .unknown }
+        } else if settings.modelName == old.modelName {
+            return
+        }
+        mirrorModels()
+    }
+
+    // MARK: - Choosing
+
+    /// The first model is also the chosen one: there is nothing to choose between. A choice
+    /// the owner made is never changed.
+    private func modelInstalled(_ id: String) {
+        if settings.onDeviceModel == nil { settings.onDeviceModel = id }
+        mirrorModels()
+    }
+
+    func chooseModel(_ id: String) {
+        settings.onDeviceModel = id
+        settings.modelBackend = .onDevice
+    }
+
+    func chooseAppleModel() { settings.modelBackend = .apple }
+
+    func chooseModelServer() { settings.modelBackend = .openAICompatible }
+
+    /// Whether tasks run on the installed model `id`.
+    func isChosenModel(_ id: String) -> Bool { settings.modelBackend == .onDevice && settings.onDeviceModel == id }
+
+    // MARK: - Getting and deleting
+
+    /// Download, Continue and Try again. `useMobileData`: the owner was told the size and said
+    /// yes.
+    func downloadModel(_ id: String, useMobileData: Bool = false) {
+        Task { await getModel(id, useMobileData: useMobileData) }
+    }
+
+    /// The same; false when the model screen has something to ask or to say first.
+    @discardableResult
+    func getModel(_ id: String, useMobileData: Bool = false) async -> Bool {
+        modelScreen.messages[id] = nil
+        switch await phoneModels.library.download(id, useMobileData: useMobileData) {
+        case .started:
+            return true
+        case .asksForMobileData(let bytes):
+            let name = modelScreen.items.first { $0.id == id }?.entry.name ?? id
+            modelScreen.mobileData = .init(id: id, name: name, bytes: bytes)
+        case .refused(let why):
+            modelScreen.messages[id] = why
+        }
+        return false
+    }
+
+    func pauseModel(_ id: String) { phoneModels.library.pause(id) }
+
+    func cancelModel(_ id: String) {
+        modelScreen.messages[id] = nil
+        phoneModels.library.cancel(id)
+    }
+
+    func deleteModel(_ id: String) {
+        Task {
+            let refusal = await phoneModels.library.delete(id)
+            modelScreen.messages[id] = refusal
+            if refusal == nil, settings.onDeviceModel == id { settings.onDeviceModel = nil }
+        }
+    }
+
+    /// A model file the owner picked in Files.
+    func importModel(_ picked: Result<URL, any Error>) {
+        modelScreen.messages[ModelScreenState.importKey] = nil
+        Task {
+            do {
+                let file = try picked.get()
+                // Outside Jarvis's own folder a file may be read between these two calls only.
+                let opened = file.startAccessingSecurityScopedResource()
+                defer { if opened { file.stopAccessingSecurityScopedResource() } }
+                try await Self.bringOntoPhone(file)
+                _ = try await phoneModels.library.importFile(file, name: file.lastPathComponent).get()
+            } catch let refusal as ModelUnavailable {
+                modelScreen.messages[ModelScreenState.importKey] = refusal.description
+            } catch {
+                modelScreen.messages[ModelScreenState.importKey] = "The file could not be opened (\(error.localizedDescription))."
+            }
+        }
+    }
+
+    /// A file in iCloud Drive or another app's storage may have to be fetched first: iOS does
+    /// that before it lets a coordinated reader in.
+    private nonisolated static func bringOntoPhone(_ file: URL) async throws {
+        let coordinator = NSFileCoordinator()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            coordinator.coordinate(with: [NSFileAccessIntent.readingIntent(with: file)], queue: OperationQueue()) { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    func dismissModelNotice() { phoneModels.library.dismissNotice() }
+
+    // MARK: - Trying
+
+    /// "Try it": one fixed prompt to the chosen model, with the time it took. Nothing on the
+    /// phone is read or touched.
+    func tryModel() {
+        guard modelTrial == nil else { return }
+        modelScreen.isTrying = true
+        modelScreen.trial = nil
+        modelScreen.trialProblem = nil
+        let settings = settings
+        modelTrial = Task {
+            let result = await phoneModels.tryIt(settings, isBusy: center.isBusy) {
+                try ModelBackendFactory.make(settings: settings, screenshots: ScreenshotStore())
+            }
+            modelTrial = nil
+            modelScreen.isTrying = false
+            switch result {
+            case .success(let trial): modelScreen.trial = trial
+            case .failure(let why): modelScreen.trialProblem = why.description
+            }
+        }
+    }
+
+    func stopTryingModel() { modelTrial?.cancel() }
+}

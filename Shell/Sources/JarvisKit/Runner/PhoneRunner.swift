@@ -98,6 +98,12 @@ extension RunnerResult {
         )
     }
 
+    /// No answer came (`why`: the deadline passed, the connection broke): the command may or
+    /// may not have been carried out.
+    public static func unanswered(_ why: String) -> RunnerResult {
+        RunnerResult(ok: false, error: why, failure: .unanswered)
+    }
+
     /// The command was refused because the app in front could not be read where the check
     /// has to be made (by a runner that checks `expect` itself); nothing was carried out.
     public static func staleUnreadable(expected: String) -> RunnerResult {

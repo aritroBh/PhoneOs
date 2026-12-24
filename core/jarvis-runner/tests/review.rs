@@ -7,7 +7,7 @@
     clippy::indexing_slicing
 )]
 
-use std::time::Instant;
+use jarvis_testkit::CpuTimer;
 
 use jarvis_proto::{Rect, Role, RunnerCommand, UiNode};
 use jarvis_runner::channel::{CLIENT_FINISH_LEN, CLIENT_HELLO_LEN, SERVER_HELLO_LEN};
@@ -446,7 +446,7 @@ fn probe_decoder_limits_and_speed() {
     };
     let bytes = encode_reply(1, &Reply::Snapshot(Box::new(snap.clone()))).unwrap();
     assert!(bytes.len() < jarvis_runner::MAX_SERVER_FRAME);
-    let t = Instant::now();
+    let t = CpuTimer::now();
     assert!(decode_reply(&bytes).is_ok());
     assert!(
         t.elapsed().as_secs() < 5,
@@ -508,7 +508,7 @@ fn probe_decoder_no_quadratic_on_deep_wide_mix() {
         screenshot: None,
     };
     let bytes = encode_reply(1, &Reply::Snapshot(Box::new(snap))).unwrap();
-    let t = Instant::now();
+    let t = CpuTimer::now();
     assert!(decode_reply(&bytes).is_ok());
     assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
 }

@@ -66,7 +66,7 @@ struct ControllerView: View {
                 .accessibilityIdentifier("controller.confirmForget")
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This device forgets its key for that phone. The phone keeps listing it until its owner removes it there.")
+            Text("This device can then no longer reach that phone. To control it again you have to pair again. Remove this device on that phone too.")
         }
     }
 
@@ -110,7 +110,7 @@ struct ControllerView: View {
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("controller.confirmCheck")
-                Text("That phone lists this device under Waiting for your confirmation. Confirm it there only if it shows these same numbers. If it shows other numbers or none, remove it there and forget the phone here.")
+                Text("That phone shows this device under Waiting for your confirmation. Confirm it there only if the numbers are the same. If they are not, or there are none, remove it there and tap Forget here.")
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -120,8 +120,10 @@ struct ControllerView: View {
                 // fake phone that saw the code lets it in at once): the numbers stay until
                 // the owner says they matched.
                 Text(check)
-                    .font(.system(size: 28, weight: .semibold).monospaced())
+                    .font(Theme.checkNumbers)
                     .foregroundStyle(Theme.warning)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .accessibilityLabel(check)
                     .accessibilityIdentifier("controller.check")
                 Text(reminder)
@@ -176,7 +178,7 @@ struct ControllerView: View {
 
     private var pairingCard: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            Text("On the other phone: Control \u{2192} Remote control, turn it on, then Pair a device. Its address and port are under Connection details there.")
+            Text("On the other phone, open Control, then Remote control. Turn it on and tap Pair a device. It shows its address and a code to type here.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -195,6 +197,7 @@ struct ControllerView: View {
                                 Text("Pair").font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSecondary)
                             }
                             .padding(.horizontal, Theme.gutter)
+                            .padding(.vertical, 8)
                             .frame(minHeight: 52)
                             .contentShape(Rectangle())
                         }
@@ -212,7 +215,7 @@ struct ControllerView: View {
             codeField
             field("This device's name", text: $deviceName, prompt: "Work iPad", identifier: "controller.deviceName",
                   capitalization: .words)
-            Text("The code works once, for 5 minutes. After 5 wrong codes the phone pauses that code for a while. The phone then shows this device's name and six digits: confirm it there.")
+            Text("The code works once, for 5 minutes. Then the other phone shows this device's name and six digits. Compare them and confirm it there.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -260,17 +263,14 @@ struct ControllerView: View {
     /// code, never autocorrected or capitalised by the keyboard.
     private var codeField: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Pairing code").font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+            Text("Pairing code").font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
             TextField("", text: $code, prompt: Text("ABCD-EFGH-\u{2026}").foregroundColor(Theme.textTertiary))
                 .font(Theme.mono.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
                 .textContentType(.oneTimeCode)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .privacySensitive()
-                .padding(.horizontal, 12)
-                .frame(minHeight: Theme.minTarget)
-                .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusField, stroke: Theme.controlBezel))
+                .fieldBox(radius: Theme.radiusField)
                 .accessibilityLabel("Pairing code")
                 .accessibilityValue(Text(""))
                 .accessibilityIdentifier("controller.code")
@@ -280,15 +280,12 @@ struct ControllerView: View {
     private func field(_ title: String, text: Binding<String>, prompt: String, identifier: String, mono: Bool = false,
                        capitalization: TextInputAutocapitalization = .never) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+            Text(title).font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
             TextField("", text: text, prompt: Text(prompt).foregroundColor(Theme.textTertiary))
                 .font(mono ? Theme.mono.weight(.semibold) : Theme.body)
-                .foregroundStyle(Theme.textPrimary)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(capitalization)
-                .padding(.horizontal, 12)
-                .frame(minHeight: Theme.minTarget)
-                .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusField, stroke: Theme.controlBezel))
+                .fieldBox(radius: Theme.radiusField)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier(identifier)
         }
@@ -299,31 +296,28 @@ struct ControllerView: View {
     private var taskCard: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
             HStack(spacing: Theme.gapSmall) {
-                TextField("", text: $task, prompt: Text("Ask that phone to do something").foregroundColor(Theme.textTertiary))
-                    .font(.system(size: 16))
+                TextField("", text: $task, prompt: Text("Type a task for that phone").foregroundColor(Theme.textTertiary))
+                    .font(Theme.field)
                     .foregroundStyle(Theme.textPrimary)
                     .focused($composerFocused)
                     .submitLabel(.go)
                     .onSubmit(send)
                     .padding(.leading, 14)
-                    .frame(minHeight: Theme.minTarget)
+                    .frame(maxWidth: .infinity, minHeight: Theme.minTarget)
+                    .contentShape([.interaction, .accessibility], Rectangle())
+                    .onTapGesture { composerFocused = true }
                     .disabled(!state.canStartTask)
                     .accessibilityLabel("Task for the other phone")
                     .accessibilityIdentifier("controller.composer")
-                Button(action: send) {
-                    Image.decorative(.send, size: Theme.iconStandard)
-                        .foregroundStyle(Theme.primaryText)
-                        .frame(width: Theme.minTarget, height: Theme.minTarget)
-                        .background(Circle().fill(Theme.primaryFill.opacity(state.canStartTask ? 1 : 0.35)))
-                }
-                .buttonStyle(.plain)
-                .disabled(!state.canStartTask || task.trimmingCharacters(in: .whitespaces).isEmpty)
-                .accessibilityLabel("Start task on the other phone")
-                .accessibilityIdentifier("controller.send")
+                Button(action: send) { RoundIconLabel(icon: .send) }
+                    .buttonStyle(.plain)
+                    .disabled(!state.canStartTask || task.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel("Start task on the other phone")
+                    .accessibilityIdentifier("controller.send")
             }
-            .padding(.horizontal, 6)
-            .frame(height: Theme.composerHeight)
-            .modifier(Bezeled(fill: Theme.surface, radius: Theme.radiusComposer, stroke: Theme.controlBezel))
+            .padding(6)
+            .frame(minHeight: Theme.composerHeight)
+            .modifier(Bezeled(fill: Theme.surface, radius: Theme.radiusComposer, stroke: Theme.fieldBezel))
             if state.permissions?.startTasks == false {
                 Text("That phone does not allow this device to start tasks.")
                     .font(Theme.meta)
@@ -381,7 +375,7 @@ struct ControllerView: View {
                 .padding(Theme.gutter)
                 .card()
             }
-            Text("Outlines of the screen, where Jarvis taps, and step captions. Never pictures of the screen, passwords or the lock screen.")
+            Text("You see outlines of the screen, where Jarvis taps, and what it does. Never pictures, passwords or the lock screen.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -396,7 +390,7 @@ struct ControllerView: View {
         case .ended(let reason):
             reason.text + "."
         case .incompatible:
-            "That phone streams a newer format. Update Jarvis on this device."
+            "That phone runs a newer Jarvis. Update Jarvis on this device to see its screen layout."
         default:
             "Ask that phone for its screen layout. It shows it only if its owner allowed this device."
         }
@@ -406,7 +400,7 @@ struct ControllerView: View {
 
     private var entriesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: "Status")
+            SectionLabel(text: "What happened")
             let rows = Array(state.entries.suffix(30).reversed())
             VStack(spacing: 0) {
                 if rows.isEmpty {
@@ -437,7 +431,7 @@ struct ControllerView: View {
     }
 
     @ViewBuilder private var connectionButtons: some View {
-        HStack(spacing: Theme.gap) {
+        AdaptiveStack {
             switch state.phase {
             case .connected, .connecting:
                 Button("Disconnect") { model.controllerDisconnect() }
@@ -470,7 +464,7 @@ private struct ProgressLines: View {
             } else {
                 Text(["Step \(progress.step)", RemoteControllerModel.phaseTitle(progress.phase), progress.app]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "))
-                    .font(Theme.mono)
+                    .font(Theme.meta)
                     .foregroundStyle(Theme.textSoft)
                 if let text = progress.screenText, !text.isEmpty {
                     Text(text)
@@ -502,7 +496,7 @@ private struct QuestionCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("controller.question.summary")
             if question.canApprove {
-                HStack(spacing: Theme.gap) {
+                AdaptiveStack {
                     Button("Decline") { error = model.controllerAnswer(approved: false) }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("controller.decline")

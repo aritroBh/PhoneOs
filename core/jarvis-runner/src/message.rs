@@ -490,7 +490,8 @@ fn write_result(w: &mut Writer, result: &RunnerResult) -> Result<(), MessageErro
         Some(RunnerFailure::DeviceLocked) => 1,
         Some(RunnerFailure::Stale) => 2,
         Some(RunnerFailure::Other) => 3,
-        Some(RunnerFailure::NotInstalled) => 4,
+        Some(RunnerFailure::Unanswered) => 4,
+        Some(RunnerFailure::NotInstalled) => 5,
     });
     Ok(())
 }
@@ -503,7 +504,8 @@ fn read_result(r: &mut Reader<'_>) -> Result<RunnerResult, MessageError> {
         1 => Some(RunnerFailure::DeviceLocked),
         2 => Some(RunnerFailure::Stale),
         3 => Some(RunnerFailure::Other),
-        4 => Some(RunnerFailure::NotInstalled),
+        4 => Some(RunnerFailure::Unanswered),
+        5 => Some(RunnerFailure::NotInstalled),
         _ => return Err(MessageError::Unknown("failure")),
     };
     Ok(RunnerResult { ok, error, failure })

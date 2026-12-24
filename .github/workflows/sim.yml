@@ -1,7 +1,8 @@
 name: sim
 
 # One simulator run (Shell/scripts/sim-qa.sh does the real work, so the same command runs on a
-# developer Mac). Called by ios.yml, ios27.yml and probes.yml; never started on its own.
+# developer Mac). Called by ios.yml, gallery.yml and probes.yml; never started on its own. iOS 27
+# has its own job (ios27.yml), which builds once for everything.
 on:
   workflow_call:
     inputs:
@@ -92,6 +93,8 @@ jobs:
         run: |
           rustup show
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+          # An Intel Mac's simulator and host run the other processor's code.
+          if [ "$(uname -m)" = x86_64 ]; then rustup target add x86_64-apple-ios x86_64-apple-darwin; fi
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -100,8 +103,9 @@ jobs:
           save-if: ${{ inputs.shard == 'app' }}
           cache-on-failure: true
 
+      # About 4 minutes on Apple silicon; 19 on an Intel Mac that had nothing in its cache.
       - name: Bootstrap (Rust core, bindings, xcframework)
-        timeout-minutes: 20
+        timeout-minutes: 45
         run: Shell/scripts/bootstrap.sh
 
       - name: Swift package tests (Mac host)
@@ -113,13 +117,21 @@ jobs:
         run: scripts/host-test.sh
 
       - name: Install xcodegen
-        run: command -v xcodegen >/dev/null || brew install xcodegen
+        run: Shell/scripts/install-xcodegen.sh
 
       # Generates the project, builds for testing, runs the UI tests on a runtime-picked
       # simulator, exports attachments/summary to Shell/build/qa and writes the job summary.
       - name: Simulator QA (xcodegen, build-for-testing, test)
         timeout-minutes: 90
         run: Shell/scripts/sim-qa.sh --skip-bootstrap ${{ inputs.tests }}
+
+      # The runner started as an app on its own, the way its icon does it on an iPhone. New and
+      # never run before: until it has passed once, it reports and does not fail the job.
+      - name: Runner started alone (no Xcode around it)
+        if: always() && inputs.shard == 'app'
+        timeout-minutes: 12
+        continue-on-error: true
+        run: Shell/scripts/runner-alone-sim.sh
 
       # Failures in the log itself: the planner reads job logs, not artifacts.
       - name: Failure details

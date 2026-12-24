@@ -42,6 +42,9 @@ fn prompt_fits_a_4096_model_with_a_300_element_screen() {
             risk: RiskCategory::None,
             app: None,
             self_contained: false,
+            public_fact: false,
+            always_ask: false,
+            keywords: Vec::new(),
         })
         .collect();
     let screen = long_list_screen(300);
@@ -85,6 +88,9 @@ fn tiny_context_drops_history_and_tools_before_the_screen_floor() {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }];
     let outputs: Vec<String> = (1..20)
         .map(|i| format!(r#"{{"action":"wait","ms":{i}}}"#))
@@ -118,6 +124,9 @@ fn snapshot_run() -> Run {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }];
     let mut memory = MemoryStore::new();
     memory.profile.set("email", "alex@example.com", false);
@@ -300,24 +309,41 @@ fn valid(schema: &Value, v: &Value) -> bool {
     true
 }
 
+/// A prompt example as a whole reply: the prompt's format line puts the thought in front of
+/// every action.
+fn with_thought(example: &str) -> String {
+    example.replacen('{', r#"{"thought":"<at most 12 words>","#, 1)
+}
+
+/// The schema holds the format the prompt asks for: thought first, then the action. Before,
+/// the thought was optional in it, and llama.cpp, which puts a schema's optional properties
+/// last, made the model choose its action before it could think.
 #[test]
 fn schema_accepts_every_example_exactly_once_and_rejects_junk() {
     let schema: Value = serde_json::from_str(&action_json_schema()).unwrap();
     for ex in action_examples() {
-        let v: Value = serde_json::from_str(ex).unwrap();
+        let v: Value = serde_json::from_str(&with_thought(ex)).unwrap();
         assert!(valid(&schema, &v), "{ex}");
+        let v: Value = serde_json::from_str(ex).unwrap();
+        assert!(!valid(&schema, &v), "no thought: {ex}");
     }
     for bad in [
         r#"{"action":"tap"}"#,
         r#"{"action":"tap","element":0}"#,
+        // Found by fuzzing: more than the parser reads as an element (and than the grammar
+        // writes) was allowed.
+        r#"{"action":"tap","element":100000}"#,
+        r#"{"action":"tap","element":17179869180}"#,
         r#"{"action":"tap","element":"3"}"#,
         r#"{"action":"fly"}"#,
         r#"{"action":"scroll","direction":"sideways"}"#,
         r#"{"action":"tap","element":3,"extra":1}"#,
         r#"{"action":"tap_point","x":1.5,"y":0.2}"#,
         r#"{"action":"wait","ms":100000}"#,
+        // Which field the text goes into is part of a canonical reply (below).
+        r#"{"action":"type","text":"x"}"#,
     ] {
-        let v: Value = serde_json::from_str(bad).unwrap();
+        let v: Value = serde_json::from_str(&with_thought(bad)).unwrap();
         assert!(!valid(&schema, &v), "{bad}");
     }
     assert_eq!(
@@ -338,9 +364,9 @@ fn optional_fields_parse_with_defaults() {
             },
         ),
         (
-            r#"{"action":"type","text":"x"}"#,
+            r#"{"action":"type","element":4,"text":"x"}"#,
             Action::Type {
-                element: None,
+                element: Some(4),
                 text: "x".into(),
                 submit: false,
             },
@@ -370,6 +396,24 @@ fn optional_fields_parse_with_defaults() {
     let schema: Value = serde_json::from_str(&action_json_schema()).unwrap();
     for (src, want) in cases {
         assert_eq!(parse_model_output(src).unwrap().action, want, "{src}");
-        assert!(valid(&schema, &serde_json::from_str(src).unwrap()), "{src}");
+        let whole = with_thought(src);
+        assert_eq!(parse_model_output(&whole).unwrap().action, want, "{whole}");
+        assert!(
+            valid(&schema, &serde_json::from_str(&whole).unwrap()),
+            "{whole}"
+        );
     }
+    // The parser reads `type` without an element as the focused field. The schema does not
+    // allow it: a field that takes text has a number, and a model that leaves it out types
+    // into whatever has the focus.
+    assert_eq!(
+        parse_model_output(r#"{"action":"type","text":"x"}"#)
+            .unwrap()
+            .action,
+        Action::Type {
+            element: None,
+            text: "x".into(),
+            submit: false,
+        }
+    );
 }

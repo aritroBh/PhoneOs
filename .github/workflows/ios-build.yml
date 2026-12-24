@@ -3,8 +3,8 @@ name: ios-build
 # Builds the app and Jarvis's own runner for a real iPhone (arm64, unsigned) and keeps both as
 # .ipa files. Two purposes: the quickest answer to "does the Mac-only code compile" (no
 # simulator, no tests), and something to install: sign the .ipa files with your own Apple ID
-# (docs/INSTALL.md). Two machines: Xcode 27, which an iPhone on iOS 27 needs, and Xcode 26 on
-# an Intel Mac, a separate pool of machines that is free when the Apple-silicon one is full.
+# (docs/INSTALL.md). This is the quick one, with Xcode 26 on an Intel Mac: those start within a
+# minute. The packages built with Xcode 27 come from ios27.yml (artifact jarvis-iphone).
 on:
   push:
     paths:
@@ -29,12 +29,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Xcode 27
-            image: xcode-27
-            xcode: /Applications/Xcode_27.2.app
-            cache: ios-27
-            options: ""
-            artifact: jarvis-iphone
           - name: Xcode 26
             image: macos-26-intel
             xcode: ""
@@ -89,11 +83,19 @@ jobs:
         run: Shell/scripts/bootstrap.sh
 
       - name: Install xcodegen
-        run: command -v xcodegen >/dev/null || brew install xcodegen
+        run: Shell/scripts/install-xcodegen.sh
 
       - name: Build for iPhone (unsigned)
         timeout-minutes: 45
         run: Shell/scripts/device-build.sh --skip-bootstrap ${{ matrix.options }}
+
+      # The same tests as on Linux, here for the Mac's own bash 3.2 and Python.
+      - name: Installation and build scripts on this Mac
+        if: always()
+        timeout-minutes: 5
+        run: |
+          /usr/bin/python3 Shell/scripts/tests/test_install_on_iphone.py
+          /usr/bin/python3 Shell/scripts/tests/test_build_scripts.py
 
       # What Xcode on this machine says about installing and starting apps on an iPhone:
       # Shell/scripts/install-on-iphone.sh relies on it. Printed, never a reason to fail.

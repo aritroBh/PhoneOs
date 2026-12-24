@@ -553,6 +553,7 @@ dependencies = [
  "jarvis-proto",
  "jarvis-runner",
  "jarvis-safety",
+ "jarvis-testkit",
  "serde",
  "serde_json",
  "thiserror",
@@ -571,6 +572,7 @@ dependencies = [
  "jarvis-runner",
  "jarvis-safety",
  "jarvis-skills",
+ "jarvis-testkit",
  "jarvis-viewer",
  "jarvis-voice",
  "serde_json",
@@ -591,6 +593,7 @@ name = "jarvis-memory"
 version = "0.1.0"
 dependencies = [
  "jarvis-proto",
+ "jarvis-testkit",
  "serde",
  "serde_json",
  "thiserror",
@@ -602,6 +605,7 @@ version = "0.1.0"
 dependencies = [
  "jarvis-proto",
  "jarvis-safety",
+ "jarvis-testkit",
  "serde",
  "serde_json",
  "sha2",
@@ -626,6 +630,7 @@ dependencies = [
  "hmac",
  "jarvis-proto",
  "jarvis-safety",
+ "jarvis-testkit",
  "jarvis-viewer",
  "serde",
  "serde_json",
@@ -644,6 +649,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "jarvis-proto",
+ "jarvis-testkit",
  "sha2",
  "thiserror",
  "zeroize",
@@ -654,6 +660,7 @@ name = "jarvis-safety"
 version = "0.1.0"
 dependencies = [
  "jarvis-proto",
+ "jarvis-testkit",
  "serde",
  "serde_json",
  "thiserror",
@@ -683,9 +690,17 @@ version = "0.1.0"
 dependencies = [
  "jarvis-memory",
  "jarvis-proto",
+ "jarvis-testkit",
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "jarvis-testkit"
+version = "0.1.0"
+dependencies = [
+ "rustix",
 ]
 
 [[package]]
@@ -695,6 +710,7 @@ dependencies = [
  "jarvis-observe",
  "jarvis-proto",
  "jarvis-safety",
+ "jarvis-testkit",
  "serde",
  "serde_json",
  "thiserror",

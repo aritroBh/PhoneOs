@@ -866,6 +866,9 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     });
     config.tools.push(ToolSpec {
         name: "clock".into(),
@@ -875,6 +878,9 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
         risk: RiskCategory::None,
         app: None,
         self_contained: true,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     });
     let start = rng.below(APPS.len() as u64 + 3) as usize;
     let mut current = if start < APPS.len() {

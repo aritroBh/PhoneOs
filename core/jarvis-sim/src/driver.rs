@@ -6,11 +6,11 @@ use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::{
     ConfirmRequest, Effect, Event, ModelOutput, ModelRequest, Outcome, OutcomeStatus, RiskCategory,
-    RunnerCommand, TimedEvent, ToolResult,
+    RunnerCommand, TimedEvent, ToolCall,
 };
 
 use crate::human::Human;
-use crate::model::Model;
+use crate::model::{Model, ModelUsage};
 use crate::phone::{ObserveMode, SimObservation, SimPhone, SimSnapshot};
 
 /// Limits and fault injection for one run.
@@ -119,6 +119,8 @@ pub struct RunReport {
     pub questions: Vec<String>,
     /// Every runner command sent.
     pub commands: Vec<RunnerCommand>,
+    /// Every tool call made.
+    pub tool_calls: Vec<ToolCall>,
     /// Every model request.
     pub requests: Vec<ModelRequest>,
     /// Every raw model output.
@@ -129,6 +131,8 @@ pub struct RunReport {
     pub memory: MemoryStore,
     /// Real milliseconds spent in model calls, when the model reports them.
     pub model_real_ms: u64,
+    /// Tokens and time of every model call, when the model reports them.
+    pub usage: Option<ModelUsage>,
 }
 
 impl RunReport {
@@ -233,11 +237,13 @@ pub fn run_with(
         confirmations: Vec::new(),
         questions: Vec::new(),
         commands: Vec::new(),
+        tool_calls: Vec::new(),
         requests: Vec::new(),
         model_outputs: Vec::new(),
         final_state: phone.snapshot(),
         memory: MemoryStore::new(),
         model_real_ms: 0,
+        usage: None,
     };
     let mut event = Event::Start;
     let mut finished = false;
@@ -358,6 +364,9 @@ pub fn run_with(
                 if let Some(ms) = model.take_real_ms() {
                     report.model_real_ms = report.model_real_ms.saturating_add(ms);
                 }
+                if let Some(u) = model.take_usage() {
+                    report.usage.get_or_insert_with(ModelUsage::default).add(&u);
+                }
                 let note = model
                     .take_note()
                     .map_or(String::new(), |n| format!(" ({n})"));
@@ -396,15 +405,14 @@ pub fn run_with(
             }
             Effect::CallTool(call) => {
                 phone.advance(costs.tool_ms);
-                (
-                    format!("call_tool {}", call.name),
-                    "the simulator has no tools".to_owned(),
-                    Some(Event::ToolResult(ToolResult {
-                        ok: false,
-                        output: String::new(),
-                        error: Some("no tools are available in the simulator".to_owned()),
-                    })),
-                )
+                let result = phone.call_tool(&call);
+                let said = match &result.error {
+                    None => format!("tool answers {:?}", one_line(&result.output, 200)),
+                    Some(e) => format!("tool FAILED: {}", one_line(e, 200)),
+                };
+                let label = format!("call_tool {} {}", call.name, call.args);
+                report.tool_calls.push(call);
+                (label, said, Some(Event::ToolResult(result)))
             }
             Effect::Confirm(req) => {
                 report.counts.confirmations += 1;

@@ -367,8 +367,9 @@ struct RemoteLiveViewTests {
                     == "Refused to show the screen layout: not allowed for this device")
         #expect(warning(.denied(request: "start_watching", reason: .notPermitted)))
         #expect(warning(.denied(request: "viewer_resync", reason: .notPermitted)))
-        // Everything else reads as before.
-        #expect(text(.accepted(request: "start_task", detail: "x")) == "Accepted start_task: x")
-        #expect(text(.denied(request: "decision", reason: .busy)) == "Refused decision: Jarvis is busy")
+        // Were "Accepted start_task: x" and "Refused decision: Jarvis is busy": the protocol's
+        // own names, which the owner has never seen.
+        #expect(text(.accepted(request: "start_task", detail: "x")) == "Started a task: x")
+        #expect(text(.denied(request: "decision", reason: .busy)) == "Refused an answer to a question: Jarvis is busy")
     }
 }

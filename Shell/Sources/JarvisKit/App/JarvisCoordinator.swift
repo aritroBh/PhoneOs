@@ -23,10 +23,14 @@ public struct JarvisPaths: Sendable, Equatable {
     public var skills: URL { directory.appendingPathComponent("skills.json") }
     /// The owner's workflows (`WorkflowLibrary`).
     public var workflows: URL { directory.appendingPathComponent("workflows.json") }
+    /// The model files and their list (`ModelLibrary`).
+    public var models: URL { directory.appendingPathComponent("Models", isDirectory: true) }
     /// Which scheduled minutes already fired (`WorkflowScheduler`).
     public var workflowSchedule: URL { directory.appendingPathComponent("workflow-schedule.json") }
     /// One file per run that has not ended (`TaskLedger`).
     public var running: URL { directory.appendingPathComponent("running", isDirectory: true) }
+    /// The alarms and timers Jarvis set (`AlarmBook`).
+    public var alarms: URL { directory.appendingPathComponent("alarms.json") }
     /// Remote control's audit log (no secrets: the core keeps them out of audit entries).
     public var remoteAudit: URL { directory.appendingPathComponent("remote-audit.json") }
 
@@ -35,6 +39,7 @@ public struct JarvisPaths: Sendable, Equatable {
     public func removeLeftovers() {
         StoredFile.removeLeftovers(in: directory)
         StoredFile.removeLeftovers(in: running)
+        StoredFile.removeLeftovers(in: models)
     }
 }
 
@@ -47,15 +52,23 @@ public enum BackendSelection: Sendable, Equatable {
     case demo
 }
 
-/// Builds the model backend the settings select. The one place a backend is chosen: an
-/// on-device runtime becomes a `ModelBackendKind` case and a branch here.
+/// Builds the model backend the settings select, when it is a server. The backends on this
+/// phone have to be made ready first (a file checked and loaded): that is `PhoneModels.prepare`,
+/// which the coordinator calls for them.
 public enum ModelBackendFactory {
     public enum FactoryError: Error, Equatable, CustomStringConvertible {
         case invalidBaseURL(String)
+        case invalidRunnerURL(String)
+        /// The settings choose a model on this phone.
+        case notAServer
 
         public var description: String {
             switch self {
-            case .invalidBaseURL(let s): "the model base URL \"\(s)\" is not a valid http(s) URL"
+            case .invalidBaseURL(let s):
+                "The address of the model, “\(s)”, cannot be used: it has to start with http:// or https://. You can change it in Control, On-device model."
+            case .invalidRunnerURL(let s):
+                "The address of the runner, “\(s)”, cannot be used: it has to start with http:// or https://. You can change it in Apps."
+            case .notAServer: "the chosen model runs on this phone, not on a server"
             }
         }
     }
@@ -75,6 +88,8 @@ public enum ModelBackendFactory {
                 promptCaching: settings.modelPromptCaching
             )
             return OpenAICompatibleModel(configuration: configuration, screenshots: screenshots, transport: transport)
+        case .onDevice, .apple:
+            throw FactoryError.notAServer
         }
     }
 
@@ -105,7 +120,9 @@ public final class TappedModel: ModelProvider {
     public func generate(_ request: ModelRequest) async throws -> String {
         onPrompt(request)
         let reply = try await inner.generate(request)
-        onReply(reply)
+        // Nobody waits any more (the deadline passed, the phone locked, the task was stopped):
+        // the driver drops this answer, so nobody is shown it as the model's choice either.
+        if !Task.isCancelled { onReply(reply) }
         return reply
     }
 }
@@ -127,7 +144,10 @@ public final class JarvisCoordinator: Sendable {
     public let selection: BackendSelection
     /// Jarvis's own bundle ids (never need first-use approval; matched exactly).
     public let agentBundleIds: [String]
+    /// The tools every run has (the clock).
     private let tools: ToolRegistry
+    /// The native tools and Shortcuts, offered as far as the owner switched them on.
+    private let native: NativeToolkit?
     private let configuration: DriverConfiguration
     private let demoDelay: Duration
     private let demoLockedPolls: Int
@@ -154,20 +174,23 @@ public final class JarvisCoordinator: Sendable {
     /// `nil` from it (or no factory) means no runner key is set up, and the run does not
     /// start. Never replaced by the text runner.
     private let jarvisRunner: (@Sendable () -> (any PhoneRunner)?)?
+    /// Makes the model on this phone ready for one task (`PhoneModels.prepare`); throws the
+    /// owner's sentence when it cannot. Without it only a server can run a live task.
+    private let phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)?
 
     /// Why a run with Jarvis's own runner did not start: no key on this phone.
     public static let jarvisRunnerMissing =
-        "Jarvis's own runner is chosen, but it is not set up on this phone (no runner key). Start the Jarvis runner once, or choose the text runner in Apps."
+        "Jarvis's runner has not been started on this iPhone yet. \(RunnerReadiness.neverStarted.explanation)"
 
     /// `agentBundleIds`: Jarvis's own bundle ids, an exact list (twenty-fifth review: the core
-    /// applies no prefix or suffix rule). The app passes
-    /// `JarvisOwnBundles.ids(main: Bundle.main.bundleIdentifier)` (an OS fact plus its own
-    /// runner apps); the literal default serves tests only.
+    /// applies no prefix or suffix rule). The app passes `JarvisOwnBundles.ids(_:)` (facts of
+    /// its own package); by default no app is Jarvis's own.
     public convenience init(
         paths: JarvisPaths,
         selection: BackendSelection,
-        agentBundleIds: [String] = JarvisOwnBundles.ids(main: "dev.jarvis.app"),
+        agentBundleIds: [String] = [],
         tools: ToolRegistry? = nil,
+        native: NativeToolkit? = nil,
         configuration: DriverConfiguration = DriverConfiguration(),
         demoDelay: Duration = .milliseconds(350),
         demoLockedPolls: Int = 0,
@@ -175,13 +198,15 @@ public final class JarvisCoordinator: Sendable {
         maxLockedWaitOverrideMs: UInt64? = nil,
         viewerFrames: ViewerFrameStore = ViewerFrameStore(),
         approvalFrames: ApprovalFrameStore = ApprovalFrameStore(),
-        jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil
+        jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil,
+        phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)? = nil
     ) {
         self.init(
-            paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, configuration: configuration,
+            paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, native: native, configuration: configuration,
             demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, demoPicture: demoPicture,
             maxLockedWaitOverrideMs: maxLockedWaitOverrideMs,
-            viewerFrames: viewerFrames, approvalFrames: approvalFrames, demoRunner: nil, jarvisRunner: jarvisRunner
+            viewerFrames: viewerFrames, approvalFrames: approvalFrames, demoRunner: nil, jarvisRunner: jarvisRunner,
+            phoneModel: phoneModel
         )
     }
 
@@ -191,6 +216,7 @@ public final class JarvisCoordinator: Sendable {
         selection: BackendSelection,
         agentBundleIds: [String],
         tools: ToolRegistry?,
+        native: NativeToolkit? = nil,
         configuration: DriverConfiguration,
         demoDelay: Duration,
         demoLockedPolls: Int,
@@ -200,11 +226,13 @@ public final class JarvisCoordinator: Sendable {
         approvalFrames: ApprovalFrameStore,
         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?,
         jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil,
+        phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)? = nil,
         files: any FileLayer = DiskFiles()
     ) {
         self.files = files
         self.ledger = TaskLedger(paths: paths, files: files)
         self.paths = paths
+        self.phoneModel = phoneModel
         self.approvalFrames = approvalFrames
         self.demoRunner = demoRunner
         self.jarvisRunner = jarvisRunner
@@ -216,6 +244,7 @@ public final class JarvisCoordinator: Sendable {
         self.demoLockedPolls = demoLockedPolls
         self.demoPicture = demoPicture
         self.maxLockedWaitOverrideMs = maxLockedWaitOverrideMs
+        self.native = native
         if let tools {
             self.tools = tools
         } else {
@@ -230,9 +259,15 @@ public final class JarvisCoordinator: Sendable {
     /// The apps the agent knows by name for this selection.
     public var knownApps: [AppInfo] { selection == .demo ? DemoPhone.knownApps : KnownApps.common }
 
-    /// The tools runs offer the core (the Apps screen derives "app actions" and "direct"
-    /// from them).
-    public func toolSpecs() async -> [ToolSpec] { await tools.toolSpecs() }
+    /// The tools runs offer the core under these connections (the Apps screen derives "app
+    /// actions" and "direct" from them).
+    public func toolSpecs(_ connections: ConnectionSettings = ConnectionSettings()) async -> [ToolSpec] {
+        await toolHost(connections, runner: nil).toolSpecs()
+    }
+
+    private func toolHost(_ connections: ConnectionSettings, runner: (any PhoneRunner)?) -> any ToolHost {
+        native?.host(base: tools, settings: connections, runner: runner) ?? tools
+    }
 
     /// The memory JSON as saved (for promoting a learned flow to a skill).
     public func memoryJSON() async -> String {
@@ -266,11 +301,14 @@ public final class JarvisCoordinator: Sendable {
     public static let memoryUnreadable =
         "Jarvis cannot read what it has learned yet, so it did not start. Unlock the phone and try again; nothing was changed."
 
-    /// The demo script for a task text: the Delete-account task, a task that asks the owner a
-    /// question first ("Ask me …"), or the Wi-Fi task.
+    /// The demo script for a task text: the first task (`TryIt`), the Delete-account task, a
+    /// task that asks the owner a question first ("Ask me …"), one for the native tools, or the
+    /// Wi-Fi task.
     public static func demoScript(for text: String) -> [ScriptStep] {
+        if text == TryIt.task { return DemoPhone.versionScript }
         let words = text.lowercased()
         if words.hasPrefix("ask me") { return DemoPhone.askOwnerScript }
+        if let steps = NativeToolsDemo.script(for: words) { return steps }
         return words.contains("delete") ? DemoPhone.deleteAccountScript : DemoPhone.wifiOffScript
     }
 
@@ -299,20 +337,36 @@ public final class JarvisCoordinator: Sendable {
         let runner: any PhoneRunner
         let baseModel: any ModelProvider
         let knownApps: [AppInfo]
+        // Gives a model on this phone back when the task has ended, however it ends.
+        var finishModel: @Sendable () -> Void = {}
+        defer { finishModel() }
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
-                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture)
+                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture,
+                             page: text == TryIt.task ? .general : .home)
             baseModel = ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
             do {
-                baseModel = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
+                switch settings.modelBackend {
+                case .openAICompatible:
+                    baseModel = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
+                case .onDevice, .apple:
+                    // Before anything else happens: the file is checked and loaded now, so a
+                    // model that cannot run the task is told once and nothing was touched.
+                    guard let phoneModel else { throw PhoneModels.notSetUp }
+                    let prepared = try await phoneModel(settings)
+                    baseModel = prepared.provider
+                    finishModel = prepared.finish
+                }
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
                 if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
                 switch settings.runnerKind {
                 case .textRunner:
-                    let runnerURL = try ModelBackendFactory.validURL(settings.runnerBaseURL)
+                    guard let runnerURL = try? ModelBackendFactory.validURL(settings.runnerBaseURL) else {
+                        throw ModelBackendFactory.FactoryError.invalidRunnerURL(settings.runnerBaseURL)
+                    }
                     // LoopCtrl can say whether the screen is locked (`device_info`): check it after
                     // every command, so a tap that landed on the lock screen is not trusted.
                     runner = LockCheckingRunner(LoopCtrlRunner(configuration: LoopCtrlRunner.Configuration(baseURL: runnerURL)))
@@ -321,17 +375,26 @@ public final class JarvisCoordinator: Sendable {
                     guard let own = jarvisRunner?() else { return .notStarted(Self.jarvisRunnerMissing) }
                     runner = own
                 }
+            } catch is CancellationError {
+                return .notStarted("Stopped before it began.")
             } catch {
                 return .notStarted(String(describing: error))
             }
             knownApps = self.knownApps
         }
+        // One line for everything the run reports, in the order it happens: a prompt comes from
+        // the model call, an update from the driver, and what is slow here (the history, written
+        // at every step) must not let the one overtake the other.
+        let (events, line) = AsyncStream.makeStream(of: RunEvent.self)
         let model = TappedModel(
             baseModel,
-            onPrompt: { onEvent(.prompt($0.user)) },
-            onReply: { onEvent(.reply($0)) }
+            onPrompt: { line.yield(.prompt($0.user)) },
+            onReply: { line.yield(.reply($0)) }
         )
 
+        // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
+        // while Jarvis is behind another app.
+        let tools = toolHost(settings.connections, runner: runner)
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
@@ -349,7 +412,7 @@ public final class JarvisCoordinator: Sendable {
                 }
             )
         } catch {
-            return .notStarted("the core rejected the configuration: \(error)")
+            return .notStarted("Jarvis could not start with these settings: \(error)")
         }
 
         // The memory holds the learned flows and the apps the owner approved. A run saves it
@@ -378,7 +441,8 @@ public final class JarvisCoordinator: Sendable {
         approvalFrames.isEnabled = settings.approvalScreenshots
         let deps = DriverDependencies(
             runner: runner, model: model, tools: tools, human: human, memory: memory, screenshots: screenshots,
-            attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames
+            attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames,
+            onUpdate: { line.yield(.update($0)) }
         )
         var configuration = self.configuration
         configuration.viewerScreenshots = settings.liveViewScreenshots
@@ -397,8 +461,8 @@ public final class JarvisCoordinator: Sendable {
         let started = ContinuousClock.now
         let forward = Task { [ledger] in
             var entry = entry
-            for await update in driver.updates {
-                if case .progress(let p) = update {
+            for await event in events {
+                if case .update(.progress(let p)) = event {
                     if let app = p.app, !entry.apps.contains(app) { entry.apps.append(app) }
                     // Once per step (at most `maxSteps` times), before anyone hears of it.
                     if Int(p.step) != entry.steps {
@@ -409,7 +473,7 @@ public final class JarvisCoordinator: Sendable {
                         ledger.update(entry)
                     }
                 }
-                onEvent(.update(update))
+                onEvent(event)
             }
             return entry.apps
         }
@@ -418,6 +482,7 @@ public final class JarvisCoordinator: Sendable {
         } onCancel: {
             Task { await driver.cancel() }
         }
+        line.finish()
         let apps = await forward.value
         // Nobody watches this run's Live view (started remotely or by a schedule, or the app
         // is in the background): its real-screen frames go now; the wireframe stays.
@@ -450,7 +515,7 @@ extension JarvisCoordinator {
             return .success(try make(memoryJSON))
         } catch {
             guard CoreErrorMessage(error).isInvalidMemory, !memoryJSON.isEmpty else {
-                return .failure(DriverStartRefusal(text: "the core could not start a session: \(CoreErrorMessage(error).message)"))
+                return .failure(DriverStartRefusal(text: "Jarvis could not start the task: \(CoreErrorMessage(error).message)"))
             }
         }
         // The core rejected the saved memory: set it aside and start fresh.
@@ -462,7 +527,7 @@ extension JarvisCoordinator {
         do {
             return .success(try make(""))
         } catch {
-            return .failure(DriverStartRefusal(text: "the core could not start a session: \(CoreErrorMessage(error).message)"))
+            return .failure(DriverStartRefusal(text: "Jarvis could not start the task: \(CoreErrorMessage(error).message)"))
         }
     }
 }
@@ -479,7 +544,7 @@ public enum ConnectionStatus: Sendable, Equatable {
     }
 }
 
-/// Probes endpoints with one GET each: any HTTP answer means the server is up.
+/// Probes endpoints with one GET each: an HTTP answer means the server is up.
 public struct ConnectionProbe: Sendable {
     private let transport: any HTTPTransport
 
@@ -487,27 +552,36 @@ public struct ConnectionProbe: Sendable {
         self.transport = transport ?? URLSessionTransport(timeout: timeout)
     }
 
-    /// LoopCtrl answers `/whoami` without pairing [readme]; any HTTP status counts.
+    /// LoopCtrl answers `/whoami` without pairing [readme]; any HTTP status counts, and the
+    /// words do not name it: to the owner "answered HTTP 404" would read as a failure.
     public func runner(_ baseURL: String) async -> ConnectionStatus {
-        await probe(baseURL, path: "/whoami", what: "runner")
+        await probe(baseURL, what: "runner") { $0.appendingPathComponent("whoami") }
     }
 
-    /// OpenAI-compatible servers list models at `/v1/models`.
+    /// OpenAI-compatible servers list models at `/v1/models`, beside the endpoint the model
+    /// calls use. 404 there means that a server answers but not one that a task can use, so
+    /// it counts as not reachable; any other status counts.
     public func model(_ baseURL: String) async -> ConnectionStatus {
-        await probe(baseURL, path: "/v1/models", what: "model server")
+        await probe(baseURL, what: "model", refused: [404]) { ModelEndpoint.url($0, "/v1/models") }
     }
 
-    func probe(_ base: String, path: String, what: String) async -> ConnectionStatus {
-        guard let url = try? ModelBackendFactory.validURL(base) else {
-            return .unreachable("\"\(base)\" is not a valid http(s) URL")
+    private func probe(
+        _ base: String, what: String, refused: Set<Int> = [], endpoint: (URL) -> URL
+    ) async -> ConnectionStatus {
+        guard let server = try? ModelBackendFactory.validURL(base) else {
+            return .unreachable("“\(base)” is not an address: it has to start with http:// or https://.")
         }
-        var request = URLRequest(url: url.appendingPathComponent(String(path.dropFirst())))
+        let url = endpoint(server)
+        var request = URLRequest(url: url)
         request.httpMethod = "GET"
         do {
             let (_, response) = try await transport.send(request)
-            return .reachable("\(what) answered HTTP \(response.statusCode)")
+            guard !refused.contains(response.statusCode) else {
+                return .unreachable("Something answers at \(base), but there is no \(what) at \(url.absoluteString).")
+            }
+            return .reachable("The \(what) answers.")
         } catch {
-            return .unreachable("\(what) at \(url.absoluteString): \(error)")
+            return .unreachable("The \(what) does not answer at \(base) (\(error)).")
         }
     }
 }

@@ -13,6 +13,7 @@ members = [
     "jarvis-voice",
     "jarvis-sim",
     "jarvis-ffi",
+    "jarvis-testkit",
 ]
 # Runs a language model through llama.cpp. Outside the workspace, with its own Cargo.lock, so
 # that no `--workspace --all-features` build ever compiles llama.cpp.
@@ -51,6 +52,7 @@ jarvis-remote = { path = "jarvis-remote" }
 jarvis-runner = { path = "jarvis-runner" }
 jarvis-viewer = { path = "jarvis-viewer" }
 jarvis-voice = { path = "jarvis-voice" }
+jarvis-testkit = { path = "jarvis-testkit" }
 
 # Tuned for the iOS static library (jarvis-ffi). `panic = "unwind"` is load-bearing: the
 # FFI layer catches panics with `catch_unwind`, which `abort` would turn into a crash.
@@ -73,8 +75,14 @@ expect_used = "warn"
 panic = "warn"
 indexing_slicing = "warn"
 
+# Tests run lightly optimised: the property tests and the fuzzed tasks needed 502 s of an
+# unoptimised build on the CI machine (2,170 tests). Overflow checks and debug assertions
+# stay on, as in every dev build.
+[profile.dev]
+opt-level = 1
+
 # X25519 in an unoptimised build costs ~10 ms per scalar multiplication, which dominates the
-# jarvis-remote test suite. Optimise just the curve arithmetic in dev/test builds.
+# jarvis-remote test suite. Optimise the curve arithmetic fully in dev/test builds.
 [profile.dev.package.curve25519-dalek]
 opt-level = 3
 

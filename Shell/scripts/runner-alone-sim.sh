@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Starts Jarvis's runner in a simulator the way an iPhone does when its icon is tapped: as an
+# app on its own, without Xcode and without a test run around it. Then it looks whether
+#   1. the runner gets out of the front, opens Jarvis by itself, and Jarvis proves the key it
+#      was given,
+#   2. starting it a second time leaves both as they are (a picture of its screen is kept),
+#   3. Jarvis proves its key again to a runner that was closed and started again.
+#
+#   scripts/runner-alone-sim.sh [--out DIR]
+#
+# Needs a booted simulator and what scripts/sim-qa.sh built. Used by CI after the UI tests.
+# What it cannot show: the developer disk image, the passcode question and the signature of a
+# real iPhone (docs/spikes/S1-runner.md).
+#
+# Written for bash 3.2 (the macOS system bash).
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+shell="$(dirname "$here")"
+products="$shell/build/DerivedData/Build/Products/Debug-iphonesimulator"
+out="$shell/build/qa/runner-alone"
+
+die() { echo "runner-alone-sim: $*" >&2; exit 1; }
+log() { echo "runner-alone-sim: $*" >&2; }
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --out) [ "$#" -ge 2 ] || die "--out needs a directory"; out="$2"; shift 2 ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) die "unknown argument: $1 (see --help)" ;;
+  esac
+done
+
+[ "$(uname -s)" = "Darwin" ] || die "macOS only (needs the iOS Simulator)"
+for package in Jarvis.app JarvisRunner-Runner.app; do
+  [ -d "$products/$package" ] || die "$products/$package is missing; run scripts/sim-qa.sh first"
+done
+mkdir -p "$out"
+udid="$(xcrun simctl list devices booted | sed -n 's/.*(\([0-9A-F-]\{36\}\)) (Booted).*/\1/p' | head -n 1)"
+[ -n "$udid" ] || die "no simulator is booted"
+
+id_of() { /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$products/$1/Info.plist"; }
+jarvis="$(id_of Jarvis.app)"
+runner="$(id_of JarvisRunner-Runner.app)"
+pid_of() { pgrep -f "/$1( |\$)" | head -n 1 || true; }
+jarvis_pid() { pid_of Jarvis.app/Jarvis; }
+runner_pid() { pid_of JarvisRunner-Runner.app/JarvisRunner-Runner; }
+
+started="$(date '+%Y-%m-%d %H:%M:%S')"
+# What the runner said since this script began (kinds of events only, by its own rule).
+said() {
+  xcrun simctl spawn "$udid" log show --start "$started" --style compact \
+    --predicate 'process == "JarvisRunner-Runner" AND eventMessage BEGINSWITH "JarvisRunner:"' 2>/dev/null
+}
+proofs() { said | grep -c 'JarvisRunner: authenticated' || true; }
+
+start_runner() { SIMCTL_CHILD_JARVIS_RUNNER_SERVE=1 xcrun simctl launch "$udid" "$runner"; }
+
+# wait_for WHAT SECONDS COMMAND...: until COMMAND succeeds, or the end with everything known.
+wait_for() {
+  local what="$1" left="$2"
+  shift 2
+  while ! "$@"; do
+    left=$((left - 2))
+    if [ "$left" -le 0 ]; then
+      said > "$out/runner-log.txt" || true
+      xcrun simctl io "$udid" screenshot "$out/failed.png" >/dev/null 2>&1 || true
+      tail -n 40 "$out/runner-log.txt" >&2
+      die "did not happen: $what (Jarvis: $(jarvis_pid), runner: $(runner_pid)); pictures and log in $out"
+    fi
+    sleep 2
+  done
+  log "ok: $what"
+}
+
+xcrun simctl terminate "$udid" "$jarvis" >/dev/null 2>&1 || true
+xcrun simctl terminate "$udid" "$runner" >/dev/null 2>&1 || true
+xcrun simctl install "$udid" "$products/Jarvis.app"
+xcrun simctl install "$udid" "$products/JarvisRunner-Runner.app"
+
+# 1. A test runner app that leaves the front (XCTest gives it 30 seconds) and opens Jarvis, on a
+# slow machine.
+start_runner
+proved() { [ "$(proofs)" -ge "$1" ]; }
+wait_for "the runner opened Jarvis by itself and Jarvis proved its key" 180 proved 1
+first_runner="$(runner_pid)"
+first_jarvis="$(jarvis_pid)"
+[ -n "$first_jarvis" ] || die "the key was proved, but no Jarvis is running"
+xcrun simctl io "$udid" screenshot "$out/1-jarvis.png" >/dev/null 2>&1 || true
+
+# 2. The icon again: the runner's own screen comes to the front, nothing starts over.
+start_runner
+front() { [ "$(said | grep -c 'JarvisRunner: The runner is running' || true)" -ge 1 ]; }
+wait_for "the runner says that it runs" 30 front
+sleep 2 # the app's opening animation, for the picture only
+xcrun simctl io "$udid" screenshot "$out/2-runner-screen.png" >/dev/null 2>&1 || true
+[ "$(runner_pid)" = "$first_runner" ] || die "the second start replaced the runner"
+[ "$(jarvis_pid)" = "$first_jarvis" ] || die "the second start restarted Jarvis"
+log "ok: a second start changed nothing"
+
+# 3. Closed and started again. A runner that could keep its key leaves Jarvis as it is; one that
+# could not (an unsigned build may have no Keychain) has a new key and starts Jarvis with it.
+xcrun simctl terminate "$udid" "$runner"
+again=$(( $(proofs) + 1 ))
+start_runner
+wait_for "Jarvis proved its key to the runner that was started again" 180 proved "$again"
+[ "$(runner_pid)" != "$first_runner" ] || die "the runner did not end"
+if [ "$(jarvis_pid)" = "$first_jarvis" ]; then
+  log "ok: the runner kept its key and left Jarvis as it was"
+else
+  log "ok: the runner has no Keychain here; Jarvis was started again with the new key"
+fi
+
+said > "$out/runner-log.txt" || true
+cat "$out/runner-log.txt" >&2
+xcrun simctl terminate "$udid" "$runner" >/dev/null 2>&1 || true
+xcrun simctl terminate "$udid" "$jarvis" >/dev/null 2>&1 || true
+log "done; pictures and the runner's log are in $out"

@@ -3,6 +3,8 @@
 #
 #   scripts/sim-qa.sh [--only-testing ID]... [--skip-testing ID]... [--skip-bootstrap]
 #                     [--sign-in-probes] [--device NAME] [--out DIR]
+#                     [--build-only | --skip-build] [--time-limits DEFAULT MAX]
+#                     [--no-diagnostics]
 #
 #   --only-testing ID   run only this test (repeatable), e.g. JarvisUITests/SomeTests/testFoo
 #   --skip-testing ID   leave this test or class out (repeatable). CI splits the suites over
@@ -12,7 +14,17 @@
 #                       entitlements of Sign in with Apple and Apple Pay (never a device build),
 #                       and this script answers the probes' requests to show the simulator a face
 #   --device NAME       simulator device name to use instead of the automatic pick
-#   --out DIR           artifact directory (default: Shell/build/qa)
+#   --out DIR           artifact directory (default: Shell/build/qa). It is emptied first; a
+#                       folder with files this script did not make is refused
+#   --build-only        stop after build-for-testing (the simulator stays booted)
+#   --skip-build        test what an earlier --build-only run built (implies --skip-bootstrap).
+#                       Together: build once, start something the tests need, then test as
+#                       often as wanted, each time with its own --out (real-model-qa.sh)
+#   --time-limits DEFAULT MAX
+#                       seconds a test may take when it does not say, and at most
+#                       (default: 180 480)
+#   --no-diagnostics    after a failed test collect no system logs (up to 3 minutes): for runs in
+#                       which a failed test is a result, not a fault (real-model-qa.sh)
 #
 # Steps: tool check, bootstrap, xcodegen, pick + boot a simulator, build-for-testing,
 # test-without-building, then ALWAYS export attachments, test summary and logs into the
@@ -32,6 +44,11 @@ sign_in_probes=0
 device_name=""
 only_testing=()
 skip_testing=()
+build_only=0
+skip_build=0
+time_default=180
+time_max=480
+diagnostics=1
 
 die() { echo "sim-qa: $*" >&2; exit 2; }
 log() { echo "sim-qa: $*" >&2; }
@@ -48,10 +65,21 @@ while [ "$#" -gt 0 ]; do
     --sign-in-probes) sign_in_probes=1; shift ;;
     --device) [ "$#" -ge 2 ] || die "--device needs a name"; device_name="$2"; shift 2 ;;
     --out) [ "$#" -ge 2 ] || die "--out needs a directory"; qa="$2"; shift 2 ;;
-    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --build-only) build_only=1; shift ;;
+    --skip-build) skip_build=1; skip_bootstrap=1; shift ;;
+    --time-limits) [ "$#" -ge 3 ] || die "--time-limits needs two numbers of seconds"
+                   time_default="$2"; time_max="$3"; shift 3 ;;
+    --no-diagnostics) diagnostics=0; shift ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
+
+[ "$build_only" -eq 0 ] || [ "$skip_build" -eq 0 ] || die "--build-only and --skip-build exclude each other"
+for n in "$time_default" "$time_max"; do
+  case "$n" in ''|*[!0-9]*) die "--time-limits takes whole seconds, not '$n'" ;; esac
+done
+[ "$time_default" -le "$time_max" ] || die "--time-limits: the default ($time_default) is more than the most ($time_max)"
 
 # ---------------------------------------------------------------- 1. tools
 [ "$(uname -s)" = "Darwin" ] || die "macOS only (needs Xcode and the iOS Simulator)"
@@ -74,8 +102,16 @@ if [ -z "$xcode_major" ] || [ "$xcode_major" -lt 26 ]; then
   die "Xcode 26 or newer is required (Package.swift declares iOS 26); found: $(xcodebuild -version | head -n 1). Select one with xcode-select -s or DEVELOPER_DIR."
 fi
 
+# The folder is emptied, so it has to be this script's own: the default one, one with the mark an
+# earlier run left, or an empty one.
+if [ "$qa" != "$shell/build/qa" ] && [ -e "$qa" ] && [ ! -e "$qa/.made-by-sim-qa" ]; then
+  if [ ! -d "$qa" ] || [ -n "$(ls -A "$qa")" ]; then
+    die "$qa holds something this script did not make; name a new or an empty folder"
+  fi
+fi
 rm -rf "$qa"
 mkdir -p "$qa"
+: > "$qa/.made-by-sim-qa"
 group "environment"
 sw_vers
 xcodebuild -version
@@ -91,10 +127,12 @@ if [ "$skip_bootstrap" -eq 0 ]; then
 fi
 [ -d "$shell/Frameworks/JarvisCoreFFI.xcframework" ] \
   || die "Shell/Frameworks/JarvisCoreFFI.xcframework is missing; run without --skip-bootstrap"
-group "xcodegen"
-(cd "$shell" && xcodegen generate)
-endgroup
-[ -d "$shell/Jarvis.xcodeproj" ] || die "xcodegen did not produce Shell/Jarvis.xcodeproj"
+if [ "$skip_build" -eq 0 ]; then
+  group "xcodegen"
+  (cd "$shell" && xcodegen generate)
+  endgroup
+fi
+[ -d "$shell/Jarvis.xcodeproj" ] || die "there is no Shell/Jarvis.xcodeproj (xcodegen makes it; --skip-build needs an earlier --build-only)"
 
 # ---------------------------------------------------------------- 3. simulator
 # Picks at runtime instead of hard-coding a name or UDID: runner images change their
@@ -314,11 +352,13 @@ result="$qa/Jarvis.xcresult"
 build_result="$qa/Jarvis-build.xcresult"
 rm -rf "$result" "$build_result"
 
-group "xcodebuild build-for-testing"
 build_rc=0
-run_xcodebuild "$qa/xcodebuild-build.log" build-for-testing "${common[@]}" \
-  -resultBundlePath "$build_result" || build_rc=$?
-endgroup
+if [ "$skip_build" -eq 0 ]; then
+  group "xcodebuild build-for-testing"
+  run_xcodebuild "$qa/xcodebuild-build.log" build-for-testing "${common[@]}" \
+    -resultBundlePath "$build_result" || build_rc=$?
+  endgroup
+fi
 write_failure_summary() {
   {
     echo "### iPhone Simulator QA: build failed"
@@ -337,6 +377,10 @@ if [ "$build_rc" -ne 0 ]; then
   write_failure_summary
   exit "$build_rc"
 fi
+if [ "$build_only" -eq 1 ]; then
+  log "built; not testing (--build-only)"
+  exit 0
+fi
 
 # Per-test time limits: a test that waits on something that never happens (a lock that is
 # never seen to clear) must fail with its diagnostics in minutes, not eat the job timeout.
@@ -347,8 +391,8 @@ run_xcodebuild "$qa/xcodebuild-test.log" test-without-building "${common[@]}" \
   -resultBundlePath "$result" \
   -parallel-testing-enabled NO \
   -test-timeouts-enabled YES \
-  -default-test-execution-time-allowance 180 \
-  -maximum-test-execution-time-allowance 480 \
+  -default-test-execution-time-allowance "$time_default" \
+  -maximum-test-execution-time-allowance "$time_max" \
   ${only_testing[@]+"${only_testing[@]}"} \
   ${skip_testing[@]+"${skip_testing[@]}"} || test_rc=$?
 endgroup
@@ -362,7 +406,7 @@ xcrun simctl io "$udid" screenshot "$qa/final-screen.png" >/dev/null 2>&1 || tru
 # began and the errors and faults the app, the test runner and the test daemon logged. (A
 # run ended with "Test crashed with signal term" and nothing in the artifact said which
 # process went first or why.) Text only, best effort, bounded in time and size.
-if [ "$test_rc" -ne 0 ]; then
+if [ "$test_rc" -ne 0 ] && [ "$diagnostics" -eq 1 ]; then
   group "diagnostics after a failed run"
   mkdir -p "$qa/diagnostics"
   find "$HOME/Library/Logs/DiagnosticReports" -type f \( -name "*.ips" -o -name "*.crash" \) \
@@ -404,7 +448,7 @@ for entry in json.load(open(manifest)):
     for att in entry.get("attachments", []):
         src = os.path.join(root, att.get("exportedFileName", ""))
         # The screen gallery's files go to its contact sheet instead.
-        if not os.path.isfile(src) or (att.get("suggestedHumanReadableName") or "").startswith(("gallery--", "checks--")):
+        if not os.path.isfile(src) or (att.get("suggestedHumanReadableName") or "").startswith(("gallery--", "checks--", "reading--")):
             continue
         human = re.sub(r"[^A-Za-z0-9._-]+", "_", att.get("suggestedHumanReadableName") or att["exportedFileName"])
         dest_dir = os.path.join(root, "by-test", test)

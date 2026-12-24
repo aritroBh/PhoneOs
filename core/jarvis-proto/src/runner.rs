@@ -241,6 +241,10 @@ pub enum RunnerFailure {
     /// names the app in front). The core treats it like [`Self::DeviceLocked`]: nothing of
     /// the step happened, it is refunded, the session observes again and decides again.
     Stale,
+    /// No answer came (a deadline passed, the connection broke): the command may or may not
+    /// have been carried out. The session does not call it a failed step and learns no
+    /// routine from it; it looks at the screen and decides again.
+    Unanswered,
     /// The app to launch is not installed on this phone: nothing was launched.
     NotInstalled,
     /// Any other typed reason (also what unknown reasons from newer shells read as).
@@ -330,5 +334,20 @@ impl RunnerResult {
     /// Whether this is a refusal because another app is in front.
     pub fn is_stale(&self) -> bool {
         !self.ok && self.failure == Some(RunnerFailure::Stale)
+    }
+
+    /// No answer came, `why`: what the command did is unknown
+    /// ([`RunnerFailure::Unanswered`]).
+    pub fn unanswered(why: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            error: Some(why.into()),
+            failure: Some(RunnerFailure::Unanswered),
+        }
+    }
+
+    /// Whether nobody knows if the command was carried out.
+    pub fn is_unanswered(&self) -> bool {
+        !self.ok && self.failure == Some(RunnerFailure::Unanswered)
     }
 }

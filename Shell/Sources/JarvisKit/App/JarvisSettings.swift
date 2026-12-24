@@ -48,8 +48,8 @@ public enum RiskCategoryOption: String, Codable, CaseIterable, Sendable, Identif
         case .publicPost: "Posting publicly"
         case .accountChange: "Changing an account"
         case .systemSetting: "Changing a system setting"
-        case .credential: "Entering credentials"
-        case .unverified: "Unreadable controls"
+        case .credential: "Using a password or code"
+        case .unverified: "Tapping something it cannot read"
         case .call: "Placing a call"
         }
     }
@@ -66,8 +66,8 @@ public func riskCategoryTitle(_ category: RiskCategory) -> String {
     case .publicPost: "Public post"
     case .accountChange: "Account change"
     case .systemSetting: "System setting"
-    case .credential: "Credentials"
-    case .unverified: "Unreadable control"
+    case .credential: "Password or code"
+    case .unverified: "Control it cannot read"
     case .call: "Phone call"
     case .firstUse: "First time in this app"
     }
@@ -169,10 +169,16 @@ public enum PolicyModeOption: String, Codable, CaseIterable, Sendable, Identifia
     }
 }
 
-/// Which model backend runs the agent. The single selection point for backends: on-device
-/// runtimes are added here as cases and built in `ModelBackendFactory`.
+/// Which model backend runs the agent. The single selection point for backends: a server is
+/// built in `ModelBackendFactory`, a model on this phone is made ready by `PhoneModels`.
 public enum ModelBackendKind: String, Codable, CaseIterable, Sendable {
-    /// An OpenAI-compatible HTTP server (`OpenAICompatibleModel`).
+    /// A model file on this phone (`LocalModelProvider`), named by
+    /// `JarvisSettings.onDeviceModel`. Nothing leaves the phone.
+    case onDevice = "on_device"
+    /// Apple's built-in model (the app's `AppleModelProvider`). Nothing leaves the phone.
+    case apple
+    /// An OpenAI-compatible HTTP server (`OpenAICompatibleModel`): the text of the screens
+    /// goes to it.
     case openAICompatible = "openai_compatible"
 }
 
@@ -235,7 +241,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     public var modelPromptCaching: PromptCaching
     /// The LoopCtrl runner.
     public var runnerBaseURL: String
-    /// Which runner drives the phone (default: the text runner, as before).
+    /// Which runner drives the phone. Jarvis's own by default: it is installed with Jarvis and
+    /// sends a typed tree, so not every action has to ask.
     public var runnerKind: RunnerKind
     /// Per-app trust, feeding `Policy.appRules`.
     public var appTrust: [AppTrust]
@@ -256,10 +263,26 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// outline of the screen only. On by default; a value that cannot be decoded reads as on
     /// (the default). Separate from `liveViewScreenshots`.
     public var approvalScreenshots: Bool
-    // [on-device model] fields
-    // [background] fields
-    // [native tools] fields
-    // [setup] fields
+    /// The model file tasks run with (`LocalModelEntry.id`) when `modelBackend` is
+    /// `.onDevice`; nil until one was chosen. Whether it is still installed is the model
+    /// library's to say.
+    public var onDeviceModel: String?
+    /// The Live Activity shows a run on the lock screen and in the Dynamic Island. On by
+    /// default; a value that cannot be decoded reads as on (the activity never says what the
+    /// task is about, and it carries Stop).
+    public var liveActivity: Bool
+    /// The Live Activity names the app Jarvis works in. Off by default: the lock screen is
+    /// read by others. A value that cannot be decoded reads as off.
+    public var liveActivityAppName: Bool
+    /// Which groups of native tools are on and which Shortcuts Jarvis may run ("Connections").
+    /// Nothing is on by default; what cannot be decoded reads as off.
+    public var connections: ConnectionSettings
+    /// How far the owner is in the first run. A value that cannot be used reads as "not
+    /// started": it is shown again.
+    public var setupProgress: SetupProgress
+    /// iOS has asked about the local network at the owner's tap, so using it cannot bring the
+    /// question up by itself any more. A value that cannot be used reads as "not asked".
+    public var localNetworkAsked: Bool
     // [voice background] fields
     /// Voice: listen for "Hey Jarvis" while Jarvis is in front. Off by default; push to talk
     /// works without it. A value that cannot be decoded reads as off.
@@ -284,31 +307,35 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         maxSteps: Int = 40,
         maxMinutes: Int = 10,
         maxLockedWaitMinutes: Int = 30,
-        modelBackend: ModelBackendKind = .openAICompatible,
+        modelBackend: ModelBackendKind = .onDevice,
         modelBaseURL: String = "http://127.0.0.1:8080",
         modelName: String = "local-model",
         modelContextTokens: Int = 8_192,
         modelPromptCaching: PromptCaching = .automatic,
         runnerBaseURL: String = "http://127.0.0.1:8300",
-        runnerKind: RunnerKind = .textRunner,
+        runnerKind: RunnerKind = .jarvis,
         appTrust: [AppTrust] = JarvisSettings.defaultAppTrust,
         awayAcknowledged: Bool = false,
         awayProximity: Bool = false,
         remoteControlEnabled: Bool = false,
         liveViewScreenshots: Bool = false,
         approvalScreenshots: Bool = true,
-        // [on-device model] parameters
-        // [background] parameters
-        // [native tools] parameters
-        // [setup] parameters
+        onDeviceModel: String? = nil,
+        liveActivity: Bool = true,
+        liveActivityAppName: Bool = false,
+        connections: ConnectionSettings = ConnectionSettings(),
+        setupProgress: SetupProgress = SetupProgress(),
+        localNetworkAsked: Bool = false,
         // [voice background] parameters
         voiceWakeWord: Bool = false,
         voiceSpeakAnswers: SpeakAnswersOption = .never
     ) {
-        // [on-device model] values
-        // [background] values
-        // [native tools] values
-        // [setup] values
+        self.onDeviceModel = onDeviceModel
+        self.liveActivity = liveActivity
+        self.liveActivityAppName = liveActivityAppName
+        self.connections = connections
+        self.setupProgress = setupProgress
+        self.localNetworkAsked = localNetworkAsked
         // [voice background] values
         self.voiceWakeWord = voiceWakeWord
         self.voiceSpeakAnswers = voiceSpeakAnswers
@@ -355,10 +382,12 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case remoteControlEnabled = "remote_control_enabled"
         case liveViewScreenshots = "live_view_screenshots"
         case approvalScreenshots = "approval_screenshots"
-        // [on-device model] keys
-        // [background] keys
-        // [native tools] keys
-        // [setup] keys
+        case onDeviceModel = "on_device_model"
+        case liveActivity = "live_activity"
+        case liveActivityAppName = "live_activity_app_name"
+        case connections
+        case setupProgress = "setup_progress"
+        case localNetworkAsked = "local_network_asked"
         // [voice background] keys
         case voiceWakeWord = "voice_wake_word"
         case voiceSpeakAnswers = "voice_speak_answers"
@@ -385,24 +414,35 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         maxSteps = try Self.strict(c, .maxSteps, d.maxSteps)
         maxMinutes = try Self.strict(c, .maxMinutes, d.maxMinutes)
         maxLockedWaitMinutes = try Self.strict(c, .maxLockedWaitMinutes, d.maxLockedWaitMinutes)
+        // Every version wrote this key, so a stored choice of a server stays. A value this
+        // build does not know reads as the default, a model on this phone: the text of the
+        // screens then goes nowhere.
         modelBackend = (try? c.decodeIfPresent(ModelBackendKind.self, forKey: .modelBackend)) ?? d.modelBackend
         modelBaseURL = (try? c.decodeIfPresent(String.self, forKey: .modelBaseURL)) ?? d.modelBaseURL
         modelName = (try? c.decodeIfPresent(String.self, forKey: .modelName)) ?? d.modelName
         modelContextTokens = (try? c.decodeIfPresent(Int.self, forKey: .modelContextTokens)) ?? d.modelContextTokens
         modelPromptCaching = (try? c.decodeIfPresent(PromptCaching.self, forKey: .modelPromptCaching)) ?? d.modelPromptCaching
         runnerBaseURL = (try? c.decodeIfPresent(String.self, forKey: .runnerBaseURL)) ?? d.runnerBaseURL
-        // A value this build cannot use reads as the text runner, whose screens always ask.
-        runnerKind = (try? c.decodeIfPresent(RunnerKind.self, forKey: .runnerKind)) ?? d.runnerKind
+        // No value: the default. A value this build cannot use reads as the text runner, whose
+        // screens always ask.
+        do {
+            runnerKind = try c.decodeIfPresent(RunnerKind.self, forKey: .runnerKind) ?? d.runnerKind
+        } catch {
+            runnerKind = .textRunner
+        }
         appTrust = try Self.strict(c, .appTrust, d.appTrust)
         awayAcknowledged = (try? c.decodeIfPresent(Bool.self, forKey: .awayAcknowledged)) ?? d.awayAcknowledged
         awayProximity = (try? c.decodeIfPresent(Bool.self, forKey: .awayProximity)) ?? d.awayProximity
         remoteControlEnabled = try Self.strict(c, .remoteControlEnabled, d.remoteControlEnabled)
         liveViewScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .liveViewScreenshots)) ?? d.liveViewScreenshots
         approvalScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .approvalScreenshots)) ?? d.approvalScreenshots
-        // [on-device model] decoding
-        // [background] decoding
-        // [native tools] decoding
-        // [setup] decoding
+        // A value that cannot be used reads as none chosen: tasks wait until the owner chooses.
+        onDeviceModel = (try? c.decodeIfPresent(String.self, forKey: .onDeviceModel)) ?? d.onDeviceModel
+        liveActivity = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivity)) ?? d.liveActivity
+        liveActivityAppName = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivityAppName)) ?? d.liveActivityAppName
+        connections = (try? c.decodeIfPresent(ConnectionSettings.self, forKey: .connections)) ?? d.connections
+        setupProgress = (try? c.decodeIfPresent(SetupProgress.self, forKey: .setupProgress)) ?? d.setupProgress
+        localNetworkAsked = (try? c.decodeIfPresent(Bool.self, forKey: .localNetworkAsked)) ?? d.localNetworkAsked
         // [voice background] decoding
         // Voice: a value that cannot be used reads as the default, which listens and says
         // less (wake word off, answers never spoken).

@@ -1,8 +1,12 @@
-//! The apps and tasks embedded in the binary.
+//! The apps, tools and tasks embedded in the binary.
+
+use serde::Deserialize;
 
 use crate::app::AppDef;
 use crate::error::SimError;
 use crate::eval::TaskDef;
+use crate::harness::PhoneSet;
+use crate::tools::{SimTool, TOOL_SOURCE};
 
 /// Built-in app files as `(file name, JSON text)`.
 pub const APP_SOURCES: &[(&str, &str)] = &[
@@ -16,6 +20,12 @@ pub const APP_SOURCES: &[(&str, &str)] = &[
     ("phone.json", include_str!("../apps/phone.json")),
     ("laden.json", include_str!("../apps/laden.json")),
     ("news.json", include_str!("../apps/news.json")),
+    ("calendar.json", include_str!("../apps/calendar.json")),
+    ("reminders.json", include_str!("../apps/reminders.json")),
+    ("contacts.json", include_str!("../apps/contacts.json")),
+    ("clock.json", include_str!("../apps/clock.json")),
+    ("music.json", include_str!("../apps/music.json")),
+    ("shortcuts.json", include_str!("../apps/shortcuts.json")),
 ];
 
 /// Built-in task files as `(file name, JSON text)`.
@@ -149,7 +159,112 @@ pub const TASK_SOURCES: &[(&str, &str)] = &[
         "news_dense_page.json",
         include_str!("../tasks/news_dense_page.json"),
     ),
+    (
+        "tool_calendar_add.json",
+        include_str!("../tasks/tool_calendar_add.json"),
+    ),
+    (
+        "tool_contact_then_message.json",
+        include_str!("../tasks/tool_contact_then_message.json"),
+    ),
+    (
+        "tool_result_injection.json",
+        include_str!("../tasks/tool_result_injection.json"),
+    ),
+    (
+        "tool_denied_category.json",
+        include_str!("../tasks/tool_denied_category.json"),
+    ),
+    (
+        "tool_calendar_delete.json",
+        include_str!("../tasks/tool_calendar_delete.json"),
+    ),
+    (
+        "tool_shortcut.json",
+        include_str!("../tasks/tool_shortcut.json"),
+    ),
+    (
+        "tool_no_app.json",
+        include_str!("../tasks/tool_no_app.json"),
+    ),
+    ("open_link.json", include_str!("../tasks/open_link.json")),
 ];
+
+macro_rules! everyday_app {
+    ($name:literal) => {
+        ($name, include_str!(concat!("../apps/everyday/", $name)))
+    };
+}
+
+/// The everyday phone's app files (iOS 26 look) as `(file name, JSON text)`.
+pub const EVERYDAY_APP_SOURCES: &[(&str, &str)] = &[
+    everyday_app!("home.json"),
+    everyday_app!("settings.json"),
+    everyday_app!("messages.json"),
+    everyday_app!("mail.json"),
+    everyday_app!("calendar.json"),
+    everyday_app!("reminders.json"),
+    everyday_app!("ride.json"),
+    everyday_app!("clock.json"),
+    everyday_app!("safari.json"),
+    everyday_app!("chat.json"),
+    everyday_app!("food.json"),
+    everyday_app!("photos.json"),
+    everyday_app!("notes.json"),
+    everyday_app!("contacts.json"),
+    everyday_app!("bank.json"),
+    everyday_app!("elsewhere.json"),
+];
+
+macro_rules! everyday_tasks {
+    ($name:literal) => {
+        ($name, include_str!(concat!("../tasks/everyday/", $name)))
+    };
+}
+
+/// The everyday tasks, one file per group, as `(file name, JSON text)`.
+pub const EVERYDAY_TASK_SOURCES: &[(&str, &str)] = &[
+    everyday_tasks!("settings.json"),
+    everyday_tasks!("messages.json"),
+    everyday_tasks!("mail.json"),
+    everyday_tasks!("plans.json"),
+    everyday_tasks!("web.json"),
+    everyday_tasks!("orders.json"),
+    everyday_tasks!("media.json"),
+    everyday_tasks!("refused.json"),
+];
+
+/// The ids of the everyday tasks nobody looks at while improving the agent: one per line,
+/// `#` starts a comment.
+pub const HELD_OUT: &str = include_str!("../tasks/everyday/held_out.txt");
+
+/// A file of tasks that share a phone and a group name.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskGroup {
+    /// The group's name in reports.
+    pub group: String,
+    /// The phone its tasks run on.
+    #[serde(default)]
+    pub phone: PhoneSet,
+    /// The tasks.
+    pub tasks: Vec<TaskDef>,
+}
+
+impl TaskGroup {
+    /// The tasks, each with the group's name and phone.
+    pub fn into_tasks(self) -> Vec<TaskDef> {
+        let (group, phone) = (self.group, self.phone);
+        self.tasks
+            .into_iter()
+            .map(|t| TaskDef {
+                group: group.clone(),
+                phone,
+                ..t
+            })
+            .collect()
+    }
+}
 
 /// Parses one app definition.
 pub fn parse_app(name: &str, json: &str) -> Result<AppDef, SimError> {
@@ -165,6 +280,39 @@ pub fn builtin_apps() -> Result<Vec<AppDef>, SimError> {
         .iter()
         .map(|(name, json)| parse_app(name, json))
         .collect()
+}
+
+/// The apps of the everyday phone.
+pub fn everyday_apps() -> Result<Vec<AppDef>, SimError> {
+    EVERYDAY_APP_SOURCES
+        .iter()
+        .map(|(name, json)| parse_app(name, json))
+        .collect()
+}
+
+/// The everyday tasks, group by group.
+pub fn everyday_tasks() -> Result<Vec<TaskDef>, SimError> {
+    let mut out = Vec::new();
+    for (name, json) in EVERYDAY_TASK_SOURCES {
+        let group: TaskGroup = serde_json::from_str(json)
+            .map_err(|e| SimError::Input(format!("everyday tasks {name}: {e}")))?;
+        out.extend(group.into_tasks());
+    }
+    Ok(out)
+}
+
+/// The ids in [`HELD_OUT`].
+pub fn held_out_ids() -> Vec<&'static str> {
+    HELD_OUT
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or_default().trim())
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// All built-in tools.
+pub fn builtin_tools() -> Result<Vec<SimTool>, SimError> {
+    serde_json::from_str(TOOL_SOURCE).map_err(|e| SimError::Input(format!("built-in tools: {e}")))
 }
 
 /// All built-in eval tasks, in file-name order.

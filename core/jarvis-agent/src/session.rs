@@ -17,9 +17,18 @@
 //! agent's own app, the session asks `FirstUse` ("Let Jarvis act in Shop
 //! (com.example.shop)?"). When the same action also needs a risk confirmation, that is asked
 //! second, as its own prompt (a first Pay tap in a new app asks twice). A declined app is off
-//! limits for the rest of the session: any later action inside it, `open_app` into it, or a
-//! tool acting on it finishes the session `Blocked`. Learned-flow steps take exactly the same
-//! path as model actions.
+//! limits for the rest of the session: any later action inside it, `open_app` into it, a link
+//! that opens it, or a tool acting on it finishes the session `Blocked`. Learned-flow steps
+//! take exactly the same path as model actions.
+//!
+//! The same question comes before the first link to a web site ("Let Jarvis open links to
+//! news.example?"; `sms:`, `mailto:` and the like ask for the app they open) and before the
+//! first call of a tool that declares no app, unless it reaches nothing (a clock). When the
+//! link or the call asks for another reason anyway, that one question names the site or the
+//! tool and serves for both; it is then no lasting approval. A first use is kept for later
+//! tasks only when the owner approved it by touch on the phone; for a site or a tool, only in
+//! a task they started there themselves (one that a paired device or the microphone started
+//! keeps it for that task).
 //!
 //! Approvals are not acted on blind: the owner may answer long after the question, so once
 //! the last confirmation of a runner action is approved the session observes again and runs
@@ -118,22 +127,23 @@ use std::collections::VecDeque;
 use jarvis_proto::{
     render_rows, Action, Answerer, AppInfo, BarNode, CompactScreen, ConfirmRequest, ConfirmStage,
     ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation, Outcome,
-    OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode, RequestKind,
-    RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall, ToolResult,
-    ToolSpec,
+    OutcomeStatus, ParamKind, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode,
+    RequestKind, RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall,
+    ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, control_at, copy_control,
-    egress_owned, evaluate_sheeted, first_use_app, first_use_request, flow_checked, flow_note_into,
-    flow_note_kinds, handoff_control, handoff_note, home_view, in_alert, insert_control,
-    is_launcher, is_spotlight, is_springboard, is_unidentified_app, label_names_denied_app,
-    not_owner_note, observed_places, paste_note, point_is_clear, question_noted_unreadable, redact,
-    redact_screen, return_question_noted_unreadable, sanitize_screen_text, search_names_denied_app,
-    sensitive_note, touches_screen, url_destination, verb_of, wait_level, widget_names_denied_app,
-    Budget, BudgetVerdict, Confinement, Covered, CoveredBy, Decision, FlowContext, InputKind,
-    PointError, ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL,
-    COVERS_ALL_PREFIX, HOME_SCREEN_READ, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP,
+    egress_owned_by, evaluate_sheeted, first_use, first_use_question, first_use_request,
+    flow_checked, flow_note_into, flow_note_kinds, handoff_control, handoff_note, home_view,
+    in_alert, insert_control, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
+    label_names_denied_app, link_app, not_owner_note, observed_places, paste_note, point_is_clear,
+    question_noted_unreadable, redact, redact_screen, return_question_noted_unreadable,
+    sanitize_screen_text, search_names_denied_app, sensitive_note, tool_place, touches_screen,
+    url_destination, verb_of, wait_level, widget_names_denied_app, Budget, BudgetVerdict,
+    Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, InputKind, PointError,
+    ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX,
+    HOME_SCREEN_READ, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP,
     UNREADABLE_SCREEN_PREFIX,
 };
 
@@ -154,7 +164,7 @@ use crate::state::{
     ApprovalLook, Chosen, Exec, FlowAsk, FlowGrant, FocusCheck, Keep, Late, ObservePurpose, Owed,
     Pending, PlanBasis, Resume, Settle, Source, Stage, State, TypeCheck, Why,
 };
-use crate::tools::{check_call, relevant, signature, MAX_TOOLS};
+use crate::tools::{check_call, date_note, relevant, signature, MAX_TOOLS, MAX_TOOL_LINE_CHARS};
 use crate::typing::{check_typed, correction_deletes, TypedVerdict};
 
 /// Stale-screen guard: fresh looks in a row, for one step, that may send the model back to
@@ -213,8 +223,11 @@ pub const TYPING_LOOK_MS: u64 = 400;
 /// overhead (about 1.2 s on that run): past 3 s after the tap, beyond what any run showed,
 /// while a screen that really did not change costs under a second more, and only then.
 pub const VERIFY_SETTLE_MS: u64 = 800;
-/// Characters of tool output or answers kept in the history.
+/// Characters of an owner's answer kept in the history.
 const MAX_RESULT_CHARS: usize = 300;
+/// Characters of a tool's output kept in the history: the shell's lists hold at most ten
+/// entries of about 70 characters and say what they left out, so they arrive whole.
+const MAX_TOOL_RESULT_CHARS: usize = 900;
 /// App names listed when `open_app` names an unknown app: the ones that may matter.
 const MAX_APPS_LISTED: usize = 12;
 /// Apps named in the question asked when the model's `open_app` name fits several.
@@ -329,7 +342,9 @@ impl Default for Current {
 /// shows as "nothing changed"), and neither do adjusters: sliders, pickers, controls named
 /// like a stepper or pager (`+`, `Increment`, `Next`, `Show more`...) and controls whose
 /// own value changed (a stepper reaching a value). Typing different text, or into another
-/// field, is a different action. At [`REPEAT_WARN`] the model is told what happened since
+/// field, is a different action. A tool call counts with its name and arguments, whatever is
+/// on the screen; one that only picks from a closed set (`music_control` next) is the tools'
+/// adjuster and does not. At [`REPEAT_WARN`] the model is told what happened since
 /// the first time, at [`REPEAT_FINAL`] it is warned that one more ends the task, and the
 /// next proposal of it finishes `Failed` as stuck.
 #[derive(Debug, Clone)]
@@ -376,8 +391,9 @@ const ADJUSTER_LABELS: &[&str] = &[
 ];
 
 /// The run key of `action` on `screen`: action name, the target control's fingerprint and,
-/// for `type`, the text and submit flag. `None` for actions that never count.
-fn repeat_key(action: &Action, screen: &CompactScreen) -> Option<String> {
+/// for `type`, the text and submit flag; for a tool call its name and arguments. `None` for
+/// actions that never count.
+fn repeat_key(action: &Action, screen: &CompactScreen, tools: &[ToolSpec]) -> Option<String> {
     let target = |i: u32| screen.get(i).filter(|e| !is_adjuster(e));
     match action {
         Action::Tap { element } | Action::LongPress { element, .. } | Action::Clear { element } => {
@@ -395,8 +411,26 @@ fn repeat_key(action: &Action, screen: &CompactScreen) -> Option<String> {
             field.map(|e| format!("type#{}#{submit}#{text}", e.fingerprint))
         }
         Action::TapPoint { x, y } => Some(format!("tap_point#{x:.3}#{y:.3}")),
+        Action::CallTool { name, args } => {
+            (!only_chooses(name, args, tools)).then(|| format!("call_tool#{name}#{args}"))
+        }
         _ => None,
     }
+}
+
+/// Whether a call hands its tool nothing but values of closed sets (`ParamKind::Choice`), at
+/// least one: "next song", said four times, is four songs.
+fn only_chooses(name: &str, args: &serde_json::Value, tools: &[ToolSpec]) -> bool {
+    let Some(spec) = tools.iter().find(|t| t.name == name) else {
+        return false;
+    };
+    let given = args.as_object().filter(|m| !m.is_empty());
+    given.is_some_and(|m| {
+        m.keys().all(|key| {
+            let param = spec.params.iter().find(|p| p.name == *key);
+            param.is_some_and(|p| matches!(p.kind, ParamKind::Choice(_)))
+        })
+    })
 }
 
 /// Run 146: whether an action that showed no change on its verifying look gets one more look
@@ -466,9 +500,9 @@ enum Prepared {
     FirstUse {
         /// The action.
         pending: Pending,
-        /// The app to approve (remembered for the session when approved); `None` for a
+        /// What to approve (remembered for the session when approved); `None` for a
         /// one-off approval that names no app (a home-screen tap on an unknown icon).
-        app: Option<String>,
+        first: Option<FirstUse>,
         /// The `FirstUse` request.
         request: ConfirmRequest,
         /// The risk confirmation that follows an approval.
@@ -531,11 +565,13 @@ pub struct Session {
     model_calls: u32,
     model_failures: u32,
     last_request: Option<ModelRequest>,
-    approved_apps: BTreeSet<String>,
-    /// Review pass 35 (F4): apps whose first use a remote device approved: covered for this
-    /// task only, never written to memory (`approved_apps` is).
-    task_apps: BTreeSet<String>,
-    declined_apps: BTreeSet<String>,
+    /// First uses (apps, sites, tools) approved in this task and kept for later ones.
+    approved_uses: BTreeSet<FirstUse>,
+    /// Review pass 35 (F4): first uses a remote device approved, and sites and tools approved
+    /// in a task a device or the microphone started: covered for this task only, never
+    /// written to memory (`approved_uses` are).
+    task_uses: BTreeSet<FirstUse>,
+    declined_uses: BTreeSet<FirstUse>,
     last_action: Option<Action>,
     log_steps: Vec<LogStep>,
     /// The owner's guidance block when the session runs a skill (built once).
@@ -554,6 +590,9 @@ pub struct Session {
     declined_open: Option<String>,
     /// The latest step's failure, while no step has worked since.
     last_failed: Option<String>,
+    /// The last command the runner never answered, and the screen before it: a "done" on a
+    /// screen that still looks like that is not confirmed. Cleared when a step works or fails.
+    unanswered: Option<(String, Arc<CompactScreen>)>,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
     /// The current wait for an unlock so far (forward time only).
@@ -564,9 +603,9 @@ pub struct Session {
     locked_total_ms: u64,
     /// Waits for an unlock in this session.
     lock_waits: u32,
-    /// A lock left some action's result unknown: the recording is not trustworthy, so no
-    /// learned flow is saved from this session.
-    lock_uncertain: bool,
+    /// A lock, or a runner that never answered, left some action's result unknown: the
+    /// recording is not trustworthy, so no learned flow is saved from this session.
+    result_unknown: bool,
     /// Approved actions not carried out because the screen changed after the approval
     /// (see [`MAX_STALE_APPROVALS`]).
     stale_approvals: u32,
@@ -662,10 +701,10 @@ impl std::fmt::Debug for Session {
             .field("model_calls", &self.model_calls)
             .field("app", &self.current.screen.app_bundle_id)
             .field("declined", &self.declined)
-            .field("approved_apps", &self.approved_apps)
-            .field("task_apps", &self.task_apps)
+            .field("approved_uses", &self.approved_uses)
+            .field("task_uses", &self.task_uses)
             .field("stale_approvals", &self.stale_approvals)
-            .field("declined_apps", &self.declined_apps)
+            .field("declined_uses", &self.declined_uses)
             .field("replaying", &self.replay.is_some())
             .field("memory", &self.memory)
             .finish_non_exhaustive()
@@ -788,9 +827,9 @@ impl Session {
             model_calls: 0,
             model_failures: 0,
             last_request: None,
-            approved_apps: BTreeSet::new(),
-            task_apps: BTreeSet::new(),
-            declined_apps: BTreeSet::new(),
+            approved_uses: BTreeSet::new(),
+            task_uses: BTreeSet::new(),
+            declined_uses: BTreeSet::new(),
             last_action: None,
             log_steps: Vec::new(),
             guidance,
@@ -800,12 +839,13 @@ impl Session {
             repeat: None,
             declined_open: None,
             last_failed: None,
+            unanswered: None,
             truncation_retried: false,
             lock_wait_ms: 0,
             lock_last_ms: 0,
             locked_total_ms: 0,
             lock_waits: 0,
-            lock_uncertain: false,
+            result_unknown: false,
             stale_approvals: 0,
             incoming_source: ScreenSource::Typed,
             act: TypedState::default(),
@@ -888,7 +928,27 @@ impl Session {
             },
             other => other.clone(),
         };
-        egress_owned(&executed, &self.owner_texts())
+        let tool = match &executed {
+            Action::CallTool { name, .. } => self.config.tools.iter().find(|t| t.name == *name),
+            _ => None,
+        };
+        egress_owned_by(
+            &executed,
+            &self.owner_texts(),
+            tool,
+            self.read_for(&executed, tool),
+        )
+    }
+
+    /// Whether anything was read in this task that `action` could take somewhere else: for a
+    /// call of a tool that is a place ([`tool_place`]), what was read in another one ("next
+    /// week too" after a look at the calendar goes back to the calendar).
+    fn read_for(&self, action: &Action, tool: Option<&ToolSpec>) -> bool {
+        let own = match action {
+            Action::CallTool { .. } => tool.and_then(tool_place),
+            _ => None,
+        };
+        self.confine.read_set().any(|c| Some(c) != own.as_ref())
     }
 
     /// The notes a question about `decided` carries (R1): which sensitive profile values it
@@ -925,7 +985,7 @@ impl Session {
             &self.typed_here(),
             &self.owner_texts(),
             !self.sensitive_keys(decided).is_empty(),
-            self.confine.read_set().next().is_some(),
+            self.read_for(executed, tool),
             Some(self.share_here),
         )
     }
@@ -1020,15 +1080,15 @@ impl Session {
             State::AwaitingConfirm {
                 pending,
                 request,
-                approves_app,
+                approves,
                 then,
-                then_app,
+                then_approves,
             } => self.on_confirm(
                 now,
                 pending,
                 request,
-                approves_app,
-                (then, then_app),
+                approves,
+                (then, then_approves),
                 event,
                 state_name,
             ),
@@ -1242,6 +1302,21 @@ impl Session {
         if result.is_stale() {
             return self.runner_stale(&pending, fresh);
         }
+        if result.is_unanswered() {
+            // As a lock while the command ran: what it did is unknown, and the rest of the
+            // action is dropped. It does count towards the failures in a row: a runner that
+            // answers every look and no command must end the task.
+            self.replans = 0;
+            self.repeat = None;
+            self.budget.record_failure();
+            self.unknown_result(
+                &pending,
+                prompt::RESULT_UNANSWERED,
+                "the phone did not answer during a saved step",
+            );
+            self.unanswered = Some((pending.described.clone(), pending.before.clone()));
+            return self.observe(Owed::AfterCommand, ObservePurpose::Decide);
+        }
         if result.ok {
             return match queue.pop_front() {
                 // Fifteenth review (F5): the typing (or a clear's deletes) after a focusing
@@ -1298,17 +1373,31 @@ impl Session {
     /// Records a tool's result in the history, budget, log and recording.
     fn record_tool(&mut self, pending: &Pending, result: &ToolResult) {
         // Sixteenth review (Rule T): the tool's result enters the history, so the next
-        // prompt reads it.
-        if let Exec::Tool(call) = &pending.exec {
-            self.exposed.insert(FlowContext::Tool(call.name.clone()));
-        }
+        // prompt reads it — from the tool's place (Calendar, for a calendar tool; nowhere,
+        // for the clock).
+        let Exec::Tool(call) = &pending.exec else {
+            return;
+        };
+        let name = call.name.clone();
+        let place = match self.config.tools.iter().find(|t| t.name == name) {
+            Some(spec) => tool_place(spec),
+            None => Some(FlowContext::Tool(name.clone())),
+        };
+        self.exposed.extend(place);
+        // Whatever the tool says is data from it, an error's text included (it may quote the
+        // owner's events): in quotes it cannot close, after the words the system prompt names.
+        let said = |text: &str| {
+            let text = self.safe_text(text, MAX_TOOL_RESULT_CHARS);
+            (!text.is_empty()).then(|| prompt::tool_data(&clean(&name, 60), &text))
+        };
         if result.ok {
-            let out = self.safe_text(&result.output, MAX_RESULT_CHARS);
-            let line = if out.is_empty() {
-                prompt::RESULT_OK.to_owned()
-            } else {
-                format!("ok: {out}")
+            let mut line = match said(&result.output) {
+                Some(data) => format!("{}; {data}", prompt::RESULT_OK),
+                None => prompt::RESULT_OK.to_owned(),
             };
+            if let Some(times) = self.count_repeat(pending) {
+                line.push_str(&format!(" (done {times} times in a row)"));
+            }
             self.record_success(pending, &line);
         } else {
             let error = result
@@ -1316,8 +1405,11 @@ impl Session {
                 .as_deref()
                 .filter(|e| !e.trim().is_empty())
                 .unwrap_or(&result.output);
-            let msg = format!("failed: {}", self.safe_text(error, MAX_RESULT_CHARS));
-            self.record_failure(pending, &msg);
+            let line = match said(error) {
+                Some(data) => format!("failed; {data}"),
+                None => "failed".to_owned(),
+            };
+            self.record_failure(pending, &line);
         }
     }
 
@@ -1327,8 +1419,8 @@ impl Session {
         now: u64,
         pending: Box<Pending>,
         request: ConfirmRequest,
-        approves_app: Option<String>,
-        (then, then_app): (Option<ConfirmRequest>, Option<String>),
+        approves: Option<FirstUse>,
+        (then, then_approves): (Option<ConfirmRequest>, Option<FirstUse>),
         event: Event,
         state: &str,
     ) -> Out {
@@ -1352,19 +1444,26 @@ impl Session {
         }
         match event {
             Event::UserDecision { approved: true, by } => {
-                match approves_app {
-                    Some(app) => {
+                match approves {
+                    Some(first) => {
                         // Front app: the first use of an app the runner cannot identify
                         // covers this action only (the next unidentified app may be any
-                        // other); never kept for the task or in memory.
+                        // other); never kept for the task or in memory. The same for a link
+                        // whose site cannot be read.
                         // Review pass 35 (F4): a remote device's answer is never kept: a
                         // first use it approved covers this task only, and the next task
-                        // asks again (on the phone or remotely).
-                        if !is_unidentified_app(&app) {
-                            match by {
-                                Answerer::Phone => self.approved_apps.insert(app),
-                                Answerer::Remote => self.task_apps.insert(app),
-                            };
+                        // asks again (on the phone or remotely). A site or a tool approved
+                        // in a task that a device or the microphone started covers that
+                        // task only too; an app approved by touch is kept, as before.
+                        if first.can_be_kept() {
+                            let kept = by == Answerer::Phone
+                                && (matches!(first, FirstUse::App(_))
+                                    || self.task.origin.is_owner_words());
+                            if kept {
+                                self.approved_uses.insert(first);
+                            } else {
+                                self.task_uses.insert(first);
+                            }
                         }
                     }
                     // Sixteenth review (Rule T): the flow this question named is allowed
@@ -1438,10 +1537,10 @@ impl Session {
                         // Eighteenth review: for the first use of a home-screen launch Jarvis
                         // cannot name too (no app to approve; was: the look found no approved
                         // flow question and voided the approval).
-                        if then_app.is_some() || next.category == RiskCategory::FirstUse {
+                        if then_approves.is_some() || next.category == RiskCategory::FirstUse {
                             self.prior_approval = Some(request);
                         }
-                        self.ask_confirm(now, *pending, next, then_app, None)
+                        self.ask_confirm(now, *pending, next, then_approves, None)
                     }
                     None => {
                         let request = match self.prior_approval.take() {
@@ -1459,11 +1558,11 @@ impl Session {
                 let flow = pending
                     .flow
                     .clone()
-                    .filter(|_| approves_app.is_none())
+                    .filter(|_| approves.is_none())
                     .map(Box::new);
                 self.apply_decline(
                     &request,
-                    approves_app,
+                    approves,
                     pending.described.clone(),
                     &pending.action,
                     pending.source,
@@ -1483,7 +1582,7 @@ impl Session {
     fn apply_decline(
         &mut self,
         request: &ConfirmRequest,
-        approves_app: Option<String>,
+        approves: Option<FirstUse>,
         described: String,
         action: &Action,
         source: Source,
@@ -1492,10 +1591,15 @@ impl Session {
     ) {
         self.repeat = None;
         self.declined_open = Some(format!("\"{}\"", clean(&request.summary, 120)));
-        let result = match approves_app {
-            Some(app) => {
-                self.declined_apps.insert(app);
-                prompt::RESULT_APP_DECLINED
+        let result = match approves {
+            Some(first) => {
+                let result = match &first {
+                    FirstUse::App(_) => prompt::RESULT_APP_DECLINED,
+                    FirstUse::Site(_) | FirstUse::UnreadableSite => prompt::RESULT_SITE_DECLINED,
+                    FirstUse::Tool(_) => prompt::RESULT_TOOL_DECLINED,
+                };
+                self.declined_uses.insert(first);
+                result
             }
             // Sixteenth review (Rule T): a question asked for the flow alone blocks that
             // flow for the task, never a risk category.
@@ -1570,7 +1674,7 @@ impl Session {
                 ObservePurpose::Reconsider(pending) => (Resume::Reconsider(pending), None),
                 ObservePurpose::Approved(look) => (self.approval_interrupted(look.pending), None),
                 ObservePurpose::Verify(pending) => {
-                    self.unknown_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                    self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
                     (Resume::Decide, None)
                 }
                 // The text was typed; its Return was not pressed and is not pressed after
@@ -1585,7 +1689,7 @@ impl Session {
                 // The focusing tap was sent, the typing was not: what the tap did is
                 // unknown to the model until it looks.
                 ObservePurpose::Focus(check) => {
-                    self.unknown_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
+                    self.locked_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
                     (Resume::Decide, None)
                 }
             },
@@ -1600,7 +1704,7 @@ impl Session {
                     self.set_aside(&pending, prompt::RESULT_LOCK_NOT_DONE);
                     (Resume::Decide, None)
                 } else {
-                    self.unknown_result(&pending, prompt::RESULT_LOCK_UNKNOWN);
+                    self.locked_result(&pending, prompt::RESULT_LOCK_UNKNOWN);
                     (Resume::Decide, by_event.then_some(Late::Act))
                 }
             }
@@ -1613,36 +1717,36 @@ impl Session {
             // The wait before another look at the typed field: as a lock during that look
             // (the text was typed; what the field holds is unknown).
             State::AwaitingTypeWait { pending } => {
-                self.unknown_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             // Run 147: the settle wait or repeated tap of a typing's focus check: as a lock
             // during the focus look (the focusing tap was sent, the typing was not).
             State::AwaitingFocusRetry { check } => {
-                self.unknown_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
+                self.locked_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             // Run 146: the settle wait before the one more verify look: as a lock during the
             // verify look (the action was sent; what it did is unknown).
             State::AwaitingVerifyWait { pending } => {
-                self.unknown_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             State::AwaitingTool { pending } => (Resume::Decide, Some(Late::Tool(pending))),
             State::AwaitingConfirm {
                 pending,
                 request,
-                approves_app,
+                approves,
                 ..
             } => {
                 let flow = pending
                     .flow
                     .clone()
-                    .filter(|_| approves_app.is_none())
+                    .filter(|_| approves.is_none())
                     .map(Box::new);
                 let late = Late::Decision {
                     request,
-                    approves_app,
+                    approves,
                     described: pending.described.clone(),
                     source: pending.source,
                     action: pending.action.clone(),
@@ -1743,7 +1847,7 @@ impl Session {
             Event::UserDecision { approved, by } => match late {
                 Some(Late::Decision {
                     request,
-                    approves_app,
+                    approves,
                     described,
                     source,
                     action,
@@ -1757,7 +1861,7 @@ impl Session {
                     if !approved {
                         self.apply_decline(
                             &request,
-                            approves_app,
+                            approves,
                             described,
                             &action,
                             source,
@@ -1786,7 +1890,7 @@ impl Session {
         self.lock_wait_ms = 0;
         match late {
             Some(Late::Tool(pending)) => {
-                self.unknown_result(&pending, prompt::RESULT_LOCK_TOOL_UNKNOWN);
+                self.locked_result(&pending, prompt::RESULT_LOCK_TOOL_UNKNOWN);
             }
             Some(Late::Answer { described }) => {
                 self.history
@@ -2146,18 +2250,23 @@ impl Session {
         }
     }
 
-    /// An action whose result the lock made unknown: told, not learned, not a failure; a
-    /// flow step ends the replay.
-    fn unknown_result(&mut self, pending: &Pending, msg: &str) {
+    /// An action whose result the lock made unknown ([`Self::unknown_result`]).
+    fn locked_result(&mut self, pending: &Pending, msg: &str) {
+        self.unknown_result(pending, msg, "the phone locked during a saved step");
+    }
+
+    /// An action whose result nobody knows (`msg` tells the model): not learned, not a failed
+    /// step; a flow step ends the replay (`why`).
+    fn unknown_result(&mut self, pending: &Pending, msg: &str, why: &str) {
         self.history.push(
             pending.described.clone(),
             msg,
             pending.source == Source::Replay,
         );
         self.log_step(&pending.action, false);
-        self.lock_uncertain = true;
+        self.result_unknown = true;
         if pending.source == Source::Replay {
-            self.diverge("the phone locked during a saved step");
+            self.diverge(why);
         }
     }
 
@@ -3134,17 +3243,23 @@ impl Session {
         Out::infer(request)
     }
 
-    fn build_request(&self, screenshot: Option<ImageRef>) -> ModelRequest {
-        let cur = &self.current;
-        let tools: Vec<String> = relevant(
+    /// The tools this step's prompt lists.
+    fn offered_tools(&self) -> Vec<&ToolSpec> {
+        relevant(
             &self.config.tools,
-            &cur.screen.app_bundle_id,
+            &self.current.screen.app_bundle_id,
             &self.task.text,
             MAX_TOOLS,
         )
-        .into_iter()
-        .map(|t| clean(&signature(t), 160))
-        .collect();
+    }
+
+    fn build_request(&self, screenshot: Option<ImageRef>) -> ModelRequest {
+        let cur = &self.current;
+        let offered = self.offered_tools();
+        let tools: Vec<String> = offered
+            .iter()
+            .map(|t| clean(&signature(t), MAX_TOOL_LINE_CHARS))
+            .collect();
         let mut notes = self.notes.clone();
         if let Some(c) = &self.correction {
             notes.push(c.clone());
@@ -3156,6 +3271,7 @@ impl Session {
         let parts = PromptParts {
             task: &self.task.text,
             tools,
+            tools_note: date_note(&offered).map(|n| clean(&n, prompt::MAX_NOTE_CHARS)),
             profile_keys: sanitize_keys(&self.memory.profile),
             history: self.history.recent(MAX_SHOWN),
             notes,
@@ -3225,6 +3341,16 @@ impl Session {
                     );
                     return self.finish(now, OutcomeStatus::Failed, &summary);
                 }
+                if let Some((what, before)) = &self.unanswered {
+                    if !diff(before, &self.current.screen).changed {
+                        let summary = format!(
+                            "Not confirmed: the phone did not answer the last step ({}), and the screen is as it was before. (The agent said: {})",
+                            clean(what, 120),
+                            clean(s, 120)
+                        );
+                        return self.finish(now, OutcomeStatus::Failed, &summary);
+                    }
+                }
                 return self.finish(now, OutcomeStatus::Success, s);
             }
             Action::Fail { reason } => {
@@ -3248,7 +3374,9 @@ impl Session {
             self.exposed.insert(FlowContext::Memory);
         }
         self.last_repeat_key = None;
-        if action.is_ui() || matches!(action, Action::Look) {
+        // The owner's question counts too: a model that keeps asking the same thing on the same
+        // screen had the owner answer it once per step, 40 times, until the budget ended it.
+        if action.is_ui() || matches!(action, Action::Look | Action::AskUser { .. }) {
             let key = (self.current.hash, asked);
             self.last_repeat_key = Some(key.clone());
             let count = self.repeats.entry(key).or_insert(0);
@@ -3307,7 +3435,7 @@ impl Session {
             }
             Ok(Prepared::FirstUse {
                 pending,
-                app,
+                first,
                 request,
                 then,
             }) => {
@@ -3315,7 +3443,7 @@ impl Session {
                 // Sixteenth review (Rule T): the flow question (with the risk it merges) is
                 // asked before the first use.
                 if let (Some(risk), true) = (then.clone(), pending.flow.is_some()) {
-                    return self.ask_confirm_then(now, pending, risk, None, Some(request), app);
+                    return self.ask_confirm_then(now, pending, risk, None, Some(request), first);
                 }
                 if let Some(next) = then
                     .as_ref()
@@ -3327,7 +3455,7 @@ impl Session {
                     );
                     return self.finish(now, OutcomeStatus::Blocked, &summary);
                 }
-                self.ask_confirm(now, pending, request, app, then)
+                self.ask_confirm(now, pending, request, first, then)
             }
             Ok(Prepared::Ask {
                 question,
@@ -3395,26 +3523,26 @@ impl Session {
         now: u64,
         pending: Pending,
         request: ConfirmRequest,
-        approves_app: Option<String>,
+        approves: Option<FirstUse>,
         then: Option<ConfirmRequest>,
     ) -> Out {
-        self.ask_confirm_then(now, pending, request, approves_app, then, None)
+        self.ask_confirm_then(now, pending, request, approves, then, None)
     }
 
-    /// [`Self::ask_confirm`] with the app `then` approves (a first use asked after the flow
+    /// [`Self::ask_confirm`] with what `then` approves (a first use asked after the flow
     /// question, Rule T).
     fn ask_confirm_then(
         &mut self,
         now: u64,
         pending: Pending,
         request: ConfirmRequest,
-        approves_app: Option<String>,
+        approves: Option<FirstUse>,
         then: Option<ConfirmRequest>,
-        then_app: Option<String>,
+        then_approves: Option<FirstUse>,
     ) -> Out {
         // A question asked for the flow alone is not a risk category the owner declined.
-        let flow_only = approves_app.is_none() && pending.flow.as_ref().is_some_and(|f| f.only);
-        if approves_app.is_none() && !flow_only && self.declined.contains(&request.category) {
+        let flow_only = approves.is_none() && pending.flow.as_ref().is_some_and(|f| f.only);
+        if approves.is_none() && !flow_only && self.declined.contains(&request.category) {
             let summary = format!(
                 "Blocked: the owner already declined a {} action.",
                 category_name(request.category)
@@ -3424,24 +3552,28 @@ impl Session {
         self.state = State::AwaitingConfirm {
             pending: Box::new(pending),
             request: request.clone(),
-            approves_app,
+            approves,
             then,
-            then_app,
+            then_approves,
         };
         Out::confirm(request)
     }
 
-    /// Whether the owner approved acting in `app` (in memory or in this session), or it is
+    /// Whether the owner approved `first` (in memory or in this session), or it is acting in
     /// the agent's own app.
-    fn app_approved(&self, app: &str) -> bool {
-        // Front app: no approval ever covers an app the runner cannot identify.
-        if is_unidentified_app(app) {
+    fn use_approved(&self, first: &FirstUse) -> bool {
+        // Front app: no approval ever covers an app the runner cannot identify, nor a site
+        // Jarvis cannot read.
+        if !first.can_be_kept() {
             return false;
         }
-        self.memory.is_app_approved(app)
-            || self.approved_apps.contains(app)
-            || self.task_apps.contains(app)
-            || self.is_agent_app(app)
+        let remembered = match first {
+            FirstUse::App(app) => self.memory.is_app_approved(app) || self.is_agent_app(app),
+            FirstUse::Site(host) => self.memory.is_site_approved(host),
+            FirstUse::Tool(name) => self.memory.is_tool_approved(name),
+            FirstUse::UnreadableSite => false,
+        };
+        remembered || self.approved_uses.contains(first) || self.task_uses.contains(first)
     }
 
     /// Whether `app` is one of the agent's own bundles (`SessionConfig::agent_bundle_ids`,
@@ -3461,9 +3593,38 @@ impl Session {
     /// compared ignoring ASCII case and surrounding whitespace).
     fn app_declined(&self, app: &str) -> bool {
         let app = app.trim();
-        self.declined_apps
+        self.declined_uses
             .iter()
-            .any(|d| d.trim().eq_ignore_ascii_case(app))
+            .any(|d| matches!(d, FirstUse::App(d) if d.trim().eq_ignore_ascii_case(app)))
+    }
+
+    /// Why `action` is off limits because the owner declined the first use of what it opens
+    /// or calls in this session (a site, a tool, the app a link opens); `None` when it is not.
+    /// An app the action acts in is checked where that app is known.
+    fn use_declined(&self, action: &Action, tool: Option<&ToolSpec>) -> Option<String> {
+        if let Action::OpenUrl { url } = action {
+            if let Some(app) = link_app(url).filter(|a| self.app_declined(a)) {
+                return Some(self.declined_message(app));
+            }
+        }
+        let first = first_use(&self.config.policy, action, &self.current.screen, tool)?;
+        if !self.declined_uses.contains(&first) {
+            return None;
+        }
+        match first {
+            FirstUse::Site(host) => Some(format!(
+                "the owner did not let Jarvis open links to {}",
+                clean(&host, 60)
+            )),
+            FirstUse::UnreadableSite => Some(
+                "the owner did not let Jarvis open a link whose site it cannot read".to_owned(),
+            ),
+            FirstUse::Tool(name) => Some(format!(
+                "the owner did not let Jarvis use the tool {}",
+                clean(&name, 60)
+            )),
+            FirstUse::App(_) => None,
+        }
     }
 
     /// The display name of `bundle_id`: the screen's, when it is in front, else from
@@ -3621,10 +3782,8 @@ impl Session {
                 }
                 Err(e) => {
                     let names: Vec<String> = self
-                        .config
-                        .tools
-                        .iter()
-                        .take(MAX_TOOLS * 2)
+                        .offered_tools()
+                        .into_iter()
                         .map(|t| clean(&t.name, 40))
                         .collect();
                     return Err(Reject::Failed(format!(
@@ -3769,6 +3928,10 @@ impl Session {
         // there. A tap on a quick action is the launch (see above). A long press on
         // something Jarvis cannot name keeps its undecidable destination (and its question).
         let home = home.filter(|h| launches(&gate) || !matches!(h, HomeLaunch::App { .. }));
+        // 1a'. A site, a tool or a link's app the owner declined in this session.
+        if let Some(why) = self.use_declined(&normalized, tool) {
+            return Err(Reject::Blocked(why));
+        }
         // 1b. Skill confinement: a skill with `confine_to_apps` keeps the session in its
         //     apps. It only narrows; every check below still applies.
         if let Verdict::Deny(reason) =
@@ -3993,35 +4156,60 @@ impl Session {
             let request = self.stamped(request, &gate, stage, &pending.exec);
             return Ok(Prepared::FirstUse {
                 pending,
-                app: None,
+                first: None,
                 request,
                 then: risk,
             });
         }
-        if let Some(app) =
-            first_use_app(policy, &executed, screen, tool).filter(|a| !self.app_approved(a))
+        if let Some(first) =
+            first_use(policy, &executed, screen, tool).filter(|f| !self.use_approved(f))
         {
             if policy.denies_category(RiskCategory::FirstUse) {
-                return Err(Reject::AppDenied(format!(
-                    "{} has not been approved for Jarvis",
-                    clean(&app, 80)
-                )));
+                return Err(Reject::AppDenied(match &first {
+                    FirstUse::App(app) => {
+                        format!("{} has not been approved for Jarvis", clean(app, 80))
+                    }
+                    FirstUse::Site(host) => format!(
+                        "links to {} have not been approved for Jarvis",
+                        clean(host, 80)
+                    ),
+                    FirstUse::UnreadableSite => {
+                        "a link whose site Jarvis cannot read is not approved".to_owned()
+                    }
+                    FirstUse::Tool(name) => format!(
+                        "the tool {} has not been approved for Jarvis",
+                        clean(name, 60)
+                    ),
+                }));
             }
-            // Front app: an app the runner cannot identify is named so (its first use is
-            // never kept: `app_approved`, and the approval below).
-            let name = if is_unidentified_app(&app) {
-                Some(UNIDENTIFIED_APP.to_owned())
-            } else {
-                self.app_name(&app)
-            };
-            let request = first_use_request(&app, name.as_deref());
-            let request = self.stamped(request, &gate, stage, &pending.exec);
-            return Ok(Prepared::FirstUse {
-                pending,
-                app: Some(app),
-                request,
-                then: risk,
-            });
+            // A link or a tool with no app that is asked about anyway (it was not in the
+            // request, something was read, the owner wants every step asked): that question
+            // names the site or the tool, so it is the first-use question too. Its approval
+            // covers this action, as any such question's does, and nothing is kept.
+            let covered = risk.is_some()
+                && (first.asked_with_the_risk() || matches!(gate, Action::OpenUrl { .. }));
+            if !covered {
+                let request = match &first {
+                    // Front app: an app the runner cannot identify is named so (its first use
+                    // is never kept: `use_approved`, and the approval below).
+                    FirstUse::App(app) => {
+                        let name = if is_unidentified_app(app) {
+                            Some(UNIDENTIFIED_APP.to_owned())
+                        } else {
+                            self.app_name(app)
+                        };
+                        first_use_request(app, name.as_deref())
+                    }
+                    other => first_use_question(&executed, other, tool),
+                };
+                let request = self.stamped(request, &gate, stage, &pending.exec);
+                return Ok(Prepared::FirstUse {
+                    pending,
+                    first: Some(first),
+                    request,
+                    then: risk,
+                });
+            }
         }
         Ok(match risk {
             Some(request) => Prepared::Confirm(pending, request),
@@ -4242,7 +4430,7 @@ impl Session {
 
     /// Seventeenth review: where `gate`'s input goes, and whether the destination's own
     /// earlier content is a source too (a tool that is not self-contained). A tool call goes
-    /// to the tool; `open_app` and a home-screen launch of a known app to that app (an app
+    /// to the tool's place ([`tool_place`]); `open_app` and a home-screen launch of a known app to that app (an app
     /// the home screen cannot name, or a search, to [`FlowContext::Unknown`]); `open_url` to
     /// the site of the link's host ([`url_destination`]); `press_home` to every place on
     /// the screen it leaves (nineteenth review; the Home Screen is the OS's); every input
@@ -4257,10 +4445,12 @@ impl Session {
             return (Vec::new(), false);
         }
         match gate {
-            Action::CallTool { name, .. } => (
-                vec![FlowContext::Tool(name.clone())],
-                !tool.is_some_and(|t| t.self_contained),
-            ),
+            // A calendar tool goes to Calendar, the clock nowhere (`tool_place`); a call
+            // without its spec cannot happen (`check_call`) and stays a place of its own.
+            Action::CallTool { name, .. } => match tool {
+                Some(t) => (tool_place(t).into_iter().collect(), !t.self_contained),
+                None => (vec![FlowContext::Tool(name.clone())], true),
+            },
             Action::OpenApp { app } => (vec![FlowContext::app(app)], false),
             Action::OpenUrl { url } => (vec![url_destination(url)], false),
             // Nineteenth review: every place on the screen it leaves observes being left (a
@@ -4919,7 +5109,7 @@ impl Session {
             let source = pending.source;
             let prepared = Ok(Prepared::FirstUse {
                 pending,
-                app: None,
+                first: None,
                 request,
                 then: risk,
             });
@@ -5147,11 +5337,12 @@ impl Session {
     /// repeating; `None` otherwise. Any other action ends the run.
     fn repeat_check(&mut self, now: u64, action: &Action, source: Source) -> Option<Out> {
         let key = (source == Source::Model)
-            .then(|| repeat_key(action, &self.current.screen))
+            .then(|| repeat_key(action, &self.current.screen, &self.config.tools))
             .flatten();
         let run = self.repeat.as_ref()?;
         let same = key.as_deref() == Some(run.key.as_str())
-            && same_layout(&run.layout, &layout(&self.current.screen));
+            && (matches!(action, Action::CallTool { .. })
+                || same_layout(&run.layout, &layout(&self.current.screen)));
         if !same {
             self.repeat = None;
             return None;
@@ -5173,7 +5364,7 @@ impl Session {
     /// given.
     fn count_repeat(&mut self, pending: &Pending) -> Option<u32> {
         let key = (pending.source == Source::Model)
-            .then(|| repeat_key(&pending.action, &pending.before))
+            .then(|| repeat_key(&pending.action, &pending.before, &self.config.tools))
             .flatten();
         let Some(key) = key else {
             self.repeat = None;
@@ -5197,8 +5388,9 @@ impl Session {
             return None;
         }
         let here = layout(&pending.before);
+        let on_screen = !matches!(pending.action, Action::CallTool { .. });
         let run = match self.repeat.take() {
-            Some(mut run) if run.key == key && same_layout(&run.layout, &here) => {
+            Some(mut run) if run.key == key && !(on_screen && !same_layout(&run.layout, &here)) => {
                 run.count = run.count.saturating_add(1);
                 run.layout = here;
                 run
@@ -5237,6 +5429,7 @@ impl Session {
         self.replans = 0;
         self.declined_open = None;
         self.last_failed = None;
+        self.unanswered = None;
         self.history.push(
             pending.described.clone(),
             result,
@@ -5319,8 +5512,13 @@ impl Session {
 
     /// Stores the learned flow, flow statistics and the log entry.
     fn update_memory(&mut self, now: u64, outcome: &Outcome) {
-        for app in &self.approved_apps {
-            self.memory.approve_app(app);
+        for first in &self.approved_uses {
+            match first {
+                FirstUse::App(app) => self.memory.approve_app(app),
+                FirstUse::Site(host) => self.memory.approve_site(host),
+                FirstUse::Tool(name) => self.memory.approve_tool(name),
+                FirstUse::UnreadableSite => false,
+            };
         }
         let success = outcome.status == OutcomeStatus::Success;
         let failed = matches!(
@@ -5351,9 +5549,10 @@ impl Session {
                 }
             }
             _ => {
-                // A lock that left a step's result unknown makes the recording unreliable
-                // (it may lack a step that did happen): learn nothing from this session.
-                if let Some(flow) = recorded.filter(|_| !self.lock_uncertain && owner) {
+                // A lock, or a runner that never answered, that left a step's result unknown
+                // makes the recording unreliable (it may lack a step that did happen): learn
+                // nothing from this session.
+                if let Some(flow) = recorded.filter(|_| !self.result_unknown && owner) {
                     self.memory.flows.upsert(flow);
                 }
             }

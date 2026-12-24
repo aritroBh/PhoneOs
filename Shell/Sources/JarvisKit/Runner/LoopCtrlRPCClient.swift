@@ -26,7 +26,10 @@ final class LoopCtrlRPCClient: Sendable {
     }
 
     /// Calls `method`; throws for transport, HTTP, envelope and authentication problems.
-    func call(_ method: String, _ params: [String: JSONValue], extraTimeout: TimeInterval = 0) async throws -> RPCReply {
+    /// `isCommand`: it changes something on the phone, so it is not sent when what it was
+    /// decided on is old by now (`CommandPermit`).
+    func call(_ method: String, _ params: [String: JSONValue], extraTimeout: TimeInterval = 0,
+              isCommand: Bool = false) async throws -> RPCReply {
         let id = nextID.withLock { id -> Int in
             defer { id += 1 }
             return id
@@ -49,6 +52,7 @@ final class LoopCtrlRPCClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let sealed = try await sealer.seal(body: body, into: request)
+        if isCommand { try CommandPermit.check() }
 
         let data: Data
         let response: HTTPURLResponse
@@ -56,6 +60,8 @@ final class LoopCtrlRPCClient: Sendable {
             (data, response) = try await transport.send(sealed)
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as HTTPTransportError where error.isAnAnswer {
+            throw LoopCtrlError.malformedResponse(method: method, reason: error.description)
         } catch {
             throw LoopCtrlError.transport(String(describing: error))
         }

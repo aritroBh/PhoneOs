@@ -324,6 +324,27 @@ struct RemoteControlTests {
         #expect(RemoteAuditText.describe(.paired(name: "Mac")).text == "Paired \u{201C}Mac\u{201D}")
         #expect(RemoteAuditText.describe(.denied(request: "approve", reason: .notRemotelyApprovable)).warning)
         #expect(RemoteAuditText.describe(RemotePermissions()) == "nothing")
+
+        func text(_ event: AuditEvent) -> String { RemoteAuditText.describe(event).text }
+        #expect(text(.accepted(request: "decision", detail: "request 7 approved")) == "Approved a question")
+        #expect(text(.accepted(request: "decision", detail: "request 7 declined")) == "Declined a question")
+        #expect(text(.accepted(request: "cancel", detail: nil)) == "Stopped the task")
+        #expect(text(.denied(request: "run_workflow", reason: .unknownSkill)) == "Refused to run a workflow: not in the list your devices may run")
+        #expect(text(.rejected(request: nil, code: .malformed)) == "Ignored a message: it could not be read")
+        #expect(text(.rejected(request: "start_task", code: .invalidRequest)) == "Refused to start a task: it was empty or too long")
+        #expect(text(.handshakeFailed(failures: 1)) == "A connection was refused: wrong key or code (1 try)")
+        // Every request the core can name has words of its own (`ClientMessage::name`,
+        // `ViewerRequest::name` in jarvis-remote): no name with an underscore reaches the owner.
+        for request in ["hello", "start_task", "run_skill", "run_workflow", "cancel", "decision", "subscribe", "unsubscribe",
+                        "list_skills", "ping", "start_watching", "stop_watching", "viewer_resync", "watch_screen_permission"] {
+            for line in [text(.accepted(request: request, detail: nil)), text(.denied(request: request, reason: .busy)),
+                         text(.rejected(request: request, code: .rateLimited))]
+            where request != "watch_screen_permission" || line.hasPrefix("Watch") {
+                #expect(!line.contains("_") && !line.contains("Accepted"), "\(request): \(line)")
+            }
+        }
+        // One that is not known is still shown.
+        #expect(text(.accepted(request: "new_thing", detail: "1")) == "Accepted new_thing: 1")
     }
 }
 

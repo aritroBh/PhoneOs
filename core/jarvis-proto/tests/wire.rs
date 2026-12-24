@@ -533,6 +533,9 @@ fn session_config_and_progress_round_trip() {
             risk: RiskCategory::SendMessage,
             app: Some("com.apple.MobileSMS".into()),
             self_contained: false,
+            public_fact: false,
+            always_ask: false,
+            keywords: Vec::new(),
         }],
         model: ModelProfile {
             context_tokens: 8192,

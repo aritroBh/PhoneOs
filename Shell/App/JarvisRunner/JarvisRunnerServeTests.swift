@@ -3,51 +3,83 @@ import XCTest
 import JarvisCore
 import JarvisKit
 
-/// Jarvis's own runner: one long-running UI test that serves `XCUITestPhoneRunner` (the
-/// typed tree the simulator QA uses) to the Jarvis app over the authenticated loopback
-/// protocol until the test process is stopped (docs/JARVIS-RUNNER.md).
+/// Jarvis's own runner: one long-running UI test that serves `XCUITestPhoneRunner` (the typed
+/// tree the simulator QA uses) to the Jarvis app over the authenticated loopback protocol,
+/// until its process is stopped (docs/JARVIS-RUNNER.md). `RunnerHost` (JarvisKit, tested on
+/// Linux) holds the order of things; this file gives it the phone. What happens between the
+/// start of the process and this test is in `JarvisRunnerStart`.
 ///
-/// It runs only when `JARVIS_RUNNER_SERVE=1` is in its environment (the JarvisRunner
-/// scheme sets it), so the QA build, which compiles this bundle, never blocks on it.
+/// On an iPhone it serves whenever it is started: from Xcode, by `devicectl`, or by its icon.
+/// Then no test configuration comes with it, so nothing here may rely on one: the app is named
+/// by its bundle id, worked out from this package (`JarvisUnderTest`).
 ///
-/// Key provisioning (candidate R2, unverified on a device): a fresh key per start, handed
-/// to the Jarvis app in its launch environment; the app keeps it in its Keychain. The key
-/// is never logged.
+/// In the simulator it serves only when `JARVIS_RUNNER_SERVE=1` is in its environment (the
+/// JarvisRunner scheme sets it): the QA build compiles this bundle and must never block on it.
 final class JarvisRunnerServeTests: XCTestCase {
-    static let appBundleId = "dev.jarvis.app"
+    override class func setUp() {
+        super.setUp()
+        // Once more, in case XCTest made no object of the principal class.
+        JarvisRunnerStart.keepNoPictures()
+    }
+
+    /// Nobody reads this test's result, and an issue XCTest records for one failed call must not
+    /// end the serving or pile up over days. Its text can quote the screen, so only its type is
+    /// logged.
+    override func record(_ issue: XCTIssue) {
+        NSLog("JarvisRunner: XCTest reported an issue (type %ld)", issue.type.rawValue)
+    }
+
+    /// Where the key is kept until the next start: this app's own Keychain. Not when Xcode
+    /// started the runner: Xcode writes records of a test run on the Mac, and what they hold of
+    /// the launch of Jarvis is not known (docs/JARVIS-RUNNER.md, R7). A key for that one run is
+    /// worth nothing afterwards. Xcode names its session in the environment; an icon has none.
+    private static var secrets: (any SecretStore)? {
+        let environment = ProcessInfo.processInfo.environment
+        let byXcode = ["XCTestSessionIdentifier", "XCTestConfigurationFilePath"].contains { !(environment[$0] ?? "").isEmpty }
+        return byXcode ? nil : KeychainSecretStore(service: KeychainService.runner)
+    }
 
     @MainActor
     func testServeUntilStopped() async throws {
         try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["JARVIS_RUNNER_SERVE"] == "1",
-            "set JARVIS_RUNNER_SERVE=1 (the JarvisRunner scheme does) to serve"
+            JarvisRunnerStart.serves,
+            "in the simulator, set JARVIS_RUNNER_SERVE=1 (the JarvisRunner scheme does) to serve"
         )
+        JarvisRunnerStart.testHasBegun()
         continueAfterFailure = true
         // Serve for days; the process is stopped from outside.
         executionTimeAllowance = 7 * 24 * 60 * 60
 
-        let random = SystemRunnerRandom()
-        let key = try RunnerKey.generate(random)
-        let app = XCUIApplication()
-        app.launchEnvironment = ProvisionedRunnerKeySource.environment(for: key)
-        app.launch()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "Jarvis did not reach the foreground")
-
         let runner = XCUITestPhoneRunner()
-        runner.noteActivated(Self.appBundleId)
-        let server = RunnerServer(runner: runner, key: key, random: random, onEvent: { event in
-            // Kinds and reasons only: never the key, a tree, typed text or a URL.
-            NSLog("JarvisRunner: %@", String(describing: event))
-        })
-        let listener = NWRunnerListener(server: server)
-        let port = try await listener.start(port: JarvisRunnerDefaults.port)
-        NSLog("JarvisRunner: serving on 127.0.0.1:%d", Int(port))
+        let screen = JarvisRunnerStart.screen
+        let secrets = Self.secrets
+        NSLog("JarvisRunner: the test has begun, started by %@", secrets == nil ? "Xcode" : "itself")
+        let host = RunnerHost(
+            ids: JarvisUnderTest.ids,
+            runningAs: JarvisUnderTest.facts.running,
+            runner: runner,
+            port: NWRunnerPort(),
+            opener: XCUITestJarvisOpener(runner: runner),
+            secrets: secrets,
+            random: SystemRunnerRandom(),
+            onState: { state in
+                NSLog("JarvisRunner: %@", state.title)
+                Task { @MainActor in screen.show(state) }
+            },
+            onEvent: { event in
+                // Kinds and reasons only: never the key, a tree, typed text or a URL.
+                NSLog("JarvisRunner: %@", String(describing: event))
+            }
+        )
+        screen.openJarvis = { Task { await host.openJarvis() } }
 
-        // The main actor stays free while this sleeps, so the runner's XCUITest calls run.
+        // The main actor stays free while this waits, so the runner's XCUITest calls run and
+        // the screen answers touches.
+        await host.run()
+        // It comes back early only when there is nothing it could serve. The screen says why:
+        // it stays for as long as the owner leaves the app open.
         while !Task.isCancelled {
             try await Task.sleep(for: .seconds(60))
         }
-        listener.stop()
-        await server.stop()
     }
 }

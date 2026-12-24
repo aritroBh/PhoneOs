@@ -277,6 +277,53 @@ struct CoordinatorTests {
         let broker = Mutex<HumanPromptBroker?>(nil)
     }
 
+    /// The history is written at every step, before anyone hears of the step. While that takes
+    /// a moment the model is asked already, and its prompt used to arrive before the steps it
+    /// follows: the Live view then named the wrong element (12 of 25 runs on a busy machine).
+    @Test("what a run reports comes in the order it happened, also when the history is slow to write")
+    func reportsInOrder() async throws {
+        let dir = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let coordinator = JarvisCoordinator(
+            paths: JarvisPaths(directory: dir), selection: .demo, agentBundleIds: [], tools: nil,
+            configuration: DriverConfiguration(), demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: nil,
+            viewerFrames: ViewerFrameStore(), approvalFrames: ApprovalFrameStore(), demoRunner: nil, files: SlowFiles()
+        )
+        let live = Mutex(LiveRun(maxSteps: 40))
+        // The effect the core asked for last, when a prompt or a reply came.
+        let askedFor = Mutex<(last: Effect?, atPrompts: [Effect?])>((nil, []))
+        _ = await coordinator.run(task: "Turn off Wi-Fi", settings: JarvisSettings(), human: autoApprovingBroker()) { event in
+            live.withLock { $0.apply(event) }
+            askedFor.withLock { seen in
+                switch event {
+                case .update(.effect(let effect, _)): seen.last = effect
+                case .prompt, .reply: seen.atPrompts.append(seen.last)
+                default: break
+                }
+            }
+        }
+        let atPrompts = askedFor.withLock { $0.atPrompts }
+        #expect(atPrompts.count == 6, "three prompts and three replies")
+        #expect(atPrompts.allSatisfy { if case .infer? = $0 { true } else { false } }, "a prompt overtook the effect that asked for it")
+        #expect(live.withLock { $0.steps.map(\.label) } == [#"Tap "Wi-Fi""#, #"Tap "Wi-Fi""#])
+    }
+
+    /// The disk of a busy phone: every file takes a moment to be put in place.
+    private struct SlowFiles: FileLayer {
+        private let disk = DiskFiles()
+        func read(_ url: URL) throws -> Data { try disk.read(url) }
+        func exists(_ url: URL) -> Bool { disk.exists(url) }
+        func names(in directory: URL) throws -> [String] { try disk.names(in: directory) }
+        func createDirectory(_ directory: URL) throws { try disk.createDirectory(directory) }
+        func write(_ data: Data, to url: URL) throws { try disk.write(data, to: url) }
+        func sync(_ url: URL) throws { try disk.sync(url) }
+        func rename(_ url: URL, to target: URL) throws {
+            Thread.sleep(forTimeInterval: 0.03)
+            try disk.rename(url, to: target)
+        }
+        func remove(_ url: URL) throws { try disk.remove(url) }
+    }
+
     @Test("a demo run streams events, saves memory and history, and the second run replays")
     func demoRun() async throws {
         let dir = tempDirectory()
@@ -327,7 +374,9 @@ struct CoordinatorTests {
         for e in replayEvents.withLock({ $0 }) { replayed.apply(e) }
         #expect(replayed.steps.count == 2)
         #expect(replayed.steps.allSatisfy { $0.source == .replay })
-        #expect(replayed.steps.first?.label == "Tap [1]")
+        // Was "Tap [1]": a learned step names its control by its position in a list the owner
+        // never sees.
+        #expect(replayed.steps.first?.label == "Tap the learned control")
     }
 
     @Test("needs-you while a confirmation waits; cancelling the run stops it")
@@ -406,25 +455,58 @@ struct CoordinatorTests {
     func badSettings() async {
         let coordinator = JarvisCoordinator(paths: JarvisPaths(directory: tempDirectory()), selection: .live)
         var settings = JarvisSettings()
+        // About a server's address: a server has to be chosen now that a fresh install runs
+        // on the phone.
+        settings.modelBackend = .openAICompatible
         settings.modelBaseURL = "not a url"
         let outcome = await coordinator.run(task: "x", settings: settings, human: HumanPromptBroker()) { _ in }
         guard case .notStarted(let why) = outcome else {
             Issue.record("expected notStarted, got \(outcome)")
             return
         }
-        #expect(why.contains("not a valid http(s) URL"))
+        // Was "the model base URL \"not a url\" is not a valid http(s) URL", then "… You can
+        // change it in Apps.": the field moved to the screen of the models.
+        #expect(why == "The address of the model, “not a url”, cannot be used: it has to start with http:// or https://. You can change it in Control, On-device model.")
+
+        // The runner's address has its own sentence (it was told as the model's).
+        settings.modelBaseURL = "http://127.0.0.1:8080"
+        settings.runnerKind = .textRunner
+        settings.runnerBaseURL = "nowhere"
+        #expect(await coordinator.run(task: "x", settings: settings, human: HumanPromptBroker()) { _ in }
+            == .notStarted("The address of the runner, “nowhere”, cannot be used: it has to start with http:// or https://. You can change it in Apps."))
     }
 
     @Test("probes: any HTTP answer is reachable; a closed port and a bad URL are not")
     func probes() async throws {
-        let server = try StubHTTPServer { _ in .text("nope", status: 404) }
+        let server = try StubHTTPServer { r in r.path == "/v1/models" ? .json(["data": []]) : .text("nope", status: 404) }
         defer { server.stop() }
         let probe = ConnectionProbe(timeout: 2)
-        #expect(await probe.runner(server.baseURL.absoluteString) == .reachable("runner answered HTTP 404"))
-        #expect(await probe.model(server.baseURL.absoluteString).isReachable)
-        #expect(server.requests.map(\.path) == ["/whoami", "/v1/models"])
+        // Any answer counts, also the 404 this server gives. Was "runner answered HTTP 404",
+        // which reads as a failure under the word Connected.
+        #expect(await probe.runner(server.baseURL.absoluteString) == .reachable("The runner answers."))
+        #expect(await probe.model(server.baseURL.absoluteString) == .reachable("The model answers."))
+        #expect(await probe.model(server.baseURL.absoluteString + "/v1").isReachable)
+        #expect(server.requests.map(\.path) == ["/whoami", "/v1/models", "/v1/models"])
         #expect(!(await probe.runner("http://127.0.0.1:1")).isReachable)
         #expect(!(await probe.model("ftp://x")).isReachable)
+    }
+
+    /// Before, a model server's 404 counted as reachable: the check was green and every task
+    /// failed. 404 says that nothing at this address speaks the API the model calls use.
+    @Test("a model server that answers 404 is not reachable, and the reason names the address")
+    func modelProbe404() async throws {
+        let server = try StubHTTPServer { _ in .text("nope", status: 404) }
+        defer { server.stop() }
+        let status = await ConnectionProbe(timeout: 2).model(server.baseURL.absoluteString)
+        guard case .unreachable(let why) = status else {
+            Issue.record("expected unreachable, got \(status)")
+            return
+        }
+        #expect(why.contains(server.baseURL.absoluteString + "/v1/models"))
+        // A server that wants a key is there.
+        let locked = try StubHTTPServer { _ in .text("no key", status: 401) }
+        defer { locked.stop() }
+        #expect(await ConnectionProbe(timeout: 2).model(locked.baseURL.absoluteString).isReachable)
     }
 }
 
@@ -448,6 +530,24 @@ struct FormCaptureServerTests {
         #expect(submitted == ["name": "Ada Lovelace", "email": "ada@example.com"])
         #expect(server.log.count == 2)
         #expect(server.log.last?.hasPrefix("POST /submit") == true)
+    }
+
+    @Test("serves a page by its path and query, and the form for any other path")
+    func pagesByPath() async throws {
+        let server = try FormCaptureServer(pages: { path, query in
+            path == "/search" ? "<h1>\(query["q"] ?? "nothing asked")</h1>" : nil
+        })
+        defer { server.stop() }
+        let session = URLSession(configuration: .ephemeral)
+        func page(_ address: String) async throws -> String {
+            let url = try #require(URL(string: server.baseURL.absoluteString + address))
+            return String(decoding: try await session.data(from: url).0, as: UTF8.self)
+        }
+        #expect(try await page("/search?q=green+tea&n=1") == "<h1>green tea</h1>")
+        #expect(try await page("/search") == "<h1>nothing asked</h1>")
+        #expect(try await page("/other") == FormCaptureServer.defaultForm)
+        #expect(server.log.first?.hasPrefix("GET /search?q=green+tea&n=1 ") == true)
+        #expect(server.submissions.isEmpty)
     }
 
     @Test("form decoding and HTML escaping")

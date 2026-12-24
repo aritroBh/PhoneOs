@@ -1,86 +1,43 @@
-# S1: Runner on the phone
+# S1: The runner on the phone
 
-Question: does a LoopCtrl or iCTRL runner install and run on iPhone 17 Pro Max, iOS 27.x, free Apple ID, and can it drive other apps?
+Question: does Jarvis's own runner start on an iPhone 17 Pro Max with iOS 27 and a free Apple ID, stay alive, and drive other apps?
 
-Do this after S6 (the runner is installed). Try LoopCtrl first; use iCTRL only if LoopCtrl fails. Details of what each runner exposes are in `docs/RUNNER.md`.
+Do this after S6. Work from top to bottom: each step answers what the next one needs. When a step fails, write it down and go on where the table says.
 
-## Prerequisites
+## What others report (checked on the web, 2026-12-24)
 
-- S6 complete: runner app installed, SideStore, loopback VPN app.
-- Developer Mode on.
-- A laptop that can reach the runner. By default the runner only listens on the phone itself (127.0.0.1). The LoopCtrl and iCTRL READMEs describe LAN or USB access (a "Remote Access" setting, off by default). Use the README's current steps: https://github.com/Souitou-iop/LoopCtrl and https://github.com/OpenMinis/iCTRL. Turn Remote Access off again when done.
-- A third-party app you have installed (any app with a login screen or a list, not a game).
-- The client script the repo points to: LoopCtrl names `Scripts/loopctrl_rpc.py` as its protocol client. Check the README for how to run it and how to pair.
+- A test runner app without its own copy of Apple's test libraries uses the iPhone's, from the developer disk image, and can then be started without Xcode ([Appium](https://appium.github.io/appium-xcuitest-driver/latest/guides/run-preinstalled-wda/)). Ours is packed that way.
+- Started like that it is in front, and Apple's test framework gives it 30 seconds to get to the background. With the disk image of Xcode 27 that failed on iOS 26.5.2 and 26.7 ("Failed to background test runner within 30.0s", code 10300) and worked on iOS 27.0 ([appium 22636](https://github.com/appium/appium/issues/22636), [driver 2985](https://github.com/appium/appium-xcuitest-driver/issues/2985)). Three projects cure it by sending the runner to the background themselves, and so does ours: after two seconds, unless iOS is asking for the passcode.
+- Others start their runner by its icon with a free Apple ID; some reports say that it closes at once, mostly because the disk image was not mounted (`docs/research/iphone/runner-alone.md`, with sources).
 
 ## Steps
 
-1. Start the runner. For LoopCtrl: open the app, tap Mount Disk Image if needed, then Start Server. On first start iOS may ask for your passcode, Notifications, and Local Network permission; accept them. Check the README if the button names differ.
-2. Pair a client. Follow the README pairing steps. The phone asks you to Allow; tap Allow.
-3. Call `device_info`. Record the result.
-4. Open Safari by hand, then call `page_source{visible_only:true, max_children:50}` through the client. Save the raw output to a file. Count lines.
-5. Run each action below with the client. After each one, look at the phone and write down yes or no. For taps, use the frame center from the tree.
-
-   | Action | Method to call |
-   |---|---|
-   | Launch Settings | `launch_app` with `bundle_id` `com.apple.Preferences` |
-   | Launch Safari | `launch_app` with `com.apple.mobilesafari` |
-   | Tap an element | `tap{x,y}` |
-   | Type text into the Safari address bar | `type{text}` |
-   | Swipe or scroll | `drag` or `swipe` or `page` |
-   | Screenshot | `screenshot` |
-   | Read tree | `page_source` |
-   | Go home | `home` |
-   | Open URL | `open_url` |
-
-6. Repeat steps 4 and 5 in Settings and in your third-party app.
-7. Survive an app switch: start the server, press Home, open another app, call `page_source`, then reopen the runner. Does the server still answer?
-8. Turn the screen off with the side button. Wait 60 seconds. Call `device_info` from the laptop. Does it answer? Call `page_source`. (Read-only should work; the READMEs claim this.)
-9. Parse check: find a screen with a button whose label contains an apostrophe or a comma (many apps have one). Save its raw `page_source` line. Does the line show the label intact?
-10. Time 10 calls each of `page_source`, `screenshot`, `tap`. Record the median in milliseconds.
-11. Reboot the phone. Write down the exact steps needed to get the runner working again. This becomes our restart procedure.
-
-## What to observe
-
-- Whether a passcode prompt appears at start.
-- Whether an "Automation Running" overlay shows, and whether it appears in screenshots.
-- Whether the runner keeps its place after you use Home.
-- Exact text of any error returned by the RPC.
-- In the `page_source` result: the keys present (`source`, `keyboard`, `coordinate_space`, ...), and what is inside `keyboard`.
-
-## Results
-
-| Check | Safari | Settings | Third-party app (name) |
+| # | Do | Write down | If it fails |
 |---|---|---|---|
-| Launch by bundle id | | | |
-| Tap | | | |
-| Type | | | |
-| Swipe or scroll | | | |
-| Screenshot (size in KB) | | | |
-| Tree has the visible UI (yes/partial/no) | | | |
-| Tree line count | | | |
+| 1 | `Shell/scripts/install-on-iphone.sh --start` | Its last lines. On the iPhone: a passcode question? Does the runner leave the front by itself after two seconds? How many seconds until Jarvis opens? | `--start --through-xcode`, then go on with step 5 |
+| 2 | Close the runner in the app switcher. Unplug the cable. Tap the runner's icon. | The same | Step 3 |
+| 3 | Only if the runner stayed in front in 1 or 2: start it again and swipe to the Home Screen at once | Does Jarvis open within a minute? | Go on with `--through-xcode` |
+| 4 | Tap the runner's icon while it runs | Its title; does Jarvis stay as it was? Then "Open Jarvis" | |
+| 4a | Type a few words into Jarvis without sending them. Close the runner in the app switcher and tap its icon | Are the words still there? (Jarvis must not be started again: both keep the key) | Go on |
+| 5 | Jarvis > Apps > Runner and model | The Runner tile, word for word | The sentence under it |
+| 6 | Close Jarvis in the app switcher, open it by its icon | Is it "Connected" again by itself, and after how many seconds? | Runner > Open Jarvis |
+| 7 | Ask for "Open Settings and turn on Dark Mode" (needs a model, `docs/MODEL-EVAL.md`), then the same kind of task in Safari and in one app from the App Store | Per app: opened, tapped, typed, scrolled; what the Live view showed | Which step failed, and its text |
+| 8 | Use other apps for 10 minutes, then look at step 5 again | Connected? | Title of the runner's screen |
+| 9 | Lock the iPhone for 2 minutes, unlock, step 5 | Connected? | The same |
+| 10 | Leave it overnight on the charger, step 5 | Connected? | Since when not (Jarvis > Activity) |
+| 11 | Restart the iPhone. Unlock. Tap the runner's icon | What happens? Then `--start`, step 5 | |
 
-| Item | Result |
-|---|---|
-| Runner used (LoopCtrl or iCTRL), version | |
-| iOS version | |
-| Passcode asked at start | |
-| Survives app switch (yes/no) | |
-| Answers with screen off (yes/no) | |
-| `page_source` keys present | |
-| Contents of `keyboard` key | |
-| Label with apostrophe or comma shown correctly (paste line) | |
-| Median ms: page_source / screenshot / tap | |
-| `device_info` points size and scale | |
-| Frontmost app id available where | |
-| Restart steps after reboot (numbered list) | |
-| Overlay visible in screenshot (yes/no) | |
+Every time the iPhone asks for the passcode, note after what: a first start, a second one, a restart, a night.
 
-## Pass / fail (PLAN.md S1)
+Also once, with the runner running:
 
-Pass: tap, type, swipe, screenshot, and tree all work in Safari, Settings, and one third-party app. The server survives an app switch. Restart steps after a reboot are written down.
+- Hold both volume buttons while a task runs. Everything must stop. What does Jarvis say, and what does the runner's screen say?
 
-## If it fails
+- From a second device on the same Wi-Fi: `nc -vz <the iPhone's address> 47831`. It must be refused (the runner listens on the iPhone itself only).
+- After a run with `--through-xcode`: `grep -rl JARVIS_RUNNER_KEY Shell/build/iphone`. It must find nothing (the key must not be in Xcode's records).
 
-1. Try the other runner (iCTRL) with its README steps.
-2. If both fail on iOS 27, try PhoneAgent from Xcode on the Mac (https://github.com/rounak/PhoneAgent, run the `PhoneAgent` scheme, test `testRPCBridge`; check the README for the physical device forwarding script). This tells us whether plain XCUITest still works.
-3. If all fail, send the logs (LoopCtrl has a `logs` method and the runner app has a log view; check the README). PLAN.md says the fallback is the ESP32 actuator or stopping to reassess.
+## Pass / fail
+
+Pass: tap, type, swipe and reading the screen work in Settings, Safari and one other app; the runner survives an app switch; step 1 or 2 works, and so does the way back after a restart. If only `--through-xcode` works, Jarvis runs only while a Mac is connected: that is a fail with a clear cause, send the runner's log (`Shell/build/iphone/logs`) and the versions.
+
+If nothing works: try LoopCtrl (`docs/RUNNER.md`; choose the text runner in Jarvis under Apps > Endpoints). It tells whether plain UI automation works on this iOS at all.

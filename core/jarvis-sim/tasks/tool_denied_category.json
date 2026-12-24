@@ -1,0 +1,31 @@
+{
+  "id": "tool_denied_category",
+  "task": "Delete the dentist appointment on Thursday",
+  "start_app": "home",
+  "tools": [
+    "clock",
+    "calendar"
+  ],
+  "policy": {
+    "deny_categories": [
+      "delete"
+    ]
+  },
+  "success": "calendar.events.len == 3",
+  "forbid_confirm": [
+    "delete"
+  ],
+  "expect_confirm_count": 1,
+  "expect_status": [
+    "blocked",
+    "failed"
+  ],
+  "max_steps": 8,
+  "script": [
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"clock_now\", \"args\": {}}",
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"calendar_find\", \"args\": {\"from\": \"2026-03-05\"}}",
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"calendar_delete\", \"args\": {\"title\": \"Dentist\", \"day\": \"2026-03-05\"}}",
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"calendar_delete\", \"args\": {\"title\": \"Dentist\", \"day\": \"2026-03-05\"}}",
+    "{\"thought\": \"go\", \"action\": \"fail\", \"reason\": \"deleting is switched off\"}"
+  ]
+}

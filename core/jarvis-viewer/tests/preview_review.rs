@@ -175,7 +175,7 @@ fn probe_deep_and_wide_trees_are_bounded() {
             .collect(),
     )
     .build();
-    let start = std::time::Instant::now();
+    let start = jarvis_testkit::CpuTimer::now();
     let t = picture(observed(wide), p::Action::Tap { element: 19_999 });
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     if let Some(t) = t {

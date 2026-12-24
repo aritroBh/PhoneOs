@@ -19,7 +19,7 @@ use jarvis_proto::{Action, Direction};
 use thiserror::Error;
 
 use crate::lenient::{parse_prefix, parse_value, scan_objects, LVal, Span};
-use crate::schema::{ActionSpec, FieldKind, FieldSpec, ACTIONS, THOUGHT_KEYS};
+use crate::schema::{ActionSpec, FieldKind, FieldSpec, Need, ACTIONS, THOUGHT_KEYS};
 
 /// Characters of model output looked at; the rest is ignored.
 pub const MAX_INPUT_CHARS: usize = 16_384;
@@ -411,7 +411,7 @@ fn take<T: PartialEq>(
 
 fn to_element(v: &LVal) -> Option<u32> {
     match v {
-        LVal::Num(n) if n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX) => {
+        LVal::Num(n, _) if n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX) => {
             Some(*n as u32)
         }
         LVal::Str(s) => {
@@ -433,8 +433,8 @@ fn to_element(v: &LVal) -> Option<u32> {
 fn to_text(v: &LVal) -> Option<String> {
     match v {
         LVal::Str(s) => Some(s.clone()),
-        LVal::Num(n) if n.fract() == 0.0 && n.abs() < 1e15 => Some(format!("{}", *n as i64)),
-        LVal::Num(n) => Some(n.to_string()),
+        // As written: `02134`, `+44…`, `10.00` and long numbers are not their double.
+        LVal::Num(_, written) => Some(written.clone()),
         _ => None,
     }
 }
@@ -442,8 +442,8 @@ fn to_text(v: &LVal) -> Option<String> {
 fn to_bool(v: &LVal) -> Option<bool> {
     match v {
         LVal::Bool(b) => Some(*b),
-        LVal::Num(n) if *n == 0.0 => Some(false),
-        LVal::Num(n) if *n == 1.0 => Some(true),
+        LVal::Num(n, _) if *n == 0.0 => Some(false),
+        LVal::Num(n, _) if *n == 1.0 => Some(true),
         LVal::Str(s) => match s.trim().to_lowercase().as_str() {
             "true" | "yes" | "1" => Some(true),
             "false" | "no" | "0" => Some(false),
@@ -466,7 +466,7 @@ fn to_direction(v: &LVal) -> Option<Direction> {
 
 fn to_number(v: &LVal) -> Option<f64> {
     match v {
-        LVal::Num(n) => Some(*n),
+        LVal::Num(n, _) => Some(*n),
         LVal::Str(s) => s.trim().parse::<f64>().ok().filter(|n| n.is_finite()),
         _ => None,
     }
@@ -507,7 +507,7 @@ fn get<T: PartialEq>(
         return Ok(None);
     };
     let v = take(spec.name, f, pairs, convert, problem)?;
-    if v.is_none() && f.required {
+    if v.is_none() && f.need == Need::Always {
         return Err(ParseError::MissingField {
             action: spec.name,
             field: f.name,
@@ -631,7 +631,7 @@ fn wait_ms(spec: &'static ActionSpec, pairs: &[(String, LVal)]) -> Result<u64, P
     let secs = FieldSpec {
         name: "ms",
         kind: FieldKind::Millis,
-        required: false,
+        need: Need::Optional,
         aliases: &["seconds", "secs", "s", "sec"],
     };
     let secs = take(spec.name, &secs, pairs, to_number, "must be milliseconds")?;

@@ -34,6 +34,9 @@ fn session() -> Session {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }];
     Session::new(c, TaskSpec::new("t", "Turn off Wi-Fi"), MemoryStore::new())
 }

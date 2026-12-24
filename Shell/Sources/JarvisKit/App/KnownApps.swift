@@ -54,6 +54,19 @@ public enum KnownApps {
         AppInfo(bundleId: "com.apple.Passwords", name: "Passwords"),
     ]
 
+    /// Apps only a native tool reaches: they have a name on the sheet and in Apps, and are not
+    /// among those the agent opens by name.
+    static let ofTools: [AppInfo] = [
+        AppInfo(bundleId: NativeToolSpecs.musicApp, name: "Music"),
+        AppInfo(bundleId: NativeToolSpecs.shortcutsApp, name: "Shortcuts"),
+    ]
+
+    /// The display name of an app Jarvis knows.
+    public static func name(of bundleId: String) -> String? {
+        (common + ofTools).first { $0.bundleId == bundleId }?.name
+            ?? all.first { $0.bundleId == bundleId }?.name
+    }
+
     /// The whole catalog in the table's order.
     public static let all: [KnownApp] = KnownAppData.table.split(separator: "\n").compactMap { line in
         let fields = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init)

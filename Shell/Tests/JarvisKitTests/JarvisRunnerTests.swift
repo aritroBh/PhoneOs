@@ -564,17 +564,44 @@ struct JarvisRunnerTests {
         }
         #expect(try source.runnerKey() == fresh, "a refused value leaves the stored key")
         #expect("\(fresh)" == "<redacted>")
+        // The next launch, without the environment, finds it in the store.
+        #expect(try ProvisionedRunnerKeySource(store: store).runnerKey() == fresh)
     }
 
-    @Test("settings: the runner choice defaults to the text runner; an unknown value reads as it")
+    @Test("a store that cannot keep the key: the key counts for this launch, and the older one never comes back in it")
+    func keyWithoutStore() throws {
+        final class ReadOnlyStore: SecretStore {
+            struct Refused: Error {}
+            let old: String
+            init(old: Data) { self.old = old.base64EncodedString() }
+            func read(_ key: String) throws -> String? { old }
+            func write(_ key: String, _ value: String) throws { throw Refused() }
+            func delete(_ key: String) throws { throw Refused() }
+        }
+        let source = ProvisionedRunnerKeySource(store: ReadOnlyStore(old: otherKey))
+        #expect(try source.runnerKey()?.reveal() == otherKey)
+        let copy = source // the app keeps two: one for the client, one to ask whether there is a key
+        #expect(try source.adopt(environment: ProvisionedRunnerKeySource.environment(for: Redacted(key))))
+        #expect(try source.runnerKey()?.reveal() == key)
+        #expect(try copy.runnerKey()?.reveal() == key)
+    }
+
+    /// The rule changed: Jarvis's own runner is installed with the app now, so a fresh install
+    /// uses it (before: the text runner). A value this build cannot use still reads as the text
+    /// runner, whose screens always ask, and a saved choice stays.
+    @Test("settings: a fresh install uses Jarvis's own runner; an unknown value reads as the text runner")
     func settingsRunnerKind() throws {
-        #expect(JarvisSettings().runnerKind == .textRunner)
-        var settings = JarvisSettings()
-        settings.runnerKind = .jarvis
-        let data = try JSONEncoder().encode(settings)
-        #expect(try JSONDecoder().decode(JarvisSettings.self, from: data).runnerKind == .jarvis)
-        let unknown = #"{"runner_kind":"telepathy"}"#
-        #expect(try JSONDecoder().decode(JarvisSettings.self, from: Data(unknown.utf8)).runnerKind == .textRunner)
+        #expect(JarvisSettings().runnerKind == .jarvis)
+        #expect(try JSONDecoder().decode(JarvisSettings.self, from: Data("{}".utf8)).runnerKind == .jarvis)
+        for kind in RunnerKind.allCases {
+            var settings = JarvisSettings()
+            settings.runnerKind = kind
+            let data = try JSONEncoder().encode(settings)
+            #expect(try JSONDecoder().decode(JarvisSettings.self, from: data).runnerKind == kind)
+        }
+        for unknown in [#"{"runner_kind":"telepathy"}"#, #"{"runner_kind":7}"#] {
+            #expect(try JSONDecoder().decode(JarvisSettings.self, from: Data(unknown.utf8)).runnerKind == .textRunner)
+        }
     }
 
     // MARK: - Twenty-first review

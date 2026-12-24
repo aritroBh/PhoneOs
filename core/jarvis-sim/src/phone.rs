@@ -4,20 +4,23 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jarvis_observe::parse_runner_text;
 use jarvis_proto::{
-    AppInfo, Key, Observation, Orientation, Point, RunnerCommand, RunnerResult, Screen,
+    AppInfo, Key, Observation, Orientation, Point, RunnerCommand, RunnerFailure, RunnerResult,
+    Screen, ToolCall, ToolResult, ToolSpec,
 };
 use serde_json::{json, Value};
 
-use crate::app::{AppDef, Effect, ElementDef};
-use crate::builtin::builtin_apps;
+use crate::app::{AppDef, Effect, ElementDef, Look};
+use crate::builtin::{builtin_apps, builtin_tools, everyday_apps};
 use crate::engine::{
-    get_path, path_mut, render_app, set_path, ActiveAlert, AppRuntime, HitAction, Rendered,
-    SCREEN_SIZE,
+    get_path, path_mut, render_app, screen_size, set_path, ActiveAlert, AppRuntime, HitAction,
+    Rendered,
 };
 use crate::error::SimError;
 use crate::expr::{display, eval, eval_bool, number, render_json, render_string, truthy, Env};
 use crate::faults::Faults;
+use crate::ios26;
 use crate::runner_text::to_runner_text;
+use crate::tools::{failed, SimTool};
 
 /// Id of the home screen "app".
 pub const HOME_APP: &str = "home";
@@ -25,6 +28,9 @@ pub const HOME_APP: &str = "home";
 pub const SPRINGBOARD_BUNDLE: &str = "com.apple.springboard";
 /// Deepest `if` nesting an effect list may use.
 const MAX_EFFECT_DEPTH: usize = 8;
+/// Longest the simulated runner waits for a notification banner to go before it answers
+/// that the gesture was not carried out (the shell's `BannerGate.maxWait`).
+const BANNER_WAIT_MS: u64 = 10_000;
 
 /// How the screen is reported to the agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -165,6 +171,26 @@ pub struct SimPhone {
     /// Commands refused because they expected another app in front (the stale-screen
     /// guard's layer 2, as the shell's front-app check refuses them).
     stale_refusals: usize,
+    /// Effects waiting for their time ([`Effect::After`]), in the order they were set.
+    timers: Vec<Timer>,
+    /// Apps that have been in front ([`AppDef::on_launch`]).
+    launched: BTreeSet<String>,
+    /// When the notification banner on screen goes.
+    banner_until: Option<u64>,
+    /// Words the keyboard has corrected already: like iOS it does not insist on one the
+    /// owner typed again.
+    corrected: BTreeSet<String>,
+    /// The tools of the groups that are on.
+    tools: Vec<SimTool>,
+}
+
+/// Effects that run once the simulated clock reaches `due`.
+#[derive(Debug, Clone)]
+struct Timer {
+    due: u64,
+    app: String,
+    effects: Vec<Effect>,
+    scope: Value,
 }
 
 /// The lock screen side of the phone and its fault counters.
@@ -218,7 +244,10 @@ fn check_effects(def: &AppDef, effects: &[Effect]) -> Result<(), SimError> {
     };
     for e in effects {
         match e {
-            Effect::Goto { screen, .. } if !def.screens.contains_key(screen) => {
+            // A target with a placeholder is only known when the tap happens.
+            Effect::Goto { screen, .. }
+                if !screen.contains('{') && !def.screens.contains_key(screen) =>
+            {
                 return Err(bad(format!("goto unknown screen `{screen}`")));
             }
             Effect::Alert { id } if !def.alerts.contains_key(id) => {
@@ -233,6 +262,7 @@ fn check_effects(def: &AppDef, effects: &[Effect]) -> Result<(), SimError> {
                 check_effects(def, then)?;
                 check_effects(def, otherwise)?;
             }
+            Effect::After { then, .. } => check_effects(def, then)?,
             _ => {}
         }
     }
@@ -240,15 +270,26 @@ fn check_effects(def: &AppDef, effects: &[Effect]) -> Result<(), SimError> {
 }
 
 fn check_element(def: &AppDef, el: &ElementDef) -> Result<(), SimError> {
-    for e in [&el.when, &el.enabled, &el.selected, &el.for_each]
-        .into_iter()
-        .flatten()
+    for e in [
+        &el.when,
+        &el.enabled,
+        &el.selected,
+        &el.for_each,
+        &el.options,
+    ]
+    .into_iter()
+    .flatten()
     {
         check_expr(&def.id, e)?;
     }
     check_effects(def, &el.on_tap)?;
     check_effects(def, &el.on_submit)?;
-    el.children.iter().try_for_each(|c| check_element(def, c))
+    check_effects(def, &el.on_end)?;
+    check_effects(def, &el.on_full_swipe)?;
+    el.children
+        .iter()
+        .chain(&el.actions)
+        .try_for_each(|c| check_element(def, c))
 }
 
 /// Checks an app definition for dangling screens, alerts and unparsable expressions.
@@ -263,8 +304,13 @@ pub fn validate_app(def: &AppDef) -> Result<(), SimError> {
         s.elements.iter().try_for_each(|e| check_element(def, e))?;
         s.nav_buttons
             .iter()
+            .chain(&s.toolbar)
+            .chain(&s.overlays)
             .try_for_each(|e| check_element(def, e))?;
+        check_effects(def, &s.on_enter)?;
     }
+    def.tabs.iter().try_for_each(|e| check_element(def, e))?;
+    check_effects(def, &def.on_launch)?;
     for a in def.alerts.values() {
         for b in &a.buttons {
             check_effects(def, &b.then)?;
@@ -277,6 +323,12 @@ impl SimPhone {
     /// A phone with the built-in apps, showing the home screen.
     pub fn new() -> Result<Self, SimError> {
         Self::from_apps(builtin_apps()?)
+    }
+
+    /// The everyday phone: fifteen apps with the trees iOS 26 reports
+    /// ([`crate::builtin::everyday_apps`]), showing the home screen.
+    pub fn everyday() -> Result<Self, SimError> {
+        Self::from_apps(everyday_apps()?)
     }
 
     /// A phone with these apps (one must have id `home`), showing the home screen.
@@ -305,7 +357,67 @@ impl SimPhone {
             },
             changed: BTreeSet::new(),
             stale_refusals: 0,
+            timers: Vec::new(),
+            launched: BTreeSet::new(),
+            banner_until: None,
+            corrected: BTreeSet::new(),
+            tools: Vec::new(),
         })
+    }
+
+    /// Switches the built-in tools of these groups on (none is on at first).
+    pub fn turn_on_tools(&mut self, groups: &[String]) -> Result<(), SimError> {
+        let all = builtin_tools()?;
+        for g in groups {
+            if !all.iter().any(|t| t.group == *g) {
+                return Err(SimError::Input(format!("there is no tool group `{g}`")));
+            }
+        }
+        let on: Vec<SimTool> = all
+            .into_iter()
+            .filter(|t| groups.contains(&t.group))
+            .collect();
+        for t in &on {
+            t.check()?;
+            if let Some(app) = t.app.as_ref().filter(|a| !self.apps.contains_key(*a)) {
+                return Err(SimError::UnknownApp(app.clone()));
+            }
+        }
+        self.tools = on;
+        Ok(())
+    }
+
+    /// The specs of the tools that are on, as a session is given them.
+    pub fn tool_specs(&self) -> Vec<ToolSpec> {
+        self.tools.iter().map(|t| t.spec.clone()).collect()
+    }
+
+    /// Carries out one tool call: a refusal changes nothing, else the tool's effects run on
+    /// its app's state and its answer is given. No app comes to the front.
+    pub fn call_tool(&mut self, call: &ToolCall) -> ToolResult {
+        let Some(tool) = self.tools.iter().find(|t| t.spec.name == call.name) else {
+            return failed(format!("there is no tool \"{}\" on this phone", call.name));
+        };
+        let tool = tool.clone();
+        let app = tool.app.clone().unwrap_or_default();
+        let state = |phone: &Self| {
+            phone
+                .apps
+                .get(&app)
+                .map_or(Value::Null, |a| a.state.clone())
+        };
+        let before = state(self);
+        let scope = tool.scope(call, &before);
+        if let Some(why) = tool.refusal(&scope, &before) {
+            return failed(why);
+        }
+        self.run_effects(&app, &tool.effects, &scope, &mut Vec::new(), 0);
+        let after = state(self);
+        ToolResult {
+            ok: true,
+            output: render_string(&tool.output, &Env::new().with(&scope).with(&after)),
+            error: None,
+        }
     }
 
     /// Injects faults (locks, failing observations, dropped characters).
@@ -439,6 +551,10 @@ impl SimPhone {
                 self.focus = None;
                 notes.push("the app went to the background".to_owned());
             }
+            if let Some(ms) = change.banner_ms {
+                self.banner_until = Some(self.now_ms.saturating_add(ms));
+                notes.push(format!("a notification banner came for {ms} ms"));
+            }
         }
         (!notes.is_empty()).then(|| notes.join(", "))
     }
@@ -463,15 +579,13 @@ impl SimPhone {
     pub fn observe_result(&mut self) -> Result<SimObservation, SimError> {
         self.apply_schedule();
         if self.lock.locked {
+            let size = screen_size(self.look());
             let screen = Screen {
                 tree_cut: false,
                 app_bundle_id: SPRINGBOARD_BUNDLE.to_owned(),
                 app_name: Some("Lock Screen".to_owned()),
-                size: SCREEN_SIZE,
-                root: jarvis_proto::UiNode::new(
-                    jarvis_proto::Role::Application,
-                    SCREEN_SIZE.to_rect(),
-                ),
+                size,
+                root: jarvis_proto::UiNode::new(jarvis_proto::Role::Application, size.to_rect()),
                 keyboard_visible: false,
                 orientation: Orientation::Portrait,
             };
@@ -541,11 +655,12 @@ impl SimPhone {
         self.apps.get(id).map(|a| &a.def)
     }
 
-    /// Apps the agent may open by name (everything except the home screen).
+    /// Apps the agent may open by name (everything except the home screen and the app that
+    /// stands for those the runner cannot identify).
     pub fn known_apps(&self) -> Vec<AppInfo> {
         self.apps
             .values()
-            .filter(|a| a.def.id != HOME_APP)
+            .filter(|a| a.def.id != HOME_APP && a.def.id != ios26::ELSEWHERE)
             .map(|a| AppInfo::new(a.def.bundle_id.clone(), a.def.name.clone()))
             .collect()
     }
@@ -555,9 +670,56 @@ impl SimPhone {
         if !self.apps.contains_key(id) {
             return Err(SimError::UnknownApp(id.to_owned()));
         }
+        self.bring_to_front(id, &mut Vec::new(), 0);
+        Ok(())
+    }
+
+    /// The app in front from now on; its `on_launch` effects run the first time.
+    fn bring_to_front(&mut self, id: &str, notes: &mut Vec<String>, depth: usize) {
         self.foreground = id.to_owned();
         self.focus = None;
-        Ok(())
+        if self.launched.insert(id.to_owned()) {
+            let effects = self
+                .apps
+                .get(id)
+                .map(|a| a.def.on_launch.clone())
+                .unwrap_or_default();
+            self.run_effects(id, &effects, &Value::Null, notes, depth + 1);
+        }
+    }
+
+    /// The look of the app in front.
+    fn look(&self) -> Look {
+        self.fg().map(|a| a.def.look).unwrap_or_default()
+    }
+
+    /// Whether the system's own alert is up over the app in front.
+    fn system_alert(&self) -> bool {
+        self.fg().is_some_and(ios26::system_alert)
+    }
+
+    /// The bundle id of what is on top of the screen: the app in front, or SpringBoard while
+    /// one of its alerts is up (the shell's `TopLayer`).
+    fn top_bundle(&self) -> String {
+        if self.system_alert() {
+            return SPRINGBOARD_BUNDLE.to_owned();
+        }
+        self.fg()
+            .map(|a| a.def.bundle_id.clone())
+            .unwrap_or_default()
+    }
+
+    /// Runs the effects whose time has come, in the order they were set.
+    fn run_timers(&mut self) {
+        while let Some(i) = self.timers.iter().position(|t| t.due <= self.now_ms) {
+            let t = self.timers.remove(i);
+            self.run_effects(&t.app, &t.effects, &t.scope, &mut Vec::new(), 0);
+        }
+    }
+
+    /// Whether a notification banner is over the app now.
+    fn banner_up(&self) -> bool {
+        self.banner_until.is_some_and(|t| self.now_ms < t)
     }
 
     /// Shows a specific screen of an app (for `dump` and tests), resetting its navigation.
@@ -623,27 +785,33 @@ impl SimPhone {
 
     /// What the runner reports now, in the configured mode.
     pub fn observe(&mut self) -> Result<Observation, SimError> {
+        self.run_timers();
         self.refresh_focus();
         let r = self
             .render_fg()
             .ok_or_else(|| SimError::UnknownApp(self.foreground.clone()))?;
-        let (bundle, name) = self
+        let system = self.system_alert();
+        let name = self
             .fg()
-            .map(|a| (a.def.bundle_id.clone(), a.def.name.clone()))
-            .unwrap_or_default();
+            .filter(|a| !system && !a.def.name.is_empty())
+            .map(|a| a.def.name.clone());
+        let mut root = r.root;
+        if self.banner_up() && !system {
+            root.children.push(ios26::banner_node());
+        }
         let root = match self.mode {
-            ObserveMode::Structured => r.root,
+            ObserveMode::Structured => root,
             ObserveMode::RunnerText => {
-                parse_runner_text(&to_runner_text(&r.root))
+                parse_runner_text(&to_runner_text(&root))
                     .map_err(|e| SimError::RunnerText(e.to_string()))?
                     .root
             }
         };
         Ok(Observation::new(Screen {
             tree_cut: false,
-            app_bundle_id: bundle,
-            app_name: Some(name),
-            size: SCREEN_SIZE,
+            app_bundle_id: self.top_bundle(),
+            app_name: name,
+            size: screen_size(self.look()),
             root,
             keyboard_visible: r.keyboard,
             orientation: Orientation::Portrait,
@@ -685,6 +853,7 @@ impl SimPhone {
         let n = self.act_count;
         self.act_count += 1;
         self.apply_schedule();
+        self.run_timers();
         if !self.lock.locked {
             let due = self
                 .faults
@@ -707,15 +876,37 @@ impl SimPhone {
         }
         // The shell's front-app check (stale-screen guard, layer 2): a gesture or typing
         // that expects another app in front is refused, nothing happens.
-        let front = self
-            .fg()
-            .map(|a| a.def.bundle_id.clone())
-            .unwrap_or_default();
+        let front = self.top_bundle();
         if cmd.expect().is_some_and(|e| !e.matches(&front)) {
             self.stale_refusals += 1;
             return ActOutcome {
                 note: format!("REFUSED: {}: {front} is in front", cmd.name()),
                 result: RunnerResult::stale(&front),
+            };
+        }
+        // The shell's banner gate: no gesture while a notification banner is up. The runner
+        // waits for it to go and answers that nothing was carried out either way.
+        let gesture = !matches!(
+            cmd,
+            RunnerCommand::PressKey { key: Key::Home, .. }
+                | RunnerCommand::LaunchApp { .. }
+                | RunnerCommand::OpenUrl { .. }
+                | RunnerCommand::Wait { .. }
+        );
+        if let (true, true, Some(until)) = (gesture, self.banner_up(), self.banner_until) {
+            let wait = until.saturating_sub(self.now_ms).min(BANNER_WAIT_MS);
+            self.advance(wait);
+            self.stale_refusals += 1;
+            return ActOutcome {
+                note: format!("REFUSED: {}: a notification banner was up", cmd.name()),
+                result: RunnerResult {
+                    ok: false,
+                    error: Some(
+                        "not carried out: a notification banner was up; the gesture was not carried out"
+                            .to_owned(),
+                    ),
+                    failure: Some(RunnerFailure::Stale),
+                },
             };
         }
         if !self.lock.observed {
@@ -744,8 +935,7 @@ impl SimPhone {
                     .map(|a| a.def.id.clone());
                 match found {
                     Some(id) => {
-                        self.foreground = id.clone();
-                        self.focus = None;
+                        self.bring_to_front(&id, &mut Vec::new(), 0);
                         good(format!("launched {id}"))
                     }
                     None => {
@@ -761,8 +951,8 @@ impl SimPhone {
                     .map(|a| a.def.id.clone());
                 match found {
                     Some(id) => {
-                        self.foreground = id.clone();
-                        self.focus = None;
+                        self.bring_to_front(&id, &mut Vec::new(), 0);
+                        self.open_address(&id, url);
                         good(format!("opened {url} in {id}"))
                     }
                     None => fail(format!("no app handles {url}")),
@@ -807,6 +997,7 @@ impl SimPhone {
             HitAction::Effects => {
                 if hit.bind.is_some() {
                     self.focus.clone_from(&hit.key);
+                    self.reveal_focus();
                 }
                 let mut notes = Vec::new();
                 let app = self.foreground.clone();
@@ -825,6 +1016,112 @@ impl SimPhone {
         }
     }
 
+    /// Shows the page an address names: the app's state variable `address` becomes the URL
+    /// without its scheme, and its `open_url` screen (if it has one) decides what to show.
+    fn open_address(&mut self, id: &str, url: &str) {
+        let bare = url
+            .split_once("://")
+            .map_or(url, |(_, rest)| rest)
+            .trim_end_matches('/')
+            .to_owned();
+        let Some(rt) = self.apps.get_mut(id) else {
+            return;
+        };
+        if rt.def.look == Look::Ios26 && rt.def.screens.contains_key("open_url") {
+            set_path(&mut rt.state, "address", Value::String(bare));
+            self.run_effects(
+                id,
+                &[Effect::Goto {
+                    screen: "open_url".to_owned(),
+                    replace: false,
+                    reset: false,
+                }],
+                &Value::Null,
+                &mut Vec::new(),
+                0,
+            );
+        }
+    }
+
+    /// iOS scrolls a focused input clear of the keyboard (iOS 26 look only).
+    fn reveal_focus(&mut self) {
+        if self.look() != Look::Ios26 {
+            return;
+        }
+        let Some(r) = self.render_fg() else { return };
+        let Some(hit) = r
+            .hits
+            .iter()
+            .rev()
+            .find(|h| h.bind.is_some() && h.key == self.focus)
+        else {
+            return;
+        };
+        let by = ios26::clear_of_keyboard(hit.frame);
+        let region = r
+            .scrolls
+            .iter()
+            .rev()
+            .find(|s| s.frame.contains(hit.frame.center()));
+        if let (true, Some(region)) = (by > 0.0, region) {
+            let max = (region.content_h - region.frame.height).max(0.0);
+            let to = (region.offset + by).clamp(0.0, max);
+            let key = region.key.clone();
+            if let Some(rt) = self.apps.get_mut(&self.foreground) {
+                rt.scroll.insert(key, to);
+            }
+        }
+    }
+
+    /// A vertical drag on a picker wheel turns it by whole rows.
+    fn turn_wheel(&mut self, wheel: &crate::engine::Wheel, dy: f64) -> ActOutcome {
+        let Some(rt) = self.apps.get_mut(&self.foreground) else {
+            return fail("no foreground app".to_owned());
+        };
+        let n = i64::try_from(wheel.options.len()).unwrap_or(0);
+        if n == 0 {
+            return good("swipe: the wheel is empty".to_owned());
+        }
+        let now = display(&get_path(&rt.state, &wheel.var));
+        let at = wheel
+            .options
+            .iter()
+            .position(|o| *o == now)
+            .and_then(|i| i64::try_from(i).ok())
+            .unwrap_or(0);
+        // A drag is a few hundred points at most.
+        #[allow(clippy::cast_possible_truncation)]
+        let rows = (dy / ios26::WHEEL_ROW).round() as i64;
+        // A short wheel (AM/PM) stops at its ends, the others go round.
+        let to = if n <= 2 {
+            (at + rows).clamp(0, n - 1)
+        } else {
+            (at + rows).rem_euclid(n)
+        };
+        let value = usize::try_from(to)
+            .ok()
+            .and_then(|i| wheel.options.get(i))
+            .cloned()
+            .unwrap_or_default();
+        let note = format!("wheel {}: {now} -> {value}", wheel.var);
+        set_path(&mut rt.state, &wheel.var, Value::String(value));
+        good(note)
+    }
+
+    /// A sideways swipe on the home screen turns its pages.
+    fn turn_home_page(&mut self, travel: f64) -> Option<ActOutcome> {
+        let rt = self.apps.get_mut(&self.foreground)?;
+        let pages = get_path(&rt.state, "pages").as_array().map(Vec::len)?;
+        let page = usize::try_from(get_path(&rt.state, "page").as_u64().unwrap_or(0)).ok()?;
+        let to = if travel > 0.0 {
+            (page + 1).min(pages.saturating_sub(1))
+        } else {
+            page.saturating_sub(1)
+        };
+        set_path(&mut rt.state, "page", Value::from(to));
+        Some(good(format!("home page {} -> {}", page + 1, to + 1)))
+    }
+
     fn swipe(&mut self, from: Point, to: Point) -> ActOutcome {
         let Some(r) = self.render_fg() else {
             return fail("no foreground app".to_owned());
@@ -834,6 +1131,12 @@ impl SimPhone {
             return self.row_swipe(&r, from, to);
         }
         let alert = self.fg().is_some_and(|a| a.alert.is_some());
+        if let (false, Some(w)) = (
+            alert,
+            r.wheels.iter().rev().find(|w| w.frame.contains(from)),
+        ) {
+            return self.turn_wheel(&w.clone(), dy);
+        }
         let Some(region) = r.scrolls.iter().rev().find(|s| s.frame.contains(from)) else {
             return good("swipe: nothing scrollable under the finger".to_owned());
         };
@@ -845,19 +1148,23 @@ impl SimPhone {
             Some(rt) => rt,
             None => return fail("no foreground app".to_owned()),
         };
-        let cur = rt
-            .scroll
-            .get(&region.key)
-            .copied()
-            .unwrap_or(0.0)
-            .clamp(0.0, max);
+        let cur = region.offset.clamp(0.0, max);
         let next = (cur + dy).clamp(0.0, max);
         rt.scroll.insert(region.key.clone(), next);
-        if (next - cur).abs() < f64::EPSILON {
-            good(format!("scroll: already at the end (offset {cur:.0})"))
+        let mut note = if (next - cur).abs() < f64::EPSILON {
+            format!("scroll: already at the end (offset {cur:.0})")
         } else {
-            good(format!("scroll: offset {cur:.0} -> {next:.0} of {max:.0}"))
+            format!("scroll: offset {cur:.0} -> {next:.0} of {max:.0}")
+        };
+        if dy > 0.0 && next >= max && !region.on_end.is_empty() {
+            let mut notes = Vec::new();
+            let app = self.foreground.clone();
+            self.run_effects(&app, &region.on_end, &region.scope, &mut notes, 0);
+            if !notes.is_empty() {
+                note = format!("{note}; at the end: {}", notes.join("; "));
+            }
         }
+        good(note)
     }
 
     /// A horizontal swipe: on a row with swipe actions ([`crate::app::ElementDef::reveal`])
@@ -874,7 +1181,9 @@ impl SimPhone {
             .find(|w| w.frame.contains(from))
             .cloned()
         else {
-            return good("horizontal swipe: no effect".to_owned());
+            return self
+                .turn_home_page(from.x - to.x)
+                .unwrap_or_else(|| good("horizontal swipe: no effect".to_owned()));
         };
         if self.fg().is_some_and(|a| a.alert.is_some()) {
             return good("swipe: blocked by an alert".to_owned());
@@ -945,17 +1254,36 @@ impl SimPhone {
         }
         let t = match self.faults.drop_chars {
             Some(d) if agent && n < d.times => d.apply(text),
+            _ if agent && hit.role != jarvis_proto::Role::SecureTextField => self.autocorrect(text),
             _ => text.to_owned(),
         };
         self.edit_bound(&bind, |cur| cur + &t);
         let shown = if hit.role == jarvis_proto::Role::SecureTextField {
             format!("{} characters", text.chars().count())
         } else if t != text {
-            format!("\"{text}\" but only \"{t}\" arrived (dropped characters)")
+            format!("\"{text}\" but \"{t}\" arrived")
         } else {
             format!("\"{text}\"")
         };
         good(format!("typed {shown} into {}", hit.describe()))
+    }
+
+    /// What the keyboard makes of typed text: every word the faults list a correction for is
+    /// replaced when something follows it, once (iOS leaves a word alone that was typed again
+    /// after its correction was undone).
+    fn autocorrect(&mut self, text: &str) -> String {
+        let mut out = text.to_owned();
+        for c in &self.faults.autocorrect {
+            let Some(at) = out.find(&c.from) else {
+                continue;
+            };
+            let after = out.get(at + c.from.len()..).unwrap_or_default();
+            let ends = after.chars().next().is_some_and(|x| !x.is_alphanumeric());
+            if ends && self.corrected.insert(c.from.clone()) {
+                out.replace_range(at..at + c.from.len(), &c.to);
+            }
+        }
+        out
     }
 
     /// The owner types `text` on the phone themselves: into the first secure field on the
@@ -991,6 +1319,15 @@ impl SimPhone {
             "return" => {
                 let mut notes = Vec::new();
                 let app = self.foreground.clone();
+                if self.look() == Look::Ios26 {
+                    if hit.role == jarvis_proto::Role::TextView && hit.on_submit.is_empty() {
+                        self.edit_bound(&bind, |cur| cur + "\n");
+                        return "return; a new line".to_owned();
+                    }
+                    // A single-line input gives the keyboard back.
+                    self.focus = None;
+                    notes.push("keyboard gone".to_owned());
+                }
                 self.run_effects(&app, &hit.on_submit, &hit.scope, &mut notes, 0);
                 format!("return; {}", notes.join("; "))
             }
@@ -1046,6 +1383,11 @@ impl SimPhone {
                     replace,
                     reset,
                 } => {
+                    let screen = &env_text(screen, rt);
+                    if !rt.def.screens.contains_key(screen) {
+                        notes.push(format!("no screen {screen}"));
+                        continue;
+                    }
                     if *reset {
                         rt.nav.clear();
                     } else if *replace {
@@ -1055,6 +1397,18 @@ impl SimPhone {
                     rt.alert = None;
                     self.focus = None;
                     notes.push(format!("goto {screen}"));
+                    if rt.def.look == Look::Ios26 {
+                        // A pushed screen is a new one: it opens at its start.
+                        let prefix = format!("{screen}/");
+                        rt.scroll.retain(|k, _| !k.starts_with(&prefix));
+                    }
+                    let enter = rt
+                        .def
+                        .screens
+                        .get(screen)
+                        .map(|s| s.on_enter.clone())
+                        .unwrap_or_default();
+                    self.run_effects(app, &enter, scope, notes, depth + 1);
                 }
                 Effect::Back => {
                     if rt.nav.len() > 1 {
@@ -1079,7 +1433,9 @@ impl SimPhone {
                     let path = env_text(var, rt);
                     let by = render_json(by, &Env::new().with(scope).with(&rt.state));
                     let sum = get_path(&rt.state, &path).as_f64().unwrap_or(0.0)
-                        + by.as_f64().unwrap_or(0.0);
+                        + by.as_f64()
+                            .or_else(|| display(&by).parse().ok())
+                            .unwrap_or(0.0);
                     set_path(&mut rt.state, &path, number(sum));
                     notes.push(format!("{path} += {}", display(&by)));
                 }
@@ -1120,12 +1476,24 @@ impl SimPhone {
                 }
                 Effect::Launch { app: target } => {
                     if self.apps.contains_key(target) {
-                        self.foreground = target.clone();
-                        self.focus = None;
                         notes.push(format!("launched {target}"));
+                        self.bring_to_front(target, notes, depth);
                     } else {
                         notes.push(format!("cannot launch unknown app {target}"));
                     }
+                }
+                Effect::After { ms, then } => {
+                    notes.push(format!("in {ms} ms: {} effects", then.len()));
+                    self.timers.push(Timer {
+                        due: self.now_ms.saturating_add(*ms),
+                        app: app.to_owned(),
+                        effects: then.clone(),
+                        scope: scope.clone(),
+                    });
+                }
+                Effect::Banner { ms } => {
+                    self.banner_until = Some(self.now_ms.saturating_add(*ms));
+                    notes.push(format!("a notification banner for {ms} ms"));
                 }
                 Effect::If {
                     cond,
