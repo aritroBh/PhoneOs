@@ -190,6 +190,8 @@ pub struct BackupSkillLine {
     pub was_on: bool,
     /// What happens to it.
     pub fate: BackupFate,
+    /// It is added in the place of an entry with this id that the phone cannot read.
+    pub replaces_unreadable: bool,
 }
 
 /// A workflow in a file.
@@ -201,6 +203,8 @@ pub struct BackupWorkflowLine {
     pub was_on: bool,
     /// What happens to it.
     pub fate: BackupFate,
+    /// It is added in the place of an entry with this id that the phone cannot read.
+    pub replaces_unreadable: bool,
 }
 
 /// A learned routine in a file.
@@ -472,6 +476,7 @@ impl JarvisBackup {
                         skill: l.skill.into(),
                         was_on: l.was_on,
                         fate: l.fate.into(),
+                        replaces_unreadable: l.replaces_unreadable,
                     })
                     .collect(),
                 workflows: plan
@@ -481,6 +486,7 @@ impl JarvisBackup {
                         workflow: l.workflow.into(),
                         was_on: l.was_on,
                         fate: l.fate.into(),
+                        replaces_unreadable: l.replaces_unreadable,
                     })
                     .collect(),
                 routines: plan

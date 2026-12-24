@@ -129,6 +129,14 @@ pub fn collect(phone: &Phone) -> Result<Collected, BackupError> {
     for flow in phone.memory.flows.flows().iter().filter(|f| !f.retired) {
         if routine::holds_secret(flow) {
             left_out.push(secret(PartKind::Routines, &routine::words(flow)));
+        } else if !routine::is_sound(flow) {
+            // Jarvis records none like it (a damaged store may hold one), and a restore would
+            // refuse it: it must not count as one that is in the file.
+            left_out.push(LeftOut {
+                kind: PartKind::Routines,
+                name: routine::words(flow),
+                why: Why::Unreadable,
+            });
         } else {
             memory.flows.upsert(routine::stripped(flow));
         }
