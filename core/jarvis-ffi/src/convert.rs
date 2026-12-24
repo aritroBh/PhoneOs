@@ -833,15 +833,35 @@ impl TryFrom<ToolCall> for p::ToolCall {
 
 impl From<p::ToolResult> for ToolResult {
     fn from(v: p::ToolResult) -> Self {
-        let p::ToolResult { ok, output, error } = v;
-        ToolResult { ok, output, error }
+        let p::ToolResult {
+            ok,
+            output,
+            error,
+            unanswered,
+        } = v;
+        ToolResult {
+            ok,
+            output,
+            error,
+            unanswered,
+        }
     }
 }
 
 impl From<ToolResult> for p::ToolResult {
     fn from(v: ToolResult) -> Self {
-        let ToolResult { ok, output, error } = v;
-        p::ToolResult { ok, output, error }
+        let ToolResult {
+            ok,
+            output,
+            error,
+            unanswered,
+        } = v;
+        p::ToolResult {
+            ok,
+            output,
+            error,
+            unanswered,
+        }
     }
 }
 

@@ -68,7 +68,8 @@ public struct DriverDependencies: Sendable {
 ///
 /// - Every IO failure becomes the matching failure event (`observeFailed` after the
 ///   observe retries, `modelFailed`, a failed `actResult` / `toolResult`, a declined
-///   `userDecision`); see the README's table. Nothing throws out of `run()`.
+///   `userDecision`); see the README's table. Nothing throws out of `run()`. A command or a
+///   tool that got no answer is reported as unknown, not as failed: it may have happened.
 /// - Locked phone (docs/ARCHITECTURE.md, *Locked phone*): a locked snapshot goes to the core
 ///   as a locked observation and a locked refusal as `RunnerFailure.deviceLocked`; a lock
 ///   noticed while waiting for the model, a tool or the owner (`lockWatchInterval`) abandons
@@ -415,7 +416,9 @@ public actor SessionDriver {
             // runner went silent. The core tells the model so and does not count on it.
             let message = describe(error)
             emit(.ioFailed(.act, message: message, willRetry: false))
-            return .actResult(result: .unanswered(message))
+            // Only an error that says so means that nothing left this phone's app.
+            guard error is CommandNotSent else { return .actResult(result: .unanswered(message)) }
+            return .actResult(result: RunnerResult(ok: false, error: message))
         }
     }
 
@@ -432,10 +435,10 @@ public actor SessionDriver {
         } catch is Suspended {
             return .toolResult(result: ToolResult(ok: false, output: "", error: Self.givenUp))
         } catch {
-            // As for a command: a tool that did not answer may have done it.
+            // As for a command: a tool that did not answer may have done it, and may go on.
             let message = describe(error)
             emit(.ioFailed(.tool, message: message, willRetry: false))
-            return .toolResult(result: ToolResult(ok: false, output: "", error: Self.unansweredTool(message)))
+            return .toolResult(result: ToolResult(ok: false, output: "", error: message, unanswered: true))
         }
     }
 

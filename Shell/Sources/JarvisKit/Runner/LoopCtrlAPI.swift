@@ -133,6 +133,10 @@ public enum LoopCtrlAPI {
     /// [unverified: the refusal text was never seen]. Matched case-insensitively.
     static let lockedRefusalWords = ["locked", "lock screen", "passcode"]
 
+    /// Words in an error that mean "gave up waiting", which says nothing about whether the
+    /// command was carried out [unverified: the text was never seen]. Case-insensitive.
+    static let timeoutWords = ["timed out", "timeout", "time-out", "time out"]
+
     /// Orientation strings we accept [unverified]: snake_case and camelCase of UIKit names.
     static let orientations: [String: Orientation] = [
         "portrait": .portrait,

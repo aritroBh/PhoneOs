@@ -11,7 +11,9 @@
 //! [`MAX_GUIDANCE_CHARS`]).
 
 use jarvis_observe::{estimate_tokens, render};
-use jarvis_proto::{AppInfo, CompactScreen, ModelProfile, SkillContext};
+use jarvis_proto::{
+    AppInfo, CompactScreen, ModelProfile, QuestionRow, QuestionRowKind, SkillContext,
+};
 use jarvis_safety::{sanitize_screen_text_with_limit, SCREEN_BLOCK_END, SCREEN_BLOCK_START};
 
 use crate::history::Entry;
@@ -145,6 +147,61 @@ pub(crate) fn repeat_final_note(described: &str, times: u32, change: &str) -> St
 pub(crate) const RESULT_NO_CHANGE: &str = "failed: nothing changed on screen";
 /// History result when a scroll changed nothing.
 pub(crate) const RESULT_SCROLL_END: &str = "failed: nothing changed (end of the list?)";
+/// History result: Return was pressed and the screen shows no effect of it (the text is
+/// still in the field): it did not send.
+pub(crate) const RESULT_RETURN_NO_EFFECT: &str =
+    "not done: the text is typed in the field, but pressing Return changed nothing, so nothing was sent. Do not type it again; tap the send or search button";
+/// Added to the result of a typing whose Return, one that sends nothing, had no visible
+/// effect.
+pub(crate) const RETURN_IDLE: &str = "; pressing Return changed nothing on the screen";
+/// History result: a command was sent, no usable answer came, and no screen shows what
+/// became of it (`crate::evidence`).
+pub(crate) const RESULT_UNANSWERED: &str =
+    "interrupted: no answer from the phone's runner, and the screen shows no change; it may or may not have happened, check the screen (wait, or look elsewhere) before you do it again";
+/// The same for Return after the typing.
+pub(crate) const RESULT_RETURN_UNANSWERED: &str =
+    "interrupted: the text is typed in the field, but no answer from the phone's runner when Return was pressed, and the screen shows no change; it may or may not have happened, check the screen. Do not type the text again";
+/// The same for typing whose text is not in the field as typed; `found` (cleaned): what the
+/// field shows, when it may be quoted.
+pub(crate) fn typing_unanswered(found: Option<&str>) -> String {
+    let shows = found.map_or_else(
+        || "the field shows something else".to_owned(),
+        |f| format!("the field shows \"{f}\""),
+    );
+    format!(
+        "interrupted: no answer from the phone's runner while it was typing, so it may or may not have happened in full: {shows} now. Look again before you type the rest"
+    )
+}
+/// The same for a tool.
+pub(crate) const RESULT_TOOL_UNANSWERED: &str =
+    "interrupted: no answer from the tool; it may or may not have happened, check in another way before you call it again";
+/// History result: a command was sent, no usable answer came, but the screen changed since
+/// (`change`, see `crate::changes`): evidence, not proof.
+pub(crate) fn unanswered_but_changed(change: &str) -> String {
+    format!(
+        "seems done: no answer from the phone's runner, but the screen shows a change ({change}). Check that it is the right one before you go on; do not do it again without need"
+    )
+}
+/// History result: the runner refused Return after the text was typed (`error`: cleaned).
+pub(crate) fn return_refused(error: &str) -> String {
+    format!(
+        "not done: the text is typed in the field, but Return was not pressed: {error}. Do not type it again; tap the send or search button, or press Return alone (type with text \"\" and submit:true)"
+    )
+}
+/// The line a question carries when the same step (or one of the same kind in the same app)
+/// was already sent in this task and nobody knows what came of it. `typing`: the field does
+/// not show whether the text is there.
+pub(crate) fn tried_note(typing: bool) -> QuestionRow {
+    QuestionRow {
+        kind: QuestionRowKind::Warning,
+        text: if typing {
+            ". The text may already be there: Jarvis typed it before, and this field does not show it"
+        } else {
+            ". This may already have happened: the phone did not answer the first try"
+        }
+        .to_owned(),
+    }
+}
 /// History result for a declined confirmation.
 pub(crate) const RESULT_DECLINED: &str =
     "not done: the owner declined. Do not try this again; find another way or use fail";
@@ -189,6 +246,9 @@ pub(crate) const RESULT_STUCK: &str = "not done: repeated action";
 /// History result: the phone locked before the action ran; it will be decided again.
 pub(crate) const RESULT_LOCK_NOT_DONE: &str =
     "not done: the phone locked first; the screen was read again after the unlock";
+/// History result: the phone locked after a field was tapped and before anything was typed.
+pub(crate) const RESULT_LOCK_NOT_TYPED: &str =
+    "not done: the phone locked before anything was typed; the screen was read again after the unlock";
 /// History result: the phone locked while the action ran.
 pub(crate) const RESULT_LOCK_UNKNOWN: &str =
     "interrupted: the phone locked while this ran; it may or may not have happened, check the screen";
@@ -239,9 +299,7 @@ pub(crate) const RESULT_RETURN_LOCKED: &str =
 /// focused.
 pub(crate) const RESULT_NO_FOCUSED_FIELD: &str =
     "no field is focused; tap a field first (or give the field's element number)";
-/// History result: the runner never answered the command (`RunnerFailure::Unanswered`).
-pub(crate) const RESULT_UNANSWERED: &str =
-    "interrupted: no answer from the phone's runner; it may or may not have happened, check the screen";
+
 /// Stale-screen guard: the note for the next request when a fresh look before acting
 /// showed that the screen changed after the model chose its action (`why`: a fixed phrase,
 /// never screen text). The action was not done and is not counted as a step.

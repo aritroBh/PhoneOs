@@ -417,6 +417,7 @@ impl SimPhone {
             ok: true,
             output: render_string(&tool.output, &Env::new().with(&scope).with(&after)),
             error: None,
+            unanswered: false,
         }
     }
 

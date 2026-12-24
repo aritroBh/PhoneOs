@@ -502,6 +502,7 @@ fn tool_call_round_trip_and_unknown_tool() {
                 call.args["title"].as_str().unwrap_or("")
             ),
             error: None,
+            unanswered: false,
         }),
     );
     assert_eq!(run.outcome.status, OutcomeStatus::Success);
@@ -916,6 +917,7 @@ fn profile_values_in_tool_output_are_masked() {
             ok: true,
             output: "Sam, sam.secret@example.org".into(),
             error: None,
+            unanswered: false,
         }),
     );
     assert!(!run.all_prompt_text().contains("sam.secret@example.org"));

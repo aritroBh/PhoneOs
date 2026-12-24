@@ -392,6 +392,10 @@ pub struct ToolResult {
     pub ok: bool,
     pub output: String,
     pub error: Option<String>,
+    /// The call was made and whether the tool ran is not known (no answer in time); `ok` is
+    /// false then. Defaults to `false`, so existing Swift initializers keep compiling.
+    #[uniffi(default = false)]
+    pub unanswered: bool,
 }
 
 /// Text-only or screenshot request.

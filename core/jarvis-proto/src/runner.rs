@@ -242,8 +242,9 @@ pub enum RunnerFailure {
     /// the step happened, it is refunded, the session observes again and decides again.
     Stale,
     /// No answer came (a deadline passed, the connection broke): the command may or may not
-    /// have been carried out. The session does not call it a failed step and learns no
-    /// routine from it; it looks at the screen and decides again.
+    /// have been carried out, wholly or in part. The session does not call it a failed step
+    /// and learns no routine from it; it reads the next screen before anything else and never
+    /// sends the command again by itself.
     Unanswered,
     /// Any other typed reason (also what unknown reasons from newer shells read as).
     #[serde(other)]
