@@ -38,10 +38,10 @@ struct VoiceServiceTests {
         let spec = try #require(h.specs.first)
         #expect(spec.text == "turn off Wi-Fi")
         #expect(spec.voice && !spec.remote, "a hands-free task must reach the core as Voice")
-        // The request was shown on the phone, as final, with no touch asked for.
-        #expect(h.transcripts.contains(VoiceService.Transcript(text: "turn off Wi-Fi", isFinal: true,
-                                                               needsConfirm: false, endpointed: false)),
-                "\(h.transcripts)")
+        // The request was shown on the phone, as final, with no touch asked for. (Waited for:
+        // the task's first report can come before voice has published the row.)
+        let row = VoiceService.Transcript(text: "turn off Wi-Fi", isFinal: true, needsConfirm: false, endpointed: false)
+        try await eventually("the request is shown") { h.transcripts.contains(row) }
         try await eventually("the task ends") { h.app.center.session == nil && h.synth.texts.contains("Done.") }
         #expect(h.synth.texts.first == "On it.")
         // The answer stays on the phone (the setting is Never).

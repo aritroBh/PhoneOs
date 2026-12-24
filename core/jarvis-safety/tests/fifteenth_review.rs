@@ -206,6 +206,9 @@ fn probe15_link_inside_a_tool_argument_is_not_gated() {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     };
     let s = app_screen(vec![label(1, "Hello")]);
     let owner = ["Run my reading list shortcut"];

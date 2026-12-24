@@ -371,6 +371,9 @@ fn c2_c8_app_less_tools_need_the_skill_allow_list() {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     };
     let call = r#"{"action":"call_tool","name":"open_link","args":{"url":"https://example.com/"}}"#;
     let mut c = with_skill(config(), settings_skill());
@@ -506,6 +509,9 @@ fn tools_acting_in_other_apps_and_links_are_refused() {
         risk: RiskCategory::None,
         app: Some(SHOP.into()),
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }];
     let call = r#"{"action":"call_tool","name":"shop_reorder","args":{}}"#;
     let url = r#"{"action":"open_url","url":"https://example.com"}"#;

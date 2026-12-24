@@ -40,7 +40,6 @@ video=0
 measure_only=0
 backend=auto
 model=qwen3.5-4b
-runner_id="dev.jarvis.app.uitests.xctrunner"
 only=()
 pass=()
 
@@ -211,6 +210,7 @@ group "what the test process may read"
 products="$shell/build/DerivedData/Build/Products"
 runner_app="$(find "$products" -maxdepth 2 -name 'JarvisUITests-Runner.app' -type d | head -n 1)"
 [ -n "$runner_app" ] || die "no JarvisUITests-Runner.app under $products"
+runner_id="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$runner_app/Info.plist")"
 for key in NSContactsUsageDescription NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription NSPhotoLibraryUsageDescription; do
   /usr/libexec/PlistBuddy -c "Print :$key" "$runner_app/Info.plist" >/dev/null 2>&1 \
     || /usr/libexec/PlistBuddy -c "Add :$key string The tests read what a task left behind." "$runner_app/Info.plist"
