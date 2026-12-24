@@ -70,7 +70,7 @@ public enum TryIt {
             case .wrongAnswer(let version): "Jarvis got to the end, but this iPhone has iOS \(version.words) and its answer says something else."
             case .stopped: "You stopped the task before its end."
             case .locked: "Jarvis cannot unlock the phone; unlock it and try again."
-            case .failed: "Jarvis did not get to the end; the steps it took are in Activity."
+            case .failed: "Jarvis did not get to the end; a small model can lose its way, so try it once more."
             }
         }
     }

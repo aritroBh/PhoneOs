@@ -144,6 +144,8 @@ impl<B: Backend> Engine<B> {
             prompt_ms: millis(prompt_time),
             reply_ms: millis(started.elapsed().saturating_sub(waited_in_reply)),
             waited_ms: millis(waited + waited_in_reply),
+            // Counted for the whole process, by the caller.
+            page_reads: 0,
             stop,
         })
     }

@@ -150,7 +150,10 @@ impl LocalModel {
     /// Answers one request.
     pub fn generate(&self, request: &Request) -> Result<Reply, LlmError> {
         self.calls.run(Engine::reset, |engine, cancelled| {
-            engine.generate(request, &self.pacer.call(cancelled))
+            let before = clock::page_reads();
+            let mut reply = engine.generate(request, &self.pacer.call(cancelled))?;
+            reply.page_reads = clock::page_reads().saturating_sub(before);
+            Ok(reply)
         })
     }
 

@@ -1,0 +1,208 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: After tapping Probe date: what opens (menu, popover, picker, sheet), in whose tree, with what roles?
+capture 04 (date-input): the raw tree of com.apple.mobilesafari by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 4: com.apple.mobilesafari
+screen 440x956 pt, keyboard hidden
+nodes 196, XCUITest snapshot 256 ms
+types without a core role: DatePicker×1, Other×122
+note: probe round 3 p6b-safari-inputs, capture 04: date-input
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) "dismiss popup" id=PopoverDismissRegion {{0, 0}, {440, 956}}
+      Sheet {{44, 271}, {352, 414}}
+        Other(Other) {{44, 271}, {352, 414}}
+          Other(Other) {{44, 271}, {352, 414}}
+            Other(Other) {{44, 271}, {352, 414}}
+              Other(Other) {{44, 271}, {352, 414}}
+                Other(Other) {{44, 271}, {352, 414}}
+                  Other(Other) {{44, 271}, {0, 0}} [hidden]
+                    Other(Other) {{44, 271}, {352, 414}}
+                      Other(Other) {{44, 271}, {352, 414}}
+                        Other(Other) {{44, 271}, {352, 414}}
+                          Other(Other) {{44, 271}, {352, 414}}
+                            Other(Other) {{44, 271}, {352, 414}}
+                              Other(Other) {{44, 271}, {352, 414}}
+                                Other(DatePicker) {{44, 271}, {352, 354}}
+                                  Other(Other) {{44, 271}, {352, 354}}
+                                    Other(Other) {{44, 271}, {352, 354}}
+                                      Other(Other) {{44, 271}, {352, 354}}
+                                        Button "Month" value="November 2026" {{44, 287}, {352, 37.7}}
+                                          Button "Previous Month" id=DatePicker.PreviousMonth {{307.3, 287}, {43.3, 37.7}}
+                                          Button "Next Month" id=DatePicker.NextMonth {{350.7, 287}, {43.3, 37.7}}
+                                          Button "Show year picker" value="November 2026" id=DatePicker.Show {{60, 287}, {151, 37.7}}
+                                            StaticText "November 2026" {{64, 291}, {128.7, 29.7}}
+                                        Other(Other) {{44, 340.7}, {352, 15.7}}
+                                        CollectionView {{44, 356.3}, {352, 252.7}}
+                                          Button "Sunday, November 1" {{51.7, 357.3}, {48, 50}}
+                                            Other(Other) {{51.7, 357.3}, {48, 50}}
+                                              Other(Other) {{51.7, 357.3}, {48, 50}}
+                                                Other(Other) {{53.7, 360.3}, {44, 44}}
+                                                StaticText "1" {{71.2, 370.3}, {9, 24}}
+                                          Button "Monday, November 2" {{99.7, 357.3}, {48, 50}}
+                                            Other(Other) {{99.7, 357.3}, {48, 50}}
+                                              Other(Other) {{99.7, 357.3}, {48, 50}}
+                                                Other(Other) {{101.7, 360.3}, {44, 44}}
+                                                StaticText "2" {{117.8, 370.3}, {11.7, 24}}
+                                          Button "Tuesday, November 3" {{147.7, 357.3}, {48, 50}}
+                                            Other(Other) {{147.7, 357.3}, {48, 50}}
+                                              Other(Other) {{147.7, 357.3}, {48, 50}}
+                                                Other(Other) {{149.7, 360.3}, {44, 44}}
+                                                StaticText "3" {{165.7, 370.3}, {12, 24}}
+                                          Button "Wednesday, November 4" {{195.7, 357.3}, {48, 50}}
+                                            Other(Other) {{195.7, 357.3}, {48, 50}}
+                                              Other(Other) {{195.7, 357.3}, {48, 50}}
+                                                Other(Other) {{197.7, 360.3}, {44, 44}}
+                                                StaticText "4" {{213.5, 370.3}, {12.3, 24}}
+                                          Button "Thursday, November 5" {{243.7, 357.3}, {48, 50}}
+                                            Other(Other) {{243.7, 357.3}, {48, 50}}
+                                              Other(Other) {{243.7, 357.3}, {48, 50}}
+                                                Other(Other) {{245.7, 360.3}, {44, 44}}
+                                                StaticText "5" {{261.7, 370.3}, {12, 24}}
+                                          Button "Friday, November 6" {{291.7, 357.3}, {48, 50}}
+                                            Other(Other) {{291.7, 357.3}, {48, 50}}
+                                              Other(Other) {{291.7, 357.3}, {48, 50}}
+                                                Other(Other) {{293.7, 360.3}, {44, 44}}
+                                                StaticText "6" {{309.5, 370.3}, {12.3, 24}}
+                                          Button "Saturday, November 7" {{339.7, 357.3}, {48, 50}}
+                                            Other(Other) {{339.7, 357.3}, {48, 50}}
+                                              Other(Other) {{339.7, 357.3}, {48, 50}}
+                                                Other(Other) {{341.7, 360.3}, {44, 44}}
+                                                StaticText "7" {{358.2, 370.3}, {11, 24}}
+                                          Button "Sunday, November 8" {{51.7, 407.3}, {48, 50}}
+                                            Other(Other) {{51.7, 407.3}, {48, 50}}
+                                              Other(Other) {{51.7, 407.3}, {48, 50}}
+                                                Other(Other) {{53.7, 410.3}, {44, 44}}
+                                                StaticText "8" {{69.5, 420.3}, {12.3, 24}}
+                                          Button "Monday, November 9" {{99.7, 407.3}, {48, 50}}
+                                            Other(Other) {{99.7, 407.3}, {48, 50}}
+                                              Other(Other) {{99.7, 407.3}, {48, 50}}
+                                                Other(Other) {{101.7, 410.3}, {44, 44}}
+                                                StaticText "9" {{117.5, 420.3}, {12.3, 24}}
+                                          Button "Tuesday, November 10" {{147.7, 407.3}, {48, 50}}
+                                            Other(Other) {{147.7, 407.3}, {48, 50}}
+                                              Other(Other) {{147.7, 407.3}, {48, 50}}
+                                                Other(Other) {{149.7, 410.3}, {44, 44}}
+                                                StaticText "10" {{161.2, 420.3}, {21, 24}}
+                                          Button "Wednesday, November 11" {{195.7, 407.3}, {48, 50}}
+                                            Other(Other) {{195.7, 407.3}, {48, 50}}
+                                              Other(Other) {{195.7, 407.3}, {48, 50}}
+                                                Other(Other) {{197.7, 410.3}, {44, 44}}
+                                                StaticText "11" {{210.8, 420.3}, {17.7, 24}}
+                                          Button "Thursday, November 12" {{243.7, 407.3}, {48, 50}}
+                                            Other(Other) {{243.7, 407.3}, {48, 50}}
+                                              Other(Other) {{243.7, 407.3}, {48, 50}}
+                                                Other(Other) {{245.7, 410.3}, {44, 44}}
+                                                StaticText "12" {{257.5, 420.3}, {20.3, 24}}
+                                          Button "Friday, November 13" {{291.7, 407.3}, {48, 50}}
+                                            Other(Other) {{291.7, 407.3}, {48, 50}}
+                                              Other(Other) {{291.7, 407.3}, {48, 50}}
+                                                Other(Other) {{293.7, 410.3}, {44, 44}}
+                                                StaticText "13" {{305.3, 420.3}, {20.7, 24}}
+                                          Button "Saturday, November 14" {{339.7, 407.3}, {48, 50}}
+                                            Other(Other) {{339.7, 407.3}, {48, 50}}
+                                              Other(Other) {{339.7, 407.3}, {48, 50}}
+                                                Other(Other) {{341.7, 410.3}, {44, 44}}
+                                                StaticText "14" {{353.2, 420.3}, {21, 24}}
+                                          Button "Sunday, November 15" {{51.7, 457.3}, {48, 50}}
+                                            Other(Other) {{51.7, 457.3}, {48, 50}}
+                                              Other(Other) {{51.7, 457.3}, {48, 50}}
+                                                Other(Other) {{53.7, 460.3}, {44, 44}}
+                                                StaticText "15" {{65.3, 470.3}, {20.7, 24}}
+                                          Button "Monday, November 16" {{99.7, 457.3}, {48, 50}}
+                                            Other(Other) {{99.7, 457.3}, {48, 50}}
+                                              Other(Other) {{99.7, 457.3}, {48, 50}}
+                                                Other(Other) {{101.7, 460.3}, {44, 44}}
+                                                StaticText "16" {{113.2, 470.3}, {21, 24}}
+                                          Button "Tuesday, November 17" {{147.7, 457.3}, {48, 50}}
+                                            Other(Other) {{147.7, 457.3}, {48, 50}}
+                                              Other(Other) {{147.7, 457.3}, {48, 50}}
+                                                Other(Other) {{149.7, 460.3}, {44, 44}}
+                                                StaticText "17" {{161.8, 470.3}, {19.7, 24}}
+                                          Button "Wednesday, November 18" {{195.7, 457.3}, {48, 50}}
+                                            Other(Other) {{195.7, 457.3}, {48, 50}}
+                                              Other(Other) {{195.7, 457.3}, {48, 50}}
+                                                Other(Other) {{197.7, 460.3}, {44, 44}}
+                                                StaticText "18" {{209.2, 470.3}, {21, 24}}
+                                          Button "Thursday, November 19" {{243.7, 457.3}, {48, 50}}
+                                            Other(Other) {{243.7, 457.3}, {48, 50}}
+                                              Other(Other) {{243.7, 457.3}, {48, 50}}
+                                                Other(Other) {{245.7, 460.3}, {44, 44}}
+                                                StaticText "19" {{257.2, 470.3}, {21, 24}}
+                                          Button "Friday, November 20" {{291.7, 457.3}, {48, 50}}
+                                            Other(Other) {{291.7, 457.3}, {48, 50}}
+                                              Other(Other) {{291.7, 457.3}, {48, 50}}
+                                                Other(Other) {{293.7, 460.3}, {44, 44}}
+                                                StaticText "20" {{303.8, 470.3}, {23.7, 24}}
+                                          Button "Saturday, November 21" {{339.7, 457.3}, {48, 50}}
+                                            Other(Other) {{339.7, 457.3}, {48, 50}}
+                                              Other(Other) {{339.7, 457.3}, {48, 50}}
+                                                Other(Other) {{341.7, 460.3}, {44, 44}}
+                                                StaticText "21" {{353.5, 470.3}, {20.3, 24}}
+                                          Button "Sunday, November 22" {{51.7, 507.3}, {48, 50.0}}
+                                            Other(Other) {{51.7, 507.3}, {48, 50.0}}
+                                              Other(Other) {{51.7, 507.3}, {48, 50.0}}
+                                                Other(Other) {{53.7, 510.3}, {44, 44.0}}
+                                                StaticText "22" {{64.2, 520.3}, {23, 24}}
+                                          Button "Monday, November 23" {{99.7, 507.3}, {48, 50.0}}
+                                            Other(Other) {{99.7, 507.3}, {48, 50.0}}
+                                              Other(Other) {{99.7, 507.3}, {48, 50.0}}
+                                                Other(Other) {{101.7, 510.3}, {44, 44.0}}
+                                                StaticText "23" {{111.8, 520.3}, {23.7, 24}}
+                                          Button "Tuesday, November 24" {{147.7, 507.3}, {48, 50.0}}
+                                            Other(Other) {{147.7, 507.3}, {48, 50.0}}
+                                              Other(Other) {{147.7, 507.3}, {48, 50.0}}
+                                                Other(Other) {{149.7, 510.3}, {44, 44.0}}
+                                                StaticText "24" {{159.8, 520.3}, {23.7, 24}}
+                                          Button "Wednesday, November 25" {{195.7, 507.3}, {48, 50.0}} [selected]
+                                            Other(Other) {{195.7, 507.3}, {48, 50.0}}
+                                              Other(Other) {{195.7, 507.3}, {48, 50.0}}
+                                                Other(Other) {{197.7, 510.3}, {44, 44.0}}
+                                                StaticText "25" {{207.5, 520.3}, {24.3, 24}}
+                                          Button "Thursday, November 26" {{243.7, 507.3}, {48, 50.0}}
+                                            Other(Other) {{243.7, 507.3}, {48, 50.0}}
+                                              Other(Other) {{243.7, 507.3}, {48, 50.0}}
+                                                Other(Other) {{245.7, 510.3}, {44, 44.0}}
+                                                StaticText "26" {{255.8, 520.3}, {23.7, 24}}
+                                          Button "Friday, November 27" {{291.7, 507.3}, {48, 50.0}}
+                                            Other(Other) {{291.7, 507.3}, {48, 50.0}}
+                                              Other(Other) {{291.7, 507.3}, {48, 50.0}}
+                                                Other(Other) {{293.7, 510.3}, {44, 44.0}}
+                                                StaticText "27" {{304.5, 520.3}, {22.3, 24}}
+                                          Button "Saturday, November 28" {{339.7, 507.3}, {48, 50.0}}
+                                            Other(Other) {{339.7, 507.3}, {48, 50.0}}
+                                              Other(Other) {{339.7, 507.3}, {48, 50.0}}
+                                                Other(Other) {{341.7, 510.3}, {44, 44.0}}
+                                                StaticText "28" {{351.8, 520.3}, {23.7, 24}}
+                                          Button "Sunday, November 29" {{51.7, 557.3}, {48, 50}}
+                                            Other(Other) {{51.7, 557.3}, {48, 50}}
+                                              Other(Other) {{51.7, 557.3}, {48, 50}}
+                                                Other(Other) {{53.7, 560.3}, {44, 44}}
+                                                StaticText "29" {{63.8, 570.3}, {23.7, 24}}
+                                          Button "Monday, November 30" {{99.7, 557.3}, {48, 50}}
+                                            Other(Other) {{99.7, 557.3}, {48, 50}}
+                                              Other(Other) {{99.7, 557.3}, {48, 50}}
+                                                Other(Other) {{101.7, 560.3}, {44, 44}}
+                                                StaticText "30" {{111.7, 570.3}, {24, 24}}
+                                Toolbar "Toolbar" id=Toolbar {{54, 625}, {332, 48}}
+                                  Other(Other) {{54, 625}, {332, 48}}
+                                    Other(Other) {{64, 625}, {312, 48}}
+                                      Other(Other) {{64, 625}, {312, 48}}
+                                        Other(Other) {{64, 625}, {0, 0}} [hidden]
+                                          Other(Other) {{64, 625}, {76.7, 48}}
+                                            Other(Other) {{64, 625}, {76.7, 48}}
+                                              Other(Other) {{69, 630}, {66.7, 38}}
+                                                Other(Other) {{69, 630}, {66.7, 38}}
+                                                  Button "Reset" {{69, 630}, {66.7, 38}}
+                                          Other(Other) {{328, 625}, {48, 48}}
+                                            Other(Other) {{328, 625}, {48, 48}}
+                                              Other(Other) {{333, 630}, {38, 38}}
+                                                Other(Other) {{333, 630}, {38, 38}}
+                                                  Button "Done" {{333, 630}, {38, 38}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
