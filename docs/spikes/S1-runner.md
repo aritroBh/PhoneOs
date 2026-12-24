@@ -31,7 +31,7 @@ Once, for safety:
 
 - Note the free space (Settings > General > iPhone Storage) before and after a day with the runner running. Apple's test framework films the screen by default; the runner turns that off with three switches nobody has tried on a phone. Hundreds of MB less would mean that it still films.
 - From a second device on the same Wi-Fi, with the runner running: `nc -vz <the iPhone's address> 47831`. It must be refused (the runner listens on the iPhone itself only).
-- After a run with `--through-xcode`: `grep -rl JARVIS_RUNNER_KEY Shell/build/iphone`. It must find nothing (the key must not be in Xcode's records).
+- After a run with `--through-xcode`: `find Shell/build/iphone -name '*.xcresult'`. It must find nothing: Xcode's records hold the key Jarvis was started with and every text that was typed, so the script deletes them.
 
 ## Pass / fail
 

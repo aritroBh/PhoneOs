@@ -336,7 +336,7 @@ public final class PhoneTestRunner: Sendable {
     private static let gone = AutomationPermission.Missing().description
 
     private func refusal(_ result: RunnerResult) -> PhoneTestProblem {
-        guard result.error == Self.gone else { return .refused }
+        guard result.error == Self.gone else { return result.failure == .unanswered ? .tookTooLong : .refused }
         state.withLock { $0.contact.permissionGone = true }
         return .permissionGone
     }
@@ -372,7 +372,8 @@ public final class PhoneTestRunner: Sendable {
     /// The error without its words: they can quote the screen.
     private static func problem(_ error: any Error) -> PhoneTestProblem {
         if error is CancellationError { return .stopped }
-        return switch error as? JarvisRunnerError {
+        // A command that never left Jarvis says so around the reason.
+        return switch ((error as? CommandNotSent)?.underlying ?? error) as? JarvisRunnerError {
         case .notProvisioned, .unreachable, .unauthenticated: .noRunner
         case .timedOut: .tookTooLong
         case .runnerFailed(let why): why == gone ? .permissionGone : .refused

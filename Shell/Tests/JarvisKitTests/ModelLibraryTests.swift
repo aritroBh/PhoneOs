@@ -65,7 +65,10 @@ struct LocalModelCatalogTests {
             #expect(entry.sha256.count == 64 && entry.sha256.allSatisfy { $0.isHexDigit && !$0.isUppercase })
             #expect(entry.licence?.isEmpty == false && entry.licenceURL != nil)
             #expect(!entry.name.isEmpty && !entry.note.isEmpty && !entry.note.contains("\n"))
-            #expect(entry.memoryBytes > entry.bytes)
+            // The engine maps the file, and mapped pages are not counted (before: the number held
+            // the file too, and iOS's normal limit kept every model out). Each fits that limit.
+            #expect(entry.memoryBytes > 0 && entry.memoryBytes < entry.bytes)
+            #expect(entry.memoryBytes <= ModelMemory.room(under: 3_376 << 20), "\(entry.id) needs Apple's memory entitlement")
             #expect(entry.contextTokens >= 4_096 && entry.windowTokens > entry.contextTokens)
         }
     }
@@ -258,18 +261,48 @@ struct ModelDownloadRulesTests {
         #expect(why.contains("could not find out how much space is free"))
     }
 
-    @Test("a model that needs more memory than iOS ever gives Jarvis is shown with that reason and not fetched")
-    func tooLarge() async throws {
-        // `modelEntry` needs 1,000,000 bytes.
-        let h = LibraryHarness("too-large", memoryLimit: 999_999)
+    @Test("a model that would not fit with more memory either does not send anybody to install Jarvis anew")
+    func farTooLarge() async {
+        let content = modelBytes(3_500)
+        let small = modelEntry(content: content)
+        let huge = LocalModelEntry(id: "huge", name: "Huge", note: "", url: small.url, bytes: small.bytes, sha256: small.sha256, licence: nil,
+                                   licenceURL: nil, template: .chatML, contextTokens: 4_096, memoryBytes: 6_000_000_000)
+        let h = LibraryHarness("far-too-large", content: content, catalog: [huge], memoryLimit: 3_376 << 20)
         defer { h.cleanUp() }
         await h.library.start()
-        #expect(h.item()?.obstacle == "It needs 1 MB of memory, and iOS gives Jarvis 1 MB here.")
-        #expect(await h.library.download(h.entry.id)
-            == .refused("Small cannot run on this iPhone. It needs 1 MB of memory, and iOS gives Jarvis 1 MB here."))
+        #expect(h.item()?.obstacle == "It needs 6.0 GB of memory, and iOS leaves Jarvis 2.7 GB for a model.")
+    }
+
+    @Test("a model leaves a fifth of the limit free, and what Jarvis needs itself; more than 6,144 MB is not counted on")
+    func memoryRule() {
+        // The two limits of docs/research/iphone/memory.md, in MB as iOS counts them.
+        #expect(ModelMemory.room(under: 3_376 << 20) == 2_681_994_060)
+        #expect(ModelMemory.room(under: 6_144 << 20) == 5_003_960_752)
+        #expect(ModelMemory.room(under: 8_192 << 20) == ModelMemory.room(under: 6_144 << 20))
+        #expect(ModelMemory.room(under: 100_000_000) == 0)
+    }
+
+    /// The smallest limit under which `modelEntry` (1,000,000 bytes) fits: four fifths of it
+    /// are 151 MB, and Jarvis takes 150 of those.
+    static let justEnough: Int64 = 188_750_000
+
+    @Test("a model that needs more memory than iOS gives Jarvis is shown with that reason and not fetched")
+    func tooLarge() async throws {
+        let h = LibraryHarness("too-large", memoryLimit: 187_500_000)
+        defer { h.cleanUp() }
+        await h.library.start()
+        // (Before the rule left room to spare: "and iOS gives Jarvis 1 MB here.")
+        let why = "It needs 1 MB of memory, and iOS leaves Jarvis 0 MB for a model. Installed with Xcode or iloader, Jarvis gets more, and it would fit."
+        #expect(h.item()?.obstacle == why)
+        #expect(await h.library.download(h.entry.id) == .refused("Small cannot run on this iPhone. \(why)"))
         #expect(h.transfer.started.isEmpty && h.state() == .notInstalled)
 
-        for limit in [1_000_000, nil] as [Int64?] {
+        // The limit can change while Jarvis runs: it is read again for every decision.
+        h.memory.limit.withLock { $0 = Self.justEnough }
+        #expect(await h.library.download(h.entry.id) == .started)
+        #expect(h.item()?.obstacle == nil)
+
+        for limit in [Self.justEnough, nil] as [Int64?] {
             let fits = LibraryHarness("fits", memoryLimit: limit)
             defer { fits.cleanUp() }
             await fits.library.start()
@@ -510,6 +543,41 @@ struct ModelResumeTests {
         #expect(h.state() == .notInstalled)
     }
 
+    /// Found by `ModelLibraryRandomTests`: a piece that arrived in the moment the library asked
+    /// for what was missing was asked for twice, and the system went on fetching it after the
+    /// model was installed.
+    @Test("once every piece is here, whatever still runs is stopped")
+    func nothingRunsOn() async throws {
+        let h = LibraryHarness("download-twice")
+        defer { h.cleanUp() }
+        try await h.begin()
+        let first = try #require(h.transfer.request(0))
+        for index in 0..<3 { try await h.arrive(index) }
+        h.transfer.state.withLock { $0.running[first.id] = first }
+        try await h.arrive(3)
+        try await h.waitFor("the model") { $0 == .installed }
+        try await eventually("the second request to stop") { h.transfer.runningIndexes.isEmpty }
+        #expect(h.transfer.stops == [first.id.run])
+    }
+
+    /// Found by `ModelLibraryRandomTests`: the piece stayed on the disk, up to 64 MiB, until the
+    /// next start.
+    @Test("a piece that still arrives for a download nobody knows any more is deleted")
+    func strayPiece() async throws {
+        let h = LibraryHarness("restart-stray")
+        defer { h.cleanUp() }
+        await h.library.start()
+        // The list was lost with the download in it; the system finishes one of its pieces.
+        let piece = ModelPieceID(model: h.entry.id, run: "lost0000", index: 1)
+        await h.transfer.start([ModelPieceRequest(id: piece, url: try #require(h.entry.url), range: 1_000..<2_000, isWholeFile: false,
+                                                  mayUseLimitedNetwork: false)])
+        h.transfer.arrive(piece, h.content)
+        #expect(h.incoming == ["\(h.entry.id)-lost0000"])
+        try await h.allReportsRead()
+        #expect(h.incoming.isEmpty, "\(h.incoming)")
+        #expect(h.state() == .notInstalled)
+    }
+
     @Test("closed while the file was being put together: the next start finishes it, from any point")
     func closedWhileJoining() async throws {
         let content = modelBytes(3_500)
@@ -563,8 +631,8 @@ struct ModelResumeTests {
         let old = try #require(h.transfer.request(1))
         h.library.cancel(h.entry.id)
         #expect(h.state() == .notInstalled)
-        try await eventually("everything is gone") { h.incoming.isEmpty }
-        #expect(h.transfer.stops == [old.id.run])
+        // (Either may come first: a late piece empties the folder too.)
+        try await eventually("everything is gone") { h.incoming.isEmpty && h.transfer.stops == [old.id.run] }
 
         #expect(await h.library.download(h.entry.id) == .started)
         try await eventually("a new run") { h.transfer.runningIndexes == [0, 1, 2, 3] }

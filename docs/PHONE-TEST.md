@@ -76,7 +76,7 @@ One line each; the spikes in brackets have the steps. None of it blocks the buil
 - **Away mode face down:** does the runner still read and tap with the display off? (S7; S7 3, 4, 6, 9)
 - **Camera, Maps and a game** in front with the model loaded: is Jarvis still there? (S3; memory "Does the model stay", audio "Memory", runner "Memory", continued J)
 - **Heavy and guarded apps:** a video feed, a full-screen game, a bank app. Does the runner still answer, does the app start at all? (speed "TikTok", "bank apps"; others "Tree coverage")
-- **From a second device** on the same Wi-Fi: `nc -vz <the iPhone's address> 47831` is refused. After a start through Xcode: `grep -rl JARVIS_RUNNER_KEY Shell/build/iphone` finds nothing. (S1; R6, R7)
+- **From a second device** on the same Wi-Fi: `nc -vz <the iPhone's address> 47831` is refused. After a start through Xcode: `find Shell/build/iphone -name '*.xcresult'` finds nothing. (S1; R6, R7)
 - **A second iPhone or Mac** as remote control: the question about the local network, finding each other. (live "local network")
 - **An alarm** set by Jarvis: does it ring while a Focus is on? (live "Free-build check")
 - **Day 7, airplane mode, mobile data only:** what still opens when the signature has run out, and without a network? (live "Expiry", "Offline"; runner "Expiry", "Mobile data")

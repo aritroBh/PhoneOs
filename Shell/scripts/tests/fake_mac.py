@@ -98,6 +98,10 @@ elif tool == "install-xcodegen.sh":
     folder = os.path.join(os.environ["RUNNER_TEMP"], "xcodegen-9.9", "xcodegen", "bin")
     os.makedirs(folder, exist_ok=True)
     shutil.copy(__file__, os.path.join(folder, "xcodegen"))
+elif tool == "install-cmake.sh":
+    folder = os.path.join(args[0], "cmake-9.9-macos-universal", "CMake.app", "Contents", "bin")
+    os.makedirs(folder, exist_ok=True)
+    shutil.copy(__file__, os.path.join(folder, "cmake"))
 elif tool == "rustup":
     print("\n".join(scenario.get("rust", ["aarch64-apple-ios", "aarch64-apple-ios-sim", "aarch64-apple-darwin"])))
 elif tool == "defaults":

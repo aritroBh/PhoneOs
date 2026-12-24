@@ -345,6 +345,7 @@ fn every_message_round_trips_through_the_channels() {
             error: None,
             failure: Some(RunnerFailure::Other),
         },
+        RunnerResult::unanswered("no answer from the app"),
     ];
     let mut all = cases;
     for (i, command) in every_command().into_iter().enumerate() {

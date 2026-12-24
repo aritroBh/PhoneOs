@@ -395,7 +395,7 @@ final class TestPhone {
     }
 
     func perform(_ command: RunnerCommand, expect: CommandExpect?) throws -> RunnerResult {
-        try requireRunner()
+        do { try requireRunner() } catch { throw CommandNotSent(error) }
         permission.working()
         if isBlind {
             permission.heard(NotAuthorized().description)

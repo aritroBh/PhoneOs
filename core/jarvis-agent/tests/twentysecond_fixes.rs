@@ -72,18 +72,19 @@ fn each_boundary_is_sent_at_its_level() {
     }
 }
 
-/// Above the longest level nothing changes: refused as before (`MAX_WAIT_MS`), no wait is
-/// sent.
+/// Above the longest level the longest one is sent, still one of the three. Before, the wait
+/// was refused (`MAX_WAIT_MS`) although the prompt says that waits are rounded: a failed step,
+/// and a `done` right after it was "not confirmed". The model can wait again.
 #[test]
-fn a_wait_above_the_longest_level_is_still_refused() {
+fn a_wait_above_the_longest_level_is_sent_at_the_longest() {
     assert_eq!(wait_level(MAX_WAIT_MS + 1), MAX_WAIT_MS + 1);
-    let (w, r) = sent_for(MAX_WAIT_MS + 1);
-    assert!(w.is_empty(), "{w:?}");
-    assert!(
-        r.all_prompt_text().contains("10000"),
-        "{}",
-        r.all_prompt_text()
-    );
+    for asked in [MAX_WAIT_MS + 1, 30_000, 86_400_000] {
+        let (w, r) = sent_for(asked);
+        assert_eq!(w, vec![MAX_WAIT_MS], "asked {asked}");
+        assert_eq!(r.outcome.status, OutcomeStatus::Success, "{asked}");
+        let after = &r.requests[1].user;
+        assert!(after.contains("wait 10000ms"), "{after}");
+    }
 }
 
 /// For any asked duration up to the maximum, the duration sent is a level, not below what

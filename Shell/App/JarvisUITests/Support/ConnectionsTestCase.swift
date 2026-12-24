@@ -87,6 +87,7 @@ class ConnectionsTestCase: QATestCase {
             guard approve.waitForExistence(timeout: 1) else { continue }
             let title = app.staticTexts["confirm.title"].firstMatch.label
             asked.append(title)
+            requireEnabled(approve, "Approve", in: app, line: line)
             approve.tap()
             // Another question may follow at once: this one has to be gone first.
             _ = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", "confirm.title", title)).firstMatch
@@ -94,6 +95,7 @@ class ConnectionsTestCase: QATestCase {
         }
         require(end, "the end of \"\(task)\"", in: app, line: line)
         let said = end.label
+        requireEnabled(app.buttons["run.newTask"].firstMatch, "New task", in: app, line: line)
         app.buttons["run.newTask"].firstMatch.tap()
         return (said, asked)
     }

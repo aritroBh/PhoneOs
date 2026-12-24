@@ -97,6 +97,13 @@ pub(crate) struct Pending {
     /// Run 146: the verification already took its one settle look (a look that showed no
     /// change after [`crate::session::VERIFY_SETTLE_MS`]); the next reading concludes.
     pub settle_looked: bool,
+    /// The risk category this part of the step was asked under (`None`: it was not asked):
+    /// how a step of unknown result is recognised when it is tried again
+    /// (`crate::evidence`).
+    pub asked: Option<jarvis_proto::RiskCategory>,
+    /// A command of this step was sent and what became of it is not known
+    /// (`RunnerFailure::Unanswered`): the next screen is all there is to go by.
+    pub unanswered: bool,
 }
 
 /// Sixteenth review (Rule T): a flow an action's question asks the owner to allow.
@@ -194,6 +201,7 @@ impl std::fmt::Debug for Pending {
             .field("exec", &exec)
             .field("check", &self.check)
             .field("settle_looked", &self.settle_looked)
+            .field("unanswered", &self.unanswered)
             .finish_non_exhaustive()
     }
 }
