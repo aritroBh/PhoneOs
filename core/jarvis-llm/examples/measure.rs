@@ -103,6 +103,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if reply.waited_ms > 0 {
             println!("  waited {:.1} s", seconds(reply.waited_ms));
         }
+        if reply.page_reads > 0 {
+            println!("  waited {} times for storage", reply.page_reads);
+        }
     }
     memory("done");
     cancels(&model, &system, number("--cancels", 0)?);
