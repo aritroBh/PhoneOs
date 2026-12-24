@@ -2990,13 +2990,14 @@ impl Session {
         if is_unidentified_app(&obs.screen.app_bundle_id) {
             obs.screen.app_name = Some(UNIDENTIFIED_APP.to_owned());
         }
-        // The digest is taken from the raw tree before compaction cuts or drops anything.
+        // The digest is taken from the raw tree before compaction cuts or drops anything (on
+        // the Home Screen from `jarvis_safety::home_bound`: without what changes there by
+        // itself).
         let digest = screen_digest(&obs.screen);
         // Sixteenth review (home screen rule): what a widget shows never reaches the model,
         // a prompt, a history line, a note or the Live view. On a SpringBoard screen
-        // everything below works on the tree without widget content (`home_view`; the
-        // digest above is of the raw tree), and no screenshot is kept (a screenshot shows
-        // the widgets).
+        // everything below works on the tree without widget content (`home_view`), and no
+        // screenshot is kept (a screenshot shows the widgets).
         // Probe run 135: the edit menu's expanded list has no `MenuItem` (plain buttons in
         // cells, the shape of any list). It is the edit menu while the menu's first page was
         // seen in this app and every look since shows such a list (sticky, like the share
