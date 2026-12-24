@@ -144,7 +144,7 @@ final class JarvisAppUITests: QATestCase {
         require(using, "the Using skill line in the run view", timeout: 15, in: app)
         XCTAssertEqual(using.label, "Using skill: Lights out")
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use confirmation", timeout: 20, in: app)
+        requireEnabled(approve, "the first-use confirmation", timeout: 20, in: app)
         approve.tap()
         let status = app.staticTexts["run.status"]
         require(status, "the run result", timeout: 30, in: app)
@@ -208,7 +208,7 @@ final class JarvisAppUITests: QATestCase {
         plain.tap()
 
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the run after Just do what I said (first-use confirmation)", timeout: 20, in: app)
+        requireEnabled(approve, "the run after Just do what I said (first-use confirmation)", timeout: 20, in: app)
         // Approve first: in UI-test mode an unanswered sheet is withdrawn after 30 s and
         // counts as declined. On a slow simulator (run 115) the whole-tree query below took
         // 31 s while the sheet was up, and the run ended "the owner declined" before the tap.
@@ -280,7 +280,7 @@ final class JarvisAppUITests: QATestCase {
 
         // First use of the demo app asks once.
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the confirmation sheet", timeout: 20, in: app)
+        requireEnabled(approve, "the confirmation sheet", timeout: 20, in: app)
         let category = app.descendants(matching: .any)["confirm.category"].firstMatch
         XCTAssertTrue(category.exists, "the sheet has no category chip")
         XCTAssertEqual(category.label, "First time in this app")
@@ -327,7 +327,7 @@ final class JarvisAppUITests: QATestCase {
             noteCaption()
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
-        require(approve, "the first-use confirmation", timeout: 5, in: app)
+        requireEnabled(approve, "the first-use confirmation", timeout: 5, in: app)
         approve.tap()
         require(viewer, "the Live view", timeout: 10, in: app)
 
@@ -401,6 +401,7 @@ final class JarvisAppUITests: QATestCase {
                 XCTAssertTrue(preview.label.hasPrefix("Outlined:"), "the preview does not name the target: \(preview.label)")
                 XCTAssertTrue(app.descendants(matching: .any)["confirm.preview.caption"].firstMatch.exists, "no caption")
                 XCTAssertTrue(approve.isHittable, "Approve is not reachable without scrolling")
+                requireEnabled(approve, "Approve", in: app)
                 approve.tap()
                 asked += 1
                 // Let this sheet go before looking for the next question.
@@ -434,7 +435,7 @@ final class JarvisAppUITests: QATestCase {
         XCTAssertTrue(app.descendants(matching: .any)["status.pill"].firstMatch.label.contains("Unlock to continue"))
 
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use confirmation after the unlock", timeout: 30, in: app)
+        requireEnabled(approve, "the first-use confirmation after the unlock", timeout: 30, in: app)
         XCTAssertFalse(lockTitle.exists, "the lock card stayed after the unlock")
         approve.tap()
         let status = app.staticTexts["run.status"]

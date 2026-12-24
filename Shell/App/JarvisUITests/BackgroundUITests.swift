@@ -55,9 +55,11 @@ final class BackgroundUITests: QATestCase {
         waitForLine("run", stopped, in: app)
         XCTAssertEqual(status.label, "Stopped")
 
-        app.buttons["run.runAgain"].tap()
+        let again = app.buttons["run.runAgain"]
+        requireEnabled(again, "Run again", in: app)
+        again.tap()
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the question of the second run", timeout: 30, in: app)
+        requireEnabled(approve, "the question of the second run", timeout: 30, in: app)
         waitForLine("sheet", "awake=on for=question,run .* > stopped 1/40 > working.* > needsOK 1/40", in: app)
         approve.tap()
         let done = expectation(for: NSPredicate(format: "label == %@", "Done"), evaluatedWith: status)
@@ -125,7 +127,7 @@ final class BackgroundUITests: QATestCase {
         }
         ask("Delete my account", in: app)
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use question", timeout: 30, in: app)
+        requireEnabled(approve, "the first-use question", timeout: 30, in: app)
         waitForLine("sheet", "awake=.* activity=working.* > needsOK 1/40 up=1", in: app)
         let first = try leaveForTheHomeScreen("first-question")
         for word in ["account", "Delete", "Demo Settings", "Let Jarvis"] {
@@ -133,7 +135,7 @@ final class BackgroundUITests: QATestCase {
         }
 
         app.activate()
-        require(approve, "the first question again", timeout: 20, in: app)
+        requireEnabled(approve, "the first question again", timeout: 20, in: app)
         approve.tap()
         waitForLine("sheet", "awake=.* activity=.* > needsOK 1/40.* > needsOK [2-9]/40 up=1", in: app)
         let second = try leaveForTheHomeScreen("second-question")
