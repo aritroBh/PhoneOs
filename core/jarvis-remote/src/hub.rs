@@ -660,6 +660,17 @@ struct Conn {
     phase: Phase,
 }
 
+/// How a device's own task ended. The device may have been away: suspended, its connection
+/// not yet given up. So the end is kept until the device has said something on the connection
+/// it was sent on, a ping interval later or more; on any other connection it is told again.
+#[derive(Debug, Clone)]
+struct OwnEnd {
+    /// The summary redacted, for a device that may see it.
+    outcome: Outcome,
+    /// The connection it was sent on last, and when (`None`: the device had none).
+    sent: Option<(ConnId, u64)>,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Requested {
     task_id: u64,
@@ -709,6 +720,9 @@ pub struct RemoteHub {
     requested: Option<Requested>,
     running: Option<Running>,
     pending: Option<Pending>,
+    /// How the last task of a device ended, until the device has heard it (see
+    /// [`OwnEnd`]). In memory only: at most one short text per paired device.
+    own_ends: BTreeMap<DeviceId, OwnEnd>,
     /// Seventeenth review: the coarse state last sent to devices without the screen-text
     /// permission (`Some(waiting_for_unlock)`), so they hear only when it changes.
     coarse_sent: Option<bool>,
@@ -785,6 +799,7 @@ impl RemoteHub {
             requested: None,
             running: None,
             pending: None,
+            own_ends: BTreeMap::new(),
             coarse_sent: None,
             // Everything below the lease may have been used before the restart.
             next_request_id: request_lease.max(1),
@@ -1521,17 +1536,61 @@ impl RemoteHub {
         };
         self.broadcast(fx, |hub, c| {
             let p = hub.permissions(c.device_id)?;
-            (c.subscribed || (origin.is_some() && c.device_id == origin)).then_some(())?;
-            let summary = if p.see_screen_text {
-                redact_text(&outcome.summary, MAX_SUMMARY_CHARS)
-            } else {
-                generic_finish(outcome.status).to_owned()
-            };
-            Some(ServerMessage::Finished {
-                status: outcome.status,
-                summary,
-            })
+            (c.subscribed || (origin.is_some() && c.device_id == origin))
+                .then(|| finished_message(p, outcome))
         });
+        if let Some(d) = origin.filter(|d| self.devices.iter().any(|p| p.id == *d)) {
+            // Sent on a connection of a device that has just gone away it is heard by nobody.
+            let sent = self
+                .conns
+                .iter()
+                .filter(|(_, c)| {
+                    matches!(&c.phase, Phase::Established { device_id, .. } if *device_id == d)
+                })
+                .max_by_key(|(_, c)| c.last_rx_ms)
+                .map(|(id, _)| (*id, self.last_now_ms));
+            let outcome = Outcome {
+                summary: redact_text(&outcome.summary, MAX_SUMMARY_CHARS),
+                ..outcome.clone()
+            };
+            self.own_ends.insert(d, OwnEnd { outcome, sent });
+        }
+    }
+
+    /// Tells `device_id` on a new connection how its own task ended, if it may not have heard
+    /// it yet, in the words its permissions allow now.
+    fn tell_missed_end(
+        &mut self,
+        conn_id: ConnId,
+        device_id: DeviceId,
+        perms: RemotePermissions,
+        fx: &mut Vec<HubEffect>,
+    ) {
+        let now = self.last_now_ms;
+        let Some(end) = self.own_ends.get_mut(&device_id) else {
+            return;
+        };
+        if end.sent.is_some_and(|(conn, _)| conn == conn_id) {
+            return;
+        }
+        end.sent = Some((conn_id, now));
+        let msg = finished_message(perms, &end.outcome);
+        self.send(conn_id, &msg, fx);
+    }
+
+    /// `device_id` said something on `conn_id`: an end that was sent there a ping interval ago
+    /// or longer has been heard, and is forgotten.
+    fn heard_from(&mut self, conn_id: ConnId, device_id: DeviceId, now: u64) {
+        let heard = self
+            .own_ends
+            .get(&device_id)
+            .and_then(|e| e.sent)
+            .is_some_and(|(conn, at)| {
+                conn == conn_id && now >= at.saturating_add(PING_INTERVAL_MS)
+            });
+        if heard {
+            self.own_ends.remove(&device_id);
+        }
     }
 
     fn permissions_changed(
@@ -1627,6 +1686,7 @@ impl RemoteHub {
         self.device_lockouts.remove(&device_id);
         self.recent_connects.retain(|(d, _)| *d != device_id);
         self.watch_allowed.remove(&device_id);
+        self.own_ends.remove(&device_id);
         fx.push(HubEffect::StoreChanged);
         self.audit(None, Some(device_id), AuditEvent::Revoked, fx);
         self.close_removed(device_id, fx);
@@ -2333,6 +2393,7 @@ impl RemoteHub {
         if !self.confirm_provisional(conn_id, now, fx) {
             return;
         }
+        self.heard_from(conn_id, device_id, now);
         let pending = self.is_pending(device_id);
         if !pending && self.permissions(Some(device_id)).is_none() {
             self.close(conn_id, CloseReason::Revoked, fx);
@@ -2435,6 +2496,9 @@ impl RemoteHub {
         let request = msg.name();
         match msg {
             ClientMessage::Hello => {
+                // First how its own task ended while it was away, then what is true now: the
+                // other way round it would take the old end for that of a task that runs.
+                self.tell_missed_end(conn_id, device_id, perms, fx);
                 let welcome = self.welcome(device_id, perms);
                 self.send(conn_id, &welcome, fx);
                 // A device that may answer the open question but may not subscribe has no
@@ -2614,6 +2678,8 @@ impl RemoteHub {
         let task_id = self.next_task_id;
         self.next_task_id = self.next_task_id.saturating_add(1);
         self.requested = Some(Requested { task_id, origin });
+        // The end of its task before this one is no news any more.
+        self.own_ends.remove(&origin);
         task_id
     }
 
@@ -3190,6 +3256,18 @@ fn category_name(c: RiskCategory) -> String {
         .ok()
         .and_then(|v| v.as_str().map(|s| s.replace('_', " ")))
         .unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// How a task ended, in the words `perms` allow.
+fn finished_message(perms: RemotePermissions, outcome: &Outcome) -> ServerMessage {
+    ServerMessage::Finished {
+        status: outcome.status,
+        summary: if perms.see_screen_text {
+            redact_text(&outcome.summary, MAX_SUMMARY_CHARS)
+        } else {
+            generic_finish(outcome.status).to_owned()
+        },
+    }
 }
 
 fn generic_finish(status: OutcomeStatus) -> &'static str {

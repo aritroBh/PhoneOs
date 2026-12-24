@@ -93,7 +93,8 @@ struct RunView: View {
     }
 
     @ViewBuilder private var controls: some View {
-        if live.isRunning || live.result == nil {
+        switch live.controls(isBusy: model.isRunning) {
+        case .stop:
             Button {
                 model.stop()
             } label: {
@@ -105,7 +106,7 @@ struct RunView: View {
             }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("run.stop")
-        } else {
+        case .leave(let runAgain):
             VStack(alignment: .leading, spacing: Theme.gapSmall) {
                 if let mark = live.runAgainMark {
                     Text(mark)
@@ -118,11 +119,11 @@ struct RunView: View {
                     Button("New task") { model.dismissRun() }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("run.newTask")
-                    Button("Run again") { model.runAgain(live.task, skill: model.lastSkill) }
-                        .buttonStyle(PrimaryButtonStyle())
-                        // Pressed already: Jarvis looks whether everything is there.
-                        .disabled(model.isRunning)
-                        .accessibilityIdentifier("run.runAgain")
+                    if runAgain {
+                        Button("Run again") { model.runAgain(live.task, skill: model.lastSkill) }
+                            .buttonStyle(PrimaryButtonStyle())
+                            .accessibilityIdentifier("run.runAgain")
+                    }
                 }
                 // They stand where Stop was.
                 .strayTapGuard()

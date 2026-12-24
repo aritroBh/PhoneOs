@@ -1,6 +1,6 @@
 # The app model on Linux
 
-`Shell/App` compiles on a Mac only. Its model (`Shell/App/Jarvis/AppModel*.swift`) uses little of Apple's frameworks, so with stand-ins for SwiftUI, UIKit and the app's own adapters it compiles here too, and runs over the demo phone with the files of a heavy user (`HeavyUse`: 200 skills, 100 workflows, 200 learned routines).
+`Shell/App` compiles on a Mac only. Its model (`Shell/App/Jarvis/AppModel*.swift` and `PhoneTest/AppModel+PhoneTest.swift`) uses little of Apple's frameworks, so with stand-ins for SwiftUI, UIKit and the app's own adapters it compiles here too, and runs over the demo phone with the files of a heavy user (`HeavyUse`: 200 skills, 100 workflows, 200 learned routines).
 
 ```
 tools/app-on-linux/run.sh                 # 200 past tasks, what the app keeps

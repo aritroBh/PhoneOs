@@ -270,6 +270,14 @@ public actor AudioSessionCoordinator {
         if applied.playsSilence, !port.isPlayingSilence { reapply() }
     }
 
+    /// Ends everything as an interruption by iOS does, the session included. For the phone test,
+    /// which measures how soon the claims are served again.
+    public func interrupt() {
+        let ended = sessionGone()
+        try? port.deactivate()
+        publish(.interruptionBegan(ended: ended))
+    }
+
     // MARK: - The system's reports
 
     private func handle(_ report: AudioSystemEvent) {
