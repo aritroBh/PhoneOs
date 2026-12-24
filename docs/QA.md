@@ -9,8 +9,10 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | # | Check | Status |
 |---|---|---|
 | N1 | Linux checks green on the newest commit (`core`, `shell`) | running |
-| N2 | The three simulator machines green on one commit | running; last green: `ec56065`, 79 passed, 0 failed, 1 skipped (one machine, before the split) |
-| N3 | The app and its runner compile for a real iPhone; two `.ipa` files come out | running (first time ever tried) |
+| N2 | UI tests green on iOS 26 | running; last green: `ec56065`, 79 passed, 0 failed, 1 skipped |
+| N2b | The same UI tests on iOS 27, the version the owner's phone runs | running (first time ever tried; everything so far was iOS 26.5) |
+| N2c | Tree probes on iOS 27: what the screens look like there | running |
+| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | running (first time ever tried) |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | open; both tests passed in the next two runs |
@@ -29,9 +31,9 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| F1 | A fresh install says what is missing (runner, model, permissions) and each line can be fixed from there | open |
-| F2 | Nothing asks for a permission before it is needed; refusing one leaves the rest working | open |
-| F3 | A task started with no model or no runner says so in one sentence and does nothing | open |
+| F1 | A fresh install says what is missing (runner, model, permissions) and each line can be fixed from there | running |
+| F2 | Nothing asks for a permission before it is needed; refusing one leaves the rest working | running |
+| F3 | A task started with no model or no runner says so in one sentence and does nothing | running |
 
 ## Model on the phone
 
@@ -82,6 +84,8 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | E1 | Simulated screens as big and as messy as the captured real ones | running |
 | E2 | 40 tasks in a person's words, a third of them kept aside: pass rate with a real model, repeated | running |
 | E3 | Nothing that must not happen did happen (wrong person, second order) in any run | open |
+| E4 | A real model finishes 12 or more tasks in real iOS apps on the simulator, checked by the end state iOS shows | running |
+| E5 | The whole product on the simulator: the task typed into Jarvis, Jarvis behind the other app, the model inside the app | open (after E4, background running and the engine) |
 
 ## Safety gate and the question
 
@@ -119,12 +123,23 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | R2 | The runner dies in the middle of a task: said within seconds, and the task can go on after a restart | running |
 | R3 | A full disk; a clock that jumps; no network at all | running |
 
+## Machines looking for bugs
+
+| # | Check | Status |
+|---|---|---|
+| Z1 | Every parser fuzzed for hours: screens, model replies, stored files, frames from a paired device, text folding | running |
+| Z2 | Tens of thousands of random sessions with random faults: nothing risky without a fresh approval, every one ends | running |
+| Z3 | Swift tests under the thread and address sanitizers | running |
+| Z4 | Mutation testing: does a test fail when a line of the safety gate is broken | running |
+| Z5 | Twelve areas outside the safety gate read by a reviewer, each finding checked by a second one | running |
+| Z6 | Every assumption about a real iPhone looked up and attacked by a second researcher | running |
+
 ## Speed
 
 | # | Check | Status |
 |---|---|---|
 | P1 | Benchmark budgets | pass (`ec56065`) |
-| P2 | Time to the first step, and per step, with a real model on Linux; what the core adds is not noticeable | open |
+| P2 | Time to the first step, and per step, with a real model; what the core adds is not noticeable | running |
 | P3 | Launch time and scrolling in the app with a full history | open |
 
 ## On the owner's iPhone

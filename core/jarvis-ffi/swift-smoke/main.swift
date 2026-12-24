@@ -1230,5 +1230,21 @@ do {
     check("voice checks", false, "\(error)")
 }
 
+// MARK: - Local model
+
+// This library is built without llama.cpp (only the Apple builds have it): the interface is
+// there, and says so.
+check("local model: this build reports that it cannot run one", !localModelsBuiltIn())
+do {
+    _ = try LocalModel.open(
+        path: "/nonexistent.gguf",
+        options: LocalModelOptions(contextTokens: 4_096, threads: 0, template: .fromFile))
+    check("local model: open throws NotBuiltIn", false, "no error")
+} catch LocalModelError.NotBuiltIn {
+    check("local model: open throws NotBuiltIn", true)
+} catch {
+    check("local model: open throws NotBuiltIn", false, "\(error)")
+}
+
 print("\(failures == 0 ? "PASS" : "FAIL") swift smoke: \(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

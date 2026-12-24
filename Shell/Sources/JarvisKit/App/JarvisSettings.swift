@@ -508,17 +508,23 @@ public typealias SettingsRead = StoredFileRead<JarvisSettings>
 /// aside. Writes are atomic and protected like `FileMemoryStore`.
 public struct SettingsStore: Sendable {
     public let fileURL: URL
+    private let files: any FileLayer
     private let now: @Sendable () -> Date
 
     public init(fileURL: URL, now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(fileURL: fileURL, files: DiskFiles(), now: now)
+    }
+
+    init(fileURL: URL, files: any FileLayer, now: @escaping @Sendable () -> Date = Date.init) {
         self.fileURL = fileURL
+        self.files = files
         self.now = now
     }
 
     /// Reads the file. A damaged file (not a JSON object the settings decode from) is
     /// renamed to `settings.json.corrupt-<ms>` and reported with its new URL.
     public func read() -> SettingsRead {
-        StoredFile.read(fileURL, now: now) { try JSONDecoder().decode(JarvisSettings.self, from: $0) }
+        StoredFile.read(fileURL, files: files, now: now) { try JSONDecoder().decode(JarvisSettings.self, from: $0) }
     }
 
     /// The settings, or the defaults when there are none to use. Nothing that runs a task
@@ -531,10 +537,28 @@ public struct SettingsStore: Sendable {
     /// Writes `settings` atomically. Refused (`StoredFileError`, nothing changes on disk)
     /// while the existing file cannot be read, or is damaged and could not be set aside.
     public func save(_ settings: JarvisSettings) throws {
-        try StoredFile.requireWritable(read(), fileURL)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try StoredFile.write(try encoder.encode(settings), to: fileURL)
+        try StoredFile.exclusively(fileURL) {
+            try StoredFile.requireWritable(read(), fileURL)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try StoredFile.write(try encoder.encode(settings), to: fileURL, files: files)
+        }
+    }
+
+    /// The damaged rules file that was set aside and whose review the owner has not
+    /// confirmed, `nil` when there is none.
+    var unreviewed: URL? {
+        notices.newestUnseen(of: fileURL.lastPathComponent)
+            .map { fileURL.deletingLastPathComponent().appendingPathComponent($0) }
+    }
+
+    /// The owner confirmed the review of every damaged rules file set aside so far.
+    func markReviewed() throws {
+        try notices.markSeen(of: fileURL.lastPathComponent)
+    }
+
+    private var notices: SetAsideNotices {
+        SetAsideNotices(directory: fileURL.deletingLastPathComponent(), files: files)
     }
 }
 
@@ -577,7 +601,9 @@ public enum SettingsProblem: Sendable, Equatable {
 ///   `refresh()` reads again (call it when the app becomes active and when protected data
 ///   becomes available). Once readable, the file's rules are used and the problem is gone.
 /// - Damaged: the file was set aside; the defaults are in effect, and the problem stays
-///   until `acknowledgeReview()`.
+///   until `acknowledgeReview()`, also over a relaunch: a damaged rules file that was set
+///   aside and never reviewed is found again in the folder (`SettingsStore.unreviewed`), so
+///   closing Jarvis is no way around the review, and neither is changing one rule.
 @MainActor
 public final class SettingsGate {
     public let store: SettingsStore
@@ -609,6 +635,9 @@ public final class SettingsGate {
     public func acknowledgeReview() {
         guard case .damaged = problem else { return }
         problem = nil
+        // When this cannot be written the review holds for this launch, and the next one asks
+        // again.
+        try? store.markReviewed()
     }
 
     /// Saves `settings` (the owner changed them). Refused while the file cannot be read; the
@@ -628,10 +657,10 @@ public final class SettingsGate {
         switch read {
         case .loaded(let loaded):
             settings = loaded
-            problem = nil
+            problem = unfinishedReview()
         case .missing:
             settings = JarvisSettings()
-            problem = nil
+            problem = unfinishedReview()
         case .unreadable(let reason):
             settings = JarvisSettings()
             problem = .unreadable(reason: reason)
@@ -639,5 +668,10 @@ public final class SettingsGate {
             settings = JarvisSettings()
             problem = .damaged(reason: reason, setAside: setAside)
         }
+    }
+
+    /// The review an earlier launch asked for and did not get.
+    private func unfinishedReview() -> SettingsProblem? {
+        store.unreviewed.map { .damaged(reason: "it was found damaged earlier", setAside: $0) }
     }
 }
