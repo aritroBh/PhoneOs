@@ -339,7 +339,7 @@ public final class JarvisCoordinator: Sendable {
     public static func demoScript(for text: String) -> [ScriptStep] {
         let words = text.lowercased()
         if words.hasPrefix("ask me") { return DemoPhone.askOwnerScript }
-        if let steps = NativeToolsDemo.script(for: words) { return steps }
+        if let steps = NativeToolsDemo.script(for: text) { return steps }
         return words.contains("delete") ? DemoPhone.deleteAccountScript : DemoPhone.wifiOffScript
     }
 
