@@ -394,9 +394,11 @@ struct RunnerReadinessTests {
         #expect(why.contains("the test session ended"))
     }
 
+    /// A case of its own (it was `.wrongKey`): opening the runner again does not help, both
+    /// apps have to be installed again.
     @Test("protocol trouble after the key was proved means two different builds")
     func otherBuild() {
-        #expect(RunnerReadiness(JarvisRunnerError.protocolError("another version")) == .wrongKey)
+        #expect(RunnerReadiness(JarvisRunnerError.protocolError("another version")) == .otherBuild)
     }
 
     @Test("a status that is not ready says how to start the runner in one sentence, for both ways of installing")
@@ -407,7 +409,7 @@ struct RunnerReadinessTests {
             #expect(status.explanation.contains("install-on-iphone.sh --start"))
             #expect(status.explanation.contains("without one, mount the developer disk image"))
         }
-        for status in missing + [.unknown, .ready, .silent, .wrongKey, .failing("x")] {
+        for status in missing + [.unknown, .ready, .silent, .wrongKey, .otherBuild, .failing("x")] {
             #expect(!status.title.isEmpty)
             // One sentence: a full stop at the end and none before a space.
             #expect(status.explanation.hasSuffix(".") && !status.explanation.dropLast().contains(". "), "\(status.explanation)")

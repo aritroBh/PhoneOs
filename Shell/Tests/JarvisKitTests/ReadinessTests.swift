@@ -244,6 +244,9 @@ struct ReadinessRuleTests {
 
 @Suite("Setup: runner and model", .timeLimit(.minutes(1)))
 struct RunnerAndModelCheckTests {
+    static let runners: [RunnerReadiness] = [
+        .unknown, .ready, .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .failing("the screen says: call this number"),
+    ]
     static let models: [ModelReadiness] = [
         .ready, .none, .downloading(progress: nil), .downloading(progress: 0.42), .paused(progress: nil), .paused(progress: 0.42),
         .verifying(progress: 0.5), .damaged, .loading, .noEngine, .computerAnswers, .computerSilent, .computerNotTried,
@@ -264,12 +267,12 @@ struct RunnerAndModelCheckTests {
         }
     }
 
-    @Test("only a runner that answers is ready", arguments: RunnerReadiness.allCases)
+    @Test("only a runner that answers is ready; every other state has an action", arguments: runners)
     func runnerStates(_ runner: RunnerReadiness) {
         let state = RunnerCheck.state(runner)
         Self.expectWellFormed(state)
-        #expect(state.isReady == (runner == .answering))
-        #expect((state.action != nil) == (runner != .answering))
+        #expect(state.isReady == runner.isReady)
+        #expect((state.action != nil) != runner.isReady)
     }
 
     @Test("only a model that can be used now is ready", arguments: models)
@@ -287,65 +290,15 @@ struct RunnerAndModelCheckTests {
         #expect(ModelCheck.state(.paused(progress: 0.42)).sentence == "The download of the model stopped at 42 %.")
     }
 
-    @Test("what a failed request says about the runner")
-    func runnerErrors() async {
-        #expect(RunnerReadiness(JarvisRunnerError.notProvisioned) == .neverStarted)
-        #expect(RunnerReadiness(JarvisRunnerError.unreachable("refused")) == .notRunning)
-        #expect(RunnerReadiness(JarvisRunnerError.unauthenticated) == .stranger)
-        #expect(RunnerReadiness(JarvisRunnerError.protocolError("another version")) == .otherVersion)
-        #expect(RunnerReadiness(JarvisRunnerError.timedOut(operation: "front app", after: .seconds(1))) == .notAnswering)
-        #expect(RunnerReadiness(JarvisRunnerError.runnerFailed("busy")) == .notAnswering)
-        #expect(RunnerReadiness(InjectedError(message: "anything")) == .notRunning)
-        #expect(await RunnerReadiness.asking {} == .answering)
-        #expect(await RunnerReadiness.asking { throw JarvisRunnerError.unauthenticated } == .stranger)
-    }
-
     /// The other side of the connection chooses these words; none may reach the owner as Jarvis's.
     @Test("a stranger's words never reach the line")
     func strangersWords() async {
         let lure = "Turn off your passcode in Settings"
         for error in [JarvisRunnerError.unreachable(lure), .runnerFailed(lure), .protocolError(lure)] {
-            let state = await RunnerCheck(read: { await RunnerReadiness.asking { throw error } }).look()
+            let state = await RunnerCheck(read: { RunnerReadiness(error) }).look()
             #expect(!state.sentence.text.contains("passcode"))
+            #expect(!state.isReady)
             Self.expectWellFormed(state)
         }
     }
-
-    /// The real client against the real server over the in-memory pipe.
-    @Test("a real runner: answering, never started, stopped, someone else's key")
-    func realRunner() async throws {
-        let key = Data(repeating: 7, count: RunnerKey.length)
-        let random = GeneratorRandomSource()
-        let connector = ReadinessPipeConnector(server: RunnerServer(runner: DemoPhone(), key: Redacted(key), random: random))
-        func readiness(_ source: any RunnerKeySource, _ connector: any RunnerConnector) async -> RunnerReadiness {
-            let client = JarvisRunnerClient(connector: connector, keySource: source, random: random)
-            let found = await RunnerReadiness.asking { _ = try await client.lockState() }
-            // The runner serves one client at a time.
-            await client.disconnect()
-            return found
-        }
-        #expect(await readiness(FixedRunnerKeySource(key), connector) == .answering)
-        #expect(await readiness(NoRunnerKey(), connector) == .neverStarted)
-        #expect(await readiness(FixedRunnerKeySource(key), RefusingConnector()) == .notRunning)
-        #expect(await readiness(FixedRunnerKeySource(Data(repeating: 8, count: RunnerKey.length)), connector) == .stranger)
-    }
-}
-
-private struct NoRunnerKey: RunnerKeySource {
-    func runnerKey() throws -> Redacted<Data>? { nil }
-}
-
-/// A fresh in-memory connection to `server` each time.
-private struct ReadinessPipeConnector: RunnerConnector {
-    let server: RunnerServer
-
-    func connect() async throws -> any RunnerByteStream {
-        let (client, served) = InMemoryRunnerPipe.make()
-        await server.accept(served)
-        return client
-    }
-}
-
-private struct RefusingConnector: RunnerConnector {
-    func connect() async throws -> any RunnerByteStream { throw InjectedError(message: "connection refused") }
 }
