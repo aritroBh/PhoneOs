@@ -210,7 +210,8 @@ final class SetupUITests: QATestCase {
         expect("ask.setup.text", says: "Your task did not start. Two things are missing: the runner and a model.", in: app)
         XCTAssertFalse(app.staticTexts["run.title"].exists, "the run view came up")
         XCTAssertFalse(app.buttons["confirm.approve"].exists, "something was asked")
-        XCTAssertEqual(composer.value as? String, "Turn off Wi-Fi", "the owner has to type it again")
+        let back = expectation(for: NSPredicate(format: "value == %@", "Turn off Wi-Fi"), evaluatedWith: composer)
+        XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 10), .completed, "the owner has to type it again: \(composer.value ?? "")")
         // Nothing of it is in the history either.
         app.buttons["ask.history"].tap()
         require(app.staticTexts["activity.empty"], "an empty Activity", in: app)

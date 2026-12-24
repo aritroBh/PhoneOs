@@ -62,6 +62,9 @@ public struct SetupGuide: Sendable, Equatable {
                      note: "A restart usually removes the developer files that the runner needs; the Mac puts them back."),
                 Step("On the Mac, in the folder of Jarvis, run this command.", command: "Shell/scripts/install-on-iphone.sh --start"),
             ]),
+            Part("If iOS says that it is no longer available", steps: [
+                Step("Renew Jarvis and the runner.", note: "The seven days of the installation are over. The line Installation in Setup shows how."),
+            ]),
             Part("While the runner works", ordered: false, steps: [
                 Step("iOS shows “Automation Running” on the screen."),
                 Step("Holding both volume buttons stops the runner at any time."),

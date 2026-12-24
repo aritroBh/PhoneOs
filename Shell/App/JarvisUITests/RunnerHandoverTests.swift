@@ -98,6 +98,10 @@ final class RunnerHandoverTests: QATestCase {
         let first = Life(runner: runner, secrets: secrets)
         try await waitUntilServing(first)
         XCTAssertEqual(first.log.all, [.starting, .openingJarvis, .serving])
+        // The first normal start of this Jarvis: its first run comes up by itself.
+        let later = app.buttons["firstRun.later"]
+        try await wait("the first run") { (later.exists && later.isHittable, "state \(app.state.rawValue)") }
+        later.tap()
         try await openApps(in: app)
         try await tile(in: app, says: "Connected")
         XCTAssertFalse(help.exists, "Jarvis still says how to start a runner it is connected to")
