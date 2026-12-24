@@ -87,6 +87,8 @@ private func lcServer(screenshot: @escaping @Sendable () -> StubHTTPServer.Respo
             return lcOK(["format": "text", "source": .string(FakePhone.text(for: phone.page)), "keyboard": ["visible": false]])
         case "screenshot":
             return screenshot()
+        case "reset":
+            return lcOK(["message": "reset"])
         case "tap":
             let params = body["params"] ?? .null
             phone.apply(.tap(x: params["x"]?.numberValue ?? -1, y: params["y"]?.numberValue ?? -1))
