@@ -310,7 +310,8 @@ struct GuidedSchemaTests {
         #expect(tap == .object([
             .init(name: "thought", schema: .text, isOptional: true),
             .init(name: "action", schema: .constant("tap"), isOptional: false),
-            .init(name: "element", schema: .integer(minimum: 1, maximum: nil), isOptional: false),
+            // Five digits at most, as the parser and the grammar read them.
+            .init(name: "element", schema: .integer(minimum: 1, maximum: 99_999), isOptional: false),
         ]))
         // The field is named before the text that goes into it.
         let type = try #require(actions.first { "\($0)".contains("constant(\"type\")") })
