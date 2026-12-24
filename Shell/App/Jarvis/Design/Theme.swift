@@ -80,6 +80,11 @@ enum Theme {
     /// A button at the end of a bar ("Stop"), as wide as its word at the normal text size needs.
     static let barButtonWidth: CGFloat = 104
     static let dot: CGFloat = 8
+    /// How far text fades out where it scrolls behind a bar: about one line.
+    static let edgeFade: CGFloat = 16
+    /// A small icon in front of a row's text gets this much width, so the texts of rows under
+    /// each other begin at one line (the widest, a speech bubble, needs 22 pt).
+    static let iconColumn: CGFloat = 24
 
     // MARK: Icon size roles (Astryx iconography), at the normal text size
     static let iconCompact: CGFloat = 12

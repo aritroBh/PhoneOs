@@ -6,8 +6,9 @@ import JarvisKit
 struct AskView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showingActivity = false
-    /// Brings the setup's card into view when a start came to nothing.
+    /// Brings the setup's card, or the reason, into view when a start came to nothing.
     @State private var scroll = ScrollPosition(idType: String.self)
+    private static let errorPlace = "ask.setupError"
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -68,8 +69,10 @@ struct AskView: View {
                         }
                         .foregroundStyle(Theme.errorText)
                         .padding(Theme.gap)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .card(fill: Theme.errorFill, radius: Theme.radiusElement)
                         .accessibilityIdentifier("ask.setupError")
+                        .id(Self.errorPlace)
                     }
                     StorageCard()
                     SetupCard().id(SetupCard.place)
@@ -88,6 +91,12 @@ struct AskView: View {
                 .padding(.bottom, 24)
             }
             .scrollPosition($scroll)
+            .fadesAtEnd()
+            // With large text the reason a task did not start is below the page's end.
+            .onChange(of: model.setupError) { _, error in
+                guard error != nil else { return }
+                withMotion(Theme.medium) { scroll.scrollTo(id: Self.errorPlace, anchor: .top) }
+            }
             .onChange(of: model.setup.refusedStarts) { _, _ in
                 showingActivity = false
                 withMotion(Theme.medium) { scroll.scrollTo(id: SetupCard.place, anchor: .top) }
@@ -96,10 +105,13 @@ struct AskView: View {
                 VoiceTranscriptRow(transcript: transcript)
                     .padding(.horizontal, Theme.gutter)
                     .padding(.bottom, Theme.gapSmall)
+                    // All that was heard is shown before the page above gets any room: on a small
+                    // phone they shared it, and the end of a long request was out of sight.
+                    .layoutPriority(1)
             }
             Composer(showingActivity: $showingActivity)
         }
-        .screenBackground()
+        .screenBackground(underBars: false)
     }
 
     private var header: some View {
