@@ -76,10 +76,12 @@ struct Main {
         try await Task.sleep(for: .seconds(1))
         try await count("3 s with remote control on and nothing happening", atMost: Limit.waiting) { try await Task.sleep(for: .seconds(3)) }
 
+        UIApplication.shared.applicationState = .background
         model.sceneBecameActive(false)
         model.voiceSceneChanged(.background)
         model.sceneIsVisible(false)
         try await count("the same task in the background", atMost: Limit.taskInBackground, runTask)
+        UIApplication.shared.applicationState = .active
         try await count("coming back", atMost: Limit.comingBack) {
             model.voiceSceneChanged(.active)
             model.sceneIsVisible(true)

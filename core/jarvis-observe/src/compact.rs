@@ -976,6 +976,10 @@ pub struct CompactView {
     /// compose view's `To:` scrolled out of view). Secure fields carry no value. While an
     /// alert or sheet is up, only those inside it.
     pub inputs: Vec<RawInput>,
+    /// For each of `inputs` that shows a text (no secure field, no placeholder), that text
+    /// character for character. For the session's own reading back of what it typed; never
+    /// shown to the model or the owner.
+    pub texts: Vec<InputText>,
     /// Thirteenth review: one mark per text input that holds text (not inside the keyboard
     /// or the input assistant; behind an alert or sheet too), in node order: a hash of its
     /// value, or for a secure field a hash of its length only (the secret is never kept).
@@ -992,6 +996,27 @@ pub struct CompactView {
     /// is a place of its own (`jarvis_safety::ScreenPlaces`); the place of an action is
     /// decided by whether its target's raw node lies inside one (`parents`/`ends`).
     pub webviews: Vec<u32>,
+}
+
+/// What a text input holds, character for character. `Element::value` and `RawInput::value`
+/// have their whitespace collapsed, which hides a space at the end, a blank line or a line
+/// added by Return: too little to delete text by its length, or to type on where it stopped.
+#[derive(Clone, PartialEq, Eq)]
+pub struct InputText {
+    /// The raw node (by its index in the digest's node order, as [`CompactView::sources`]).
+    pub node: u32,
+    /// Its value as the runner read it.
+    pub text: String,
+}
+
+/// Never the text: it is the owner's.
+impl std::fmt::Debug for InputText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InputText")
+            .field("node", &self.node)
+            .field("chars", &self.text.chars().count())
+            .finish()
+    }
 }
 
 /// The mark of a text input's content in [`CompactView::input_marks`] (`None`: empty).
@@ -1073,6 +1098,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut bars = Vec::new();
     let mut nodes = Vec::new();
     let mut inputs = Vec::new();
+    let mut texts = Vec::new();
     let mut input_marks = Vec::new();
     let mut webviews = Vec::new();
     // Probe run 134: the raw subtree ranges of the remote containers (`remote_container`),
@@ -1105,12 +1131,19 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         // While an alert or sheet is up the fields behind it are not what its buttons send.
         if v.quiet == Quiet::No && v.in_scope && node.role.is_text_input() {
             let placeholder = non_empty(&node.placeholder);
+            let value = shown_value(node).filter(|v| placeholder.as_ref() != Some(v));
+            if let (Some(_), Some(text)) = (&value, &node.value) {
+                texts.push(InputText {
+                    node: i,
+                    text: text.clone(),
+                });
+            }
             inputs.push(RawInput {
                 node: i,
                 role: node.role.clone(),
                 label: non_empty(&node.label),
                 identifier: non_empty(&node.identifier),
-                value: shown_value(node).filter(|v| placeholder.as_ref() != Some(v)),
+                value,
                 placeholder,
                 secure: is_secure(node),
                 on_screen: v.live && layout.on_screen(node.frame).is_some(),
@@ -1320,6 +1353,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         bars,
         nodes,
         inputs,
+        texts,
         input_marks,
         webviews,
     }

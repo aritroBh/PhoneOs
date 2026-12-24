@@ -6,7 +6,7 @@ State: built, and tested on Linux with a whole fake iPhone that may end Jarvis a
 
 ## What the owner does
 
-Before: both apps are installed (`docs/INSTALL.md`), the iPhone is off the charger with at least 40 % battery, Auto-Lock is not "Never". Then in Jarvis: Control > Phone test > Start.
+Before: both apps are installed (`docs/INSTALL.md`), the iPhone is off the charger with at least 40 % battery, Auto-Lock is not "Never". With a model on the iPhone (Control > On-device model) the test also says how fast it thinks and whether it stays under iOS's limit; without one a fixed load stands in. Then in Jarvis: Control > Phone test > Start.
 
 1. **Start the runner by its icon** when Jarvis says so, with the passcode if the iPhone asks for it.
 2. **Lock and unlock once** when Jarvis says so: side button, count to twenty, unlock.
