@@ -63,7 +63,7 @@ From the recorded Home Screen the model's first step is right for 19 of the 21 t
 
 | Where | Question | Cause |
 |---|---|---|
-| Settings, General (Apple's real screen, `settings_general.txt`) | `[SendMessage] Tap "About" in Settings, screen "General". Recipient not verified`; the same for every other row and for Back | Apple's text on that screen names "AirDrop", which the gate takes as a word of the whole screen. Without the word none of the taps tried again asks |
+| Settings, General (Apple's real screen, `settings_general.txt`) | `[SendMessage] Tap "About" in Settings, screen "General". Recipient not verified`; the same for every other row and for Back | Apple's text on that screen names "AirDrop", which the gate took as a word of the whole screen. Fixed: inside Settings it is the name of a setting; none of these taps asks any more |
 | Safari, any web page | "Jarvis has read Safari and 127.0.0.1 in this task; what it read there could be passed on here, into 127.0.0.1, and to Safari", before the first touch or typing on the page, also when nothing but this page was read | Safari's own bar and the page in it count as two places that must not learn from each other (Rule T). One yes covers the pair for the rest of the task |
 | Safari, a link the owner wrote in the task: "Fill in the form at http://127.0.0.1:58703/ …" | "Let Jarvis open links to 127.0.0.1:58703?" | asked once for every site, on purpose; that the owner named this address is not looked at |
 | Safari, the wheel for a date (`p6b-safari-inputs-04-date-input-tree.txt`) | `[Delete] Tap "Done" in Safari. Selected: Today, Wednesday, November 25` | "Reset" stands beside "Done" |
