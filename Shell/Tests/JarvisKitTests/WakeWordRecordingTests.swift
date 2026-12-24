@@ -97,7 +97,8 @@ struct WakeWordRecordingTests {
         @MainActor
         init(_ name: String, settings: VoiceSettings = wakeOn()) async throws {
             app = AppHarness(name)
-            engine = try JarvisWake()
+            let engine = try JarvisWake()
+            self.engine = engine
             recognizer = ListeningRecognizer(route: microphone.route, delay: 3)
             voice = VoiceService(
                 ports: VoicePorts(recognizer: recognizer, synthesizer: synth,

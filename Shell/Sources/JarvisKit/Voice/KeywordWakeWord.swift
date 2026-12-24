@@ -61,6 +61,8 @@ extension JarvisWake: WakeEngine {
 ///   the recogniser as the wake word, as before the engine existed.
 public final class KeywordWakeWord: WakeWordDetecting {
     private struct State {
+        /// Made for the first arming (`make`).
+        var engine: (any WakeEngine)?
         /// The arming that listens.
         var armed: UInt64?
         /// Seconds of sound given to the engine in this arming.
@@ -86,20 +88,21 @@ public final class KeywordWakeWord: WakeWordDetecting {
     /// About five seconds of sound at the usual 100 ms a piece.
     static let maxPieces = 50
 
-    private let engine: (any WakeEngine)?
+    private let make: @Sendable () -> (any WakeEngine)?
     private let microphone: any WakeMicrophone
     private let fallback: (any WakeWordDetecting)?
     private let queue = DispatchQueue(label: "dev.jarvis.wake", qos: .userInitiated)
-    private let state: Mutex<State>
+    private let state = Mutex(State())
     private let stream: AsyncStream<WakeWordEvent>
     private let sink: AsyncStream<WakeWordEvent>.Continuation
 
-    public init(engine: (any WakeEngine)?, microphone: any WakeMicrophone,
+    /// `engine` is made for the first arming, not here: its network is 3 MB, and Jarvis's first
+    /// screen does not wait for it.
+    public init(engine: @autoclosure @escaping @Sendable () -> (any WakeEngine)?, microphone: any WakeMicrophone,
                 fallback: (any WakeWordDetecting)? = nil) {
-        self.engine = engine
+        make = engine
         self.microphone = microphone
         self.fallback = fallback
-        state = Mutex(State(engineWorks: engine != nil))
         (stream, sink) = AsyncStream.makeStream(of: WakeWordEvent.self)
         if let fallback {
             // The fallback's reports carry the arming's id like the engine's.
@@ -125,7 +128,17 @@ public final class KeywordWakeWord: WakeWordDetecting {
             s.fellBack = false
             return s.engineWorks
         }
-        guard works, let engine else {
+        guard works else {
+            await fall(back: id)
+            return
+        }
+        // On the engine's queue, after everything still queued from an earlier arming.
+        let ready: Bool = await withCheckedContinuation { done in
+            queue.async { done.resume(returning: self.restartEngine()) }
+        }
+        guard isArmed(id) else { return }
+        guard ready else {
+            state.withLock { $0.engineWorks = false }
             await fall(back: id)
             return
         }
@@ -133,23 +146,6 @@ public final class KeywordWakeWord: WakeWordDetecting {
         guard isArmed(id) else { return }
         guard allowed else {
             fail(id, "Speech recognition or the microphone is not allowed.")
-            return
-        }
-        // After everything still queued from an earlier arming.
-        let ready: Bool = await withCheckedContinuation { done in
-            queue.async {
-                do {
-                    try engine.restart()
-                    done.resume(returning: true)
-                } catch {
-                    done.resume(returning: false)
-                }
-            }
-        }
-        guard isArmed(id) else { return }
-        guard ready else {
-            state.withLock { $0.engineWorks = false }
-            await fall(back: id)
             return
         }
         do {
@@ -181,6 +177,16 @@ public final class KeywordWakeWord: WakeWordDetecting {
         }
     }
 
+    /// On the queue: the engine has forgotten what it heard; false when there is none.
+    private func restartEngine() -> Bool {
+        if state.withLock({ $0.engine == nil }) {
+            let made = make()
+            state.withLock { $0.engine = made }
+        }
+        guard let engine = state.withLock({ $0.engine }) else { return false }
+        return (try? engine.restart()) != nil
+    }
+
     private func isArmed(_ id: UInt64) -> Bool {
         state.withLock { $0.armed == id }
     }
@@ -200,7 +206,7 @@ public final class KeywordWakeWord: WakeWordDetecting {
 
     private func hear(_ sound: Data, id: UInt64) {
         defer { state.withLock { $0.behind -= 1 } }
-        guard isArmed(id), let engine else { return }
+        guard let engine = state.withLock({ $0.armed == id ? $0.engine : nil }) else { return }
         do {
             guard let heard = try engine.hear(sound).last else { return }
             let mine = state.withLock { s in

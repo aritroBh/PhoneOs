@@ -179,6 +179,24 @@ struct KeywordWakeWordTests {
         #expect(abs((microphone.stopped.last?.hearFrom ?? 9) - max(0, 0.2 - KeywordWakeWord.lead)) < 0.001)
     }
 
+    /// Its network is three megabytes: Jarvis's first screen does not wait for it.
+    @Test func theEngineIsMadeForTheFirstArmingAndOnce() async {
+        final class Made: Sendable { let times = Mutex(0) }
+        let (made, engine) = (Made(), engine)
+        @Sendable func make() -> (any WakeEngine)? {
+            made.times.withLock { $0 += 1 }
+            return engine
+        }
+        let wake = KeywordWakeWord(engine: make(), microphone: microphone)
+        #expect(made.times.withLock { $0 } == 0)
+        for id in 1...3 as ClosedRange<UInt64> {
+            await wake.arm(id: id)
+            await wake.disarm(id: id)
+        }
+        #expect(made.times.withLock { $0 } == 1)
+        #expect(engine.restarts == 3)
+    }
+
     @Test func disarmingWhileThePermissionIsAskedWins() async throws {
         let (asked, answer) = AsyncStream.makeStream(of: Void.self)
         let microphone = PlayedMicrophone(asked: asked)

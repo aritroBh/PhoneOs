@@ -83,6 +83,8 @@ def llama(cache):
         # The bindings switch it off for Apple; only the file read in between has a later word.
         include = os.environ.get("CMAKE_PROJECT_INCLUDE")
         wanted["GGML_BLAS"] = "ON" if include and "set(GGML_BLAS ON" in read(include) else "OFF"
+        if include and "set(GGML_METAL ON" in read(include):
+            wanted["GGML_METAL"] = "ON"
         put(cache, "".join(f"{k}:STRING={v}\n" for k, v in wanted.items()))
     options = dict(line.split(":STRING=") for line in read(cache).splitlines())
     code = []
@@ -130,6 +132,7 @@ def xcodebuild(args):
     if "-create-xcframework" in args:
         library = args[args.index("-library") + 1]
         put(os.path.join(value(args, "-output"), "library.txt"), read(library))
+        put(os.path.join(value(args, "-output"), "slices.txt"), " ".join(os.path.basename(os.path.dirname(a)) for a in args if a.endswith(".a")))
 
 
 def rustup(args):
@@ -141,6 +144,9 @@ def xcrun(args):
         for line in read(args[-1]).splitlines():
             if line.startswith("has "):
                 print("0:\t" + line[4:])
+        # As the real one does with a library of Rust's: some members hold bitcode of a newer LLVM.
+        if args[0] == "nm":
+            sys.exit("nm: error: libjarvis_core_ffi.a(compiler_builtins.o): Unknown attribute kind (102)")
     elif args != ["simctl", "list", "runtimes"]:
         sys.exit("no simulator in this test")
 
@@ -246,6 +252,42 @@ class Deleting(Scripts):
             self.assertEqual(os.listdir(folder), [".made-by-sim-qa"], "the results of the last run are gone")
 
 
+class OnlyAnIPhone(Scripts):
+    """JARVIS_DEVICE_ONLY: whoever only installs Jarvis builds one library instead of three to five."""
+
+    marker = "Shell/Sources/JarvisCore/OnlyForAnIPhone.swift"
+
+    def setUp(self):
+        super().setUp()
+        self.system("Darwin")
+
+    def slices(self):
+        return read(self.shell + "/Frameworks/JarvisCoreFFI.xcframework/slices.txt")
+
+    def test_one_library_one_rust_target_and_a_word_for_later(self):
+        # No other target is there, and none is asked for.
+        put(os.path.join(self.tools, "rustup"), "#!/bin/sh\necho aarch64-apple-ios\n", program=True)
+        self.good("Shell/scripts/bootstrap.sh", JARVIS_DEVICE_ONLY="1")
+        self.assertEqual(self.slices(), "ios-arm64")
+        self.assertEqual([t for t in os.listdir(self.core + "/target") if "apple" in t], ["aarch64-apple-ios"])
+        # A build for the simulator or the Mac says what is missing instead of failing to link.
+        text = read(os.path.join(self.repo, self.marker))
+        self.assertIn("#if !os(iOS) || targetEnvironment(simulator)\n#error(", text)
+        self.assertIn("Shell/scripts/bootstrap.sh", text)
+        put(os.path.join(self.tools, "rustup"), program("rustup"), program=True)
+        self.good("Shell/scripts/bootstrap.sh")
+        self.assertEqual(self.slices(), "ios-arm64 ios-sim macos")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, self.marker)))
+        self.good("Shell/scripts/bootstrap.sh", JARVIS_DEVICE_ONLY="1")
+        self.good("Shell/scripts/bootstrap.sh", JARVIS_LINK="host")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, self.marker)))
+
+    def test_not_both(self):
+        code, out = self.run_script("Shell/scripts/bootstrap.sh", JARVIS_DEVICE_ONLY="1", JARVIS_SIMULATOR_ONLY="1")
+        self.assertNotEqual(code, 0)
+        self.assertIn("leave nothing to build", out)
+
+
 class OldLibraries(Scripts):
     """FFI-4, FFI-5, FFI-7: never the library of another build."""
 
@@ -324,6 +366,13 @@ class LanguageModels(Scripts):
         self.assertEqual(self.code(self.device), ["sdot.4s", "smmla.4s", "_cblas_sgemm$NEWLAPACK$ILP64"])
         self.assertEqual(self.code(self.simulator), ["_cblas_sgemm$NEWLAPACK$ILP64"])
         self.assertEqual(self.code(self.core + "/target/aarch64-apple-darwin/release"), [])
+
+    def test_code_for_the_graphics_chip_is_found(self):
+        """iOS refuses it behind another app. Kept from a build of its own, CMake's file says OFF."""
+        put(os.path.join(self.repo, ACCELERATE), "set(GGML_BLAS ON\nset(GGML_METAL ON\n")
+        code, out = self.run_script(self.build)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("Metal", out)
 
     def test_a_kept_build_with_other_options_is_thrown_away(self):
         for old in ("GGML_BLAS:STRING=OFF\nGGML_METAL:STRING=OFF\n", "GGML_CPU_ARM_ARCH:STRING=armv8.2-a\nGGML_BLAS:STRING=ON\n"):

@@ -61,6 +61,7 @@ struct RootView: View {
         // still being dismissed.
         .sheet(item: $model.skillChoice, onDismiss: { model.skillSheetDismissed() }) { choice in
             SkillChoiceSheet(choice: choice)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
