@@ -283,7 +283,8 @@ struct ApprovalCaptureTests {
         store.put(approvalPixels, for: ViewerFrameKey(taskId: "ask", observation: evaluated))
         let real = try #require(ApprovalPreview.make(prompt: prompt, target: target, frames: store, appActive: true))
         // Preview review: the badges say what the picture is ("Screen when Jarvis asked",
-        // "Layout from the app's data"; were "What Jarvis sees now", "Layout only").
+        // "Outline of the screen"; were "What Jarvis sees now", "Layout only", then "Layout from
+        // the app's data", which said nothing to somebody who did not build the app).
         #expect(real.backdrop == .realScreen && real.badge == "Screen when Jarvis asked")
         #expect(real.frame(in: store) == approvalPixels)
         #expect(ApprovalPreview.make(prompt: prompt, target: target, frames: store, appActive: false)?.backdrop == .layout,
@@ -291,7 +292,7 @@ struct ApprovalCaptureTests {
         #expect(store.count == 1, "but the frame is held while Jarvis is in the background")
         store.put(approvalPixels, for: ViewerFrameKey(taskId: "ask", observation: evaluated - 1))
         let other = try #require(ApprovalPreview.make(prompt: prompt, target: target, frames: store, appActive: true))
-        #expect(other.backdrop == .layout && other.badge == "Layout from the app's data",
+        #expect(other.backdrop == .layout && other.badge == "Outline of the screen",
                 "a frame of another observation is never shown")
         #expect(other.frame(in: store) == nil)
         // Only for the confirmation the picture belongs to.
@@ -623,8 +624,8 @@ struct ApprovalTargetTests {
             }
             #expect(close(rect, unit(payFrame)))
             #expect(p.accessibilityLabel == "Outlined: Button 'Pay $512.40'")
-            // Preview review: was "Layout only".
-            #expect(p.backdrop == .layout && p.badge == "Layout from the app's data")
+            // Preview review: was "Layout only", then "Layout from the app's data" (see above).
+            #expect(p.backdrop == .layout && p.badge == "Outline of the screen")
             #expect(p.key == ViewerFrameKey(taskId: "shop", observation: 1))
             #expect(p.screenSize == phoneSize)
         }
@@ -799,7 +800,7 @@ struct ApprovalPrivacyTests {
         #expect(r.base.coordinator.approvalFrames.count == 0)
         let text = remote.messages.map { String(describing: $0) }.joined(separator: "\n")
         for fragment in ["Outlined", "What Jarvis sees", "Layout only", "Jarvis will tap", "outlined",
-                         "Screen when Jarvis asked", "Layout from", "No picture of this screen", "The outline is where",
+                         "Screen when Jarvis asked", "Outline", "No picture of this screen", "The outline is where",
                          "from when Jarvis asked"] {
             #expect(!text.contains(fragment), "\(fragment)")
         }
@@ -901,7 +902,7 @@ struct ApprovalClaimTests {
                                                   frames: ApprovalFrameStore(), appActive: true))
         let typed = viewer.screen(id: p.screenId)
         #expect(typed?.info.fromText == false)
-        #expect(p.badge(screen: typed) == "Layout from the app's data")
+        #expect(p.badge(screen: typed) == "Outline of the screen")
         #expect(p.badge(screen: nil) == "No picture of this screen")
 
         let (textViewer, textTarget) = askedOnRunnerText(.tap(element: 2))
@@ -911,7 +912,9 @@ struct ApprovalClaimTests {
         let text = try #require(textViewer.screen(id: q.screenId))
         #expect(text.info.fromText && text.info.source == .runnerText)
         #expect(!text.elements.isEmpty, "runner text has a wireframe now")
-        #expect(q.badge(screen: text) == "Layout from the runner's text")
+        // Words on the screen can forge this one, so it says that it is less certain (was
+        // "Layout from the runner's text").
+        #expect(q.badge(screen: text) == "Outline, less certain")
         let encoded = try #require(textViewer.encode())
         #expect(encoded.range(of: Data("private note text".utf8)) == nil, "a value never reaches the encoding")
 

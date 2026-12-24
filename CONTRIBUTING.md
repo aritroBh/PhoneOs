@@ -38,12 +38,14 @@ From `Shell/`: `scripts/bootstrap.sh`, then `scripts/host-test.sh`. Three runs i
 
 ## Code that only a Mac can compile
 
-`Shell/App`, `Shell/project.yml` and the Mac scripts. Check the syntax with `swiftc -frontend -parse FILE`; that finds syntax errors only. A push starts three Mac workflows: `ios-build` (does it compile for a real iPhone, with Xcode 27 and with Xcode 26), `ios` (the UI tests on iOS 26) and `ios27` (the same on iOS 27, the version the owner's phone runs); `probes` joins when the runner or the probe screens change. Each runs one at a time and only the newest waiting push is kept, so your own commit may have no Mac run: then the next run that contains your commit answers for it. GitHub drops a job that no Mac took within 15 minutes ("not acquired by Runner"): that says nothing about your code. The Linux workflows (`core`, `shell`) run for every commit. Read a result with:
+`Shell/App`, `Shell/project.yml` and the Mac scripts. Check the syntax with `swiftc -frontend -parse FILE`; that finds syntax errors only. A push starts three Mac workflows: `ios-build` (does it compile for a real iPhone, with Xcode 27 and with Xcode 26), `ios` (the UI tests on iOS 26) and `ios27` (the same on iOS 27, the version the owner's phone runs); `probes` joins when the runner or the probe screens change. Each runs one at a time and only the newest waiting push is kept, so your own commit may have no Mac run: then the next run that contains your commit answers for it. GitHub drops a job that no Mac took within 15 minutes ("not acquired by Runner"): that says nothing about your code. The Linux workflows (`core`, `shell`) work the same way since 24 December: one run at a time, the newest push waits, and the first finished run at or after your commit answers for it. (One run for every commit took all 20 places of the account, and the Macs waited behind outdated runs.) Cancelled runs mean "a newer push took the place", never "failed". Read a result with:
 
 ```
 gh api "repos/aritrobh/phoneos/commits/$(git rev-parse HEAD)/check-runs" --jq '.check_runs[] | [.name,.status,.conclusion,.id] | @tsv'
 gh api repos/aritrobh/phoneos/actions/jobs/<id>/logs > job.log     # the check-run id is the job id
 ```
+
+A new screen, sheet or state gets a line in `Shell/App/JarvisUITests/ScreenGalleryScreens.swift`. The `gallery` workflow then pictures it at three text settings on two iPhones and checks its accessibility; open `contact-sheet.html` in its artifact and look at your screen before you call it done. Use the components and tokens in `Shell/App/Jarvis/Design`: they follow the text size, Increase Contrast and Reduce Motion by themselves.
 
 Whoever pushed code that does not compile fixes it. A type the app uses from JarvisKit must be `public`, with a `public init`: the Linux tests do not notice when it is not.
 

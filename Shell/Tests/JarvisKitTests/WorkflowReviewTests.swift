@@ -617,7 +617,8 @@ struct WorkflowReviewTests {
         let h = AppHarness("refused-step", settingsProblem: { locked.withLock { $0 } ? "Jarvis cannot read your rules yet." : nil })
         defer { h.cleanUp() }
         let w = try h.library.save(WorkflowDraft(name: "Go on", steps: [
-            StepDraft(kind: .notify, text: "first"), StepDraft(kind: .runTask, text: "Turn off Wi-Fi"), StepDraft(kind: .notify, text: "last"),
+            StepDraft(kind: .notify, text: "first"), StepDraft(kind: .runTask, text: "Turn off Wi-Fi"),
+            StepDraft(kind: .runTask, text: "Turn on Bluetooth"), StepDraft(kind: .notify, text: "last"),
         ], onFailure: .continue))
         h.runner.onChange = { if h.runner.progress?.notes.isEmpty == false { locked.withLock { $0 = true } } }
         guard case .success(let task) = h.runner.start(id: w.id) else {
@@ -627,7 +628,7 @@ struct WorkflowReviewTests {
         let outcome = try await value(of: task, "the run to end")
         h.runner.onChange = nil
         #expect(outcome.status == .completedWithFailures, "\(outcome)")
-        #expect(h.runner.progress?.states == [.done, .failed, .done])
+        #expect(h.runner.progress?.states == [.done, .failed, .failed, .done])
     }
 
     @Test("going on after a failure: every step that failed is shown as failed, first or last")

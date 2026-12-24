@@ -1,0 +1,8 @@
+{
+  "id": "elsewhere",
+  "bundle_id": "unknown.front.app",
+  "name": "",
+  "look": "ios26",
+  "start": "nothing",
+  "screens": { "nothing": {} }
+}

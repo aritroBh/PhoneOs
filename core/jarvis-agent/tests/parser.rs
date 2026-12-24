@@ -536,3 +536,58 @@ fn pathological_inputs_do_not_panic() {
         Action::Look
     );
 }
+
+/// Found by fuzzing: a number written without quotes was read as a double and written out
+/// again, so Jarvis typed other digits than the model gave — a ZIP code without its leading
+/// zero, a tracking number ending in zeros, a phone number without its plus.
+#[test]
+fn a_number_given_as_text_is_typed_as_written() {
+    for n in [
+        "02134",
+        "007",
+        "+447911123456",
+        "10.00",
+        "9999999999999999",
+        "9400111899223197428490",
+        "-5",
+    ] {
+        for src in [
+            format!(r#"{{"action":"type","element":4,"text":{n}}}"#),
+            format!("type(4, {n})"),
+        ] {
+            assert_eq!(
+                parse_model_output(&src).map(|p| p.action),
+                Ok(ty(Some(4), n, false)),
+                "{src}"
+            );
+        }
+    }
+}
+
+/// Found by fuzzing: a tool's whole-number argument keeps every digit. Past 64 bits, or with
+/// a leading zero or a plus, no JSON number does: it is passed on as text.
+#[test]
+fn a_whole_number_in_a_tools_arguments_keeps_every_digit() {
+    let args = |n: &str| {
+        let src = format!(r#"{{"action":"call_tool","name":"find","args":{{"n":{n}}}}}"#);
+        match parse_model_output(&src).map(|p| p.action) {
+            Ok(Action::CallTool { args, .. }) => args["n"].clone(),
+            other => panic!("{src}: {other:?}"),
+        }
+    };
+    assert_eq!(args("5"), json!(5));
+    assert_eq!(args("-5"), json!(-5));
+    assert_eq!(args("5.0"), json!(5));
+    assert_eq!(args("2.5"), json!(2.5));
+    assert_eq!(args("9999999999999999"), json!(9_999_999_999_999_999i64));
+    assert_eq!(
+        args("18446744073709551615"),
+        json!(18_446_744_073_709_551_615u64)
+    );
+    assert_eq!(
+        args("9400111899223197428490"),
+        json!("9400111899223197428490")
+    );
+    assert_eq!(args("02134"), json!("02134"));
+    assert_eq!(args("+447911123456"), json!("+447911123456"));
+}

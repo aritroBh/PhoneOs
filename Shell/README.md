@@ -8,26 +8,33 @@ depends on it for the runner client, the model client, the stores and the tools.
 ```
 Shell/
 ├─ Package.swift
-├─ project.yml                   XcodeGen: app Jarvis + UI tests JarvisUITests, scheme Jarvis
+├─ project.yml                   XcodeGen: app Jarvis with its extension JarvisActivity, UI tests
+│                                JarvisUITests, runner JarvisRunner; schemes Jarvis, JarvisRunner
 ├─ scripts/bootstrap.sh          builds the Rust library, generates the bindings
 ├─ Sources/
 │  ├─ JarvisCoreMissing/         stand-in whose #error says "run bootstrap.sh"
 │  ├─ JarvisCore/                generated JarvisCore.swift          (gitignored)
 │  └─ JarvisKit/
 │     ├─ Driver/                 SessionDriver, IORace, DriverUpdate, DriverConfiguration,
-│     │                          HumanGate, MonotonicClock
+│     │                          HumanGate, MonotonicClock, SuspensionWatch
+│     ├─ Background/             AudioSessionCoordinator, KeepAlive, OwnerNotices, RunActivity,
+│     │                          AskEntry, BackgroundRunning (the four together, for the app)
 │     ├─ Runner/                 PhoneRunner (+ ObservedUI), LoopCtrlRunner, LoopCtrlAPI,
 │     │                          LoopCtrlRPCClient, LoopCtrlError, RequestSealer
 │     │  └─ UITree/              RawElement, XCUIElementTypeCode, UiTreeBuilder (snapshot → UiNode),
 │     │                          LockScreenSignature, LockSignals (lock decision rule)
 │     ├─ Model/                  ModelProvider + ModelCapabilities, OpenAICompatibleModel,
 │     │                          ModelError, ScreenshotAnnotator
+│     │  └─ OnDevice/            LocalModelCatalog, ModelLibrary (+ ModelPorts, ModelFiles, ModelFile,
+│     │                          ModelDownloadSession), LocalModelRuntime + LocalModelProvider,
+│     │                          LocalModelEngine, PhoneModels, GuidedSchema
 │     ├─ Store/                  MemoryPersisting, FileMemoryStore, ScreenshotStore, StoredFile
 │     │                          (StoredFileRead: missing / unreadable / damaged)
 │     ├─ Tools/                  ToolHost, ToolRegistry, ToolSpecs, SampleTools
 │     ├─ Support/                JSONValue, HTTPTransport, SessionConfigBuilder
 │     ├─ QA/                     PromptScreen, ScriptedModel (+ ElementQuery, ScriptStep),
-│     │                          Transcript + RecordingModel, FormCaptureServer, DemoPhone
+│     │                          Transcript + RecordingModel, FormCaptureServer, DemoPhone,
+│     │                          ScriptedModels
 │     ├─ Skills/                 SkillLibrary (+ SkillDraft, SkillRoute, SkillCandidate, SkillSeeds),
 │     │                          CoreErrorMessage
 │     ├─ Workflows/              WorkflowLibrary (+ AskRoute, LocalTime, WorkflowSeeds), WorkflowDraft
@@ -41,7 +48,10 @@ Shell/
 │                                TaskCenter, ModelBackendFactory, ConnectionProbe, AwayMode, AppAccess
 ├─ App/                          Apple-only, outside Sources/ (never in the Linux build)
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
-│  │                             (Keychain, SecRandomCopyBytes, NWListener, notifications)
+│  │                             (Keychain, SecRandomCopyBytes, NWListener, notifications,
+│  │                             background downloads, FoundationModels)
+│  ├─ JarvisActivity/            the extension: Live Activity, controls, Lock Screen widget
+│  ├─ JarvisShared/              what the app and the extension both compile
 │  └─ JarvisUITests/             Runner/ (XCUITestPhoneRunner), Support/ (QA harness), tests
 ├─ Tests/JarvisKitTests/         swift-testing; drives the real Rust core
 ├─ Generated/                    C module + host static library      (gitignored)
@@ -124,7 +134,11 @@ JARVIS_LINK=host swift test          # tests on macOS link the host static libra
 | Protocol | Method(s) | Implementations here |
 |---|---|---|
 | `PhoneRunner` | `snapshot(includeScreenshot:) -> RunnerObservation` (runner text or a typed `UiNode` tree, `ObservedUI`), `perform(RunnerCommand) -> RunnerResult` | `LoopCtrlRunner` (text), `DemoPhone` (typed), `XCUITestPhoneRunner` (typed, UI-test target) |
-| `ModelProvider` | `capabilities: ModelCapabilities`, `generate(ModelRequest) -> String` | `OpenAICompatibleModel`; `ScriptedModel` (QA/demo); wrappers `RecordingModel`, `TappedModel` |
+| `ModelProvider` | `capabilities: ModelCapabilities`, `generate(ModelRequest) -> String` | `LocalModelProvider`, `OpenAICompatibleModel`; `AppleModelProvider` (app); `ScriptedModel` (QA/demo); wrappers `RecordingModel`, `TappedModel` |
+| `LocalModelEngine`, `LoadedModel` | `open(path:options:)`; `warmUp`, `generate(request:)`, `cancel()` (blocking, called on the model's own thread) | `CoreLocalEngine` over the core's `LocalModel` |
+| `ModelTransferring` | `start(_:)`, `stop(model:run:)`, `running()`, `events()` for pieces of model files | `ModelDownloadSession` over a `URLSession` (the app's is a background one) |
+| `ModelStorage`, `ModelNetworkReading`, `ModelMemoryReading` | free space; the kind of network and its changes; memory iOS still allows | `VolumeStorage`; `PhoneNetwork`, `ProcessMemory` (app) |
+| `AppleModelSource` | `availability()`, `makeProvider()` | `AppleModel` (app) |
 | `ToolHost` | `toolSpecs()`, `execute(ToolCall) -> ToolResult` (non-throwing) | `ToolRegistry` (+ `SampleTools.clock_now`, `echo`) |
 | `HumanGate` | `confirm(ConfirmRequest) -> Bool`, `answer(String) -> String` | `HumanPromptBroker` (the app's sheets), `QAOwner` (UI tests) |
 | `MemoryPersisting` | `save(String)` | `FileMemoryStore` |
@@ -136,9 +150,9 @@ JARVIS_LINK=host swift test          # tests on macOS link the host static libra
 `ModelCapabilities` (context tokens, vision, `constrainedDecoding: .none / .gbnfGrammar /
 .jsonSchema`) fills the core's `ModelProfile` through `modelProfile()`. When constrained
 decoding is on, the core puts both the GBNF grammar and the JSON schema in each
-`ModelRequest`, and a backend enforces whichever one its runtime supports. On-device
-runtimes (llama.cpp: GBNF, Foundation Models / LiteRT-LM: schema) implement the same
-protocol. They resolve the image from the shared `ScreenshotStore` by `ImageRef.id`.
+`ModelRequest`, and a backend enforces whichever one its runtime supports (a model file on
+the phone: the grammar; Apple's model and most servers: the schema). A backend with vision
+resolves the image from the shared `ScreenshotStore` by `ImageRef.id`.
 
 `SessionConfigBuilder.make(capabilities:tools:knownApps:agentBundleIds:skill:adjustPolicy:)` starts from
 `defaultSessionConfig()` and mutates it. JarvisKit never calls the memberwise initialiser
@@ -180,7 +194,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   know, also one entry of a list) makes the whole file damaged, so it is set aside and the owner
   must review; the model/runner addresses, context size, prompt caching (`model_prompt_caching`:
   `automatic` / `on` / `off`), Away toggles and the two real-screen
-  options stay lenient; `save` throws `StoredFileError` while the file is unreadable;
+  options stay lenient, and so does the choice of the model (`model_backend`, `on_device_model`:
+  what cannot be read means a model on the phone, never a server); `save` throws `StoredFileError` while the file is unreadable;
   `load()` (defaults for anything but `.loaded`) must not feed a task. **`SettingsGate`** (main
   actor) holds the settings the app runs with and the `problem`; `refresh()` re-reads while
   unreadable, `acknowledgeReview()` ends the damaged state. `TaskCenter(…, settingsProblem:)`
@@ -202,6 +217,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   flows and first-use approvals. Only the core's `InvalidMemory` error sets the memory aside;
   any other driver init error ends the run as not started and leaves the file alone. Stores
   of the same path share one serial queue, so saves land in the order they were asked for.
+- **`ModelLibrary`** (`Models/models.json`): while unreadable no task starts on a model file
+  and nothing is downloaded; `reloadIfBlocked()` reads it again. A damaged list is set aside
+  and the model files are recognised by reading them (`docs/ARCHITECTURE.md`, On-device model).
 - **`SkillLibrary` / `WorkflowLibrary`**: a file unreadable at launch leaves the library empty
   and saving blocked; `reloadIfBlocked()` (called with `AppModel.reloadSettings()`) reads it
   again, so the owner's skills and workflows appear after the first unlock without a
@@ -376,7 +394,7 @@ and removes it as soon as the question is resolved or the phone locks.
 `ApprovalPreview.make(prompt:target:frames:appActive:)` binds the picture to the pending
 confirmation and the open question, and shows the screenshot ("Screen when Jarvis asked") only
 under exactly the evaluated key, with the screen's aspect ratio (±2%) and the app active; else
-the wireframe ("Layout from the app's data" / "Layout from the runner's text") or "No picture
+the wireframe ("Outline of the screen" / "Outline, less certain") or "No picture
 of this screen". Nothing of it reaches the encoded timeline, the history or a paired device
 (tested in `ApprovalPreviewTests`).
 
@@ -539,6 +557,22 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   and page cue lines, and `ScreenContractTests` pins all of it against the real core's prompt.
   A confirmation for an icon the core cannot name (`FirstUse`, app `com.apple.springboard`)
   is worded by `ConfirmationWording` ("Open "Weather" from the Home Screen?").
+- Pictures of every screen: `ScreenGalleryUITests` walks through the lists in
+  `ScreenGalleryScreens.swift` (one line per screen, sheet or state; `GalleryStep` explains the
+  steps) three times, at the normal text size, at the largest one, and with Bold Text and
+  Increase Contrast, and checks what is on each: Xcode's accessibility audit and the rules in
+  `ScreenChecks` (a name, 44 points, nothing past the edge or on top of something else).
+  Launch arguments put the app into states that are hard to reach (`GalleryStates`). The
+  `gallery` workflow runs it on a large iPhone with iOS 27 and on an iPhone SE with iOS 26
+  whenever something on the screens can have changed. Its artifact `gallery-<run>-large` or
+  `-small` holds `contact-sheet.html` (all pictures on one page, opens anywhere),
+  `gallery/<screen>.<page>.<look>.png` and `gallery-checks.txt`.
+- Colours, their contrast and the text sizes: `Palette` (JarvisKit; `PaletteTests` computes
+  4.5:1 for text and 3:1 for icons and edges) and `Theme` (text styles only, so all text
+  follows the phone's setting). The app icon is drawn by `design/icon.py`.
+- Texts for the owner: `OwnerText` (counts, durations, how a run ended), `FormProblem` (why a
+  form was refused) and `RemoteAuditText`. The core and the libraries keep their own words for
+  logs and paired devices; these turn them into sentences for the person holding the phone.
 - Time limits in the UI tests: the harness sets `maxLockedWaitMs` 20 s (3 s in the lock
   probe), unlock polls 0.5 s, lock watch 1 s, every driver deadline ≤ 30 s and a run budget of
   150 s (under the CI per-test limit); playground mode in the app does the same

@@ -87,12 +87,28 @@ public enum AudioSessionEvent: Sendable, Equatable {
     case routeChanged
 }
 
-/// The audio session. The app's adapter is `AVAudioSession` (`.playAndRecord`, mode
-/// `.default`; see the adapter for why).
+/// What voice needs the audio session for.
+public enum VoiceAudioUse: Sendable, Equatable {
+    /// The microphone (and speech with it).
+    case listening
+    /// Speech only: allowed also while another app is in front, where iOS refuses a session
+    /// that would stop other apps' sound.
+    case speaking
+}
+
+/// The audio session as voice sees it. In the app it is `CoordinatedVoiceAudio`: voice shares
+/// the session with what keeps Jarvis awake (`AudioSessionCoordinator`).
 public protocol AudioSessionControlling: Sendable {
     func events() -> AsyncStream<AudioSessionEvent>
     func activate() async throws
+    /// Activates it for `use`; called again when speech goes over into listening. The
+    /// default makes no difference between the two.
+    func activate(for use: VoiceAudioUse) async throws
     func deactivate() async
+}
+
+extension AudioSessionControlling {
+    public func activate(for use: VoiceAudioUse) async throws { try await activate() }
 }
 
 /// The four ports together.
