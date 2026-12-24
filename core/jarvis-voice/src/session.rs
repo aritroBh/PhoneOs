@@ -1292,3 +1292,49 @@ fn show(text: &str, is_final: bool, needs_confirm: bool, endpointed: bool) -> Vo
         endpointed,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Both checks stand behind another one (named in each test). They are tested directly:
+    // the day the outer check changes, they must hold alone.
+
+    /// Hidden by `on_final` (nothing goes on while an answer echoes) and by
+    /// `on_request_heard` (nothing while Jarvis is covered).
+    #[test]
+    fn a_spoken_request_starts_nothing_while_an_answer_echoes_or_jarvis_is_covered() {
+        for (echoes, covered) in [(true, false), (false, true), (true, true), (false, false)] {
+            let mut s = VoiceSession::new(VoiceSettings {
+                wake_word: true,
+                ..VoiceSettings::default()
+            });
+            s.now = 1_000;
+            if echoes {
+                s.answer_until = 2_000;
+            }
+            if covered {
+                s.scene = AppScene::Inactive;
+            }
+            let mut out = Out::default();
+            s.handle_request(&mut out, "order a pizza", false, false);
+            let starts = out
+                .0
+                .iter()
+                .any(|e| matches!(e, VoiceEffect::StartTask { .. }));
+            assert_eq!(starts, !echoes && !covered, "{echoes} {covered}");
+        }
+    }
+
+    /// Hidden by `quiet`, which every caller asks first: Jarvis speaks.
+    #[test]
+    fn an_answer_that_is_being_read_counts_as_its_echo() {
+        let mut s = VoiceSession::new(VoiceSettings::default());
+        let mut out = Out::default();
+        s.say(&mut out, "It is 21 degrees.", UtteranceKind::Answer);
+        assert!(s.answer_window());
+        let mut s = VoiceSession::new(VoiceSettings::default());
+        s.say(&mut out, STOPPED, UtteranceKind::Status);
+        assert!(!s.answer_window());
+    }
+}

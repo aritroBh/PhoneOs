@@ -241,6 +241,31 @@ fn approved_apps_round_trip_and_are_bounded() {
     assert_eq!(full.approved_apps.len(), MAX_APPROVED_APPS);
 }
 
+/// Approved sites and tools: kept beside the apps, bounded like them, hosts lower-cased, left
+/// out of the JSON while there are none (data from before loads with none).
+#[test]
+fn approved_sites_and_tools_round_trip_and_are_bounded() {
+    let empty = MemoryStore::new().to_json().unwrap();
+    assert!(!empty.contains("approved_sites") && !empty.contains("approved_tools"));
+    let mut m = MemoryStore::new();
+    assert!(m.approve_site(" News.Example "));
+    assert!(m.approve_tool("lights_on"));
+    assert!(!m.approve_site(" ") && !m.approve_tool(&"x".repeat(300)));
+    assert!(m.is_site_approved("news.example") && m.is_site_approved("NEWS.example"));
+    assert!(!m.is_site_approved("www.news.example") && !m.is_app_approved("news.example"));
+    assert!(m.is_tool_approved("lights_on") && !m.is_tool_approved("Lights_on"));
+    let back = MemoryStore::from_json(&m.to_json().unwrap()).unwrap();
+    assert_eq!(back, m);
+    let odd = r#"{"approved_sites":["a.example", 7, null, ""],"approved_tools":"x"}"#;
+    let back = MemoryStore::from_json(odd).unwrap();
+    assert_eq!(back.approved_sites.len(), 1);
+    assert!(back.approved_tools.is_empty());
+    for i in 0..MAX_APPROVED_APPS + 5 {
+        m.approve_site(&format!("s{i}.example"));
+    }
+    assert_eq!(m.approved_sites.len(), MAX_APPROVED_APPS);
+}
+
 /// A snapshot exactly as written before first-use approval and the spelling-variant table
 /// existed: no `approved_apps`, a flow keyed with the old spelling.
 #[test]

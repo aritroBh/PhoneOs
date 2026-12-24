@@ -1,0 +1,24 @@
+{
+  "id": "music",
+  "bundle_id": "com.apple.Music",
+  "name": "Music",
+  "start": "now",
+  "state": {
+    "library": [
+      { "name": "Kind of Blue", "kind": "album" },
+      { "name": "So What", "kind": "song" },
+      { "name": "Focus", "kind": "playlist" }
+    ],
+    "playing": "",
+    "running": false
+  },
+  "screens": {
+    "now": {
+      "title": "Now Playing",
+      "elements": [
+        { "id": "title", "role": "static_text", "label": "{playing || 'Not Playing'}", "frame": [16, 200, 361, 40] },
+        { "id": "play", "role": "button", "label": "{running ? 'Pause' : 'Play'}", "frame": [146, 700, 100, 60], "on_tap": [{ "do": "toggle", "var": "running" }] }
+      ]
+    }
+  }
+}

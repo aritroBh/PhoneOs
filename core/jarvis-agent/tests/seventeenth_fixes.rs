@@ -419,6 +419,9 @@ fn lookup() -> ToolSpec {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }
 }
 
@@ -431,6 +434,9 @@ fn clock() -> ToolSpec {
         risk: RiskCategory::None,
         app: None,
         self_contained: true,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }
 }
 
