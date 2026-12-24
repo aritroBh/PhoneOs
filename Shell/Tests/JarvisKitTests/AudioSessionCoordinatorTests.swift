@@ -293,7 +293,7 @@ struct AudioSessionCoordinatorTests {
             #expect(now.playsSilence == claims.contains(.stayingAwake), "seed \(seed), step \(step)")
             if now.isActive { #expect(now.category == applied.category && now.options == applied.options) }
         }
-        await coordinator.release(.stayingAwake, .voiceListening, .voiceSpeaking)
+        for claim in AudioClaim.allCases { await coordinator.release(claim) }
         #expect(!phone.now.isActive && !phone.now.playsSilence)
         #expect(!phone.now.otherAppWaits && !phone.now.otherAppIsLowered, "seed \(seed): other apps were never told to go on")
     }
