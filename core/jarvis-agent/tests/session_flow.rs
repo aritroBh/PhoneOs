@@ -551,7 +551,16 @@ fn ask_user_round_trip() {
     );
     assert_eq!(run.questions, vec!["Which Alex?".to_owned()]);
     let u = &run.requests[1].user;
-    assert!(u.contains("owner answered: Alex Kim"), "{u}");
+    // Beside the task, where it stays until the task ends (it was a step's result before, cut
+    // at 300 characters and gone after eight more steps).
+    assert!(
+        u.contains("The owner answered \"Which Alex?\": Alex Kim ‹‹‹SCREEN_DATA›››\n"),
+        "{u}"
+    );
+    assert!(
+        u.contains("ask_user \"Which Alex?\" -> owner answered, see above"),
+        "{u}"
+    );
     assert_eq!(u.matches(jarvis_safety::SCREEN_BLOCK_START).count(), 1);
 }
 

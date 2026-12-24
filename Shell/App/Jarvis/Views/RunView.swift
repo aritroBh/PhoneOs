@@ -13,7 +13,7 @@ struct RunView: View {
     var body: some View {
         VStack(spacing: Theme.gutter) {
             HStack {
-                StatusPill(status: live.status)
+                StatusPill(status: live.status, ended: live.result.map { TaskRecord.Status($0.outcome.status) })
                 Spacer(minLength: 0)
             }
             // The task's words scroll with the rest: a long task must not push everything else
@@ -27,17 +27,22 @@ struct RunView: View {
                     if let result = live.result {
                         ResultCard(result: result)
                     }
-                    SightSwitch(mode: $sightMode)
-                    switch sightMode {
-                    case .screen:
-                        LiveScreenView(viewer: model.viewer, timeline: model.viewerTimeline, frames: model.viewerFrames,
-                                       holdStill: model.prompt != nil)
-                    case .elements:
-                        SightCard(live: live)
+                    // A task that never got to a step has nothing to look at or to play again.
+                    if live.result == nil || !live.steps.isEmpty {
+                        SightSwitch(mode: $sightMode)
+                        switch sightMode {
+                        case .screen:
+                            LiveScreenView(viewer: model.viewer, timeline: model.viewerTimeline, frames: model.viewerFrames,
+                                           holdStill: model.prompt != nil)
+                        case .elements:
+                            SightCard(live: live)
+                        }
+                        StepTimeline(steps: live.steps)
                     }
-                    StepTimeline(steps: live.steps)
                 }
+                .padding(.bottom, Theme.edgeFade)
             }
+            .fadesAtEnd()
 
             BackgroundQALine(place: "run")
             controls
@@ -45,7 +50,7 @@ struct RunView: View {
         .padding(.horizontal, Theme.gutter)
         .padding(.top, 20)
         .padding(.bottom, 12)
-        .screenBackground()
+        .screenBackground(underBars: false)
         .ownerPrompts(active: model.showingRun)
     }
 
@@ -236,18 +241,14 @@ private struct ResultCard: View {
     @EnvironmentObject private var model: AppModel
     var result: RunResult
 
-    private var success: Bool { result.outcome.status == .success }
-    private var interrupted: Bool { result.outcome.status == .interrupted }
-
-    private var icon: JarvisIcon { success ? .success : interrupted ? .lock : .error }
-    private var iconColor: Color { success ? Theme.connected : interrupted ? Theme.warning : Theme.errorText }
+    private var status: TaskRecord.Status { TaskRecord.Status(result.outcome.status) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {
             HStack(spacing: Theme.gapSmall) {
-                Image.decorative(icon, size: Theme.iconProminent)
-                    .foregroundStyle(iconColor)
-                Text(statusWord)
+                Image.decorative(status.icon, size: Theme.iconProminent)
+                    .foregroundStyle(status == .cancelled ? Theme.textSoft : status.color)
+                Text(status.title)
                     .font(Theme.rowTitle)
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityIdentifier("run.status")
@@ -256,10 +257,12 @@ private struct ResultCard: View {
                 .font(Theme.body)
                 .foregroundStyle(Theme.textSoft)
                 .accessibilityIdentifier("run.result")
-            Text(OwnerText.stepsAndTime(steps: Int(result.outcome.steps), ms: Int(clamping: result.outcome.durationMs)))
-                .font(Theme.meta)
-                .foregroundStyle(Theme.textTertiary)
-                .accessibilityIdentifier("run.stepsAndTime")
+            if result.outcome.steps > 0 {
+                Text(OwnerText.stepsAndTime(steps: Int(result.outcome.steps), ms: Int(clamping: result.outcome.durationMs)))
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityIdentifier("run.stepsAndTime")
+            }
             if result.learned {
                 Text("Jarvis has learned this task. Next time it goes faster, and it still asks you at the same points.")
                     .font(Theme.meta)
@@ -272,8 +275,6 @@ private struct ResultCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run.resultCard")
     }
-
-    private var statusWord: String { TaskRecord.Status(result.outcome.status).title }
 }
 
 /// "What Jarvis sees": the list of what is on the screen, from the latest prompt, the control
