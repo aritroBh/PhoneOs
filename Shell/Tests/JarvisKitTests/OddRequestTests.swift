@@ -8,8 +8,8 @@ import Testing
 struct OddRequestTests {
     @Test("nothing visible is nothing to do", arguments: ["", "  \n\t ", "\u{200B}", "\u{200B}\u{2060}\u{FEFF}", "\u{202E}\u{202C}", "\u{00AD}"])
     func nothing(text: String) {
-        // A zero-width space is no white space to Foundation: it started a task, and the model was
-        // asked to do "".
+        // A word joiner, a soft hyphen or a direction mark is no white space to Foundation: it
+        // started a task, and the model was asked to do "".
         let h = AppHarness("odd-empty")
         defer { h.cleanUp() }
         guard case .failure(let refusal) = h.center.start(text) else { Issue.record("a task of nothing started"); return }
