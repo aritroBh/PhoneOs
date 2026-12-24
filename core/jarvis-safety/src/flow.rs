@@ -687,7 +687,7 @@ pub fn unplaced_target(action: &Action, screen: &CompactScreen) -> Option<u32> {
 
 /// Twentieth review (R20-B): whether a raw node is the share sheet's "AirDrop" row (whole
 /// label, trimmed, ASCII case ignored; "Air Drop" too).
-fn airdrop_label(l: &str) -> bool {
+pub(crate) fn airdrop_label(l: &str) -> bool {
     let l = l.trim();
     l.eq_ignore_ascii_case("airdrop") || l.eq_ignore_ascii_case("air drop")
 }
@@ -1027,19 +1027,134 @@ pub fn home_screen_mode(root: &UiNode) -> Option<HomeScreenMode> {
 /// `left-of-home…`). Everything else on the screen that is not classified above fails
 /// closed: it is treated as widget content. A dropped node is replaced by a **stub**: the
 /// same frame and drawing flags, no label, value, identifier (audit C2: one naming a risky
-/// SF Symbol excepted), placeholder or children, role `Other`. The stub is not listed (it has no label) and cannot be tapped, but it still
-/// covers what lies under it, so an icon under a widget is refused as covered as before.
+/// SF Symbol excepted), placeholder or children. The stub of a control stays a (disabled)
+/// button without a word, any other stub is role `Other` and not listed. Neither can be
+/// tapped, but a control's stub still covers what lies under it, so an icon under a widget is
+/// refused as covered as before.
 /// There is no marker line: nothing from a widget, not even its name, reaches the prompt.
 ///
-/// `None` for any other app. The digest of the screen is taken from the raw tree, not from
-/// this one.
+/// **What comes and goes by itself is not in this tree at all** (first UI tests on iOS 27,
+/// run 51668506539), so that a control keeps its raw index between two looks ([`home_bound`]
+/// has the reasons): the other pages and the Today view while they are hidden and off the
+/// screen, plain containers that say and hold nothing, and the Dynamic Island in its small
+/// form.
+///
+/// `None` for any other app. The digest of the screen is taken from [`home_bound`].
 pub fn home_view(screen: &Screen) -> Option<Screen> {
+    home_tree(screen, HomeTree::Shown)
+}
+
+/// What an owner's yes on the Home Screen is bound to: the tree `jarvis_observe::screen_digest`
+/// reads on a SpringBoard screen.
+///
+/// The Home Screen is never still. In the first UI test on iOS 27 two looks at the same icons
+/// 0.6 s apart had 278 and 328 nodes: the insides of the widgets had arrived, the icons of the
+/// next page had been laid out, the Today view had gone, and one more nest of empty containers
+/// had come. Each of them voided the yes, and the same question came again. Left out here:
+///
+/// * the **inside of a widget** (its frame and role stay, so a widget that comes, goes or
+///   moves counts). It is never shown to the model or named in a question, and nothing in it
+///   can be tapped;
+/// * a subtree that is **hidden and off the screen**: every node of it is flagged hidden and
+///   its top node lies outside the screen (or has no area). Both must hold, because either
+///   alone can be wrong in XCUITest's trees;
+/// * a **plain container that says and holds nothing** (`Other` without a label, value,
+///   identifier or placeholder, and without anything left below it);
+/// * the **Dynamic Island while it is small** ([`small_island`]). Jarvis's own Live Activity
+///   runs a clock there: with it in the digest no yes on the Home Screen would ever count.
+///
+/// Everything else counts as before, the words of a node nobody classified included (the
+/// model does not see those, [`home_view`]), and an alert, sheet, banner or notification with
+/// everything in it.
+pub fn home_bound(screen: &Screen) -> Option<Screen> {
+    home_tree(screen, HomeTree::Bound)
+}
+
+/// Which of the two reduced trees of a Home Screen is made.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HomeTree {
+    /// What the model is shown ([`home_view`]): no words of anything unclassified.
+    Shown,
+    /// What a yes is bound to ([`home_bound`]): those words stay.
+    Bound,
+}
+
+fn home_tree(screen: &Screen, tree: HomeTree) -> Option<Screen> {
     if !is_springboard(&screen.app_bundle_id) {
         return None;
     }
-    let mut out = screen.clone();
-    out.root = home_node(&screen.root);
-    Some(out)
+    let area = screen.size.to_rect();
+    // A tree has a root, whatever is left of it.
+    let root = home_node(&screen.root, tree, &area)
+        .left
+        .unwrap_or_else(|| with_kids(&screen.root, Vec::new()));
+    Some(Screen {
+        app_bundle_id: screen.app_bundle_id.clone(),
+        app_name: screen.app_name.clone(),
+        size: screen.size,
+        root,
+        keyboard_visible: screen.keyboard_visible,
+        orientation: screen.orientation,
+        tree_cut: screen.tree_cut,
+    })
+}
+
+/// `n` with other children (without copying its own first).
+fn with_kids(n: &UiNode, children: Vec<UiNode>) -> UiNode {
+    UiNode {
+        role: n.role.clone(),
+        label: n.label.clone(),
+        value: n.value.clone(),
+        identifier: n.identifier.clone(),
+        placeholder: n.placeholder.clone(),
+        frame: n.frame,
+        enabled: n.enabled,
+        visible: n.visible,
+        hittable: n.hittable,
+        focused: n.focused,
+        selected: n.selected,
+        secure: n.secure,
+        children,
+    }
+}
+
+/// The lowest point (y, in points) the Dynamic Island's container reaches while it is small.
+/// The recorded container (iOS 26.5 and 27.2) is 36.7 pt high and ends at 50.7; the status
+/// bar beside it ends between 54 and 62. An island that shows more (a call, a held activity)
+/// is at least 84 pt high (Apple's sizes for the expanded form).
+const SMALL_ISLAND_BOTTOM: f64 = 64.0;
+
+/// Whether `n` is SpringBoard's container of the Dynamic Island while it is small: what a
+/// Live Activity shows beside the camera (a running clock, a counter). Grown, it can hold
+/// controls (Accept and Decline of a call) and lies over the icons: then it is content like
+/// any other.
+fn small_island(n: &UiNode) -> bool {
+    n.identifier
+        .as_deref()
+        .is_some_and(|i| i.trim().starts_with("jindo-container-view"))
+        && n.frame.max_y() <= SMALL_ISLAND_BOTTOM
+}
+
+/// Whether `n` by itself is a plain container without a word or a name.
+fn plain_container(n: &UiNode) -> bool {
+    let none = |t: &Option<String>| t.as_deref().is_none_or(|t| t.trim().is_empty());
+    matches!(&n.role, Role::Other(name) if name.trim().eq_ignore_ascii_case("other"))
+        && none(&n.label)
+        && none(&n.value)
+        && none(&n.identifier)
+        && none(&n.placeholder)
+        && !n.focused
+        && !n.selected
+        && !n.secure
+}
+
+/// Whether it is certain that nothing of `frame` is on the screen `area` (a frame that is no
+/// number is not certain).
+fn surely_outside(frame: &jarvis_proto::Rect, area: &jarvis_proto::Rect) -> bool {
+    [frame.x, frame.y, frame.width, frame.height]
+        .iter()
+        .all(|v| v.is_finite())
+        && !frame.intersects(area)
 }
 
 /// A dropped node: its frame and drawing flags only.
@@ -1123,41 +1238,85 @@ fn home_kept(n: &UiNode) -> bool {
     }
 }
 
-fn home_node(n: &UiNode) -> UiNode {
-    home_node_holding(n).0
-}
-
-/// [`home_node`], and whether the subtree holds alert-like content ([`alert_like`]).
-/// Probe run 134: the real banner (`NotificationShortLookView`) sits under an `Other
-/// "Notification"` that the allowlist would stub with everything below it; a node holding
-/// alert-like content is kept as a bare container (no label, value, identifier or
-/// placeholder of its own) so that the alert-like subtree is kept unchanged and in full.
-fn home_node_holding(n: &UiNode) -> (UiNode, bool) {
+fn home_node(n: &UiNode, tree: HomeTree, area: &jarvis_proto::Rect) -> HomeNode {
     if alert_like(n) {
-        return (n.clone(), true);
+        return HomeNode {
+            left: Some(n.clone()),
+            holds: true,
+            hidden: false,
+        };
     }
-    // The status bar is OS chrome whose labels (time, signal, battery) the model may read.
+    // The status bar is OS chrome whose labels (time, signal, battery) the model may read
+    // (the digest leaves it out itself).
     let status = matches!(&n.role, Role::Other(name) if name.to_lowercase().contains("statusbar"));
     if status && !home_widget(n) && home_kept(n) {
-        return (n.clone(), false);
+        return HomeNode {
+            left: Some(n.clone()),
+            holds: false,
+            hidden: false,
+        };
     }
-    let kids: Vec<(UiNode, bool)> = n.children.iter().map(home_node_holding).collect();
-    let holds = kids.iter().any(|(_, a)| *a);
-    if home_widget(n) || !home_kept(n) {
-        if !holds {
-            return (home_stub(n), false);
+    let (mut holds, mut hidden) = (false, !n.visible);
+    let mut kids: Vec<UiNode> = Vec::new();
+    for c in &n.children {
+        let k = home_node(c, tree, area);
+        holds |= k.holds;
+        hidden &= k.hidden;
+        kids.extend(k.left);
+    }
+    let widget = home_widget(n);
+    let gone = (hidden && surely_outside(&n.frame, area))
+        || small_island(n)
+        || (kids.is_empty() && plain_container(n));
+    // A labelled `Other` without children is a leaf, and leaves are listed (a scroll bar would
+    // be offered as a control): one that had children keeps one.
+    let named = matches!(n.role, Role::Other(_)) && !plain_container(n);
+    if named && kids.is_empty() && !n.children.is_empty() {
+        let mut bare = UiNode::new(Role::Other("Other".to_owned()), n.frame);
+        bare.visible = n.visible;
+        kids.push(bare);
+    }
+    let left = if holds {
+        // Alert-like content is kept in full, whatever holds it: a holder that is not kept
+        // stays as a bare container (no label, value, identifier or placeholder).
+        let mut out = with_kids(n, kids);
+        if widget || !home_kept(n) {
+            out.label = None;
+            out.value = None;
+            out.identifier = None;
+            out.placeholder = None;
         }
-        let mut bare = n.clone();
-        bare.label = None;
-        bare.value = None;
-        bare.identifier = None;
-        bare.placeholder = None;
-        bare.children = kids.into_iter().map(|(k, _)| k).collect();
-        return (bare, true);
+        Some(out)
+    } else if gone {
+        None
+    } else if widget || (tree == HomeTree::Shown && !home_kept(n)) {
+        Some(home_stub(n))
+    } else {
+        let mut out = with_kids(n, kids);
+        // An icon's value is its badge ("7 new items") or a folder's count: a message that
+        // arrives while a question is open is no other Home Screen.
+        if tree == HomeTree::Bound && n.role == Role::Button {
+            out.value = None;
+        }
+        Some(out)
+    };
+    HomeNode {
+        left,
+        holds,
+        hidden,
     }
-    let mut out = n.clone();
-    out.children = kids.into_iter().map(|(k, _)| k).collect();
-    (out, holds)
+}
+
+/// A node of the Home Screen after its reduction ([`home_node`]).
+struct HomeNode {
+    /// What is left of it; `None` when it does not belong in the tree ([`home_bound`]).
+    left: Option<UiNode>,
+    /// Whether the subtree holds alert-like content ([`alert_like`]). Probe run 134: the
+    /// real banner (`NotificationShortLookView`) sits under an `Other "Notification"` that
+    /// the allowlist would stub with everything below it.
+    holds: bool,
+    /// Whether every node of the subtree is flagged hidden.
+    hidden: bool,
 }
 
 /// Rule T: the main place of an observation, or `None` when it is not something Jarvis
@@ -2102,12 +2261,19 @@ fn menu_item(el: &Element, tree: Option<&ScreenTree<'_>>) -> bool {
 /// paging buttons — by its place in the real tree, not by its label alone: a control that is
 /// not itself a menu item, whose raw parent also holds a menu item (in the capture, `Button
 /// "Back"` and `Button "Forward"` are siblings of the container whose collection view holds
-/// the `MenuItem`s, in the menu's own window), and whose whole label is "Forward" or "Back".
+/// the `MenuItem`s, in the menu's own window), and whose whole label is "Forward" or "Back"
+/// (iOS 27: "Next Page" and "Previous Page", in the same place).
 /// It pages the menu: a local action, not the send phrase "forward" (the gate reads it like
-/// "Back", as a browser's "Forward" beside "Back"). A "Forward" anywhere else is unchanged.
+/// "Back", as a browser's "Forward" beside "Back"), and not one that means what the menu's
+/// other items mean ("next" beside "Replace…"). The same words anywhere else are unchanged.
 pub(crate) fn menu_pager(el: &Element, tree: Option<&ScreenTree<'_>>) -> bool {
     let words = label_words(&el.label);
-    if !matches!(words.as_slice(), [w] if w == "forward" || w == "back") || menu_role(&el.role) {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let pages = matches!(
+        words.as_slice(),
+        ["forward" | "back"] | ["next" | "previous", "page"]
+    );
+    if !pages || menu_role(&el.role) {
         return false;
     }
     let Some(t) = tree.filter(|t| !t.nodes.is_empty()) else {

@@ -1,0 +1,68 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: Reminders' first screen: where is the New Reminder button?
+capture 01 (start): the raw tree of com.apple.reminders by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 1: com.apple.reminders
+screen 440x956 pt, keyboard hidden
+nodes 56, XCUITest snapshot 205 ms
+types without a core role: Other×42
+note: probe round 3 p5b-reminders, capture 01: start
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Reminders" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  NavigationBar id=Reminders {{0, 62}, {440, 106}}
+                    Button "Back" id=BackButton {{20, 62}, {44, 44}}
+                    Button "More" id=TopOverflowBarButtonItem {{322.3, 66}, {38, 36}}
+                    Button "Search" {{376.3, 66}, {39.7, 36}}
+                    StaticText "Reminders" {{20, 120.7}, {165, 39.7}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              Other(Other) {{0, 0}, {440, 956}}
+                                CollectionView id=RemindersList.ID.RemindersTable {{0, 0}, {440, 956}}
+                                  Other(Other) {{0, 0}, {440, 956}}
+                                  Other(Other) {{0, 0}, {440, 956}}
+                                    Other(Other) {{0, 0}, {440, 156}}
+                                    Other(Other) {{0, 830}, {440, 126}}
+                                  Other(Other) {{0, 0}, {440, 956}}
+                                  Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 116}, {30, 754}}
+                                    Other(Other) {{434, 821}, {3, 46}}
+                                  Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 837}, {316, 30}}
+                                    Other(Other) {{368, 864}, {7, 3}}
+                                  Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 116}, {30, 754}}
+                                    Other(Other) {{434, 821}, {3, 46}}
+                                  Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 837}, {316, 30}}
+                                    Other(Other) {{368, 864}, {7, 3}}
+                              Other(Other) "Reminders List" {{20, 466}, {400, 24}}
+                                StaticText "No Reminders" {{158.3, 466}, {123.0, 24}}
+                        Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                  Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 62}, {440, 894}}
+                        Other(Other) {{0, 62}, {440, 894}}
+                          Other(Other) {{0, 62}, {0, 0}} [hidden]
+                            Other(Other) {{364, 880}, {48, 48}}
+                              Other(Other) {{364, 880}, {48, 48}}
+                                Other(Other) {{369, 885}, {38, 38}}
+                                  Other(Other) {{369, 885}, {38, 38}}
+                                    Button "New Reminder" {{369, 885}, {38, 38}}
+              Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
