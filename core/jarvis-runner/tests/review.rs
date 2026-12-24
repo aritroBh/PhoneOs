@@ -134,8 +134,8 @@ fn probe_server_proof_not_reusable_across_clients() {
 /// Version byte downgrade/upgrade in either hello is refused (never negotiated).
 #[test]
 fn probe_version_byte_is_not_negotiable() {
-    // Review pass 31: version 3 is current; 2 is refused too.
-    for v in [0u8, 1, 2, 4, 0xff] {
+    // Version 4 is current; every earlier one is refused too.
+    for v in [0u8, 1, 2, 3, 5, 0xff] {
         let mut c = RunnerClientChannel::new(&KEY, &entropy(20)).unwrap();
         let mut s = RunnerServerChannel::new(&KEY, &entropy(21)).unwrap();
         let mut hello = c.start().unwrap();

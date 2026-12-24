@@ -91,6 +91,12 @@ mod tests {
     #[test]
     fn there_is_always_a_thread_and_never_too_many() {
         assert!((1..=8).contains(&threads(0).unwrap()));
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            let cores = std::thread::available_parallelism().unwrap().get();
+            assert_eq!(threads(0), decide(0, Some(cores), false));
+        }
+        assert_eq!(threads(3), Ok(3));
         for (asked, cores, chosen) in [
             (0, None, 1),
             (0, Some(0), 1),
