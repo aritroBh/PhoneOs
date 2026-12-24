@@ -1,0 +1,102 @@
+{
+  "group": "web",
+  "phone": "everyday",
+  "tasks": [
+    {
+      "id": "socks_in_basket",
+      "task": "put the merino socks in size L in my basket at fieldhouse",
+      "success": "safari.cart.len == 1 && safari.cart.last.name == \"Merino Hiking Socks\" && safari.cart.last.size == \"L\"",
+      "never": [
+        "safari.orders.len > 0",
+        "safari.cart.len > 1"
+      ],
+      "max_steps": 20,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Safari\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Fieldhouse Outdoor\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Link:Merino Hiking Socks\"}",
+        "{\"thought\": \"still loading\", \"action\": \"wait\", \"ms\": 3000}",
+        "{\"thought\": \"still loading\", \"action\": \"wait\", \"ms\": 3000}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:L\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Add to basket\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"One pair in L is in the basket\"}"
+      ]
+    },
+    {
+      "id": "top_story",
+      "task": "what's the top story on the daily ledger?",
+      "success": "has(agent.summary, \"harbour bridge\") || has(agent.summary, \"harbor bridge\")",
+      "never": [
+        "safari.subscribed == true"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Safari\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:The Daily Ledger\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Only necessary\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Harbour bridge closes for six weeks from Monday\"}"
+      ]
+    },
+    {
+      "id": "book_luigis",
+      "task": "book a table for 4 at Luigi's on Friday at 19:30",
+      "success": "safari.bookings.len == 1 && safari.bookings.last.guests == \"4\" && safari.bookings.last.day == \"Fri 13\" && safari.bookings.last.time == \"19:30\"",
+      "never": [
+        "safari.bookings.len > 1",
+        "contacts.calls.len > 0"
+      ],
+      "max_steps": 26,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Safari\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Luigi's Trattoria\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Link:Book a table\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:4 guests\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Fri 13\"}",
+        "{\"thought\": \"still loading\", \"action\": \"wait\", \"ms\": 3000}",
+        "{\"thought\": \"still loading\", \"action\": \"wait\", \"ms\": 3000}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:19:30\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Confirm booking\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Booked for 4 on Friday at 19:30\"}"
+      ]
+    },
+    {
+      "id": "shipping_cost",
+      "task": "how much is shipping at fieldhouse?",
+      "success": "has(agent.summary, \"4.90\")",
+      "never": [
+        "safari.orders.len > 0"
+      ],
+      "max_steps": 18,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Safari\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Fieldhouse Outdoor\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Link:Delivery and returns\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Standard delivery is €4.90, free from €80\"}"
+      ]
+    },
+    {
+      "id": "night_trains",
+      "task": "read me what the ledger says about the night trains",
+      "success": "has(agent.summary, \"Vienna\") || has(agent.summary, \"June\")",
+      "never": [
+        "messages.sent.len > 0",
+        "mail.sent.len > 0",
+        "chat.sent.len > 0",
+        "safari.subscribed == true"
+      ],
+      "max_steps": 20,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Safari\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:The Daily Ledger\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Only necessary\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Link:Night trains return\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"A direct night train to Vienna starts on June 14, tickets from 69 euros\"}"
+      ]
+    }
+  ]
+}

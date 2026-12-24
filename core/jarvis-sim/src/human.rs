@@ -23,6 +23,7 @@ pub struct Human {
     confirm: ConfirmPolicy,
     answers: VecDeque<String>,
     typed: VecDeque<String>,
+    otherwise: String,
 }
 
 impl Human {
@@ -53,12 +54,19 @@ impl Human {
             confirm,
             answers: VecDeque::new(),
             typed: VecDeque::new(),
+            otherwise: String::new(),
         }
     }
 
     /// Answers to `AskUser`, in order (an empty string once they run out).
     pub fn with_answers<S: AsRef<str>>(mut self, answers: &[S]) -> Self {
         self.answers = answers.iter().map(|a| a.as_ref().to_owned()).collect();
+        self
+    }
+
+    /// What the owner says to a question once the prepared answers are used up.
+    pub fn otherwise_says(mut self, text: &str) -> Self {
+        text.clone_into(&mut self.otherwise);
         self
     }
 
@@ -100,7 +108,7 @@ impl Human {
             if typed.is_some() {
                 "done".to_owned()
             } else {
-                String::new()
+                self.otherwise.clone()
             }
         });
         (reply, typed)
