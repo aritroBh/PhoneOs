@@ -298,10 +298,14 @@ private func eventually(_ what: String, tries: Int = 200, _ condition: @Sendable
 }
 
 /// A runner on the key that answers the hello, then closes the connection on any other
-/// request (after reading it whole): a runner that dies mid-call.
+/// request (after reading it whole): a runner that dies mid-call. `silent`: it leaves the
+/// connection open and never answers.
 private final class DroppingRunner: Sendable {
     let requests = Mutex<[String]>([])
     let connections = Mutex(0)
+    let silent: Bool
+
+    init(silent: Bool = false) { self.silent = silent }
 
     func serve(_ far: InMemoryRunnerStream) {
         connections.withLock { $0 += 1 }
@@ -321,6 +325,7 @@ private final class DroppingRunner: Sendable {
                             if let out = try? channel.reply(requestId: id, reply: reply) { try? await far.write(out) }
                         } else {
                             requests.withLock { $0.append(request.operationName) }
+                            if silent { continue }
                             await far.close()
                             return
                         }
@@ -595,7 +600,9 @@ struct JarvisRunnerTests {
         #expect(try await client.lockState() == .unlocked)
     }
 
-    @Test("past the server's deadline the client hears an error; past the client's it drops and reconnects")
+    /// The answer past the server's deadline changed: it was an error with the words "timed
+    /// out", and is now one of its own that says since when the phone has not come back.
+    @Test("past the server's deadline the client hears that the phone is busy; past the client's it drops and reconnects")
     func deadlines() async throws {
         let fake = TypedFakeRunner()
         fake.state.withLock { $0.snapshotDelay = .seconds(2) }
@@ -605,20 +612,23 @@ struct JarvisRunnerTests {
             _ = try await client.snapshot(includeScreenshot: false)
             Issue.record("no error")
         } catch let error as JarvisRunnerError {
-            guard case .runnerFailed(let message) = error else { Issue.record("\(error)"); return }
-            #expect(message.contains("timed out"))
+            guard case .busy("snapshot", nil, let since) = error else { Issue.record("\(error)"); return }
+            #expect(since >= .milliseconds(200))
         }
 
-        let slow = TypedFakeRunner()
-        slow.state.withLock { $0.snapshotDelay = .seconds(2) }
-        let connector = PipeConnector(makeServer(slow))
+        // A runner whose process sleeps says nothing at all.
+        let silent = DroppingRunner(silent: true)
+        let awake = makeServer(TypedFakeRunner())
+        let connector = RawConnector { far in
+            if silent.connections.withLock({ $0 }) == 0 { silent.serve(far) } else { Task { await awake.accept(far) } }
+        }
         let impatient = makeClient(connector, configuration: JarvisRunnerClient.Configuration(readTimeout: .milliseconds(300)))
         await #expect(throws: JarvisRunnerError.timedOut(operation: "snapshot", after: .milliseconds(300))) {
             try await impatient.snapshot(includeScreenshot: false)
         }
         #expect(!impatient.isConnected, "a timed-out connection is dropped")
-        #expect(try await impatient.lockState() == .unlocked, "the abandoned call keeps the next one out")
-        #expect(connector.ends.withLock { $0.count } >= 2)
+        #expect(try await impatient.lockState() == .unlocked)
+        #expect(connector.count == 2)
     }
 
     @Test("after a dropped connection the next call connects again")

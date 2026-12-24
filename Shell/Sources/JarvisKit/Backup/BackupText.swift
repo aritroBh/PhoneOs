@@ -173,6 +173,22 @@ public enum BackupText {
         return notes
     }
 
+    /// Skills and workflows of the file that take the place of one this phone cannot read. All
+    /// else on the phone stays.
+    static func replaced(_ plan: BackupPlan) -> [String] {
+        func note(_ names: [String], _ kind: BackupPartKind) -> String? {
+            if names.isEmpty { return nil }
+            let shown = names.prefix(5).map { "\u{201C}\(oneLine($0, most: 60))\u{201D}" }.joined(separator: ", ")
+            let more = names.count > 5 ? " and \(names.count - 5) more" : ""
+            let place = names.count == 1 ? "takes its place" : "take their place"
+            return "Jarvis cannot read \(count(names.count, kind)) on this phone any more. From the file, \(shown)\(more) \(place)."
+        }
+        return [
+            note(plan.skills.filter(\.replacesUnreadable).map(\.skill.name), .skills),
+            note(plan.workflows.filter(\.replacesUnreadable).map(\.workflow.name), .workflows),
+        ].compactMap { $0 }
+    }
+
     // MARK: - Text from a file
 
     /// `text` with its line breaks, each line cleaned as `oneLine` does it.

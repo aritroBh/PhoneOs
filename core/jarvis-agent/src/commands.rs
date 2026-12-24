@@ -3,7 +3,7 @@
 //! | Action | Commands |
 //! |---|---|
 //! | `tap` / `long_press` | `Tap` / `LongPress` at the element's tap point (below) |
-//! | `type` | `Tap` the element when it is not focused (at its tap point; when it holds text, where that ends, as `clear` does), `TypeText` (skipped for empty text), `PressKey Return` when `submit` (the session carries a submit out in two gated parts and never plans one whole) |
+//! | `type` | `Tap` the element when it is not focused (at its tap point; when it holds text, where that ends, as `clear` does), `TypeText` (in pieces of [`TYPE_PIECE_CHARS`]; skipped for empty text), `PressKey Return` when `submit` (the session carries a submit out in two gated parts and never plans one whole) |
 //! | `clear` | `Tap` where the field's text ends, so that the caret stands behind it: near the trailing edge, in a text view near the bottom of it ([`text_end`]; another uncontested point of the field when all of those are covered), then `PressKey Delete` once per character of the current value (1..=[`MAX_CLEAR_DELETES`]; the session reads the field back and goes on when something is left) |
 //! | `scroll` / `swipe` | one `Swipe` from [`jarvis_safety::gestures::drag_gesture`]; on an element, its start point must be uncontested; element-less while the keyboard is up, above it; never starting or ending on the keyboard (fourteenth review, Rule H: refused, "dismiss the keyboard first") |
 //! | `tap_point` | `Tap` at the normalized point scaled by the screen size; never on the keyboard, and on a listed control only when nothing else contests it |
@@ -206,6 +206,39 @@ pub(crate) fn resolve_app(app: &str, known_apps: &[AppInfo], catalog: &[CatalogA
     AppTarget::Unknown
 }
 
+/// Longest text of one type command, in characters. A runner answers within 6 to 16 s or the
+/// step counts as failed while the phone types on, and Stop, the lock check and the front-app
+/// check only act between two commands. Others measured about 3.2 s for 150 characters on
+/// phones; shorter pieces cost more, because iOS 27 hides the keyboard once for each
+/// (`docs/research/iphone/xcuitest-speed.md`). Not measured with Jarvis's own runner.
+pub(crate) const TYPE_PIECE_CHARS: usize = 150;
+
+/// The commands that type `text`: pieces of at most [`TYPE_PIECE_CHARS`], each cut after a
+/// space when it has one.
+pub(crate) fn type_commands(text: &str) -> Vec<RunnerCommand> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let limit = rest
+            .char_indices()
+            .nth(TYPE_PIECE_CHARS)
+            .map_or(rest.len(), |(at, _)| at);
+        let whole = limit == rest.len();
+        let space = rest.get(..limit).and_then(|piece| piece.rfind(' '));
+        let end = match space {
+            Some(at) if !whole => at + 1,
+            _ => limit,
+        };
+        let (piece, after) = rest.split_at_checked(end).unwrap_or((rest, ""));
+        out.push(RunnerCommand::TypeText {
+            text: piece.to_owned(),
+            expect: None,
+        });
+        rest = after;
+    }
+    out
+}
+
 fn tap(p: Point) -> RunnerCommand {
     RunnerCommand::Tap {
         x: p.x,
@@ -254,12 +287,7 @@ pub(crate) fn plan(
                     q.push_back(tap(spot(*i, end)?));
                 }
             }
-            if !text.is_empty() {
-                q.push_back(RunnerCommand::TypeText {
-                    text: text.clone(),
-                    expect: None,
-                });
-            }
+            q.extend(type_commands(text));
             if *submit {
                 q.push_back(RunnerCommand::PressKey {
                     key: Key::Return,

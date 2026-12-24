@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 
 /// Maximum number of steps in a recordable flow.
 pub const MAX_STEPS: usize = 64;
+/// Most text a flow may hold, in bytes: its key, the names of its controls, what it types, the
+/// links it opens and its places. Names and links come from pages and apps, which can make them
+/// as long as they like, and the whole memory is read before every task. Real flows hold a few
+/// hundred bytes; 200 flows at the limit are 3 MB.
+pub const MAX_FLOW_TEXT: usize = 16 * 1024;
 
 /// Slot number to the text bound for it from the task (see [`crate::intent::match_slotted`]).
 pub type Bindings = BTreeMap<u32, String>;
@@ -120,6 +125,27 @@ pub enum FlowAction {
 }
 
 impl FlowAction {
+    /// The bytes of text the action holds.
+    fn text_len(&self) -> usize {
+        match self {
+            FlowAction::Type { text, .. } => match text {
+                FlowText::Literal { text } => text.len(),
+                FlowText::Slot { .. } => 0,
+                FlowText::Profile { key } => key.len(),
+            },
+            FlowAction::OpenApp { app } => app.len(),
+            FlowAction::OpenUrl { url } => url.len(),
+            FlowAction::HandBack { reason } => reason.len(),
+            FlowAction::Tap
+            | FlowAction::LongPress { .. }
+            | FlowAction::Clear
+            | FlowAction::Scroll { .. }
+            | FlowAction::Swipe { .. }
+            | FlowAction::PressHome
+            | FlowAction::Wait { .. } => 0,
+        }
+    }
+
     /// True when the step cannot run without a resolved target control.
     pub fn needs_target(&self) -> bool {
         matches!(
@@ -170,6 +196,17 @@ pub struct FlowStep {
     pub place: Option<String>,
 }
 
+impl FlowStep {
+    /// The bytes of text the step holds (see [`MAX_FLOW_TEXT`]).
+    pub(crate) fn text_len(&self) -> usize {
+        self.label.len()
+            + self.role.as_ref().map_or(0, |r| r.as_str().len())
+            + self.app_bundle_id.len()
+            + self.place.as_ref().map_or(0, String::len)
+            + self.action.text_len()
+    }
+}
+
 /// A learned flow: the UI steps that completed a task once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Flow {
@@ -201,6 +238,13 @@ impl Flow {
     /// Total recorded runs of this flow.
     pub fn uses(&self) -> u32 {
         self.successes.saturating_add(self.failures)
+    }
+
+    /// The bytes of text the flow holds (see [`MAX_FLOW_TEXT`]).
+    pub(crate) fn text_len(&self) -> usize {
+        self.intent_key.len()
+            + self.app_bundle_id.len()
+            + self.steps.iter().map(FlowStep::text_len).sum::<usize>()
     }
 
     /// True when the retirement rule applies: at least 3 uses and more failures than successes.

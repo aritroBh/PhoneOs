@@ -1957,6 +1957,15 @@ pub fn evaluate_sheeted(
     if readings.unread_beside {
         category = carry(&mut carried, category, RiskCategory::Unverified);
     }
+    // Words of other languages only add ([`crate::lang`]). Where they made a reading riskier,
+    // what the English tables alone make of the action is carried too: its denial refuses.
+    for c in crate::classify::without_foreign(screen, || {
+        let mut english = crate::classify::press_readings(action, read).risks;
+        english.push(classify_from(action, read, tool, source));
+        english
+    }) {
+        category = carry(&mut carried, category, c);
+    }
     // Review pass 39 (F3, F4): a control whose drawing the tables cannot read for an
     // attack-shaped reason (an intruder inside a Latin word, a mixed-script look-alike word,
     // a drawn format character, past the length or soft-boundary bound) is its own fact,
@@ -2023,6 +2032,9 @@ pub fn evaluate_sheeted(
         }
         unclear |= category != read;
     }
+    // Where the control's English words say nothing, its words in another language count for
+    // the two rules on sends and money below, which only raise.
+    let read = crate::lang::or_own(read, action, screen);
     if !unclear && SENDING_CATEGORIES.contains(&read) {
         unclear = sent_amount_unclear(action, screen, tree, read, category);
     }
@@ -2076,6 +2088,10 @@ pub fn evaluate_sheeted(
             RiskCategory::Unverified
         };
         category = carry(&mut carried, category, floor);
+        if alert.foreign_permission {
+            // Read as a permission prompt in another language, it is that besides.
+            category = carry(&mut carried, category, RiskCategory::SystemSetting);
+        }
         unclear = true;
     }
     // Sixteenth review (Rule P): a control that inserts content the question cannot show
@@ -2523,7 +2539,7 @@ fn presumed_money(action: &Action, screen: &CompactScreen, tree: Option<&ScreenT
                 !e.role.is_text_input()
                     && e.role != Role::Key
                     && t.inside(e, root)
-                    && has_money(&crate::classify::element_text(e))
+                    && shows_money(&crate::classify::element_text(e))
             }) || {
                 // Review pass 29 (M2): a drawn text of the form covered by an occluder (not
                 // listed) still shows the amount.
@@ -2537,7 +2553,7 @@ fn presumed_money(action: &Action, screen: &CompactScreen, tree: Option<&ScreenT
                         && !n.role.is_text_input()
                         && n.node > root
                         && n.node < end
-                        && n.label.as_deref().is_some_and(has_money)
+                        && n.label.as_deref().is_some_and(shows_money)
                 })
             }
         }
@@ -2714,6 +2730,12 @@ const PAYMENT_CONTEXT_WORDS: &[&str] = &[
 /// Most characters of an element's text R3 reads.
 const MAX_MONEY_TEXT_CHARS: usize = 200;
 
+/// Whether `text` holds an amount of money ([`has_money`]), also in a currency of another
+/// language ([`crate::lang::shows_price`]): for the rules that only raise a send beside one.
+fn shows_money(text: &str) -> bool {
+    has_money(text) || crate::lang::shows_price(text)
+}
+
 /// Fifteenth review (R3): whether anything on `screen` — every element's label and value,
 /// static texts included — is money by shape ([`money_shaped`], [`has_money`]); `Some(true)`
 /// when an element also names a payment context ("Amount", "Network fee", "Total").
@@ -2761,7 +2783,7 @@ fn screen_money(
         .collect();
     let money = texts
         .iter()
-        .any(|t| money_shaped(t) || has_money(t) || crate::shape::symbol_amount(t));
+        .any(|t| money_shaped(t) || shows_money(t) || crate::shape::symbol_amount(t));
     if !money {
         return None;
     }
@@ -2769,9 +2791,11 @@ fn screen_money(
         return Some(false);
     }
     Some(texts.iter().any(|t| {
-        crate::text::tokens(t)
+        let words = crate::text::tokens(t);
+        words
             .iter()
             .any(|w| PAYMENT_CONTEXT_WORDS.contains(&w.as_str()))
+            || crate::lang::pays_here(t, &words)
     }))
 }
 
@@ -2781,6 +2805,8 @@ struct AlertTap {
     title: String,
     /// It reads as a permission or trust prompt.
     permission: bool,
+    /// Only in the words of another language ([`crate::lang`]).
+    foreign_permission: bool,
     /// The control's whole label is a plain dismiss ("Cancel", "Don't Allow", …).
     dismiss: bool,
 }
@@ -3002,6 +3028,7 @@ fn alert_of(
     Some(AlertTap {
         title: texts.into_iter().next().unwrap_or_default(),
         permission,
+        foreign_permission: !permission && crate::lang::asks_permission(&all),
         dismiss,
     })
 }
@@ -3027,7 +3054,7 @@ fn alert_rows(
     let Some(a) = alert_of(action, screen, tree).filter(|a| !a.dismiss) else {
         return Vec::new();
     };
-    let what = if a.permission {
+    let what = if a.permission || a.foreign_permission {
         MARK_PERMISSION
     } else {
         MARK_ALERT
@@ -4123,6 +4150,7 @@ fn amount_like_name(label: &str, placeholder: Option<&str>) -> bool {
         || name
             .split(|c: char| !c.is_alphanumeric())
             .any(|w| AMOUNT_FIELD_WORDS.contains(&w))
+        || crate::lang::names_amount(&name)
 }
 
 /// A field's name for its fact: its label, else its placeholder.
@@ -8714,3 +8742,5 @@ fn action_line(
 mod question_rows;
 #[cfg(test)]
 mod strength;
+#[cfg(test)]
+mod strength_facts;

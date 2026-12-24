@@ -932,7 +932,7 @@ final class AppModel: ObservableObject {
                              appActive: appIsActive)
     }
 
-    /// The outline of the evaluated screen (the "Outline of the screen" / "Outline, less
+    /// The outline of the evaluated screen (the "Drawing of the screen" / "Drawing, less
     /// certain" backdrop).
     func approvalScreen(_ preview: ApprovalPreview) -> CoreViewerScreen? {
         viewer.screen(id: preview.screenId)
@@ -1869,7 +1869,7 @@ final class AppModel: ObservableObject {
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)
-        case .neverStarted, .notRunning, .silent, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
+        case .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
         }
         update(\.runnerStatus, to: status)
     }

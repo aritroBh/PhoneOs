@@ -514,7 +514,8 @@ fn a_question_answered_while_locked_is_kept_an_unanswered_one_is_dropped() {
     )));
     s.step(ev(60, Event::DeviceUnlocked));
     let r = expect_infer(s.step(ev(70, observed(settings_screen()))));
-    assert!(r.user.contains("owner answered: HomeNet"), "{}", r.user);
+    let line = "The owner answered \"Which network?\": HomeNet\n";
+    assert!(r.user.contains(line), "{}", r.user);
     // Not answered before the unlock.
     let mut s = session();
     thinking(&mut s);
@@ -1229,4 +1230,57 @@ fn intact_typing_adds_no_effects_without_submit() {
         names,
         ["observe", "infer", "act", "observe", "infer", "finished"]
     );
+}
+
+// ---------------------------------------------------------------------------------------
+// The action is what locks the phone (review finding TAP-10).
+// ---------------------------------------------------------------------------------------
+
+/// Taps the same tile over and over, whatever the prompt says, on a phone that this tap locks
+/// and whose owner always unlocks it. `answer`: what the runner says to such a tap. Returns
+/// how often the tap was sent and how the task ended.
+fn taps_on_a_tile_that_locks(answer: &RunnerResult) -> (usize, jarvis_proto::Outcome) {
+    let mut s = session();
+    let (mut now, mut taps, mut locked) = (10u64, 0usize, false);
+    let mut effect = s.step(ev(now, Event::Start));
+    // Far more than any limit of the session allows.
+    for _ in 0..20_000 {
+        now += 100;
+        let event = match &effect {
+            Effect::Observe { .. } if locked => locked_observation(),
+            Effect::Observe { .. } => observed(settings_screen()),
+            Effect::Infer(_) => {
+                now += 3_000;
+                model(TAP_WIFI_CELL)
+            }
+            Effect::Act(RunnerCommand::Wait { .. }) => Event::ActResult(RunnerResult::ok()),
+            Effect::Act(_) => {
+                taps += 1;
+                locked = true;
+                Event::ActResult(answer.clone())
+            }
+            Effect::AwaitUnlock { .. } => {
+                now += 5_000;
+                locked = false;
+                Event::DeviceUnlocked
+            }
+            Effect::Finished(o) => return (taps, o.clone()),
+            other => panic!("{other:?}"),
+        };
+        effect = s.step(ev(now, event));
+    }
+    panic!("the task did not end after {taps} taps");
+}
+
+#[test]
+fn a_tap_that_locks_the_phone_is_not_repeated_after_every_unlock() {
+    for (name, answer) in [
+        ("done", RunnerResult::ok()),
+        ("no answer", RunnerResult::unanswered("timed out")),
+        ("refused, locked", RunnerResult::device_locked()),
+    ] {
+        let (taps, outcome) = taps_on_a_tile_that_locks(&answer);
+        assert!(taps <= 3, "{name}: the phone was locked {taps} times");
+        assert!(outcome.summary.starts_with("Stuck"), "{name}: {outcome:?}");
+    }
 }

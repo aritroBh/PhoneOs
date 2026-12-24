@@ -151,6 +151,10 @@ struct AppsView: View {
             }
             Text("Or by app ID").font(Theme.meta).foregroundStyle(Theme.textSecondary)
             LabeledField(label: "App ID, for example com.apple.Maps", text: $newBundleId, identifier: "apps.newBundleId")
+            Text("When Jarvis asks about an app, the app's ID stands under the question.")
+                .font(Theme.meta)
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
             LabeledField(label: "Name", text: $newName, identifier: "apps.newName")
             Button("Add as Guarded") {
                 model.addApp(bundleId: newBundleId, name: newName)
@@ -332,13 +336,14 @@ private struct ConnectionTile: View {
     }
 }
 
-/// One app: letter tile, name, ways in, trust pill; expanded: the four levels, what the
-/// chosen one means, and what each way in is for this app.
+/// One app: letter tile, name and trust level, its ID and the ways in; expanded: the four levels,
+/// what the chosen one means, and what each way in is for this app.
 private struct AppAccessRow: View {
     var app: AppAccess
     var expanded: Bool
     @Binding var level: TrustLevelOption
     var toggle: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
@@ -351,21 +356,25 @@ private struct AppAccessRow: View {
                         .frame(width: Theme.rowTile, height: Theme.rowTile)
                         .modifier(Bezeled(fill: Theme.raisedHigh, radius: Theme.radiusElement))
                         .accessibilityHidden(true)
-                    TextAndTrailing {
-                        VStack(alignment: .leading, spacing: 2) {
+                    // Two lines, so that on a small phone neither the name, the ID nor the level
+                    // is broken in the middle.
+                    VStack(alignment: .leading, spacing: 4) {
+                        TextAndTrailing {
                             Text(app.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                        } trailing: {
+                            TrustPill(level: app.deniedByCore ? .denied : (app.trust ?? .guarded)).layoutPriority(1)
+                        }
+                        TextAndTrailing {
                             Text(app.bundleId)
                                 .font(Theme.monoSmall)
                                 .foregroundStyle(Theme.textTertiary)
-                                .lineLimit(1)
+                                .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                                 .truncationMode(.middle)
-                        }
-                    } trailing: {
-                        HStack(spacing: Theme.gap) {
+                        } trailing: {
                             WaysIcons(app: app)
-                            TrustPill(level: app.deniedByCore ? .denied : (app.trust ?? .guarded))
                         }
                     }
+                    .multilineTextAlignment(.leading)
                 }
                 .padding(.vertical, 6)
                 .frame(minHeight: 58)
@@ -419,7 +428,8 @@ private struct AppAccessRow: View {
 
     private func wayLine(_ way: AppAccess.Way, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.gapSmall) {
-            WayIcon(way: way, open: app.has(way))
+            // The three texts begin at one line.
+            WayIcon(way: way, open: app.has(way)).frame(minWidth: Theme.iconProminent)
             AdaptiveStack(alignment: .firstTextBaseline, spacing: Theme.gapSmall) {
                 Text(way.title).font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSoft)
                 Text(text).font(Theme.meta).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)

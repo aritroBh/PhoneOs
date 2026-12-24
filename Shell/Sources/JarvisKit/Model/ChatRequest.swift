@@ -33,7 +33,7 @@ enum ReplyConstraint: Sendable, Equatable {
 /// model write its reply in the order in which the schema's keys stand; `JSONValue` sorts
 /// keys, and a model held to a sorted schema chooses its action before it has thought.
 struct ChatRequest: Sendable, Equatable {
-    /// Every field but the reply constraint and `cache_prompt`.
+    /// Every field but the reply constraint, `cache_prompt` and the one that asks for no thinking.
     var fields: [String: JSONValue]
     /// The core's schema, checked to be JSON.
     var schema: String?
@@ -54,10 +54,14 @@ struct ChatRequest: Sendable, Equatable {
         }
     }
 
-    /// The JSON to send.
-    func encoded(_ wanted: ReplyConstraint, cachePrompt: Bool) throws -> Data {
+    /// The JSON to send. `noThinking`: asks for the answer without thinking before it, in the
+    /// field that llama.cpp's server, vLLM and SGLang hand to the model's chat template.
+    /// llama.cpp lets a model think whenever its template can; the thinking comes before the
+    /// JSON, counts towards `max_tokens`, and used all of them up: the answer was empty.
+    func encoded(_ wanted: ReplyConstraint, cachePrompt: Bool, noThinking: Bool) throws -> Data {
         var fields = fields
         if cachePrompt { fields["cache_prompt"] = true }
+        if noThinking { fields["chat_template_kwargs"] = ["enable_thinking": false] }
         var format: String?
         switch constraint(wanted) {
         case .jsonSchema:
