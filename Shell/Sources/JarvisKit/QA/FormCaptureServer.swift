@@ -10,7 +10,7 @@ import Darwin
 /// submitted to it. The iOS Simulator shares the host's loopback, so a server started inside
 /// a UI-test process is reachable from Safari in the simulator at `baseURL`.
 ///
-/// - `GET /` (any path but `/submit`): the form page.
+/// - `GET /` (any path but `/submit`): the page `pages` gives for the path, else the form page.
 /// - `POST /submit` (`application/x-www-form-urlencoded`): records the fields, answers with
 ///   a page `Thanks, <name>`.
 /// - Every request, including unparseable ones (a TLS hello from an HTTPS upgrade attempt),
@@ -30,8 +30,12 @@ public final class FormCaptureServer: Sendable {
 
     /// The port bound on 127.0.0.1.
     public let port: UInt16
-    /// The page `GET /` serves.
+    /// The page for a path and its query (`/search`, `["q": "tea"]`), or `nil` for the form.
+    public typealias Pages = @Sendable (_ path: String, _ query: [String: String]) -> String?
+
+    /// The page `GET /` serves, and every path `pages` does not know.
     public let formHTML: String
+    private let pages: Pages?
     private let listenFD: Int32
     private let submitted = Mutex<[[String: String]]>([])
     private let logged = Mutex<[String]>([])
@@ -48,8 +52,9 @@ public final class FormCaptureServer: Sendable {
     public var log: [String] { logged.withLock { $0 } }
 
     /// Starts listening on an ephemeral port (or `port` when non-zero).
-    public init(formHTML: String = FormCaptureServer.defaultForm, port: UInt16 = 0) throws {
+    public init(formHTML: String = FormCaptureServer.defaultForm, pages: Pages? = nil, port: UInt16 = 0) throws {
         self.formHTML = formHTML
+        self.pages = pages
         #if canImport(Glibc)
         let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
         #else
@@ -202,7 +207,7 @@ public final class FormCaptureServer: Sendable {
             status = "200 OK"
         } else if request.method == "GET" {
             logged.withLock { $0.append("GET \(request.path) (user-agent: \(request.headers["user-agent"] ?? "-"))") }
-            page = request.path.hasPrefix("/favicon") ? "" : formHTML
+            page = request.path.hasPrefix("/favicon") ? "" : pages?(request.path.pathOnly, Self.parseForm(request.path.queryOnly)) ?? formHTML
             status = request.path.hasPrefix("/favicon") ? "404 Not Found" : "200 OK"
         } else {
             logged.withLock { $0.append("\(request.method) \(request.path) (not handled)") }
@@ -272,4 +277,11 @@ public final class FormCaptureServer: Sendable {
             }
         }
     }
+}
+
+private extension String {
+    /// `/search` of `/search?q=tea`.
+    var pathOnly: String { String(prefix { $0 != "?" }) }
+    /// `q=tea` of `/search?q=tea`.
+    var queryOnly: String { String(drop { $0 != "?" }.dropFirst()) }
 }

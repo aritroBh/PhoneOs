@@ -802,4 +802,34 @@ mod tests {
         assert!(client.request_resync().unwrap().is_some());
         assert_eq!(client.request_resync().unwrap(), None);
     }
+
+    /// The controller cleans the phone's list again (the hub did): an entry without an id, or
+    /// with one longer than the phone takes back, is not shown.
+    #[test]
+    fn a_listed_skill_without_a_usable_id_is_not_shown() {
+        let (mut client, mut phone) = pair_of_channels();
+        let entry = |id: String| CatalogEntry {
+            id,
+            name: "Morning".into(),
+            summary: String::new(),
+        };
+        let longest = "i".repeat(MAX_ID_CHARS);
+        let list = ServerMessage::Skills {
+            skills: vec![
+                entry(String::new()),
+                entry(longest.clone()),
+                entry("i".repeat(MAX_ID_CHARS + 1)),
+            ],
+            workflows: vec![],
+        };
+        let body = phone.seal(&list.to_bytes().unwrap()).unwrap();
+        let events = client.receive(&encode_record(Kind::Data, &body)).unwrap();
+        assert_eq!(
+            events,
+            vec![ClientEvent::Message(ServerMessage::Skills {
+                skills: vec![entry(longest)],
+                workflows: vec![],
+            })]
+        );
+    }
 }

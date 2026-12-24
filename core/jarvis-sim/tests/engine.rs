@@ -566,20 +566,26 @@ fn both_modes_agree_on_roles_labels_and_frames() {
 
 #[test]
 fn every_builtin_app_file_parses_and_validates() {
-    assert_eq!(APP_SOURCES.len(), 10);
+    assert_eq!(APP_SOURCES.len(), 16);
     let phone = SimPhone::new().unwrap();
     let ids = phone.app_ids();
     for id in [
         "acme",
+        "calendar",
+        "clock",
+        "contacts",
         "dialer",
         "home",
         "laden",
         "messages",
+        "music",
         "news",
         "notes",
         "passwords",
+        "reminders",
         "settings",
         "shop",
+        "shortcuts",
     ] {
         assert!(ids.contains(&id.to_owned()), "{id}");
     }
