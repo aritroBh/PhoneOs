@@ -105,9 +105,9 @@ extension AppModel {
 
     private func showWhatRuns() {
         if center.workflow != nil {
-            showingWorkflowRun = true
+            covers.show(.workflow)
         } else if center.session != nil {
-            showingRun = true
+            covers.show(.task)
         }
     }
 

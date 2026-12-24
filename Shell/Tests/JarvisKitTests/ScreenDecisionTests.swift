@@ -97,10 +97,17 @@ struct ScreenDecisionTests {
         #expect(step.core == .runSkill(skillId: leaving.id, args: [:]))
         #expect(library.warnings(for: WorkflowDraft(name: "W", steps: [step])).isEmpty)
 
-        // A value that the skill no longer asks for, in a workflow saved before.
-        let saved = try library.save(WorkflowDraft(name: "Old", steps: [StepDraft(kind: .runSkill, skillId: leaving.id, args: ["who": "Sam"])]))
+        // A value that the skill no longer asks for, in a workflow saved before. (It was saved with
+        // the value here; saving leaves such a value out now, so the {slot} goes from the skill
+        // afterwards, as when the owner edits the skill.)
+        let saved = try library.save(WorkflowDraft(name: "Old", steps: [StepDraft(kind: .runSkill, skillId: text.id, args: ["who": "Sam"])]))
+        var edited = SkillDraft(skill: text)
+        edited.triggers = ["text hello"]
+        try skills.save(edited)
         #expect(!library.warnings(for: saved).isEmpty)
-        #expect(library.warnings(for: WorkflowDraft(workflow: saved, skills: skills.skills)).isEmpty)
+        let opened = WorkflowDraft(workflow: saved, skills: skills.skills)
+        #expect(opened.steps[0].args.isEmpty)
+        #expect(library.warnings(for: opened).isEmpty)
     }
 
     // MARK: UI-12: whose words "Run again" starts
