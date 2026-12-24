@@ -1,0 +1,69 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+observation 4: dev.jarvis.app
+screen 440x956 pt, keyboard hidden
+nodes 60, XCUITest snapshot 87 ms
+types without a core role: Other×42
+note: fact probe fact-r23-snapshot-counter, capture 04: counter screen (this probe's capture: app.snapshot() and a screenshot)
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Jarvis" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          NavigationBar id=Snapshot counter {{0, 62}, {440, 106}}
+                            Button "Fact probes" id=BackButton {{20, 62}, {44, 44}}
+                            StaticText "Snapshot counter" {{20, 119.7}, {282, 40.7}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              Other(Other) {{0, 0}, {440, 956}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  StaticText "calls: 3" id=snapshot.counter {{186.8, 208}, {66.3, 26.3}}
+                                  Other(Other) "Counted element" id=snapshot.counted {{110, 266.3}, {220, 64}}
+                          Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 873}, {440, 83}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    TabBar "Tab Bar" {{0, 873}, {440, 83}}
+                      Other(Other) {{21, 873}, {398, 62}}
+                        Other(Other) {{21, 873}, {89.7, 54}}
+                        Other(Other) {{21, 873}, {398, 62}}
+                          Button "Playground" id=hand.tap {{25, 877}, {89.7, 54}} [selected]
+                            Image "Hand tapping, filled" id=hand.tap.fill {{56.7, 880.3}, {26.3, 30}}
+                          Button "Ask" id=message {{100.1, 877}, {89.7, 54}}
+                            Image "message" id=message.fill {{129.4, 883}, {30.7, 26}}
+                          Button "Skills" id=sparkles {{175.2, 877}, {89.7, 54}}
+                            Image "sparkle" id=sparkles {{206.8, 881}, {26, 30}}
+                          Button "Apps" id=square.grid.2x2 {{250.3, 877}, {89.7, 54}}
+                            Image "grid 2x2" id=square.grid.2x2.fill {{281.6, 884.3}, {27, 25}}
+                          Button "Control" id=slider.horizontal.3 {{325.3, 877}, {89.7, 54}}
+                            Image "edit" id=slider.horizontal.3 {{355.7, 885}, {29.3, 23.7}}
+                        Other(Other) {{21, 873}, {398, 62}}
+                        Other(Other) {{25, 877}, {89.7, 54}}
+                          Other(Other) {{25, 877}, {89.7, 54}}
+                            Other(Other) {{25, 877}, {89.7, 54}}
+                            Other(Other) {{25, 877}, {89.7, 54}}
+                              Other(Other) {{25, 877}, {89.7, 54}}
+                                Other(Other) {{25, 877}, {89.7, 54}}
+                                  Other(Other) {{25, 877}, {89.7, 54}}
+                                Other(Other) {{25, 877}, {89.7, 54}}
+                              Other(Other) {{25, 877}, {89.7, 54}}
+                  Other(Other) {{0, 873}, {440, 83}}
+                    Other(Other) {{0, 873}, {440, 83}}
+                      Other(Other) {{0, 873}, {440, 83}}
+                        Other(Other) {{0, 873}, {440, 83}}
+                          Other(Other) {{0, 873}, {440, 83}}
+                            Other(Other) {{0, 873}, {440, 83}}
+                        Other(Other) {{0, 873}, {440, 83}}
+                          Other(Other) {{0, 873}, {440, 83}}

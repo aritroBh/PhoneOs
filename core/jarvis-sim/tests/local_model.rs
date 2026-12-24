@@ -164,6 +164,8 @@ fn whatever_the_grammar_lets_a_model_write_is_read() {
     };
     let file = std::path::Path::new(&dir).join("Qwen3-0.6B-Q4_K_M.gguf");
     let model = LocalModel::open(&file, &options).unwrap();
+    // Not held to what iOS allows an app in the background: with its rests this takes minutes.
+    model.set_in_front(true);
     let mut finished = 0;
     for (elements, seeds) in [(3, 0..12), (150, 12..24)] {
         let offer = Offer {

@@ -1,0 +1,75 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: After Probe prompt: does com.apple.mobilesafari's tree hold the JavaScript dialog (SFDialogView?), with what roles?
+capture 10 (js-prompt): the raw tree of com.apple.mobilesafari by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 10: com.apple.mobilesafari
+screen 440x956 pt, keyboard hidden
+nodes 63, XCUITest snapshot 79 ms
+types without a core role: Other×44
+note: probe round 3 p6a-safari-page, capture 10: js-prompt
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) id=SafariWindow?View=Narrow&BarsKeptMinimized=false&UUID=0D635FBC-E15D-486B-AB21-1E65ACCC1215&UsingLoweredBar=true&IsSecure=false&IsTabBarAvailable=true {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+              Other(Other) {{0, 0}, {440, 62}}
+              ScrollView {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 102}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) id=TabDocument?IsLoadedUsingDesktopUserAgent=false&InReaderMode=false&UUID=275AEDB6-21F7-4AB0-947B-430F6544748D&IsPrivate=false&IsPageLoaded=true&WebViewProcessID=30935 {{0, 0}, {440, 956}}
+                  WebView id=WebView {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 62}, {440, 796}}
+                      Other(Other) id=SFDialogView {{20, 385.7}, {400, 149.0}}
+                        StaticText id=SFDialogViewMessageText {{20, 385.7}, {400, 54}}
+                          TextView value="Probe prompt text" {{20, 385.7}, {400, 54}}
+                            TextView "Probe prompt text" {{40, 401.7}, {138.0, 22}}
+                            Other(Other) "Vertical scroll bar, 1 page" value="0%" {{387, 385.7}, {30, 54}}
+                              Other(Other) {{414, 388.7}, {3, 48}}
+                            Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{20, 409.7}, {400, 27}}
+                              Other(Other) {{23, 433.7}, {394, 3}}
+                        TextField value="x" {{40, 439.7}, {360, 36}}
+                        Button "Cancel" {{297, 491.7}, {53, 33.0}}
+                          StaticText "Cancel" {{297, 497.7}, {53, 21.0}}
+                        Button "OK" {{370, 491.7}, {30, 33.0}}
+                          StaticText "OK" {{372.7, 497.7}, {25, 21.0}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+          Other(Other) id=CapsuleViewController {{0, 0}, {440, 956}}
+            Other(Other) {{0, 858}, {440, 98}}
+              Other(Other) {{0, 858}, {440, 98}}
+                Other(Other) {{0, 858}, {440, 98}}
+                  Other(Other) {{0, 858}, {440, 98}}
+                    Other(Other) {{0, 858}, {440, 98}}
+                      Other(Other) {{0, 858}, {440, 98}}
+                        Other(Other) {{0, 858}, {440, 98}}
+                    Other(Other) {{0, 858}, {440, 98}}
+                      Other(Other) {{0, 858}, {440, 98}}
+              Other(Other) {{34, 874}, {48, 48}}
+                Other(Other) {{34, 874}, {48, 48}}
+                  Button "Back" id=BackButton {{34, 874}, {48, 48}} [disabled]
+              Other(Other) {{90, 874}, {260, 48}}
+                Other(Other) {{90, 874}, {260, 48}}
+                  Other(Other) {{90, 874}, {260, 48}}
+                    Other(Other) id=CapsuleNavigationBar?isSelected=true&isDistractionControlOverlayUp=false {{90, 874}, {260, 48}} [selected]
+                      Button "Page Menu" id=MoreMenuButton {{90, 874}, {48, 48}}
+                        StaticText {{90, 874}, {0, 0}} [hidden]
+                      TextField "Address" value="‎127.0.0.1" id=TabBarItemTitle {{187, 888}, {66, 20.3}}
+                      Button "refresh" id=ReloadButton {{319.3, 887.3}, {17.7, 21.7}}
+              Other(Other) {{358, 874}, {48, 48}}
+                Other(Other) {{358, 874}, {48, 48}}
+                  Button "Tabs" id=TabOverviewButton {{358, 874}, {48, 48}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
