@@ -37,17 +37,22 @@ public final class JarvisRunnerClient: PhoneRunner {
         public var commandTimeout: Duration
         /// A connection unused this long is replaced before the next call.
         public var idleRetire: Duration
+        /// How often a runner that serves another connection is asked again, 40 ms apart. The
+        /// connection this client let go a moment ago holds the slot for a few milliseconds.
+        public var busyTries: Int
 
         public init(
             connectTimeout: Duration = .seconds(5),
             readTimeout: Duration = JarvisRunnerTiming.clientRead,
             commandTimeout: Duration = JarvisRunnerTiming.clientCommand,
-            idleRetire: Duration = JarvisRunnerTiming.clientIdleRetire
+            idleRetire: Duration = JarvisRunnerTiming.clientIdleRetire,
+            busyTries: Int = 10
         ) {
             self.connectTimeout = connectTimeout
             self.readTimeout = readTimeout
             self.commandTimeout = commandTimeout
             self.idleRetire = idleRetire
+            self.busyTries = busyTries
         }
     }
 
@@ -239,6 +244,7 @@ public final class JarvisRunnerClient: PhoneRunner {
         let startedMs = clock()
         let notAfterMs = startedMs &+ limit.wholeMilliseconds
         var retried = false
+        var busy = 0
         while true {
             let connection: Connection
             do {
@@ -247,9 +253,8 @@ public final class JarvisRunnerClient: PhoneRunner {
                 // The runner serves one connection and closes others at once, and the one this
                 // client let go a moment ago may still hold the slot there. Nothing of the
                 // request has left yet, so it may be asked again, a command too.
-                guard clock() &- startedMs < min(Self.busyPatienceMs, limit.wholeMilliseconds) else {
-                    throw JarvisRunnerError.unreachable(error.description)
-                }
+                busy += 1
+                guard busy <= configuration.busyTries else { throw JarvisRunnerError.unreachable(error.description) }
                 try await Task.sleep(for: Self.busyPause)
                 continue
             }
@@ -281,8 +286,7 @@ public final class JarvisRunnerClient: PhoneRunner {
         }
     }
 
-    /// How long a call goes on asking a runner that serves another connection, and how often.
-    static let busyPatienceMs: UInt64 = 1_000
+    /// Between two questions to a runner that serves another connection.
     private static let busyPause: Duration = .milliseconds(40)
 
     /// Whether a call that failed with `error` may be made again on a fresh connection:

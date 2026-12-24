@@ -815,7 +815,7 @@ struct JarvisRunnerTests {
         // another task. The runner served the old call to its end and answered the new
         // connection "busy", so the new task ended with "Could not read the screen".
         let fake = TypedFakeRunner()
-        fake.state.withLock { $0.snapshotDelay = .seconds(30) }
+        fake.state.withLock { $0.snapshotDelay = .seconds(1_800) }
         let events = EventLog()
         let server = makeServer(fake, events: events)
         // Its stream learns of the peer's end only from a read, like the one on the phone.
@@ -826,17 +826,17 @@ struct JarvisRunnerTests {
         abandoned.cancel()
         await #expect(throws: (any Error).self) { _ = try await abandoned.value }
 
+        // The old call would go on for half an hour: an answer shows that it was not waited for.
         fake.state.withLock { $0.snapshotDelay = nil }
-        let started = ContinuousClock.now
         _ = try await client.snapshot(includeScreenshot: false)
-        #expect(ContinuousClock.now - started < .seconds(10), "the new call waited for the old one")
         #expect(try await client.lockState() == .unlocked)
     }
 
     @Test("a runner that is busy for a moment is asked again; one that stays busy is an error, and no command is sent")
     func busyRunner() async throws {
         let fake = TypedFakeRunner()
-        let server = makeServer(fake)
+        let events = EventLog()
+        let server = makeServer(fake, events: events)
         let holder = makeClient(PipeConnector(server))
         #expect(try await holder.lockState() == .unlocked)
         let second = makeClient(PipeConnector(server))
@@ -846,8 +846,10 @@ struct JarvisRunnerTests {
         }
         #expect(fake.state.withLock { $0.commands.isEmpty })
         // Busy for a moment: the command arrives, once.
-        let tap = Task { try await second.perform(.tap(x: 1, y: 2)) }
-        try await Task.sleep(for: .milliseconds(100))
+        let refusals = events.events.withLock { $0.filter { $0 == .refusedBusy }.count }
+        let patient = makeClient(PipeConnector(server), configuration: .init(busyTries: 1_000))
+        let tap = Task { try await patient.perform(.tap(x: 1, y: 2)) }
+        try await eventually("it was refused") { events.events.withLock { $0.filter { $0 == .refusedBusy }.count } > refusals }
         await holder.disconnect()
         #expect(try await tap.value.ok)
         #expect(fake.state.withLock { $0.commands.count } == 1)
