@@ -64,6 +64,8 @@ enum JarvisIcon: String, CaseIterable {
     case pause = "pause.fill"
     case stepBack = "backward.frame.fill"
     case stepForward = "forward.frame.fill"
+    case back = "chevron.left"
+    case setup = "checklist"
 
     /// The symbol as an image (scale it with `.font(.system(size:))`).
     var image: Image { Image(systemName: rawValue) }

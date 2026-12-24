@@ -75,7 +75,14 @@ struct ControlView: View {
                         // [on-device model] row
                         // [background] row
                         // [native tools] row
-                        // [setup] row
+                        RowDivider()
+                        NavigationLink {
+                            SetupView()
+                        } label: {
+                            NavRow(icon: .setup, title: "Setup", detail: model.setup.shortSummary.text)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.setup")
                         // [voice background] row
                         RowDivider()
                         Button {
@@ -162,7 +169,6 @@ struct ControlView: View {
                     // [on-device model] section
                     // [background] section
                     // [native tools] section
-                    // [setup] section
                     // [voice background] section
                     VStack(alignment: .leading, spacing: 8) {
                         SectionLabel(text: "How careful")

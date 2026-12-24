@@ -36,6 +36,16 @@ struct AskView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(isPresented: $showingActivity) { ActivityView() }
         }
+        .onChange(of: model.unstartedText, initial: true) { _, words in takeBack(words) }
+        .task { await model.setup.watch() }
+    }
+
+    /// The words of a task that did not start because something is missing come back into the
+    /// field, unless the owner is already writing something else.
+    private func takeBack(_ words: String?) {
+        guard let words else { return }
+        if text.isEmpty { text = words }
+        model.unstartedText = nil
     }
 
     private var content: some View {
@@ -85,7 +95,7 @@ struct AskView: View {
                         .accessibilityIdentifier("ask.setupError")
                     }
                     StorageCard()
-                    // [setup] card
+                    SetupCard()
                     if !suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")

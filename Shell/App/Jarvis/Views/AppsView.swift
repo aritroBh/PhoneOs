@@ -62,7 +62,7 @@ struct AppsView: View {
                             .accessibilityIdentifier("apps.runnerHelp")
                     }
                     Button {
-                        Task { await model.checkConnections() }
+                        Task { await model.checkConnections(byTouch: true) }
                     } label: {
                         Text("Check again")
                     }

@@ -109,7 +109,6 @@ targets:
         # [on-device model] keys
         # [background] keys
         # [native tools] keys
-        # [setup] keys
         # [voice background] keys
     settings:
       base:
@@ -131,7 +130,6 @@ targets:
       # [on-device model] dependencies
       # [background] dependencies
       # [native tools] dependencies
-      # [setup] dependencies
       # [voice background] dependencies
 
   # [background] targets
