@@ -33,6 +33,10 @@ public struct AppAccess: Sendable, Equatable, Identifiable {
     public var appActions: [String]
     /// Names of registered native tools that act in this app.
     public var directTools: [String]
+    /// The group of Connections that has tools for this app.
+    public var connection: ConnectionGroup?
+    /// The owner has it on. (Without tools all the same, iOS does not allow it.)
+    public var connectionIsOn = false
 
     public var id: String { bundleId }
 
@@ -45,6 +49,17 @@ public struct AppAccess: Sendable, Equatable, Identifiable {
         case .appActions: !appActions.isEmpty && screen
         case .direct: !directTools.isEmpty && screen
         }
+    }
+
+    /// What each tool way is good for in this app, in the owner's words.
+    public func words(for way: Way) -> String {
+        let tools = way == .direct ? directTools : way == .appActions ? appActions : []
+        if !tools.isEmpty {
+            let steps = tools.map { ToolWording.step($0) ?? $0 }
+            return (steps.prefix(1) + steps.dropFirst().map { $0.prefix(1).lowercased() + $0.dropFirst() }).joined(separator: ", ") + "."
+        }
+        guard way == .direct, let connection else { return "None for this app." }
+        return connectionIsOn ? "Stopped by iOS. See \(connection.title) in Connections." : "Off. You can turn \(connection.title) on in Connections."
     }
 
     /// The open ways, for VoiceOver ("Ways in: screen, app actions").
@@ -81,13 +96,16 @@ public enum AppAccessCatalog {
         }
         return order.map { id in
             let own = tools.filter { $0.app.map { matches($0, id) || matches(id, $0) } ?? false }
+            let connection = ConnectionGroup.allCases.first { $0.app == id }
             return AppAccess(
                 bundleId: id,
                 name: names[id] ?? id,
                 trust: settings.trust(for: id),
                 deniedByCore: coreDeniedApps.contains { matches(id, $0) },
                 appActions: own.filter { $0.tier == .shortcut }.map(\.name),
-                directTools: own.filter { $0.tier == .native }.map(\.name)
+                directTools: own.filter { $0.tier == .native }.map(\.name),
+                connection: connection,
+                connectionIsOn: connection.map(settings.connections.isOn) ?? false
             )
         }
     }

@@ -20,7 +20,7 @@ public final class ReadinessList {
     }
 
     /// Looks at `ids` (`nil`: at every check) and returns the report when each has answered or
-    /// used up its time. A check that did not answer counts as not ready (`noAnswer`); should
+    /// used up its time. A check that did not answer counts as not ready (`unanswered`); should
     /// its answer still come, it shows then.
     @discardableResult
     public func look(at ids: Set<ReadinessCheckID>? = nil) async -> ReadinessReport {
@@ -29,7 +29,7 @@ public final class ReadinessList {
         let waits = chosen.map { check in
             let look = looks[check.id] ?? begin(check)
             return Task { @MainActor [weak self] in
-                if await value(of: look, within: check.timeLimit) == nil { self?.found(.noAnswer, for: check.id) }
+                if await value(of: look, within: check.timeLimit) == nil { self?.found(check.unanswered, for: check.id) }
             }
         }
         for wait in waits { await wait.value }
@@ -54,6 +54,12 @@ public final class ReadinessList {
         // A look that began before the owner's answer may still report what was before it.
         if let before = looks[id] { _ = await value(of: before, within: check.timeLimit) }
         await look(at: [id])
+    }
+
+    /// Takes over what somebody else found out about check `id` meanwhile (the app keeps an eye on
+    /// the runner while it is in front).
+    public func note(_ state: ReadinessState, for id: ReadinessCheckID) {
+        found(state, for: id)
     }
 
     private func begin(_ check: any ReadinessCheck) -> Task<Void, Never> {

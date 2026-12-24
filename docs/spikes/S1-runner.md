@@ -19,7 +19,7 @@ Do this after S6. Work from top to bottom: each step answers what the next one n
 | 3 | Only if the runner stayed in front in 1 or 2: start it again and swipe to the Home Screen at once | Does Jarvis open within a minute? | Go on with `--through-xcode` |
 | 4 | Tap the runner's icon while it runs | Its title; does Jarvis stay as it was? Then "Open Jarvis" | |
 | 4a | Type a few words into Jarvis without sending them. Close the runner in the app switcher and tap its icon | Are the words still there? (Jarvis must not be started again: both keep the key) | Go on |
-| 5 | Jarvis > Apps > Connections | The Runner tile, word for word | The sentence under it |
+| 5 | Jarvis > Apps > Runner and model | The Runner tile, word for word | The sentence under it |
 | 6 | Close Jarvis in the app switcher, open it by its icon | Is it "Connected" again by itself, and after how many seconds? | Runner > Open Jarvis |
 | 7 | Ask for "Open Settings and turn on Dark Mode" (needs a model, `docs/MODEL-EVAL.md`), then the same kind of task in Safari and in one app from the App Store | Per app: opened, tapped, typed, scrolled; what the Live view showed | Which step failed, and its text |
 | 8 | Use other apps for 10 minutes, then look at step 5 again | Connected? | Title of the runner's screen |
