@@ -19,7 +19,7 @@ use jarvis_remote::{
     AuditEvent, ClientEvent, ClientMessage, CloseReason, DenyReason, HubEffect, HubError,
     LocalEvent, RemoteClient, RemoteHub, RemotePermissions, Secret32, ServerMessage, ViewerRequest,
     LOCKOUT_BASE_MS, LOCKOUT_THRESHOLD, MAX_DEVICES, PAIR_LOCKOUT_BUDGET_MS,
-    PENDING_CONFIRM_TTL_MS,
+    PENDING_CONFIRM_TTL_MS, PING_INTERVAL_MS,
 };
 
 /// Every request a device can make, with a task running and a question pending.
@@ -241,9 +241,11 @@ fn removing_a_pending_device_or_letting_it_expire_deletes_it() {
     let (mut link, creds) = rig.pair_pending("Forgotten");
     let expires = rig.hub.pending_devices()[0].expires_at_ms.unwrap();
     assert_eq!(expires, rig.now + PENDING_CONFIRM_TTL_MS);
-    // Kept alive with pings until just before the deadline: still pending.
-    while rig.now + 60_000 < expires {
-        rig.now += 60_000;
+    // Kept alive with pings until just before the deadline: still pending. (One a minute
+    // was enough while the phone waited 120 s for a silent device; it waits 60 s now, and
+    // devices ping every 15 s.)
+    while rig.now + PING_INTERVAL_MS < expires {
+        rig.now += PING_INTERVAL_MS;
         let (_, msgs) = rig.request(&mut link, ClientMessage::Ping);
         assert_eq!(msgs, vec![ServerMessage::Pong]);
     }

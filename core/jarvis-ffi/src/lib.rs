@@ -95,8 +95,9 @@ pub use llm::{
     LocalModelTemplate, LocalReply, LocalRequest, LocalStop, PrefixReuse,
 };
 pub use remote::{
-    never_remote_approve, new_device_remote_permissions, remote_min_entropy_len,
-    remote_protocol_version, remotely_approvable, JarvisRemoteClient, JarvisRemoteHub,
+    never_remote_approve, new_device_remote_permissions, remote_heartbeat, remote_min_entropy_len,
+    remote_phone_recognised, remote_protocol_version, remote_task_problem, remotely_approvable,
+    JarvisRemoteClient, JarvisRemoteHub,
 };
 pub use runner_channel::{
     runner_protocol_version, JarvisRunnerClientChannel, JarvisRunnerServerChannel,

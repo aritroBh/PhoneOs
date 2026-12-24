@@ -92,7 +92,7 @@ public struct InstallationCheck: ReadinessCheck {
     public let id = ReadinessCheckID.installation
     public let title: SetupText = "Installation"
     public let noun: SetupText = "a fresh installation"
-    public let purpose: SetupText = "With a free Apple ID an installation runs for seven days and then has to be renewed from your Mac."
+    public let purpose: SetupText = "With a free Apple ID an installation runs for seven days, and then it has to be renewed."
     public let needs = ReadinessNeeds(helpful: [.task])
 
     private let end: @Sendable () async -> Date?

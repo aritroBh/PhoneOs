@@ -194,6 +194,43 @@ fn the_request_id_crosses_the_ffi_both_ways() {
     assert_eq!(voice.status().unwrap().phase, VoicePhase::Idle);
 }
 
+/// A start that lacks something crosses the FFI as itself, with its own words.
+#[test]
+fn a_start_that_lacks_something_crosses_the_ffi() {
+    let voice = JarvisVoice::new(wake_on());
+    voice.step(5, VoiceEvent::Tick).unwrap();
+    let out = voice
+        .step(
+            10,
+            VoiceEvent::FinalTranscript {
+                text: "Hey Jarvis, open Settings".into(),
+            },
+        )
+        .unwrap();
+    let request = out
+        .iter()
+        .find_map(|e| match e {
+            VoiceEffect::StartTask { request, .. } => Some(*request),
+            _ => None,
+        })
+        .unwrap();
+    let out = voice
+        .step(
+            20,
+            VoiceEvent::RequestTask {
+                request,
+                event: VoiceTaskEvent::NotReady,
+            },
+        )
+        .unwrap();
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, VoiceEffect::Speak { text, .. }
+            if text == "I cannot start yet. The reason is on your phone.")),
+        "{out:?}"
+    );
+}
+
 /// The scene crosses the FFI: covered (inactive) keeps the wake word armed but a hands-free
 /// request starts nothing and says nothing; active again, it starts.
 #[test]

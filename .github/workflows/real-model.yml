@@ -5,7 +5,7 @@ name: real-model
 # Shell/scripts/real-model-qa.sh (the same command runs on a developer Mac). The results are in
 # docs/REAL-TASKS.md.
 #
-# One Mac at a time. The account has five places for Macs in all, and GitHub is short of
+# One Mac of a kind at a time. The account has five places for Macs in all, and GitHub is short of
 # Apple-silicon ones, so a push that changes the files of this test takes one Intel Mac, for an
 # hour at most. An Apple-silicon Mac (iOS 27 is only on those) is asked for by hand, or by
 # changing MACHINE's default below. Standard labels only: -large and -xlarge cost money.
@@ -47,7 +47,7 @@ on:
         default: "40"
 
 concurrency:
-  group: real-model-${{ github.ref }}
+  group: real-model-${{ github.ref }}${{ inputs.machine && inputs.machine != 'macos-26-intel' && format('-{0}', inputs.machine) || '' }}
   cancel-in-progress: false
 
 permissions:
