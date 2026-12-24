@@ -60,6 +60,16 @@ enum FrontProcess {
         return answer
     }
 
+    /// Every active application the accessibility client names now, in its order (`nil`: not
+    /// read), and which path answered: for the probes that look for the process behind a
+    /// system sheet.
+    static func activeIds() -> (ids: [String?], path: String) {
+        switch activeBundleIds() {
+        case .failure(let why): return (ids: [], path: "unavailable (\(why.reason))")
+        case .success(let reading): return (ids: reading.ids, path: reading.path)
+        }
+    }
+
     // MARK: - The steps (each one checked; any miss is `Unavailable`)
 
     private struct Unavailable: Error {

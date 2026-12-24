@@ -12,6 +12,9 @@ struct PlaygroundView: View {
         /// Probe round 3's screens (`ProbeFixtures3.swift`), behind one more row at the end.
         case probes3
         case probe3(Probe3Screen)
+        /// The sign-in probes' screens (`CredentialFixtures.swift`), behind the last row.
+        case credentials
+        case credential(CredentialScreen)
     }
 
     @State private var path: [Route] = []
@@ -26,6 +29,7 @@ struct PlaygroundView: View {
                 fixture("Alerts", .alerts, "playground.alerts")
                 fixture("Fact probes", .probes, "playground.probes")
                 fixture("Fact probes 3", .probes3, "playground.probes3")
+                fixture("Sign-in probes", .credentials, "playground.credentials")
             }
             .navigationTitle("Playground")
             .navigationDestination(for: Route.self) { route in
@@ -45,6 +49,8 @@ struct PlaygroundView: View {
                 case .probeCounter: ProbeCounterFixture()
                 case .probes3: Probes3Index()
                 case .probe3(let screen): Probe3Destination(screen: screen)
+                case .credentials: CredentialsIndex()
+                case .credential(let screen): CredentialDestination(screen: screen)
                 }
             }
         }

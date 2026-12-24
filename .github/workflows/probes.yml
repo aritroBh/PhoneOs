@@ -41,6 +41,8 @@ jobs:
               --only-testing JarvisUITests/TreeFactProbe3SystemTests
               --only-testing JarvisUITests/TreeFactProbe3UIKitTests
               --only-testing JarvisUITests/LockScreenProbeTests
+              --only-testing JarvisUITests/CredentialProbeTests
+              --sign-in-probes
     uses: ./.github/workflows/sim.yml
     with:
       image: ${{ matrix.os.image }}
