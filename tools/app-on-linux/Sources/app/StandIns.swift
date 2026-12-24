@@ -136,6 +136,39 @@ enum InstallationReminders { static func plan(_ reminders: [Installation.Reminde
 
 @MainActor enum Presented { static var isQuestion: Bool { false } }
 
+// MARK: The phone test
+
+@MainActor
+final class PhoneTestDevice: PhoneTestFacts, PhoneTestScreen {
+    static let meters = PhoneTestMeters(memory: { PhoneTestMemory(free: nil, used: 0) }, heat: { .nominal })
+    func installation() async -> [PhoneTestReading] { [] }
+    func chip() -> [PhoneTestReading] { [] }
+    func memoryLimits() -> [PhoneTestReading] { [] }
+    func heldShare(for duration: Duration) async -> Double? { nil }
+    var scene: AppScene { .front }
+    var isUnlocked: Bool { true }
+    var isCaptured: Bool { false }
+    var brightness = 1.0
+    func stayAwake(_ on: Bool) {}
+    var battery: Double? { nil }
+    var isCharging: Bool { true }
+}
+
+@MainActor
+final class PhoneTestNotifications: PhoneTestNotices {
+    static func removeCall() {}
+    func ask() async {}
+    func showBanner() async throws(PhoneTestProblem) { throw .notAllowed }
+    func removeBanner() async {}
+    func call(_ reason: PhoneTestCall) async {}
+}
+
+@MainActor
+final class PhoneTestExitCounter: PhoneTestExits {
+    init(news: @escaping @MainActor @Sendable () -> Void) {}
+    func counts() async -> PhoneTestExitCounts? { nil }
+}
+
 // MARK: The playground's states
 
 struct GalleryStates {

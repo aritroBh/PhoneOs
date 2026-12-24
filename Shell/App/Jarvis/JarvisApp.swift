@@ -79,6 +79,7 @@ struct RootView: View {
             model.sceneIsVisible(phase != .background)
         }
         .modifier(BackgroundScene(tab: $tab))
+        .modifier(PhoneTestScene())
         .setupScreens(tab: $tab)
         .modifier(OpenedBackupScene(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
             && !model.setup.isFirstRunOpen))

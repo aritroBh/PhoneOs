@@ -1170,7 +1170,9 @@ impl Session {
             fresh_looks: self.fresh_looks,
             stale_plans: self.stale_plans,
             screen_locked: self.screen_locked || matches!(self.state, State::AwaitingUnlock { .. }),
-            screen_hidden: self.own_hidden,
+            // The session has ended at a denied app (`on_observation`), but it was looked at.
+            screen_hidden: self.own_hidden
+                || check_app(&self.config.policy, &self.current.screen.app_bundle_id).is_denied(),
         }
     }
 

@@ -92,7 +92,7 @@ struct BackupRestoreTests {
         let before = new.everything
         restore.restore()
         #expect(new.everything == before && phones.changed == 0)
-        #expect(restore.problem == BackupProblem.outdated(try preview(restore)).message)
+        #expect(restore.problem == BackupProblem.outdated(try preview(restore)).message && restore.previews == 2)
         #expect(restore.choice.loosened.isEmpty && !restore.choice.routines && !restore.choice.pastTasks && restore.choice.skills)
         restore.restore()
         guard case .done = restore.step else { throw WrongStep(step: "\(restore.step)") }

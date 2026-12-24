@@ -58,6 +58,9 @@ struct LaunchOptions {
     /// `-jarvis-model-little-memory` (with `-jarvis-playground`): iOS gives Jarvis less memory
     /// than the models need.
     var modelLittleMemory: Bool
+    /// `-jarvis-phone-test-quick`: the phone test goes through its steps with short times and asks
+    /// for no permission.
+    var phoneTestQuick: Bool
     /// `-jarvis-seed-connections` (with `-jarvis-playground`): `NativeToolsDemo.connections`, as
     /// after some weeks of use.
     var seedConnections: Bool
@@ -95,6 +98,7 @@ struct LaunchOptions {
         modelNeeded = arguments.contains("-jarvis-model-needed")
         modelOnMobileData = arguments.contains("-jarvis-model-mobile-data")
         modelLittleMemory = arguments.contains("-jarvis-model-little-memory")
+        phoneTestQuick = arguments.contains("-jarvis-phone-test-quick")
         seedConnections = arguments.contains("-jarvis-seed-connections")
         realConnections = arguments.contains("-jarvis-real-connections")
         gallery = GalleryStates(arguments: arguments)
@@ -211,6 +215,8 @@ final class AppModel: ObservableObject {
     var skillChoice: SkillChoice?
     /// Finished tasks whose learned flow can become a skill: task text → flow id.
     private(set) var promotableFlows: [String: String] = [:]
+    /// What Activity calls the learned tasks: flow id → the owner's words.
+    private(set) var learnedNames: [String: String] = [:]
 
     // Workflows
     private(set) var workflowList: [Workflow] = []
@@ -297,6 +303,12 @@ final class AppModel: ObservableObject {
     /// Playground: the background UI tests' line.
     var backgroundQA = ""
 
+    // The phone test (PhoneTest/AppModel+PhoneTest.swift)
+    @ObservationIgnored private(set) lazy var phoneTest = makePhoneTest()
+    let phoneTestParts = PhoneTestParts()
+    /// What its screens show.
+    var phoneTestState = PhoneTestState()
+
     // Native tools, Shortcuts and Connections (AppModel+Tools.swift)
     let native: NativeToolkit
     /// What iOS allows, and what the owner's last touch on a switch came to.
@@ -344,7 +356,7 @@ final class AppModel: ObservableObject {
     private let memoryTransport = InMemoryRemoteTransport()
     /// Jarvis's own runner (docs/JARVIS-RUNNER.md), used when `settings.runnerKind` is
     /// `.jarvis`: one client (it reconnects by itself), its key in the Keychain.
-    private let ownRunner: JarvisRunnerClient
+    let ownRunner: JarvisRunnerClient
     /// Looks for it while Jarvis is in front (`watchRunner`).
     @ObservationIgnored private var runnerWatch: Task<Void, Never>?
     @ObservationIgnored private var seededRemote: InProcessRemote?
@@ -368,7 +380,7 @@ final class AppModel: ObservableObject {
     /// The one entry every task takes (Ask, Siri, Run now, workflow steps, paired devices).
     @ObservationIgnored private(set) lazy var center = TaskCenter(coordinator: coordinator, broker: broker, attention: UnlockNotifier(),
                                               settings: { [weak self] in self?.settings ?? JarvisSettings() },
-                                              settingsProblem: { [weak self] in self?.settingsGate.refusal },
+                                              settingsProblem: { [weak self] in self?.phoneTest.refusal ?? self?.settingsGate.refusal },
                                               modelProblem: { [weak self] in self?.modelProblem },
                                               missing: { [weak self] in await self?.missingBeforeStart($0) })
     @ObservationIgnored private(set) lazy var workflowRunner: WorkflowRunner = {
@@ -440,12 +452,17 @@ final class AppModel: ObservableObject {
         return service
     }()
 
-    /// The core's voice settings: the owner's, with the wake word on for the scripted UI test.
+    /// The core's voice settings: the owner's, with the wake word on for the scripted UI test and
+    /// off while the phone test runs.
     private var voiceSettings: VoiceSettings {
         var s = settings.voice
         if launch.playground && launch.voiceScripted { s.wakeWord = true }
+        if phoneTestState.isRunning { s.wakeWord = false }
         return s
     }
+
+    /// Something other than the owner's settings changed `voiceSettings`.
+    func voiceSettingsChanged() { voice.setSettings(voiceSettings) }
 
     @ObservationIgnored private lazy var away = AwayModeController(
         display: UIKitAwayDisplay(), acknowledged: settings.awayAcknowledged, proximity: settings.awayProximity
@@ -494,9 +511,11 @@ final class AppModel: ObservableObject {
         // (candidate R2, docs/JARVIS-RUNNER.md); kept in the Keychain, never logged.
         let ownRunnerKeys = ProvisionedRunnerKeySource(store: KeychainSecretStore(service: KeychainService.runner))
         var runnerKeyProblem: String?
+        // Whether the runner started this process, to give it a key.
+        var isByRunner = false
         if !launch.playground {
             do {
-                try ownRunnerKeys.adopt(environment: ProcessInfo.processInfo.environment)
+                isByRunner = try ownRunnerKeys.adopt(environment: ProcessInfo.processInfo.environment)
             } catch {
                 // The value is never repeated; the stored key (if any) stays.
                 runnerKeyProblem = "Jarvis's runner passed a key this build cannot use (\(error))."
@@ -608,6 +627,7 @@ final class AppModel: ObservableObject {
         Task { [weak self] in await self?.voice.start() }
         startPhoneModels()
         startBackground()
+        startPhoneTest(byRunner: isByRunner)
         if launch.playground && launch.seedConnections { settings.connections = NativeToolsDemo.connections }
         startSetup()
         startBackups()
@@ -874,7 +894,7 @@ final class AppModel: ObservableObject {
     /// The run view starts over: `run`, and an empty Live view, here and for the devices that
     /// may watch. Nothing of the run before stays with remote control.
     private func resetRun(to run: LiveRun = LiveRun(), framesEnabled: Bool = false) {
-        self.run.reset(to: run, viewer: coordinator.makeLiveView(framesEnabled: framesEnabled))
+        self.run.reset(to: run, viewer: coordinator.makeLiveView(settings: settings, framesEnabled: framesEnabled))
         remote.resetLiveView(to: self.run.viewer)
     }
 
@@ -1599,6 +1619,7 @@ final class AppModel: ObservableObject {
             checkSchedules()
             // An NWListener often fails while the app is suspended: listen again.
             if remote.ensureListening() { mirrorRemote() }
+            controller.cameToFront()
             watchRunner(true)
             refreshNotificationAccess()
             phoneModelsBecameActive()
@@ -1615,6 +1636,7 @@ final class AppModel: ObservableObject {
     }
 
     private func appWillTerminate() {
+        phoneTest.closing()
         away.appWillTerminate()
         awayPhase = away.phase
     }
@@ -1721,10 +1743,14 @@ final class AppModel: ObservableObject {
         refreshStorage()
         await readToolSpecs()
         // Takes longest and only Activity shows it: the rest does not wait for it.
-        let promotable = await Task.detached(priority: .userInitiated) { [promotableTasks, stores] in
-            promotableTasks.find(in: news.history, memoryJSON: news.memoryJSON, routines: news.memory.flows, skills: stores.value.skills.skills)
+        let (promotable, names) = await Task.detached(priority: .userInitiated) { [promotableTasks, stores] in
+            let skills = stores.value.skills.skills
+            let found = promotableTasks.find(in: news.history, memoryJSON: news.memoryJSON, routines: news.memory.flows, skills: skills)
+            return (found, LearnedTaskNames.make(news.memory.flows, tasks: found, history: news.history, skills: skills))
         }.value
-        if refreshes.isShown(number) { update(\.promotableFlows, to: promotable) }
+        guard refreshes.isShown(number) else { return }
+        update(\.promotableFlows, to: promotable)
+        update(\.learnedNames, to: names)
     }
 
     /// What Ask offers in playground mode; `nil` elsewhere (it offers past tasks).
@@ -1821,11 +1847,14 @@ final class AppModel: ObservableObject {
         let watch = ownRunnerWatch
         runnerWatch = Task { [weak self] in
             await watch.run(
-                skip: { [weak self] in await self?.isRunning ?? true },
+                skip: { [weak self] in await self?.usesRunner ?? true },
                 report: { [weak self] in await self?.showRunner($0) }
             )
         }
     }
+
+    /// A task or the phone test talks to the runner itself.
+    private var usesRunner: Bool { isRunning || phoneTestState.isRunning }
 
     private func showRunner(_ readiness: RunnerReadiness) {
         guard settings.runnerKind == .jarvis else { return }
