@@ -70,7 +70,8 @@ pub(crate) const MAX_TOOL_STRINGS: usize = 64;
 ///   that only names an item and its price is not: it opens the item); "Book"/"Order"/"Get"
 ///   with a price on screen is a `Purchase`. On a checkout screen (a price plus payment
 ///   wording such as "Total" or "Card ending"), every pressable element that is not
-///   plainly navigation is a `Payment`. Rows of a share sheet (a screen with AirDrop) send.
+///   plainly navigation is a `Payment`. Rows of a share sheet (a screen with AirDrop, but
+///   not one of Settings, where that is a setting) send.
 ///   "Save" on an account or settings screen is `AccountChange`. A pressable element (not a
 ///   tab or key) that is unlabeled, named by an unknown SF Symbol, or whose label the
 ///   tables cannot read (see `label_is_unreadable` and `label_is_foreign`) is at least
@@ -986,8 +987,10 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
         }
         // Review pass 37 (F7): on a share sheet a row stays on the device only when its
         // label is share-safe words alone (`Copy`, `Save Image`); a row naming a person or
-        // a device beside such a word (`Copy Anna's iPhone`) sends. Not in Settings, whose
-        // General page has a row named AirDrop; a share sheet there asks by the raw tree
+        // a device beside such a word (`Copy Anna's iPhone`) sends.
+        // Not in Settings: there "AirDrop" is a setting. Its General page has the word in
+        // Apple's introduction and in a row of its own, and every way through it asked. A share
+        // sheet over Settings asks for every press by what iOS says about the sheet
         // ([`crate::share_sheet_control`]).
         if plain_target
             && ctx.share_sheet
