@@ -55,3 +55,6 @@ pub use session::{
 pub use typing::{
     arrived_inside, check_typed, repair, same_when_formatted, MismatchKind, Repair, TypedVerdict,
 };
+
+#[cfg(test)]
+mod strength;
