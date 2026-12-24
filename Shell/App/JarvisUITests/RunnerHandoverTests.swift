@@ -44,6 +44,7 @@ final class RunnerHandoverTests: QATestCase {
         let first = PlayedRunner(runner: runner, secrets: secrets)
         try await waitUntilServing(first)
         XCTAssertEqual(first.log.all, [.starting, .openingJarvis, .serving])
+        try await leaveFirstRun(in: app)
         try await openApps(in: app)
         try await tile(in: app, says: "Connected")
         XCTAssertFalse(help.exists, "Jarvis still says how to start a runner it is connected to")

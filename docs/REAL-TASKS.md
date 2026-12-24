@@ -9,7 +9,7 @@ A task is a sentence a person would say. A local language model does it on the i
 | Part | What |
 |---|---|
 | Tests | `Shell/App/JarvisUITests/RealModelAgentTests.swift`: 20 tasks; what iOS holds is read in `RealModelPhone.swift` |
-| The whole product | `Shell/App/JarvisUITests/RealModelProductTests.swift`: three of the tasks typed into Jarvis itself |
+| The whole product | `Shell/App/JarvisUITests/RealModelProductTests.swift`: from just installed to the first task that worked, and two tasks typed into Ask |
 | Script | `Shell/scripts/real-model-qa.sh` (the same command in CI and on a Mac) |
 | Workflow | `.github/workflows/real-model.yml`: by hand, and on a push that changes these files; one Mac at a time |
 | Model | Qwen3.5-4B, Q4_K_M, 2.74 GB, `unsloth/Qwen3.5-4B-GGUF` at `e87f1764`, SHA-256 `00fe7986…11a4` (checked on every run) |
@@ -21,7 +21,7 @@ How a task is judged:
 - **The owner says yes only to what the task plainly contains** (`OwnersYes`): the apps the task needs, and changes that show the task's own words. Everything else is declined. Every question is recorded.
 - **No outside site.** The pages are served by the test on 127.0.0.1.
 
-In the whole product the test process plays the runner app and the owner. The runner opens Jarvis with its key, the server is chosen on Jarvis's own screen, the task is typed into Ask. From then on Jarvis works by itself, behind the app it drives; the owner allows its notifications, touches "Jarvis needs your OK.", answers on Jarvis's sheet, and opens Jarvis when it has gone to sleep. The task passes only if the end state is right, commands were sent while Jarvis was behind another app, and Jarvis's history holds the task with its result.
+In the whole product the test process plays the runner app and the owner. The runner opens Jarvis with its key; the owner goes through the first run (or leaves it for later), connects the server on Jarvis's own screen and starts the task there or types it into Ask. From then on Jarvis works by itself, behind the app it drives; the owner allows its notifications, touches "Jarvis needs your OK.", answers on Jarvis's sheet, and opens Jarvis when it has gone to sleep. A task passes only if the end state is right, commands were sent while Jarvis was behind another app, and Jarvis's history holds the task with its result.
 
 ## Machines
 

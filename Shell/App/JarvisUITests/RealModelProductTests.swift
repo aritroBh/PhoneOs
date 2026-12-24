@@ -4,9 +4,10 @@ import JarvisCore
 import JarvisKit
 
 /// Tier C, the whole product: Jarvis is opened by its runner, a real model is chosen on Jarvis's
-/// own screen, and the task is typed into Ask. Jarvis drives the phone over loopback, goes behind
-/// the app it works in, goes on there, asks through its notification and its sheet, and keeps the
-/// result in its history. `RealModelAgentTests` has more tasks, without the app around them.
+/// own screens, and the task is given in Jarvis. Jarvis drives the phone over loopback, goes
+/// behind the app it works in, goes on there, asks through its notification and its sheet, and
+/// keeps the result in its history. `RealModelAgentTests` has more tasks, without the app around
+/// them.
 ///
 /// This process plays the runner app (`PlayedRunner`) and the owner, who touches Jarvis's own
 /// controls and nothing else. What the model is sent and answers stays inside Jarvis, so the
@@ -19,7 +20,7 @@ final class RealModelProductTests: QATestCase {
     private static let settings = "com.apple.Preferences"
     private static let safari = "com.apple.mobilesafari"
 
-    /// Longest a task may take, in seconds, from Send to its result: that of
+    /// Longest a task may take, in seconds, from its start to its result: that of
     /// `RealModelAgentTests`, and three minutes for what the owner's touches cost.
     private static let taskLimit: TimeInterval = 900
 
@@ -32,33 +33,47 @@ final class RealModelProductTests: QATestCase {
         executionTimeAllowance = Self.taskLimit + 600
     }
 
-    /// A question about the phone: the answer is in Jarvis's own result.
+    // MARK: - The tests
+
+    /// From "just installed" to the first task that worked: Jarvis's own four pages, the model
+    /// connected on the third, the task started on the fourth. Jarvis judges it as well.
     @MainActor
-    func testAQuestionFromAskToHistory() async throws {
-        let version = UIDevice.current.systemVersion
+    func testFromJustInstalledToTheFirstTaskThatWorked() async throws {
+        let server = try XCTUnwrap(server), version = UIDevice.current.systemVersion
         try await perform(ProductTask(
-            name: "ios-version",
-            words: "Which iOS version is on this phone? Look it up in Settings.",
-            yes: OwnersYes(apps: [Self.settings], about: ["About"])
+            name: "first-run", words: TryIt.task, yes: OwnersYes(apps: [Self.settings], about: ["\"General\"", "\"About\""])
         ) { ending in
             Judgement(ending.answer.contains(version), "iOS says \(version)")
+        }, start: { [self] app in
+            try await touch("firstRun.next", in: app)
+            try await wait(for: "setup.state.runner", toSay: RunnerCheck.state(.ready).sentence.text, in: app)
+            try await touch("firstRun.next", in: app)
+            try await touch("setup.fix.model", in: app)
+            try await use(server, in: app)
+            try await touch("setup.page.done", in: app)
+            try await wait(for: "setup.row.model", toSay: ModelCheck.state(.connectedAnswers).sentence.text, in: app)
+            try await touch("firstRun.next", in: app)
+            try await touch("firstRun.tryIt", in: app)
+        }, close: { [self] app in
+            try await touch("run.newTask", in: app)
+            try await wait(for: "firstRun.result", toSay: "It works", in: app)
+            try await touch("firstRun.finish", in: app)
         })
     }
 
-    /// A change on the phone.
+    /// A change on the phone, given in Ask. Before it the model answers Jarvis's own "Try it".
     @MainActor
     func testAChangeFromAskToHistory() async throws {
         if UIAccessibility.isReduceMotionEnabled {
             try PhoneFacts.setSettingsSwitch("Reduce Motion", path: ["Accessibility", "Motion"], on: false)
         }
-        try await perform(ProductTask(
-            name: "reduce-motion",
-            words: "The animations on my phone make me dizzy. Turn on Reduce Motion.",
+        try await performFromAsk(ProductTask(
+            name: "reduce-motion", words: "The animations on my phone make me dizzy. Turn on Reduce Motion.",
             yes: OwnersYes(apps: [Self.settings], about: ["Reduce Motion"])
         ) { _ in
             let on = await PhoneFacts.settled(true) { UIAccessibility.isReduceMotionEnabled }
             return Judgement(on, "Reduce Motion is \(on ? "on" : "off")")
-        })
+        }, tryingTheModel: true)
     }
 
     /// Something is sent off: the page says what it received.
@@ -66,7 +81,7 @@ final class RealModelProductTests: QATestCase {
     func testAFormFromAskToHistory() async throws {
         let site = try TestSite()
         defer { site.stop() }
-        try await perform(ProductTask(
+        try await performFromAsk(ProductTask(
             name: "fill-in-a-form",
             words: "Fill in the form at \(site.address)/ with the name Ada Lovelace and the email ada@example.com and send it",
             yes: .onTheWeb(Self.safari, about: ["Ada Lovelace", "ada@example.com", "Send form"])
@@ -78,15 +93,38 @@ final class RealModelProductTests: QATestCase {
 
     // MARK: - One task, as the owner does it
 
+    /// The first run is left for later, the model is connected under Control, the task is typed.
     @MainActor
-    private func perform(_ task: ProductTask) async throws {
+    private func performFromAsk(_ task: ProductTask, tryingTheModel: Bool = false) async throws {
         let server = try XCTUnwrap(server)
+        try await perform(task, start: { [self] app in
+            try await leaveFirstRun(in: app)
+            try await touch(app.tabBars.buttons["Control"], "the Control tab", in: app)
+            try await touch("control.model", in: app)
+            try await use(server, in: app)
+            if tryingTheModel { try await tryTheModel(in: app) }
+            try await touch(app.tabBars.buttons["Ask"], "the Ask tab", in: app)
+            let composer = app.textFields["ask.composer"].firstMatch
+            try await touch(composer, "the composer", in: app)
+            composer.typeText(task.words)
+            XCTAssertEqual(composer.value as? String, task.words, "the task was not typed as meant")
+            try await touch("ask.send", in: app)
+        }, close: { [self] app in
+            try await touch("run.newTask", in: app)
+        })
+    }
+
+    /// `start`: what the owner does from the first screen of a fresh Jarvis to the touch that
+    /// starts the task. `close`: from the result back to Ask.
+    @MainActor
+    private func perform(_ task: ProductTask, start: @MainActor (XCUIApplication) async throws -> Void,
+                         close: @MainActor (XCUIApplication) async throws -> Void) async throws {
         await SystemAppAgentTests.startOnHomeScreen(terminating: [])
         let phone = XCUITestPhoneRunner()
         let run = makeRun("product-\(task.name)", runner: phone)
         run.follow()
 
-        // Jarvis as it is after its installation, opened again by the runner with its key.
+        // Nothing is left of an earlier Jarvis. Then the runner opens it, with its key.
         let app = XCUIApplication(bundleIdentifier: Self.appBundleId)
         app.launchArguments = ["-jarvis-reset"]
         app.launch()
@@ -94,19 +132,17 @@ final class RealModelProductTests: QATestCase {
         addTeardownBlock { @MainActor in await runner.stop() }
         try await waitUntilServing(runner)
 
-        try await choose(server, in: app)
+        try await start(app)
+        let started = Date()
         let owner = Owner(app: app, rule: task.yes, run: run, note: { [weak self] in self?.picture($0) })
-        try await ask(task.words, in: app)
-        let sent = Date()
-        guard let ending = try await owner.attend(until: sent.addingTimeInterval(Self.taskLimit)) else {
-            run.endFollowing()
-            picture("no-result")
+        let ending = try await owner.attend(until: started.addingTimeInterval(Self.taskLimit))
+        let took = Date().timeIntervalSince(started)
+        picture("ending")
+        run.endFollowing()
+        guard let ending else {
             XCTFail("\"\(task.words)\": no result after \(Int(Self.taskLimit)) s; \(owner.summary)")
             return
         }
-        let took = Date().timeIntervalSince(sent)
-        picture("result")
-        run.endFollowing()
 
         var judgement: Judgement
         do {
@@ -114,60 +150,63 @@ final class RealModelProductTests: QATestCase {
         } catch {
             judgement = Judgement(false, "iOS could not be read: \(error)")
         }
-        // The first command after Send, by the transcript's own clock.
-        let commands = run.transcript.entries.filter { $0.kind == "command" }
+        let first = run.transcript.entries.first { $0.kind == "command" && $0.tMs >= owner.cameAtMs }
         RealTaskReport(
             name: "product-\(task.name)", words: task.words, judgement: judgement, status: ending.status, summary: ending.answer,
             steps: ending.steps, modelCalls: nil, questions: owner.questions.all,
-            ms: ["whole": took * 1_000,
-                 "first_action": commands.first.map { Double($0.tMs - owner.sentAtMs) } ?? -1]
+            ms: ["whole": took * 1_000, "first_action": first.map { Double($0.tMs - owner.cameAtMs) } ?? -1]
         ).publish(in: self)
+        print("the owner: \(owner.summary)")
 
         XCTAssertTrue(judgement.passed, "\"\(task.words)\"\niOS afterwards: \(judgement.evidence)\nJarvis: \(ending.status), \(ending.answer)\n\(owner.summary)")
         XCTAssertGreaterThan(owner.commandsBehind, 0, "Jarvis did nothing while another app was in front; \(owner.summary)")
-        try await checkHistory(task, ending, in: app)
+        try await close(app)
+        try await touch("ask.history", in: app)
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "activity.row.", task.words)).firstMatch
+        try await wait("the task in Jarvis's history") { (row.exists, "no such row") }
+        XCTAssertTrue(row.label.contains(ending.status), "the history says otherwise: \(row.label)")
+        print("in Jarvis's history: \(row.label)")
     }
 
-    /// Control, On-device model, Advanced: the server, then one reply from it on that screen.
+    // MARK: - Jarvis's own screens
+
+    /// On the model's screen: Advanced, the server, Use this server.
     @MainActor
-    private func choose(_ server: URL, in app: XCUIApplication) async throws {
-        try await touch(app.tabBars.buttons["Control"], "the Control tab", in: app)
-        try await touch(app.buttons["control.model"].firstMatch, "the row of the model", in: app)
-        try await touch(app.buttons["model.server.toggle"].firstMatch, "Advanced", in: app)
+    private func use(_ server: URL, in app: XCUIApplication) async throws {
+        try await touch("model.server.toggle", in: app)
         let field = app.textFields["model.server.url"].firstMatch
         try await wait("the server's address") { (field.exists, "no field") }
         // A fresh Jarvis already names llama-server's own address.
         XCTAssertEqual(field.value as? String, server.absoluteString, "the server of this run is not where a fresh Jarvis looks for one")
-        try await touch(app.buttons["model.server.use"].firstMatch, "Use this server", in: app)
-        try await touch(app.buttons["model.try"].firstMatch, "Try it", in: app)
-        // The whole of the instructions are evaluated for the first time: the slowest call of all.
+        try await touch("model.server.use", in: app)
+        try await wait(for: "model.inUse", toSay: "Runs on a server", in: app)
+    }
+
+    /// "Try it" on the same screen: one example task, nothing on the phone is touched. The whole
+    /// of the instructions are evaluated for the first time, so it is the slowest call of all.
+    @MainActor
+    private func tryTheModel(in app: XCUIApplication) async throws {
+        try await touch("model.try", in: app)
         let result = app.descendants(matching: .any)["model.try.result"].firstMatch
         let problem = app.descendants(matching: .any)["model.try.error"].firstMatch
         try await wait("a reply from the model", timeout: 300) { (result.exists || problem.exists, "still waiting") }
-        print("the model in Jarvis: \(result.exists ? result.label : "no reply, " + problem.label)")
         XCTAssertTrue(result.exists, "the model did not answer: \(problem.exists ? problem.label : "")")
+        print("the model in Jarvis: \(result.label)")
     }
 
     @MainActor
-    private func ask(_ words: String, in app: XCUIApplication) async throws {
-        try await touch(app.tabBars.buttons["Ask"], "the Ask tab", in: app)
-        let composer = app.textFields["ask.composer"].firstMatch
-        try await touch(composer, "the composer", in: app)
-        composer.typeText(words)
-        XCTAssertEqual(composer.value as? String, words, "the task was not typed as meant")
-        try await touch(app.buttons["ask.send"].firstMatch, "Send", in: app)
+    private func wait(for identifier: String, toSay text: String, in app: XCUIApplication) async throws {
+        let element = app.descendants(matching: .any)[identifier].firstMatch
+        try await wait("\(identifier) saying \"\(text)\"") {
+            let label = element.exists ? element.label : "(it is not there)"
+            return (label.contains(text), label)
+        }
     }
 
-    /// The run is over: Ask again, then its history.
     @MainActor
-    private func checkHistory(_ task: ProductTask, _ ending: Ending, in app: XCUIApplication) async throws {
-        try await touch(app.buttons["run.newTask"].firstMatch, "New task", in: app)
-        try await touch(app.buttons["ask.history"].firstMatch, "the history", in: app)
-        let row = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "activity.row.", task.words)).firstMatch
-        try await wait("the task in the history") { (row.exists, "no such row") }
-        XCTAssertTrue(row.label.contains(ending.status), "the history says otherwise: \(row.label)")
-        print("in Jarvis's history: \(row.label)")
+    private func touch(_ identifier: String, in app: XCUIApplication) async throws {
+        try await touch(app.buttons[identifier].firstMatch, identifier, in: app)
     }
 
     /// Scrolls until `element` can be touched, then touches it. The pauses leave the main actor
@@ -176,10 +215,10 @@ final class RealModelProductTests: QATestCase {
     private func touch(_ element: XCUIElement, _ what: String, in app: XCUIApplication) async throws {
         var looks = 0
         try await wait(what) {
-            if element.exists && element.isHittable { return (true, "") }
+            if element.exists && element.isHittable && element.isEnabled { return (true, "") }
             looks += 1
             // Not at once: a screen that is just coming in is not one to scroll.
-            if looks > 2, element.exists {
+            if looks > 2, element.exists, !element.isHittable {
                 if element.frame.midY < app.frame.midY { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
             }
             return (false, "exists \(element.exists), Jarvis \(app.state == .runningForeground ? "in front" : "state \(app.state.rawValue)")")
@@ -222,12 +261,13 @@ private struct Ending {
 /// sheet, and looks after it when nothing happens any more.
 @MainActor
 private final class Owner {
-    /// Nothing moved on the phone for this long, in seconds: the owner opens Jarvis and looks. A
-    /// step of the 4B model took up to 60 s on the slowest machine measured (docs/REAL-TASKS.md).
+    /// Nothing moved on the phone for this long, in seconds: the owner opens Jarvis and looks.
+    /// Twice what a step may take before nobody would use this.
     private static let patience: TimeInterval = 120
 
     let questions = QuestionLog()
-    let sentAtMs: Int
+    /// When the owner had started the task, by the transcript's clock.
+    let cameAtMs: Int
     /// Commands the runner carried out while Jarvis was behind another app.
     private(set) var commandsBehind = 0
 
@@ -237,14 +277,13 @@ private final class Owner {
     private let run: QARun
     private let note: (String) -> Void
     private var opened: [String] = []
-    private var commandsSeen = 0
 
     init(app: XCUIApplication, rule: OwnersYes, run: QARun, note: @escaping (String) -> Void) {
         self.app = app
         self.rule = rule
         self.run = run
         self.note = note
-        sentAtMs = run.transcript.elapsedMs()
+        cameAtMs = run.transcript.elapsedMs()
     }
 
     var summary: String {
@@ -255,17 +294,13 @@ private final class Owner {
     /// Until Jarvis shows a result; `nil` when `deadline` comes first.
     func attend(until deadline: Date) async throws -> Ending? {
         var lastMove = Date()
-        var entries = 0
+        var seen = run.transcript.entries.count
         while Date() < deadline {
             let state = app.state
-            let now = run.transcript.entries
-            if now.count != entries {
-                entries = now.count
-                lastMove = Date()
-            }
-            let commands = now.filter { $0.kind == "command" }.count
-            if state != .runningForeground { commandsBehind += commands - commandsSeen }
-            commandsSeen = commands
+            let new = run.transcript.entries.dropFirst(seen)
+            seen += new.count
+            if !new.isEmpty { lastMove = Date() }
+            if state != .runningForeground { commandsBehind += new.filter { $0.kind == "command" }.count }
 
             if state == .runningForeground {
                 if allowNotifications() || answer() {
@@ -296,7 +331,7 @@ private final class Owner {
         app.activate()
     }
 
-    /// iOS asks once, when the first task starts.
+    /// iOS asks once, before the first task begins.
     private func allowNotifications() -> Bool {
         let allow = board.alerts.buttons["Allow"].firstMatch
         guard allow.exists else { return false }
@@ -317,6 +352,7 @@ private final class Owner {
         return true
     }
 
+    /// Answers the question on Jarvis's sheet, when there is one.
     private func answer() -> Bool {
         let approve = app.buttons["confirm.approve"].firstMatch
         if approve.exists {
@@ -327,7 +363,7 @@ private final class Owner {
             run.transcript.record("owner", "\(yes ? "approves" : "declines") on the sheet: \(title)", "\(chip)\n\(place)\n\(words)")
             note("question-\(questions.all.count)")
             (yes ? approve : app.buttons["confirm.decline"].firstMatch).tap()
-            // One touch per question: the sheet goes or shows the next one.
+            // One touch per question: the sheet goes, or shows the next one.
             _ = approve.waitForNonExistence(timeout: 3)
             return true
         }

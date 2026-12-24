@@ -49,6 +49,17 @@ extension QATestCase {
         XCTFail("timed out waiting for: \(what); last seen: \(last)")
     }
 
+    /// On a new phone the runner opens Jarvis at the first run, over the tabs. The owner does it
+    /// later; it does not come up by itself again.
+    @MainActor
+    func leaveFirstRun(in app: XCUIApplication) async throws {
+        let later = app.buttons["firstRun.later"].firstMatch
+        try await wait("the first run") {
+            (later.exists && later.isHittable, app.state == .runningForeground ? "Jarvis in front, no first run" : "state \(app.state.rawValue)")
+        }
+        later.tap()
+    }
+
     @MainActor
     func waitUntilServing(_ life: PlayedRunner) async throws {
         try await wait("the runner serves", timeout: 90) {
