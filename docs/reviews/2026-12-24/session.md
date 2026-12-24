@@ -5,7 +5,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | RUN-1 | high | A learned routine taps a switch without looking at its state: it does the opposite and reports success | reported |
-| RUN-2 | high | A command that was carried out but answered too late is recorded as failed: the routine learned from it leaves that step out, and a sent message is reported as not sent | in work (recovery); since `1b2f929` the model is told that it may have happened |
+| RUN-2 | high | A command that was carried out but answered too late is recorded as failed: the routine learned from it leaves that step out, and a sent message is reported as not sent | fixed in `f5f5572`; a tool that never answered is still a failed step for what is learned |
 | RUN-3 | high | `wait` counts as "something worked": after a declined purchase or a failed step the task still ends as Success, and the incomplete routine is learned | reported |
 | RUN-4 | high | A session in which the owner declined a step still teaches a routine under the same words: the next request "succeeds" without doing anything | reported |
 | RUN-5 | medium | The stuck counter runs over the whole task: a task with three equal rounds fails after two | reported |
