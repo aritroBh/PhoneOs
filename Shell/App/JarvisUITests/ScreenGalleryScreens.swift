@@ -111,6 +111,8 @@ enum GalleryScreens {
         .then("remote-confirm-device", .back, .show("remote.pending.0.confirm")),
         .then("controller-numbers", .tap("remote.pending.0.confirm"), .wait("remote.device.0"), .tap("remote.controlAnother"), .show("controller.checkMatched")),
         .then("controller-connected", pages: true, .tap("controller.checkMatched"), .gone("controller.check")),
+        // The other phone's Remote control goes off: after two tries its new address is asked for.
+        .then("controller-not-found", pages: true, .back, .turnOff("remote.enabled"), .tap("remote.controlAnother"), .wait("controller.newAddress")),
     ]
 
     static let activityAndAway: [GalleryScreen] = [

@@ -42,6 +42,8 @@ struct ControllerView: View {
                         if let question = state.question { QuestionCard(question: question, error: $error) }
                         taskCard
                         liveSection
+                    } else if state.offersNewAddress {
+                        addressCard
                     }
                     entriesSection
                     connectionButtons
@@ -56,10 +58,18 @@ struct ControllerView: View {
             model.controllerActivate()
             if deviceName.isEmpty { deviceName = model.controllerDefaultDeviceName }
             if !model.launch.playground && !state.isPaired { browser.start() }
+            takeBackTask()
         }
         .onDisappear { browser.stop() }
         .onChange(of: state.isPaired) { _, paired in
             if paired { browser.stop() }
+        }
+        .onChange(of: state.returnedTask) { _, _ in takeBackTask() }
+        .onChange(of: state.offersNewAddress, initial: true) { _, offered in
+            // Often only a part of it has changed: the owner corrects what was there.
+            guard offered, host.isEmpty, case .host(let known, let knownPort)? = state.address, !known.contains(":") else { return }
+            host = known
+            port = String(knownPort)
         }
         .confirmationDialog("Forget this phone?", isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { model.controllerForget() }
@@ -158,6 +168,16 @@ struct ControllerView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("controller.sharingNote")
             }
+            if let note = state.stopNote {
+                Label {
+                    Text(note).font(Theme.meta).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image.decorative(.warningOutline, size: Theme.iconCompact)
+                }
+                .foregroundStyle(Theme.warning)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("controller.stopNote")
+            }
             if let refusal = state.lastRefusal {
                 Label {
                     Text(refusal).font(Theme.meta).fixedSize(horizontal: false, vertical: true)
@@ -208,10 +228,7 @@ struct ControllerView: View {
                 }
                 .card(fill: Theme.raised, radius: Theme.radiusElement)
             }
-            field("Address", text: $host, prompt: "192.168.1.20", identifier: "controller.host")
-                .keyboardType(.numbersAndPunctuation)
-            field("Port", text: $port, prompt: "51234", identifier: "controller.port")
-                .keyboardType(.numberPad)
+            addressFields
             codeField
             field("This device's name", text: $deviceName, prompt: "Work iPad", identifier: "controller.deviceName",
                   capitalization: .words)
@@ -324,7 +341,7 @@ struct ControllerView: View {
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityIdentifier("controller.noStart")
             }
-            if state.canStop {
+            if state.isBusy {
                 Button {
                     error = model.controllerStop()
                 } label: {
@@ -335,6 +352,7 @@ struct ControllerView: View {
                     }
                 }
                 .buttonStyle(SecondaryButtonStyle())
+                .disabled(!state.canStop)
                 .accessibilityIdentifier("controller.stop")
             }
         }
@@ -345,7 +363,45 @@ struct ControllerView: View {
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty, state.canStartTask else { return }
         composerFocused = false
         error = model.controllerStart(text)
+        // It comes back when it did not reach that phone (`takeBackTask`).
         if error == nil { task = "" }
+    }
+
+    /// A task that phone refused or did not confirm goes back where it was typed, with the
+    /// reason. It is sent again only by a tap: it may be running there already.
+    private func takeBackTask() {
+        let why = state.returnedTask?.why
+        guard let text = model.controllerTakeReturnedTask() else { return }
+        task = task.isEmpty ? text : "\(text) \(task)"
+        error = why
+    }
+
+    // MARK: Where the phone is
+
+    /// The phone was not found where it was, nor by its announcement: the owner reads its
+    /// address there and types it here. The pairing stays.
+    private var addressCard: some View {
+        VStack(alignment: .leading, spacing: Theme.gap) {
+            Text("Is it at another address?").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+            Text("On that phone, open Control, then Remote control. It shows its address and port. You do not have to pair again.")
+                .font(Theme.meta)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            addressFields
+            Button("Connect") { error = model.controllerReconnect(host: host, port: port) }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(host.isEmpty || port.isEmpty)
+                .accessibilityIdentifier("controller.newAddress")
+        }
+        .padding(Theme.gutter)
+        .card()
+    }
+
+    @ViewBuilder private var addressFields: some View {
+        field("Address", text: $host, prompt: "192.168.1.20", identifier: "controller.host")
+            .keyboardType(.numbersAndPunctuation)
+        field("Port", text: $port, prompt: "51234", identifier: "controller.port")
+            .keyboardType(.numberPad)
     }
 
     // MARK: Live view

@@ -342,7 +342,7 @@ final class RemoteHarness {
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          configuration: DriverConfiguration = DriverConfiguration(),
-         network: (FakeNetwork, host: String)? = nil,
+         network: (HomeNetwork, host: String)? = nil,
          clock: (@Sendable () -> UInt64)? = nil) {
         base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, demoRunner: demoRunner,
                           configuration: configuration)

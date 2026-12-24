@@ -358,7 +358,9 @@ final class AppModel: ObservableObject {
             try? FileManager.default.removeItem(at: directory)
             // The paired devices live in the Keychain, not in the folder.
             if !launch.playground {
-                try? KeychainSecretStore().delete(RemoteControlService.secretKey)
+                for key in [RemoteControlService.secretKey, RemoteControlService.portKey] {
+                    try? KeychainSecretStore().delete(key)
+                }
                 try? KeychainSecretStore(service: Self.controllerKeychainService).delete(RemoteControllerModel.secretKey)
                 try? KeychainSecretStore(service: KeychainService.runner).delete(ProvisionedRunnerKeySource.secretKey)
             }
@@ -707,10 +709,12 @@ final class AppModel: ObservableObject {
     /// The Live view's real-screen frames (memory only).
     var viewerFrames: ViewerFrameStore { coordinator.viewerFrames }
 
-    /// A fresh Live view (a run starts, or the run view goes).
+    /// A fresh Live view (a run starts, or the run view goes), here and for the devices that
+    /// may watch: nothing of the run before stays with remote control.
     private func resetViewer(framesEnabled: Bool = false) {
-        viewer = LiveViewModel(framesEnabled: framesEnabled)
+        viewer = coordinator.makeLiveView(framesEnabled: framesEnabled)
         viewerTimeline = viewer.timeline
+        remote.resetLiveView(to: viewer)
     }
 
     /// Feeds one event to the Live view (one FFI call; while remote control is on the same
@@ -1001,10 +1005,15 @@ final class AppModel: ObservableObject {
         WorkflowLibrary.minutesUntilNextRun(of: workflow, at: LocalTime(date: now))
     }
 
+    /// Leaves the finished workflow's view; as with a task, the Live view goes with it.
     func dismissWorkflowRun() {
         guard !workflowRunner.isRunning else { return }
         showingWorkflowRun = false
+        // A task that began meanwhile keeps its own view.
+        guard center.session == nil else { return }
         live = LiveRun()
+        resetViewer()
+        coordinator.viewerFrames.removeAll()
     }
 
     // MARK: - Remote control
@@ -1175,6 +1184,24 @@ final class AppModel: ObservableObject {
     func controllerReconnect() {
         controller.reconnect()
         mirrorController()
+    }
+
+    /// Connects to the paired phone at the address the owner typed.
+    func controllerReconnect(host: String, port: String) -> String? {
+        switch RemotePhoneAddress.parse(host: host, port: port) {
+        case .success(let address):
+            controller.reconnect(at: address)
+            mirrorController()
+            return nil
+        case .failure(let problem):
+            return problem.description
+        }
+    }
+
+    /// The text of a task that did not reach the other phone, for the composer.
+    func controllerTakeReturnedTask() -> String? {
+        defer { mirrorController() }
+        return controller.takeReturnedTask()
     }
 
     func controllerDisconnect() {

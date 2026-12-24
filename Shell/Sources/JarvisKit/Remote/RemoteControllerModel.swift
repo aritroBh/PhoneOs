@@ -310,6 +310,20 @@ public final class RemoteControllerModel {
 
         public var isConnected: Bool { phase == .connected }
 
+        /// The phone was tried twice and not reached: the owner is asked whether it is at
+        /// another address now. (One failed try is common: a phone that wakes up.)
+        public var offersNewAddress: Bool {
+            switch phase {
+            case .connecting(let attempt): return attempt > 1
+            case .disconnected(let d):
+                switch d.reason {
+                case .byOwner, .refused, .pairingUnusable: return false
+                default: return d.attempts > 1 || !d.retrying
+                }
+            default: return false
+            }
+        }
+
         public var isBusy: Bool {
             if case .running = activity { return true }
             return false

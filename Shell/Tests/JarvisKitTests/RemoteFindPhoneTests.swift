@@ -12,7 +12,7 @@ import Testing
 struct RemoteFindPhoneTests {
     private static let home = "192.168.1.20"
 
-    private let network = FakeNetwork()
+    private let network = HomeNetwork()
 
     private func phone(_ name: String, at host: String = home) -> RemoteHarness {
         RemoteHarness(name, network: (network, host))
@@ -124,12 +124,15 @@ struct RemoteFindPhoneTests {
         c.dropConnectionForTesting()
         try await eventually("the device to give up") { c.state.phase == .disconnected(.init(reason: .gaveUp, retrying: false, attempts: 4)) }
 
+        #expect(c.state.offersNewAddress)
+
         // A typing mistake costs nothing: the next one works, and what was known is kept.
         c.reconnect(at: .host("192.168.1.78", port: port))
         try await eventually("no phone there") { c.state.phase == .disconnected(.init(reason: .gaveUp, retrying: false, attempts: 4)) }
         #expect(try PairedPhone.decode(#require(try secrets.read(RemoteControllerModel.secretKey))).address == .host(Self.home, port: port))
         c.reconnect(at: .host("192.168.1.77", port: port))
         try await eventually("the device back") { c.state.isConnected }
+        #expect(!c.state.offersNewAddress)
         #expect(r.service.devices.count == 1, "no second pairing")
         #expect(try PairedPhone.decode(#require(try secrets.read(RemoteControllerModel.secretKey))).address == .host("192.168.1.77", port: port))
     }

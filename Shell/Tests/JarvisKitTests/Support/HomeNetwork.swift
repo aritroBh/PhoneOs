@@ -8,7 +8,7 @@ import Testing
 /// themselves by name, and devices that dial. It does what the real one does to remote
 /// control: a phone that asks for no port gets another one each time, a port can be taken, an
 /// address can change. Every dial is written down, so a test can say who was never contacted.
-final class FakeNetwork: Sendable {
+final class HomeNetwork: Sendable {
     struct Phone {
         var host: String
         var name: String
@@ -96,9 +96,9 @@ final class FakeNetwork: Sendable {
 /// A phone's transport on the network: the in-memory one, at an address and a port.
 final class NetworkedTransport: RemoteTransport {
     private let inner: RecordingTransport
-    private let network: FakeNetwork
+    private let network: HomeNetwork
 
-    init(_ inner: RecordingTransport, on network: FakeNetwork) {
+    init(_ inner: RecordingTransport, on network: HomeNetwork) {
         self.inner = inner
         self.network = network
     }
@@ -122,7 +122,7 @@ final class NetworkedTransport: RemoteTransport {
 
 /// A device's side of the network.
 struct NetworkDialer: RemoteDialer {
-    let network: FakeNetwork
+    let network: HomeNetwork
 
     func dial(_ address: RemotePhoneAddress) async throws -> any RemoteConnection {
         guard let phone = network.dial(address), let port = phone.port, let endpoint = phone.transport.connect() else {
