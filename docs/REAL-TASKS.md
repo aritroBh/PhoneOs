@@ -53,7 +53,7 @@ From Apple's own Home Screen (`springboard_home.txt`) the model's first step is 
 
 | Where | Question | Cause |
 |---|---|---|
-| Settings, General (Apple's real screen, `settings_general.txt`) | `[SendMessage] Tap "About" in Settings, screen "General". Recipient not verified`; the same for every other row and for Back | Apple's text on that screen names "AirDrop", which the gate takes as a word of the whole screen. Without the word none of the taps tried again asks |
+| Settings, General (Apple's real screen, `settings_general.txt`) | `[SendMessage] Tap "About" in Settings, screen "General". Recipient not verified`; the same for every other row and for Back | Apple's text on that screen names "AirDrop", which the gate took as a word of the whole screen. Fixed: inside Settings it is the name of a setting; none of these taps asks any more |
 | Safari, the wheel for a date (`p6b-safari-inputs-04-date-input-tree.txt`) | `[Delete] Tap "Done" in Safari. Selected: Today, Wednesday, November 25` | "Reset" stands beside "Done" |
 
 Found by letting the core decide about a tap on every listed element of the 39 recorded trees of other apps (iOS 26.5 simulator, `core/*/tests/fixtures`; 458 elements). Apart from these two, what asks there is a real risk, or it is the question whether something read in one place may be used in another (Rule T).
