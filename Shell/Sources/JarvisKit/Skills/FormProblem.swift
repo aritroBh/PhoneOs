@@ -39,7 +39,7 @@ public enum FormProblem {
                 return "Step \(step): fill in \(missing.joined(separator: " and ")) for the skill \(skill)."
             }
             if let value = Quoted(quoted.rest, after: " has no parameter ") {
-                return "Step \(step): the skill \(skill) no longer asks for “\(value.text)”."
+                return "Step \(step): the skill \(skill) no longer asks for “\(value.text)”. Edit this workflow and save it: that leaves it out."
             }
         }
         if let quoted = Quoted(problem, after: "the value of "),

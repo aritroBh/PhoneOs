@@ -77,6 +77,8 @@ enum Theme {
     static let heroTile: CGFloat = 56
     static let appMiniTile: CGFloat = 24
     static let filterHeight: CGFloat = 36
+    /// A button at the end of a bar ("Stop"), as wide as its word at the normal text size needs.
+    static let barButtonWidth: CGFloat = 104
     static let dot: CGFloat = 8
 
     // MARK: Icon size roles (Astryx iconography), at the normal text size

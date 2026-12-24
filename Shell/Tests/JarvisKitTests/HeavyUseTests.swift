@@ -123,6 +123,27 @@ struct HeavyUseTests {
         #expect(last == TaskHistoryStore(fileURL: paths.history).load().map(\.id))
     }
 
+    @Test("a history file that somebody else replaced (a restored backup) or removed is read again at once")
+    func replacedHistory() throws {
+        let paths = JarvisPaths(directory: scratchDirectory("ledger-replaced"))
+        defer { try? FileManager.default.removeItem(at: paths.directory) }
+        let ledger = TaskLedger(paths: paths, files: DiskFiles())
+        for id in ["a", "b"] {
+            ledger.open(record(id))
+            ledger.close(record(id))
+        }
+        #expect(ledger.records().map(\.id) == ["b", "a"])
+        // As many entries, so that not even the length of the file tells.
+        try FileSwap.replace([paths.history.lastPathComponent: TaskHistoryStore.encoded([record("c"), record("a")])], in: paths)
+        #expect(ledger.records().map(\.id) == ["c", "a"], "a task the file has lost is still shown")
+        ledger.open(record("d"))
+        ledger.close(record("d"))
+        #expect(ledger.records().map(\.id) == ["d", "c", "a"])
+        try FileManager.default.removeItem(at: paths.history)
+        #expect(ledger.records().isEmpty)
+        #expect(ledger.problem == nil)
+    }
+
     @Test("a history that cannot be read yet is not taken for an empty one")
     func unreadableHistoryIsReadAgain() throws {
         let paths = JarvisPaths(directory: scratchDirectory("ledger-locked"))

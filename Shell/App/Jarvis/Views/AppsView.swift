@@ -16,6 +16,7 @@ struct AppsView: View {
             VStack(alignment: .leading, spacing: 24) {
                 ScreenTitle(title: "Apps", subtitle: "Jarvis works in an app through its screen, as you do. Some apps also offer quicker ways.",
                             identifier: "apps.title")
+                UnsavedRulesNote()
 
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     WaysLegend()

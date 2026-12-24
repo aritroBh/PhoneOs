@@ -30,6 +30,7 @@ struct ControlView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     ScreenTitle(title: "Control", subtitle: "What Jarvis may do. Only you can change it.",
                                 identifier: "control.title")
+                    UnsavedRulesNote()
 
                     if let warning = model.notificationAccess.warning {
                         // Same look as the rules problem on Ask.
@@ -61,6 +62,14 @@ struct ControlView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.activity")
+                        RowDivider()
+                        NavigationLink {
+                            PhoneTestView()
+                        } label: {
+                            NavRow(icon: .phoneTest, title: "Phone test", detail: "What this iPhone can do")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.phoneTest")
                         if model.launch.showsPlayground {
                             // The Playground tab takes the Workflows slot in QA builds.
                             RowDivider()
