@@ -201,6 +201,10 @@ final class SetupUITests: QATestCase {
             app.buttons["setup.page.done"].tap()
             XCTAssertTrue(app.staticTexts["setup.guide.title"].waitForNonExistence(timeout: 10), "the page about \(check) stayed")
         }
+        reach("setup.fix.connections", in: app)
+        require(app.staticTexts["connections.title"], "the page with the connections", in: app)
+        app.buttons["setup.page.done"].tap()
+        XCTAssertTrue(app.staticTexts["connections.title"].waitForNonExistence(timeout: 10), "the page with the connections stayed")
         reach("setup.fix.away", in: app)
         require(app.staticTexts["setup.away.title"], "the page about Away mode", in: app)
         reach("setup.away.read", in: app)
@@ -234,6 +238,17 @@ final class SetupUITests: QATestCase {
         require(app.staticTexts["setup.title"], "the Setup page", in: app)
         reach("setup.fix.runner", in: app)
         expect("setup.guide.title", says: SetupGuide.runner.title.text, in: app)
+    }
+
+    /// The same for a skill started on its own page: the reason and its button are on Ask.
+    @MainActor
+    func testASkillWithSomethingMissingSaysSo() {
+        let app = launch(SetupFixture.fresh, extra: ["-jarvis-seed-examples"])
+        openTab("Skills", in: app)
+        reach("skills.row.send-the-shopping-list", in: app)
+        reach("skill.detail.run", in: app)
+        expect("ask.setup.text", says: "Your task did not start. Two things are missing: the runner and a model.", in: app)
+        XCTAssertFalse(app.staticTexts["skill.args.title"].exists, "values were asked for a task that cannot start")
     }
 
     /// At the largest text size a suggested task is far below the card: a start that came to
