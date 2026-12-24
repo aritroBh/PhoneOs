@@ -6,7 +6,7 @@ One attacker went through the landing of the install work (`32ecb51..46bd7fe`) a
 |---|---|---|---|
 | INST-1 | medium | The key that opens the runner for good is written into XCTest's records on the Mac, and perhaps into the iPhone's log | in work (runner attacker) |
 | INST-2 | medium | A run by Xcode keeps every text Jarvis types and every address it opens in a log the owner is asked to send | fixed in 702d04e |
-| INST-3 | medium | Another app can get Jarvis started again, with whatever runs in it | in work (runner attacker) |
+| INST-3 | medium | Another app can get Jarvis started again, with whatever runs in it | in work: a, b and c fixed (a program without the key keeps nobody out, Jarvis looks until it has found the runner, a crowded port restarts nothing); d with the install agent |
 | INST-4 | medium | The script installs on somebody else's iPhone | fixed in 702d04e |
 | INST-5 | medium | A command to paste holds the iPhone's name unquoted, so a phone's name can run on the Mac | fixed in 702d04e |
 | INST-6 | medium | Logs the owner is asked to send hold their Apple ID | fixed in 702d04e |
@@ -14,16 +14,16 @@ One attacker went through the landing of the install work (`32ecb51..46bd7fe`) a
 | INST-8 | medium | A stranger's store app with the id from the source would be handed the runner's key | in work (runner attacker) |
 | INST-9 | medium | No iPhone build could end green: the check refuses the runner's package because of its debug symbols | fixed in 879427e |
 | INST-10 | low | The guide has no line for five messages, and blames the wrong cause for one | in work (runner attacker) |
-| INST-11 | low | A runner whose one connection is taken is shown as "Not running" | in work (runner attacker) |
+| INST-11 | low | A runner whose one connection is taken is shown as "Not running" | fixed: Jarvis gets through; when it does not, "Kept busy" |
 | INST-12 | low | Two iPhones with one name cannot be told apart | fixed in 702d04e |
 | INST-13 | low | A changed `Config/Local.xcconfig` is not built | fixed in 702d04e |
 | INST-14 | low | Sources from a .zip inside another git folder are never built again | fixed in 702d04e |
 | INST-15 | low | A settings file in another encoding ends the script with a bare Python line | fixed in 702d04e |
 | INST-16 | low | Control characters go from a log to the terminal | fixed in 702d04e |
 | INST-17 | low | The package check accepts packages that cannot start | fixed in 702d04e |
-| INST-18 | low | A full screenshot at every look, thrown away when nobody asked | in work (runner attacker) |
+| INST-18 | low | A full screenshot at every look, thrown away when nobody asked | fixed: no picture unless somebody asked for one |
 | INST-19 | low | The simulator check of a runner without Xcode can pass although Jarvis was started again | fixed: the check waits for the runner's screen, then watches both apps for 12 s |
-| INST-20 | low | "Not recognised" does not say that the runner's Open Jarvis button gives the key | in work (runner attacker) |
+| INST-20 | low | "Not recognised" does not say that the runner's Open Jarvis button gives the key | fixed in c4a4a6d and d4c74fb |
 | INST-21 | low | The new script tests did not run in CI | fixed in 879427e |
 
 **INST-1.** `XCUITestJarvisOpener.swift:19-20`, `RunnerHost.swift:230-245`, `install-on-iphone.sh:432-440`. XCTest writes down each launch with its environment; the result bundle stays in `Shell/build/iphone/DerivedData/Logs/Test`. Whoever has it and a program on the phone reads the screen and taps while that run lives, and can play the runner to Jarvis afterwards (the key is not "worth nothing", as `docs/JARVIS-RUNNER.md:131` says). The search named in S1 and in the phone test finds nothing because the bundle's data is compressed. Fix: the key in a launch environment works once; both ends derive the lasting one from the first authenticated handshake, and Jarvis keeps both until the first answered request. On the Mac also a result bundle in a private folder that a trap removes. Tests: `RunnerHostBreakItTests.recordedLaunchOpensNothing`, `recordedLaunchFoolsNobody`; `test_breakit_install.LeftOnTheMac.test_the_runners_key_is_not_kept`.
