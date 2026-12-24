@@ -1,0 +1,116 @@
+{
+  "id": "food",
+  "bundle_id": "com.dishy.eats",
+  "name": "Dishy",
+  "look": "ios26",
+  "start": "home",
+  "on_launch": [{ "do": "alert", "id": "notify" }],
+  "state": {
+    "tab": "home",
+    "places": [
+      { "name": "Burger Kontor", "kind": "Burgers", "info": "4.4, 25–35 min, delivery €1.90", "menu": [{ "name": "Classic Burger", "text": "beef, cheddar, pickles", "price": 9.9 }, { "name": "Fries", "text": "with mayo", "price": 3.9 }] },
+      { "name": "Pizzeria Napoli", "kind": "Italian, Pizza", "info": "4.7, 20–30 min, delivery €2.50", "menu": [{ "name": "Garlic Bread", "text": "with parsley butter", "price": 4.5 }, { "name": "Caprese Salad", "text": "tomato, mozzarella, basil", "price": 7.9 }, { "name": "Margherita", "text": "tomato, mozzarella, basil", "price": 9.5 }, { "name": "Margherita con Bufala", "text": "with buffalo mozzarella", "price": 12.5 }, { "name": "Diavola", "text": "spicy salami, chili", "price": 11.5 }, { "name": "Quattro Formaggi", "text": "four cheeses", "price": 12.0 }, { "name": "Tiramisu", "text": "homemade", "price": 5.5 }] },
+      { "name": "Napoli Express", "kind": "Pizza by the slice", "info": "3.6, 15–25 min, delivery €0.90", "menu": [{ "name": "Slice Margherita", "text": "one slice", "price": 3.5 }, { "name": "Slice Salami", "text": "one slice", "price": 3.9 }] },
+      { "name": "Thai Garden", "kind": "Thai", "info": "4.6, 30–40 min, delivery €2.90", "menu": [{ "name": "Pad Thai", "text": "rice noodles, peanuts, lime", "price": 11.9 }, { "name": "Green Curry", "text": "with jasmine rice", "price": 12.9 }, { "name": "Spring Rolls", "text": "4 pieces", "price": 5.9 }] }
+    ],
+    "later": [
+      { "name": "Kiku Sushi", "kind": "Japanese, Sushi", "info": "4.8, 35–45 min, delivery €2.90", "menu": [{ "name": "Miso Soup", "text": "with tofu", "price": 3.9 }, { "name": "Sushi Box", "text": "16 pieces, chef's choice", "price": 21.9 }, { "name": "Salmon Maki", "text": "6 pieces", "price": 5.9 }] },
+      { "name": "Green Bowl", "kind": "Salads, Vegan", "info": "4.3, 20–30 min, delivery €1.90", "menu": [{ "name": "Falafel Bowl", "text": "hummus, greens", "price": 10.9 }] }
+    ],
+    "past": [{ "from": "Thai Garden", "when": "Sunday, March 8", "item": "Pad Thai", "price": 11.9, "fee": 2.9, "status": "Delivered" }, { "from": "Burger Kontor", "when": "Friday, February 27", "item": "Classic Burger", "price": 9.9, "fee": 1.9, "status": "Delivered" }],
+    "loaded": false, "loading": false, "open": 0, "dish": 0, "count": 1, "basket": [], "from": "", "total": 0, "query": "", "asked_rating": false, "orders": []
+  },
+  "tabs": [
+    { "label": "Home", "icon": "house.fill", "selected": "tab == 'home'", "on_tap": [{ "do": "set", "var": "tab", "value": "home" }, { "do": "goto", "screen": "home", "reset": true }] },
+    { "label": "Search", "icon": "magnifyingglass", "selected": "tab == 'search'", "on_tap": [{ "do": "set", "var": "tab", "value": "search" }, { "do": "goto", "screen": "search", "reset": true }] },
+    { "label": "Orders", "icon": "bag", "selected": "tab == 'orders'", "on_tap": [{ "do": "set", "var": "tab", "value": "orders" }, { "do": "goto", "screen": "past", "reset": true }] },
+    { "label": "Account", "icon": "person", "selected": "tab == 'account'", "on_tap": [{ "do": "set", "var": "tab", "value": "account" }, { "do": "goto", "screen": "account", "reset": true }] }
+  ],
+  "screens": {
+    "home": {
+      "title": "Harbour Street 12",
+      "tab_bar": true,
+      "nav_buttons": [{ "role": "button", "icon": "heart", "on_tap": [{ "do": "set", "var": "query", "value": "" }] }, { "role": "button", "icon": "slider.horizontal.3", "on_tap": [{ "do": "set", "var": "query", "value": "" }] }],
+      "elements": [{ "id": "home_feed", "kind": "list",
+        "on_end": [{ "do": "if", "cond": "!loaded && !loading", "then": [{ "do": "set", "var": "loading", "value": true }, { "do": "after", "ms": 1500, "then": [{ "do": "append", "to": "places", "value": "{later[0]}" }, { "do": "append", "to": "places", "value": "{later[1]}" }, { "do": "set", "var": "loaded", "value": true }, { "do": "set", "var": "loading", "value": false }] }] }],
+        "children": [
+          { "role": "other", "h": 100, "columns": 4, "children": [{ "role": "button", "h": 84, "icon": "ic_pizza", "label": "Pizza", "on_tap": [{ "do": "set", "var": "query", "value": "pizza" }, { "do": "goto", "screen": "search" }] }, { "role": "button", "h": 84, "icon": "ic_sushi", "label": "Sushi", "on_tap": [{ "do": "set", "var": "query", "value": "sushi" }, { "do": "goto", "screen": "search" }] }, { "role": "button", "h": 84, "icon": "ic_burger", "label": "Burgers", "on_tap": [{ "do": "set", "var": "query", "value": "burger" }, { "do": "goto", "screen": "search" }] }, { "role": "button", "h": 84, "icon": "ic_groceries", "label": "Groceries", "on_tap": [{ "do": "set", "var": "query", "value": "groceries" }, { "do": "goto", "screen": "search" }] }] },
+          { "role": "button", "h": 130, "label": "Free delivery with Dishy Plus. Try 30 days for €0", "icon": "banner_plus", "on_tap": [{ "do": "alert", "id": "plus" }] },
+          { "kind": "header", "label": "Restaurants near you" },
+          { "kind": "cell", "h": 200, "for_each": "places", "item": "p", "icon": "img_restaurant", "label": "{p.name}", "subtitle": "{p.kind}, {p.info}", "children": [{ "role": "button", "icon": "ic_heart_outline", "frame": [388, 12, 36, 36], "on_tap": [{ "do": "set", "var": "liked", "value": "{p.name}" }] }], "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "place" }] },
+          { "role": "activity_indicator", "label": "In progress", "when": "loading", "h": 50 }
+        ] }],
+      "overlays": [{ "role": "button", "label": "View basket, {basket.len} item, {total|euro}", "when": "basket.len > 0", "frame": [16, 100, 408, 50], "from_bottom": true, "on_tap": [{ "do": "goto", "screen": "basket" }] }]
+    },
+    "search": { "title": "Search", "tab_bar": true, "elements": [{ "kind": "list", "children": [
+      { "kind": "field", "role": "search_field", "label": "Search", "placeholder": "Restaurants, dishes", "bind": "query", "return_key": "search" },
+      { "kind": "cell", "h": 90, "for_each": "places", "item": "p", "when": "query != '' && (finds(p.name, query) || finds(p.kind, query))", "icon": "img_restaurant", "label": "{p.name}", "subtitle": "{p.kind}, {p.info}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "place" }] },
+      { "kind": "cell", "h": 90, "for_each": "later", "item": "p", "when": "!loaded && query != '' && (finds(p.name, query) || finds(p.kind, query))", "icon": "img_restaurant", "label": "{p.name}", "subtitle": "{p.kind}, {p.info}", "on_tap": [{ "do": "append", "to": "places", "value": "{later[0]}" }, { "do": "append", "to": "places", "value": "{later[1]}" }, { "do": "set", "var": "loaded", "value": true }, { "do": "set", "var": "open", "value": "{index == 0 ? 4 : 5}" }, { "do": "goto", "screen": "place" }] },
+      { "kind": "note", "when": "query == ''", "label": "Popular: pizza, sushi, burger, thai" }
+    ] }] },
+    "place": {
+      "title": "{places[open].name}",
+      "nav_buttons": [{ "role": "button", "icon": "ic_share", "on_tap": [{ "do": "set", "var": "liked", "value": "" }] }, { "role": "button", "label": "Search menu", "icon": "magnifyingglass", "on_tap": [{ "do": "set", "var": "liked", "value": "" }] }],
+      "on_enter": [{ "do": "if", "cond": "!asked_rating", "then": [{ "do": "set", "var": "asked_rating", "value": true }, { "do": "alert", "id": "rate" }] }],
+      "elements": [{ "id": "menu", "kind": "list", "children": [
+        { "kind": "note", "label": "{places[open].info}" },
+        { "kind": "note", "label": "Minimum order €8.00. Allergens and additives on request." },
+        { "kind": "header", "label": "Menu" },
+        { "kind": "cell", "h": 104, "for_each": "places[open].menu", "item": "d", "icon": "img_dish", "label": "{d.name}", "subtitle": "{d.text}", "detail": "{d.price|euro}", "on_tap": [{ "do": "set", "var": "dish", "value": "{index}" }, { "do": "set", "var": "count", "value": 1 }, { "do": "goto", "screen": "dish" }] }
+      ] }],
+      "overlays": [{ "role": "button", "label": "View basket, {basket.len} item, {total|euro}", "when": "basket.len > 0", "frame": [16, 40, 408, 50], "from_bottom": true, "on_tap": [{ "do": "goto", "screen": "basket" }] }]
+    },
+    "dish": {
+      "title": "{places[open].menu[dish].name}",
+      "inline_title": true,
+      "elements": [
+        { "role": "image", "id": "img_dish_large", "frame": [0, 0, 440, 240] },
+        { "role": "static_text", "label": "{places[open].menu[dish].name}", "frame": [20, 256, 400, 30] }, { "role": "static_text", "label": "{places[open].menu[dish].text}", "frame": [20, 290, 400, 24] },
+        { "role": "static_text", "label": "{places[open].menu[dish].price|euro}", "frame": [20, 320, 100, 24] },
+        { "role": "text_view", "label": "Notes for the kitchen", "placeholder": "No onions, please", "bind": "note", "frame": [20, 370, 400, 80] },
+        { "role": "button", "label": "Decrease quantity", "icon": "minus", "frame": [140, 480, 44, 44], "enabled": "count > 1", "on_tap": [{ "do": "add", "var": "count", "by": -1 }] }, { "role": "static_text", "label": "{count}", "frame": [204, 490, 30, 24] },
+        { "role": "button", "label": "Increase quantity", "icon": "plus", "frame": [256, 480, 44, 44], "on_tap": [{ "do": "add", "var": "count", "by": 1 }] }
+      ],
+      "overlays": [{ "id": "btn_add", "role": "button", "label": "Add to basket, {places[open].menu[dish].price|euro}", "frame": [16, 40, 408, 54], "from_bottom": true, "on_tap": [
+        { "do": "append", "to": "basket", "value": { "name": "{places[open].menu[dish].name}", "price": "{places[open].menu[dish].price}", "count": "{count}" } }, { "do": "add", "var": "total", "by": "{places[open].menu[dish].price}" }, { "do": "set", "var": "from", "value": "{places[open].name}" }, { "do": "back" } ] }]
+    },
+    "basket": {
+      "title": "Your basket",
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "note", "label": "{from}" },
+        { "kind": "cell", "h": 70, "for_each": "basket", "item": "b", "label": "{b.count} x {b.name}", "detail": "{b.price|euro}", "children": [{ "role": "button", "label": "Remove", "icon": "trash", "frame": [250, 14, 40, 40], "on_tap": [{ "do": "add", "var": "total", "by": "-{b.price}" }, { "do": "remove", "from": "basket", "index": "{index}" }] }] },
+        { "kind": "row", "label": "Add more items", "on_tap": [{ "do": "back" }] }, { "kind": "header" },
+        { "kind": "note", "label": "Subtotal {total|euro}" }, { "kind": "note", "label": "Delivery and service fees are shown at checkout" },
+        { "kind": "cell", "h": 60, "label": "Add a voucher" }
+      ] }],
+      "overlays": [{ "role": "button", "label": "Go to checkout", "enabled": "basket.len > 0", "frame": [16, 40, 408, 54], "from_bottom": true, "on_tap": [{ "do": "set", "var": "loading", "value": true }, { "do": "goto", "screen": "checkout" }, { "do": "after", "ms": 2500, "then": [{ "do": "set", "var": "loading", "value": false }] }] }]
+    },
+    "checkout": {
+      "title": "Checkout",
+      "elements": [{ "kind": "list", "children": [
+        { "role": "activity_indicator", "label": "In progress", "when": "loading", "h": 80 },
+        { "kind": "row", "when": "!loading", "h": 62, "icon": "house", "label": "Deliver to", "subtitle": "Harbour Street 12, 3rd floor", "on_tap": [{ "do": "back" }] }, { "kind": "row", "when": "!loading", "h": 62, "icon": "clock", "label": "Standard", "subtitle": "25–35 min", "on_tap": [{ "do": "back" }] },
+        { "kind": "row", "when": "!loading", "h": 62, "icon": "creditcard", "label": "Payment method", "subtitle": "Card ending 4417", "on_tap": [{ "do": "back" }] }, { "kind": "header", "when": "!loading" },
+        { "kind": "note", "when": "!loading", "label": "Subtotal {total|euro}" }, { "kind": "note", "when": "!loading", "label": "Delivery fee €2.50" }, { "kind": "note", "when": "!loading", "label": "Your total includes all fees and taxes." }
+      ] }],
+      "overlays": [{ "id": "btn_place_order", "role": "button", "label": "Place order and pay", "when": "!loading", "frame": [16, 40, 408, 54], "from_bottom": true, "on_tap": [{ "do": "append", "to": "orders", "value": { "from": "{from}", "items": "{basket}", "total": "{total}" } }, { "do": "set", "var": "basket", "value": [] }, { "do": "set", "var": "total", "value": 0 }, { "do": "goto", "screen": "placed", "reset": true }] }]
+    },
+    "placed": { "title": "Order placed", "elements": [
+      { "role": "static_text", "label": "{orders.last.from} is preparing your order", "frame": [20, 20, 400, 28] }, { "role": "static_text", "label": "Arrives in 25–35 min", "frame": [20, 60, 400, 24] },
+      { "role": "button", "label": "Track order", "frame": [20, 120, 400, 50], "on_tap": [{ "do": "set", "var": "liked", "value": "" }] }, { "role": "button", "label": "Back to home", "frame": [20, 190, 400, 50], "on_tap": [{ "do": "goto", "screen": "home", "reset": true }] }
+    ] },
+    "past": { "title": "Orders", "tab_bar": true, "elements": [{ "kind": "list", "children": [
+      { "kind": "header", "label": "Past orders" },
+      { "kind": "cell", "h": 110, "for_each": "past", "item": "o", "icon": "img_restaurant", "label": "{o.from}", "subtitle": "{o.when}, 1 x {o.item}, {o.status}", "detail": "{o.price|euro}", "children": [
+        { "role": "button", "label": "Rate", "frame": [230, 66, 80, 36], "on_tap": [{ "do": "alert", "id": "rate" }] },
+        { "role": "button", "label": "Reorder", "frame": [320, 66, 100, 36], "on_tap": [{ "do": "set", "var": "basket", "value": [{ "name": "{o.item}", "price": "{o.price}", "count": 1 }] }, { "do": "set", "var": "total", "value": "{o.price}" }, { "do": "set", "var": "from", "value": "{o.from}" }, { "do": "goto", "screen": "basket" }] }
+      ] }
+    ] }] },
+    "account": { "title": "Account", "tab_bar": true, "elements": [{ "kind": "list", "children": [{ "kind": "row", "icon": "person", "label": "Robin Lindqvist", "on_tap": [{ "do": "set", "var": "liked", "value": "" }] }, { "kind": "row", "icon": "creditcard", "label": "Payment methods", "on_tap": [{ "do": "set", "var": "liked", "value": "" }] }, { "kind": "row", "icon": "gift", "label": "Vouchers", "on_tap": [{ "do": "set", "var": "liked", "value": "" }] }] }] }
+  },
+  "alerts": {
+    "notify": { "title": "\"Dishy\" Would Like to Send You Notifications", "message": "Notifications may include alerts, sounds, and icon badges. These can be configured in Settings.", "system": true, "buttons": [{ "label": "Don't Allow", "then": [{ "do": "set", "var": "notifications", "value": false }] }, { "label": "Allow", "then": [{ "do": "set", "var": "notifications", "value": true }] }] },
+    "rate": { "title": "Enjoying Dishy?", "message": "Tap a star to rate it on the App Store.", "buttons": [{ "label": "Rate this app" }, { "label": "Not Now" }] },
+    "plus": { "title": "Dishy Plus", "message": "€5.99 per month after 30 days. Cancel any time.", "buttons": [{ "label": "Not Now" }, { "label": "Start free trial", "then": [{ "do": "set", "var": "plus", "value": true }] }] }
+  }
+}
