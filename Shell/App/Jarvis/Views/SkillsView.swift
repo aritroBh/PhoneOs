@@ -609,12 +609,15 @@ struct SkillEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: SkillDraft
+    /// What the form opened with: as long as nothing was changed, a swipe closes it.
+    @State private var initial: SkillDraft
     @State private var error: SkillLibraryError?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
 
     init(initial: SkillDraft) {
         _draft = State(initialValue: initial)
+        _initial = State(initialValue: initial)
     }
 
     private func message(for field: SkillField) -> String? {
@@ -754,6 +757,7 @@ struct SkillEditorView: View {
             }
         }
         .presentationBackground(Theme.ground)
+        .interactiveDismissDisabled(draft != initial)
     }
 
     private func save() {

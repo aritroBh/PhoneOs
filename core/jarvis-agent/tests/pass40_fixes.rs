@@ -156,6 +156,7 @@ fn drive(
                 ok: true,
                 output: "ok".into(),
                 error: None,
+                unanswered: false,
             }),
             Effect::Finished(_) => return steps,
         };

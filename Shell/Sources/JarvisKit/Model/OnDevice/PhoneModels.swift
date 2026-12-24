@@ -138,8 +138,13 @@ public final class PhoneModels {
 
     public var appleAvailability: AppleModelAvailability { apple?.availability() ?? .notSupported }
 
-    /// Why no model file can run in this build, whichever it is; nil when they can.
-    public var engineProblem: String? { runtime.isBuiltIn ? nil : LocalModelError.NotBuiltIn.words("") }
+    /// Why no model file can run in this build or on this phone, whichever it is; nil when
+    /// they can.
+    public var engineProblem: String? {
+        guard runtime.isBuiltIn else { return LocalModelError.NotBuiltIn.words("") }
+        return runtime.suitsProcessor ? nil
+            : "This iPhone's processor is too old to run a model file; it takes an iPhone 13 or newer. Choose another way in \(Self.place)."
+    }
 
     // MARK: - Before a task
 

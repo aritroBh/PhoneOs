@@ -21,6 +21,19 @@ func modelBytes(_ count: Int, seed: UInt8 = 1) -> Data {
     return data.prefix(count)
 }
 
+/// SplitMix64: the same steps for the same seed, on every computer.
+struct SeededLuck: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
 func modelEntry(_ id: String = "small", content: Data, name: String = "Small", sha256: String? = nil) -> LocalModelEntry {
     LocalModelEntry(
         id: id, name: name, note: "A model for tests.",
@@ -57,7 +70,7 @@ final class FakeTransfer: ModelTransferring {
 
     func start(_ pieces: [ModelPieceRequest]) async {
         let new = state.withLock { s -> [ModelPieceRequest] in
-            let new = pieces.filter { s.running[$0.id] == nil }
+            let new = pieces.filter { s.running[$0.id] == nil && !files.holds($0) }
             for piece in new { s.running[piece.id] = piece }
             s.started += new
             return new
@@ -86,9 +99,11 @@ final class FakeTransfer: ModelTransferring {
 
     /// Piece `id` has arrived: its range out of `content` (or `answer` in place of it).
     func arrive(_ id: ModelPieceID, _ content: Data, answer: Data? = nil, status: Int? = nil) {
-        guard let request = state.withLock({ $0.running.removeValue(forKey: id) }) else { return }
+        guard let request = state.withLock({ $0.running[id] }) else { return }
         let part = answer ?? content.subdata(in: Int(request.range.lowerBound)..<Int(request.range.upperBound))
         let location = FileManager.default.temporaryDirectory.appendingPathComponent("transfer-\(UUID().uuidString)")
+        // As in the system: the file is in its place before the task is off the list.
+        defer { state.withLock { $0.running[id] = nil } }
         do {
             try part.write(to: location)
             try files.takeIn(location, as: id)
@@ -192,6 +207,7 @@ final class LibraryHarness {
     let transfer: FakeTransfer
     let storage: FakeStorage
     let network: FakeNetwork
+    let memory: FakeMemory
     let sleep = ManualSleep()
     private(set) var library: ModelLibrary
     private(set) var installedCalls: [String] = []
@@ -207,8 +223,9 @@ final class LibraryHarness {
         transfer = FakeTransfer(files: files, serving: serving ? content : nil)
         storage = FakeStorage(free)
         self.network = FakeNetwork(network)
+        memory = FakeMemory(limit: memoryLimit)
         library = ModelLibrary(files: files, catalog: catalog ?? [entry], transfer: transfer, storage: storage, network: self.network,
-                               memory: FakeMemory(limit: memoryLimit), pieceBytes: Self.pieceBytes,
+                               memory: memory, pieceBytes: Self.pieceBytes,
                                sleep: { [sleep] in try await sleep.sleep($0) })
         library.onInstalled = { [weak self] in self?.installedCalls.append($0) }
     }
@@ -279,8 +296,9 @@ final class FakeEngine: LocalModelEngine {
         var openError: LocalModelError?
         /// Runs while a file is being opened (on the model's thread).
         var duringOpen: (@Sendable () -> Void)?
-        /// Models alive now.
+        /// Models alive now, and the most there ever were at once.
         var alive = 0
+        var mostAlive = 0
         /// The thread of every call that must not run on the main thread or in the pool.
         var threads: Set<String> = []
         var requests: [LocalRequest] = []
@@ -294,12 +312,18 @@ final class FakeEngine: LocalModelEngine {
 
     let state = Mutex(State())
     let isBuiltIn: Bool
+    let suitsProcessor: Bool
     private let answer: Answer
     /// While closed, every reply is held (it ends when opened or stopped).
     let gate = Gate()
+    /// Replies that never come: such a call ends only by being stopped.
+    fileprivate let isEndless: @Sendable (LocalRequest) -> Bool
 
-    init(isBuiltIn: Bool = true, answer: @escaping Answer = { _ in #"{"action":"look"}"# }) {
+    init(isBuiltIn: Bool = true, suitsProcessor: Bool = true, answer: @escaping Answer = { _ in #"{"action":"look"}"# },
+         endless: @escaping @Sendable (LocalRequest) -> Bool = { _ in false }) {
+        isEndless = endless
         self.isBuiltIn = isBuiltIn
+        self.suitsProcessor = suitsProcessor
         self.answer = answer
     }
 
@@ -343,11 +367,11 @@ final class FakeEngine: LocalModelEngine {
             condition.unlock()
         }
 
-        /// Waits while the gate is closed; false when `stopped` said to end first.
-        fileprivate func pass(unless stopped: () -> Bool) -> Bool {
+        /// Waits while the gate is closed, or for ever; false when `stopped` said to end first.
+        fileprivate func pass(never: Bool, unless stopped: () -> Bool) -> Bool {
             condition.lock()
             defer { condition.unlock() }
-            while closed.withLock({ $0 }) {
+            while never || closed.withLock({ $0 }) {
                 if stopped() { return false }
                 _ = condition.wait(until: Date(timeIntervalSinceNow: 0.01))
             }
@@ -365,7 +389,10 @@ private final class FakeLoadedModel: LoadedModel {
 
     init(_ engine: FakeEngine) {
         self.engine = engine
-        engine.state.withLock { $0.alive += 1 }
+        engine.state.withLock { s in
+            s.alive += 1
+            s.mostAlive = max(s.mostAlive, s.alive)
+        }
     }
 
     deinit {
@@ -373,7 +400,7 @@ private final class FakeLoadedModel: LoadedModel {
         engine.state.withLock { $0.alive -= 1 }
     }
 
-    private func running<T>(_ body: () throws -> T) throws -> T {
+    private func running<T>(endless: Bool = false, _ body: () throws -> T) throws -> T {
         engine.noteThread()
         engine.state.withLock { $0.began += 1 }
         call.withLock { $0 = false }
@@ -381,7 +408,7 @@ private final class FakeLoadedModel: LoadedModel {
             call.withLock { $0 = nil }
             engine.state.withLock { $0.ended += 1 }
         }
-        guard engine.gate.pass(unless: { call.withLock { $0 == true } }) else { throw LocalModelError.Cancelled }
+        guard engine.gate.pass(never: endless, unless: { call.withLock { $0 == true } }) else { throw LocalModelError.Cancelled }
         return try body()
     }
 
@@ -392,7 +419,7 @@ private final class FakeLoadedModel: LoadedModel {
 
     func generate(request: LocalRequest) throws -> LocalReply {
         engine.state.withLock { $0.requests.append(request) }
-        return try running {
+        return try running(endless: engine.isEndless(request)) {
             LocalReply(text: try engine.reply(to: request), promptTokens: 700, reusedTokens: 600, replyTokens: 20,
                        promptMs: 1_000, replyMs: 2_000, stop: .endOfReply)
         }
@@ -409,11 +436,17 @@ private final class FakeLoadedModel: LoadedModel {
     }
 }
 
-struct FakeMemory: ModelMemoryReading {
-    var available: Int64?
-    var limit: Int64?
-    func availableBytes() -> Int64? { available }
-    func limitBytes() -> Int64? { limit }
+final class FakeMemory: ModelMemoryReading {
+    let available: Mutex<Int64?>
+    let limit: Mutex<Int64?>
+
+    init(available: Int64? = nil, limit: Int64? = nil) {
+        self.available = Mutex(available)
+        self.limit = Mutex(limit)
+    }
+
+    func availableBytes() -> Int64? { available.withLock { $0 } }
+    func limitBytes() -> Int64? { limit.withLock { $0 } }
 }
 
 final class FakeApple: AppleModelSource {
