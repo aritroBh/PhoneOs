@@ -23,7 +23,7 @@ public struct ScreenNews: Sendable {
         memory = saved.snapshot
         memoryJSON = saved.json
         suggestions = offers.map { AskSuggestion.make($0, routines: saved.snapshot.flows, memoryJSON: saved.json) }
-            ?? AskSuggestion.recent(history, routines: saved.snapshot.flows, memoryJSON: saved.json)
+            ?? AskSuggestion.offered(history, routines: saved.snapshot.flows, memoryJSON: saved.json)
         // Listed here once, so that the main thread finds the lists made (`SkillLibrary.skills`).
         _ = (skills.skills, workflows.workflows)
     }
