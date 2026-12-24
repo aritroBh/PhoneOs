@@ -106,6 +106,19 @@ struct RunCoverTests {
         #expect(screen.covers.shown == .workflow)
     }
 
+    @Test("a tapped notification brings up what runs, over whatever was left open; a view on its way out keeps its content")
+    func shown() {
+        var covers = RunCovers()
+        #expect(covers.shown == nil)
+        covers.show(.task)
+        covers.show(.workflow)
+        #expect(covers.shown == .workflow && !covers.task, "the open result covers the workflow with the question")
+        covers.leave(.workflow)
+        #expect(covers.shown == nil && covers.last == .workflow, "the view changes while it goes away")
+        covers.show(.task)
+        #expect(covers.shown == .task && covers.last == .task)
+    }
+
     @Test("Stop is there exactly while something runs")
     func controls() {
         #expect(LiveRun().controls(isBusy: false) == .leave(runAgain: false))

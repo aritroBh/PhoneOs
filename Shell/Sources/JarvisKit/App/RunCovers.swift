@@ -20,18 +20,30 @@ public struct RunCovers: Sendable, Equatable {
     public private(set) var last: Cover = .task
 
     public mutating func apply(_ event: TaskCenter.Event) {
-        defer { last = shown ?? last }
         switch event {
         case .sessionStarted(let session):
-            if session.origin.workflow == nil { task = true }
+            // A workflow's own task is shown inside the workflow's view.
+            if session.origin.workflow == nil { show(.task) }
         case .workflowStarted:
+            show(.workflow)
+        case .session, .sessionFinished, .workflowFinished:
+            break
+        }
+    }
+
+    /// Brings the view of what runs to the front (it started, or the owner tapped a
+    /// notification about it).
+    public mutating func show(_ cover: Cover) {
+        defer { last = cover }
+        switch cover {
+        case .task:
+            task = true
+        case .workflow:
             workflow = true
             // A finished task's result may still be open. It would cover the workflow, and
             // while the workflow uses the live run the result is gone from it anyway (it is in
             // Activity). No task can be running here: a workflow does not start beside one.
             task = false
-        case .session, .sessionFinished, .workflowFinished:
-            break
         }
     }
 

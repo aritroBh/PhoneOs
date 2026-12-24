@@ -141,7 +141,8 @@ final class AppModel: ObservableObject {
     /// The skill context of the last run ("Run again" reuses it).
     @Published private(set) var lastSkill: SkillContext?
     /// Which run view covers the tabs (a task or a workflow is going, or its result is shown).
-    @Published private(set) var covers = RunCovers()
+    /// Set here and in `AppModel+Background.swift`.
+    @Published var covers = RunCovers()
     /// Whether a task's run view is in front.
     var showingRun: Bool { covers.shown == .task }
     /// Something runs (a task or a workflow): the composer and suggestions are disabled.
