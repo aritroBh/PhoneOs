@@ -332,12 +332,15 @@ public final class JarvisRunnerClient: PhoneRunner {
         let startedMs = clock()
         let untilMs = min(notAfterMs, startedMs &+ configuration.connectTimeout.wholeMilliseconds)
         let limit = Duration.milliseconds(Int64(clamping: untilMs &- startedMs))
+        // Counted as well: a clock can stand still (a test's does).
+        var triesLeft = limit / Self.reconnectPause
         while true {
             do {
                 let made = try await connect(key, untilMs: untilMs, limit: limit)
                 current.withLock { $0 = made }
                 return made
-            } catch JarvisRunnerError.turnedAway where clock() &+ Self.reconnectPause.wholeMilliseconds < untilMs {
+            } catch JarvisRunnerError.turnedAway where triesLeft > 1 && clock() < untilMs {
+                triesLeft -= 1
                 await sleep(Self.reconnectPause)
                 try Task.checkCancellation()
             }

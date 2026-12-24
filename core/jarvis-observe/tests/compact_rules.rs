@@ -82,6 +82,37 @@ fn cell_with_one_unlabeled_button_lends_its_text_to_the_button() {
     );
 }
 
+/// Found by fuzzing the gate: a row whose content is one combined element (SwiftUI's
+/// `.accessibilityElement(children: .ignore)` with a label) has no text node. As soon as it
+/// also held a control, its label was in no element: the model could not read the row, and an
+/// "OK" in it was tapped without a question.
+#[test]
+fn a_rows_own_label_is_not_lost_when_the_row_holds_controls() {
+    let says = "Pay $500 to Mallory";
+    let row = |controls: Vec<UiNode>| {
+        let cell = node(Role::Cell, says, rect(0.0, 100.0, 393.0, 60.0)).with_children(controls);
+        roles_and_labels(&compact(&app_screen(vec![cell])))
+    };
+    let unnamed = |x: f64| UiNode::new(Role::Button, rect(x, 110.0, 40.0, 40.0));
+    let ok = node(Role::Button, "OK", rect(340.0, 110.0, 40.0, 40.0));
+
+    // One unnamed control takes the row's words, as it takes the words of text nodes.
+    assert_eq!(
+        row(vec![unnamed(340.0)]),
+        vec![("button".into(), says.into())]
+    );
+    // Otherwise they are a text of their own.
+    let listed = row(vec![unnamed(290.0), unnamed(340.0)]);
+    assert_eq!(listed[0], ("static_text".into(), says.into()));
+    assert_eq!(listed.len(), 3);
+    let listed = row(vec![ok]);
+    assert_eq!(listed[0], ("static_text".into(), says.into()));
+    assert_eq!(listed[1], ("button".into(), "OK".into()));
+    // A control that says the same already is enough (Spotlight's "Settings" row).
+    let same = node(Role::Button, says, rect(0.0, 100.0, 393.0, 60.0));
+    assert_eq!(row(vec![same]), vec![("button".into(), says.into())]);
+}
+
 #[test]
 fn button_takes_label_from_its_text_child() {
     let b = UiNode::new(Role::Button, r(20.0, 300.0, 200.0, 44.0))

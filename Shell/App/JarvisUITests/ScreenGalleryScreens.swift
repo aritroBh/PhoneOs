@@ -89,6 +89,7 @@ enum GalleryScreens {
 
     static let control: [GalleryScreen] = [
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
+        .start("control-voice-on", with: ["-jarvis-voice-scripted-long"], .tab("Control"), .turnOn("voice.wakeWord"), .show("voice.listenInBackground")),
         .start("control-not-saved", with: ["-jarvis-seed-unreadable-rules"], .tab("Control"), .tapSwitch("rules.firstUse"), .show("rules.unsaved")),
         .start("about", .tab("Control"), .tap("control.about"), .wait("about.title")),
         .then("about-licence", .tap("about.part.aead"), .wait("about.licence.text")),

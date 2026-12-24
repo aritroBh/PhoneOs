@@ -12,8 +12,12 @@ use common::*;
 use jarvis_backup::{
     collect, Backup, BackupError, Fate, LeftOut, Merged, Part, PartKind, Phone, Take, Why,
 };
+use jarvis_memory::store::MAX_FLOWS;
 use jarvis_memory::{FlowAction, FlowText, MemoryStore};
-use jarvis_skills::{Skill, SkillKind, SkillStore, Step, Trigger, Workflow, WorkflowStore};
+use jarvis_skills::{
+    Skill, SkillKind, SkillParam, SkillStore, Step, Trigger, Workflow, WorkflowStore, MAX_SKILLS,
+    MAX_WORKFLOWS,
+};
 
 /// What makes a skill the skill it is.
 fn bare_skill(s: &Skill) -> Skill {
@@ -479,6 +483,59 @@ fn a_routine_says_what_it_does() {
             format!("Type “ab {}…”", "c".repeat(76)),
         ]
     );
+}
+
+/// The limits of a file are counted from the fullest stores Jarvis accepts, so whoever has
+/// them can make a backup too.
+#[test]
+fn the_fullest_stores_fit_into_a_file() {
+    let many = |n: usize, what: &str| (0..n).map(|i| format!("{what}{i}")).collect::<Vec<_>>();
+    let mut phone = empty_phone();
+    for i in 0..MAX_SKILLS {
+        let full = Skill {
+            id: format!("skill-{i}"),
+            triggers: many(12, "say the words "),
+            instructions: "x".repeat(2_000),
+            confine_to_apps: true,
+            apps: many(16, "com.example.app"),
+            tools: many(16, "tool_"),
+            params: many(8, "value_")
+                .into_iter()
+                .map(|name| SkillParam {
+                    name,
+                    description: "who or what".to_owned(),
+                    required: true,
+                })
+                .collect(),
+            flow_keys: many(16, "do the thing "),
+            ..skill(&mut Rng::new(1))
+        };
+        phone.skills.add(full).unwrap();
+    }
+    for i in 0..MAX_WORKFLOWS {
+        let args = many(8, "value_")
+            .into_iter()
+            .map(|name| (name, "x".to_owned()));
+        let step = Step::RunSkill {
+            skill_id: "skill-1".to_owned(),
+            args: args.collect(),
+        };
+        let full = Workflow {
+            id: format!("workflow-{i}"),
+            steps: vec![step; 24],
+            ..workflow(&mut Rng::new(1))
+        };
+        phone.workflows.add(full).unwrap();
+    }
+    for i in 0..MAX_FLOWS {
+        let mut full = flow(&format!("task {i}"), "com.example.garden");
+        full.steps = vec![full.steps[2].clone(); 64];
+        phone.memory.flows.upsert(full);
+    }
+    let counts = |p: &Phone| (p.skills.len(), p.workflows.len(), p.memory.flows.len());
+    assert_eq!(counts(&phone), (500, 200, 200));
+    let new = restored(&empty_phone(), &backup_of(&phone, 1), EVERYTHING);
+    assert_eq!(counts(&new), (500, 200, 200));
 }
 
 #[test]

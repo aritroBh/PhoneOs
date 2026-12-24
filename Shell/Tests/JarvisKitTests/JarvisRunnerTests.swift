@@ -131,6 +131,24 @@ private struct NoRunner: RunnerConnector {
     func connect() async throws -> any RunnerByteStream { throw Refused() }
 }
 
+/// Hands out server ends that do not know that their peer has closed: only a read tells.
+private final class DeafConnector: RunnerConnector {
+    private struct Deaf: RunnerByteStream {
+        let inner: InMemoryRunnerStream
+        func write(_ bytes: Data) async throws { try await inner.write(bytes) }
+        func read() async throws -> Data? { try await inner.read() }
+        func close() async { await inner.close() }
+    }
+    let server: RunnerServer
+    init(_ server: RunnerServer) { self.server = server }
+
+    func connect() async throws -> any RunnerByteStream {
+        let (a, b) = InMemoryRunnerPipe.make()
+        await server.accept(Deaf(inner: b))
+        return a
+    }
+}
+
 private func makeServer(
     _ runner: any PhoneRunner,
     key serverKey: Data = key,
@@ -535,7 +553,8 @@ struct JarvisRunnerTests {
         #expect(strangers.allSatisfy { $0.isClosed })
     }
 
-    /// Before, such a call failed at once, a command too, although nothing of it had left Jarvis.
+    /// A runner that served somebody else used to hang up like this. It no longer does
+    /// (`secondClientTakesThePlace`); a crowded port still does.
     @Test("a connection that is closed before it could be used is made again, for a command too", arguments: HangsUp.How.allCases)
     private func closedBeforeTheHello(how: HangsUp.How) async throws {
         let fake = TypedFakeRunner()
@@ -555,6 +574,8 @@ struct JarvisRunnerTests {
         await #expect(throws: JarvisRunnerError.turnedAway) { try await time.client(port).lockState() }
         // Every 200 ms in 5 s.
         #expect(port.count == 25)
+        // The driver hears that a command certainly did not happen.
+        #expect(await whyNotSent { _ = try await time.client(port).perform(.tap(x: 1, y: 2)) } == .turnedAway)
 
         let squatter = PipeConnector(makeServer(TypedFakeRunner(), key: otherKey))
         await #expect(throws: JarvisRunnerError.unauthenticated) { try await time.client(squatter).lockState() }
@@ -914,6 +935,29 @@ struct JarvisRunnerTests {
         try await eventually("every connection reported closed", tries: 3_000) { closed() == 50 }
         try await Task.sleep(for: .milliseconds(50))
         #expect(closed() == 50, "a connection was reported closed twice")
+    }
+
+    @Test("a client that is gone frees the slot at once, in the middle of a long call too")
+    func slotFreesDuringACall() async throws {
+        // Review finding TAP-2: the owner pressed Stop during a wait of ten seconds and started
+        // another task. The runner served the old call to its end and answered the new
+        // connection "busy", so the new task ended with "Could not read the screen".
+        let fake = TypedFakeRunner()
+        fake.state.withLock { $0.snapshotDelay = .seconds(1_800) }
+        let events = EventLog()
+        let server = makeServer(fake, events: events)
+        // Its stream learns of the peer's end only from a read, like the one on the phone.
+        let connector = DeafConnector(server)
+        let client = makeClient(connector)
+        let abandoned = Task { try await client.snapshot(includeScreenshot: false) }
+        try await eventually("the call is under way") { events.events.withLock { $0.contains(.request("snapshot")) } }
+        abandoned.cancel()
+        await #expect(throws: (any Error).self) { _ = try await abandoned.value }
+
+        // The old call would go on for half an hour: an answer shows that it was not waited for.
+        fake.state.withLock { $0.snapshotDelay = nil }
+        _ = try await client.snapshot(includeScreenshot: false)
+        #expect(try await client.lockState() == .unlocked)
     }
 
     @Test("retry: a command whose connection the runner already closed (idle cut) is sent once on a fresh connection")
