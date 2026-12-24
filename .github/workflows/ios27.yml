@@ -1,0 +1,36 @@
+name: ios27
+
+# The same UI tests on an iOS 27 simulator with Xcode 27: the owner's phone runs iOS 27, and
+# system screens (alerts, Home Screen, keyboard) can differ from iOS 26.
+on:
+  push:
+    paths:
+      - "core/**"
+      - "Shell/**"
+      - ".github/workflows/ios27.yml"
+      - ".github/workflows/sim.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios27-${{ github.ref }}-${{ github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ios27:
+    if: github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/sim.yml
+    with:
+      image: xcode-27
+      xcode: /Applications/Xcode_27.2.app
+      shard: app
+      cache: ios-27
+      artifact: ios27-qa
+      tests: >-
+        --skip-testing JarvisUITests/TreeFactProbe3Tests
+        --skip-testing JarvisUITests/TreeFactProbeTests
+        --skip-testing JarvisUITests/TreeFactProbe3SystemTests
+        --skip-testing JarvisUITests/TreeFactProbe3UIKitTests
+        --skip-testing JarvisUITests/LockScreenProbeTests
