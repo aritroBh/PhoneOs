@@ -20,6 +20,19 @@ permissions:
   contents: read
 
 jobs:
+  # The scripts that build, check and install the iPhone packages, against fake Mac tools.
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh
+      - name: Installing (dry run, failures, going on)
+        run: python3 Shell/scripts/tests/test_install_on_iphone.py
+      - name: Package checks
+        run: python3 Shell/scripts/tests/test_check_packages.py
+
   jarviskit:
     runs-on: ubuntu-latest
     timeout-minutes: 25

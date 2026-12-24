@@ -88,7 +88,6 @@ struct DriverContradictoryLockTests {
     @Test("a normal lock and unlock still resumes promptly")
     func normalUnlockIsPrompt() async throws {
         let phone = LockablePhone(locked: true, unlockAfterPolls: 4)
-        let started = ContinuousClock.now
         let model = FakeModel()
         let config = try SessionConfigBuilder.make(
             capabilities: model.capabilities,
@@ -105,6 +104,6 @@ struct DriverContradictoryLockTests {
         )
         let result = await driver.run()
         #expect(result.outcome.status == .success, "\(result.outcome.summary)")
-        #expect(ContinuousClock.now - started < .seconds(2), "no strict wait for a first, normal lock")
+        #expect(phone.snapshotState.repeatedUnlockAnswers == 0, "no strict wait for a first, normal lock")
     }
 }

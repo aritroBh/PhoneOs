@@ -49,6 +49,9 @@ jarvis-runner.workspace = true
 jarvis-safety.workspace = true
 jarvis-viewer.workspace = true
 jarvis-voice.workspace = true
+# Not a workspace member (see `core/Cargo.toml`), and without llama.cpp here: the iOS build
+# adds it with `--features jarvis-llm/llama` (`scripts/build-xcframework.sh`).
+jarvis-llm = { path = "../jarvis-llm" }
 serde_json.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true

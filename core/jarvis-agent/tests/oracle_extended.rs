@@ -199,7 +199,7 @@ fn fuzz_the_flow_rule_with_pickers_cut_trees_system_layers_alerts_focus_and_plac
     let one = std::env::var("ORACLE_EXT_ONE").is_ok();
     let show: usize = env("ORACLE_EXT_SHOW", 3);
     let mut rep = Report::default();
-    let started = std::time::Instant::now();
+    let started = jarvis_testkit::CpuTimer::now();
     for i in 0..n {
         let t = Task::random_ext(s0 + i);
         let mut local = rep.clone();

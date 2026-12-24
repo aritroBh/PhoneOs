@@ -885,7 +885,7 @@ fn keys_and_entropy_are_checked() {
 #[test]
 fn random_bytes_never_panic_and_never_yield_a_message() {
     let mut rng = Rng(0x0123_4567_89ab_cdef);
-    let started = std::time::Instant::now();
+    let started = jarvis_testkit::CpuTimer::now();
     for round in 0..3_000u64 {
         let len = usize::try_from(rng.below(600)).unwrap();
         let mut bytes = rng.bytes(len);
