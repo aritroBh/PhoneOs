@@ -27,7 +27,7 @@ It says exactly what is missing, then builds, signs, installs both apps and star
 
 ## Way B: the `.ipa` files
 
-1. On GitHub: Actions > ios-build > the newest green run > Artifacts > `jarvis-iphone` (if it is missing: `jarvis-iphone-xcode26`). Unzip it: two `.ipa` files.
+1. On GitHub: Actions > ios27 > the newest run that has the artifact `jarvis-iphone` (if there is none: Actions > ios-build > the newest green run > `jarvis-iphone-xcode26`). Unzip it: two `.ipa` files.
 2. Install [SideStore](https://docs.sidestore.io) as its own guide says (a computer once). It is itself one of the three apps, so nothing else fits. The VPN app it names, LocalDevVPN, left the App Store in December 2026: download it again from your purchases if you ever had it, or take the free WireGuard app: SideStore > Settings > User Customizations > **Export WireGuard Config**, open the file in WireGuard, switch on **EMProxy (WireGuard) Server** (steps from SideStore's users).
 3. Install `Jarvis-unsigned.ipa`, then `JarvisRunner-unsigned.ipa`. Keep the extensions if it asks, and leave the bundle ids as it suggests: the two apps find each other by them.
 4. Developer Mode and Trust, as in way A. If Developer Mode is not in the list, `pymobiledevice3 amfi reveal-developer-mode` makes it appear (the tool from "After a restart").

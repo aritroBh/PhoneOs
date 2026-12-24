@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Jarvis and Jarvis's own runner for a real iPhone (arm64), without signing, and packs
-# each as an .ipa. Used by CI (.github/workflows/ios-build.yml) and on a Mac.
+# each as an .ipa. Used by CI (ios-build.yml, ios27.yml) and on a Mac.
 #
 #   scripts/device-build.sh [--skip-bootstrap] [--with-ui-tests] [--out DIR]
 #
