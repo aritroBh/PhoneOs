@@ -88,12 +88,17 @@ public struct SetupPage: RawRepresentable, Hashable, Sendable, Identifiable, Exp
     /// The first run, where it was left.
     public static let firstRun: Self = "firstRun"
     public static let runner: Self = "runner"
+    /// For a runner that is open and has to be closed first.
+    public static let runnerAgain: Self = "runnerAgain"
     public static let model: Self = "model"
     public static let room: Self = "room"
     public static let installation: Self = "installation"
     public static let background: Self = "background"
     public static let away: Self = "away"
     public static let remoteControl: Self = "remoteControl"
+
+    /// The check this page is about (a page about none gives an id without a check).
+    public var check: ReadinessCheckID { self == .runnerAgain ? .runner : ReadinessCheckID(rawValue: rawValue) }
 }
 
 /// The one thing that fixes a check. It happens when the owner taps it, never by itself.

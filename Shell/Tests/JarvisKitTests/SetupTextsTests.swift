@@ -29,17 +29,17 @@ struct SetupTextsTests {
 
     @Test("no line asks for a passcode or a password; where iOS asks, the line says that it is iOS")
     func secrets() {
-        var askedByIOS = 0
+        var askedByIOS: Set<String> = []
         for (text, note) in lines {
             let words = text.lowercased()
             #expect(!words.contains("password") || words.hasPrefix("type a password"), "\(text)")
             guard words.contains("passcode"), !words.hasPrefix("type a password") else { continue }
-            askedByIOS += 1
+            askedByIOS.insert(text)
             #expect(words.hasPrefix("if this iphone asks"), "\(text)")
             #expect(note.contains("iOS asks, not Jarvis"), "\(text)")
             #expect(note.contains("never asks for your passcode"), "\(text)")
         }
-        #expect(askedByIOS == 1)
+        #expect(askedByIOS.count == 1, "the same words wherever the runner is started")
         #expect(FirstRunCopy.never.contains { $0.text.hasPrefix("Type a password") }, "the list of what Jarvis never does lost its first line")
     }
 
@@ -49,6 +49,11 @@ struct SetupTextsTests {
         #expect(!developer.isEmpty)
         for line in developer {
             #expect(line.note.contains("less protected") && line.note.contains("switch it off"), "\(line)")
+        }
+        let automation = lines.filter { $0.text.contains("UI Automation") }
+        #expect(!automation.isEmpty)
+        for line in automation {
+            #expect(line.note.contains("a computer you trust") && line.note.contains("switch it off"), "\(line)")
         }
         let autoLock = lines.filter { $0.text.contains("Auto-Lock") }
         #expect(!autoLock.isEmpty)
@@ -73,6 +78,32 @@ struct SetupTextsTests {
             guard case .page(let page)? = state.action?.kind else { continue }
             #expect(SetupGuide.on(page) != nil || screens.contains(page), "the button \(state.action!.label) opens nothing")
         }
+    }
+
+    /// Opening an app that still runs only shows it: iOS starts it anew only after it was closed.
+    @Test("a runner that is still open is closed first; one that is not there is opened")
+    func runnerPages() {
+        func firstStep(_ runner: RunnerReadiness) -> String {
+            guard case .page(let page)? = RunnerCheck.state(runner).action?.kind, page.check == .runner else { return "no page about the runner" }
+            return SetupGuide.on(page)?.parts.first?.steps.first?.text.text ?? "no steps"
+        }
+        for runner in [RunnerReadiness.neverStarted, .notRunning] {
+            #expect(firstStep(runner).hasPrefix("Open the app \(RunnerReadiness.appName)"), "\(runner)")
+        }
+        for runner in [RunnerReadiness.silent, .wrongKey, .notAllowed, .failing("")] {
+            #expect(firstStep(runner) == "Open the app switcher.", "\(runner)")
+        }
+    }
+
+    /// The guides and the document say the same, so the one is not changed without the other.
+    @Test("every command of a guide stands in docs/INSTALL.md")
+    func commands() throws {
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let document = try String(contentsOf: repository.appendingPathComponent("docs/INSTALL.md"), encoding: .utf8)
+        let commands = SetupGuide.all.flatMap(\.parts).flatMap(\.steps).compactMap { $0.command?.text }
+        #expect(!commands.isEmpty)
+        for command in commands { #expect(document.contains("`\(command)`"), "\(command)") }
     }
 
     @Test("the fixture holds every state of every check in the app's order")

@@ -41,16 +41,18 @@ public struct RunnerCheck: ReadinessCheck {
         case .notRunning:
             .needsOwner("The runner is not running.", SetupAction("Start the runner", .page(.runner)))
         case .silent:
-            .needsOwner("The runner does not answer.", SetupAction("Wake the runner", .page(.runner)))
+            .needsOwner("The runner does not answer.", again)
         case .wrongKey:
-            .needsOwner("Jarvis does not recognise the runner that answers, so it does not use it.",
-                        SetupAction("Open the runner again", .page(.runner)))
+            .needsOwner("Jarvis does not recognise the runner that answers, so it does not use it.", again)
         case .otherBuild:
             .needsOwner("The runner and Jarvis are from different versions.", SetupAction("Install both again", .page(.installation)))
         case .notAllowed:
-            .needsOwner("The iPhone has stopped the runner.", SetupAction("Start the runner again", .page(.runner)))
+            .needsOwner("The iPhone has stopped the runner.", again)
         case .failing:
-            .needsOwner("The runner is there, but something is wrong with it.", SetupAction("Open the runner again", .page(.runner)))
+            .needsOwner("The runner is there, but something is wrong with it.", again)
         }
     }
+
+    /// Where the runner's process is there and cannot be used.
+    private static let again = SetupAction("Start the runner again", .page(.runnerAgain))
 }
