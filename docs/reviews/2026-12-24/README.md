@@ -1,0 +1,13 @@
+# Code review of 2026-12-24
+
+Twelve areas outside the safety gate, each read completely by one reviewer. Each file lists the findings with scenario, trace, proposed fix and test. Whoever fixes one changes its state in the table to `fixed in <commit>`, or `wrong: <reason>`.
+
+| Area | Findings |
+|---|---|
+| [The run itself: budgets, retries, typing, ends of a task](session.md) | 15 |
+| [Learned routines](memory-replay.md) | 17 |
+| [Skills and workflows](skills-workflows.md) | 16 |
+| [Remote control](remote.md) | 14 |
+| [Live view](viewer.md) | 7 |
+| [Voice](voice.md) | 14 |
+| [Model replies, grammar, prompt](model-io.md) | 10 |

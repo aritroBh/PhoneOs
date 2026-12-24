@@ -181,7 +181,17 @@ final class AppModel: ObservableObject {
     // Newer features keep their code in AppModel+<Feature>.swift; what must be stored in the
     // class goes under the feature's mark, here and at the end of `init`.
     // [on-device model]
-    // [background]
+    // Background running, the Live Activity, the controls (AppModel+Background.swift)
+    /// The one audio session: voice and what keeps Jarvis awake share it.
+    private(set) lazy var audioSession = AppModel.makeAudioSession(launch)
+    private(set) lazy var background = makeBackground()
+    let links = BackgroundLinks()
+    /// Counts the times a control or the widget opened Ask (RootView shows its tab).
+    @Published var askOpenings = 0
+    /// Ask should take the keyboard (AskView does, and clears it).
+    @Published var askWantsKeyboard = false
+    /// Playground: the background UI tests' line.
+    @Published var backgroundQA = ""
     // [native tools]
     // [setup]
     // [voice background]
@@ -276,7 +286,7 @@ final class AppModel: ObservableObject {
             ports = ScriptedVoice.ports(wakeLines: ScriptedVoice.uiTestWakeLines,
                                         recognizerLines: ScriptedVoice.uiTestRecognizerLines, delay: .seconds(1))
         } else {
-            ports = VoiceAdapters.ports()
+            ports = VoiceAdapters.ports(audio: audioSession)
         }
         let service = VoiceService(
             ports: ports, center: center, settings: voiceSettings,
@@ -435,7 +445,7 @@ final class AppModel: ObservableObject {
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)
         Task { [weak self] in await self?.voice.start() }
         // [on-device model] start
-        // [background] start
+        startBackground()
         // [native tools] start
         // [setup] start
         // [voice background] start
@@ -1268,7 +1278,6 @@ final class AppModel: ObservableObject {
             watchRunner(true)
             refreshNotificationAccess()
             // [on-device model] active
-            // [background] active
             // [native tools] active
             // [setup] active
             // [voice background] active
@@ -1276,7 +1285,6 @@ final class AppModel: ObservableObject {
             away.appLeftForeground()
             watchRunner(false)
             // [on-device model] left
-            // [background] left
             // [native tools] left
             // [setup] left
             // [voice background] left
@@ -1423,7 +1431,7 @@ final class AppModel: ObservableObject {
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)
-        case .neverStarted, .notRunning, .silent, .wrongKey, .failing: .unreachable(readiness.title)
+        case .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .failing: .unreachable(readiness.title)
         }
         if runnerStatus != status { runnerStatus = status }
     }

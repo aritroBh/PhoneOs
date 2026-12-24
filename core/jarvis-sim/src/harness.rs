@@ -2,7 +2,9 @@
 
 use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
-use jarvis_proto::{AppRule, ModelProfile, Policy, PolicyMode, SessionConfig, TaskSpec};
+use jarvis_proto::{
+    AppRule, ModelProfile, Policy, PolicyMode, RiskCategory, SessionConfig, TaskSpec,
+};
 
 use crate::driver::{run_with, RunOptions, RunReport};
 use crate::error::SimError;
@@ -40,6 +42,10 @@ pub struct RunSetup {
     pub max_locked_wait_ms: Option<u64>,
     /// Faults injected into the phone (locks, failing observations, dropped characters).
     pub faults: Faults,
+    /// Tool groups that are on (`calendar`); none by default, as in the app.
+    pub tools: Vec<String>,
+    /// Categories refused outright, added to the policy's own.
+    pub deny_categories: Vec<RiskCategory>,
 }
 
 impl Default for RunSetup {
@@ -58,13 +64,16 @@ impl Default for RunSetup {
             approved_apps: Vec::new(),
             max_locked_wait_ms: None,
             faults: Faults::default(),
+            tools: Vec::new(),
+            deny_categories: Vec::new(),
         }
     }
 }
 
 impl RunSetup {
     /// The session configuration for `phone`: the default policy with this setup's mode,
-    /// first-use flag, app rules and budgets; no tools, no vision.
+    /// first-use flag, app rules, denied categories and budgets, and the phone's tools; no
+    /// vision.
     pub fn session_config(&self, phone: &SimPhone) -> SessionConfig {
         let mut policy = Policy::default();
         if self.step_by_step {
@@ -72,6 +81,9 @@ impl RunSetup {
         }
         policy.first_use_approval = self.first_use_approval;
         policy.app_rules.extend(self.app_rules.iter().cloned());
+        policy
+            .deny_categories
+            .extend(self.deny_categories.iter().copied());
         if let Some(n) = self.max_steps {
             policy.max_steps = n;
         }
@@ -83,7 +95,7 @@ impl RunSetup {
         }
         SessionConfig {
             policy,
-            tools: Vec::new(),
+            tools: phone.tool_specs(),
             model: ModelProfile {
                 context_tokens: self.context_tokens,
                 supports_vision: false,
@@ -102,6 +114,7 @@ impl RunSetup {
         phone.set_mode(self.mode);
         phone.set_costs(self.costs);
         phone.set_faults(self.faults.clone());
+        phone.turn_on_tools(&self.tools)?;
         phone.launch(start_app)?;
         Ok(phone)
     }

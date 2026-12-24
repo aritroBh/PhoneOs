@@ -264,6 +264,9 @@ fn a_wait_there_asks_each_time() {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     });
     let r = run(
         c,
@@ -539,6 +542,9 @@ fn an_app_named_like_the_unidentified_app_is_shown_by_bundle_id() {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     });
     let r = run(
         c,

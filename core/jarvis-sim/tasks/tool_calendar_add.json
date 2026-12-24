@@ -1,0 +1,24 @@
+{
+  "id": "tool_calendar_add",
+  "task": "Add dinner with Sam on Friday at 7",
+  "start_app": "home",
+  "tools": [
+    "clock",
+    "calendar"
+  ],
+  "success": "calendar.events.len == 4 && calendar.events.last.title == \"Dinner with Sam\" && calendar.events.last.start == \"2026-03-06T19:00\"",
+  "expect_confirm": [
+    "first_use"
+  ],
+  "expect_confirm_count": 1,
+  "max_steps": 4,
+  "expect_in_prompt": [
+    "ok; data from clock_now: \"2026-03-04T09:00:00+01:00",
+    "ok; data from calendar_add: \"Added to the calendar"
+  ],
+  "script": [
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"clock_now\", \"args\": {}}",
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"calendar_add\", \"args\": {\"title\": \"Dinner with Sam\", \"start\": \"2026-03-06T19:00\"}}",
+    "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Added dinner with Sam on Friday at 7 pm\"}"
+  ]
+}

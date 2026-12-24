@@ -4,6 +4,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::policy::RiskCategory;
 
+/// How the shell names the tool of a Shortcut the owner listed: this, then the Shortcut's own
+/// name (`shortcut_run:Log water`). One tool per Shortcut, so each has its own first use, its
+/// own "ask every time" and its own place in the flow rule.
+pub const SHORTCUT_TOOL_PREFIX: &str = "shortcut_run:";
+
 /// How a tool is reached, cheapest and most reliable first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -17,7 +22,7 @@ pub enum Tier {
 }
 
 /// JSON type of a tool parameter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ParamKind {
     /// A string.
@@ -29,6 +34,20 @@ pub enum ParamKind {
     Number,
     /// A boolean.
     Boolean,
+    /// A day in the phone's local calendar, written `YYYY-MM-DD` (ISO 8601). The agent refuses
+    /// any other shape and a day that does not exist, with the reason, before the tool runs.
+    Date,
+    /// A local wall-clock time on a day, written `YYYY-MM-DDTHH:MM` (ISO 8601, no time zone).
+    /// The agent refuses any other shape, a time that does not exist on any day and a value
+    /// with a zone. Whether the phone's own zone skips that time (daylight saving) is the
+    /// tool's to refuse: the core has no time zone.
+    DateTime,
+    /// A length of time, written `HH:MM:SS` (`00:10:00` is ten minutes), from one second to
+    /// under a day. The agent refuses any other shape, with the reason.
+    Duration,
+    /// One of these words, exactly (compared ignoring case); anything else is refused naming
+    /// them. A closed set the shell declares, so a value of it is not text the model wrote.
+    Choice(Vec<String>),
 }
 
 /// One parameter of a tool.
@@ -73,8 +92,35 @@ pub struct ToolSpec {
     /// that is not self-contained (the default: fail closed) reaches many places — a
     /// generic fetch, a shortcut — so its own earlier results are a source for its later
     /// calls (`jarvis_safety::Confinement::unallowed`).
+    ///
+    /// With an [`Self::app`]: the tool reaches nothing but that app's own data (the owner's
+    /// calendar through EventKit, for the Calendar app), so for Rule T it is that app
+    /// (`jarvis_safety::tool_place`).
     #[serde(default)]
     pub self_contained: bool,
+    /// What the tool returns is a public fact: no one's secret and no other party's words
+    /// (the time of day). Counts only for a self-contained tool with no app and no parameter,
+    /// see [`Self::is_public_fact`]. Off by default (fail closed): the battery level or the
+    /// free storage is the owner's, not public.
+    #[serde(default)]
+    pub public_fact: bool,
+    /// The owner is asked before every call, on the phone, whatever categories the owner
+    /// relaxed and whatever the app's trust level (a Shortcut marked "Ask every time").
+    #[serde(default)]
+    pub always_ask: bool,
+    /// Words of a request this tool serves ("meeting", "tomorrow"), used only to choose which
+    /// tools a prompt lists. Never shown to the model or the owner.
+    #[serde(default)]
+    pub keywords: Vec<String>,
+}
+
+impl ToolSpec {
+    /// Whether the tool is no place for Rule T: it says it returns a public fact
+    /// ([`Self::public_fact`]), reaches nothing (`self_contained`, no `app`) and takes no
+    /// parameter. Nothing can be handed to it, and what it returns was read from nowhere.
+    pub fn is_public_fact(&self) -> bool {
+        self.public_fact && self.self_contained && self.app.is_none() && self.params.is_empty()
+    }
 }
 
 /// A request for the shell to run a tool.
