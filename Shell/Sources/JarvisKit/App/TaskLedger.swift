@@ -31,10 +31,15 @@ public final class TaskLedger: Sendable {
         var unsaved: [TaskRecord] = []
         /// Everything an earlier launch left open is in the history.
         var recovered = false
-        var problem: String?
+        /// What the history file holds, newest first, once it was read. Only `flush` and
+        /// `recover` change the file, and they put in here what they wrote: the list never has an
+        /// entry the file has lost, and the file is read once in a launch.
+        var saved: [TaskRecord]?
     }
 
     private let state = Mutex(State())
+    /// Beside `state`, which is locked while a file is written: the screen asks for this one.
+    private let unsavedProblem = Mutex<String?>(nil)
 
     init(paths: JarvisPaths, files: any FileLayer, now: @escaping @Sendable () -> Date = Date.init) {
         store = TaskHistoryStore(fileURL: paths.history, files: files, now: now)
@@ -48,13 +53,23 @@ public final class TaskLedger: Sendable {
         recover()
         return state.withLock { s in
             flush(&s)
+            if s.saved == nil {
+                switch store.read() {
+                case .loaded(let records): s.saved = records
+                case .missing, .damaged(_, .some): s.saved = []
+                // Read again the next time.
+                case .unreadable, .damaged(_, nil): break
+                }
+            }
+            let saved = s.saved ?? []
+            guard !s.unsaved.isEmpty else { return saved }
             let unsaved = Set(s.unsaved.map(\.id))
-            return s.unsaved.reversed() + store.load().filter { !unsaved.contains($0.id) }
+            return s.unsaved.reversed() + saved.filter { !unsaved.contains($0.id) }
         }
     }
 
     /// Why finished runs are not in the history file, in the owner's words; `nil` when all are.
-    public var problem: String? { state.withLock { $0.problem } }
+    public var problem: String? { unsavedProblem.withLock { $0 } }
 
     // MARK: - A run
 
@@ -88,15 +103,16 @@ public final class TaskLedger: Sendable {
     private func flush(_ s: inout State) {
         guard !s.unsaved.isEmpty else { return }
         do {
-            try store.append(s.unsaved)
+            s.saved = try store.append(s.unsaved)
             for entry in s.unsaved { try? files.remove(fileURL(entry.id)) }
             s.unsaved = []
-            s.problem = nil
+            unsavedProblem.withLock { $0 = nil }
         } catch {
             // Its own file says how it ended from now on: the next launch adds it as it is.
             for entry in s.unsaved { try? write(entry) }
             let what = s.unsaved.count == 1 ? "The last task" : "The last \(s.unsaved.count) tasks"
-            s.problem = "\(what) could not be added to Activity (\(StoredFile.describe(error))). Jarvis keeps trying."
+            let problem = "\(what) could not be added to Activity (\(StoredFile.describe(error))). Jarvis keeps trying."
+            unsavedProblem.withLock { $0 = problem }
         }
     }
 
@@ -123,6 +139,11 @@ public final class TaskLedger: Sendable {
                 case .damaged: left.append(.unfinished(id: id, task: "A task whose details could not be read", at: now()))
                 }
             }
+            // Nearly every launch: nothing was cut off, and the history need not be read for it.
+            guard !left.isEmpty else {
+                s.recovered = !waiting
+                return []
+            }
             let saved: [TaskRecord]
             switch store.read() {
             case .loaded(let records): saved = records
@@ -134,7 +155,10 @@ public final class TaskLedger: Sendable {
             let known = Set(saved.map(\.id))
             var added = left.filter { !known.contains($0.id) }.sorted { $0.finishedAt < $1.finishedAt }
             Self.group(&added, with: saved)
-            if !added.isEmpty, (try? store.append(added)) == nil { return [] }
+            if !added.isEmpty {
+                guard let written = try? store.append(added) else { return [] }
+                s.saved = written
+            }
             for entry in left { try? files.remove(fileURL(entry.id)) }
             s.recovered = !waiting
             return added

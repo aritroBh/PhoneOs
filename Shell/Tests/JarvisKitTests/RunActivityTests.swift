@@ -208,7 +208,7 @@ struct RunActivityPacingTests {
     @Test("at launch what a closed Jarvis left is removed, once")
     func leftOvers() async throws {
         let port = SimulatedRunActivity()
-        try await port.start(run: "from before", RunActivityState(phase: .working, step: 7, maxSteps: 40), staleAfter: .seconds(1))
+        try await port.start(run: "from before", since: Date(), RunActivityState(phase: .working, step: 7, maxSteps: 40), staleAfter: .seconds(1))
         let controller = RunActivityController(port: port, clock: ManualClock())
         controller.start()
         try await eventually("iOS to be told") { controller.isSettled }
@@ -312,14 +312,44 @@ struct RunActivityPacingTests {
         #expect(r.port.now.dismissAfter == .zero)
     }
 
-    @Test("told again before iOS calls it out of date, and not on every beat")
+    /// iOS may drop what is told from behind another app. What the activity shows then is out of
+    /// date within seconds, and it says only since when the task runs.
+    @Test("told again well before iOS calls it out of date, and not on every beat")
     func refresh() async throws {
         let r = Rig()
         r.controller.show(working(3), for: "a")
         try await r.settle()
-        for _ in 0..<89 { try await r.second() }
-        #expect((2...3).contains(r.port.now.updates), "\(r.port.now.updates) in 89 s")
-        #expect(RunActivityController.refreshEvery < RunActivityController.staleAfter)
+        for _ in 0..<60 { try await r.second() }
+        #expect(r.port.now.updates == 12, "every 5 s for a minute")
+        #expect(r.port.now.history == ["working 3/40"])
+        // Two may get lost before it is out of date, and what was true when Jarvis left the front
+        // is not up for longer than a quarter of a minute.
+        #expect(RunActivityController.refreshEvery * 3 <= RunActivityController.staleAfter)
+        #expect(RunActivityController.staleAfter <= .seconds(15))
+    }
+
+    @Test("the clock counts from the start of the run, also when the activity comes later")
+    func since() async throws {
+        let r = Rig()
+        r.port.set { $0.refuses = true }
+        let began = Date(timeIntervalSinceNow: -600)
+        r.controller.show(working(0), for: "a", since: began)
+        try await r.settle()
+        r.port.set { $0.refuses = false }
+        r.controller.cameToFront()
+        try await r.settle()
+        #expect(r.port.now.since == began)
+
+        // The run's own start, not the last event's.
+        let h = BackgroundHarness("activity-since", rules: .init(approve: []))
+        defer { h.cleanUp() }
+        let before = Date()
+        _ = try h.app.center.start("Turn off Wi-Fi")
+        let after = Date()
+        try await eventually("the question") { h.app.owner.broker.pending != nil }
+        try await h.beat(2)
+        let since = try #require(h.screen.now.since)
+        #expect(since >= before && since <= after)
     }
 }
 

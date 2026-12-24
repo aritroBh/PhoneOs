@@ -75,6 +75,8 @@ targets:
         # leaves this key alone: the app works out its runner's id from the two
         # (Sources/JarvisKit/Support/JarvisBundleIds.swift).
         JarvisBuiltBundleId: $(JARVIS_BUNDLE_ID)
+        # Shown in Control > About; from scripts/bootstrap.sh (Config/Build.xcconfig).
+        JarvisCommit: $(JARVIS_COMMIT)
         # The first screen's ground colour (Theme.ground), from the asset catalog.
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -238,9 +240,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID).runner
         TEST_TARGET_NAME: Jarvis
-        # Xcode puts a separate file with debug symbols into the runner's app, next to the test
-        # bundle, where a signing tool takes it for something to sign.
-        DEBUG_INFORMATION_FORMAT: dwarf
         # Started by its icon or by devicectl, the runner must use the iPhone's own copy of
         # Apple's test libraries (it comes with the developer disk image, under
         # /System/Developer); with a copy of Xcode's inside, only Xcode can start it. Xcode 26
