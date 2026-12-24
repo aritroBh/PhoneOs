@@ -98,6 +98,9 @@ private struct LockScreenView: View {
             }
         }
         .padding(Theme.gutter)
+        // iOS gives the lock screen's activity 160 points of height at most and cuts what is
+        // taller: the text grows with the owner's setting as far as that allows.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
@@ -132,7 +135,7 @@ private struct StateText: View {
                     .contentTransition(.numericText())
             }
         }
-        .lineLimit(1)
+        .lineLimit(2)
         .minimumScaleFactor(0.8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(["Jarvis", look.title, look.detail].compactMap { $0 }.joined(separator: ", "))
@@ -175,6 +178,8 @@ private struct IslandMark: View {
         Image.decorative(look.icon, size: Theme.iconStandard)
             .foregroundStyle(look.color)
             .frame(width: Theme.iconDisplay, height: Theme.iconDisplay)
+            // The island does not grow with the text size, so neither does what is in it.
+            .dynamicTypeSize(.large)
             .accessibilityHidden(true)
     }
 }
@@ -192,6 +197,7 @@ private struct IslandStep: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .frame(width: Self.width, height: Theme.iconDisplay)
+            .dynamicTypeSize(.large)
             .accessibilityHidden(true)
     }
 }
