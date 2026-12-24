@@ -1,9 +1,13 @@
 //! The typed-text check never corrects from a single reading: after a mismatch the session
-//! waits and looks again, and Deletes plus a retype are sent only when two readings in a row
-//! are equal and still wrong. Found on the iOS simulator: the field read "A" right after
-//! "Ada" was typed (the other keystrokes had not reached the accessibility value yet), the
-//! old check took that for a truncation, deleted one character and typed again, and the
-//! field ended as "AdAda".
+//! waits and looks again, and a repair is sent only when two readings in a row are equal and
+//! still wrong. Found on the iOS simulator: the field read "A" right after "Ada" was typed
+//! (the other keystrokes had not reached the accessibility value yet), the old check took
+//! that for a truncation, deleted one character and typed again, and the field ended as
+//! "AdAda".
+//!
+//! Rule changed (RUN-7, RUN-14): a text whose beginning is right is typed on from there, and
+//! only a wrong end is deleted. Before, all that had arrived was deleted and typed again,
+//! once: slower, and the Deletes could reach what the owner had written.
 
 #![allow(
     clippy::unwrap_used,
@@ -263,13 +267,6 @@ fn wait() -> RunnerCommand {
     RunnerCommand::Wait { ms: TYPING_LOOK_MS }
 }
 
-fn del() -> RunnerCommand {
-    RunnerCommand::PressKey {
-        key: Key::Delete,
-        expect: None,
-    }
-}
-
 fn ada() -> RunnerCommand {
     RunnerCommand::TypeText {
         text: "Ada".into(),
@@ -305,8 +302,9 @@ fn a_growing_value_is_followed_to_the_end() {
     assert_eq!((t.types(), t.deletes(), t.waits()), (1, 0, 2));
 }
 
+/// (Before: two Deletes, then all of "Ada" again.)
 #[test]
-fn a_stable_truncation_is_corrected_with_the_right_deletes() {
+fn a_stable_truncation_is_typed_on() {
     let t = drive("", vec![v("Ad"), v("Ad")]);
     ok(&t);
     assert_eq!(
@@ -315,17 +313,25 @@ fn a_stable_truncation_is_corrected_with_the_right_deletes() {
             .filter(|c| !matches!(c, RunnerCommand::Tap { .. }))
             .cloned()
             .collect::<Vec<_>>(),
-        vec![ada(), wait(), del(), del(), ada()]
+        vec![
+            ada(),
+            wait(),
+            RunnerCommand::TypeText {
+                text: "a".to_owned(),
+                expect: None
+            }
+        ]
     );
     assert_eq!(t.final_value, "Ada");
 }
 
+/// Autocorrect: "Adam" twice. Only the "m" is too much. (Before: four Deletes, and "Ada" typed
+/// again.)
 #[test]
-fn a_stable_wrong_text_is_corrected_by_the_existing_rules() {
-    // Autocorrect: "Adam" twice. Four characters appended, four deleted.
+fn a_stable_wrong_end_is_deleted() {
     let t = drive("", vec![v("Adam"), v("Adam")]);
     ok(&t);
-    assert_eq!((t.types(), t.deletes(), t.waits()), (2, 4, 1));
+    assert_eq!((t.types(), t.deletes(), t.waits()), (1, 1, 1));
     assert_eq!(t.final_value, "Ada");
 }
 
@@ -354,9 +360,18 @@ fn a_prior_value_is_kept_while_the_rest_arrives() {
     assert_eq!(t.final_value, "xAda");
 }
 
+/// (Before: "Ad" deleted, "Ada" typed again.)
 #[test]
-fn a_stable_truncation_after_a_prior_value_deletes_only_what_was_appended() {
+fn a_stable_truncation_after_a_prior_value_is_typed_on() {
     let t = drive("x", vec![v("xAd"), v("xAd")]);
+    ok(&t);
+    assert_eq!((t.types(), t.deletes()), (2, 0));
+    assert_eq!(t.final_value, "xAda");
+}
+
+#[test]
+fn a_stable_wrong_end_after_a_prior_value_is_deleted_up_to_where_it_is_right() {
+    let t = drive("x", vec![v("xAbc"), v("xAbc")]);
     ok(&t);
     assert_eq!((t.types(), t.deletes()), (2, 2));
     assert_eq!(t.final_value, "xAda");
@@ -611,12 +626,10 @@ fn lagging_readings_never_duplicate_or_delete_characters() {
         );
         assert_eq!(t.final_value, format!("{prior}{text}"), "{ctx}");
         assert!(!t.failed_note(), "{ctx}");
-        if let Some(i) = stable_pair {
-            // Exactly what was appended in the stable reading.
-            let appended = readings[i].chars().count() - prior.chars().count();
-            assert_eq!(t.deletes(), appended, "{ctx}");
-        } else {
-            assert_eq!(t.deletes(), 0, "{ctx}");
+        // What had arrived was right, so nothing is deleted. (Before: everything that had
+        // arrived in the stable reading.)
+        assert_eq!(t.deletes(), 0, "{ctx}");
+        if stable_pair.is_none() {
             assert_eq!(t.shown.len(), first_match + 1, "{ctx}");
         }
         assert!(t.waits() as u32 <= MAX_TYPING_LOOKS, "{ctx}");

@@ -251,10 +251,13 @@ mod tests {
             ("2026 12 24 18 30", OnlyDigits),
             ("aaaaaaaaaaaa", Repetitive),
             ("ababababcdcd", Repetitive),
+            ("abcdefghi", TooShort),
         ] {
             assert_eq!(passphrase_problem(p), Some(problem), "{p:?}");
         }
         for p in [
+            // Ten characters, five different ones: just enough of both.
+            "abcdeabcde",
             "four plain words here",
             "пароль-на-весь",
             "密碼密碼一二三四五六七",

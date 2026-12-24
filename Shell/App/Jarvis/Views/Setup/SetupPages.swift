@@ -51,6 +51,7 @@ struct SetupPageView: View {
             switch page {
             case .model: ModelView()
             case .away: SetupAwayView()
+            case .connections: ConnectionsView()
             case .remoteControl: RemoteControlView()
             default: SetupView()
             }
@@ -66,7 +67,7 @@ struct SetupGuideView: View {
     var page: SetupPage
 
     /// The check this page is about.
-    private var row: ReadinessRow? { model.setup.report[ReadinessCheckID(rawValue: page.rawValue)] }
+    private var row: ReadinessRow? { model.setup.report[page.check] }
 
     var body: some View {
         ScrollView {

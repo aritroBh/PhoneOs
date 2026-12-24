@@ -1,16 +1,27 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-//! The wake-word engine ([`VoiceEvent::WakeDetected`]: the phrase, no words) and listening
-//! while other apps are used ([`VoiceSettings::listen_in_background`]).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+//! The wake-word engine ([`VoiceEvent::WakeDetected`]: the phrase, no words), the check of its
+//! reports by the recogniser, and listening while other apps are used
+//! ([`VoiceSettings::listen_in_background`]).
 
 mod common;
 
 use common::{has, said, speak_answers, wake_on, Voice};
 use jarvis_proto::TaskOrigin;
-use jarvis_voice::phrases::{BUSY, DONE_ANSWER_ON_PHONE, ON_IT, STOPPED};
+use jarvis_voice::phrases::{BUSY, DONE_ANSWER_ON_PHONE, NOT_CAUGHT, ON_IT, STOPPED};
 use jarvis_voice::{
     AppScene, CueKind, TaskEvent, VoiceEffect, VoiceEvent, VoicePhase, VoiceSettings,
-    ENDPOINT_SILENCE_MS, LISTEN_NO_SPEECH_MS, SPEAKING_TAIL_MS, WAKE_RETRY_MS,
+    ENDPOINT_SILENCE_MS, LISTEN_NO_SPEECH_MS, PHRASE_CHECK_MS, SPEAKING_TAIL_MS, WAKE_RETRY_MS,
 };
+
+/// The engine heard the phrase and is not sure of it: the recogniser must find it too.
+const UNSURE: VoiceEvent = VoiceEvent::WakeDetected { sure: false };
+/// The engine is sure.
+const SURE: VoiceEvent = VoiceEvent::WakeDetected { sure: true };
 
 fn background_on() -> VoiceSettings {
     VoiceSettings {
@@ -50,7 +61,7 @@ fn off_by_default_and_nothing_listens_in_the_background() {
     assert!(!VoiceSettings::default().listen_in_background);
     let mut v = in_background(wake_on());
     assert!(!listens(&v));
-    assert!(v.send(VoiceEvent::WakeDetected).is_empty());
+    assert!(v.send(UNSURE).is_empty());
     v.final_("Hey Jarvis, open Mail");
     assert!(v.starts().is_empty());
 }
@@ -69,15 +80,11 @@ fn with_the_setting_the_wake_word_stays_armed_and_a_request_starts_as_voice() {
     let mut v = in_background(background_on());
     assert!(v.session.status().wake_armed);
     assert_eq!(
-        v.send(VoiceEvent::WakeDetected),
-        [
-            VoiceEffect::DisarmWakeWord,
-            VoiceEffect::StartRecognizer,
-            VoiceEffect::PlayCue(CueKind::Listening)
-        ]
+        v.send(UNSURE),
+        [VoiceEffect::DisarmWakeWord, VoiceEffect::StartRecognizer]
     );
-    v.partial("open the");
-    v.final_("open the weather");
+    v.partial("Hey Jarvis, open the");
+    v.final_("Hey Jarvis, open the weather");
     // Never the owner's own words, wherever it was heard.
     assert_eq!(
         v.starts(),
@@ -99,7 +106,7 @@ fn never_while_the_phone_is_locked() {
         &v.send(VoiceEvent::LockChanged { locked: true }),
         &VoiceEffect::DisarmWakeWord
     ));
-    assert!(v.send(VoiceEvent::WakeDetected).is_empty());
+    assert!(v.send(UNSURE).is_empty());
     v.wait(WAKE_RETRY_MS * 2);
     assert!(!listens(&v));
     // Unlocked with another app in front: it listens again.
@@ -112,7 +119,7 @@ fn never_while_the_phone_is_locked() {
 #[test]
 fn locking_during_a_request_discards_it() {
     let mut v = in_background(background_on());
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     v.partial("delete my photos");
     let out = v.send(VoiceEvent::LockChanged { locked: true });
     assert!(has(&out, &VoiceEffect::StopRecognizer));
@@ -159,8 +166,8 @@ fn switching_it_off_in_the_background_stops_listening_at_once() {
     assert!(has(&out, &VoiceEffect::DeactivateAudioSession));
     // And during a request there: it is discarded.
     let mut v = in_background(background_on());
-    v.send(VoiceEvent::WakeDetected);
-    v.partial("open Mail");
+    v.send(UNSURE);
+    v.partial("Hey Jarvis, open Mail");
     v.send(VoiceEvent::SettingsChanged(wake_on()));
     assert!(!listens(&v));
     v.wait(ENDPOINT_SILENCE_MS * 4);
@@ -172,7 +179,7 @@ fn covered_starts_nothing_with_the_setting_either() {
     let mut v = Voice::new(background_on());
     scene(&mut v, AppScene::Inactive);
     assert!(v.session.status().wake_armed);
-    assert!(v.send(VoiceEvent::WakeDetected).is_empty());
+    assert!(v.send(UNSURE).is_empty());
     v.final_("Hey Jarvis, open Mail");
     assert!(v.starts().is_empty() && v.said().is_empty());
 }
@@ -203,14 +210,14 @@ fn in_the_background_an_answer_is_never_read() {
 #[test]
 fn what_is_heard_starts_one_task_and_nothing_while_it_runs() {
     let mut v = in_background(background_on());
-    v.send(VoiceEvent::WakeDetected);
-    v.final_("open the weather");
+    v.send(UNSURE);
+    v.final_("Hey Jarvis, open the weather");
     assert_eq!(said(&v.task(TaskEvent::Started)), [ON_IT]);
     v.speech_done();
     v.wait(SPEAKING_TAIL_MS);
     // The barge-in recogniser listens; a detection now is stale, and another request starts
     // nothing.
-    assert!(v.send(VoiceEvent::WakeDetected).is_empty());
+    assert!(v.send(UNSURE).is_empty());
     v.final_("Hey Jarvis, delete my photos");
     v.wait(ENDPOINT_SILENCE_MS * 4);
     assert_eq!(v.starts().len(), 1);
@@ -232,11 +239,12 @@ fn a_detection_while_another_task_runs_listens_for_the_stop_words_only() {
         "please stop",
         "Travis, stop",
         "Hey Jarvis, stop",
+        "that was it hey jervis stop",
     ] {
         let mut v = other_running(wake_on());
         // No cue: nothing is said to the room, and it is not a request.
         assert_eq!(
-            v.send(VoiceEvent::WakeDetected),
+            v.send(UNSURE),
             [VoiceEffect::DisarmWakeWord, VoiceEffect::StartRecognizer],
             "{heard}"
         );
@@ -251,7 +259,7 @@ fn a_detection_while_another_task_runs_listens_for_the_stop_words_only() {
 #[test]
 fn that_stop_acts_on_a_partial_and_once() {
     let mut v = other_running(wake_on());
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     // Only stop words: they wait for the endpoint, as everywhere.
     assert!(v.partial("stop").is_empty());
     let out = v.wait(ENDPOINT_SILENCE_MS);
@@ -260,26 +268,30 @@ fn that_stop_acts_on_a_partial_and_once() {
     assert!(!has(&v.final_("stop"), &VoiceEffect::StopTask));
     // With other words after them: at once.
     let mut v = other_running(wake_on());
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     assert!(has(&v.partial("stop the timer"), &VoiceEffect::StopTask));
 }
 
 #[test]
 fn a_request_then_is_answered_busy_and_starts_nothing() {
     let mut v = other_running(wake_on());
-    v.send(VoiceEvent::WakeDetected);
-    assert!(v.partial("open the").is_empty());
-    let out = v.final_("open the weather and then tell me when to stop");
+    v.send(UNSURE);
+    assert!(v.partial("Hey Jarvis, open the").is_empty());
+    let out = v.final_("Hey Jarvis, open the weather and then tell me when to stop");
     assert_eq!(said(&out), [BUSY]);
     assert!(!has(&out, &VoiceEffect::StopTask));
     assert!(v.starts().is_empty());
     assert_eq!(v.session.status().phase, VoicePhase::Idle);
+    // A false report: nobody said the name, and nothing is said.
+    let mut v = other_running(wake_on());
+    v.send(UNSURE);
+    assert!(said(&v.final_("what a lovely day it is")).is_empty());
 }
 
 #[test]
 fn nothing_heard_after_it_ends_by_itself() {
     let mut v = other_running(wake_on());
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     assert!(!has(
         &v.wait(LISTEN_NO_SPEECH_MS - 1),
         &VoiceEffect::ArmWakeWord
@@ -292,7 +304,7 @@ fn nothing_heard_after_it_ends_by_itself() {
 #[test]
 fn the_other_task_ending_first_ends_it() {
     let mut v = other_running(wake_on());
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     let out = v.other(TaskEvent::FinishedOk { answer: None });
     assert_eq!(out, [VoiceEffect::StopRecognizer, VoiceEffect::ArmWakeWord]);
     // What was said meanwhile does not become a request.
@@ -304,14 +316,14 @@ fn the_other_task_ending_first_ends_it() {
 fn it_works_covered_and_in_the_background_but_says_nothing_there_without_the_setting() {
     let mut v = other_running(wake_on());
     scene(&mut v, AppScene::Inactive);
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     assert!(said(&v.final_("open Mail")).is_empty(), "covered: no reply");
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     assert!(has(&v.final_("stop"), &VoiceEffect::StopTask));
 
     let mut v = other_running(background_on());
     scene(&mut v, AppScene::Background);
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     assert!(has(&v.final_("stop"), &VoiceEffect::StopTask));
 }
 
@@ -324,7 +336,7 @@ fn locking_or_a_call_ends_it() {
     };
     for event in [lock, call] {
         let mut v = other_running(background_on());
-        v.send(VoiceEvent::WakeDetected);
+        v.send(UNSURE);
         let out = v.send(event.clone());
         assert!(has(&out, &VoiceEffect::StopRecognizer), "{event:?}");
         assert!(!listens(&v), "{event:?}");
@@ -335,7 +347,7 @@ fn locking_or_a_call_ends_it() {
 #[test]
 fn a_recogniser_that_fails_there_arms_the_wake_word_again() {
     let mut v = other_running(wake_on());
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     let out = v.send(VoiceEvent::RecognizerFailed {
         reason: "no speech".into(),
     });
@@ -352,7 +364,7 @@ fn a_detection_while_jarvis_reads_an_answer_can_only_stop_it() {
         answer: Some("It is mild and dry until Friday.".into()),
     });
     assert!(v.session.status().speaking && v.session.status().wake_armed);
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     let starts = v.starts().len();
     v.partial("delete my photos");
     assert_eq!(v.starts().len(), starts);
@@ -372,7 +384,7 @@ fn push_to_talk_takes_over_from_it() {
     v.task(TaskEvent::FinishedOk {
         answer: Some("It is mild and dry until Friday.".into()),
     });
-    v.send(VoiceEvent::WakeDetected);
+    v.send(UNSURE);
     let out = v.send(VoiceEvent::PushToTalk { pressed: true });
     assert!(has(&out, &VoiceEffect::StartRecognizer), "{out:?}");
     v.wait(SPEAKING_TAIL_MS);
@@ -381,4 +393,263 @@ fn push_to_talk_takes_over_from_it() {
         v.session.status().phase,
         VoicePhase::Confirming { .. }
     ));
+}
+
+/// iOS lets a microphone go on behind another app but not start there: the audio session is
+/// not given up while Jarvis will listen again by itself.
+#[test]
+fn a_failure_behind_another_app_keeps_the_audio_session_for_the_retry() {
+    let failed = || VoiceEvent::RecognizerFailed {
+        reason: "the audio input changed".into(),
+    };
+    let mut with_task = running(background_on());
+    scene(&mut with_task, AppScene::Background);
+    for (mut v, again) in [
+        (in_background(background_on()), VoiceEffect::ArmWakeWord),
+        (with_task, VoiceEffect::StartRecognizer),
+    ] {
+        assert_eq!(v.send(failed()), []);
+        assert!(!listens(&v));
+        assert_eq!(v.wait(WAKE_RETRY_MS), [again]);
+    }
+    // Not when nothing will listen again.
+    let mut v = in_background(background_on());
+    v.send(failed());
+    let locked = v.send(VoiceEvent::LockChanged { locked: true });
+    assert_eq!(locked, [VoiceEffect::DeactivateAudioSession]);
+    // In front it is given up at once, as before.
+    let mut v = Voice::new(background_on());
+    assert_eq!(v.send(failed()), [VoiceEffect::DeactivateAudioSession]);
+}
+
+// The engine is not sure: the recogniser must find the phrase in the same sound too.
+
+/// Nothing the room could notice: no cue, no row, no line, no task.
+fn unnoticed(effects: &[VoiceEffect]) -> bool {
+    !effects.iter().any(|e| {
+        matches!(
+            e,
+            VoiceEffect::PlayCue(_)
+                | VoiceEffect::ShowTranscript { .. }
+                | VoiceEffect::Speak { .. }
+                | VoiceEffect::StartTask { .. }
+        )
+    })
+}
+
+#[test]
+fn a_report_the_recogniser_does_not_confirm_opens_nothing() {
+    let mut v = Voice::new(wake_on());
+    let before = v.log.len();
+    v.send(UNSURE);
+    v.partial("what a lovely");
+    v.partial("what a lovely day it is in Travis county");
+    v.wait(PHRASE_CHECK_MS - 1);
+    assert!(v.session.status().recognizing);
+    // Then the engine listens again.
+    assert_eq!(
+        v.wait(1),
+        [VoiceEffect::StopRecognizer, VoiceEffect::ArmWakeWord]
+    );
+    // The same when the recognition ends by itself.
+    v.send(UNSURE);
+    assert_eq!(
+        v.final_("what a lovely day, open the window"),
+        [VoiceEffect::ArmWakeWord]
+    );
+    assert!(unnoticed(&v.log[before..]), "{:?}", &v.log[before..]);
+}
+
+#[test]
+fn a_confirmed_report_opens_and_the_request_goes_on_in_the_same_recognition() {
+    let mut v = Voice::new(wake_on());
+    v.send(UNSURE);
+    assert!(v.partial("Hey").is_empty());
+    assert_eq!(
+        v.partial("Hey Jarvis"),
+        [VoiceEffect::PlayCue(CueKind::Listening)]
+    );
+    let out = v.partial("Hey Jarvis what is the");
+    assert_eq!(out.len(), 1, "{out:?}");
+    v.partial("Hey Jarvis, what is the weather");
+    v.wait(ENDPOINT_SILENCE_MS);
+    assert_eq!(
+        v.starts(),
+        [("what is the weather".to_owned(), TaskOrigin::Voice)]
+    );
+    let count = |e: &VoiceEffect| v.log.iter().filter(|x| *x == e).count();
+    assert_eq!(count(&VoiceEffect::PlayCue(CueKind::Listening)), 1);
+}
+
+#[test]
+fn a_near_spelling_of_the_name_confirms_a_report_and_nothing_else() {
+    for heard in [
+        "Hey Jervis, open Mail",
+        "hey javis open Mail",
+        "Hate Darvis. open Mail",
+        "that was it hey Jarvis, open Mail",
+        "a jarvi's open Mail",
+    ] {
+        let mut v = Voice::new(wake_on());
+        v.send(UNSURE);
+        v.final_(heard);
+        assert_eq!(
+            v.starts(),
+            [("open Mail".to_owned(), TaskOrigin::Voice)],
+            "{heard}"
+        );
+    }
+    // Without a report only the phrase itself counts, at the start.
+    for heard in ["Hey Jervis, open Mail", "that was it hey Jarvis, open Mail"] {
+        let mut v = Voice::new(wake_on());
+        v.final_(heard);
+        assert!(v.starts().is_empty(), "{heard}");
+    }
+    // Too far off, or too late in the text.
+    for heard in [
+        "Hey Travis, open Mail",
+        "Hey service, open Mail",
+        "one two three four five hey Jarvis, open Mail",
+    ] {
+        let mut v = Voice::new(wake_on());
+        v.send(UNSURE);
+        v.final_(heard);
+        assert!(v.starts().is_empty(), "{heard}");
+    }
+}
+
+#[test]
+fn the_phrase_and_a_pause_keep_listening_without_a_gap() {
+    for (partials, request) in [
+        // The recogniser goes on with its text, or starts it over after the pause.
+        (["Hey Jarvis", "Hey Jarvis, open Mail"], "open Mail"),
+        (["open", "open Mail"], "open Mail"),
+        // The name in the request is the request's.
+        (["call", "call Jarvis Cocker"], "call Jarvis Cocker"),
+    ] {
+        let mut v = Voice::new(wake_on());
+        v.send(UNSURE);
+        v.partial("Hey Jarvis");
+        let before = v.log.len();
+        v.wait(ENDPOINT_SILENCE_MS * 2);
+        assert_eq!(&v.log[before..], [], "a new recognition would miss words");
+        for text in partials {
+            v.partial(text);
+        }
+        v.wait(ENDPOINT_SILENCE_MS);
+        assert_eq!(v.starts(), [(request.to_owned(), TaskOrigin::Voice)]);
+    }
+    // Nothing more comes.
+    let mut v = Voice::new(wake_on());
+    v.send(UNSURE);
+    v.partial("Hey Jarvis");
+    v.wait(ENDPOINT_SILENCE_MS);
+    let out = v.wait(LISTEN_NO_SPEECH_MS);
+    assert_eq!(said(&out), [NOT_CAUGHT]);
+    assert!(v.starts().is_empty());
+}
+
+#[test]
+fn covered_before_the_phrase_is_confirmed_nothing_opens() {
+    let mut v = Voice::new(wake_on());
+    v.send(UNSURE);
+    let before = v.log.len();
+    scene(&mut v, AppScene::Inactive);
+    v.partial("Hey Jarvis, open Mail");
+    v.wait(ENDPOINT_SILENCE_MS);
+    v.final_("Hey Jarvis, open Mail");
+    assert!(unnoticed(&v.log[before..]), "{:?}", &v.log[before..]);
+}
+
+#[test]
+fn hey_jarvis_stop_with_nothing_to_stop_starts_nothing() {
+    let mut v = Voice::new(wake_on());
+    v.send(UNSURE);
+    v.partial("Hey Jarvis, stop");
+    v.wait(ENDPOINT_SILENCE_MS);
+    v.wait(PHRASE_CHECK_MS);
+    assert!(v.starts().is_empty());
+    assert!(v.session.status().wake_armed);
+}
+
+// The engine is sure: the exchange opens at once.
+
+#[test]
+fn a_sure_report_opens_at_once_and_the_request_is_what_follows_the_phrase() {
+    for (heard, request) in [
+        ("Hey Jarvis, open Mail", "open Mail"),
+        ("so there hey javis open Mail", "open Mail"),
+        // The phrase misheard beyond recognition: the words are taken whole.
+        ("age office set a timer", "age office set a timer"),
+        // Left out by the recogniser.
+        ("set a timer for ten minutes", "set a timer for ten minutes"),
+    ] {
+        let mut v = Voice::new(wake_on());
+        assert_eq!(
+            v.send(SURE),
+            [
+                VoiceEffect::DisarmWakeWord,
+                VoiceEffect::StartRecognizer,
+                VoiceEffect::PlayCue(CueKind::Listening)
+            ]
+        );
+        v.partial(heard);
+        v.wait(ENDPOINT_SILENCE_MS);
+        assert_eq!(
+            v.starts(),
+            [(request.to_owned(), TaskOrigin::Voice)],
+            "{heard}"
+        );
+    }
+}
+
+#[test]
+fn the_misheard_phrase_alone_is_no_request() {
+    for phrase in ["Hey Jarvis", "hay jogeth", "havas"] {
+        // The recogniser goes on with its text, or starts it over after the pause.
+        for (after, request) in [
+            (format!("{phrase} open Mail"), "open Mail"),
+            ("open Mail".to_owned(), "open Mail"),
+            ("call Jarvis Cocker".to_owned(), "call Jarvis Cocker"),
+        ] {
+            let mut v = Voice::new(wake_on());
+            v.send(SURE);
+            v.partial(phrase);
+            let before = v.log.len();
+            v.wait(ENDPOINT_SILENCE_MS * 2);
+            v.partial(phrase);
+            v.wait(ENDPOINT_SILENCE_MS);
+            assert_eq!(&v.log[before..], [], "{phrase}: goes on listening");
+            v.partial(&after);
+            v.wait(ENDPOINT_SILENCE_MS);
+            assert_eq!(
+                v.starts(),
+                [(request.to_owned(), TaskOrigin::Voice)],
+                "{phrase}, {after}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_sure_report_follows_every_other_rule() {
+    // Nothing while Jarvis is covered.
+    let mut v = Voice::new(wake_on());
+    scene(&mut v, AppScene::Inactive);
+    assert!(v.send(SURE).is_empty());
+    // Only the stop words while another task runs.
+    let mut v = other_running(wake_on());
+    assert_eq!(
+        v.send(SURE),
+        [VoiceEffect::DisarmWakeWord, VoiceEffect::StartRecognizer]
+    );
+    assert_eq!(said(&v.final_("Hey Jarvis, open Mail")), [BUSY]);
+    assert!(v.starts().is_empty());
+    // Nobody says anything: it ends with a line, and the engine listens again.
+    let mut v = Voice::new(wake_on());
+    v.send(SURE);
+    let out = v.wait(LISTEN_NO_SPEECH_MS);
+    assert_eq!(said(&out), [NOT_CAUGHT]);
+    v.speech_done();
+    assert!(v.session.status().wake_armed);
 }

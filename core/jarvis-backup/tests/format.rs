@@ -52,7 +52,7 @@ fn what_went_in_comes_out() {
 }
 
 #[test]
-fn the_standard_cost_opens_again() {
+fn a_new_file_has_the_standard_cost_and_opens_again() {
     let parts = [Part::new(PartKind::Settings, "{}".to_owned())];
     let file = seal(
         &made(),
@@ -61,6 +61,9 @@ fn the_standard_cost_opens_again() {
         &entropy(1),
     )
     .unwrap();
+    // 64 MiB, 3 passes, 1 lane, as the documents say. A cheaper key would open the file just
+    // as well, and only whoever guesses passphrases would notice.
+    assert_eq!(file[12..24], [0, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1]);
     assert_eq!(open(&file, Some(PASSPHRASE)).unwrap().parts, parts);
 }
 
@@ -115,10 +118,22 @@ fn a_weak_passphrase_makes_no_file() {
             Err(BackupError::WeakPassphrase(problem))
         );
     }
-    assert_eq!(
-        seal(&made(), &[], Protection::Passphrase(PASSPHRASE), &[0; 32]),
-        Err(BackupError::Entropy)
-    );
+    // Random bytes: 32 of them, with at least 16 different ones. (Real ones have about 30.)
+    let bytes = |count: u8, different: u8| (0..count).map(|i| i % different).collect::<Vec<u8>>();
+    for (entropy, usable) in [
+        (vec![0; 32], false),
+        (bytes(31, 31), false),
+        (bytes(32, 15), false),
+        (bytes(32, 16), true),
+        (bytes(32, 32), true),
+    ] {
+        let file = seal(&made(), &[], Protection::Passphrase(PASSPHRASE), &entropy);
+        assert_eq!(
+            file.err(),
+            (!usable).then_some(BackupError::Entropy),
+            "{entropy:?}"
+        );
+    }
 }
 
 // ---- cut and changed -----------------------------------------------------------------------
@@ -235,6 +250,76 @@ fn a_huge_file_is_refused_by_its_length() {
     let mut lie = plain(&[]);
     lie[52..56].copy_from_slice(&u32::MAX.to_be_bytes());
     assert_eq!(peek(&rechecked(&lie)), Err(BackupError::CutShort));
+}
+
+#[test]
+fn the_largest_file_that_is_written_can_be_read() {
+    // 16 MiB of content, 56 bytes before it, 16 of the cipher and 32 of the checksum after it.
+    assert_eq!(MAX_FILE_BYTES, 16_777_216 + 56 + 16 + 32);
+    const PART: usize = 8 * 1024 * 1024;
+    let parts = |second: usize| {
+        [(PartKind::Skills, PART), (PartKind::Workflows, second)]
+            .map(|(kind, bytes)| Part::new(kind, format!(r#""{}""#, "x".repeat(bytes - 2))))
+    };
+    // What the list takes, measured with lengths of as many digits.
+    let list = plain(&parts(PART - 1_000)).len() - 56 - 32 - (2 * PART - 1_000);
+    let full = parts(PART - list);
+    let file = encrypted(&full, 1);
+    assert_eq!(file.len(), MAX_FILE_BYTES);
+    assert_eq!(open(&file, Some(PASSPHRASE)).unwrap().parts, full);
+    assert_eq!(
+        seal(&made(), &parts(PART - list + 1), Protection::None, &[]),
+        Err(BackupError::TooLarge)
+    );
+}
+
+/// The bytes between the version and the content: nothing in them is left unread.
+#[test]
+fn a_header_that_contradicts_itself_is_refused() {
+    let unknown = Err(BackupError::Malformed {
+        what: "an unknown kind of protection",
+    });
+    let file = plain(&[]);
+    for at in 10..52 {
+        let mut changed = file.clone();
+        changed[at] = 2;
+        let expected = if at < 12 {
+            unknown
+        } else {
+            // The cost, the salt and the nonce of a key, in a file that has none.
+            Err(BackupError::Malformed {
+                what: "a key's numbers without a key",
+            })
+        };
+        assert_eq!(peek(&rechecked(&changed)), expected, "byte {at}");
+    }
+    let mut changed = encrypted(&[], 1);
+    changed[11] = 1;
+    assert_eq!(peek(&rechecked(&changed)), unknown);
+}
+
+#[test]
+fn a_later_jarvis_may_have_32_parts_and_no_more() {
+    let names: Vec<String> = (0..33).map(|i| format!("kind of the future {i}")).collect();
+    let parts: Vec<(&str, u32, &[u8])> =
+        names.iter().map(|n| (n.as_str(), 1, &b"{}"[..])).collect();
+    assert_eq!(open(&forged(&parts[..32]), None).unwrap().unknown, 32);
+    assert_eq!(
+        open(&forged(&parts), None),
+        Err(BackupError::Malformed {
+            what: "too many parts"
+        })
+    );
+}
+
+#[test]
+fn a_full_history_is_read() {
+    // 200 past tasks of 70 values each with 3 MiB of text: more than the shell ever writes.
+    let task = serde_json::json!({ "steps": vec!["x"; 70], "summary": "x".repeat(15_700) });
+    let json = serde_json::json!({ "records": vec![task; 200] }).to_string();
+    assert!(json.len() > 3 * 1024 * 1024);
+    let parts = [Part::new(PartKind::History, json)];
+    assert_eq!(open(&plain(&parts), None).unwrap().parts, parts);
 }
 
 #[test]
