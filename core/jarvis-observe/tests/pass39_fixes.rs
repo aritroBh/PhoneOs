@@ -40,7 +40,7 @@ fn walk(dir: std::path::PathBuf, out: &mut Vec<String>) {
             if s.contains("/tests/fixtures/")
                 // The numbers here are of the iOS 26 screens; every tap on the iOS 27 ones is in
                 // `jarvis-agent/tests/questions_on_real_screens.rs`.
-                && !s.contains("/fixtures/ios27/")
+                && !s.contains("/fixtures/ios27")
                 && s.ends_with(".txt")
             {
                 if let Ok(t) = std::fs::read_to_string(&p) {

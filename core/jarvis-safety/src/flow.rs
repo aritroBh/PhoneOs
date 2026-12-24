@@ -1268,9 +1268,10 @@ fn home_node(n: &UiNode, tree: HomeTree, area: &jarvis_proto::Rect) -> HomeNode 
     let gone = (hidden && surely_outside(&n.frame, area))
         || small_island(n)
         || (kids.is_empty() && plain_container(n));
-    // Who had children keeps one: a labelled `Other` without any is a leaf, and leaves are
-    // listed (a scroll bar would be offered as a control).
-    if kids.is_empty() && !n.children.is_empty() {
+    // A labelled `Other` without children is a leaf, and leaves are listed (a scroll bar would
+    // be offered as a control): one that had children keeps one.
+    let named = matches!(n.role, Role::Other(_)) && !plain_container(n);
+    if named && kids.is_empty() && !n.children.is_empty() {
         let mut bare = UiNode::new(Role::Other("Other".to_owned()), n.frame);
         bare.visible = n.visible;
         kids.push(bare);
