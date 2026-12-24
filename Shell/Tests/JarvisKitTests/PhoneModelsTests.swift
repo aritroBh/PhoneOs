@@ -454,3 +454,47 @@ struct ModelTaskTests {
         #expect(try ModelBackendFactory.make(settings: settings, screenshots: ScreenshotStore()) is OpenAICompatibleModel)
     }
 }
+
+@Suite("The scripted models of the QA Playground", .timeLimit(.minutes(1)))
+@MainActor
+struct ScriptedModelsTests {
+    private func state(_ models: PhoneModels, _ id: String) -> ModelState? { models.library.items.first { $0.id == id }?.state }
+
+    @Test("both install through the real library, one can be stopped and continued, and Try it answers")
+    func install() async throws {
+        let directory = scratchDirectory("scripted-models")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let models = ScriptedModels.phoneModels(directory: directory, step: .milliseconds(1))
+        await models.library.start()
+        #expect(models.library.items.map(\.state) == [.notInstalled, .notInstalled])
+        #expect(models.library.items.allSatisfy { ModelSize.words($0.entry.bytes) == "1 MB" })
+
+        #expect(await models.library.download("test-model-one") == .started)
+        try await eventually("some of it") { if case .downloading(let b, _)? = state(models, "test-model-one") { b > 0 } else { false } }
+        models.library.pause("test-model-one")
+        guard case .paused? = state(models, "test-model-one") else {
+            Issue.record("not paused: \(String(describing: state(models, "test-model-one")))")
+            return
+        }
+        #expect(await models.library.download("test-model-two") == .started)
+        try await eventually("the second model") { state(models, "test-model-two") == .installed }
+        #expect(await models.library.download("test-model-one") == .started)
+        try await eventually("the first model") { state(models, "test-model-one") == .installed }
+
+        var settings = JarvisSettings()
+        settings.onDeviceModel = "test-model-two"
+        let trial = try await models.tryIt(settings, isBusy: false) { throw WaitTimeout() }.get()
+        #expect(trial.reply.contains("\"action\":\"tap\""))
+        #expect(await models.library.delete("test-model-two") == nil)
+        #expect(state(models, "test-model-two") == .notInstalled)
+    }
+
+    @Test("on mobile data the owner is asked")
+    func mobileData() async {
+        let directory = scratchDirectory("scripted-mobile")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let models = ScriptedModels.phoneModels(directory: directory, network: .limited, step: .milliseconds(1))
+        await models.library.start()
+        #expect(await models.library.download("test-model-one") == .asksForMobileData(bytes: 1_000_000))
+    }
+}

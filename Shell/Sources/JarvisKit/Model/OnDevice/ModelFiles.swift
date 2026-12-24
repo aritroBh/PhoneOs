@@ -5,8 +5,8 @@ import Foundation
 /// - `models.json`: what is installed (with each file's size, date and SHA-256) and what is
 ///   being downloaded.
 /// - `<id>.gguf`: an installed model. A file has this name only after it was checked.
-/// - `incoming/<id>-<run>/`: one download that has not been checked: its pieces, what the
-///   system needs to continue an unfinished piece, and the whole file being put together.
+/// - `incoming/<id>-<run>/`: one download that has not been checked: its pieces and the
+///   whole file being put together from them.
 public struct ModelFiles: Sendable, Equatable {
     public let directory: URL
 
@@ -26,11 +26,6 @@ public struct ModelFiles: Sendable, Equatable {
     /// Where a finished piece goes.
     public func piece(_ id: ModelPieceID) -> URL {
         run(id.model, id.run).appendingPathComponent("\(id.index).piece")
-    }
-
-    /// What the system needs to go on with a stopped piece (written and read by the transfer).
-    public func resumeData(_ id: ModelPieceID) -> URL {
-        run(id.model, id.run).appendingPathComponent("\(id.index).resume")
     }
 
     /// The whole file, before it is checked.
@@ -59,7 +54,6 @@ public struct ModelFiles: Sendable, Equatable {
         try makeFolder(run(id.model, id.run))
         try ModelFile.move(location, over: piece(id))
         ModelFile.setAttributes(piece(id))
-        try? FileManager.default.removeItem(at: resumeData(id))
     }
 
     /// Deletes every folder in `incoming` that is not one of `runs`.
@@ -73,15 +67,17 @@ public struct ModelFiles: Sendable, Equatable {
 
 /// How a model file is cut into pieces for the download.
 ///
-/// Why pieces: the address in the catalog sends the phone on to a storage server with an
-/// address that works for one hour (measured: `Expires` was 3,599 s ahead). What the system
-/// keeps to continue a download holds that second address, so a download of several
-/// gigabytes that is paused, or slower than an hour, could not go on. Every piece starts at
-/// the catalog's address again; a finished piece stays, whatever happens to the others.
+/// Why pieces, and not the system's own way to continue a download (its "resume data"): the
+/// address in the catalog sends the phone on to a storage server with an address that works
+/// for one hour (measured: `Expires` was 3,599 s ahead), and the resume data is bound to what
+/// was being fetched, so a download of gigabytes that was paused for longer, or is slower,
+/// would begin again from nothing. Every piece is asked for at the catalog's address; a
+/// finished piece stays, whatever happens to the others.
 struct ModelPiecePlan: Sendable, Equatable {
-    /// 256 MiB: 7 minutes at 5 Mbit/s, well inside the hour an address works, and the most
-    /// that is fetched again when a piece cannot be continued.
-    static let pieceBytes: Int64 = 256 << 20
+    /// 64 MiB: under two minutes at 5 Mbit/s, so well inside the hour, and little to fetch
+    /// again after a pause; a model is then about 40 pieces, few enough to hand to the system
+    /// all at once, which it needs to go on while Jarvis is suspended.
+    static let pieceBytes: Int64 = 64 << 20
 
     let bytes: Int64
     let pieceBytes: Int64
@@ -92,6 +88,8 @@ struct ModelPiecePlan: Sendable, Equatable {
     }
 
     var count: Int { Int((bytes + pieceBytes - 1) / pieceBytes) }
+    /// One piece: the file is asked for as a whole.
+    var isWholeFile: Bool { count == 1 }
 
     func range(_ index: Int) -> Range<Int64> {
         let start = Int64(index) * pieceBytes
@@ -141,11 +139,6 @@ struct ModelStaging: Sendable {
             try ModelFile.append(piece, to: whole, stop: stop)
             try? FileManager.default.removeItem(at: piece)
         }
-    }
-
-    /// The server ignored the range and sent the whole file as piece `index`.
-    func useAsWhole(_ index: Int) throws {
-        try ModelFile.move(files.piece(id(index)), over: whole)
     }
 
     func remove() {

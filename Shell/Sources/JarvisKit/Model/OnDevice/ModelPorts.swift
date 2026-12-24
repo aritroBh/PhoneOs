@@ -41,19 +41,25 @@ public struct ModelPieceRequest: Sendable, Equatable {
     public let id: ModelPieceID
     public let url: URL
     public let range: Range<Int64>
+    /// The piece is the whole file: asked for without a range.
+    public let isWholeFile: Bool
     /// The owner agreed to use mobile data (or another limited network) for this download.
     /// Without it the system must wait for a network that is not limited.
     public let mayUseLimitedNetwork: Bool
 
-    public init(id: ModelPieceID, url: URL, range: Range<Int64>, mayUseLimitedNetwork: Bool) {
+    public init(id: ModelPieceID, url: URL, range: Range<Int64>, isWholeFile: Bool, mayUseLimitedNetwork: Bool) {
         self.id = id
         self.url = url
         self.range = range
+        self.isWholeFile = isWholeFile
         self.mayUseLimitedNetwork = mayUseLimitedNetwork
     }
 
-    /// The value of the HTTP `Range` header (its last byte is included).
-    public var rangeHeader: String { "bytes=\(range.lowerBound)-\(range.upperBound - 1)" }
+    /// The value of the HTTP `Range` header (its last byte is included); nil for a whole file.
+    public var rangeHeader: String? { isWholeFile ? nil : "bytes=\(range.lowerBound)-\(range.upperBound - 1)" }
+
+    /// The HTTP status of the right answer: Partial Content, or OK for a whole file.
+    public var expectedStatus: Int { isWholeFile ? 200 : 206 }
 }
 
 /// What a transfer reports.
@@ -74,6 +80,8 @@ public enum ModelTransferProblem: Sendable, Equatable {
     case storageFull
     /// The server answered with this HTTP status, which is not the file.
     case server(Int)
+    /// The server began to send more than the piece that was asked for.
+    case rangeIgnored
     case other(String)
 
     /// The problem behind an error of the system's downloads.
@@ -108,6 +116,7 @@ public enum ModelTransferProblem: Sendable, Equatable {
         case .connectionLost: "the connection was lost"
         case .storageFull: "this phone's storage is full"
         case .server(let status): "the server did not send the file (HTTP \(status))"
+        case .rangeIgnored: "the server sent more than it was asked for"
         case .other(let why): why
         }
     }
@@ -117,18 +126,20 @@ public enum ModelTransferProblem: Sendable, Equatable {
 /// goes on while Jarvis is suspended.
 ///
 /// - Everything that ends a piece is one event: `.finished` or `.stopped`.
+/// - An answer longer than the piece is cut off at once (`.rangeIgnored`): on mobile data it
+///   could be gigabytes nobody agreed to.
 /// - After `stop` nothing more is reported about its pieces.
 public protocol ModelTransferring: Sendable {
     /// Every piece's events, in order (one stream for the port's lifetime).
     func events() -> AsyncStream<ModelTransferEvent>
     /// The pieces the system is fetching now (some may go on from before a restart).
     func running() async -> Set<ModelPieceID>
-    /// Fetches `pieces`. A piece that is being fetched already is left alone; one that was
-    /// stopped with `keepPartial` goes on from where it was, when the system still can.
+    /// Fetches `pieces`, each from its first byte. A piece that is being fetched already is
+    /// left alone.
     func start(_ pieces: [ModelPieceRequest]) async
-    /// Stops every piece of one download. `keepPartial`: keep what the unfinished pieces
-    /// have, for a later `start`.
-    func stop(model: String, run: String, keepPartial: Bool) async
+    /// Stops every piece of one download. What an unfinished piece had is lost; the finished
+    /// ones are the library's.
+    func stop(model: String, run: String) async
 }
 
 /// How much room the phone has.

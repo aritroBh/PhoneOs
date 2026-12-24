@@ -111,7 +111,8 @@ struct ModelInstallTests {
         #expect(await h.library.download(h.entry.id) == .started)
         try await eventually("four pieces") { h.transfer.started.count == 4 }
         #expect(h.transfer.started.map(\.range) == [0..<1_000, 1_000..<2_000, 2_000..<3_000, 3_000..<3_500])
-        #expect(h.transfer.started.map(\.rangeHeader).last == "bytes=3000-3499")
+        #expect(h.transfer.started.last?.rangeHeader == "bytes=3000-3499")
+        #expect(h.transfer.started.allSatisfy { !$0.isWholeFile && $0.expectedStatus == 206 })
         #expect(h.transfer.started.allSatisfy { $0.url == h.entry.url && !$0.mayUseLimitedNetwork })
         #expect(h.state() == .downloading(bytes: 0, total: 3_500))
 
@@ -177,19 +178,34 @@ struct ModelInstallTests {
         #expect(try Data(contentsOf: h.finalFile) == h.content)
     }
 
-    @Test("a server that ignores the range sends the whole file: it is checked like any other")
-    func wholeAnswer() async throws {
-        for (answer, right) in [(modelBytes(3_500), true), (modelBytes(3_500, seed: 9), false)] {
-            let h = LibraryHarness("whole-answer")
+    @Test("a server that does not send parts is asked for the whole file, once, and that is checked like any other")
+    func noParts() async throws {
+        for right in [true, false] {
+            let h = LibraryHarness("no-parts")
             defer { h.cleanUp() }
             try await h.begin()
-            let request = try #require(h.transfer.request(1))
-            h.transfer.arrive(request.id, h.content, answer: answer, status: 200)
+            try await h.arrive(0)
+            try await h.waitFor("a piece") { if case .downloading(let b, _) = $0 { b >= 999 } else { false } }
+            let first = try #require(h.transfer.started.first?.id.run)
+            h.transfer.dropAll(.rangeIgnored)
+            try await eventually("the whole file") { h.transfer.started.count == 5 }
+            let whole = try #require(h.transfer.started.last)
+            #expect(whole.isWholeFile && whole.rangeHeader == nil && whole.expectedStatus == 200 && whole.range == 0..<3_500)
+            #expect(whole.id.run != first && h.transfer.stops == [first])
+            #expect(h.sleep.asked.isEmpty)
+            h.transfer.arrive(whole.id, right ? h.content : modelBytes(3_500, seed: 9))
             try await h.waitFor("the outcome") { $0 == .installed || $0?.failure != nil }
-            #expect((h.state() == .installed) == right)
-            #expect(h.hasFinalFile == right)
-            try await eventually("the other pieces to stop") { h.transfer.runningIndexes.isEmpty }
+            #expect((h.state() == .installed) == right && h.hasFinalFile == right)
+            #expect(h.incoming.isEmpty)
         }
+        // Even then the server sends something else: like any other drop.
+        let h = LibraryHarness("no-parts-either")
+        defer { h.cleanUp() }
+        try await h.begin()
+        h.transfer.dropAll(.rangeIgnored)
+        try await eventually("the whole file") { h.transfer.started.last?.isWholeFile == true }
+        h.transfer.dropAll(.rangeIgnored)
+        try await eventually("a pause") { h.sleep.waiting == 1 }
     }
 
     @Test("an error page is not the file: tried again, then told with its status")
@@ -250,7 +266,7 @@ struct ModelDownloadRulesTests {
         #expect(await h.library.download(h.entry.id, useMobileData: true) == .started)
         try await eventually("the pieces") { h.transfer.started.count == 4 }
         #expect(h.transfer.started.allSatisfy { $0.mayUseLimitedNetwork })
-        #expect(h.item()?.waitsForWiFi == false)
+        #expect(h.item()?.waitsFor == nil)
     }
 
     @Test("a phone that leaves the Wi-Fi waits; with a new consent only the unfinished pieces start again")
@@ -261,16 +277,35 @@ struct ModelDownloadRulesTests {
         try await h.arrive(0)
         try await h.waitFor("the first piece") { if case .downloading(let b, _) = $0 { b >= 999 } else { false } }
         h.network.become(.limited)
-        try await eventually("the row says it waits") { h.item()?.waitsForWiFi == true }
+        try await eventually("the row says it waits") { h.item()?.waitsFor == .wifi }
 
         #expect(await h.library.download(h.entry.id) == .asksForMobileData(bytes: 2_500))
         #expect(h.transfer.started.count == 4, "asking must change nothing")
         #expect(await h.library.download(h.entry.id, useMobileData: true) == .started)
         try await eventually("three pieces again") { h.transfer.started.count == 7 }
-        #expect(h.transfer.stops.map(\.keepPartial) == [false])
+        #expect(h.transfer.stops.count == 1)
         #expect(h.transfer.started.suffix(3).map(\.id.index) == [1, 2, 3])
         #expect(h.transfer.started.suffix(3).allSatisfy { $0.mayUseLimitedNetwork })
-        try await eventually("it no longer waits") { h.item()?.waitsForWiFi == false }
+        try await eventually("it no longer waits") { h.item()?.waitsFor == nil }
+    }
+
+    @Test("while there is no network it may use, a download waits as long as it takes, and goes on by itself")
+    func waitsForNetwork() async throws {
+        for (gone, wait) in [(ModelNetwork.limited, ModelWait.wifi), (.offline, .network)] {
+            let h = LibraryHarness("waits-for-network")
+            defer { h.cleanUp() }
+            try await h.begin()
+            try await h.arrive(0)
+            h.network.become(gone)
+            try await eventually("the row says what it waits for") { h.item()?.waitsFor == wait }
+            // The system gives the pieces up; more often than the library tries after a drop.
+            for _ in 0...ModelLibrary.retryDelays.count { h.transfer.dropAll(.offline) }
+            h.transfer.report(.stopped(ModelPieceID(model: "small", run: h.transfer.started[0].id.run, index: 1), .offline))
+            h.network.become(.open)
+            try await eventually("the rest is asked for again") { h.transfer.started.count == 7 }
+            #expect(h.sleep.asked.isEmpty, "waiting for the network was counted as a failure")
+            #expect(h.transfer.runningIndexes == [1, 2, 3] && h.item()?.waitsFor == nil)
+        }
     }
 
     @Test("offline, an unknown id and a second model are refused in plain words")
@@ -382,7 +417,7 @@ struct ModelResumeTests {
         #expect(h.sleep.asked.isEmpty)
     }
 
-    @Test("pause keeps what arrived, also over a restart; continue fetches the rest")
+    @Test("pause keeps the pieces that arrived, also over a restart; continue fetches the rest")
     func pause() async throws {
         let h = LibraryHarness("pause")
         defer { h.cleanUp() }
@@ -392,21 +427,20 @@ struct ModelResumeTests {
         h.transfer.progress(second.id, bytes: 500)
         try await h.waitFor("1,500 bytes") { if case .downloading(let b, _) = $0 { b >= 1_499 } else { false } }
         h.library.pause(h.entry.id)
-        #expect(h.state() == .paused(bytes: 1_500, total: 3_500))
-        try await eventually("the pieces stop") { h.transfer.stops.map(\.keepPartial) == [true] }
+        #expect(h.state() == .paused(bytes: 1_000, total: 3_500), "it shows more than it keeps")
+        try await eventually("the pieces stop") { h.transfer.stops == [second.id.run] }
         // A report from before the pause changes nothing.
         h.transfer.report(.stopped(second.id, .connectionLost))
         h.transfer.report(.received(second.id, bytes: 900))
 
         let again = h.reopened()
         await again.library.start()
-        #expect(again.state() == .paused(bytes: 1_500, total: 3_500))
+        #expect(again.state() == .paused(bytes: 1_000, total: 3_500))
         #expect(again.transfer.started.isEmpty, "a paused download went on by itself")
         #expect(h.sleep.asked.isEmpty)
 
         #expect(await again.library.download(again.entry.id) == .started)
         try await eventually("the rest") { again.transfer.runningIndexes == [1, 2, 3] }
-        #expect(again.transfer.request(1)?.id.run == second.id.run, "the unfinished piece could not be continued")
         for index in 1...3 { try await again.arrive(index) }
         try await again.waitFor("the model") { $0 == .installed }
         #expect(try Data(contentsOf: again.finalFile) == again.content)
@@ -444,10 +478,10 @@ struct ModelResumeTests {
         let h = LibraryHarness("stray-pieces")
         defer { h.cleanUp() }
         let stray = ModelPieceID(model: h.entry.id, run: "gone0000", index: 0)
-        await h.transfer.start([ModelPieceRequest(id: stray, url: h.entry.url!, range: 0..<10, mayUseLimitedNetwork: false)])
+        await h.transfer.start([ModelPieceRequest(id: stray, url: h.entry.url!, range: 0..<10, isWholeFile: false, mayUseLimitedNetwork: false)])
         try FileManager.default.createDirectory(at: h.files.run("small", "gone0000"), withIntermediateDirectories: true)
         await h.library.start()
-        try await eventually("the stray piece stops") { h.transfer.stops.contains { $0.run == "gone0000" && !$0.keepPartial } }
+        try await eventually("the stray piece stops") { h.transfer.stops == ["gone0000"] }
         #expect(h.incoming.isEmpty)
         #expect(h.state() == .notInstalled)
     }
@@ -486,7 +520,7 @@ struct ModelResumeTests {
         h.library.cancel(h.entry.id)
         #expect(h.state() == .notInstalled)
         try await eventually("everything is gone") { h.incoming.isEmpty }
-        #expect(h.transfer.stops.map(\.keepPartial) == [false])
+        #expect(h.transfer.stops == [old.id.run])
 
         #expect(await h.library.download(h.entry.id) == .started)
         try await eventually("a new run") { h.transfer.runningIndexes == [0, 1, 2, 3] }

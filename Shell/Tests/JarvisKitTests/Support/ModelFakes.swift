@@ -35,7 +35,8 @@ final class FakeTransfer: ModelTransferring {
         var running: [ModelPieceID: ModelPieceRequest] = [:]
         /// Every piece asked for, in order (a piece that was running already is not in it).
         var started: [ModelPieceRequest] = []
-        var stops: [(model: String, run: String, keepPartial: Bool)] = []
+        /// The runs that were told to stop, in order.
+        var stops: [String] = []
     }
 
     let state = Mutex(State())
@@ -65,10 +66,10 @@ final class FakeTransfer: ModelTransferring {
         for piece in new { arrive(piece.id, content) }
     }
 
-    func stop(model: String, run: String, keepPartial: Bool) async {
+    func stop(model: String, run: String) async {
         state.withLock { s in
             s.running = s.running.filter { $0.key.model != model || $0.key.run != run }
-            s.stops.append((model, run, keepPartial))
+            s.stops.append(run)
         }
     }
 
@@ -76,7 +77,7 @@ final class FakeTransfer: ModelTransferring {
 
     var started: [ModelPieceRequest] { state.withLock { $0.started } }
     var runningIndexes: [Int] { state.withLock { $0.running.keys.map(\.index).sorted() } }
-    var stops: [(model: String, run: String, keepPartial: Bool)] { state.withLock { $0.stops } }
+    var stops: [String] { state.withLock { $0.stops } }
 
     /// The request that is running for piece `index`.
     func request(_ index: Int) -> ModelPieceRequest? {
@@ -84,7 +85,7 @@ final class FakeTransfer: ModelTransferring {
     }
 
     /// Piece `id` has arrived: its range out of `content` (or `answer` in place of it).
-    func arrive(_ id: ModelPieceID, _ content: Data, answer: Data? = nil, status: Int = 206) {
+    func arrive(_ id: ModelPieceID, _ content: Data, answer: Data? = nil, status: Int? = nil) {
         guard let request = state.withLock({ $0.running.removeValue(forKey: id) }) else { return }
         let part = answer ?? content.subdata(in: Int(request.range.lowerBound)..<Int(request.range.upperBound))
         let location = FileManager.default.temporaryDirectory.appendingPathComponent("transfer-\(UUID().uuidString)")
@@ -95,7 +96,7 @@ final class FakeTransfer: ModelTransferring {
             sink.yield(.stopped(id, .other("\(error)")))
             return
         }
-        sink.yield(.finished(id, status: status))
+        sink.yield(.finished(id, status: status ?? request.expectedStatus))
     }
 
     func progress(_ id: ModelPieceID, bytes: Int64) { sink.yield(.received(id, bytes: bytes)) }
