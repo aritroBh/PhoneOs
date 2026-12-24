@@ -319,19 +319,18 @@ public final class WorkflowScheduler: Sendable {
         guarded.withLock { $0.state?.fired[fire.workflow.id] == fire.scheduledMinute }
     }
 
-    /// Why a Shortcuts automation does not run `workflow` now, in the owner's words: the
-    /// schedule started it for the minute that is just due, and an automation set to the same
-    /// time (as the app recommends) comes seconds after it. `nil` when it may run, also when
-    /// something else had that minute's run: a second request is then the owner's wish.
-    public func externalRefusal(_ workflow: Workflow, at time: LocalTime) -> String? {
+    /// Why a Shortcuts automation does not run `workflow` now: the schedule started it for the
+    /// minute that is just due, and an automation set to the same time (as the app recommends)
+    /// comes seconds after it. `nil` when it may run, also when something else had that minute's
+    /// run: a second request is then the owner's wish.
+    public func externalRefusal(_ workflow: Workflow, at time: LocalTime) -> ExternalAnswer? {
         guard let since = Self.minutesSince(workflow, at: time), since < wallWindow(at: time) else { return nil }
         let minute = time.epochMinute - Int64(since)
         let started = guarded.withLock { g -> Bool in
             loadIfNeeded(&g)
             return g.state?.ownStart[workflow.id] == minute
         }
-        guard started else { return nil }
-        return "\u{201C}\(workflow.name)\u{201D} was already started by its schedule for this time. Run now on its page in Jarvis starts it again."
+        return started ? .startedBySchedule(workflow: workflow.name) : nil
     }
 
     private func persist(_ state: State) throws {
@@ -344,8 +343,9 @@ public final class WorkflowScheduler: Sendable {
 
     /// Starts the first due workflow that can start now. A workflow that cannot start because
     /// something else runs, the rules cannot be used, no model can run its tasks or its run
-    /// cannot be recorded is tried again at the next check; one that cannot run at all (removed, invalid) is marked so it
-    /// is not retried. Returns the id started, if any.
+    /// cannot be recorded is tried again at the next check. One that cannot run at all (removed,
+    /// invalid), or whose start comes to nothing because something else is missing, is not: its
+    /// minute is marked. Returns the id started, if any.
     @MainActor
     @discardableResult
     public func tick(at time: LocalTime, runner: WorkflowRunner) -> String? {
