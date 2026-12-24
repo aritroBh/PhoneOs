@@ -53,16 +53,23 @@ def pack(found, size):
     return groups
 
 
+def program():
+    """The test program itself, with nothing of SwiftPM around it, where there is one that runs by
+    itself: Linux up to Swift 6.3. Swift 6.4 builds something else there, macOS a bundle."""
+    if platform.system() != "Linux":
+        return None
+    folder = out("swift", "build", "--show-bin-path").strip()
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    return next((os.path.join(folder, n) for n in names if n.endswith("PackageTests.xctest")), None)
+
+
 def command(pattern, alone=False):
-    if platform.system() == "Linux":  # the test program itself: nothing of SwiftPM around it
-        folder = out("swift", "build", "--show-bin-path").strip() if command.folder is None else command.folder
-        command.folder = folder
-        program = next(n for n in sorted(os.listdir(folder)) if n.endswith("PackageTests.xctest"))
-        return [os.path.join(folder, program), "--testing-library", "swift-testing", "--filter", pattern]
+    if command.program:
+        return [command.program, "--testing-library", "swift-testing", "--filter", pattern]
     return ["swift", "test", "--skip-build", *([] if alone else ["--ignore-lock"]), "--filter", pattern]
 
 
-command.folder = None
+command.program = None
 
 
 def run(pattern, alone=False):
@@ -96,7 +103,7 @@ def main():
     print(f"swift-tests: {wanted} tests, {len(work)} groups, {options.jobs} at a time", flush=True)
 
     began, total, failed = time.monotonic(), 0, []
-    command(".")  # finds the folder once
+    command.program = program()
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         results = {pool.submit(run, pattern): (names, pattern) for names, pattern in work}
         for future in concurrent.futures.as_completed(results):
