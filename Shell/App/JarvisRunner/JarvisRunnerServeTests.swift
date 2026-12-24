@@ -34,14 +34,10 @@ final class JarvisRunnerServeTests: XCTestCase {
               permission.isMissing ? "; the permission is missing" : "")
     }
 
-    /// Where the key is kept until the next start: this app's own Keychain. Not when Xcode
-    /// started the runner: Xcode writes records of a test run on the Mac, and what they hold of
-    /// the launch of Jarvis is not known (docs/JARVIS-RUNNER.md, R7). A key for that one run is
-    /// worth nothing afterwards. Xcode names its session in the environment; an icon has none.
-    private static var secrets: (any SecretStore)? {
+    /// Xcode names its session in the environment; an icon has none.
+    private static var startedByXcode: Bool {
         let environment = ProcessInfo.processInfo.environment
-        let byXcode = ["XCTestSessionIdentifier", "XCTestConfigurationFilePath"].contains { !(environment[$0] ?? "").isEmpty }
-        return byXcode ? nil : KeychainSecretStore(service: KeychainService.runner)
+        return ["XCTestSessionIdentifier", "XCTestConfigurationFilePath"].contains { !(environment[$0] ?? "").isEmpty }
     }
 
     @MainActor
@@ -58,15 +54,16 @@ final class JarvisRunnerServeTests: XCTestCase {
         let permission = JarvisRunnerStart.permission
         let runner = XCUITestPhoneRunner(permission: permission)
         let screen = JarvisRunnerStart.screen
-        let secrets = Self.secrets
-        NSLog("JarvisRunner: the test has begun, started by %@", secrets == nil ? "Xcode" : "itself")
+        NSLog("JarvisRunner: the test has begun, started by %@", Self.startedByXcode ? "Xcode" : "itself")
         let host = RunnerHost(
             ids: JarvisUnderTest.ids,
             runningAs: JarvisUnderTest.facts.running,
             runner: runner,
             port: NWRunnerPort(),
             opener: XCUITestJarvisOpener(runner: runner),
-            secrets: secrets,
+            // This app's own Keychain, whoever started it: what XCTest writes down about a start of
+            // Jarvis is a key that is used up by then (`LaunchKey`).
+            secrets: KeychainSecretStore(service: KeychainService.runner),
             permission: permission,
             random: SystemRunnerRandom(),
             onState: { state in

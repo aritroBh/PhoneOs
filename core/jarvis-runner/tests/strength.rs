@@ -13,7 +13,7 @@ use jarvis_proto::{
     Key, Orientation, Rect, Role, RunnerCommand, RunnerFailure, RunnerResult, Size, UiNode,
 };
 use jarvis_runner::channel::DATA_OVERHEAD;
-use jarvis_runner::crypto::{check_entropy, Psk, SessionKeys, DIR_C2S};
+use jarvis_runner::crypto::{check_entropy, ClientHello, KeyKind, Psk, SessionKeys, DIR_C2S};
 use jarvis_runner::message::{decode_reply, decode_request, encode_reply, encode_request};
 use jarvis_runner::{
     ClientEvent, LockState, Reply, Request, RunnerClientChannel, RunnerError, RunnerServerChannel,
@@ -228,7 +228,12 @@ fn entropy_is_refused_below_sixteen_different_bytes() {
 #[test]
 fn a_frame_shorter_than_its_tag_is_refused() {
     let psk = Psk::new(&KEY).unwrap();
-    let keys = SessionKeys::derive(&psk, &[1; 32], &[2; 32]).unwrap();
+    let hello = ClientHello {
+        nonce: [1; 32],
+        lasting: [3; 16],
+        launch: [4; 16],
+    };
+    let keys = SessionKeys::derive(KeyKind::Lasting, &psk, &hello, &[2; 32]).unwrap();
     let sealed = keys.seal(DIR_C2S, 0, b"").unwrap();
     assert_eq!(keys.open(DIR_C2S, 0, &sealed), Ok(vec![]));
     assert_eq!(

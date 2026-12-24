@@ -7,7 +7,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-1 | high | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open: (b) Jarvis back in front, (c) the result in a Notify step; (a) the notification is in `9c8016f` |
 | GAP-2 | high | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | open, workflows (small half), core (medium half) |
 | GAP-3 | medium | An answer cannot be read again, and a run leaves no record of its steps | open, screens |
-| GAP-4 | high | A workflow or a paired device takes the phone out of the owner's hand without a word | open, workflows, background |
+| GAP-4 | high | A workflow or a paired device takes the phone out of the owner's hand without a word | open, workflows: Jarvis's own page first and some seconds before it begins; a notification at the start is in `f355dc0a` |
 | GAP-5 | medium | An app whose screen has no readable elements cannot be used (same work as IPH-18) | open, open |
 | GAP-6 | medium | Away mode ends with its first task: the screen lights up and the phone locks itself | open, background |
 | GAP-7 | medium | A schedule that was missed leaves no trace | open, workflows |
