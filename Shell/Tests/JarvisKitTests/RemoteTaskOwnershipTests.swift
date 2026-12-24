@@ -102,12 +102,14 @@ struct RemoteTaskOwnershipTests {
         let stranger = r.controller()
         try await stranger.pair(code: try r.service.openPairing().code, address: .inProcess)
         try await eventually("the waiting device") { r.service.pendingDevices.count == 1 }
-        // Nine and a half minutes, in which the first device keeps its connection.
+        // Nine and a half minutes, in which the first device keeps its connection. A request
+        // goes out with a ping of its own behind it, so this one is answered twice; the clock
+        // moves only when nothing is on its way any more.
         for _ in 0..<19 {
             now.withLock { $0 += minute / 2 }
             let pongs = c.received.filter { $0 == .pong }.count
             try c.sendUnchecked(.ping)
-            try await eventually("the answer") { c.received.filter { $0 == .pong }.count > pongs }
+            try await eventually("both answers") { c.received.filter { $0 == .pong }.count == pongs + 2 }
         }
         now.withLock { $0 += minute / 2 + 1 }
         r.secrets.failWrites.withLock { $0 = true }
