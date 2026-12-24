@@ -407,7 +407,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
             focusNoteGiven = true
             notes.append("keyboard focus is not readable from snapshots on this iOS; focused flags are false")
         }
-        let shot = XCUIScreen.main.screenshot()
+        // A picture costs processor time, and iOS ends a runner that uses too much of it.
+        let shot = includeScreenshot || onObservation != nil ? XCUIScreen.main.screenshot() : nil
         let number = nextObservationNumber()
         onObservation?(RunnerObservationRecord(
             number: number, bundleId: bundleId, raw: raw, built: built, screenshot: shot,
@@ -420,7 +421,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             screenSize: size,
             keyboardVisible: built.keyboardVisible,
             orientation: orientation(),
-            screenshot: includeScreenshot ? captured(shot) : nil,
+            screenshot: includeScreenshot ? shot.map { captured($0) } : nil,
             deviceLocked: false,
             notes: notes,
             treeCut: built.treeCut

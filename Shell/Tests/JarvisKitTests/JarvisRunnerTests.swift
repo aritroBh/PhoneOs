@@ -165,6 +165,59 @@ private final class RunnerTestClock: Sendable {
     var function: @Sendable () -> UInt64 { { [self] in read() } }
 }
 
+/// A clock that sleeping moves, for a client that waits between two connections.
+private final class SleepingTestClock: Sendable {
+    let clock = RunnerTestClock()
+    let slept = Mutex<[Duration]>([])
+
+    func client(_ connector: any RunnerConnector) -> JarvisRunnerClient {
+        JarvisRunnerClient(connector: connector, keySource: FixedRunnerKeySource(key), random: GeneratorRandomSource(),
+                           clock: clock.function, sleep: { [self] pause in
+                               slept.withLock { $0.append(pause) }
+                               clock.advance(pause.wholeMilliseconds)
+                           })
+    }
+}
+
+/// Takes the first `times` connections and closes each before the hello was answered.
+private final class HangsUp: RunnerConnector {
+    enum How: CaseIterable { case atOnce, afterOurHello, inTheMiddleOfAWrite }
+
+    private let how: How
+    private let times: Int
+    private let next: any RunnerConnector
+    private let made = Mutex(0)
+
+    init(_ how: How, times: Int, then next: any RunnerConnector) {
+        self.how = how
+        self.times = times
+        self.next = next
+    }
+
+    var count: Int { made.withLock { $0 } }
+
+    func connect() async throws -> any RunnerByteStream {
+        let n = made.withLock { m -> Int in
+            m += 1
+            return m
+        }
+        guard n <= times else { return try await next.connect() }
+        let (near, far) = InMemoryRunnerPipe.make()
+        switch how {
+        case .atOnce:
+            await far.close()
+        case .afterOurHello:
+            Task {
+                _ = try? await far.read()
+                await far.close()
+            }
+        case .inTheMiddleOfAWrite:
+            return HalfWritingStream(near, failWrite: 1)
+        }
+        return near
+    }
+}
+
 /// Refuses the connections listed in `refuse` (0-based), otherwise connects to `server`.
 private final class FlakyConnector: RunnerConnector {
     let inner: PipeConnector
@@ -419,22 +472,82 @@ struct JarvisRunnerTests {
         }
     }
 
-    @Test("a second client is refused while one is served; the first keeps working")
-    func secondClientRefused() async throws {
+    /// The rule changed (before: the second client was refused while the first was open). Only
+    /// Jarvis has the key, and it has one client. So a second connection with the key is Jarvis
+    /// started anew, or Jarvis after it gave up on the first one, and refusing it left Jarvis
+    /// without its runner until the first one was over.
+    @Test("a second client with the key takes the place of the first, whose next call connects again")
+    func secondClientTakesThePlace() async throws {
         let fake = TypedFakeRunner()
         let events = EventLog()
         let server = makeServer(fake, events: events)
-        let first = makeClient(PipeConnector(server))
+        let connector = PipeConnector(server)
+        let first = makeClient(connector)
         #expect(try await first.lockState() == .unlocked)
         let second = makeClient(PipeConnector(server))
-        do {
-            _ = try await second.lockState()
-            Issue.record("the second client was served")
-        } catch let error as JarvisRunnerError {
-            guard case .unreachable = error else { Issue.record("\(error)"); return }
-        }
-        #expect(events.events.withLock { $0.contains(.refusedBusy) })
+        #expect(try await second.lockState() == .unlocked)
+        #expect(connector.ends.withLock { $0[0].isClosed }, "two clients are served")
+        #expect(events.events.withLock { $0.filter { if case .closed = $0 { true } else { false } } }
+            == [.closed(reason: "a newer connection proved the key")])
         #expect(try await first.frontBundleId() == "dev.jarvis.app")
+        #expect(connector.ends.withLock { $0.count } == 2)
+    }
+
+    /// Before, whoever connected first held the one place for five seconds, and again right after.
+    @Test("programs without the key keep Jarvis out in no number, and cannot take its place")
+    func strangersKeepNobodyOut() async throws {
+        let server = makeServer(TypedFakeRunner())
+        /// Connects and says nothing.
+        func stranger() async -> InMemoryRunnerStream {
+            let (near, far) = InMemoryRunnerPipe.make()
+            await server.accept(far)
+            return near
+        }
+        var strangers: [InMemoryRunnerStream] = []
+        for _ in 0..<RunnerServer.maxUnproven { strangers.append(await stranger()) }
+        #expect(strangers.allSatisfy { !$0.isClosed })
+        #expect(await server.crowdedOutMs == nil)
+
+        let connector = PipeConnector(server)
+        let client = makeClient(connector)
+        #expect(try await client.lockState() == .unlocked)
+        // There was room for Jarvis because the oldest of them had to go.
+        #expect(strangers.map(\.isClosed) == [true] + Array(repeating: false, count: RunnerServer.maxUnproven - 1))
+        #expect(await server.crowdedOutMs != nil)
+
+        for _ in 0..<3 * RunnerServer.maxUnproven { strangers.append(await stranger()) }
+        #expect(strangers.filter { !$0.isClosed }.count == RunnerServer.maxUnproven)
+        #expect(try await client.frontBundleId() == "dev.jarvis.app")
+        #expect(connector.ends.withLock { $0.count } == 1, "Jarvis lost its connection to a program without the key")
+        await server.stop()
+        try await eventually("everything is closed", tries: 3_000) { await !server.isServing }
+        #expect(strangers.allSatisfy { $0.isClosed })
+    }
+
+    /// Before, such a call failed at once, a command too, although nothing of it had left Jarvis.
+    @Test("a connection that is closed before it could be used is made again, for a command too", arguments: HangsUp.How.allCases)
+    private func closedBeforeTheHello(how: HangsUp.How) async throws {
+        let fake = TypedFakeRunner()
+        let time = SleepingTestClock()
+        let connector = HangsUp(how, times: 3, then: PipeConnector(makeServer(fake, clock: time.clock.function)))
+        let client = time.client(connector)
+        #expect(try await client.perform(.tap(x: 1, y: 2)).ok)
+        #expect(fake.state.withLock { $0.commands } == [.tap(x: 1, y: 2)])
+        #expect(connector.count == 4)
+        #expect(time.slept.withLock { $0 } == Array(repeating: .milliseconds(200), count: 3))
+    }
+
+    @Test("a port that closes every connection is said as that when the time for connecting is over, and a program with another key is asked once")
+    func turnedAway() async throws {
+        let time = SleepingTestClock()
+        let port = HangsUp(.afterOurHello, times: .max, then: NoRunner())
+        await #expect(throws: JarvisRunnerError.turnedAway) { try await time.client(port).lockState() }
+        // Every 200 ms in 5 s.
+        #expect(port.count == 25)
+
+        let squatter = PipeConnector(makeServer(TypedFakeRunner(), key: otherKey))
+        await #expect(throws: JarvisRunnerError.unauthenticated) { try await time.client(squatter).lockState() }
+        #expect(squatter.ends.withLock { $0.count } == 1)
     }
 
     @Test("a connection that does not prove the key in time is closed and the slot frees")
@@ -472,9 +585,7 @@ struct JarvisRunnerTests {
             try await impatient.snapshot(includeScreenshot: false)
         }
         #expect(!impatient.isConnected, "a timed-out connection is dropped")
-        // The server is busy with the old connection until its runner call ends; the next
-        // call connects again once it is free.
-        try await eventually("a reconnect succeeds") { (try? await impatient.lockState()) == .unlocked }
+        #expect(try await impatient.lockState() == .unlocked, "the abandoned call keeps the next one out")
         #expect(connector.ends.withLock { $0.count } >= 2)
     }
 
@@ -768,6 +879,8 @@ struct JarvisRunnerTests {
         #expect(connector.ends.withLock { $0.count } == 2, "an idle connection was reused")
     }
 
+    /// A closed connection holds no place among those that may wait to prove the key, so 50 in a
+    /// row crowd nobody out.
     @Test("a connection its client closed frees the slot for the next one at once, before its serving task catches up")
     func closedConnectionFreesTheSlotAtOnce() async throws {
         // Review pass 31: the client retiring an idle connection closes it and connects again
@@ -779,7 +892,7 @@ struct JarvisRunnerTests {
             let (end, serverEnd) = InMemoryRunnerPipe.make()
             await server.accept(serverEnd)
             await end.close()
-            #expect(!events.events.withLock { $0.contains(.refusedBusy) }, "round \(round)")
+            #expect(await server.crowdedOutMs == nil, "round \(round)")
         }
         let accepted = events.events.withLock { $0.filter { $0 == .accepted }.count }
         #expect(accepted == 50)
