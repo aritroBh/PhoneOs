@@ -107,7 +107,7 @@ struct PhoneTestReportCard: View {
 
     var body: some View {
         // Made from the record, which has nothing in it that was on a screen.
-        if let report = model.phoneTest.report {
+        if let report = model.phoneTestReport {
             VStack(alignment: .leading, spacing: Theme.gap) {
                 Text(showsAll ? report : Self.beginning(of: report))
                     .font(Theme.monoSmall)

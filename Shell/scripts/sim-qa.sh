@@ -435,6 +435,9 @@ if [ -d "$result" ]; then
     || { log "WARNING: 'xcresulttool get test-results summary' failed"; rm -f "$qa/summary.json"; }
   xcrun xcresulttool get test-results tests --path "$result" --compact > "$qa/tests.json" \
     || { log "WARNING: 'xcresulttool get test-results tests' failed"; rm -f "$qa/tests.json"; }
+  # What SpeedUITests measured, when they ran.
+  xcrun xcresulttool get test-results metrics --path "$result" --compact > "$qa/metrics.json" 2>/dev/null \
+    || rm -f "$qa/metrics.json"
   # Attachment files are exported under opaque names; add a copy under readable names.
   python3 -I - "$qa/attachments" <<'PY' || log "WARNING: could not build the readable attachment index"
 import json, os, re, shutil, sys
@@ -479,7 +482,7 @@ fi
 # ---------------------------------------------------------------- 6. summary
 group "test summary"
 python3 -I - "$qa" "$name" "$ios_version" "$test_rc" <<'PY' | tee "$qa/summary.md"
-import json, os, sys
+import json, os, re, sys
 
 qa, device, ios, rc = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 
@@ -552,6 +555,18 @@ if durations:
     durations.sort(reverse=True)
     out += ["", "Slowest tests (%.0f s in all):" % sum(d for d, _ in durations), ""]
     out += ["- %.0f s `%s`" % (d, ident) for d, ident in durations[:6]]
+# What the speed tests measured, as XCTest writes it into the log.
+measured = []
+try:
+    with open(os.path.join(qa, "xcodebuild-test.log"), encoding="utf-8", errors="replace") as log:
+        for line in log:
+            m = re.search(r"\[(?:\w+\.)?(\w+ \w+)\]' measured \[([^\]]+)\] average: ([\d.]+), relative standard deviation: ([\d.]+)%", line)
+            if m:
+                measured.append("- `%s`: %s, average %s, deviation %s %%" % (m[1].replace(" ", "/"), m[2], m[3], m[4]))
+except OSError:
+    pass
+if measured:
+    out += ["", "Measured:", ""] + measured
 print("\n".join(out))
 
 if os.environ.get("GITHUB_STEP_SUMMARY"):

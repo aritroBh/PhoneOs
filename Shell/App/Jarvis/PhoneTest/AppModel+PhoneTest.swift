@@ -146,10 +146,14 @@ extension AppModel {
 
     // MARK: - The owner's touches
 
-    /// Why the test cannot start now.
+    /// Why the test cannot start now. (`isRunning` says the same a moment later, and a screen that
+    /// asked hears of it.)
     var phoneTestObstacle: String? {
-        center.isBusy ? "Jarvis is working on a task. Start the test when it is done." : nil
+        isRunning || center.isBusy ? "Jarvis is working on a task. Start the test when it is done." : nil
     }
+
+    /// The last test's report. A screen that asked hears when the record behind it changed.
+    var phoneTestReport: String? { phoneTestState.record == nil ? nil : phoneTest.report }
 
     func startPhoneTest(ticked: Set<String>) {
         guard phoneTestObstacle == nil else { return }
@@ -179,9 +183,10 @@ struct PhoneTestScene: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
-        content
+        let isShown = model.phoneTestState.isShown
+        return content
             .onChange(of: scenePhase, initial: true) { _, phase in model.phoneTestSceneChanged(phase) }
-            .fullScreenCover(isPresented: Binding(get: { model.phoneTestState.isShown }, set: { _ in })) {
+            .fullScreenCover(isPresented: Binding(get: { isShown }, set: { _ in })) {
                 PhoneTestRunView()
                     .environmentObject(model)
                     .preferredColorScheme(.dark)

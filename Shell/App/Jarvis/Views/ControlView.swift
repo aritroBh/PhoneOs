@@ -84,7 +84,7 @@ struct ControlView: View {
                         NavigationLink {
                             ModelView()
                         } label: {
-                            NavRow(icon: .onDeviceModel, title: "On-device model", detail: model.modelScreen.chosenName)
+                            NavRow(icon: .onDeviceModel, title: "On-device model", detail: model.chosenModelName)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.model")
