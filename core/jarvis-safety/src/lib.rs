@@ -57,6 +57,8 @@ mod redact;
 mod sanitize;
 mod sets;
 mod shape;
+#[cfg(test)]
+mod strength;
 mod text;
 mod validate;
 
@@ -124,8 +126,8 @@ pub use gate::{
     NEVER_REMOTE_APPROVE, TRUSTED_ALLOWED,
 };
 pub use hit::{
-    control_at, point_is_clear, system_bar, takes_taps, tap_spot, tap_spot_under, Bar, Covered,
-    CoveredBy, Edge, OccluderRule, PointError, GRID as TAP_GRID, OCCLUDER_RULE,
+    control_at, cover_near, point_is_clear, system_bar, takes_taps, tap_spot, tap_spot_under, Bar,
+    Covered, CoveredBy, Edge, OccluderRule, PointError, GRID as TAP_GRID, OCCLUDER_RULE,
     PAGE_MIN_BAR_HEIGHTS, PAGE_MIN_WIDTH, SYSTEM_BAR_BOTTOM_REGION, SYSTEM_BAR_MAX_BOTTOM_HEIGHT,
     SYSTEM_BAR_MAX_TOP_HEIGHT, SYSTEM_BAR_MIN_CAP, SYSTEM_BAR_MIN_WIDTH, SYSTEM_BAR_TOP_REGION,
 };
@@ -161,12 +163,6 @@ pub mod reference {
     /// as Latin (`crate::norm::has_intruder`).
     pub fn has_intruder(text: &str) -> bool {
         crate::norm::has_intruder(text)
-    }
-
-    /// Review pass 40: whether `text` may be drawn with its Latin letters or words in
-    /// another order than they are stored (`crate::norm::direction_change`).
-    pub fn direction_change(text: &str) -> bool {
-        crate::norm::direction_change(text)
     }
 
     /// Review pass 40: whether `c` is of Bidi_Class R or AL (`crate::compat::RTL_RANGES`).

@@ -529,7 +529,7 @@ start_runner() {
     fi
   done
   if [ -n "$before" ] && [ "$alive" -eq 1 ]; then
-    say "The runner is running. In Jarvis, Apps > Connections says whether the two have found each other."
+    say "The runner is running. In Jarvis, Apps > Runner and model says whether the two have found each other."
     return 0
   fi
   stop "the runner is open on the iPhone but has not opened Jarvis." \
@@ -543,7 +543,7 @@ finish() {
   [ "$finished" -eq 0 ] || return 0
   finished=1
   step "Jarvis is on $device_name"
-  say "On the iPhone, in Jarvis: Apps, then down to Connections. Runner must say \"Connected\"; under Model, choose one. Leave JarvisRunner-Runner open in the background. Holding both volume buttons stops it at any time."
+  say "Jarvis leads you through the rest on the iPhone. Leave JarvisRunner-Runner open in the background; holding both volume buttons stops it at any time."
   local ends=""
   [ ! -d "$app" ] || ends="$(read_mac expiry "$app" 2>/dev/null || true)"
   if [ -n "$ends" ]; then

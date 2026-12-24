@@ -296,6 +296,16 @@ const SECRET_KEYS: &[&str] = &[
     "private_key",
 ];
 
+/// Whether `word` (lowercase) before `:` or `=` names a secret: one of [`SECRET_KEYS`], or a
+/// longer name that ends in one (`db_password`, `github-token`). Not one that ends in
+/// "pass": a boarding-pass is none.
+fn names_secret(word: &str) -> bool {
+    SECRET_KEYS.contains(&word)
+        || word
+            .rsplit_once(['_', '-'])
+            .is_some_and(|(_, last)| last != "pass" && SECRET_KEYS.contains(&last))
+}
+
 /// Words whose following token is a secret even without `:` (`password is hunter2`,
 /// `CVV 123`, `Wi-Fi password hunter22`).
 const VALUE_KEYWORDS: &[&str] = &[
@@ -328,7 +338,7 @@ fn labelled_secret_spans(chars: &[char], spans: &mut Vec<(usize, usize, &'static
                 i = j;
                 continue;
             }
-        } else if SECRET_KEYS.contains(&word.as_str()) || VALUE_KEYWORDS.contains(&word.as_str()) {
+        } else if names_secret(&word) || VALUE_KEYWORDS.contains(&word.as_str()) {
             while at(chars, k) == Some(' ') {
                 k += 1;
             }
@@ -435,14 +445,15 @@ fn entropy(s: &str) -> f64 {
         .sum()
 }
 
-/// Whether `tok` (a run of key characters) looks like a credential.
-fn is_key_like(tok: &str) -> bool {
-    if KEY_PREFIXES
+/// Whether `run` begins like a key of a known kind and is long enough to be one.
+fn known_key(run: &[char]) -> bool {
+    KEY_PREFIXES
         .iter()
-        .any(|(p, min)| tok.starts_with(p) && tok.len() >= *min)
-    {
-        return true;
-    }
+        .any(|(p, min)| run.len() >= *min && p.chars().zip(run).all(|(a, b)| a == *b))
+}
+
+/// Whether `tok` (a run of key characters) is built like a credential.
+fn is_key_like(tok: &str) -> bool {
     // JSON Web Token: three base64url parts.
     if tok.starts_with("eyJ") {
         let parts: Vec<&str> = tok.split('.').collect();
@@ -509,12 +520,37 @@ fn key_spans(chars: &[char], spans: &mut Vec<(usize, usize, &'static str)>) {
         while start < end && matches!(at(chars, start), Some('.' | '/' | '=' | '+')) {
             start += 1;
         }
-        let tok: String = chars.get(start..end).unwrap_or_default().iter().collect();
-        if is_key_like(&tok) {
-            spans.push((start, end, KEY_MASK));
+        if let Some(from) = key_start(chars, start, end) {
+            spans.push((from, end, KEY_MASK));
         }
         i = j;
     }
+}
+
+/// Where the key begins in the run of key characters `start..end`, if it holds one: the run
+/// itself, or a part of it. `=` and `/` are key characters (base64), so a key behind a name
+/// or in a link (`KEY=sk-…`, `?key=AIza…`, `/ghp_…`) is one run with what stands before it.
+/// A part of a path counts only when it begins like a known key (an ordinary path is long
+/// and mixed too); the value after the last `=` is judged like a run of its own.
+fn key_start(chars: &[char], start: usize, end: usize) -> Option<usize> {
+    let run = |from: usize| chars.get(from..end).unwrap_or_default();
+    let key_like = |from: usize| is_key_like(&run(from).iter().collect::<String>());
+    if known_key(run(start)) || key_like(start) {
+        return Some(start);
+    }
+    let behind = |p: usize| p.saturating_add(1);
+    let known = (start..end)
+        .filter(|&p| matches!(at(chars, p), Some('=' | '/')))
+        .map(behind)
+        .find(|&from| known_key(run(from)));
+    known.or_else(|| {
+        (start..end)
+            .rev()
+            .filter(|&p| at(chars, p) == Some('='))
+            .map(behind)
+            .find(|&from| run(from).first().is_some_and(|c| *c != '='))
+            .filter(|&from| key_like(from))
+    })
 }
 
 /// Keywords that make a nearby short number a one-time code.

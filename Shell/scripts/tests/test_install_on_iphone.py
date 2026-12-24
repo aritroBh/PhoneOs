@@ -144,7 +144,7 @@ class WholeWay(Mac):
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
         self.says("My iPhone, iOS 27.1", "Team " + TEAM + ", installed as dev.jarvis.a1b2c3d4e5", "The runner is running and has opened Jarvis.",
-                  "Runner must say \"Connected\"", "under Model, choose one", "both volume buttons",
+                  "Jarvis leads you through the rest", "both volume buttons",
                   "Signed until ", ME + " --refresh", ME + " --start")
         self.assertTrue(self.config().endswith("JARVIS_BUNDLE_ID = dev.jarvis.a1b2c3d4e5\nDEVELOPMENT_TEAM = " + TEAM + "\n"), self.config())
         self.assertNotIn("Somebody", self.config())
@@ -598,7 +598,7 @@ class Starting(Mac):
         old, both = [[60, JARVIS]], [[60, JARVIS], [70, RUNNER]]
         self.start(old, both)
         self.assertEqual(self.code, 0, self.said)
-        self.says("The runner is running.", "Apps > Connections")
+        self.says("The runner is running.", "Apps > Runner and model")
         self.assertEqual(self.calls("xcodebuild test-without-building"), [])
 
     def test_a_list_that_cannot_be_read_is_asked_again(self):

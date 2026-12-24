@@ -135,7 +135,7 @@ Until 2026-12-24 the runner served only when Xcode's scheme told it to. On an iP
 
 - During a task, a look or a command that meets it fails and says so, and the task ends.
 - Outside a task nothing would notice. Jarvis asks its runner every 15 s which app is in front, and that is answered by queries, which find nothing instead of failing. So when nobody has used the runner for 10 s, it reads SpringBoard's tree first: that fails.
-- Connections then says "Stopped by iOS" instead of "Connected", and the runner's own screen says what helps: close it, open it again. No other project got the permission back without a new start.
+- Apps > Runner and model then says "Stopped by iOS" instead of "Connected", and the runner's own screen says what helps: close it, open it again. No other project got the permission back without a new start.
 
 Nothing starts the runner again but the owner: neither app has code for it, and every start may ask for the passcode.
 
@@ -207,7 +207,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 - **R3: does the runner survive the lock?** Things to measure with the screen off, and with a passcode lock:
   - whether the listener keeps accepting;
   - whether the connection survives;
-  - whether the permission survives, also half an hour of lock and two hours without use (Connections says "Stopped by iOS" when it does not);
+  - whether the permission survives, also half an hour of lock and two hours without use (Jarvis says "Stopped by iOS" when it does not);
   - what `XCUITestPhoneRunner`'s lock judge reports.
   
   The protocol passes the lock state through. The driver's lock handling is unchanged.
@@ -228,7 +228,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 
 Installing both apps and starting the runner: `docs/INSTALL.md`. Started, the runner goes to the background, serves on 127.0.0.1:47831 and opens Jarvis.
 
-A fresh install uses this runner. Apps → Connections says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
+A fresh install uses this runner. Apps → Runner and model says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised, stopped by iOS; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
 
 For developers: the `JarvisRunner` scheme runs it from Xcode, on an iPhone or in the simulator.
 

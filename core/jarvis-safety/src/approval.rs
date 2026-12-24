@@ -111,25 +111,6 @@ impl ApprovalContext {
                 .all(|(a, b)| self.same_fact(a, b))
     }
 
-    /// The target part of the record on the fresh `screen`: the same app and Return-key
-    /// cue, the target at the same position in the list, with the same role, label, value,
-    /// placeholder and states (an action without a target: none on either). The agent
-    /// uses this beside the exact digest of the raw tree, which covers everything else.
-    pub fn target_holds_on(&self, action: &Action, screen: &CompactScreen) -> bool {
-        let now = record(action, screen);
-        if !self.same_app(&now) || self.return_key != now.return_key || self.target != now.target {
-            return false;
-        }
-        let Some(t) = self.target else {
-            return true;
-        };
-        let fact = |r: &ApprovalContext| r.facts.iter().find(|f| f.index == t).cloned();
-        match (fact(self), fact(&now)) {
-            (Some(a), Some(b)) => a == b,
-            _ => false,
-        }
-    }
-
     /// A short human-readable note of the first difference, for the model and the owner
     /// (screen text cleaned like a summary's: redacted, sanitised, quotes neutralised,
     /// bounded): `the text "Order #1001" is now "Order #1002"`, `an element appeared or

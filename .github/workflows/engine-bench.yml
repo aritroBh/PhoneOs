@@ -62,7 +62,7 @@ jobs:
       matrix:
         model: ${{ fromJSON(needs.build.outputs.plan).speed }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -77,6 +77,7 @@ jobs:
         run: |
           python3 tools/engine-bench/fetch.py "${{ matrix.model }}" litert models
           python3 tools/engine-bench/fetch.py "${{ matrix.model }}" llama models
+          case "${{ matrix.model }}" in qwen*) python3 tools/engine-bench/fetch.py "${{ matrix.model }}" llama-q4_0 models ;; esac
       - name: The same recorded steps on every engine and number of threads
         run: BIN=$PWD/bin PYTHON=$PWD/venv/bin/python tools/engine-bench/run-speed.sh out "${{ matrix.model }}" models
       - if: always()
@@ -95,7 +96,7 @@ jobs:
     if: join(fromJSON(needs.build.outputs.plan).tasks.*.model) != ''
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 8
       matrix:
         include: ${{ fromJSON(needs.build.outputs.plan).tasks }}
     name: tasks (${{ matrix.model }}, ${{ matrix.run }})
@@ -113,17 +114,15 @@ jobs:
           chmod +x bin/*
           lscpu | grep -E "Model name|^CPU\(s\)|MHz" | cut -c1-400
           python3 -m venv venv && venv/bin/pip install -q "litert-lm-api==$LITERT_LM_VERSION"
-      # One engine after the other on the same machine. Qwen3.5: see --fresh in serve.py.
-      - name: LiteRT-LM
+      - name: One engine after the other on the same machine
         run: |
-          f=$(python3 tools/engine-bench/fetch.py "${{ matrix.model }}" litert models)
-          BIN=$PWD/bin PYTHON=$PWD/venv/bin/python tools/engine-bench/run-tasks.sh out "${{ matrix.model }}" litert "${{ matrix.run }}" "$f" ${{ matrix.temperature }} ${{ matrix.seed }} -- --threads ${{ matrix.threads }} ${{ startsWith(matrix.model, 'qwen') && '--fresh' || '' }}
-          rm -rf models out/cache
-      - name: llama.cpp
-        if: always()
-        run: |
-          f=$(python3 tools/engine-bench/fetch.py "${{ matrix.model }}" llama models)
-          BIN=$PWD/bin PYTHON=$PWD/venv/bin/python tools/engine-bench/run-tasks.sh out "${{ matrix.model }}" llama "${{ matrix.run }}" "$f" ${{ matrix.temperature }} ${{ matrix.seed }} -- --threads ${{ matrix.threads }}
+          status=0
+          for engine in ${{ matrix.engines }}; do
+            f=$(python3 tools/engine-bench/fetch.py "${{ matrix.model }}" "${engine%%-*}" models)
+            BIN=$PWD/bin PYTHON=$PWD/venv/bin/python tools/engine-bench/run-tasks.sh out "${{ matrix.model }}" "$engine" \
+              "${{ matrix.run }}" "$f" "${{ matrix.temperature }}" "${{ matrix.seed }}" -- --threads ${{ matrix.threads }} || status=1
+          done
+          exit $status
       - if: always()
         run: python3 tools/engine-bench/report.py tasks out | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6

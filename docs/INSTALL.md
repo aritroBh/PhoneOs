@@ -41,7 +41,7 @@ When it stops, it says why and what to do: do that, then paste the last line aga
 Way A does step 1, except the passcode. The iPhone must be online: Apple checks new signatures.
 
 1. Open **JarvisRunner-Runner** on the Home Screen. If the iPhone asks for your passcode, enter it within a minute: that lets the runner see the screen and tap. It then goes to the background by itself, and Jarvis opens.
-2. In Jarvis: Apps, then down to "Connections". **Runner** must say "Connected"; Jarvis finds it by itself. **Model**: tap it and choose one, or Jarvis runs no tasks.
+2. Jarvis leads you through the rest: the runner, a model (2 to 3 GB), a first task. Later, Apps > Runner and model says how both are.
 
 Leave the runner open in the background; closing it in the app switcher stops it. **Holding both volume buttons ends it at any time.**
 

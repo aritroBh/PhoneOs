@@ -277,7 +277,12 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// Which groups of native tools are on and which Shortcuts Jarvis may run ("Connections").
     /// Nothing is on by default; what cannot be decoded reads as off.
     public var connections: ConnectionSettings
-    // [setup] fields
+    /// How far the owner is in the first run. A value that cannot be used reads as "not
+    /// started": it is shown again.
+    public var setupProgress: SetupProgress
+    /// iOS has asked about the local network at the owner's tap, so using it cannot bring the
+    /// question up by itself any more. A value that cannot be used reads as "not asked".
+    public var localNetworkAsked: Bool
     // [voice background] fields
     /// Voice: listen for "Hey Jarvis" while Jarvis is in front. Off by default; push to talk
     /// works without it. A value that cannot be decoded reads as off.
@@ -319,7 +324,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         liveActivity: Bool = true,
         liveActivityAppName: Bool = false,
         connections: ConnectionSettings = ConnectionSettings(),
-        // [setup] parameters
+        setupProgress: SetupProgress = SetupProgress(),
+        localNetworkAsked: Bool = false,
         // [voice background] parameters
         voiceWakeWord: Bool = false,
         voiceSpeakAnswers: SpeakAnswersOption = .never
@@ -328,7 +334,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         self.liveActivity = liveActivity
         self.liveActivityAppName = liveActivityAppName
         self.connections = connections
-        // [setup] values
+        self.setupProgress = setupProgress
+        self.localNetworkAsked = localNetworkAsked
         // [voice background] values
         self.voiceWakeWord = voiceWakeWord
         self.voiceSpeakAnswers = voiceSpeakAnswers
@@ -379,7 +386,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case liveActivity = "live_activity"
         case liveActivityAppName = "live_activity_app_name"
         case connections
-        // [setup] keys
+        case setupProgress = "setup_progress"
+        case localNetworkAsked = "local_network_asked"
         // [voice background] keys
         case voiceWakeWord = "voice_wake_word"
         case voiceSpeakAnswers = "voice_speak_answers"
@@ -433,7 +441,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         liveActivity = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivity)) ?? d.liveActivity
         liveActivityAppName = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivityAppName)) ?? d.liveActivityAppName
         connections = (try? c.decodeIfPresent(ConnectionSettings.self, forKey: .connections)) ?? d.connections
-        // [setup] decoding
+        setupProgress = (try? c.decodeIfPresent(SetupProgress.self, forKey: .setupProgress)) ?? d.setupProgress
+        localNetworkAsked = (try? c.decodeIfPresent(Bool.self, forKey: .localNetworkAsked)) ?? d.localNetworkAsked
         // [voice background] decoding
         // Voice: a value that cannot be used reads as the default, which listens and says
         // less (wake word off, answers never spoken).
