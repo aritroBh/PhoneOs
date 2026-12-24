@@ -11,12 +11,12 @@ app="$here/../../Shell/App/Jarvis"
 [ "$(uname -s)" = Linux ] || { echo "app-on-linux: on a Mac build the app itself (Shell/README.md)" >&2; exit 2; }
 command -v swift >/dev/null || { echo "app-on-linux: swift is not in PATH (CONTRIBUTING.md, Set up)" >&2; exit 2; }
 
-# The model as it is now, without the few views at the end of two of its files.
+# The model as it is now, without the few views at the end of some of its files.
 copied="$here/Sources/app/Copied"
 rm -rf "$copied"
 mkdir -p "$copied"
 for file in "$app"/AppModel*.swift; do
-  sed '/^\/\/\/ What RootView passes on/,$d' "$file" > "$copied/$(basename "$file")"
+  awk '/^(private )?struct [A-Za-z]+: (View|ViewModifier)/ { exit } { print }' "$file" > "$copied/$(basename "$file")"
 done
 
 cd "$here"

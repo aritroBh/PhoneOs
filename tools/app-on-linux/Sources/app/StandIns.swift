@@ -71,7 +71,7 @@ enum AskTarget { case type, talk }
 
 final class NetworkRemoteTransport: RemoteTransport {
     private let inner = InMemoryRemoteTransport()
-    func start() -> AsyncStream<RemoteTransportEvent> { inner.start() }
+    func start(port: UInt16?) -> AsyncStream<RemoteTransportEvent> { inner.start(port: port) }
     func send(_ bytes: Data, to connection: UInt64) { inner.send(bytes, to: connection) }
     func consumed(_ count: Int, on connection: UInt64) { inner.consumed(count, on: connection) }
     func close(_ connection: UInt64) { inner.close(connection) }
