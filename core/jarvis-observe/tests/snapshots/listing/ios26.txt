@@ -1,7 +1,7 @@
 == alert_dialog
 App: Jarvis (dev.jarvis.app)
 [1] StaticText "Storage almost full" @ 90,438 260x20
-[2] StaticText "Free up space to keep syncing." @ 90,466 260x18 no point
+[2] StaticText "Free up space to keep syncing." @ 90,466 260x18
 [3] Button "Dismiss" @ 76,504 288x48
 … more below; scroll down
 

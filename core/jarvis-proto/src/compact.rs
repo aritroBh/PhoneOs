@@ -266,6 +266,13 @@ pub struct RawNode {
     /// identifier; read only on a Spotlight screen (`jarvis_safety::spotlight_app_row`).
     #[serde(default)]
     pub grid_cell: bool,
+    /// Review of 2026-12-24 (OBS-1, OBS-2, OBS-4): the raw node this one gives way to: it
+    /// never takes a touch meant for that node or for anything inside it, wherever the tree
+    /// lists the two (the region that closes a popover and the popover, a scroll indicator
+    /// and what its scroll view shows). Everything else it covers as any node would.
+    /// `jarvis-observe` says which nodes these are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yields_to: Option<u32>,
     /// Audit of real trees (C2): the risk its **identifier** names as an SF Symbol
     /// (`jarvis_safety::identifier_symbol_risk`: `trash`, `paperplane.fill`,
     /// `creditcard`); real trees give a symbol its localizable description as the label and
