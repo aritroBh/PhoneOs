@@ -51,6 +51,7 @@ extension OwnerText {
         "Step budget used up (", "Gave up after ", " is on the deny list, so Jarvis will not operate it.",
         "Blocked: the owner already declined a ", "Not done: the owner declined ", "Not confirmed: ", "(The agent said: ",
         "Model error: ", "The model's reply could not be understood: ", " was chosen again after ", "Stopped at step ", " did not hold.",
+        ": the question was not answered.",
         "the last step succeeded", "the last result mentions ", "the owner said yes", "was blocked", "was cancelled", "was interrupted",
     ]
 
@@ -65,6 +66,9 @@ extension OwnerText {
             default: after(condition, "the last result mentions ").map { "the result did not mention “\($0)”" } ?? "\(condition) did not hold"
             }
             return "Stopped at step \(step): \(why)."
+        }
+        if let step = middle(of: summary, "Stopped at step ", ": the question was not answered."), Int(step) != nil {
+            return "Stopped at step \(step): nobody answered the question."
         }
         guard let rest = after(summary, "Step "), let space = rest.firstIndex(of: " "), Int(rest[..<space]) != nil else { return nil }
         let step = rest[..<space]

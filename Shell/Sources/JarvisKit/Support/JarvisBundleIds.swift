@@ -93,7 +93,8 @@ public struct JarvisBundleIds: Sendable, Equatable {
     }
 }
 
-/// The provisioning profile inside a signed package: which team signed it, and until when it runs.
+/// The provisioning profile inside a signed package: which team signed it, until when it runs, and
+/// what it allows.
 public enum ProvisioningProfile {
     /// The profile's file in an app package: `embedded.mobileprovision`.
     public static let name = "embedded"
@@ -126,5 +127,11 @@ public enum ProvisioningProfile {
               team.utf8.allSatisfy({ (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) })
         else { return nil }
         return team
+    }
+
+    /// Whether the profile lets the app have the entitlement `name`; `nil` when it cannot be read.
+    public static func allows(_ name: String, in profile: Data) -> Bool? {
+        guard let entitlements = list(in: profile)?["Entitlements"] as? [String: Any] else { return nil }
+        return entitlements[name] as? Bool ?? false
     }
 }
