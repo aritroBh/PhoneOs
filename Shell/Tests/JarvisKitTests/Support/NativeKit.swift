@@ -62,3 +62,10 @@ extension JSONValue {
     /// The value as JSON text.
     var text: String { String(decoding: try! JSONEncoder().encode(self), as: UTF8.self) }
 }
+
+extension NativeToolsDemo {
+    /// Shortcuts' answer to the run that `link` started, taken in at once.
+    static func answer(_ link: URL, as text: String, to returns: ShortcutReturns) {
+        if let back = answer(to: link, text) { returns.receive(back) }
+    }
+}

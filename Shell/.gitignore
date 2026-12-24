@@ -20,5 +20,8 @@ App/Generated/
 # scripts/install-on-iphone.sh).
 Config/Local.xcconfig
 
+# The commit of this build, written by scripts/bootstrap.sh.
+Config/Build.xcconfig
+
 # Python leaves these beside the scripts.
 __pycache__/

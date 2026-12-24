@@ -23,8 +23,8 @@ not depend on element numbers.
 
 ```
 jarvis-sim run --task "..." [--start-app settings] [--mode structured|runner-text]
-               [--model-url URL --model NAME] [--script file.jsonl] [--approve|--decline]
-               [--context-tokens N] [--max-steps N] [--grammar] [--memory file.json]
+               [--model-url URL --model NAME | --model-file FILE.gguf | --script file.jsonl]
+               [--approve|--decline] [--context-tokens N] [--max-steps N] [--grammar] [--memory file.json]
                [--step-by-step] [--no-first-use] [--approve-app APP]...
 jarvis-sim eval <dir|file|builtin|everyday> [same flags] [--filter TEXT]
                [--part seen|held-out] [--json] [--strict]
@@ -110,6 +110,24 @@ prompt prefix only from a checkpoint, and by default it makes none in prompts th
 temperature 0 a run repeats itself; to see how far two runs differ, use `--temperature 0.3` with
 two seeds. When the server reports them, `--json` carries tokens and milliseconds per task
 (`usage`: prompt tokens, those evaluated rather than taken from the prefix cache, reply tokens).
+
+### In this process, through the app's own engine
+
+`--model-file` runs a model file with `core/jarvis-llm`, the code that runs it on the phone: the
+same prompt template, prefix reuse, grammar and sampler. llama.cpp is compiled in only when asked
+for (a C++ compiler, CMake and libclang; about a minute and a half the first time):
+
+```
+cargo run --release -p jarvis-sim --features jarvis-llm/llama -- eval builtin --filter wifi \
+  --model-file Qwen3.5-2B-Q4_K_M.gguf --context-tokens 6144
+```
+
+Replies always follow the core's GBNF grammar. The template is read from the file;
+`--template` names one (`chatml`, `chatml-no-think`, `gemma`, `gemma4`, `llama3`), `--threads`
+the number of threads. Below each task `eval` prints its model calls, one line each: tokens in
+the prompt, how many of them were not evaluated again, tokens of the reply, both times; at the
+end the totals and the speeds. For speed on an x86 machine build with
+`RUSTFLAGS="-C target-cpu=native"`: llama.cpp takes its instructions from there.
 
 ## The everyday phone
 
