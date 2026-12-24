@@ -1,0 +1,112 @@
+/// Every screen, sheet and state of the app that playground mode can reach, one line each: a
+/// name for its picture and how to get there. `ScreenGalleryUITests` walks through them.
+///
+/// To add a screen, add its line to the list it belongs to:
+/// - `.start("name", …)` begins on a freshly launched app, on Ask, with everything empty.
+/// - `.then("name", …)` goes on from the line before it (quicker: no new launch).
+/// - `with:` adds launch arguments (`LaunchOptions`, `GalleryStates`) to the launch.
+/// - `pages: true` pictures a long screen page by page, down to its end.
+/// - The rest are the steps of a finger, by accessibility identifier: see `GalleryStep`.
+///   Whatever is off the screen is scrolled to first.
+enum GalleryScreens {
+    private static let slow = "-jarvis-demo-slow"
+    private static let examples = "-jarvis-seed-examples"
+
+    static let ask: [GalleryScreen] = [
+        .start("ask", .wait("ask.prompt")),
+        .then("ask-typing", .type("Turn off Wi-Fi", into: "ask.composer")),
+        .start("ask-rules-damaged", with: ["-jarvis-seed-damaged-rules"], .wait("ask.rulesReviewed")),
+        .start("ask-which-one", with: ["-jarvis-seed-ambiguous-skills"], .type("network off", into: "ask.composer"), .tap("ask.send"), .wait("skill.choice.title")),
+        .start("ask-heard", with: ["-jarvis-voice-scripted-long"], .tap("ask.mic"), .wait("voice.transcript.text")),
+        .start("run-not-started", with: ["-jarvis-seed-unreadable-memory"], .tap("ask.suggestion.0"), .wait("run.status")),
+        .then("ask-not-started", .tap("run.newTask"), .wait("ask.setupError")),
+    ]
+
+    static let run: [GalleryScreen] = [
+        .start("approval-first-use", with: [slow], .tap("ask.suggestion.0"), .wait("confirm.approve")),
+        .then("run-working", .tap("confirm.approve"), .wait("run.step.1")),
+        .then("run-done", pages: true, .wait("run.status")),
+        .then("run-done-elements", .tap("run.view.elements"), .wait("run.sight")),
+        .then("run-replaying", .tap("run.runAgain"), .wait("run.stop"), .wait("run.step.1")),
+        .start("run-stopped", with: [slow], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.step.1"), .tap("run.stop"), .wait("run.status")),
+        .start("run-locked", with: ["-jarvis-demo-locked"], .tap("ask.suggestion.0"), .wait("run.lock.title")),
+        .start("run-stayed-locked", with: ["-jarvis-demo-stays-locked"], .tap("ask.suggestion.0"), .wait("run.status")),
+        .start("run-with-picture", with: ["-jarvis-demo-pictures"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status")),
+        .start("run-heard-by-voice", with: ["-jarvis-voice-scripted"], .tap("confirm.decline"), .wait("run.status")),
+    ]
+
+    static let questions: [GalleryScreen] = [
+        .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete")),
+        .then("approval-full-screen", .tap("confirm.preview"), .wait("confirm.preview.close")),
+        .then("run-declined", .tap("confirm.preview.close"), .tap("confirm.decline"), .wait("run.status")),
+        .start("question", .type("Ask me which network to turn off", into: "ask.composer"), .tap("ask.send"), .wait("question.text")),
+        .then("question-typing", .type("The guest network", into: "question.field")),
+    ]
+
+    static let skills: [GalleryScreen] = [
+        .start("skills-none", .tab("Skills"), .wait("skills.empty")),
+        .start("skills-problems", with: ["-jarvis-seed-damaged-skills"], .tab("Skills"), .wait("skills.issues")),
+        .start("skills", with: [examples], pages: true, .tab("Skills"), .wait("skills.row.leaving-work")),
+        .then("skill-details", pages: true, .tap("skills.row.send-the-shopping-list"), .wait("skill.detail.name")),
+        .then("skill-delete", .tap("skill.detail.delete"), .waitName("Delete this skill?")),
+        .start("skill-values", with: [examples], .tab("Skills"), .tap("skills.row.send-the-shopping-list"), .tap("skill.detail.run"), .wait("skill.args.title")),
+        .start("skill-editor", pages: true, .tab("Skills"), .tap("skills.new"), .wait("skill.edit.name")),
+        .start("skill-editor-error", .tab("Skills"), .tap("skills.new"), .bar("Save"), .wait("skill.edit.error.name")),
+    ]
+
+    static let workflows: [GalleryScreen] = [
+        .start("workflows-none", .tab("Workflows"), .wait("workflows.empty")),
+        .start("workflows", with: [examples], pages: true, .tab("Workflows"), .wait("workflows.row.goodnight")),
+        .then("workflow-details", pages: true, .tap("workflows.row.goodnight"), .wait("workflow.detail.name")),
+        .then("workflow-question", .tap("workflow.detail.run"), .wait("yesno.yes")),
+        .then("workflow-approval", .tap("yesno.yes"), .wait("confirm.approve")),
+        .then("workflow-done", pages: true, .tap("confirm.approve"), .wait("workflow.run.status")),
+        .start("workflow-warning", with: [examples], pages: true, .tab("Workflows"), .tap("workflows.row.weekly-review"), .wait("workflow.detail.warnings")),
+    ]
+
+    static let workflowEditor: [GalleryScreen] = [
+        .start("workflow-editor", pages: true, .tab("Workflows"), .tap("workflows.new"), .wait("workflow.edit.name")),
+        .start("workflow-editor-schedule", .tab("Workflows"), .tap("workflows.new"), .tap("workflow.edit.trigger.schedule"), .wait("workflow.edit.time")),
+        .start("workflow-editor-steps", with: [examples], pages: true, .tab("Workflows"), .tap("workflows.row.goodnight"), .bar("Edit"), .wait("workflow.edit.name")),
+    ]
+
+    static let apps: [GalleryScreen] = [
+        .start("apps", pages: true, .tab("Apps"), .wait("apps.title")),
+        .start("apps-details", .tab("Apps"), .tap("apps.row.com.apple.MobileSMS"), .wait("apps.trust.com.apple.MobileSMS")),
+        .then("apps-denied", .tap("apps.row.com.apple.Passbook"), .wait("apps.trust.com.apple.Passbook")),
+        .start("apps-endpoints", .tab("Apps"), .tap("apps.endpointsToggle"), .wait("apps.modelName")),
+    ]
+
+    static let control: [GalleryScreen] = [
+        .start("control", pages: true, .tab("Control"), .wait("control.title")),
+    ]
+
+    static let remote: [GalleryScreen] = [
+        .start("remote-off", .tab("Control"), .tap("control.remote"), .wait("remote.title")),
+        .then("remote-on", pages: true, .turnOn("remote.enabled"), .wait("remote.pair")),
+        .then("remote-pairing", .tap("remote.pair"), .wait("remote.pair.code")),
+        .start("remote-device", with: ["-jarvis-seed-remote-device"], pages: true, .tab("Control"), .tap("control.remote"), .wait("remote.device.0")),
+        .then("remote-audit", .tap("remote.audit"), .wait("remote.audit.title")),
+    ]
+
+    static let controller: [GalleryScreen] = [
+        .start("controller-pair", pages: true, .tab("Control"), .tap("control.remote"), .tap("remote.controlAnother"), .wait("controller.title")),
+        .then("controller-waiting", .tap("controller.qa.pairHere"), .wait("controller.confirmCheck")),
+        .then("remote-confirm-device", .back, .show("remote.pending.0.confirm")),
+        .then("controller-numbers", .tap("remote.pending.0.confirm"), .wait("remote.device.0"), .tap("remote.controlAnother"), .show("controller.checkMatched")),
+        .then("controller-connected", pages: true, .tap("controller.checkMatched"), .gone("controller.check")),
+    ]
+
+    static let activityAndAway: [GalleryScreen] = [
+        .start("activity-none", .tap("ask.history"), .wait("activity.empty")),
+        .start("activity", with: [examples], pages: true, .tap("ask.history"), .wait("activity.title")),
+        .start("activity-learned", .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status"), .tap("run.newTask"), .tap("ask.history"), .wait("activity.flows")),
+        .then("activity-save-as-skill", .tapFirst("activity.promote."), .waitName("Save as a skill")),
+        .start("away-explained", pages: true, .tap("ask.away"), .wait("away.explain.title")),
+        .then("away", .tap("away.acknowledge"), .wait("away.screen")),
+    ]
+
+    /// Every list, in the order of the contact sheet.
+    static let all: [GalleryScreen] = ask + run + questions + skills + workflows + workflowEditor + apps + control + remote + controller
+        + activityAndAway
+}

@@ -534,7 +534,7 @@ fn m2_classifying_every_hit_is_linear() {
         };
         (0..3)
             .map(|_| {
-                let t = std::time::Instant::now();
+                let t = jarvis_testkit::CpuTimer::now();
                 let c = jarvis_safety::classify(&point, &v.screen, None);
                 assert_eq!(c, RiskCategory::Delete);
                 t.elapsed().as_secs_f64()

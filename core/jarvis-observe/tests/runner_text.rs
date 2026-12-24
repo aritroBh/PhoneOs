@@ -233,7 +233,7 @@ fn big_tree_parses_in_linear_time() {
             i % 800
         ));
     }
-    let started = std::time::Instant::now();
+    let started = jarvis_testkit::CpuTimer::now();
     let parsed = parse_runner_text(&text).unwrap();
     assert!(started.elapsed().as_secs() < 2);
     assert_eq!(parsed.root.children.len(), 2000);

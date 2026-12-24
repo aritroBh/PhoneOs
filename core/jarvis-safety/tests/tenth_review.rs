@@ -154,21 +154,39 @@ fn probe10_decoy_totals_hide_the_order_total() {
     assert!(s.contains("512.40"), "the order total is not shown: {s}");
 }
 
-/// Composing a question is quadratic in the listed elements with string comparisons of up to
+/// Composing a question was quadratic in the listed elements with string comparisons of up to
 /// 2,000 characters (the recipient and amount de-duplication): a hostile page of a few
-/// thousand tiny texts sharing a long prefix makes one question take seconds.
+/// thousand tiny texts sharing a long prefix made one question take seconds. Reading the page
+/// once is linear work, and 3,000 texts of 2,000 characters are 6 MB of it: so twice the page
+/// may take twice the time (the limit of 3 lies between that and the 4 of a quadratic), and
+/// never seconds. (The only limit was 500 ms before: an unoptimised build on a busy machine
+/// needs 390 to 560 ms for the linear part alone.)
 #[test]
 fn probe10_question_time_is_bounded_on_a_large_page() {
     let prefix = "x".repeat(1_980);
-    let mut els = Vec::new();
-    for i in 0..3_000u32 {
-        let mut e = label(i + 1, &format!("{prefix} to a{i}@ex.com"));
-        e.frame = jarvis_proto::Rect::new(16.0, 100.0 + f64::from(i % 600), 2.0, 2.0);
-        els.push(e);
-    }
-    els.push(button(5_000, "Pay now"));
-    let t0 = std::time::Instant::now();
-    let _ = ask(els, 5_000);
-    let took = t0.elapsed();
-    assert!(took.as_millis() < 500, "one question took {took:?}");
+    let page = |n: u32| {
+        let mut els = Vec::new();
+        for i in 0..n {
+            let mut e = label(i + 1, &format!("{prefix} to a{i}@ex.com"));
+            e.frame = jarvis_proto::Rect::new(16.0, 100.0 + f64::from(i % 600), 2.0, 2.0);
+            els.push(e);
+        }
+        els.push(button(5_000, "Pay now"));
+        els
+    };
+    let pages = [page(1_500), page(3_000)];
+    let took = jarvis_testkit::compare_cpu_time(
+        3,
+        || ask(pages[0].clone(), 5_000),
+        || ask(pages[1].clone(), 5_000),
+    );
+    println!(
+        "one question: 1,500 texts {:.3} s, 3,000 texts {:.3} s",
+        took[0], took[1]
+    );
+    assert!(
+        took[1] < took[0] * 3.0,
+        "grows faster than the page: {took:?}"
+    );
+    assert!(took[1] < 2.0, "one question took {} s", took[1]);
 }

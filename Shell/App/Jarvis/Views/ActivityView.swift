@@ -153,7 +153,7 @@ private struct ActivityRow: View {
         var parts: [String] = []
         if record.isWorkflow == true {
             parts.append("Workflow")
-            parts.append(record.status.title)
+            parts.append(record.closedText ?? record.status.title)
             parts.append("\(record.steps) \(record.steps == 1 ? "step" : "steps") ran")
             if let device = record.requestedBy { parts.append("from \(device)") }
             return parts.joined(separator: " · ")
@@ -161,7 +161,7 @@ private struct ActivityRow: View {
         if let requester = record.requesterText { parts.append(requester) }
         if let skill = record.skillName { parts.append("skill \(skill)") }
         if let app = record.apps.first { parts.append(app) }
-        parts.append(record.status.title)
+        parts.append(record.closedText ?? record.status.title)
         if record.status == .success && record.modelCalls == 0 && record.steps > 0 {
             parts.append("replayed, no model calls")
         } else {

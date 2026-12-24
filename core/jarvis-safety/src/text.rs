@@ -868,9 +868,23 @@ fn money_tokens(toks: &[String]) -> bool {
             .is_some_and(|s| s.chars().all(|c| c.is_ascii_digit()))
     };
     toks.iter().enumerate().any(|(i, t)| {
-        (is_num(i.checked_sub(1)) || is_num(i.checked_add(1)))
-            && CURRENCY_WORDS.contains(&t.as_str())
+        (is_num(i.checked_sub(1)) || is_num(i.checked_add(1))) && is_currency_token(t)
     })
+}
+
+/// Whether `w` is one of [`CURRENCY_WORDS`]. By binary search: in a label of alternating
+/// letters and digits (`a1a1…`) every second word stands beside a number, and comparing each
+/// with the whole list was more than a third of the work of the question about it.
+pub(crate) fn is_currency_token(w: &str) -> bool {
+    static SORTED: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    SORTED
+        .get_or_init(|| {
+            let mut v = CURRENCY_WORDS.to_vec();
+            v.sort_unstable();
+            v
+        })
+        .binary_search(&w)
+        .is_ok()
 }
 
 #[cfg(test)]
@@ -887,6 +901,24 @@ mod tests {
         assert_eq!(tokens("Ѕеnd"), ["send"]);
         assert_eq!(tokens("𝐏𝐚𝐲"), ["pay"]);
         assert_eq!(tokens("SEND"), ["send"]);
+    }
+
+    /// The sorted lookup finds what the list holds, and nothing else.
+    #[test]
+    fn the_currency_lookup_is_the_list() {
+        for w in CURRENCY_WORDS {
+            assert!(is_currency_token(w), "{w}");
+            for other in [format!("{w}x"), format!("x{w}"), w.to_uppercase()] {
+                assert_eq!(
+                    is_currency_token(&other),
+                    CURRENCY_WORDS.contains(&other.as_str()),
+                    "{other}"
+                );
+            }
+        }
+        for w in ["", "a", "1", "~"] {
+            assert!(!is_currency_token(w), "{w:?}");
+        }
     }
 
     #[test]

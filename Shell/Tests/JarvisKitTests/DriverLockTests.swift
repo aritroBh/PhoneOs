@@ -20,6 +20,9 @@ final class LockablePhone: PhoneRunner {
         var refused: [RunnerCommand] = []
         /// Commands run since the last unlock without a snapshot in between.
         var staleActs = 0
+        /// Lock-state answers "unlocked" between an unlock and the next snapshot: a strict
+        /// wait asks again, an ordinary one goes on at once.
+        var repeatedUnlockAnswers = 0
         var unlockedSinceSnapshot = false
     }
 
@@ -47,6 +50,7 @@ final class LockablePhone: PhoneRunner {
     private func poll() -> Bool {
         state.withLock { s -> Bool in
             s.polls += 1
+            if !s.locked, s.unlockedSinceSnapshot { s.repeatedUnlockAnswers += 1 }
             if s.locked, let left = s.unlockAfterPolls {
                 if left <= 1 {
                     s.locked = false

@@ -1,0 +1,14 @@
+# What `cargo mutants` leaves out (docs/TEST-STRENGTH.md).
+
+exclude_globs = [
+    # Screens and random trees for tests, and the programs that write the Swift bindings.
+    "jarvis-proto/src/fixtures.rs",
+    "jarvis-proto/src/fixtures/**",
+    "jarvis-ffi/uniffi-bindgen*.rs",
+]
+exclude_re = [
+    # Text for people: Debug and Display.
+    "(Debug|Display) for ",
+    # Older, slower implementations that tests hold the fast ones to.
+    "reference::",
+]

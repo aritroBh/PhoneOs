@@ -8,8 +8,8 @@ Setup assumed throughout: iPhone 17 Pro Max, iOS 27.x, free Apple ID, a Mac with
 
 | Order | Spike | Question | Time | Needs |
 |---|---|---|---|---|
-| 1 | [S6 build](S6-build.md) | Can we build and install the apps at all? | 1 to 2 h | Mac, phone, cable |
-| 2 | [S1 runner](S1-runner.md) | Does a runner install, start, and drive other apps? | 2 to 4 h | Output of S6 |
+| 1 | [S6 build](S6-build.md) | Do Jarvis and its runner get onto the phone (one command on a Mac; `.ipa` files)? | About 1 h | Mac, phone, cable |
+| 2 | [S1 runner](S1-runner.md) | Does Jarvis's runner start, stay alive, and drive other apps? | 1 to 2 h, plus overnight | Output of S6 |
 | 3 | [S5 system UI](S5-system-ui.md) | What does the runner see on system screens? | 1 h | S1 running |
 | 4 | [S2 inference](S2-inference.md) | Where can the model run while another app is in front? | Half a day, plus the harness app (written later) | Harness app |
 | 5 | [S3 memory](S3-memory.md) | How big a model survives without the paid entitlement? | 2 h, plus harness | Harness app, S2 numbers |

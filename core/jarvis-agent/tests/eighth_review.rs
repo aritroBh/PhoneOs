@@ -272,7 +272,7 @@ fn probe_gate_on_a_huge_screen_is_bounded() {
     }
     let s = scr("com.example.shop", kids, false);
     let i = index_of(&s, "Pay $5.00");
-    let t0 = std::time::Instant::now();
+    let t0 = jarvis_testkit::CpuTimer::now();
     let r = run(
         config(),
         "Pay",
