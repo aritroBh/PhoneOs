@@ -257,7 +257,10 @@ public final class WorkflowScheduler: Sendable {
 
     private func persist(_ state: State) throws {
         guard let stateURL else { return }
-        try StoredFile.write(try JSONEncoder().encode(state), to: stateURL, files: files)
+        // Sorted: the same state is the same file.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        try StoredFile.write(encoder.encode(state), to: stateURL, files: files)
     }
 
     /// Starts the first due workflow that can start now. A workflow that cannot start because

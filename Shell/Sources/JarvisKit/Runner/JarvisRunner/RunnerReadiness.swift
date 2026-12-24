@@ -16,9 +16,10 @@ public enum RunnerReadiness: Sendable, Equatable {
     /// but asleep, or busy for longer than Jarvis waits.
     case silent
     /// Something answers and cannot prove the key: the runner was started again and Jarvis did
-    /// not get its new key, the two apps are from different builds, or another app holds the
-    /// port. Nothing it says is used.
+    /// not get its new key, or another app holds the port. Nothing it says is used.
     case wrongKey
+    /// It proved the key and then the protocol broke: the two apps are from different builds.
+    case otherBuild
     /// The runner is there and proved the key, but could not do what it was asked.
     case failing(String)
 
@@ -33,6 +34,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .notRunning: "Not running"
         case .silent: "Not answering"
         case .wrongKey: "Not recognised"
+        case .otherBuild: "Another version"
         case .failing: "Has a problem"
         }
     }
@@ -51,6 +53,8 @@ public enum RunnerReadiness: Sendable, Equatable {
             "\(Self.open) on your Home Screen once to wake it, then come back to Jarvis."
         case .wrongKey:
             "\(Self.open) on your Home Screen so that Jarvis gets its new key; if this stays, install both apps again from the same build."
+        case .otherBuild:
+            "The runner is from another version of Jarvis: install both apps again from the same build."
         case .failing(let why):
             "\(Self.open) on your Home Screen again (\(why))."
         }
@@ -71,8 +75,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .unreachable: self = .notRunning
         case .timedOut: self = .silent
         case .unauthenticated: self = .wrongKey
-        // The protocol broke after the key was proved: app and runner are from two builds.
-        case .protocolError: self = .wrongKey
+        case .protocolError: self = .otherBuild
         case .runnerFailed(let why): self = .failing(why)
         }
     }

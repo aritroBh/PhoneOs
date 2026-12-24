@@ -3,6 +3,7 @@
  "bundle_id": "com.example.news",
  "name": "News",
  "start": "front",
+ "url_prefixes": ["https://news.example/"],
  "state": {
   "open": "",
   "headlines": [

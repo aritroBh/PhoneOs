@@ -26,7 +26,15 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [~] Fuzzing of every parser, random sessions with faults, sanitizers
 - [~] Mutation testing of the safety gate: does a test fail when a line is broken
 - [~] Every assumption about a real iPhone researched and attacked; twelve areas outside the gate reviewed
+- [~] The review's findings fixed: 79 in the first six areas (`docs/reviews/2026-12-24/`)
+- [~] The model paces itself behind another app: iOS ends an app that computes more than 48 of 60 seconds in the background
+- [~] LiteRT-LM measured against llama.cpp on Arm machines; built in if it is twice as cheap per task
+- [~] Fewer new tokens per step: only what changed on the screen, shorter rows, fewer calls
+- [~] The app itself quick to open and smooth with a full history
+- [~] Back up the owner's data and take it along to a new Apple ID
+- [~] One phone test that answers everything only the iPhone can answer, with one report
 - [~] Tests that do not depend on the machine's speed (`jarvis-testkit`)
+- [ ] Each landed part attacked by someone who did not build it
 - [ ] The new surfaces attacked together; pass 42
 - [ ] The whole product on the simulator: task typed into Jarvis, Jarvis behind the other app, the model inside the app
 

@@ -447,6 +447,24 @@ struct FormCaptureServerTests {
         #expect(server.log.last?.hasPrefix("POST /submit") == true)
     }
 
+    @Test("serves a page by its path and query, and the form for any other path")
+    func pagesByPath() async throws {
+        let server = try FormCaptureServer(pages: { path, query in
+            path == "/search" ? "<h1>\(query["q"] ?? "nothing asked")</h1>" : nil
+        })
+        defer { server.stop() }
+        let session = URLSession(configuration: .ephemeral)
+        func page(_ address: String) async throws -> String {
+            let url = try #require(URL(string: server.baseURL.absoluteString + address))
+            return String(decoding: try await session.data(from: url).0, as: UTF8.self)
+        }
+        #expect(try await page("/search?q=green+tea&n=1") == "<h1>green tea</h1>")
+        #expect(try await page("/search") == "<h1>nothing asked</h1>")
+        #expect(try await page("/other") == FormCaptureServer.defaultForm)
+        #expect(server.log.first?.hasPrefix("GET /search?q=green+tea&n=1 ") == true)
+        #expect(server.submissions.isEmpty)
+    }
+
     @Test("form decoding and HTML escaping")
     func decoding() {
         #expect(FormCaptureServer.parseForm("a=1&b=&c&d=x%20y+z") == ["a": "1", "b": "", "c": "", "d": "x y z"])
