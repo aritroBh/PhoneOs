@@ -545,10 +545,16 @@ public final class JarvisCoordinator: Sendable {
 }
 
 extension JarvisCoordinator {
-    /// An empty Live view for a run started here (`framesEnabled`: the driver keeps
-    /// real-screen frames for it). Like the model, it shows nothing of Jarvis's own screen.
-    public func makeLiveView(framesEnabled: Bool = false) -> LiveViewModel {
-        LiveViewModel(framesEnabled: framesEnabled, ownApps: agentBundleIds)
+    /// An empty Live view for a run started here under `settings` (`framesEnabled`: the driver
+    /// keeps real-screen frames for it). Like the model, it shows nothing of Jarvis's own
+    /// screen, and nothing of an app the owner denies.
+    public func makeLiveView(settings: JarvisSettings, framesEnabled: Bool = false) -> LiveViewModel {
+        var rules = try? defaultSessionConfig().policy
+        if var policy = rules {
+            settings.apply(to: &policy)
+            rules = policy
+        }
+        return LiveViewModel(framesEnabled: framesEnabled, ownApps: agentBundleIds, rules: rules)
     }
 }
 

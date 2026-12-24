@@ -252,7 +252,7 @@ struct ShortcutTools {
         case .notOpened(let reason):
             throw ToolError.failed("\(name) did not run: \(PlainText.line(reason, max: 300)).")
         case .noAnswer:
-            throw ToolError.failed("\(name) was started but has not answered within \(runner.limit.components.seconds) seconds. It may be running still; do not start it again.")
+            throw ToolError.unanswered("\(name) was started but has not answered within \(runner.limit.components.seconds) seconds. It may be running still; do not start it again.")
         }
     }
 }
