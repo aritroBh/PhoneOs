@@ -523,7 +523,7 @@ struct WorkflowDetailView: View {
     }
 }
 
-/// What will make a step fail when the workflow runs.
+/// What will make a step fail when the workflow runs, or run against the owner's answer.
 struct WarningList: View {
     var warnings: [String]
     var identifier: String
@@ -532,7 +532,7 @@ struct WarningList: View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {
             HStack(spacing: Theme.gapSmall) {
                 Image.decorative(.warning, size: Theme.iconStandard).foregroundStyle(Theme.warning)
-                Text("This will not work yet").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                Text("Check these steps").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
             }
             ForEach(Array(warnings.enumerated()), id: \.offset) { _, line in
                 Text(line).font(Theme.meta).foregroundStyle(Theme.textSoft).fixedSize(horizontal: false, vertical: true)
@@ -850,13 +850,13 @@ private struct StepEditor: View {
         case .stopUnless:
             FlowLayout(spacing: 6) {
                 ForEach(StepDraft.ConditionKind.allCases) { condition in
-                    ChoiceChip(title: condition.title, selected: step.wrappedValue.condition == condition,
+                    ChoiceChip(title: condition.title, selected: draft.condition(ofStep: index) == condition,
                                identifier: id(index, "condition.\(condition.rawValue)")) {
                         step.wrappedValue.condition = condition
                     }
                 }
             }
-            if step.wrappedValue.condition == .lastSummaryContains {
+            if draft.condition(ofStep: index) == .lastSummaryContains {
                 EditorField(placeholder: "Words in the last result", text: step.conditionText, identifier: id(index, "conditionText"))
                 Text("Jarvis writes the result itself. Use this to save time, not to be safe.")
                     .font(Theme.meta)
