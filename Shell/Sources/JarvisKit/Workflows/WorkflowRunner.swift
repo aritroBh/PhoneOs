@@ -155,7 +155,7 @@ public final class WorkflowRunner {
             case .workflowRunning(let name): return .failure(.alreadyRunning(name))
             case .settingsUnavailable(let why): return .failure(.settingsUnavailable(why))
             case .modelUnavailable(let why): return .failure(.modelUnavailable(why))
-            case .emptyTask, .busy: return .failure(.busy(refusal.description))
+            case .emptyTask, .taskTooLong, .busy: return .failure(.busy(refusal.description))
             }
         }
         progress = Progress(runId: slot.runId, workflow: workflow, origin: origin, current: nil,
