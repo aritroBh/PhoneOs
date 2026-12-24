@@ -2,9 +2,19 @@
 
 use std::path::Path;
 
-use crate::types::{LlmError, ModelInfo, ModelOptions, Reply, Request};
+use crate::types::{
+    CpuLimit, LlmError, MemoryNeed, ModelInfo, ModelOptions, Progress, Reply, Request,
+};
 #[cfg(feature = "llama")]
-use crate::{calls::Calls, engine::Engine, llama::Llama};
+use crate::{
+    calls::{on_own_thread, Calls},
+    clock,
+    engine::Engine,
+    llama::{self, Facts, Llama, ModelFile, Purpose},
+    pace::Pacer,
+    processor,
+    template::{self, Frame, Template},
+};
 
 /// Whether this build can run a model at all (feature `llama`).
 pub fn built_in() -> bool {
@@ -15,10 +25,15 @@ pub fn built_in() -> bool {
 ///
 /// Calls block until they are done. One runs at a time and the others wait for it; each runs
 /// on a thread of its own, so the caller's stack may be small.
+///
+/// A model begins in the background: its calls then keep to [`CpuLimit::STRICT`]. An app that
+/// is on the screen says so with [`LocalModel::set_in_front`], right after opening.
 pub struct LocalModel {
     info: ModelInfo,
     #[cfg(feature = "llama")]
     calls: Calls<Engine<Llama>>,
+    #[cfg(feature = "llama")]
+    pacer: Pacer<clock::System>,
     /// Without llama.cpp there is no model to hold: this type has no values.
     #[cfg(not(feature = "llama"))]
     calls: std::convert::Infallible,
@@ -40,6 +55,12 @@ impl LocalModel {
         Err(LlmError::NotBuiltIn)
     }
 
+    /// How much memory a model file would take. This build has no llama.cpp: always
+    /// [`LlmError::NotBuiltIn`].
+    pub fn memory_need(_path: &Path, _options: &ModelOptions) -> Result<MemoryNeed, LlmError> {
+        Err(LlmError::NotBuiltIn)
+    }
+
     /// Evaluates the system prompt ahead of the first request.
     pub fn warm_up(&self, _system: &str) -> Result<u32, LlmError> {
         match self.calls {}
@@ -52,6 +73,21 @@ impl LocalModel {
 
     /// Ends the running call and those waiting for it.
     pub fn cancel(&self) {
+        match self.calls {}
+    }
+
+    /// Whether Jarvis is on the screen.
+    pub fn set_in_front(&self, _in_front: bool) {
+        match self.calls {}
+    }
+
+    /// The limits on processor time in the background.
+    pub fn set_cpu_limits(&self, _limits: &[CpuLimit]) -> Result<(), LlmError> {
+        match self.calls {}
+    }
+
+    /// How far the running call is.
+    pub fn progress(&self) -> Progress {
         match self.calls {}
     }
 }
@@ -67,23 +103,115 @@ impl LocalModel {
     /// failed assertion or fill the memory, and wrong weights give wrong replies without any
     /// error.
     pub fn open(path: &Path, options: &ModelOptions) -> Result<Self, LlmError> {
-        crate::calls::on_own_thread(|| Self::open_here(path, options))
-            .unwrap_or_else(|reason| Err(LlmError::Failed { reason }))
+        // Before the work of opening, so that it counts.
+        let pacer = Pacer::new(clock::System, clock::uses());
+        let repack = options.repack_weights;
+        let (engine, info) = in_thread(|| {
+            let opened = Opened::new(path, options, Purpose::Run { repack })?;
+            let info = opened.info();
+            let (frame, reuse) = (opened.frame, opened.facts.prefix_reuse);
+            let backend = Llama::new(opened.file, options.context_tokens, opened.threads)?;
+            let engine = Engine::new(backend, frame, options.context_tokens, reuse);
+            Ok((engine, info))
+        })?;
+        pacer.opened();
+        Ok(Self {
+            info,
+            calls: Calls::new(engine),
+            pacer,
+        })
     }
 
-    fn open_here(path: &Path, options: &ModelOptions) -> Result<Self, LlmError> {
-        use crate::template::{self, Template};
+    /// How much memory a model file would take with these options, without reading its weights
+    /// (but its vocabulary, which takes up to a second). The errors are those of
+    /// [`LocalModel::open`], and what that says about unknown files holds here too.
+    pub fn memory_need(path: &Path, options: &ModelOptions) -> Result<MemoryNeed, LlmError> {
+        let repack = options.repack_weights;
+        in_thread(|| {
+            let opened = Opened::new(path, options, Purpose::Measure { repack })?;
+            let reuse = opened.facts.prefix_reuse;
+            let mut need = Llama::need(opened.file, options.context_tokens, opened.threads, reuse)?;
+            // Weights used in two places are counted twice there, and mapped once.
+            let file = std::fs::metadata(path).map_or(u64::MAX, |file| file.len());
+            need.mapped_bytes = need.mapped_bytes.min(file);
+            Ok(need)
+        })
+    }
 
-        if crate::llama::needs_matrix_product()
-            && crate::processor::has_matrix_product() == Some(false)
-        {
+    /// Evaluates the system prompt ahead of the first request and returns how many tokens
+    /// that took: 0 when it was already evaluated.
+    pub fn warm_up(&self, system: &str) -> Result<u32, LlmError> {
+        self.calls.run(Engine::reset, |engine, cancelled| {
+            engine.warm_up(system, &self.pacer.call(cancelled))
+        })
+    }
+
+    /// Answers one request.
+    pub fn generate(&self, request: &Request) -> Result<Reply, LlmError> {
+        self.calls.run(Engine::reset, |engine, cancelled| {
+            engine.generate(request, &self.pacer.call(cancelled))
+        })
+    }
+
+    /// Ends the running call and the calls waiting for it, from any thread: they return
+    /// [`LlmError::Cancelled`]. A call made afterwards is not affected.
+    pub fn cancel(&self) {
+        self.calls.cancel();
+        self.pacer.wake();
+    }
+
+    /// Says whether Jarvis is on the screen, from any thread, also while a call runs. In
+    /// front, calls never wait; in the background they keep to the limits on processor time,
+    /// with what is used from then on. A model begins in the background.
+    pub fn set_in_front(&self, in_front: bool) {
+        self.pacer.set_in_front(in_front);
+    }
+
+    /// Replaces the limits on processor time in the background ([`CpuLimit::STRICT`]), from
+    /// any thread, also while a call runs. All of them hold at once; without any, calls never
+    /// wait.
+    pub fn set_cpu_limits(&self, limits: &[CpuLimit]) -> Result<(), LlmError> {
+        self.pacer.set_limits(limits)
+    }
+
+    /// How far the running call is, from any thread; does not wait for the call.
+    pub fn progress(&self) -> Progress {
+        self.pacer.progress()
+    }
+}
+
+impl LocalModel {
+    /// What is known about the model.
+    pub fn info(&self) -> &ModelInfo {
+        &self.info
+    }
+}
+
+/// llama.cpp makes room for a multiple of this many tokens, so less saves nothing.
+#[cfg(feature = "llama")]
+const MIN_CONTEXT_TOKENS: u32 = 256;
+
+/// A model file with options that go with it.
+#[cfg(feature = "llama")]
+struct Opened {
+    file: ModelFile,
+    facts: Facts,
+    template: Template,
+    frame: Frame,
+    threads: u32,
+}
+
+#[cfg(feature = "llama")]
+impl Opened {
+    fn new(path: &Path, options: &ModelOptions, purpose: Purpose) -> Result<Self, LlmError> {
+        if llama::needs_matrix_product() && processor::has_matrix_product() == Some(false) {
             return Err(LlmError::Unsupported {
                 reason: "this phone's processor is too old for the built-in engine (A15 or newer)"
                     .to_owned(),
             });
         }
-        let threads = crate::processor::threads(options.threads)?;
-        let file = crate::llama::ModelFile::open(path, false)?;
+        let threads = processor::threads(options.threads)?;
+        let file = ModelFile::open(path, purpose)?;
         let facts = file.facts()?;
         let most = facts.trained_context_tokens;
         if !(MIN_CONTEXT_TOKENS..=most).contains(&options.context_tokens) {
@@ -107,53 +235,34 @@ impl LocalModel {
         };
         let frame = template::frame(template).ok_or(LlmError::NotBuiltIn)?;
         template::check(&frame, &file)?;
-        let backend = Llama::new(file, options.context_tokens, threads)?;
-        let reuse = facts.prefix_reuse;
         Ok(Self {
-            info: ModelInfo {
-                name: facts.name,
-                architecture: facts.architecture,
-                parameters: facts.parameters,
-                trained_context_tokens: facts.trained_context_tokens,
-                template,
-                prefix_reuse: reuse,
-            },
-            calls: Calls::new(Engine::new(backend, frame, options.context_tokens, reuse)),
+            file,
+            facts,
+            template,
+            frame,
+            threads,
         })
     }
 
-    /// Evaluates the system prompt ahead of the first request and returns how many tokens
-    /// that took: 0 when it was already evaluated.
-    pub fn warm_up(&self, system: &str) -> Result<u32, LlmError> {
-        self.calls.run(Engine::reset, |engine, cancelled| {
-            engine.warm_up(system, cancelled)
-        })
-    }
-
-    /// Answers one request.
-    pub fn generate(&self, request: &Request) -> Result<Reply, LlmError> {
-        self.calls.run(Engine::reset, |engine, cancelled| {
-            engine.generate(request, cancelled)
-        })
-    }
-
-    /// Ends the running call and the calls waiting for it, from any thread: they return
-    /// [`LlmError::Cancelled`]. A call made afterwards is not affected.
-    pub fn cancel(&self) {
-        self.calls.cancel();
+    fn info(&self) -> ModelInfo {
+        ModelInfo {
+            name: self.facts.name.clone(),
+            architecture: self.facts.architecture.clone(),
+            parameters: self.facts.parameters,
+            trained_context_tokens: self.facts.trained_context_tokens,
+            template: self.template,
+            prefix_reuse: self.facts.prefix_reuse,
+            threads: self.threads,
+            system_info: llama::system_info().to_owned(),
+        }
     }
 }
 
-impl LocalModel {
-    /// What is known about the model.
-    pub fn info(&self) -> &ModelInfo {
-        &self.info
-    }
-}
-
-/// llama.cpp makes room for a multiple of this many tokens, so less saves nothing.
+/// Runs `work` on a thread with room enough; a panic there is an error here.
 #[cfg(feature = "llama")]
-const MIN_CONTEXT_TOKENS: u32 = 256;
+fn in_thread<T: Send>(work: impl FnOnce() -> Result<T, LlmError> + Send) -> Result<T, LlmError> {
+    on_own_thread(work).unwrap_or_else(|reason| Err(LlmError::Failed { reason }))
+}
 
 #[cfg(all(test, not(feature = "llama")))]
 mod tests {
@@ -167,8 +276,12 @@ mod tests {
             context_tokens: 4096,
             threads: 0,
             template: Template::FromFile,
+            repack_weights: false,
         };
-        let opened = LocalModel::open(Path::new("/nonexistent.gguf"), &options);
+        let path = Path::new("/nonexistent.gguf");
+        let opened = LocalModel::open(path, &options);
         assert_eq!(opened.err(), Some(LlmError::NotBuiltIn));
+        let need = LocalModel::memory_need(path, &options);
+        assert_eq!(need, Err(LlmError::NotBuiltIn));
     }
 }

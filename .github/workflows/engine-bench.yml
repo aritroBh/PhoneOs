@@ -78,7 +78,10 @@ jobs:
         run: |
           python3 tools/engine-bench/fetch.py "${{ matrix.model }}" litert models
           python3 tools/engine-bench/fetch.py "${{ matrix.model }}" llama models
-          case "${{ matrix.model }}" in qwen*) python3 tools/engine-bench/fetch.py "${{ matrix.model }}" llama-q4_0 models ;; esac
+          case "${{ matrix.model }}" in
+            qwen*) python3 tools/engine-bench/fetch.py "${{ matrix.model }}" llama-q4_0 models ;;
+            gemma-4-e4b-q4_k_m) python3 tools/engine-bench/fetch.py "${{ matrix.model }}" llama-draft models ;;
+          esac
       - name: The same recorded steps on every engine and number of threads
         run: BIN=$PWD/bin PYTHON=$PWD/venv/bin/python tools/engine-bench/run-speed.sh out "${{ matrix.model }}" models
       - if: always()

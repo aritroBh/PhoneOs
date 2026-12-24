@@ -9,6 +9,8 @@
 //! * The user part holds text from the screen. Nothing in it can become a control token
 //!   (`prompt.rs`).
 //! * A call can be cancelled at any point, also in the middle of a long prompt (`calls.rs`).
+//! * While Jarvis is in the background, calls wait so that the app stays under a limit on
+//!   processor time: iOS would end it otherwise (`pace.rs`).
 //!
 //! # Why the processor and not the GPU
 //!
@@ -38,6 +40,8 @@
 
 mod backend;
 mod calls;
+#[cfg(feature = "llama")]
+mod clock;
 mod engine;
 #[cfg(test)]
 mod fake;
@@ -45,6 +49,7 @@ mod gbnf;
 #[cfg(feature = "llama")]
 mod llama;
 mod model;
+mod pace;
 mod processor;
 mod prompt;
 mod sampler;
@@ -52,4 +57,7 @@ mod template;
 mod types;
 
 pub use model::{built_in, LocalModel};
-pub use types::{LlmError, ModelInfo, ModelOptions, PrefixReuse, Reply, Request, Stop, Template};
+pub use types::{
+    CpuLimit, CpuScope, LlmError, MemoryNeed, ModelInfo, ModelOptions, Phase, PrefixReuse,
+    Progress, Reply, Request, Stop, Template,
+};
