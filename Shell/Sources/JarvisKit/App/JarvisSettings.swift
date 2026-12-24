@@ -235,7 +235,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     public var modelPromptCaching: PromptCaching
     /// The LoopCtrl runner.
     public var runnerBaseURL: String
-    /// Which runner drives the phone (default: the text runner, as before).
+    /// Which runner drives the phone. Jarvis's own by default: it is installed with Jarvis and
+    /// sends a typed tree, so not every action has to ask.
     public var runnerKind: RunnerKind
     /// Per-app trust, feeding `Policy.appRules`.
     public var appTrust: [AppTrust]
@@ -290,7 +291,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         modelContextTokens: Int = 8_192,
         modelPromptCaching: PromptCaching = .automatic,
         runnerBaseURL: String = "http://127.0.0.1:8300",
-        runnerKind: RunnerKind = .textRunner,
+        runnerKind: RunnerKind = .jarvis,
         appTrust: [AppTrust] = JarvisSettings.defaultAppTrust,
         awayAcknowledged: Bool = false,
         awayProximity: Bool = false,
@@ -391,8 +392,13 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         modelContextTokens = (try? c.decodeIfPresent(Int.self, forKey: .modelContextTokens)) ?? d.modelContextTokens
         modelPromptCaching = (try? c.decodeIfPresent(PromptCaching.self, forKey: .modelPromptCaching)) ?? d.modelPromptCaching
         runnerBaseURL = (try? c.decodeIfPresent(String.self, forKey: .runnerBaseURL)) ?? d.runnerBaseURL
-        // A value this build cannot use reads as the text runner, whose screens always ask.
-        runnerKind = (try? c.decodeIfPresent(RunnerKind.self, forKey: .runnerKind)) ?? d.runnerKind
+        // No value: the default. A value this build cannot use reads as the text runner, whose
+        // screens always ask.
+        do {
+            runnerKind = try c.decodeIfPresent(RunnerKind.self, forKey: .runnerKind) ?? d.runnerKind
+        } catch {
+            runnerKind = .textRunner
+        }
         appTrust = try Self.strict(c, .appTrust, d.appTrust)
         awayAcknowledged = (try? c.decodeIfPresent(Bool.self, forKey: .awayAcknowledged)) ?? d.awayAcknowledged
         awayProximity = (try? c.decodeIfPresent(Bool.self, forKey: .awayProximity)) ?? d.awayProximity
