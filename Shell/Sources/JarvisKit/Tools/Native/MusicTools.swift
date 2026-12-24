@@ -8,7 +8,7 @@ struct MusicTools {
         let name = try arguments.required("name")
         let kind = try arguments.choice("kind", MusicKind.self)
         let shuffled = try arguments.flag("shuffle")
-        let found = distinct(try await port.find(name: name, kind: kind))
+        let found = distinct(try await search(name, kind.map { [$0] } ?? MusicKind.allCases))
         let exact = found.filter { isExactly(name, $0) }
         // One that is called exactly so is meant, whatever else has the words in its name.
         let meant = exact.isEmpty ? found : exact
@@ -38,6 +38,26 @@ struct MusicTools {
         case .play: "Playing\(song)."
         case .next, .previous: "Skipped to the \(action.rawValue) one\(song)\(now.playing ? "" : ", paused")."
         }
+    }
+
+    /// Whatever has every word of `name` in its own name or its artist's.
+    private func search(_ name: String, _ kinds: [MusicKind]) async throws -> [MusicItem] {
+        let text = PlainText.line(name, max: 200)
+        // "So What by Miles Davis": "by" is in neither.
+        let named = text.split(separator: " ").map(String.init).filter { PlainText.key($0) != "by" }
+        let words = named.isEmpty ? [text] : named
+        // The library looks for one text at a time: the longest word leaves the least to read.
+        // Apple does not say whether its search minds case and accents, so when nothing is
+        // found that way everything is read.
+        for word in [words.max { $0.count < $1.count }, nil] {
+            var found: [MusicItem] = []
+            for kind in kinds {
+                found += try await port.items(kind, containing: word)
+                    .filter { PlainText.matches(words.joined(separator: " "), [$0.name, $0.artist]) }
+            }
+            if !found.isEmpty { return found }
+        }
+        return []
     }
 
     /// The same song on two albums, or an album stored twice, is one thing to choose.

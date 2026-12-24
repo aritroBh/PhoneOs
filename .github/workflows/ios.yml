@@ -43,6 +43,7 @@ jobs:
         --skip-testing JarvisUITests/TreeFactProbe3UIKitTests
         --skip-testing JarvisUITests/LockScreenProbeTests
         --skip-testing JarvisUITests/CredentialProbeTests
+        --skip-testing JarvisUITests/RealToolsProbeTests
         --skip-testing JarvisUITests/ScreenGalleryUITests
         --skip-testing JarvisUITests/ScreenGalleryLargestTextUITests
         --skip-testing JarvisUITests/ScreenGalleryBoldContrastUITests

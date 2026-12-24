@@ -43,9 +43,24 @@ struct AppsView: View {
 
                 addApp
 
-                // [native tools] section
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionLabel(text: "Quicker ways")
+                    NavigationLink {
+                        ConnectionsView()
+                    } label: {
+                        NavRow(icon: .wayDirect, title: "Connections", detail: model.connectionsDetail)
+                    }
+                    .buttonStyle(.plain)
+                    .card()
+                    .accessibilityIdentifier("apps.connections")
+                    Text("Calendar, reminders, contacts, alarms and more without the screen, and your own Shortcuts.")
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4)
+                }
                 VStack(alignment: .leading, spacing: Theme.gap) {
-                    SectionLabel(text: "Connections")
+                    SectionLabel(text: "Runner and model")
                     Text("Jarvis needs two helpers: the runner reads and taps the screen, the model decides what to do.")
                         .font(Theme.meta)
                         .foregroundStyle(Theme.textSecondary)
@@ -72,7 +87,7 @@ struct AppsView: View {
                             .accessibilityIdentifier("apps.runnerHelp")
                     }
                     Button {
-                        Task { await model.checkConnections() }
+                        Task { await model.checkConnections(byTouch: true) }
                     } label: {
                         Text("Check again")
                     }
@@ -356,8 +371,8 @@ private struct AppAccessRow: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     wayLine(.screen, app.screen ? "Reads and taps the screen." : "Closed: the app is denied.")
-                    wayLine(.appActions, app.appActions.isEmpty ? "None for this app." : app.appActions.joined(separator: ", "))
-                    wayLine(.direct, app.directTools.isEmpty ? "None for this app." : app.directTools.joined(separator: ", "))
+                    wayLine(.appActions, app.words(for: .appActions))
+                    wayLine(.direct, app.words(for: .direct))
                 }
                 .padding(Theme.gap)
                 .frame(maxWidth: .infinity, alignment: .leading)

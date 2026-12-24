@@ -172,12 +172,14 @@ public enum AlarmRepeat: String, Sendable, Codable, CaseIterable {
 /// When an alarm rings, as iOS is told.
 public enum AlarmWhen: Sendable, Equatable {
     case once(Date)
+    /// A timer: this many seconds from now, counted down on the lock screen where iOS can show it.
+    case after(seconds: Int)
     /// At this time of day on these weekdays (0 is Sunday), every week.
     case weekly(hour: Int, minute: Int, weekdays: Set<Int>)
 }
 
 public protocol AlarmsPort: Sendable {
-    /// Schedules an alarm of Jarvis's own that rings through silence and Focus.
+    /// Schedules an alarm or timer of Jarvis's own that rings through silence and Focus.
     func schedule(id: UUID, title: String, when: AlarmWhen) async throws
     func cancel(id: UUID) async throws
     /// The alarms of this app that iOS still has.
@@ -223,9 +225,9 @@ public struct NowPlaying: Sendable, Equatable {
 }
 
 public protocol MusicPort: Sendable {
-    /// Songs, albums, artists and playlists of the owner's library whose name holds every
-    /// word of `name` (with the artist's name for songs and albums).
-    func find(name: String, kind: MusicKind?) async throws -> [MusicItem]
+    /// What the owner's library has of `kind`: everything, or what has `word` in its name or its
+    /// artist's (whether case and accents matter is the library's affair).
+    func items(_ kind: MusicKind, containing word: String?) async throws -> [MusicItem]
     /// Plays it in the Music app.
     func play(_ item: MusicItem, shuffled: Bool) async throws
     func control(_ action: MusicAction) async throws

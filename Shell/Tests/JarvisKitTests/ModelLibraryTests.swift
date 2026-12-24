@@ -76,8 +76,10 @@ struct LocalModelCatalogTests {
         // core's estimate and up to 628 in the model; a screen takes up to 1.63 tokens for
         // each estimated one; 256 are kept for the reply; the template adds about 20.
         for entry in LocalModelCatalog.standard {
-            let screen = Double(entry.contextTokens) - 256 - 573
-            #expect(screen * 1.63 + 628 + 256 + 20 <= Double(entry.windowTokens))
+            // In typed steps: see `AppleModelTests.window`.
+            let screen: Double = Double(entry.contextTokens) - 256 - 573
+            let tokens: Double = screen * 1.63 + 628 + 256 + 20
+            #expect(tokens <= Double(entry.windowTokens))
         }
     }
 
