@@ -14,6 +14,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+jarvis-testkit.workspace = true
 jarvis-proto = { workspace = true, features = ["test-util"] }
 
 [lints]

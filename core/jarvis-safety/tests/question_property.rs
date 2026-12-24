@@ -1298,7 +1298,7 @@ fn check(seed: u64, seen: &mut Seen) -> std::time::Duration {
         inputs: &c.inputs,
     };
     let tree = c.with_tree.then_some(&tree);
-    let t0 = std::time::Instant::now();
+    let t0 = jarvis_testkit::CpuTimer::now();
     let sum = match c.return_field {
         Some(f) => return_summary(f, "thanks", &c.screen, c.category, c.source, tree, &c.typed),
         None => summary_with(&c.action, &c.screen, c.category, c.source, tree, &c.typed),
@@ -1876,7 +1876,7 @@ fn large_pages_compose_in_bounded_time() {
         els.push(f);
         els.push(button(n + 4, "Pay now"));
         let s = app_screen(els);
-        let t0 = std::time::Instant::now();
+        let t0 = jarvis_testkit::CpuTimer::now();
         let sum = summary_with(
             &Action::Tap { element: n + 4 },
             &s,
@@ -1924,7 +1924,7 @@ fn many_listed_inputs_compose_in_bounded_time() {
         }
         els.push(button(n + 2, "Pay"));
         let s = app_screen(els);
-        let t0 = std::time::Instant::now();
+        let t0 = jarvis_testkit::CpuTimer::now();
         let sum = summary_with(
             &Action::Tap { element: n + 2 },
             &s,
