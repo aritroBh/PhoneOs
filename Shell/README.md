@@ -586,6 +586,9 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   Each artifact holds `contact-sheet.html` (all pictures on one page, opens anywhere),
   `gallery/<screen>.<page>.<look>.png`, `gallery-checks.txt` and `gallery-reading.txt` (what
   VoiceOver says on each screen, in its order).
+- A run that starts while a sheet is open (a schedule, a paired device, Siri, "Hey Jarvis"): iOS
+  shows the run view only when the sheet is gone. `.runBehindSheet()` on the sheet's content puts a
+  bar with Stop at its foot and brings Jarvis's questions up over it.
 - What the screens do when a finger is quick or slips (a second tap on Stop, a swipe on a form):
   `ScreenBehaviourUITests`. What they show and when a control can be used is decided in JarvisKit
   where possible (`ActivityList`, `AskSuggestion`, `AskDesk`, `TranscriptDraft`, `LiveRun`) and
