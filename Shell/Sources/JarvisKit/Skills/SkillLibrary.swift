@@ -490,7 +490,7 @@ public final class SkillLibrary: Sendable {
         do {
             try StoredFile.write(Data(json.utf8), to: fileURL, files: files)
         } catch {
-            throw SkillLibraryError.io("cannot write \(fileURL.lastPathComponent): \(error)")
+            throw SkillLibraryError.io("cannot write \(fileURL.lastPathComponent): \(StoredFile.describe(error))")
         }
     }
 

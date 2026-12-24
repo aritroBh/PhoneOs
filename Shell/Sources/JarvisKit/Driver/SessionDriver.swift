@@ -239,7 +239,7 @@ public actor SessionDriver {
             let deliveredCancel = event == .cancel
             let parsedRunnerText = if case .observedRunnerText = event { true } else { false }
             let stepStart = wallClock.now
-            let effect = namingTheSuspension(session.step(nowMs: coreNowMs(), event: event))
+            let effect = namingTheEnd(namingTheSuspension(session.step(nowMs: coreNowMs(), event: event)))
             let stepTook = wallClock.now - stepStart
             effectCount += 1
             if case .awaitUnlock = effect {} else { countedEffects += 1 }
@@ -652,6 +652,23 @@ public actor SessionDriver {
         else { return effect }
         outcome.summary = "Stopped: iOS suspended Jarvis for \(Self.spoken(ms: ms)) in the middle of the task "
             + "(the limit is \(Self.spoken(ms: maxSuspendedMs))). Nothing went wrong with the task; run it again."
+        return .finished(outcome: outcome)
+    }
+
+    /// To the core every stop is the owner's "Stop". Of a run the driver ended by itself the
+    /// outcome says what happened, and it is a failure: a workflow that goes on after a failed
+    /// step goes on, nobody stopped it.
+    private func namingTheEnd(_ effect: Effect) -> Effect {
+        guard case .finished(var outcome) = effect, outcome.status == .cancelled else { return effect }
+        switch stopReason {
+        case .noAnswer?:
+            outcome.summary = "Jarvis asked you something and got no answer, so it stopped."
+        case .effectLimitReached(let count)?:
+            outcome.summary = "Jarvis stopped: the task came to no end (\(count) steps of work)."
+        case .cancelled?, .sessionFinished?, nil:
+            return effect
+        }
+        outcome.status = .failed
         return .finished(outcome: outcome)
     }
 
