@@ -8740,3 +8740,5 @@ fn action_line(
 
 #[cfg(test)]
 mod question_rows;
+#[cfg(test)]
+mod strength;

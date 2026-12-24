@@ -1,5 +1,6 @@
 import Foundation
 import JarvisCore
+import Synchronization
 
 /// The native tools and the owner's Shortcuts, over what the app gives them to reach the
 /// phone with. One per app; `host` makes what one run offers.
@@ -10,6 +11,8 @@ public final class NativeToolkit: Sendable {
     private let time: PhoneClock
     private let alarmBook: AlarmBook
     private let shortcutLimit: Duration
+    /// The owner's connections as they were changed last; `nil` while nothing was changed.
+    private let changed = Mutex<ConnectionSettings?>(nil)
 
     /// `alarms` is the file with the list of alarms Jarvis set.
     public init(ports: NativePorts, alarms: URL, time: PhoneClock = PhoneClock(), returns: ShortcutReturns = ShortcutReturns(),
@@ -26,6 +29,12 @@ public final class NativeToolkit: Sendable {
     /// another app.
     public func host(base: any ToolHost, settings: ConnectionSettings, runner: (any PhoneRunner)?) -> any ToolHost {
         ConnectedToolHost(toolkit: self, base: base, settings: settings, runner: runner)
+    }
+
+    /// The owner touched a switch or the list of Shortcuts. What was taken away ends at once,
+    /// also for a task that is running; what was added is offered from the next task on.
+    public func ownerChanged(_ settings: ConnectionSettings) {
+        changed.withLock { $0 = settings }
     }
 
     /// Whether the tools of `group` can be offered: on, and allowed by iOS.
@@ -105,11 +114,24 @@ public final class NativeToolkit: Sendable {
     }
 
     fileprivate func arguments(_ given: ToolArguments) -> NativeArguments { NativeArguments(given, time: time) }
+
+    /// Why the owner does not want the tool `name` of `group` used now, by a task that was
+    /// started with `settings`; `nil` when nothing was taken away.
+    fileprivate func ownersRefusal(_ group: ConnectionGroup, _ name: String, startedWith settings: ConnectionSettings) -> String? {
+        let now = changed.withLock { $0 } ?? settings
+        guard settings.isOn(group), now.isOn(group) else { return "\(group.title) is switched off in Jarvis's Connections." }
+        // The question rules of the task know the Shortcut as it was listed at its start.
+        if group == .shortcuts, let given = settings.shortcuts.first(where: { ShortcutTools.toolName($0) == name }), !now.shortcuts.contains(given) {
+            return "The owner changed the list of Shortcuts while this task ran; “\(given.name)” is not for it any more."
+        }
+        return nil
+    }
 }
 
-/// What one run offers and calls. The groups and Shortcuts are the owner's as they were when
-/// the run started; iOS's permission is read again before every call, because the owner can
-/// take it away at any moment. Neither listing nor calling a tool ever asks for a permission.
+/// What one run offers and calls: the groups and Shortcuts that were on when it started. Before
+/// every call it is read again whether the owner still wants it (`NativeToolkit.ownerChanged`)
+/// and iOS still allows it, because both can be taken away at any moment. Neither listing nor
+/// calling a tool ever asks for a permission.
 struct ConnectedToolHost: ToolHost {
     let toolkit: NativeToolkit
     let base: any ToolHost
@@ -127,7 +149,7 @@ struct ConnectedToolHost: ToolHost {
     func execute(_ call: ToolCall) async -> ToolResult {
         for group in ConnectionGroup.allCases {
             guard let tool = toolkit.tools(of: group, settings, runner: runner).first(where: { $0.spec.name == call.name }) else { continue }
-            if let why = await refusal(group) { return ToolResult(ok: false, output: "", error: why) }
+            if let why = await refusal(group, call.name) { return ToolResult(ok: false, output: "", error: why) }
             // A registry of its own checks the arguments and turns errors into results.
             let registry = ToolRegistry()
             let toolkit = toolkit
@@ -137,9 +159,9 @@ struct ConnectedToolHost: ToolHost {
         return await base.execute(call)
     }
 
-    /// Why nothing of `group` can be called now, `nil` when it can.
-    private func refusal(_ group: ConnectionGroup) async -> String? {
-        guard settings.isOn(group) else { return "\(group.title) is switched off in Jarvis's Connections." }
+    /// Why the tool `name` of `group` cannot be called now, `nil` when it can.
+    private func refusal(_ group: ConnectionGroup, _ name: String) async -> String? {
+        if let why = toolkit.ownersRefusal(group, name, startedWith: settings) { return why }
         return switch await toolkit.ports.permissions.state(of: group) {
         case .notNeeded, .allowed, .partly: nil
         case .notAsked: "iOS has not been asked to let Jarvis use \(group.title). The owner can do that in Jarvis's Connections."

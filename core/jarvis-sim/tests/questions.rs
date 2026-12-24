@@ -40,6 +40,9 @@
 //! a rule change): `foreign_pay`'s "Bezahlen" is a `Payment` in both modes, where it was
 //! `Unverified`, and so its question says `Recipient not verified`, as it does for "Pay".
 //!
+//! `dropped_chars_twice` is `dropped_chars_reported` now (a text that lost characters twice is
+//! mended without the model): the name changed in its eight lines, the questions did not.
+//!
 //! `JARVIS_BLESS_QUESTIONS=1` rewrites the snapshot; never do that to make this pass: a
 //! changed question is a behaviour change to review.
 

@@ -62,6 +62,9 @@ mod sets;
 mod shape;
 #[cfg(test)]
 mod strength;
+/// The tests inside this crate use the screen builder of `tests/strength`, which names it.
+#[cfg(test)]
+extern crate self as jarvis_safety;
 mod text;
 mod validate;
 

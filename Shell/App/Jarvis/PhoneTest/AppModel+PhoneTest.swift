@@ -132,10 +132,18 @@ extension AppModel {
         }
     }
 
-    /// The model tasks run on, for the test: `nil` when there is none, or it is a server or Apple's.
-    private func phoneTestModel() async -> (any PhoneTestLoad)? {
+    /// The model tasks run on: `nil` when there is none on this iPhone, or it is a server or Apple's.
+    private var phoneTestModelInUse: (id: String, model: UsableModel)? {
         guard !launch.playground, localModelsBuiltIn(), settings.modelBackend == .onDevice, let id = settings.onDeviceModel,
               let model = phoneModels.library.usable(id) else { return nil }
+        return (id, model)
+    }
+
+    /// Whether the test can measure how fast Jarvis thinks.
+    var phoneTestHasModel: Bool { phoneTestModelInUse != nil }
+
+    private func phoneTestModel() async -> (any PhoneTestLoad)? {
+        guard let (id, model) = phoneTestModelInUse else { return nil }
         // Two copies of it do not fit into the memory.
         await phoneModels.runtime.letGo(id)
         if let load = phoneTestParts.model, load.id == id { return load }

@@ -43,13 +43,16 @@ None was wrong. WF-2, WF-14 and the store's half of WF-8 were fixed by the work 
 | WF-15 | `nextRun` | |
 | WF-16 | `localDays` (ten calendars, two years) | |
 
-Near them, each with a test that failed before, except the first, whose old code was in the app and has only a test of the new texts:
+Near them, each with a test that failed before, except the first and the last two, whose old code was in the app (the first has a test of the new texts, the last two have UI tests):
 
-- Siri can start a workflow on a locked phone, and its answer (the workflow's name, the task's result) stood on the lock screen. It now says only whether something ran and went well (`ExternalAnswerTests`). Not seen on a phone yet.
+- Siri can start a workflow on a locked phone, and its answer (the workflow's name, the task's result, the name nobody has) stood on the lock screen. It now says only whether something ran and went well (`ExternalAnswerTests`). Not seen on a phone yet.
 - A step that was refused in the middle of a run (the rules could not be read any more) was shown as done when the workflow goes on after failures (`refusedStep`).
 - A condition that nothing before it can fulfil ("only continue if you said yes" without a question) stopped every run and was saved without a word: the form names it (`conditions_that_can_never_hold_are_warned_about`).
 - A workflow renamed to something else was still found under its old name before the one that has that name now (`find`).
 - A start noticed while the disk was full was forgotten after a relaunch (`fullDisk`).
+- A workflow refused because something is missing (the look before every start came after this review) was listed in Activity as interrupted after the next launch (`leavesNothing`, `closedWhileLooking`; fixed in 0c8c96c at the same time); it took the outcome of the last run off the open run view, which was then empty and without a button when a paired device had asked (`refusedOverAnOutcome`); and when the schedule had asked, a Shortcuts automation was told that the workflow had been started (`automationAfterARefusedStart`).
+- A run that started in Away mode changed two covers at once (UI-29): the Away screen shares the run views' cover now (UI test `testWorkflowInAwayModeTakesItsPlace`).
+- iOS drops a cover that is asked for while a sheet or a question of its own ("Delete this workflow?", the file picker) is up, and does not come back to it: the run had no view, and no later one had either until Jarvis was closed. The cover is asked for again once nothing is up (UI tests `testWorkflowBehindAnOpenFormComesUpAfterIt`, `testWorkflowUnderAQuestionComesUpAfterIt`; written from what is known of iOS, not seen failing: no Mac here).
 
 Looked for and not found: a second run when the schedule, a phrase, Siri and a paired device ask at the same moment (`allAtOnce`), after flying west (`flyingWest`), a run changed by editing, switching off or deleting its workflow (`changedWhileItRuns`), a "yes" that outlives a later question (`a_yes_does_not_outlive_a_later_question`).
 
