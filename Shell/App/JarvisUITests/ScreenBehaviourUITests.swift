@@ -106,7 +106,7 @@ final class ScreenBehaviourUITests: QATestCase {
     /// The same for the form of a Shortcut, two pages further down.
     @MainActor
     func testASwipeKeepsAShortcutThatIsBeingTyped() throws {
-        let app = try GalleryWalk(test: self, look: .normal).open("shortcut-tried")
+        let app = try GalleryWalk(test: self).open("shortcut-tried")
         let name = app.textFields["shortcut.edit.name"]
         pullDown(app.navigationBars["New Shortcut"], in: app)
         XCTAssertFalse(name.waitForNonExistence(timeout: 3), "the swipe closed a form with changes")

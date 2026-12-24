@@ -101,11 +101,11 @@ mod wake;
 mod workflows;
 
 pub use backup::{
-    backup_max_file_bytes, backup_min_passphrase_chars, backup_needs_passphrase,
-    backup_passphrase_problem, backup_summary, make_backup, BackupFate, BackupFileError,
-    BackupInfo, BackupLeftOut, BackupMerged, BackupPartKind, BackupPassphraseProblem, BackupPlan,
-    BackupRefused, BackupRoutineLine, BackupSkillLine, BackupStores, BackupSummary, BackupTake,
-    BackupWorkflowLine, JarvisBackup,
+    backup_app_levels, backup_max_file_bytes, backup_min_passphrase_chars, backup_needs_passphrase,
+    backup_passphrase_problem, backup_summary, make_backup, BackupAppLevel, BackupFate,
+    BackupFileError, BackupInfo, BackupLeftOut, BackupMerged, BackupPartKind,
+    BackupPassphraseProblem, BackupPlan, BackupRefused, BackupRoutineLine, BackupSkillLine,
+    BackupStores, BackupSummary, BackupTake, BackupWorkflowLine, JarvisBackup,
 };
 pub use error::JarvisError;
 pub use live_remote::{CoreDeltaApplied, CoreResyncReason, CoreViewerFed};

@@ -500,10 +500,11 @@ struct CoordinatorTests {
             return
         }
         #expect(why.contains(server.baseURL.absoluteString + "/v1/models"))
-        // A server that wants a key is there.
+        // A server that wants a key is there, but no task could use it.
         let locked = try StubHTTPServer { _ in .text("no key", status: 401) }
         defer { locked.stop() }
-        #expect(await ConnectionProbe(timeout: 2).model(locked.baseURL.absoluteString).isReachable)
+        let address = locked.baseURL.absoluteString
+        #expect(await ConnectionProbe(timeout: 2).model(address) == .unreachable("The server at \(address) wants a key, and Jarvis has none to give."))
     }
 }
 

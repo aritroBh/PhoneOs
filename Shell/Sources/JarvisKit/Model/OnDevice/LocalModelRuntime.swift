@@ -22,6 +22,12 @@ public final class LocalModelRuntime: Sendable {
     /// Five minutes. Chosen, not measured: longer than the pause between two requests of
     /// somebody using Jarvis, short enough that a phone put away has its memory back.
     public static let idleRelease: Duration = .seconds(300)
+    /// Ten minutes for one reply, as long as a whole task may take unless the owner allows
+    /// more. Behind another app the engine works for at most half a minute in each minute, and
+    /// a piece of a prompt that does not fit waits for the next one: here, on a computer, a
+    /// step of 916 new tokens took 12 s in front and up to 132 s behind. The three minutes the
+    /// driver gives other models would end long steps halfway.
+    public static let replyLimit: Duration = .seconds(600)
     /// A pause that ends this much later than asked for was slept through: iOS had suspended
     /// Jarvis. (The same ten seconds as `SuspensionWatch`.)
     private static let suspendedMs: UInt64 = 10_000
