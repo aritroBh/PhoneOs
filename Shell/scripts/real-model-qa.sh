@@ -244,6 +244,7 @@ start_server() {
 if [ "$do_prepare" -eq 1 ] && [ "$measure_only" -eq 0 ] && { [ "$part" = all ] || [ "$part" = build ]; }; then
   "$here/sim-qa.sh" --build-only --out "$out/build" ${pass[@]+"${pass[@]}"}
   udid="$(cut -d'|' -f3 "$out/build/device.txt")"
+  git -C "$here" log -1 --format='commit %H of %ci' 2>/dev/null | tee "$out/tested.txt" || true
 
   # The tests judge a task by what iOS holds (contacts, calendars, reminders), read with Apple's
   # own frameworks from the test process. Permission is given to that process only, never to

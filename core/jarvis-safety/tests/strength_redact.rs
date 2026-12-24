@@ -9,8 +9,10 @@
     clippy::indexing_slicing
 )]
 
+use jarvis_proto::{Element, Rect, Role};
 use jarvis_safety::{
-    contains_secret, redact, ACCOUNT_MASK, CARD_MASK, CODE_MASK, KEY_MASK, SECRET_MASK,
+    contains_secret, credential_like_field, redact, redact_element, ACCOUNT_MASK, CARD_MASK,
+    CODE_MASK, KEY_MASK, SECRET_MASK,
 };
 
 /// Each text with `{}` where the secret stands: the secret goes, everything around it stays
@@ -91,6 +93,14 @@ fn an_account_number_is_hidden_and_the_words_after_it_stay() {
     ]);
     // One digit wrong: no account number.
     kept(&["Send it to GB82 WEST 1234 5698 7654 33 by Friday"]);
+    // The check digits fit by chance, but an account number begins with two letters and two
+    // digits.
+    kept(&[
+        "Order 2973377927257174175593 is on its way",
+        "Order K183126634527392727769 is on its way",
+        "Order FK6F897884880367675955 is on its way",
+        "Order GCG2448825305861490563 is on its way",
+    ]);
 }
 
 /// Keys are known by how they begin or by how they are built, also at a sentence's end and
@@ -103,6 +113,7 @@ fn a_key_is_hidden_wherever_it_stands() {
             "sk-abcdefghijklmnopqrstuvwx",
             KEY_MASK,
         ),
+        ("It is ...{}", "sk-abcdefghijklmnopqrstuvwx", KEY_MASK),
         ("={}", "AKIAIOSFODNN7EXAMPLE", KEY_MASK),
         ("id={} is mine", "AKIAIOSFODNN7EXAMPLE", KEY_MASK),
         ("KEY={}", "sk-abcdefghijklmnopqrstuvwx", KEY_MASK),
@@ -155,6 +166,8 @@ fn the_value_of_a_named_secret_is_hidden() {
 /// Names, paths and numbers that are long and mixed but are no keys.
 #[test]
 fn a_long_name_is_not_a_key() {
+    // A word that only ends like the name of a secret.
+    kept(&["Compass: north", "Trespass: at your own risk"]);
     kept(&[
         "eyJhbGciOiJub25l",
         "eyJ.is.short",
@@ -204,5 +217,45 @@ fn an_address_is_not_a_password() {
         "www.Example1.com/?q",
     ] {
         assert!(!contains_secret(text), "{text}");
+    }
+}
+
+/// What a wheel or a stepper is set to is hidden like a field when it belongs to a card or a
+/// code; the wheel of an alarm is not, nor is a text that only names a card.
+#[test]
+fn a_wheel_with_a_cards_date_is_hidden() {
+    let element = |role: Role, label: &str| Element {
+        index: 1,
+        role,
+        label: label.into(),
+        value: Some("04".into()),
+        placeholder: None,
+        frame: Rect::new(16.0, 100.0, 361.0, 44.0),
+        enabled: true,
+        focused: false,
+        selected: false,
+        secure: false,
+        fingerprint: 1,
+    };
+    let other = |name: &str| Role::Other(name.into());
+    for (role, label, hides) in [
+        (Role::Picker, "Card expiry date", true),
+        (Role::Slider, "Security code", true),
+        (other("Stepper"), "Card expiry date", true),
+        (other("SegmentedControl"), "Card expiry date", true),
+        (Role::TextField, "Card expiry date", true),
+        (Role::Picker, "Alarm hour", false),
+        (Role::StaticText, "Card expiry date", false),
+        (Role::Button, "Card expiry date", false),
+    ] {
+        let e = element(role, label);
+        assert_eq!(credential_like_field(&e), hides, "{:?} {label}", e.role);
+        let shown = redact_element(&e).value;
+        assert_eq!(
+            shown.as_deref() != Some("04"),
+            hides,
+            "{:?} {label}",
+            e.role
+        );
     }
 }

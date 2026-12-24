@@ -191,5 +191,18 @@ mod tests {
         assert_eq!(recognise(llama3), Some(Template::Llama3));
         assert_eq!(recognise("[INST] {{ prompt }} [/INST]"), None);
         assert_eq!(recognise(""), None);
+        // A template that writes only one marker of a kind is another one.
+        for half in [
+            "<|im_start|>",
+            "<|im_end|>",
+            "<|turn>",
+            "<turn|>",
+            "<start_of_turn>",
+            "<end_of_turn>",
+            "<|start_header_id|>",
+            "<|eot_id|>",
+        ] {
+            assert_eq!(recognise(half), None, "{half}");
+        }
     }
 }

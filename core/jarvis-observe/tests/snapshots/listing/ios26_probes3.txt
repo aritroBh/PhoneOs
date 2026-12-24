@@ -669,7 +669,7 @@ App: Jarvis (dev.jarvis.app)
 [6] Cell "Table row 3" @ 0,254 440x53
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
-[9] Cell "Table row 6" @ 0,413 440x53 tap 220,431
+[9] Cell "Table row 6" @ 0,413 440x53
 [10] Cell "Table row 7" @ 0,466 440x53
 [11] Cell "Collection row 1" @ 20,511 400x52
 [12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
@@ -697,7 +697,7 @@ App: Jarvis (dev.jarvis.app)
 [8] Cell "Table row 3" @ 0,254 440x53
 [9] Cell "Table row 4" @ 0,307 440x53
 [10] Cell "Table row 5" @ 0,360 440x53
-[11] Cell "Table row 6" @ 0,413 440x53 tap 220,431
+[11] Cell "Table row 6" @ 0,413 440x53
 [12] Cell "Table row 7" @ 0,466 440x53
 [13] Cell "Collection row 1" @ 20,511 400x52
 [14] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [13]
@@ -733,7 +733,7 @@ App: Jarvis (dev.jarvis.app)
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Button "Remove" @ 10,312 72x44
 [9] Cell "Table row 5" @ 0,360 440x53
-[10] Cell "Table row 6" @ 0,413 440x53 tap 220,431
+[10] Cell "Table row 6" @ 0,413 440x53
 [11] Cell "Table row 7" @ 0,466 440x53
 [12] Cell "Collection row 1" @ 20,511 400x52
 [13] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [12]
@@ -768,7 +768,7 @@ App: Jarvis (dev.jarvis.app)
 [6] Cell "Table row 3" @ 0,254 440x53
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
-[9] Cell "Table row 6" @ 0,413 440x53 tap 220,431
+[9] Cell "Table row 6" @ 0,413 440x53
 [10] Cell "Table row 7" @ 0,466 440x53
 [11] Cell "Collection row 1" @ 0,511 263x52
 [12] Button "Flag" @ 273,515 63x44
@@ -799,7 +799,7 @@ App: Jarvis (dev.jarvis.app)
 [6] Cell "Table row 3" @ 0,254 440x53
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
-[9] Cell "Table row 6" @ 0,413 440x53 tap 220,431
+[9] Cell "Table row 6" @ 0,413 440x53
 [10] Cell "Table row 7" @ 0,466 440x53
 [11] Cell "Collection row 2" @ 20,511 400x52
 [12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
@@ -828,7 +828,7 @@ App: Jarvis (dev.jarvis.app)
 [6] Cell "Table row 3" @ 0,254 440x53
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
-[9] Cell "Table row 6" @ 0,413 440x53 tap 220,431
+[9] Cell "Table row 6" @ 0,413 440x53
 [10] Cell "Table row 7" @ 0,466 440x53
 [11] Cell "Collection row 2" @ 20,511 400x52
 [12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
@@ -858,7 +858,7 @@ App: Jarvis (dev.jarvis.app)
 [6] Cell "Table row 3" @ 0,254 440x53
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
-[9] Cell "Table row 6" @ 0,413 440x53 tap 220,431
+[9] Cell "Table row 6" @ 0,413 440x53
 [10] Cell "Table row 7" @ 0,466 440x53
 [11] Cell "Collection row 2" @ 20,511 400x52
 [12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
@@ -943,11 +943,11 @@ as p15-springboard-01-home-tree
 
 == p2-pickers-01-photo-picker-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Cancel" (covered) @ 24,96 36x36 refused: Other "Photos"
-[2] Button "Photos" (selected) (covered) @ 125,90 95x48 refused: Other "Photos"
-[3] Button "Collections" (covered) @ 220,90 95x48 refused: Other "Photos"
-[4] Button "Close" (covered) @ 388,162 30x22 refused: Button "Close"
-[5] Button "Learn More…" (covered) @ 82,272 100x20 refused: Button "Learn More…"
+[1] Button "Cancel" @ 24,96 36x36
+[2] Button "Photos" (selected) @ 125,90 95x48
+[3] Button "Collections" @ 220,90 95x48
+[4] Button "Close" @ 388,162 30x22
+[5] Button "Learn More…" @ 82,272 100x20
 [6] Image "Photo, March 30, 2018, 7:14 PM" @ 0,316 146x146
 [7] Image "Photo, August 08, 2012, 9:55 PM" @ 147,316 146x146
 [8] Image "Photo, August 08, 2012, 9:29 PM" @ 294,316 146x146
@@ -1200,7 +1200,7 @@ App: Jarvis (dev.jarvis.app)
 == p4c-modals-02-action-sheet-tree
 App: Jarvis (dev.jarvis.app)
 [1] StaticText "Probe action sheet" @ 220,154 180x20
-[2] StaticText "Probe action sheet message" @ 220,182 180x38 tap 310,188
+[2] StaticText "Probe action sheet message" @ 220,182 180x38
 [3] Button "Delete item" @ 206,240 208x48
 [4] Button "Keep item" @ 206,296 208x48
 
@@ -1209,7 +1209,7 @@ App: Jarvis (dev.jarvis.app)
 Keyboard: visible
 [1] StaticText "Probe alert with field" @ 90,250 260x20
 [2] StaticText "Probe alert message" @ 90,278 260x18
-[3] TextField "Probe alert field" (focused) @ 90,319 260x35 tap 220,331
+[3] TextField "Probe alert field" (focused) @ 90,319 260x35
 [4] Button "Cancel" @ 76,380 140x48
 [5] Button "Delete" @ 224,380 140x48
 … more below; scroll down
@@ -1242,7 +1242,7 @@ App: Jarvis (dev.jarvis.app)
 == p4c-modals-18-context-menu-tree
 App: Jarvis (dev.jarvis.app)
 [1] Button "Probe context item" @ 95,450 250x42
-[2] Button "Delete from context menu" @ 95,492 250x62 tap 220,533
+[2] Button "Delete from context menu" @ 95,492 250x62
 [3] Other "Hold for the probe context menu" @ 20,584 400x90
 
 == p4d-controls-02-controls-before-swipes-runner-tree
@@ -1376,38 +1376,38 @@ App: Jarvis (dev.jarvis.app)
 == p4d-controls-10-compact-date-open-tree
 App: Jarvis (dev.jarvis.app)
 [1] Button "dismiss popup" @ 0,0 440x956 tap 220,637
-[2] Button "Month" value="January 2027" (covered) @ 83,255 320x38 refused: [1]
-[3] Button "Friday, January 1" (covered) @ 307,325 43x38 refused: [1]
-[4] Button "Saturday, January 2" (covered) @ 349,325 43x38 refused: [1]
-[5] Button "Sunday, January 3" (covered) @ 93,363 43x38 refused: [1]
-[6] Button "Monday, January 4" (covered) @ 136,363 43x38 refused: [1]
-[7] Button "Tuesday, January 5" (covered) @ 179,363 43x38 refused: [1]
-[8] Button "Wednesday, January 6" (covered) @ 221,363 43x38 refused: [1]
-[9] Button "Thursday, January 7" (covered) @ 264,363 43x38 refused: [1]
-[10] Button "Friday, January 8" (covered) @ 307,363 43x38 refused: [1]
-[11] Button "Saturday, January 9" (covered) @ 349,363 43x38 refused: [1]
-[12] Button "Sunday, January 10" (covered) @ 93,401 43x38 refused: [1]
-[13] Button "Monday, January 11" (covered) @ 136,401 43x38 refused: [1]
-[14] Button "Tuesday, January 12" (covered) @ 179,401 43x38 refused: [1]
-[15] Button "Wednesday, January 13" (covered) @ 221,401 43x38 refused: [1]
-[16] Button "Thursday, January 14" (covered) @ 264,401 43x38 refused: [1]
-[17] Button "Friday, January 15" (selected) (covered) @ 307,401 43x38 refused: [1]
-[18] Button "Saturday, January 16" (covered) @ 349,401 43x38 refused: [1]
-[19] Button "Sunday, January 17" (covered) @ 93,439 43x38 refused: [1]
-[20] Button "Monday, January 18" (covered) @ 136,439 43x38 refused: [1]
-[21] Button "Tuesday, January 19" (covered) @ 179,439 43x38 refused: [1]
-[22] Button "Wednesday, January 20" (covered) @ 221,439 43x38 refused: [1]
-[23] Button "Thursday, January 21" (covered) @ 264,439 43x38 refused: [1]
-[24] Button "Friday, January 22" (covered) @ 307,439 43x38 refused: [1]
-[25] Button "Saturday, January 23" (covered) @ 349,439 43x38 refused: [1]
-[26] Button "Sunday, January 24" (covered) @ 93,477 43x38 refused: [1]
-[27] Button "Monday, January 25" (covered) @ 136,477 43x38 refused: [1]
-[28] Button "Tuesday, January 26" (covered) @ 179,477 43x38 refused: [1]
-[29] Button "Wednesday, January 27" (covered) @ 221,477 43x38 refused: [1]
-[30] Button "Thursday, January 28" (covered) @ 264,477 43x38 refused: [1]
-[31] Button "Friday, January 29" (covered) @ 307,477 43x38 refused: [1]
-[32] Button "Saturday, January 30" (covered) @ 349,477 43x38 refused: [1]
-[33] Button "Sunday, January 31" (covered) @ 93,515 43x38 refused: [1]
+[2] Button "Month" value="January 2027" @ 83,255 320x38
+[3] Button "Friday, January 1" @ 307,325 43x38
+[4] Button "Saturday, January 2" @ 349,325 43x38
+[5] Button "Sunday, January 3" @ 93,363 43x38
+[6] Button "Monday, January 4" @ 136,363 43x38
+[7] Button "Tuesday, January 5" @ 179,363 43x38
+[8] Button "Wednesday, January 6" @ 221,363 43x38
+[9] Button "Thursday, January 7" @ 264,363 43x38
+[10] Button "Friday, January 8" @ 307,363 43x38
+[11] Button "Saturday, January 9" @ 349,363 43x38
+[12] Button "Sunday, January 10" @ 93,401 43x38
+[13] Button "Monday, January 11" @ 136,401 43x38
+[14] Button "Tuesday, January 12" @ 179,401 43x38
+[15] Button "Wednesday, January 13" @ 221,401 43x38
+[16] Button "Thursday, January 14" @ 264,401 43x38
+[17] Button "Friday, January 15" (selected) @ 307,401 43x38
+[18] Button "Saturday, January 16" @ 349,401 43x38
+[19] Button "Sunday, January 17" @ 93,439 43x38
+[20] Button "Monday, January 18" @ 136,439 43x38
+[21] Button "Tuesday, January 19" @ 179,439 43x38
+[22] Button "Wednesday, January 20" @ 221,439 43x38
+[23] Button "Thursday, January 21" @ 264,439 43x38
+[24] Button "Friday, January 22" @ 307,439 43x38
+[25] Button "Saturday, January 23" @ 349,439 43x38
+[26] Button "Sunday, January 24" @ 93,477 43x38
+[27] Button "Monday, January 25" @ 136,477 43x38
+[28] Button "Tuesday, January 26" @ 179,477 43x38
+[29] Button "Wednesday, January 27" @ 221,477 43x38
+[30] Button "Thursday, January 28" @ 264,477 43x38
+[31] Button "Friday, January 29" @ 307,477 43x38
+[32] Button "Saturday, January 30" @ 349,477 43x38
+[33] Button "Sunday, January 31" @ 93,515 43x38
 
 == p4d-controls-12-controls-selection-tree
 App: Jarvis (dev.jarvis.app)
@@ -1637,8 +1637,8 @@ App: Safari (com.apple.mobilesafari)
 [18] Other "Probe select" value="Beta" @ 72,354 91x30
 [19] Other "Probe date" value="Nov 25, 2026" @ 167,353 121x32
 [20] Button "Probe file" value="no file selected" @ 72,395 372x23
-[21] TextField "Probe name" @ 72,428 216x12 tap 180,438
-[22] Button "Probe submit" @ 291,429 131x11 tap 357,438
+[21] TextField "Probe name" @ 72,428 216x12
+[22] Button "Probe submit" @ 291,429 131x11
 … more below; scroll down
 
 == p7-landscape-04-landscape-after-tree
