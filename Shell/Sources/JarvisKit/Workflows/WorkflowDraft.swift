@@ -46,6 +46,20 @@ public struct WorkflowDraft: Sendable, Equatable {
     }
 
     public var coreSteps: [Step] { steps.map(\.core) }
+
+    /// The draft without values that a step's skill does not take. The form keeps what was
+    /// typed for another skill (the owner may go back to it) and shows no field for it; a
+    /// {slot} may also have gone from the skill since. Saved, such a value fails the step every
+    /// time. The values for a skill that is not there stay: nothing says that they are wrong.
+    func withKnownValues(of skills: [Skill]) -> WorkflowDraft {
+        var draft = self
+        for i in draft.steps.indices where draft.steps[i].kind == .runSkill {
+            guard let skill = skills.first(where: { $0.id == draft.steps[i].skillId }) else { continue }
+            let names = Set(skill.params.map(\.name))
+            draft.steps[i].args = draft.steps[i].args.filter { names.contains($0.key) }
+        }
+        return draft
+    }
 }
 
 /// The trigger part of the form: every kind's fields are kept while the owner switches kinds.

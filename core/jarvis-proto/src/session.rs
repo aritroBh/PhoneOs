@@ -595,8 +595,9 @@ pub struct Progress {
     #[serde(default)]
     pub screen_locked: bool,
     /// Seventeenth review: the latest observation was of Jarvis's own app while the run
-    /// does not drive it (the model got a stub for it). No screen text of such an
-    /// observation may go to a remote device: the hub drops it whatever the shell passes.
+    /// does not drive it (the model got a stub for it), or of an app the owner's rules deny
+    /// (the session ends at it). No screen text of such an observation may go to a remote
+    /// device: the hub drops it whatever the shell passes.
     #[serde(default)]
     pub screen_hidden: bool,
 }

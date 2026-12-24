@@ -67,6 +67,14 @@ elif tool == "xcodebuild":
         elif args[-1] == "build-for-testing":
             package(os.path.join(products, "Release-iphoneos", "JarvisRunner-Runner.app"), scenario.get("days", 6.99),
                     scenario.get("frameworks", []))
+elif tool == "xcrun" and args[:4] == ["devicectl", "device", "copy", "from"]:
+    # One file out of an app's folder: the scenario says what is in which app.
+    kept = scenario.get("files", {}).get(option("--domain-identifier"), {}).get(option("--source"))
+    if kept is None or option("--domain-type") != "appDataContainer":
+        print("ERROR: The specified file could not be found.")
+        sys.exit(1)
+    with open(option("--destination"), "w", encoding="utf-8") as f:
+        f.write(kept)
 elif tool == "xcrun":
     if "--show-sdk-version" in args:
         print(scenario.get("sdk", "27.2"))

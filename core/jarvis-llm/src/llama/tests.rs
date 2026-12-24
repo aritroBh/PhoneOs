@@ -51,9 +51,10 @@ const WORDS: Frame = Frame {
 /// One thread per model: the tests run side by side, and llama.cpp's threads wait for each
 /// other so eagerly that more of them than cores bring everything to a crawl.
 const THREADS: u32 = 1;
+const RUN: Purpose = Purpose::Run { repack: false };
 
 fn tiny(context: u32) -> Engine<Llama> {
-    let file = ModelFile::open(&path(TINY), false).unwrap();
+    let file = ModelFile::open(&path(TINY), RUN).unwrap();
     let reuse = file.facts().unwrap().prefix_reuse;
     assert_eq!(reuse, PrefixReuse::Truncate);
     Engine::new(
@@ -69,7 +70,7 @@ fn real(name: &str, template: Template, context: u32) -> Engine<Llama> {
 }
 
 fn with_frame(name: &str, f: Frame, context: u32) -> Engine<Llama> {
-    let file = ModelFile::open(&path(name), false).unwrap();
+    let file = ModelFile::open(&path(name), RUN).unwrap();
     let reuse = file.facts().unwrap().prefix_reuse;
     template::check(&f, &file).unwrap();
     Engine::new(
@@ -101,20 +102,34 @@ fn after_prompt(e: &mut Engine<Llama>, request: &Request) -> (Vec<f32>, u32) {
         max_reply_tokens: 1,
         ..request.clone()
     };
-    let reply = e.generate(&one, NEVER).unwrap();
+    let reply = e.generate(&one, &NEVER).unwrap();
     (e.backend().scores().unwrap().to_vec(), reply.reused_tokens)
 }
 
-/// The same scores but for rounding: sums are added up in another order when a prompt is cut
-/// into other pieces. The likeliest token must be the same one.
-fn assert_same(a: &[f32], b: &[f32], rounding: f32, what: &str) {
+/// How far apart the scores of two evaluations of one prompt may be when it was cut into other
+/// pieces. llama.cpp's own code adds up in another order then. With a library for matrix
+/// products it matters more: the library takes the pieces of 32 tokens and more and computes
+/// with 32-bit numbers, llama.cpp's own code takes the shorter ones and rounds to 8 bits. Up
+/// to 0.99 was measured there.
+fn rounding() -> f32 {
+    if accelerated() {
+        1.5
+    } else {
+        0.1
+    }
+}
+
+/// The largest difference between two scores of the same token.
+fn apart(a: &[f32], b: &[f32]) -> f32 {
     assert_eq!(a.len(), b.len());
+    let differences = a.iter().zip(b).map(|(x, y)| (x - y).abs());
+    differences.fold(0.0, f32::max)
+}
+
+/// The same scores but for rounding. The likeliest token must be the same one.
+fn assert_same(a: &[f32], b: &[f32], rounding: f32, what: &str) {
     let top = |s: &[f32]| (0..s.len()).max_by(|x, y| s[*x].total_cmp(&s[*y]));
-    let apart = a
-        .iter()
-        .zip(b)
-        .map(|(x, y)| (x - y).abs())
-        .fold(0.0, f32::max);
+    let apart = apart(a, b);
     assert!(
         apart < rounding && top(a) == top(b),
         "{what}: scores up to {apart} apart"
@@ -135,18 +150,31 @@ fn a_reused_prefix_gives_the_scores_of_a_fresh_evaluation() {
     ];
     for (make, reuse) in kinds {
         let (mut warm, mut fresh) = (make(), make());
+        let mut before: Option<Vec<f32>> = None;
         for (step, user) in ["Who is Lily?", "Who is sad?", "Who is sad? Why?"]
             .iter()
             .enumerate()
         {
             // A whole reply in between: its tokens must be gone from the memory again.
-            warm.generate(&ask("Tell me a story."), NEVER).unwrap();
+            warm.generate(&ask("Tell me a story."), &NEVER).unwrap();
             let (with, reused) = after_prompt(&mut warm, &ask(user));
             fresh.reset();
             let (without, none) = after_prompt(&mut fresh, &ask(user));
             assert_eq!(none, 0);
             assert!(reused >= 40, "{reuse:?} step {step}: only {reused} reused");
-            assert_same(&with, &without, 0.1, &format!("{reuse:?} step {step}"));
+            assert_same(
+                &with,
+                &without,
+                rounding(),
+                &format!("{reuse:?} step {step}"),
+            );
+            // The measure can tell: the question before had other scores.
+            let same = apart(&with, &without);
+            if let Some(before) = before.replace(with) {
+                let other = apart(&before, &without);
+                println!("{reuse:?} step {step}: {same}, the question before {other}");
+                assert!(other > 2.0 * same, "{other}, {same}");
+            }
         }
     }
 }
@@ -160,7 +188,7 @@ fn a_reused_prefix_gives_the_scores_of_a_fresh_evaluation() {
 #[ignore = "needs a model file named in JARVIS_LLM_TRY; too large for every run"]
 fn another_model_reuses_its_prefix_and_survives_a_cancel() {
     let name = std::env::var("JARVIS_LLM_TRY").unwrap();
-    let file = ModelFile::open(&path(&name), false).unwrap();
+    let file = ModelFile::open(&path(&name), RUN).unwrap();
     let facts = file.facts().unwrap();
     let own = facts.chat_template.as_deref().and_then(template::recognise);
     let f = frame(own.expect("a known template")).unwrap();
@@ -180,7 +208,7 @@ fn another_model_reuses_its_prefix_and_survives_a_cancel() {
         fresh.push(after_prompt(&mut e, &ask(user)).0);
     }
     for user in ["Tell me a story.", "Who ran away?"] {
-        e.generate(&ask(user), NEVER).unwrap();
+        e.generate(&ask(user), &NEVER).unwrap();
         for stop_at in [1, 300] {
             let asked = Cell::new(0);
             let long = ask(&format!(
@@ -222,7 +250,7 @@ fn a_call_cancelled_inside_a_prompt_leaves_no_trace() {
         let tokens = e.generate(&long, &count(u32::MAX)).unwrap().prompt_tokens;
         // Asked at least once per layer and piece, not once per piece: that is what makes
         // cancelling quick however slow the machine is.
-        let per_piece = asked.get() / (tokens.div_ceil(BATCH_TOKENS) + 24);
+        let per_piece = asked.get() / (tokens.div_ceil(e.backend().batch_tokens() as u32) + 24);
         assert!(per_piece > 5, "{per_piece} questions per evaluation");
 
         e.reset();
@@ -275,7 +303,7 @@ fn the_context_can_be_filled_to_the_last_token() {
             grammar: Some("root ::= [a-z ]{200}".to_owned()),
             ..ask(&user)
         };
-        let r = e.generate(&full, NEVER).unwrap();
+        let r = e.generate(&full, &NEVER).unwrap();
         assert_eq!(
             (r.prompt_tokens, r.reply_tokens, r.stop),
             (232, 24, Stop::MaxTokens)
@@ -286,7 +314,7 @@ fn the_context_can_be_filled_to_the_last_token() {
         let prompt_tokens = tokens(&mut e, &more) as u32;
         assert!(prompt_tokens > 232);
         assert_eq!(
-            e.generate(&ask(&more), NEVER),
+            e.generate(&ask(&more), &NEVER),
             Err(LlmError::TooLong {
                 prompt_tokens,
                 limit: 232
@@ -298,10 +326,10 @@ fn the_context_can_be_filled_to_the_last_token() {
 #[test]
 fn warming_up_is_what_the_first_request_would_have_evaluated() {
     for mut e in [tiny(512), real(QWEN35, Template::ChatMlNoThink, 512)] {
-        let evaluated = e.warm_up(SYSTEM, NEVER).unwrap();
+        let evaluated = e.warm_up(SYSTEM, &NEVER).unwrap();
         assert!(evaluated > 40);
-        assert_eq!(e.warm_up(SYSTEM, NEVER), Ok(0));
-        let r = e.generate(&ask("Who is Lily?"), NEVER).unwrap();
+        assert_eq!(e.warm_up(SYSTEM, &NEVER), Ok(0));
+        let r = e.generate(&ask("Who is Lily?"), &NEVER).unwrap();
         assert_eq!(r.reused_tokens, evaluated);
     }
 }
@@ -312,7 +340,7 @@ fn constrained(e: &mut Engine<Llama>, grammar: &str, user: &str) -> crate::Reply
         max_reply_tokens: 60,
         ..ask(user)
     };
-    e.generate(&request, NEVER).unwrap()
+    e.generate(&request, &NEVER).unwrap()
 }
 
 /// A grammar like the core's: one closed object.
@@ -409,12 +437,12 @@ fn a_grammar_that_cannot_be_used_is_an_error_with_a_reason() {
             grammar: Some(g.to_owned()),
             ..ask("Hi.")
         };
-        match e.generate(&request, NEVER) {
+        match e.generate(&request, &NEVER) {
             Err(LlmError::BadGrammar { reason }) => assert!(!reason.is_empty(), "{shown:?}"),
             other => panic!("{shown:?}: {other:?}"),
         }
     }
-    assert!(e.generate(&ask("Hi."), NEVER).is_ok());
+    assert!(e.generate(&ask("Hi."), &NEVER).is_ok());
 }
 
 #[test]
@@ -449,7 +477,7 @@ fn a_file_that_is_no_model_is_an_error_with_a_reason() {
         PathBuf::from("a\0b"),
     ];
     for p in &files {
-        match ModelFile::open(p, false) {
+        match ModelFile::open(p, RUN) {
             Err(LlmError::BadFile { reason } | LlmError::Unsupported { reason }) => {
                 assert!(
                     !reason.is_empty() && !reason.contains("gave no reason"),
@@ -462,7 +490,7 @@ fn a_file_that_is_no_model_is_an_error_with_a_reason() {
     }
     // Any path the system takes is taken.
     let odd = write("a name with spaces, ümläuts and 👍.gguf", &whole);
-    assert!(ModelFile::open(&odd, false).is_ok());
+    assert!(ModelFile::open(&odd, RUN).is_ok());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -471,7 +499,7 @@ fn vocabularies() -> impl Iterator<Item = (&'static str, ModelFile, &'static [Te
     VOCABULARIES.iter().map(|(name, templates)| {
         (
             *name,
-            ModelFile::open(&path(name), true).unwrap(),
+            ModelFile::open(&path(name), Purpose::Vocabulary).unwrap(),
             *templates,
         )
     })
@@ -567,7 +595,7 @@ fn no_text_on_a_screen_becomes_a_protocol_token() {
 /// llama.cpp's own switch is not enough, which is why `prompt.rs` checks its result.
 #[test]
 fn switching_control_tokens_off_leaves_some_on() {
-    let file = ModelFile::open(&path(QWEN35), true).unwrap();
+    let file = ModelFile::open(&path(QWEN35), Purpose::Vocabulary).unwrap();
     let on = |text: &str| {
         file.tokenize(text, false)
             .unwrap()
@@ -602,7 +630,7 @@ fn the_template_that_switches_thinking_off_does() {
         };
         let reply = |f: Frame| {
             let mut e = with_frame(name, f, 512);
-            e.generate(&request, NEVER).unwrap().text
+            e.generate(&request, &NEVER).unwrap().text
         };
         let answer = reply(off);
         assert!(answer.starts_with('{'), "{name}: {answer:?}");
@@ -630,7 +658,7 @@ fn a_real_model_answers_the_question_in_the_form_of_the_grammar() {
                 ),
                 ..ask(&format!("What is the capital of {country}?"))
             };
-            let r = e.generate(&request, NEVER).unwrap();
+            let r = e.generate(&request, &NEVER).unwrap();
             assert_eq!(r.text, format!("{{\"city\":\"{capital}\"}}"), "{name}");
             assert_eq!(r.stop, Stop::EndOfReply);
             assert_eq!(r.reused_tokens > 0, step > 0, "{name}: {r:?}");
@@ -647,7 +675,7 @@ fn chance_repeats_for_a_seed() {
             seed,
             ..ask("Go on.")
         };
-        e.generate(&r, NEVER).unwrap().text
+        e.generate(&r, &NEVER).unwrap().text
     };
     let first = warm(1);
     assert_eq!(first, warm(1));
@@ -682,7 +710,7 @@ fn no_text_is_too_strange() {
     }
     let mut e = tiny(256);
     for text in &texts {
-        match e.generate(&ask(text), NEVER) {
+        match e.generate(&ask(text), &NEVER) {
             Ok(_) | Err(LlmError::TooLong { .. }) => {}
             Err(e) => panic!("{e}"),
         }

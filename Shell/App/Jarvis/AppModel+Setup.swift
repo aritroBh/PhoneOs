@@ -49,8 +49,9 @@ extension AppModel {
             default: break
             }
         }
-        // Rules that cannot be read say nothing about the first run either.
-        if settingsProblem == nil { setup.openAtLaunch() }
+        // Rules that cannot be read say nothing about the first run either. A phone test that goes
+        // on after a start in its middle comes first.
+        if settingsProblem == nil, !phoneTestState.isShown { setup.openAtLaunch() }
         setupBecameActive()
     }
 
@@ -78,7 +79,7 @@ extension AppModel {
     func setupSettingsLoaded() {
         guard launch.firstRun, settingsProblem == nil else { return }
         setup.restore(settings.setupProgress)
-        setup.openAtLaunch()
+        if !phoneTestState.isShown { setup.openAtLaunch() }
     }
 
     // MARK: - The checks

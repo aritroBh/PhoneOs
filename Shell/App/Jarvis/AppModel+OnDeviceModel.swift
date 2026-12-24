@@ -269,7 +269,7 @@ extension AppModel {
         modelScreen.trialProblem = nil
         let settings = settings
         modelTrial = Task {
-            let result = await phoneModels.tryIt(settings, isBusy: center.isBusy) {
+            let result = await phoneModels.tryIt(settings, isBusy: center.isBusy || phoneTestState.isRunning) {
                 try ModelBackendFactory.make(settings: settings, screenshots: ScreenshotStore())
             }
             modelTrial = nil
