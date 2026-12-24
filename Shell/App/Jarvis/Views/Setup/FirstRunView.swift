@@ -34,7 +34,7 @@ struct FirstRunView: View {
         .screenBackground()
         .task { await model.setup.watch() }
         .setupPages(active: model.covers.shown == nil)
-        .runCover(active: model.setup.isFirstRunOpen)
+        .runCover(active: model.setup.isFirstRunOpen, above: 1)
         .ownerPrompts(active: model.covers.shown == nil)
         .modifier(OpenedBackupScene(active: model.covers.shown == nil))
     }
@@ -121,13 +121,21 @@ private struct FirstRunRunner: View {
         if let row = model.setup.report[.runner] {
             SetupStateLine(row: row)
             if !row.state.isReady {
-                if let action = row.state.action, action.kind != .page(.runner) {
+                if let guide = guide(for: row.state.action) {
+                    SetupGuideParts(parts: guide.parts)
+                } else if let action = row.state.action {
                     SetupActionButton(action: action, check: .runner, identifier: "setup.fix.runner")
-                } else {
-                    SetupGuideParts(parts: SetupGuide.runner.parts)
                 }
             }
         }
+    }
+
+    /// The steps the runner's button would open, or how to start it while nothing is known yet;
+    /// `nil` where the button leads elsewhere.
+    private func guide(for action: SetupAction?) -> SetupGuide? {
+        guard let action else { return .runner }
+        guard case .page(let page) = action.kind, page.check == .runner else { return nil }
+        return SetupGuide.on(page)
     }
 }
 

@@ -117,11 +117,14 @@
 //! a denied app is among Spotlight's results (looked at twice, see `on_settle`).
 
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use jarvis_memory::{LogEntry, LogStep, MemoryStore, Next, RecordedStep, Recorder, Replayer};
-use jarvis_observe::{compact_view, diff, marks, screen_digest, screen_hash, ScreenDigest};
+use jarvis_observe::{
+    compact_view, diff, marks, screen_digest, screen_hash, InputText, ScreenDigest,
+};
 use std::collections::VecDeque;
 
 use jarvis_proto::{
@@ -164,11 +167,12 @@ use crate::prompt::{self, PromptParts};
 use crate::rounds::step_key;
 use crate::schema::{action_gbnf_for, action_json_schema_for, Offer, MIN_LONG_PRESS_MS};
 use crate::state::{
-    ApprovalLook, Chosen, Exec, FlowAsk, FlowGrant, FocusCheck, Keep, Late, ObservePurpose, Owed,
-    Pending, PlanBasis, Resume, Settle, Source, Stage, State, TypeCheck, Why,
+    ApprovalLook, Came, Chosen, ClearCheck, Exec, FlowAsk, FlowGrant, FocusCheck, InField, Keep,
+    Late, ObservePurpose, Owed, Pending, PlanBasis, Resume, Settle, Source, Stage, State,
+    TypeCheck, Why,
 };
 use crate::tools::{check_call, date_note, relevant, signature, MAX_TOOLS, MAX_TOOL_LINE_CHARS};
-use crate::typing::{check_typed, correction_deletes, TypedVerdict};
+use crate::typing::{arrived_inside, check_typed, repair, MismatchKind, Repair, TypedVerdict};
 
 /// Stale-screen guard: fresh looks in a row, for one step, that may send the model back to
 /// decide again because the screen changed before its action; the next change is a failed
@@ -215,6 +219,15 @@ pub const MAX_SETTLE_LOOKS: u32 = 3;
 /// [`TYPING_LOOK_MS`]): a correction needs two equal mismatching readings in a row, and a
 /// field still changing after these looks is reported, not corrected.
 pub const MAX_TYPING_LOOKS: u32 = 3;
+/// Most repairs of one typing: typing on where the text stopped, or deleting a wrong end.
+/// Text entry is known to stop after three or four characters and report success; each repair
+/// needs the text to have come further than before the last one, so a field that takes no
+/// more, or changes what is typed, ends them early.
+pub const MAX_REPAIRS: u32 = 8;
+/// Most rounds of [`MAX_CLEAR_DELETES`] Deletes one `clear` sends, while the text gets
+/// shorter: every Delete is a command of its own, so 256 characters take the phone a while,
+/// and the model may go on with another `clear`.
+pub const MAX_CLEAR_ROUNDS: u32 = 4;
 /// The settle wait before each extra look at a typed field.
 pub const TYPING_LOOK_MS: u64 = 400;
 /// Run 146: the settle wait before the one more look at the screen after an action that was
@@ -276,6 +289,9 @@ pub(crate) struct Current {
     /// (`jarvis_observe::CompactView::inputs`), with the owner's profile values masked like
     /// `masked`: a submit's summary names its form's unlisted fields.
     inputs: Vec<RawInput>,
+    /// What those inputs hold, character for character (unmasked, like `screen`): for reading
+    /// back what was typed.
+    texts: Vec<InputText>,
     /// Where the tree came from: a typed tree, or runner text (unverified, see
     /// `jarvis_safety::ScreenSource`).
     source: ScreenSource,
@@ -321,6 +337,7 @@ impl Default for Current {
             bars: Vec::new(),
             nodes: Vec::new(),
             inputs: Vec::new(),
+            texts: Vec::new(),
             source: ScreenSource::Typed,
             hash: 0,
             digest: ScreenDigest::default(),
@@ -592,6 +609,8 @@ pub struct Session {
     /// What speaks against taking a `done` as a success now, and the steps of this task
     /// whose result was never known.
     evidence: Evidence,
+    /// What Jarvis typed last, as long as nothing else was typed.
+    in_field: Option<InField>,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
     /// The current wait for an unlock so far (forward time only).
@@ -708,6 +727,15 @@ impl std::fmt::Debug for Session {
             .field("memory", &self.memory)
             .finish_non_exhaustive()
     }
+}
+
+/// What Return left in the field it was pressed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Left {
+    /// The text, exactly as it was.
+    AsItWas,
+    /// The text with one line more: Return writes a line there and sends nothing.
+    OneLineMore,
 }
 
 /// How the session learned of a lock.
@@ -837,6 +865,7 @@ impl Session {
             observe_failures: 0,
             repeat: None,
             evidence: Evidence::default(),
+            in_field: None,
             truncation_retried: false,
             lock_wait_ms: 0,
             lock_last_ms: 0,
@@ -1364,28 +1393,28 @@ impl Session {
         let unanswered = result.is_unanswered() && !matches!(pending.action, Action::Wait { .. });
         let answered = result.ok || result.is_unanswered();
         let focusing = fresh
-            && queue
-                .front()
-                .is_some_and(|next| types_after_focus_tap(&pending.action, next));
+            && ((pending.only_return && pending.stage == Stage::Typing)
+                || queue
+                    .front()
+                    .is_some_and(|next| types_after_focus_tap(&pending.action, next)));
         if unanswered && !focusing {
             let mut pending = pending;
             pending.unanswered = true;
             return self.observe(Owed::AfterCommand, ObservePurpose::Verify(pending));
         }
+        if answered && focusing {
+            // Fifteenth review (F5): the typing (or a clear's deletes, or a Return alone) after
+            // a focusing tap waits for a look at where focus went (`Self::after_focus_tap`).
+            let check = FocusCheck {
+                queue,
+                pending,
+                settled: false,
+                retapped: false,
+            };
+            return self.observe(Owed::AfterCommand, ObservePurpose::Focus(Box::new(check)));
+        }
         if answered {
             return match queue.pop_front() {
-                // Fifteenth review (F5): the typing (or a clear's deletes) after a focusing
-                // tap waits for a look at where focus went (`Self::after_focus_tap`).
-                Some(next) if focusing => {
-                    queue.push_front(next);
-                    let check = FocusCheck {
-                        queue,
-                        pending,
-                        settled: false,
-                        retapped: false,
-                    };
-                    self.observe(Owed::AfterCommand, ObservePurpose::Focus(Box::new(check)))
-                }
                 Some(next) => {
                     let effect = self.emit(next, Some(&pending));
                     self.state = State::AwaitingAct {
@@ -1764,7 +1793,7 @@ impl Session {
                 let text_refused = !fresh
                     && !by_event
                     && matches!(pending.action, Action::Type { .. })
-                    && pending.check.as_ref().is_some_and(|c| !c.retried);
+                    && pending.check.as_ref().is_some_and(|c| c.repairs == 0);
                 if text_refused {
                     self.put_off(&pending, prompt::RESULT_LOCK_NOT_TYPED);
                     (Resume::Decide, None)
@@ -2268,13 +2297,14 @@ impl Session {
                 }
             }
         }
-        let (queue, check) = if pending.stage == Stage::Return {
+        let (queue, check, clear) = if pending.stage == Stage::Return {
             // The text is typed: only Return is pressed.
             (
                 VecDeque::from([RunnerCommand::PressKey {
                     key: Key::Return,
                     expect: None,
                 }]),
+                None,
                 None,
             )
         } else {
@@ -2291,7 +2321,7 @@ impl Session {
             let Exec::Runner(queue) = exec else {
                 return None;
             };
-            type_check(&executed, screen, queue)
+            self.read_back(&executed, queue)
         };
         let mut fresh = pending.clone();
         if pending.stage != Stage::Return {
@@ -2306,6 +2336,7 @@ impl Session {
         fresh.before_target_source = self.target_source(&gate);
         fresh.exec = Exec::Runner(queue);
         fresh.check = check;
+        fresh.clear = clear;
         Some(fresh)
     }
 
@@ -2326,8 +2357,17 @@ impl Session {
             }
         }
         if pending.source == Source::Model {
-            self.history.push(pending.described.clone(), msg, false);
+            self.tell(pending, msg);
         }
+    }
+
+    /// Writes what became of `pending` into the history the model reads.
+    fn tell(&mut self, pending: &Pending, result: &str) {
+        self.history.push(
+            pending.described.clone(),
+            in_words_for(pending, result),
+            pending.source == Source::Replay,
+        );
     }
 
     /// An action whose result the lock made unknown ([`Self::unknown_result`]).
@@ -2341,6 +2381,7 @@ impl Session {
     /// (`why`).
     fn unknown_result(&mut self, pending: &Pending, msg: &str, why: Silence) {
         self.repeat = None;
+        self.not_submitted(pending);
         let shows = self.shows(pending, pending.expect_change);
         if shows != Weight::Nothing {
             let base = if pending.stage == Stage::Return {
@@ -2352,11 +2393,7 @@ impl Session {
             let what = clean(&pending.described, 120);
             self.evidence.unknown(&what, why, base.clone(), step);
         }
-        self.history.push(
-            pending.described.clone(),
-            msg,
-            pending.source == Source::Replay,
-        );
+        self.tell(pending, msg);
         self.log_step(&pending.action, false);
         self.result_unknown = true;
         if pending.source == Source::Replay {
@@ -2683,7 +2720,18 @@ impl Session {
         }
         if self.focus_holds(&pending) {
             if self.focus_shown(&pending) {
-                return self.continue_act(now, queue, *pending);
+                let mut pending = *pending;
+                if pending.only_return {
+                    let field = focus_target(&pending)
+                        .and_then(|i| self.current.screen.get(i))
+                        .map(|e| e.fingerprint);
+                    return self.gate_return(now, pending, field);
+                }
+                // What changes from here on is the typing's doing, not the tap's.
+                if let Some(check) = &mut pending.check {
+                    check.on = self.current.screen.clone();
+                }
+                return self.continue_act(now, queue, pending);
             }
             let check = FocusCheck {
                 queue,
@@ -2743,12 +2791,8 @@ impl Session {
         if self.current.source == ScreenSource::RunnerText {
             return true;
         }
-        let i = match &pending.gate {
-            Action::Type {
-                element: Some(i), ..
-            }
-            | Action::Clear { element: i } => *i,
-            _ => return true,
+        let Some(i) = focus_target(pending) else {
+            return true;
         };
         self.current
             .screen
@@ -2760,13 +2804,7 @@ impl Session {
     /// field is the same control ([`Self::focus_holds`] held) in the same app, no system
     /// alert is up, and its tap point is clear (nothing came over it).
     fn focus_retap(&self, pending: &Pending) -> Option<RunnerCommand> {
-        let i = match &pending.gate {
-            Action::Type {
-                element: Some(i), ..
-            }
-            | Action::Clear { element: i } => *i,
-            _ => return None,
-        };
+        let i = focus_target(pending)?;
         let screen = &self.current.screen;
         if !screen
             .app_bundle_id
@@ -2845,12 +2883,8 @@ impl Session {
     /// shows no focused input at all (focus not readable) does not refuse: the runner's own
     /// typing check and the typed-text check after typing stay.
     fn focus_holds(&self, pending: &Pending) -> bool {
-        let i = match &pending.gate {
-            Action::Type {
-                element: Some(i), ..
-            }
-            | Action::Clear { element: i } => *i,
-            _ => return true,
+        let Some(i) = focus_target(pending) else {
+            return true;
         };
         let screen = &self.current.screen;
         let Some(field) = screen.get(i) else {
@@ -3056,6 +3090,7 @@ impl Session {
             view.sources.clear();
             view.nodes.clear();
             view.inputs.clear();
+            view.texts.clear();
             view.bars.clear();
         }
         let screen = view.screen;
@@ -3085,6 +3120,7 @@ impl Session {
             bars: view.bars,
             nodes: view.nodes,
             inputs: masked_inputs(view.inputs, &self.memory),
+            texts: view.texts,
             source,
             screen: Arc::new(screen),
             screenshot: obs.screenshot.filter(|_| !at_home),
@@ -3605,6 +3641,18 @@ impl Session {
                 return self.decide(now);
             }
         }
+        // The same text once more, without Return, after a Return that was not carried out: it
+        // is in the field, so typing it would double it.
+        if source == Source::Model
+            && !matches!(action, Action::Type { submit: true, .. })
+            && self.typed_already(&action).is_some_and(|f| f.unsent)
+        {
+            let described = describe(&action, &self.current.safe);
+            self.history
+                .push(described, prompt::RESULT_ALREADY_TYPED, false);
+            self.log_step(&action, true);
+            return self.decide(now);
+        }
         let prepared = self.prepare(&action, source);
         self.dispatch(now, &action, source, prepared)
     }
@@ -3978,7 +4026,33 @@ impl Session {
         // asks before it is typed, in one question that also says what Return does (the
         // gate keeps `submit`; only the typing is planned), and its approval covers that
         // Return.
+        let alone = self.return_alone(&normalized);
         let (gate, stage) = match &normalized {
+            // Only its Return is left: the text is empty, or is in the field already.
+            Action::Type {
+                text, submit: true, ..
+            } if alone.is_some() => {
+                if is_launcher(&screen.app_bundle_id) {
+                    return Err(Reject::NotDone(prompt::RESULT_NO_BLIND_LAUNCH.to_owned()));
+                }
+                match alone {
+                    Some(field) if field.focused => (
+                        Action::Type {
+                            element: Some(field.index),
+                            text: text.clone(),
+                            submit: true,
+                        },
+                        Stage::Return,
+                    ),
+                    // The focusing tap first; Return is gated on the screen after it.
+                    field => (
+                        Action::Tap {
+                            element: field.map_or(0, |f| f.index),
+                        },
+                        Stage::Typing,
+                    ),
+                }
+            }
             Action::Type {
                 element,
                 text,
@@ -4177,6 +4251,12 @@ impl Session {
                 name: name.clone(),
                 args: args.clone(),
             }),
+            _ if stage == Stage::Return => {
+                Exec::Runner(VecDeque::from([RunnerCommand::PressKey {
+                    key: Key::Return,
+                    expect: None,
+                }]))
+            }
             ui => {
                 let tree = self.tree();
                 let ui = typing_part(ui, stage);
@@ -4192,13 +4272,14 @@ impl Session {
                 })?)
             }
         };
-        let (exec, check) = match exec {
+        let (exec, check, clear) = match exec {
             Exec::Runner(queue) => {
-                let (queue, check) = type_check(&executed, screen, queue);
-                (Exec::Runner(queue), check)
+                let (queue, check, clear) = self.read_back(&executed, queue);
+                (Exec::Runner(queue), check, clear)
             }
-            tool => (tool, None),
+            tool => (tool, None, None),
         };
+        let already_typed = matches!(&normalized, Action::Type { text, .. } if !text.is_empty());
         let mut pending = Pending {
             expect_change: should_change(&normalized, screen),
             action: normalized.clone(),
@@ -4214,6 +4295,12 @@ impl Session {
             described,
             exec,
             check,
+            clear,
+            only_return: alone.is_some(),
+            note: (alone.is_some() && already_typed).then_some(prompt::ALREADY_TYPED),
+            sends: alone
+                .filter(|_| stage == Stage::Return)
+                .map(|f| (f.fingerprint, self.exact_value(f).unwrap_or_default())),
             covers_return: None,
             flow: None,
             places: Vec::new(),
@@ -4769,6 +4856,9 @@ impl Session {
             let step = self.tried_step(&pending);
             self.evidence.sent_again(&step);
         }
+        if pending.check.is_some() || pending.clear.is_some() {
+            self.in_field = None;
+        }
         // Sixteenth review (Rule P): Copy or Cut here puts this context on the clipboard; a
         // later Paste names it (and Rule T counts it as a source of the paste).
         // Nineteenth review: the selection may be in any place on the screen (a page's text
@@ -4839,9 +4929,13 @@ impl Session {
         }
     }
 
-    /// Checks that typed text arrived; corrects once, then tells the model.
+    /// Checks that typed text arrived, by reading the field back, and mends what did not:
+    /// text that stopped half-way is typed on from there, a wrong end is deleted and typed
+    /// again (`crate::typing::repair`), a few times while more of it is right each time. What
+    /// the field held before is never touched. When that does not help, the model is told
+    /// what the field shows.
     fn verify_typing(&mut self, now: u64, mut pending: Pending, mut check: TypeCheck) -> Out {
-        let screen = &self.current.screen;
+        let screen = self.current.screen.clone();
         let field = check
             .field
             .and_then(|fp| screen.find_by_fingerprint(fp))
@@ -4852,18 +4946,31 @@ impl Session {
                     .find(|e| e.focused && e.role.is_text_input())
             })
             .filter(|e| !e.secure);
-        let after = field.and_then(|e| e.value.clone());
+        let after = field.and_then(|e| self.exact_value(e));
         let placeholder = check
             .placeholder
             .clone()
             .or_else(|| field.and_then(|e| e.placeholder.clone()));
         let verdict = match field {
-            Some(_) => check_typed(
-                &check.typed,
-                check.prior.as_deref(),
-                after.as_deref(),
-                placeholder.as_deref(),
-            ),
+            // A field that shows its text and shows none is empty.
+            Some(_) if after.is_none() && check.shows => TypedVerdict::Mismatch {
+                kind: MismatchKind::Missing,
+                found: String::new(),
+            },
+            Some(e) => {
+                let verdict = check_typed(
+                    &check.typed,
+                    check.prior.as_deref(),
+                    after.as_deref(),
+                    placeholder.as_deref(),
+                );
+                match verdict {
+                    TypedVerdict::Mismatch { .. } if self.boxes_hold(&check.typed, e) => {
+                        TypedVerdict::Match
+                    }
+                    other => other,
+                }
+            }
             None => TypedVerdict::Unverifiable,
         };
         // The field the text went into is still on screen: found by its fingerprint (or,
@@ -4879,7 +4986,7 @@ impl Session {
         let (kind, found) = match verdict {
             // No answer came and the field does not say what it holds: nothing more is sent.
             TypedVerdict::Unverifiable if pending.unanswered => {
-                let changed = diff(&pending.before, screen).changed;
+                let changed = diff(&pending.before, &screen).changed;
                 self.record_unanswered(&pending, changed);
                 return self.decide(now);
             }
@@ -4890,36 +4997,40 @@ impl Session {
                 return self.decide(now);
             }
             TypedVerdict::Match | TypedVerdict::Unverifiable => {
+                let unseen = field.is_some() && verdict == TypedVerdict::Unverifiable;
                 // Tenth review: a typing that could not be checked was carried out too, so
                 // it sets the app's "typed here" state as well (the text is quoted only
                 // while a field holds exactly it).
                 self.act
                     .remember(&pending, field_fp, &self.current.screen.app_bundle_id);
+                if unseen {
+                    // The text may be there although nothing shows it: typing it again is
+                    // asked first.
+                    let step = self.tried_step(&pending);
+                    self.evidence.tried_unseen(step);
+                    pending.note = Some(prompt::TYPED_UNSEEN);
+                } else if arrived_inside(
+                    &check.typed,
+                    check.prior.as_deref(),
+                    after.as_deref(),
+                    placeholder.as_deref(),
+                ) {
+                    pending.note = Some(prompt::TYPED_INSIDE);
+                }
+                self.in_field = match (&pending.action, field_fp, &after) {
+                    (Action::Type { text, .. }, Some(field), Some(value)) => Some(InField {
+                        app: screen.app_bundle_id.clone(),
+                        field,
+                        text: text.clone(),
+                        value: value.clone(),
+                        unsent: false,
+                    }),
+                    _ => None,
+                };
                 if pending.stage != Stage::Typing {
-                    return self.verify(now, pending);
+                    return self.conclude(now, pending, field.is_some());
                 }
-                if is_launcher(&self.current.screen.app_bundle_id) {
-                    // Return on the home screen opens Spotlight's top hit: look once more
-                    // so results that load late are seen; Return is then gated while no
-                    // denied app is among them.
-                    let labels = self.result_labels();
-                    let purpose = ObservePurpose::Settle(Box::new(Settle {
-                        pending: Box::new(pending.clone()),
-                        field: field_fp,
-                        labels,
-                        looks: 1,
-                    }));
-                    // Twenty-fourth review (R24): a look after a look, chosen by the session;
-                    // refused, Return is not pressed.
-                    return match self.look_chosen(Chosen::SearchSettle, purpose, false) {
-                        Some(out) => out,
-                        None => {
-                            self.record_failure(&pending, prompt::RESULT_RETURN_HELD);
-                            self.decide(now)
-                        }
-                    };
-                }
-                return self.gate_return(now, pending, field_fp);
+                return self.return_after_typing(now, pending, field_fp);
             }
             TypedVerdict::Mismatch { kind, found } => (kind, found),
         };
@@ -4928,87 +5039,320 @@ impl Session {
         // into "AdAda"). Look again after a settle wait until two readings in a row are
         // equal; a value still changing after MAX_TYPING_LOOKS looks is reported as it
         // stands, never corrected. The extra looks are not steps and cost one `Wait` and
-        // one observation each, only on a mismatch.
-        let stable = check
-            .last
-            .as_deref()
-            .is_some_and(|l| Some(l) == after.as_deref());
+        // one observation each, only on a mismatch. A field that shows exactly what a
+        // repair's Deletes were to leave has no more to say.
+        let reading = after.clone().unwrap_or_default();
+        let as_left = check.keeps.as_deref().is_some_and(|k| k == reading);
+        let stable = as_left || check.last.as_deref() == Some(reading.as_str());
         if !stable && check.looks < MAX_TYPING_LOOKS {
-            check.last = after.clone();
+            check.last = Some(reading);
             check.looks = check.looks.saturating_add(1);
             pending.check = Some(check);
             return self.type_look(pending);
         }
+        // Quoted only when the typed text was the model's own (no profile value substituted),
+        // so a mangled personal value is never echoed into a prompt.
+        let shown = match &pending.action {
+            Action::Type { text, .. } => text.clone(),
+            _ => String::new(),
+        };
+        let own = shown == check.typed;
         // The runner may still be typing what it never answered: nothing is corrected.
         if pending.unanswered {
             self.budget.record_failure();
-            // Quoted only when the text was the model's own (see below).
-            let own = matches!(&pending.action, Action::Type { text, .. } if *text == check.typed);
             let found = own.then(|| self.safe_text(&found, MAX_TYPED_QUOTE));
             let msg = prompt::typing_unanswered(found.as_deref());
             self.unknown_result(&pending, &msg, Silence::Runner);
             return self.decide(now);
         }
-        // Fifteenth review (F5): the correction's Deletes and retype go to the focused field,
-        // so only while no other text input has focus.
+        // Nothing of the text is there, and the rest of the screen moved on: the app took it
+        // (a code that was accepted, a name that became a token, a message that was sent).
+        if stable
+            && field.is_some()
+            && kind == MismatchKind::Missing
+            && check.repairs == 0
+            && changed_beside(&check.on, &screen, field_fp)
+        {
+            let step = self.tried_step(&pending);
+            self.evidence.tried_unseen(step);
+            pending.note = Some(if pending.stage == Stage::Typing {
+                prompt::TYPED_TAKEN_NO_RETURN
+            } else {
+                prompt::TYPED_TAKEN
+            });
+            return self.conclude(now, pending, true);
+        }
+        // Fifteenth review (F5): a repair's keys go to the focused field, so only while no
+        // other text input has focus.
         let focused_here = check
             .field
             .is_none_or(|fp| focus_is(&self.current.screen, fp));
-        if stable && !check.retried && focused_here {
-            // Computed from the stable reading: exactly what was appended to the prior value.
-            let deletes = after.as_deref().and_then(|a| {
-                correction_deletes(
-                    check.prior.as_deref(),
-                    a,
-                    placeholder.as_deref(),
-                    MAX_CLEAR_DELETES,
-                )
-            });
-            if let Some(n) = deletes {
-                let mut queue: VecDeque<RunnerCommand> = (0..n)
-                    .map(|_| RunnerCommand::PressKey {
-                        key: Key::Delete,
-                        expect: None,
-                    })
-                    .collect();
-                queue.push_back(RunnerCommand::TypeText {
-                    text: check.typed.clone(),
-                    expect: None,
-                });
-                check.retried = true;
-                // The verification after the correction starts its readings afresh.
+        // An empty field says that nothing arrived, not why: typing the whole text once more is
+        // the model's to choose. (Empty after a repair's own Deletes is another matter.)
+        let told = after.is_some() || check.keeps.is_some();
+        if stable && told && focused_here && check.repairs < MAX_REPAIRS {
+            if let Some((queue, came, keeps)) =
+                next_repair(&check, &reading, placeholder.as_deref())
+            {
+                check.repairs = check.repairs.saturating_add(1);
+                check.retyped = check.retyped.saturating_add(u32::from(keeps.is_none()));
+                check.came = Some(came);
+                check.keeps = keeps;
+                // The verification after the repair starts its readings afresh.
                 check.last = None;
                 check.looks = 0;
                 pending.check = Some(check);
                 return self.continue_act(now, queue, pending);
             }
         }
-        let shown = match &pending.action {
-            Action::Type { text, .. } => text.clone(),
-            _ => String::new(),
-        };
-        // Quote the field only when the typed text was the model's own (no profile value
-        // substituted), so a mangled personal value is never echoed into a prompt.
-        let field_text = if shown == check.typed {
-            format!(
-                ", the field shows \"{}\"",
-                self.safe_text(&found, MAX_TYPED_QUOTE)
-            )
-        } else {
-            String::new()
-        };
-        let msg = format!(
-            "failed: the typed text did not arrive intact ({}): expected \"{}\"{field_text}{}",
-            kind.describe(),
-            self.safe_text(&shown, MAX_TYPED_QUOTE),
-            if check.retried {
-                "; it was typed again once"
-            } else {
-                ""
-            }
+        let there = own.then(|| self.safe_text(&found, MAX_TYPED_QUOTE));
+        let msg = prompt::typing_failed(
+            kind,
+            &self.safe_text(&shown, MAX_TYPED_QUOTE),
+            there.as_deref(),
+            check.retyped,
         );
         self.record_failure(&pending, &msg);
         self.decide(now)
+    }
+
+    /// The Return of a `type … submit` whose text is in its field. Return on the home screen
+    /// opens Spotlight's top hit: look once more so results that load late are seen; Return
+    /// is then gated while no denied app is among them.
+    fn return_after_typing(&mut self, now: u64, pending: Pending, field: Option<u64>) -> Out {
+        if !is_launcher(&self.current.screen.app_bundle_id) {
+            return self.gate_return(now, pending, field);
+        }
+        let labels = self.result_labels();
+        let purpose = ObservePurpose::Settle(Box::new(Settle {
+            pending: Box::new(pending.clone()),
+            field,
+            labels,
+            looks: 1,
+        }));
+        // Twenty-fourth review (R24): a look after a look, chosen by the session; refused,
+        // Return is not pressed.
+        match self.look_chosen(Chosen::SearchSettle, purpose, false) {
+            Some(out) => out,
+            None => {
+                self.record_failure(&pending, prompt::RESULT_RETURN_HELD);
+                self.decide(now)
+            }
+        }
+    }
+
+    /// What the input `e` holds, character for character where the tree says so
+    /// (`Element::value` has its whitespace collapsed).
+    fn exact_value(&self, e: &Element) -> Option<String> {
+        let shown = e.value.as_deref()?;
+        let same = |text: &str| text.split_whitespace().eq(shown.split_whitespace());
+        let exact = source_of(&self.current, e).and_then(|at| {
+            let end = usize::try_from(at)
+                .ok()
+                .and_then(|i| self.current.ends.get(i))
+                .copied()
+                .unwrap_or(at);
+            // The value may be that of the field inside a wrapper of the same field.
+            self.current
+                .texts
+                .iter()
+                .find(|t| (t.node == at || (at < t.node && t.node < end)) && same(&t.text))
+        });
+        Some(exact.map_or_else(|| shown.to_owned(), |t| t.text.clone()))
+    }
+
+    /// Whether `typed` is spread over a row of one-character boxes that starts with `first`
+    /// (a code: the focus moves on with every character).
+    fn boxes_hold(&self, typed: &str, first: &Element) -> bool {
+        /// Points two boxes of one row differ at most, in place and width.
+        const ROW: f64 = 8.0;
+        let want: Vec<String> = typed
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .map(|c| c.to_lowercase().collect())
+            .collect();
+        let mut row: Vec<&Element> = self
+            .current
+            .screen
+            .elements
+            .iter()
+            .filter(|e| {
+                e.role.is_text_input()
+                    && (e.frame.center().y - first.frame.center().y).abs() <= ROW
+                    && (e.frame.width - first.frame.width).abs() <= ROW
+                    && e.frame.x >= first.frame.x
+            })
+            .collect();
+        row.sort_by(|a, b| a.frame.x.total_cmp(&b.frame.x));
+        want.len() > 1
+            && row.len() >= want.len()
+            && row
+                .iter()
+                .zip(&want)
+                .all(|(e, c)| e.value.as_ref().is_some_and(|v| v.to_lowercase() == *c))
+    }
+
+    /// Reads a cleared field back: empty is done. Text that got shorter is deleted on, 64
+    /// characters a round, up to [`MAX_CLEAR_ROUNDS`]; what is left then, or did not get
+    /// shorter, the model is told.
+    fn verify_clear(&mut self, now: u64, mut pending: Pending, mut check: ClearCheck) -> Out {
+        let screen = self.current.screen.clone();
+        let Some(field) = screen.find_by_fingerprint(check.field) else {
+            // Another screen: what the Deletes did there is not told by this field.
+            return self.conclude(now, pending, false);
+        };
+        let Some(left) = self.exact_value(field) else {
+            if !check.shows {
+                pending.note = Some(prompt::CLEARED_UNSEEN);
+            }
+            return self.conclude(now, pending, true);
+        };
+        let count = left.chars().count();
+        let held = check.held.chars().count();
+        // As after typing: a value can lag the keys, so what is left is believed when it is
+        // what these Deletes had to leave, or at the second equal reading.
+        let expected = count + check.sent == held && check.held.starts_with(&left);
+        let stable = expected || check.last.as_deref() == Some(left.as_str());
+        if !stable && check.looks < MAX_TYPING_LOOKS {
+            check.last = Some(left);
+            check.looks = check.looks.saturating_add(1);
+            pending.clear = Some(check);
+            return self.type_look(pending);
+        }
+        if pending.unanswered {
+            self.budget.record_failure();
+            self.unknown_result(&pending, &prompt::clear_unanswered(count), Silence::Runner);
+            return self.decide(now);
+        }
+        let shorter = count < held;
+        // The cursor is at the end of what is left: more Deletes take more of it.
+        let at_end = check.held.starts_with(&left);
+        if shorter && at_end && check.rounds < MAX_CLEAR_ROUNDS && focus_is(&screen, check.field) {
+            let sent = count.min(MAX_CLEAR_DELETES);
+            pending.clear = Some(ClearCheck {
+                held: left,
+                sent,
+                rounds: check.rounds.saturating_add(1),
+                last: None,
+                looks: 0,
+                ..check
+            });
+            return self.continue_act(now, deletes(sent), pending);
+        }
+        if shorter {
+            self.record_partial(&pending, &prompt::clear_partial(count));
+        } else {
+            self.record_failure(&pending, &prompt::clear_failed(count));
+        }
+        self.decide(now)
+    }
+
+    /// The runner queue of `executed` on the current screen, and how its result is read back:
+    /// text typed into a field that is not secure (a submit's Return is never in the queue:
+    /// it is gated on its own once the text checks out, see [`Self::gate_return`]), and a
+    /// `clear`, whose Deletes are as many as the field has characters.
+    fn read_back(
+        &self,
+        executed: &Action,
+        mut queue: VecDeque<RunnerCommand>,
+    ) -> (
+        VecDeque<RunnerCommand>,
+        Option<TypeCheck>,
+        Option<ClearCheck>,
+    ) {
+        let screen = &self.current.screen;
+        match executed {
+            Action::Type { element, text, .. } => {
+                let target = match element {
+                    Some(i) => screen.get(*i),
+                    None => screen
+                        .elements
+                        .iter()
+                        .find(|e| e.focused && e.role.is_text_input()),
+                };
+                let typing = queue
+                    .iter()
+                    .any(|c| matches!(c, RunnerCommand::TypeText { .. }));
+                if !typing || text.is_empty() || target.is_some_and(|e| e.secure) {
+                    return (queue, None, None);
+                }
+                let check = TypeCheck {
+                    typed: text.clone(),
+                    field: target.map(|e| e.fingerprint),
+                    prior: target.and_then(|e| self.exact_value(e)),
+                    placeholder: target.and_then(|e| e.placeholder.clone()),
+                    shows: target.is_some_and(shows_its_text),
+                    on: screen.clone(),
+                    repairs: 0,
+                    retyped: 0,
+                    came: None,
+                    keeps: None,
+                    last: None,
+                    looks: 0,
+                };
+                (queue, Some(check), None)
+            }
+            Action::Clear { element } => {
+                let Some(field) = screen.get(*element).filter(|e| !e.secure) else {
+                    return (queue, None, None);
+                };
+                let held = self.exact_value(field).unwrap_or_default();
+                let sent = held.chars().count().clamp(1, MAX_CLEAR_DELETES);
+                queue.retain(|c| !matches!(c, RunnerCommand::PressKey { .. }));
+                queue.extend(deletes(sent));
+                let check = ClearCheck {
+                    field: field.fingerprint,
+                    shows: shows_its_text(field),
+                    held,
+                    sent,
+                    rounds: 1,
+                    last: None,
+                    looks: 0,
+                };
+                (queue, None, Some(check))
+            }
+            _ => (queue, None, None),
+        }
+    }
+
+    /// The field of a `type … submit` of which only the Return is left: its text is empty, or
+    /// Jarvis typed it into this field before and all of it is still there.
+    fn return_alone(&self, action: &Action) -> Option<&Element> {
+        let Action::Type {
+            element,
+            text,
+            submit: true,
+        } = action
+        else {
+            return None;
+        };
+        let screen = &self.current.screen;
+        let field = match element {
+            Some(i) => screen.get(*i),
+            None => screen.elements.iter().find(|e| e.focused),
+        };
+        field
+            .filter(|e| e.role.is_text_input() && !e.secure)
+            .filter(|_| text.is_empty() || self.typed_already(action).is_some())
+    }
+
+    /// The text of `action` (a `type`) when it is what Jarvis typed last and its field still
+    /// holds exactly what it held then.
+    fn typed_already(&self, action: &Action) -> Option<&InField> {
+        let Action::Type { element, text, .. } = action else {
+            return None;
+        };
+        let screen = &self.current.screen;
+        let field = match element {
+            Some(i) => screen.get(*i),
+            None => screen.elements.iter().find(|e| e.focused),
+        }?;
+        self.in_field.as_ref().filter(|f| {
+            f.app.eq_ignore_ascii_case(&screen.app_bundle_id)
+                && f.field == field.fingerprint
+                && f.text == *text
+                && self.exact_value(field).as_deref() == Some(f.value.as_str())
+        })
     }
 
     /// The settle wait before another look at a typed field (see `verify_typing`).
@@ -5192,6 +5536,11 @@ impl Session {
             expect: None,
         }]));
         pending.check = None;
+        pending.clear = None;
+        pending.sends = Some((
+            target.fingerprint,
+            self.exact_value(target).unwrap_or_default(),
+        ));
         pending.covers_return = None;
         pending.asked = asked;
         pending.unanswered = false;
@@ -5416,52 +5765,103 @@ impl Session {
         if let Some(check) = pending.check.take() {
             return self.verify_typing(now, pending, check);
         }
+        if let Some(check) = pending.clear.take() {
+            return self.verify_clear(now, pending, check);
+        }
+        self.conclude(now, pending, false)
+    }
+
+    /// What became of a step, now that its look is in. `known`: its field was read back and
+    /// shows that it was done (or that it cannot be told there): no other change is needed.
+    fn conclude(&mut self, now: u64, mut pending: Pending, known: bool) -> Out {
         // Return is judged by what it changed since the typing (the screen it was gated on),
         // not since the step was chosen: the typed text alone is no sign that it did anything.
-        let base = if pending.stage == Stage::Return {
+        let is_return = pending.stage == Stage::Return;
+        let base = if is_return {
             &pending.bound
         } else {
             &pending.before
         };
-        let changed = diff(base, &self.current.screen).changed;
-        let must_show = pending.expect_change || pending.unanswered;
-        if must_show && !changed && !pending.settle_looked && settles(&pending) {
+        let mut changed = diff(base, &self.current.screen).changed;
+        let risky = is_return && self.tried_step(&pending).risk != RiskCategory::None;
+        let left = self.left_by_return(&pending);
+        if risky && left == Some(Left::AsItWas) {
+            // The whole text is still in its field: only something else on the screen (more
+            // than the keyboard going away) says that it was sent.
+            let field = pending.sends.as_ref().map(|(field, _)| *field);
+            changed = changed_beside(base, &self.current.screen, field);
+        }
+        let must_show = !known && (pending.expect_change || pending.unanswered);
+        let new_line = left == Some(Left::OneLineMore);
+        if must_show && !changed && !new_line && !pending.settle_looked && settles(&pending) {
             pending.settle_looked = true;
             if let Some(out) = self.verify_settle(&pending) {
                 return out;
             }
         }
-        // The text is typed and nothing risky hangs on its Return (no send, no purchase): a
-        // Return without a visible effect is told, but the step did what can be seen.
-        let idle_return = pending.stage == Stage::Return
-            && !changed
-            && self.tried_step(&pending).risk == RiskCategory::None;
-        if pending.unanswered {
+        // A Return that nothing risky hangs on (no send, no purchase): that it changed
+        // nothing is told, but the text is in its field, and that is what can be seen.
+        if is_return && !risky && !pending.unanswered && (new_line || !changed) {
+            pending.note = Some(if new_line {
+                prompt::RETURN_NEW_LINE
+            } else {
+                prompt::RETURN_IDLE
+            });
+        } else if new_line {
+            self.record_failure(&pending, prompt::RESULT_RETURN_NEW_LINE);
+            return self.decide(now);
+        } else if pending.unanswered && !known {
             self.record_unanswered(&pending, changed);
-        } else if pending.expect_change && !changed && !idle_return {
+            return self.decide(now);
+        } else if must_show && !changed {
             let msg = match pending.action {
                 Action::Scroll { .. } | Action::Swipe { .. } => prompt::RESULT_SCROLL_END,
-                _ if pending.stage == Stage::Return => prompt::RESULT_RETURN_NO_EFFECT,
+                _ if is_return => prompt::RESULT_RETURN_NO_EFFECT,
                 _ => prompt::RESULT_NO_CHANGE,
             };
             self.record_failure(&pending, msg);
-        } else {
-            let mut change =
-                describe_change(&pending.action, &pending.before_safe, &self.current.safe);
-            if idle_return {
-                change.push_str(prompt::RETURN_IDLE);
-            }
-            let note = self.count_repeat(&pending);
-            let result = match note {
-                Some(times) => format!(
-                    "{}; {change} (done {times} times in a row)",
-                    prompt::RESULT_OK
-                ),
-                None => format!("{}; {change}", prompt::RESULT_OK),
-            };
-            self.record_success(&pending, &result);
+            return self.decide(now);
         }
+        let mut result = format!(
+            "{}; {}",
+            prompt::RESULT_OK,
+            describe_change(&pending.action, &pending.before_safe, &self.current.safe)
+        );
+        if let Some(note) = pending.note {
+            result.push_str("; ");
+            result.push_str(note);
+        }
+        if let Some(times) = self.count_repeat(&pending) {
+            result.push_str(&format!(" (done {times} times in a row)"));
+        }
+        self.record_success(&pending, &result);
         self.decide(now)
+    }
+
+    /// What Return left in the field it was pressed in (`None`: something else, or the step
+    /// was no Return, or the field is gone).
+    fn left_by_return(&self, pending: &Pending) -> Option<Left> {
+        let (field, before) = pending.sends.as_ref()?;
+        let screen = &self.current.screen;
+        if pending.stage != Stage::Return
+            || before.trim().is_empty()
+            || !screen
+                .app_bundle_id
+                .eq_ignore_ascii_case(&pending.bound.app_bundle_id)
+        {
+            return None;
+        }
+        let now = self.exact_value(screen.find_by_fingerprint(*field)?)?;
+        let lines = |s: &str| s.chars().filter(|c| *c == '\n').count();
+        if now == *before {
+            Some(Left::AsItWas)
+        } else if now.split_whitespace().eq(before.split_whitespace())
+            && lines(&now) > lines(before)
+        {
+            Some(Left::OneLineMore)
+        } else {
+            None
+        }
     }
 
     /// Run 146: the settle wait before the one more verify look, when a look is allowed now
@@ -5636,20 +6036,44 @@ impl Session {
     fn record_failure(&mut self, pending: &Pending, result: &str) {
         self.replans = 0;
         self.repeat = None;
+        self.not_submitted(pending);
         // Reaching the end of a list is information, not a failed attempt.
         if result != prompt::RESULT_SCROLL_END {
+            let told = in_words_for(pending, result);
             self.evidence
-                .failed(format!("{} -> {}", pending.described, clean(result, 120)));
+                .failed(format!("{} -> {}", pending.described, clean(&told, 120)));
         }
-        self.history.push(
-            pending.described.clone(),
-            result,
-            pending.source == Source::Replay,
-        );
+        self.tell(pending, result);
         self.budget.record_failure();
         self.log_step(&pending.action, false);
         if pending.source == Source::Replay {
             self.diverge("a saved step did not work");
+        }
+    }
+
+    /// The Return of a `type … submit` was not carried out, or nobody knows: the text that is
+    /// in the field is not typed again by the same step.
+    fn not_submitted(&mut self, pending: &Pending) {
+        if pending.stage != Stage::Whole {
+            if let Some(typed) = &mut self.in_field {
+                typed.unsent = true;
+            }
+        }
+    }
+
+    /// A step that did part of what it was to do (`result` says how far it came): the task goes
+    /// on, but a `done` right after it is not a success.
+    fn record_partial(&mut self, pending: &Pending, result: &str) {
+        self.replans = 0;
+        self.repeat = None;
+        self.evidence
+            .failed(format!("{} -> {}", pending.described, clean(result, 120)));
+        self.tell(pending, result);
+        self.budget.record_success();
+        self.log_step(&pending.action, true);
+        self.result_unknown = true;
+        if pending.source == Source::Replay {
+            self.diverge("a saved step was done only in part");
         }
     }
 
@@ -5855,6 +6279,25 @@ fn tried(gate: &Action, stage: Stage, risk: RiskCategory, screen: &CompactScreen
     }
 }
 
+/// `result` as it is told of `pending`: a Return that had nothing to type says nothing about a
+/// text.
+fn in_words_for<'a>(pending: &Pending, result: &'a str) -> Cow<'a, str> {
+    match &pending.action {
+        Action::Type { text, .. } if text.is_empty() => Cow::Owned(prompt::of_return_alone(result)),
+        _ => Cow::Borrowed(result),
+    }
+}
+
+/// The field a step taps before it types, deletes or presses Return in it.
+fn focus_target(pending: &Pending) -> Option<u32> {
+    match &pending.gate {
+        Action::Type { element, .. } => *element,
+        Action::Clear { element } => Some(*element),
+        Action::Tap { element } if pending.only_return => Some(*element),
+        _ => None,
+    }
+}
+
 /// Whether no text input of `screen` but the one with fingerprint `fp` has focus (none
 /// focused: focus not readable, not refused).
 fn focus_is(screen: &CompactScreen, fp: u64) -> bool {
@@ -5994,40 +6437,86 @@ fn planned_point(exec: &Exec) -> Option<Point> {
     })
 }
 
-/// For a `type` with text into a field that is not secure: the runner queue and the check
-/// that the text arrived (a submit's Return is never in it: it is gated on its own once the
-/// text checks out, see `Session::gate_return`).
-fn type_check(
-    executed: &Action,
-    screen: &CompactScreen,
-    queue: VecDeque<RunnerCommand>,
-) -> (VecDeque<RunnerCommand>, Option<TypeCheck>) {
-    let Action::Type { element, text, .. } = executed else {
-        return (queue, None);
+/// Whether an empty value of `e` means that it is empty: it shows a text now, or it is of a
+/// kind that shows its placeholder when empty. Any other input without a value may just not
+/// say what it holds.
+fn shows_its_text(e: &Element) -> bool {
+    e.value.is_some() || e.placeholder.is_some() || e.role == jarvis_proto::Role::SearchField
+}
+
+/// `n` presses of Delete.
+fn deletes(n: usize) -> VecDeque<RunnerCommand> {
+    let press = RunnerCommand::PressKey {
+        key: Key::Delete,
+        expect: None,
     };
-    let target = match element {
-        Some(i) => screen.get(*i),
-        None => screen
-            .elements
-            .iter()
-            .find(|e| e.focused && e.role.is_text_input()),
-    };
-    let typing = queue
-        .iter()
-        .any(|c| matches!(c, RunnerCommand::TypeText { .. }));
-    if !typing || text.is_empty() || target.is_some_and(|e| e.secure) {
-        return (queue, None);
+    std::iter::repeat_n(press, n).collect()
+}
+
+/// The next repair of a typing whose field shows `reading`: its commands, how far the text had
+/// come before them ([`TypeCheck::came`]), and what the whole field is to show after them
+/// when they only delete. `None` when there is no sure one, or the last one brought nothing.
+fn next_repair(
+    check: &TypeCheck,
+    reading: &str,
+    placeholder: Option<&str>,
+) -> Option<(VecDeque<RunnerCommand>, Came, Option<String>)> {
+    let prior = check.prior.as_deref();
+    let typed = check.typed.chars().count();
+    let type_text = |text: String| VecDeque::from([RunnerCommand::TypeText { text, expect: None }]);
+    // Jarvis's own Deletes took more than they were to take: what was there comes back first.
+    if check.keeps.is_some() {
+        if let Some(lost) = prior
+            .and_then(|p| p.strip_prefix(reading))
+            .filter(|l| !l.is_empty())
+        {
+            return Some((
+                type_text(format!("{lost}{}", check.typed)),
+                (0, Reverse(0)),
+                None,
+            ));
+        }
     }
-    let check = TypeCheck {
-        typed: text.clone(),
-        field: target.map(|e| e.fingerprint),
-        prior: target.and_then(|e| e.value.clone()),
-        placeholder: target.and_then(|e| e.placeholder.clone()),
-        retried: false,
-        last: None,
-        looks: 0,
+    let fix = repair(&check.typed, prior, reading, placeholder, MAX_CLEAR_DELETES)?;
+    let (rest, wrong, keeps, queue) = match fix {
+        Repair::TypeRest(rest) => (rest.chars().count(), 0, None, type_text(rest)),
+        Repair::Redo {
+            deletes: n,
+            keeps,
+            rest,
+        } => (rest.chars().count(), n, Some(keeps), deletes(n)),
     };
-    (queue, Some(check))
+    let came = (typed.saturating_sub(rest), Reverse(wrong));
+    check
+        .came
+        .is_none_or(|last| came > last)
+        .then_some((queue, came, keeps))
+}
+
+/// Whether anything but the input `field` (and the keyboard, which takes elements off the
+/// screen when it comes up) is different on `after`.
+fn changed_beside(before: &CompactScreen, after: &CompactScreen, field: Option<u64>) -> bool {
+    let rest = |s: &CompactScreen| {
+        let mut s = s.clone();
+        s.elements.retain(|e| Some(e.fingerprint) != field);
+        s.keyboard_visible = false;
+        s
+    };
+    let (was, is) = (rest(before), rest(after));
+    let d = diff(&was, &is);
+    let altered = was.elements.iter().any(|e| {
+        is.find_by_fingerprint(e.fingerprint).is_some_and(|now| {
+            now.value != e.value || now.enabled != e.enabled || now.selected != e.selected
+        })
+    });
+    let (came, went) = (!d.appeared.is_empty(), !d.disappeared.is_empty());
+    d.app_changed
+        || altered
+        || match (before.keyboard_visible, after.keyboard_visible) {
+            (false, true) => came,
+            (true, false) => went,
+            _ => came || went,
+        }
 }
 
 /// The name a home-screen label shows for its app: the label, or its part before the
@@ -6121,3 +6610,6 @@ fn place_key(places: &[FlowContext]) -> String {
     keys.sort();
     keys.join("|")
 }
+
+#[cfg(test)]
+mod strength;

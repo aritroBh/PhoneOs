@@ -234,7 +234,30 @@ struct PhoneTestTests {
                 #expect(record[id]?.state == .done, "\(id)")
             }
             #expect(readings(record, .speedFront).word("model") == (model == .works ? nil : "too_little_memory"))
+            #expect(readings(record, .speedFront).flag("engine_accelerate") == (model == .works ? true : nil))
+            #expect((readings(record, .work).number("engine_60") != nil) == (model == .works), "only an engine can rest by itself")
         }
+    }
+
+    @Test("in the last two minutes of the work the engine rests by itself, as during a task: enough, or the test holds it back before iOS ends Jarvis",
+          arguments: [true, false])
+    func engineAlone(rests: Bool) async throws {
+        let phone = TestPhone("engine-\(rests)", traits: PhoneTraits(model: .works, engineRests: rests))
+        defer { phone.cleanUp() }
+        phone.open().test.start(ticked: [])
+        let record = try await phone.untilDone()
+        let work = readings(record, .work)
+        #expect(record[.work]?.state == .done && record.steps.allSatisfy { $0.state != .ended }, "\(String(describing: record[.work]))")
+        #expect(work.flag("still_unlocked") == true && work.numbers("speed")?.count == 10, "\(work)")
+        let most = try #require(work.number("engine_60")), alone = try #require(work.number("engine_alone_s"))
+        if rests {
+            #expect(most > 25 && most <= PhoneTest.engineMayUse, "\(work)")
+            #expect((110...130).contains(alone), "\(work)")
+            #expect((work.number("engine_rested_s") ?? 0) > alone / 2, "two busy threads may work for a quarter of the time: \(work)")
+        } else {
+            #expect(most > PhoneTest.engineMayUse && most < 48 && alone < 30, "\(work)")
+        }
+        #expect((phone.store.loadPulse()?.highest60 ?? 99) < 48)
     }
 
     @Test("something of iOS's covers Jarvis for a while: the step in which it came says so")
