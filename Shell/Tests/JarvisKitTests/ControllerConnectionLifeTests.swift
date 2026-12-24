@@ -208,7 +208,7 @@ struct ControllerConnectionLifeTests {
         let task = try r.ownerStarts()
         try await eventually("the question") { c.state.canAnswer }
         line.cut()
-        try c.answer(approved: true)
+        try c.answer(approved: true, to: c.state.question?.requestId)
         try await eventually("the loss") { !c.state.isConnected }
         #expect(entries(c).contains("The phone did not confirm your answer."), "\(entries(c))")
         #expect(!entries(c).contains("Approved from this device"))
@@ -216,9 +216,60 @@ struct ControllerConnectionLifeTests {
         line.cut(false)
         c.reconnect()
         try await eventually("the question again") { c.state.canAnswer }
-        try c.answer(approved: true)
+        try c.answer(approved: true, to: c.state.question?.requestId)
         _ = try await value(of: task, "the task")
         #expect(entries(c).contains("Approved from this device"), "\(entries(c))")
+    }
+
+    // MARK: - REM-19, UI-3
+
+    @Test("an answer is given once: a second tap sends nothing, and the phone refuses nothing")
+    func answerOnce() async throws {
+        let r = RemoteHarness("life-once", rules: ScriptedOwner.Rules(approve: [], decline: [], yes: nil))
+        defer { r.cleanUp() }
+        let line = CuttableDialer(r.transport)
+        let c = r.controller(dialer: line)
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(approve: true))
+        let task = try r.ownerStarts()
+        try await eventually("the question") { c.state.canAnswer }
+        let asked = c.state.question?.requestId
+        // Cut, so that the phone's word on the first answer is still out at the second tap.
+        line.cut()
+        try c.answer(approved: true, to: asked)
+        #expect(!c.state.canAnswer && c.state.question?.isAnswered == true)
+        #expect(throws: RemoteControllerError.notAllowed("You have answered this already.")) { try c.answer(approved: false, to: asked) }
+        line.cut(false)
+        c.dropConnectionForTesting()
+        try await eventually("the question on the next connection") { c.state.canAnswer }
+        try c.answer(approved: true, to: asked)
+        _ = try await value(of: task, "the task")
+        #expect(c.state.lastRefusal == nil, "\(entries(c))")
+    }
+
+    @Test("a tap meant for one question never answers the next that took its place")
+    func answerToAnEarlierQuestion() async throws {
+        let phone = StagedPhone()
+        let r = RemoteHarness("life-next-question", rules: ScriptedOwner.Rules(approve: [], decline: [], yes: nil),
+                              demoRunner: { _, _ in phone }, configuration: RemoteHarness.quickLockChecks)
+        defer { r.cleanUp() }
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(approve: true))
+        try r.ownerStarts()
+        try await eventually("the question") { c.state.canAnswer }
+        let first = c.state.question?.requestId
+        // The phone gives it up and asks again: another question for the owner of the device.
+        phone.setLocked(true)
+        try await eventually("the lock") { c.state.question == nil }
+        phone.setLocked(false)
+        try await eventually("the next question") { c.state.canAnswer }
+        #expect(throws: RemoteControllerError.notAllowed("The phone asks something else now. Read it before you answer.")) {
+            try c.answer(approved: true, to: first)
+        }
+        #expect(c.state.canAnswer)
+        #expect(r.base.center.broker.pendingConfirmation != nil, "it was approved unread")
+        #expect(throws: RemoteControllerError.self) { try c.answer(approved: true, to: nil) }
     }
 
     // MARK: - REM-12

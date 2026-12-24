@@ -87,6 +87,9 @@ public struct LiveRun: Sendable, Equatable {
     /// Lock waits in this run so far.
     public var lockWaits: Int = 0
 
+    /// The actions that act on an element of the list.
+    private static let verbsWithElement: Set<String> = ["tap", "long_press", "type", "clear", "scroll", "swipe"]
+
     private var modelChoseSinceLastAct = false
     private var lastReplyAction: String?
 
@@ -145,8 +148,10 @@ public struct LiveRun: Sendable, Equatable {
         case .reply(let text):
             modelChoseSinceLastAct = true
             if let json = Self.firstJSONObject(text) {
-                chosen = json["element"]?.numberValue.map(\.clampedUInt32)
                 chosenVerb = json["action"]?.stringValue
+                // A server that does not hold the model to the schema lets it name an element
+                // with an action that uses none; the core ignores that, and so does the screen.
+                chosen = Self.verbsWithElement.contains(chosenVerb ?? "") ? json["element"]?.numberValue.map(\.clampedUInt32) : nil
                 lastReplyAction = chosenVerb
             }
         case .update(let update):

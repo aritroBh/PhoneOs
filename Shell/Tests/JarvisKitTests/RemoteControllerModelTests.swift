@@ -118,7 +118,7 @@ struct RemoteControllerModelTests {
         #expect(q.canApprove)
         #expect(c.state.canAnswer)
         #expect(c.state.statusTitle == "Waiting for an answer")
-        try c.answer(approved: true)
+        try c.answer(approved: true, to: c.state.question?.requestId)
         let ended = try await waitEnded(c)
         #expect(ended.status == .success)
         #expect(c.state.statusTitle == "Ended \u{00B7} Done")
@@ -197,7 +197,7 @@ struct RemoteControllerModelTests {
         #expect(!q.canApprove)
         #expect(!c.state.canAnswer)
         #expect(q.summary == "Waiting for confirmation (first use)", "no detail without screen text: \(q.summary)")
-        #expect(throws: RemoteControllerError.notAllowed("Answer this on the phone.")) { try c.answer(approved: true) }
+        #expect(throws: RemoteControllerError.notAllowed("Answer this on the phone.")) { try c.answer(approved: true, to: c.state.question?.requestId) }
         try c.sendUnchecked(.decision(requestId: q.requestId, approved: true))
         try await eventually("the refusal") { c.state.lastRefusal != nil }
         #expect(r.base.center.broker.pendingConfirmation?.request.category == .firstUse, "the approval went through")
@@ -218,7 +218,7 @@ struct RemoteControllerModelTests {
         let q = try #require(c.state.question)
         #expect(!q.canApprove, "a delete must be answered on the phone")
         #expect(!c.state.canAnswer)
-        #expect(throws: RemoteControllerError.notAllowed("Answer this on the phone.")) { try c.answer(approved: true) }
+        #expect(throws: RemoteControllerError.notAllowed("Answer this on the phone.")) { try c.answer(approved: true, to: c.state.question?.requestId) }
         try c.sendUnchecked(.decision(requestId: q.requestId, approved: true))
         try await eventually("the refusal") { c.state.lastRefusal != nil }
         #expect(c.state.lastRefusal == "The phone refused: that can only be approved on the phone.")

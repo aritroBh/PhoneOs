@@ -212,7 +212,7 @@ struct RemoteDeviceStateTests {
         let task = try r.ownerStarts("Delete my account")
         try await eventually("a question it may answer") { c.state.canAnswer }
         let first = try #require(c.state.question?.summary)
-        try c.answer(approved: true)
+        try c.answer(approved: true, to: c.state.question?.requestId)
         try await eventually("a question for the phone only") { c.state.question?.category == .delete }
         let second = try #require(c.state.question?.summary)
         #expect(first != second && !c.state.canAnswer, "the scenario")

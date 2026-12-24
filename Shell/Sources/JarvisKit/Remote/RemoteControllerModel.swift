@@ -187,6 +187,9 @@ public final class RemoteControllerModel {
         /// change, delete, unreadable controls, any phone-only question) or when this device
         /// may not approve: then it is answered on the phone.
         public var canApprove: Bool
+        /// An answer from here is on its way, or the phone has it: there is nothing left to
+        /// tap until the phone closes the question (or refuses the answer).
+        public var isAnswered = false
         /// `summary` holds the question's own words (this device may see screen text, or
         /// answer it).
         var detailed = false
@@ -341,7 +344,7 @@ public final class RemoteControllerModel {
             stop == .notConfirmed ? "The phone did not confirm the Stop. The task may still be running there." : nil
         }
         /// The pending question can be answered here (the phone said so).
-        public var canAnswer: Bool { isConnected && question?.canApprove == true }
+        public var canAnswer: Bool { isConnected && question?.canApprove == true && question?.isAnswered == false }
         public var canWatch: Bool {
             guard isConnected else { return false }
             switch live {
@@ -726,15 +729,25 @@ public final class RemoteControllerModel {
         changed()
     }
 
-    /// Answers the pending question, only where the phone said this device may (never a
+    /// How long a question stands on the screen before it can be answered: the next question
+    /// can take the place of the last within a moment, under a finger that taps again.
+    public static let timeToRead: Duration = .milliseconds(700)
+
+    /// Answers question `requestId`, only where the phone said this device may (never a
     /// payment, purchase, credentials, account change, delete, unreadable control or any
-    /// phone-only question: those are answered on the phone).
-    public func answer(approved: Bool) throws {
+    /// phone-only question: those are answered on the phone). Only the question that was on
+    /// the screen when the owner tapped: if another one is asked by now, nothing is sent.
+    public func answer(approved: Bool, to requestId: UInt64?) throws {
         guard state.isConnected else { throw RemoteControllerError.notConnected }
         guard let question = state.question else { throw RemoteControllerError.notAllowed("Nothing is being asked.") }
+        guard question.requestId == requestId else {
+            throw RemoteControllerError.notAllowed("The phone asks something else now. Read it before you answer.")
+        }
+        guard !question.isAnswered else { throw RemoteControllerError.notAllowed("You have answered this already.") }
         guard question.canApprove else { throw RemoteControllerError.notAllowed("Answer this on the phone.") }
         try ask(.decision(requestId: question.requestId, approved: approved),
                 .answer(requestId: question.requestId, approved: approved))
+        state.question?.isAnswered = true
         changed()
     }
 
@@ -1128,7 +1141,8 @@ public final class RemoteControllerModel {
             // Its end did not reach this device, or is on its way.
             if reason == .notRunning, state.isBusy { state.activity = .idle }
         case .answer(let requestId, _):
-            if reason == .staleRequest, state.question?.requestId == requestId { state.question = nil }
+            guard state.question?.requestId == requestId else { break }
+            if reason == .staleRequest { state.question = nil } else { state.question?.isAnswered = false }
         case .other:
             break
         }
@@ -1361,8 +1375,9 @@ public final class RemoteControllerModel {
                 note(.question, canApprove ? "Asks: \(summary)" : "Asks on the phone: \(summary)",
                      general: detailed ? "Asks on the phone: \(riskCategoryTitle(category))" : nil, approvable: canApprove)
             }
+            let isAnswered = state.question?.requestId == requestId && state.question?.isAnswered == true
             state.question = Question(requestId: requestId, category: category, summary: summary, canApprove: canApprove,
-                                      detailed: detailed)
+                                      isAnswered: isAnswered, detailed: detailed)
         case .confirmResolved(let requestId):
             guard state.question?.requestId == requestId else { break }
             state.question = nil

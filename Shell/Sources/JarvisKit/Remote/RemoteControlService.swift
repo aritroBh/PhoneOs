@@ -71,6 +71,30 @@ public struct RemotePairingOffer: Sendable, Equatable, CustomStringConvertible, 
     public var customMirror: Mirror { Mirror(self, children: ["expiresAtMs": expiresAtMs], displayStyle: .struct) }
 }
 
+/// How a pairing code came to its end, for the sheet that showed it.
+public enum RemotePairingEnd: Sendable, Equatable {
+    /// A device used it and the owner confirmed it.
+    case paired
+    /// A device used it and was removed, or was not confirmed in time.
+    case removed
+    /// Nobody used it in time.
+    case expired
+
+    /// `before`: the ids of the devices that were paired when the code was shown. `waited`: a
+    /// device has waited for the owner's confirmation since.
+    public init(before: Set<String>, now: [DeviceInfo], waited: Bool) {
+        self = now.contains { !before.contains($0.id) } ? .paired : waited ? .removed : .expired
+    }
+
+    public var text: String {
+        switch self {
+        case .paired: "Done. The code no longer works."
+        case .removed: "That device is not paired. Close this and tap Pair a device for a new code."
+        case .expired: "This code has expired. Close this and tap Pair a device for a new one."
+        }
+    }
+}
+
 /// Remote control on the phone: the core's `JarvisRemoteHub` plus the IO it needs.
 ///
 /// - **Effects in order, persistence first.** Every hub call goes through one FIFO inbox;
@@ -705,12 +729,24 @@ public final class RemoteControlService {
     }
 
     /// Carries out `effects` in order. `storeChanged` is written before anything after it;
-    /// if that write fails, only `close` effects still run and every connection is closed.
+    /// if that write fails, every connection is closed, and of what follows only the closes
+    /// and the stop of a task are carried out: nothing is sent and nothing starts.
     private func carryOut(_ effects: [HubEffect], closing: Bool = false) {
         var persistFailed = false
         for effect in effects {
             if persistFailed {
-                if case .close(let id, _) = effect { closeConnection(id) }
+                switch effect {
+                case .close(let id, _):
+                    closeConnection(id)
+                case .cancelTask(_, let taskId):
+                    stopWhatRuns { $0.remoteTaskId == taskId }
+                case .startTask(let taskId, _, _), .runSkill(let taskId, _, _, _), .runWorkflow(let taskId, _, _):
+                    // Not started, and said so: the hub would otherwise wait for this task and
+                    // refuse every other one as busy.
+                    enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(Self.unsavedMessage))))
+                default:
+                    break
+                }
                 continue
             }
             switch effect {

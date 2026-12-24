@@ -33,6 +33,26 @@ private func pendingController(_ r: RemoteHarness, secrets: any SecretStore = In
     return (c, try #require(r.service.pendingDevices.first))
 }
 
+@Suite("The end of a pairing code, in words")
+struct RemotePairingEndTests {
+    private func device(_ id: String) -> DeviceInfo {
+        DeviceInfo(id: id, name: id, permissions: RemotePermissions(startTasks: true, seeProgress: true, seeScreenText: false, approve: false),
+                   pairedAtMs: 0, watchScreen: false)
+    }
+
+    @Test("Done only when a device was paired with this code (UI-18)")
+    func words() {
+        let mac = device("mac"), iPad = device("ipad")
+        #expect(RemotePairingEnd(before: ["mac"], now: [mac], waited: false) == .expired)
+        #expect(RemotePairingEnd(before: ["mac"], now: [mac], waited: true) == .removed)
+        #expect(RemotePairingEnd(before: ["mac"], now: [mac, iPad], waited: true) == .paired)
+        #expect(RemotePairingEnd(before: [], now: [iPad], waited: true) == .paired)
+        // Another device was removed meanwhile.
+        #expect(RemotePairingEnd(before: ["mac"], now: [], waited: false) == .expired)
+        #expect(RemotePairingEnd.paired.text.hasPrefix("Done.") && RemotePairingEnd.expired.text.hasPrefix("This code has expired."))
+    }
+}
+
 @Suite("Remote control: confirm a new device on the phone", .timeLimit(.minutes(2)))
 @MainActor
 struct RemoteConfirmStepTests {

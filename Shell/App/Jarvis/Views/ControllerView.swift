@@ -39,7 +39,10 @@ struct ControllerView: View {
                     pairingCard
                 } else {
                     if state.isConnected {
-                        if let question = state.question { QuestionCard(question: question, error: $error) }
+                        if let question = state.question {
+                            // A new card for each question: it starts unanswered and unread.
+                            QuestionCard(question: question, error: $error).id(question.requestId)
+                        }
                         taskCard
                         liveSection
                     } else if state.offersNewAddress {
@@ -62,7 +65,8 @@ struct ControllerView: View {
         }
         .onDisappear { browser.stop() }
         .onChange(of: state.isPaired) { _, paired in
-            if paired { browser.stop() }
+            // After Forget the pairing card is back, and with it the list of phones.
+            if paired { browser.stop() } else if !model.launch.playground { browser.start() }
         }
         .onChange(of: state.returnedTask) { _, _ in takeBackTask() }
         .onChange(of: state.offersNewAddress, initial: true) { _, offered in
@@ -541,6 +545,9 @@ private struct QuestionCard: View {
     @EnvironmentObject private var model: AppModel
     var question: RemoteControllerModel.Question
     @Binding var error: String?
+    /// The card has been there long enough to be read: a second tap meant for the question
+    /// before never answers this one.
+    @State private var canBeRead = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
@@ -553,13 +560,14 @@ private struct QuestionCard: View {
                 .accessibilityIdentifier("controller.question.summary")
             if question.canApprove {
                 AdaptiveStack {
-                    Button("Decline") { error = model.controllerAnswer(approved: false) }
+                    Button("Decline") { error = model.controllerAnswer(approved: false, to: question.requestId) }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("controller.decline")
-                    Button("Approve") { error = model.controllerAnswer(approved: true) }
+                    Button("Approve") { error = model.controllerAnswer(approved: true, to: question.requestId) }
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("controller.approve")
                 }
+                .disabled(!canBeRead || question.isAnswered)
             } else {
                 Label {
                     Text("Answer on the phone")
@@ -577,5 +585,9 @@ private struct QuestionCard: View {
         .card(fill: Theme.raised)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("controller.question")
+        .task {
+            try? await Task.sleep(for: RemoteControllerModel.timeToRead)
+            canBeRead = true
+        }
     }
 }

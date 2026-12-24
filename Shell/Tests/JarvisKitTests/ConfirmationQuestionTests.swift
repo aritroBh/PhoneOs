@@ -104,6 +104,15 @@ struct ConfirmationQuestionTests {
         // A question about another control than the one the reply named (a learned step asks
         // with the numbers of a screen the model was not shown).
         #expect(asked(#"{"action":"tap","element":2}"#, about: 3) == nil)
+        // VIEW-13: nor is the step or the list marked with the element such a reply names.
+        live.apply(.reply(#"{"action":"open_app","app":"Maps","element":2}"#))
+        #expect(live.chosen == nil && live.chosenVerb == "open_app")
+        live.apply(.update(.effect(.act(command: .launchApp(bundleId: "com.apple.Maps")), number: 1)))
+        #expect(live.steps.last?.label.contains("Show on the map") == false, "\(live.steps)")
+        for verb in ["tap", "long_press", "type", "clear", "scroll", "swipe"] {
+            live.apply(.reply(#"{"action":"\#(verb)","element":2}"#))
+            #expect(live.chosen == 2, "\(verb)")
+        }
         // No target at all: a request built from words alone.
         #expect(live.askedElement(for: ConfirmRequest(category: .delete, summary: "Delete 3 photos", app: "x")) == nil)
     }

@@ -1170,7 +1170,10 @@ final class AppModel: ObservableObject {
 
     func controllerStart(_ text: String) -> String? { controllerAction { try controller.startTask(text) } }
     func controllerStop() -> String? { controllerAction { try controller.stop() } }
-    func controllerAnswer(approved: Bool) -> String? { controllerAction { try controller.answer(approved: approved) } }
+    /// Answers the question `requestId`, the one the owner saw when they tapped.
+    func controllerAnswer(approved: Bool, to requestId: UInt64) -> String? {
+        controllerAction { try controller.answer(approved: approved, to: requestId) }
+    }
     func controllerWatch(_ on: Bool) -> String? {
         controllerAction {
             if on {

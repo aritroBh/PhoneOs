@@ -1,5 +1,6 @@
 import Foundation
 import JarvisCore
+import Synchronization
 import Testing
 @testable import JarvisKit
 
@@ -84,6 +85,46 @@ struct RemoteTaskOwnershipTests {
         #expect(outcome(r) == .success)
     }
 
+    // MARK: - REM-21
+
+    /// The one way there: the call that brings a device's task is also the one in which
+    /// another device, never confirmed, runs out of its ten minutes, and the Keychain does not
+    /// take that change. So the task comes behind a write that fails.
+    @Test("a task that could not start because nothing could be saved does not block the next one")
+    func startBehindAFailedWrite() async throws {
+        let minute: UInt64 = 60_000
+        let now = Mutex<UInt64>(1_000_000)
+        let r = RemoteHarness("own-failed-write", clock: { now.withLock { $0 } })
+        defer { r.cleanUp() }
+        let c = r.controller()
+        try await r.pair(c)
+        r.autoConfirm = false
+        let stranger = r.controller()
+        try await stranger.pair(code: try r.service.openPairing().code, address: .inProcess)
+        try await eventually("the waiting device") { r.service.pendingDevices.count == 1 }
+        // Nine and a half minutes, in which the first device keeps its connection.
+        for _ in 0..<19 {
+            now.withLock { $0 += minute / 2 }
+            let pongs = c.received.filter { $0 == .pong }.count
+            try c.sendUnchecked(.ping)
+            try await eventually("the answer") { c.received.filter { $0 == .pong }.count > pongs }
+        }
+        now.withLock { $0 += minute / 2 + 1 }
+        r.secrets.failWrites.withLock { $0 = true }
+        try c.startTask("Turn off Wi-Fi")
+        try await eventually("the loss") { !c.state.isConnected }
+        #expect(r.service.changesUnsaved && r.base.history.isEmpty && r.base.center.session == nil, "the scenario")
+        #expect(c.state.returnedTask?.text == "Turn off Wi-Fi")
+
+        r.secrets.failWrites.withLock { $0 = false }
+        r.service.tick()
+        c.reconnect()
+        try await eventually("the phone, free") { c.state.canStartTask }
+        try c.startTask("Turn off Wi-Fi")
+        try await eventually("the task") { !r.base.history.isEmpty || r.base.center.session != nil }
+        #expect(c.state.lastRefusal == nil, "\(c.state.entries.map(\.text))")
+    }
+
     // MARK: - REM-14
 
     @Test("after the hub was built again the running task is known: the device sees it and can stop it")
@@ -139,7 +180,7 @@ struct RemoteTaskOwnershipTests {
         c.reconnect()
         try await eventually("the question after off and on") { c.state.canAnswer }
         // And it is this very prompt that the device answers.
-        try c.answer(approved: false)
+        try c.answer(approved: false, to: c.state.question?.requestId)
         #expect(try await value(of: task, "the declined task").outcome.status != .success)
         #expect(r.service.audit.entries.contains { $0.text.hasPrefix("Declined") })
     }
