@@ -1,13 +1,13 @@
 //! The end of a run: whether the screen says again what it said when the task was done.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jarvis_proto::Role;
 use serde::{Deserialize, Serialize};
 
 use super::control::{state, Mark};
 use super::page::{Reading, Sight};
-use super::{is_control, is_empty_field, is_false, messages, name_of, short_hash, Look, Own};
+use super::{is_control, is_empty_field, is_false, name_of, short_hash, texts, Look, Own};
 
 /// Texts that may appear with the last step and still be a message of the page ("Sent", "No
 /// connection to the hub"). More of them are content that was loaded: a list of results is
@@ -26,7 +26,8 @@ const SAME_CONTROLS_PERCENT: usize = 75;
 enum Appeared {
     /// Not kept: the step went to another page, which its title and its controls tell.
     Page,
-    /// A few: whatever else appears is news the model has to read.
+    /// A few: whatever else appears is news the model has to read. A line whose number the
+    /// step changed ("In your basket: 2") is kept without the number, see [`appeared`].
     Texts(Vec<u32>),
     /// Many: content that is another one each time.
     Content,
@@ -56,6 +57,10 @@ pub struct End {
     /// only opens it, or the last step went to the home screen.
     #[serde(default, skip_serializing_if = "is_false")]
     anywhere: bool,
+    /// The steps only led to this page, and it says by itself that it is the one the request
+    /// is about: when it is open already, nothing is left to be done.
+    #[serde(default, skip_serializing_if = "is_false")]
+    told: bool,
 }
 
 fn controls(look: &Look, own: &Own) -> BTreeSet<u32> {
@@ -64,6 +69,36 @@ fn controls(look: &Look, own: &Own) -> BTreeSet<u32> {
         .iter()
         .filter(|e| is_control(&e.role))
         .map(|e| short_hash(e.role.as_str(), &own.button(name_of(e))))
+        .collect()
+}
+
+/// The texts on `after` that did not stand on `before`, each by the hashes one of which has
+/// to be known at the end: as it is, and, when the same line stood there with another
+/// number, without its numbers. What was typed from the request and now stands on the page is
+/// what was wanted, so it is left out when `but_wanted`.
+fn appeared(before: &Look, after: &Look, own: &Own, but_wanted: bool) -> Vec<Vec<u32>> {
+    let line = |t: &str| short_hash("#", &own.button(t));
+    let of = |look: &Look| -> BTreeMap<u32, u32> {
+        look.screen
+            .elements
+            .iter()
+            .flat_map(texts)
+            .map(|t| (short_hash("", &own.message(t)), line(t)))
+            .collect()
+    };
+    let was = of(before);
+    let lines: BTreeSet<u32> = was.values().copied().collect();
+    let wanted: BTreeSet<u32> = own
+        .slots()
+        .map(|slot| short_hash("", &[format!("{{{slot}}}")]))
+        .collect();
+    of(after)
+        .into_iter()
+        .filter(|(text, _)| !was.contains_key(text) && !(but_wanted && wanted.contains(text)))
+        .map(|(text, line)| {
+            let counted = lines.contains(&line).then_some(line);
+            counted.into_iter().chain([text]).collect()
+        })
         .collect()
 }
 
@@ -94,13 +129,19 @@ impl Last<'_> {
 }
 
 impl End {
-    /// The end of a run on `end`; `anywhere`: see [`End::anywhere`]. `None` when it cannot be
-    /// kept: then the model looks at the end each time.
-    pub(crate) fn of(end: &Look, last: Last<'_>, own: &Own, anywhere: bool) -> Option<Self> {
+    /// The end of a run on `end`. `None` when it cannot be kept: then the model looks at the
+    /// end each time. See [`End::anywhere`] and [`End::told`].
+    pub(crate) fn of(
+        end: &Look,
+        last: Last<'_>,
+        own: &Own,
+        anywhere: bool,
+        told: bool,
+    ) -> Option<Self> {
         let moved = last.before.left_for(end);
-        let appeared: Vec<u32> = messages(end, own)
-            .difference(&messages(last.before, own))
-            .copied()
+        let appeared: Vec<u32> = appeared(last.before, end, own, false)
+            .iter()
+            .filter_map(|forms| forms.first().copied())
             .collect();
         let appeared = match (moved, last.risky) {
             (true, false) => Appeared::Page,
@@ -121,7 +162,24 @@ impl End {
             controls: controls.into_iter().collect(),
             appeared,
             anywhere,
+            told,
         })
+    }
+
+    /// For a run that only went somewhere and found there that nothing was to be done: the end
+    /// is right only where the page says exactly the same again. `false`: it says too much.
+    pub(crate) fn only_if_it_says_the_same(&mut self, end: &Look, own: &Own) -> bool {
+        self.page.keep_texts(end, own)
+    }
+
+    /// The app and the title of the page.
+    pub(crate) fn place(&self) -> (String, Option<u64>) {
+        (self.app.clone(), self.page.title)
+    }
+
+    /// See [`End::told`].
+    pub(crate) fn is_told(&self) -> bool {
+        self.told
     }
 
     /// Whether the end shows the state of something the request names.
@@ -145,7 +203,10 @@ impl End {
     /// that was not there and most of those that were, and no message that did not appear
     /// then.
     pub(crate) fn is(&self, look: &Look, last: Last<'_>, own: &Own) -> bool {
-        if !self.is_the_page(look, own) || !self.page.is_in_the_same_state(look, own, true) {
+        if !self.is_the_page(look, own)
+            || !self.page.is_in_the_same_state(look, own, true)
+            || !self.page.says_the_same(look, own)
+        {
             return false;
         }
         let moved = last.before.left_for(look);
@@ -155,16 +216,7 @@ impl End {
         {
             return false;
         }
-        // What was typed from the request and now stands on the page is what was wanted.
-        let wanted: BTreeSet<u32> = own
-            .slots()
-            .map(|slot| short_hash("", &[format!("{{{slot}}}")]))
-            .collect();
-        let new_texts: Vec<u32> = messages(look, own)
-            .difference(&messages(last.before, own))
-            .filter(|t| !wanted.contains(t))
-            .copied()
-            .collect();
+        let new_texts = appeared(last.before, look, own, true);
         let now = controls(look, own);
         let known: BTreeSet<u32> = self.controls.iter().copied().collect();
         let there = now.intersection(&known).count();
@@ -172,7 +224,8 @@ impl End {
         match &self.appeared {
             Appeared::Page => now.is_subset(&known) && enough,
             Appeared::Texts(texts) => {
-                now.is_subset(&known) && enough && new_texts.iter().all(|t| texts.contains(t))
+                let is_known = |forms: &Vec<u32>| forms.iter().any(|t| texts.contains(t));
+                now.is_subset(&known) && enough && new_texts.iter().all(is_known)
             }
             // Results again, not one line that says there are none.
             Appeared::Content => enough && new_texts.len() > MESSAGE_TEXTS / 2,

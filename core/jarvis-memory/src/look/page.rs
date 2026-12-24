@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use jarvis_proto::{Element, Role};
 use serde::{Deserialize, Serialize};
 
-use super::{hash_words, head_of, is_false, is_state, name_of, short_hash, Look, Own};
+use super::{
+    hash_words, head_of, is_empty_field, is_false, is_state, name_of, short_hash, Look, Own, Said,
+};
 use crate::words::{has_number, holds, tokens};
 
 /// What a page looked like: enough to tell it from another page of the app.
@@ -13,7 +15,7 @@ use crate::words::{has_number, holds, tokens};
 pub struct Sight {
     /// Hash of the title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) title: Option<u64>,
+    pub(crate) title: Option<u64>,
     /// Hash of the first text at the top, of a page without a title and only where a wrong
     /// page would do harm (see `Strict`): a greeting or a date changes by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -33,6 +35,52 @@ pub struct Sight {
     /// What was on, off or selected.
     #[serde(default, skip_serializing_if = "States::is_none")]
     states: States,
+    /// The text fields that were filled, as short hashes: with which words of the request, or
+    /// with something else. "Add" was pressed because the item stood in the field already;
+    /// with another text there it would add that.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    fields: BTreeSet<u32>,
+    /// Everything it said, as short hashes, where a routine begins on it with a step that
+    /// does something and neither its title nor the control says for what: the product whose
+    /// "Add to basket" is pressed for "the usual" is told by this alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    texts: Option<BTreeSet<u32>>,
+}
+
+/// The filled text fields of a page: for each the hash of its name with what stands in it, and
+/// that of its name with "something".
+fn filled_fields<'a>(look: &'a Look, own: &'a Own) -> impl Iterator<Item = (&'a str, u32, u32)> {
+    let filled = |e: &&Element| e.role.is_text_input() && !e.secure && !is_empty_field(e);
+    look.screen.elements.iter().filter(filled).map(|e| {
+        let value = e.value.as_deref().unwrap_or_default();
+        // Without its value: a field without a label is not called like what stands in it.
+        let name = own.button(name_of(e)).join(" ");
+        (
+            value,
+            short_hash(&name, &own.kept(value)),
+            short_hash(&name, &["\u{1}".to_owned()]),
+        )
+    })
+}
+
+/// Texts kept of a page (see [`Sight::keep_texts`]). A page that says more is not compared as
+/// a whole.
+const MAX_TEXTS: usize = 40;
+
+/// The names and texts of a page. Numbers that are not the owner's count something and are
+/// left out ("In your basket: 2"), and so is what stands in a field.
+fn all_texts(look: &Look, own: &Own) -> BTreeSet<u32> {
+    look.screen
+        .elements
+        .iter()
+        .flat_map(|e| {
+            let value = e.value.as_deref().filter(|_| !e.role.is_text_input());
+            [Some(name_of(e)), value]
+        })
+        .flatten()
+        .filter(|t| !t.trim().is_empty())
+        .map(|t| short_hash("", &own.button(t)))
+        .collect()
 }
 
 /// What a page is read for.
@@ -201,12 +249,61 @@ impl Sight {
             numbers: shown.numbers.into_iter().collect(),
             values: shown.values.into_iter().collect(),
             states: States::on(look, own, reading),
+            fields: filled_fields(look, own)
+                .map(|(value, text, any)| if own.is_all_of_it(value) { text } else { any })
+                .collect(),
+            texts: None,
         }
+    }
+
+    /// Whether the same fields of `look` are filled, and with the request's words where they
+    /// were.
+    pub(crate) fn is_filled_the_same(&self, look: &Look, own: &Own) -> bool {
+        let now: Vec<(&str, u32, u32)> = filled_fields(look, own).collect();
+        let is_known = |(_, text, any): &(&str, u32, u32)| {
+            self.fields.contains(text) || self.fields.contains(any)
+        };
+        now.len() == self.fields.len() && now.iter().all(is_known)
+    }
+
+    /// Keeps everything `look`, this page, says. `false`: that is too much.
+    pub(crate) fn keep_texts(&mut self, look: &Look, own: &Own) -> bool {
+        self.texts = Some(all_texts(look, own)).filter(|t| t.len() <= MAX_TEXTS);
+        self.texts.is_some()
+    }
+
+    /// Whether `look` says what the page said, where that was kept.
+    pub(crate) fn says_the_same(&self, look: &Look, own: &Own) -> bool {
+        self.texts
+            .as_ref()
+            .is_none_or(|t| *t == all_texts(look, own))
     }
 
     /// Whether `look` shows what was on, off or selected as it was then.
     pub(crate) fn is_in_the_same_state(&self, look: &Look, own: &Own, at_the_end: bool) -> bool {
         self.states.are_on(look, own, at_the_end)
+    }
+
+    /// Whether `look` can only be the page the request is about: its title (or heading) holds
+    /// words of the request, and every one of the request's words in `named` can be seen.
+    pub(crate) fn can_only_be_this(look: &Look, own: &Own, named: &[String]) -> bool {
+        let title = look.title().or_else(|| look.heading().map(str::to_owned));
+        if !title.is_some_and(|t| own.is_mentioned_in(&t)) {
+            return false;
+        }
+        let shown = Shown::on(look, own);
+        named
+            .iter()
+            .flat_map(|t| own.said_by(t))
+            .all(|said| match said {
+                Said::Word(at) => shown.words.contains(&at) || shown.numbers.contains(&at),
+                Said::Value(slot) => shown.values.contains(&slot),
+            })
+    }
+
+    /// Whether the page was an alert or a sheet.
+    pub(crate) fn is_in_front(&self) -> bool {
+        self.front
     }
 
     /// Whether the page shows the state of something the request names.

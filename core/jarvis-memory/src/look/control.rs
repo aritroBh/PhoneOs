@@ -134,7 +134,7 @@ fn others_like(look: &Look, target: &Element) -> (u16, u16) {
 
 /// Whether a control belongs to the page itself and is not one of its contents.
 fn is_fixed(look: &Look, e: &Element) -> bool {
-    e.role == Role::Tab || look.around.bars.binary_search(&e.index).is_ok()
+    e.role == Role::Tab || look.is_in_a_bar(e)
 }
 
 /// Whether nothing on the page is like `e`: then it was not chosen among several.
@@ -244,7 +244,16 @@ pub(crate) fn called(
     own: &Own,
     is_owners: impl Fn(&str) -> bool,
 ) -> String {
-    let name = name_of(e);
+    said_of(name_of(e), only_head, own, is_owners)
+}
+
+/// [`called`] for a control of this name.
+pub(crate) fn said_of(
+    name: &str,
+    only_head: bool,
+    own: &Own,
+    is_owners: impl Fn(&str) -> bool,
+) -> String {
     let part = head_of(name).filter(|_| only_head).unwrap_or(name);
     let ws = words(part);
     let norms: Vec<String> = ws.iter().map(|w| w.norm.clone()).collect();
@@ -495,6 +504,26 @@ pub(crate) fn leads_on(e: &Element, after: &Look) -> bool {
         }),
         _ => e.role != Role::Switch && !e.role.is_menu_item(),
     }
+}
+
+/// Whether the name or the row of `e` holds a word of the request that is more than what
+/// stands on every app's buttons: the control itself says what is meant ("Mom", "Wi-Fi"),
+/// wherever it stands.
+pub(crate) fn says_what_is_meant(look: &Look, e: &Element, own: &Own) -> bool {
+    let common =
+        |w: &str| GENERIC_NAMES.contains(&w) || BUTTON_WORDS.contains(&w) || is_small_word(w);
+    texts_of(look, e).iter().any(|text| {
+        let rest: Vec<String> = tokens(text).into_iter().filter(|w| !common(w)).collect();
+        own.is_mentioned_in(&rest.join(" "))
+    })
+}
+
+/// Whether pressing `e` on `look` only goes back: the button in the navigation bar that is
+/// called Back or like the page it leads to.
+pub(crate) fn goes_back(look: &Look, e: &Element, after: &Look) -> bool {
+    e.role == Role::Button
+        && look.around.title_bar.binary_search(&e.index).is_ok()
+        && (tokens(name_of(e)) == ["back"] || leads_on(e, after))
 }
 
 /// Every text that belongs to a control: its name and its row.

@@ -25,8 +25,8 @@ mod end;
 mod page;
 
 pub(crate) use control::{
-    called, is_called, is_no_choice, is_only_one_called_so, leads_on, named, texts_of, Mark, Named,
-    Seen, Unfound,
+    called, goes_back, is_called, is_no_choice, is_only_one_called_so, leads_on, named, said_of,
+    says_what_is_meant, texts_of, Mark, Named, Seen, Unfound,
 };
 pub(crate) use end::{End, Last};
 pub(crate) use page::{number_appeared, Reading, Sight};
@@ -101,6 +101,11 @@ impl Look {
             .map_or("", |r| r)
     }
 
+    /// Whether `e` stands in a navigation bar, a tab bar or a toolbar.
+    pub(crate) fn is_in_a_bar(&self, e: &Element) -> bool {
+        self.around.bars.binary_search(&e.index).is_ok()
+    }
+
     pub(crate) fn is_twin(&self, e: &Element) -> bool {
         self.around.twins.binary_search(&e.index).is_ok()
     }
@@ -170,6 +175,8 @@ pub(crate) struct Own {
     numbers: Vec<(u16, Vec<String>)>,
     /// Slot and words of each value, the longest first.
     values: Vec<(u32, Vec<String>)>,
+    /// Every word of the key.
+    all: BTreeSet<String>,
 }
 
 impl Own {
@@ -199,6 +206,7 @@ impl Own {
             words,
             numbers: nums,
             values,
+            all: key.split(' ').map(str::to_owned).collect(),
         }
     }
 
@@ -360,6 +368,13 @@ impl Own {
         self.values.is_empty()
             && self.numbers.is_empty()
             && self.words.iter().all(|(_, w)| mentions(&known, w))
+    }
+
+    /// Whether `text` is made of the request's words and values alone.
+    pub(crate) fn is_all_of_it(&self, text: &str) -> bool {
+        let words = self.kept(text);
+        let is_own = |w: &String| self.all.contains(w) || w.starts_with('{');
+        !words.is_empty() && words.iter().all(is_own)
     }
 
     /// Whether `text` holds something of the request.

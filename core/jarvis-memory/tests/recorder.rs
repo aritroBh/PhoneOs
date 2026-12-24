@@ -231,9 +231,10 @@ fn type_without_element_is_pinned_to_the_focused_field() {
     assert_eq!(flow.steps[0].fingerprint, Some(201));
     assert_eq!(flow.intent_key, "say {1}");
     let rp = Replayer::new(flow, Bindings::from([(1, "hello".to_owned())]));
-    // Even if indices differ, the focused field's current index is used.
+    // Even if indices differ, the focused field's current index is used. (What is new says
+    // nothing: "say hello" names no chat, so the page has to say what it said.)
     let mut shifted = thread();
-    shifted.elements.insert(0, el(9, Role::StaticText, "x", 1));
+    shifted.elements.insert(0, el(9, Role::Image, "", 1));
     for (n, e) in shifted.elements.iter_mut().enumerate() {
         e.index = n as u32 + 1;
     }

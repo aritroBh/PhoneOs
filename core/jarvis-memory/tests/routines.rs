@@ -103,8 +103,10 @@ fn a_message_sent_before_does_not_bind_the_next_one() {
     let before = sent("running late", &[]);
     let mut end = sent("running late", &["running late"]);
     end.elements.last_mut().unwrap().frame.y = 430.0;
+    let mut filled = before.clone();
+    filled.elements[1].value = Some("running late".into());
     let mut rec = Recorder::new("text mom running late");
-    for (action, target) in [
+    for (action, target, on) in [
         (
             Action::Type {
                 element: Some(2),
@@ -112,13 +114,14 @@ fn a_message_sent_before_does_not_bind_the_next_one() {
                 submit: false,
             },
             2,
+            &before,
         ),
-        (Action::Tap { element: 3 }, 3),
+        (Action::Tap { element: 3 }, 3, &filled),
     ] {
         rec.record(RecordedStep {
             action,
-            element: before.get(target),
-            screen: &before,
+            element: on.get(target),
+            screen: on,
         });
     }
     rec.ended_on(&Look::plain(&end), "Sent");
@@ -132,6 +135,15 @@ fn a_message_sent_before_does_not_bind_the_next_one() {
     let mut typed = empty.clone();
     typed.elements[1].value = Some("on my way".into());
     assert!(matches!(r.next(&typed), Next::Action(Action::Tap { .. })));
+    // Something else in the field is not what is to be sent.
+    let mut other = typed.clone();
+    other.elements[1].value = Some("half a thought on my way".into());
+    assert_eq!(
+        r.next(&other),
+        Next::Diverged {
+            reason: Divergence::StateChanged
+        }
+    );
     r.done_on(&Look::plain(&typed));
     assert_eq!(r.next(&sent("on my way", &[])), Next::Complete);
 }
@@ -184,7 +196,7 @@ fn a_routine_learns_which_values_it_takes() {
         ("I am stuck in traffic!", true),
         ("bring 2 eggs", false),
         ("be there at 7:30", false),
-        ("hi and call dad", false),
+        ("hugs and kisses", false),
         ("see you in Berlin", false),
         // A day is a time, and one of those was typed above.
         ("see you tomorrow", true),
@@ -196,19 +208,50 @@ fn a_routine_learns_which_values_it_takes() {
         assert_eq!(store.len(), 1, "{task}");
         assert!(store.find(&task).is_some(), "{task}");
     }
-    assert!(store.find("text mom be home by 8, then call Dad").is_some());
+    assert!(store
+        .find("text mom be home by 8, with bread and butter")
+        .is_some());
+
+    // A second request behind the message is never taken for a part of it, however often the
+    // model typed one like it.
+    for message in ["hi and call dad", "home by 8. Turn on the light"] {
+        let task = format!("text mom {message}");
+        store.upsert(record_text_flow(&task, message).unwrap());
+        assert!(store.find(&task).is_none(), "{task}");
+    }
 }
 
-/// A longer way that took a value apart does not teach the shorter one to take it whole.
+/// A message typed whole teaches what a message may hold, also when the way to where it was
+/// typed was another one; one that was taken apart teaches these very words only.
 #[test]
-fn a_kept_routine_takes_only_what_it_was_taught_with() {
+fn a_kept_routine_takes_every_value_that_was_typed_whole() {
     let mut store = FlowStore::new();
     store.upsert(taught());
     let mut other = record_text_flow("text mom see you at 9", "see you at 9").unwrap();
     other.steps.insert(1, other.steps[1].clone());
     assert_eq!(store.upsert(other), UpsertOutcome::Kept);
-    assert!(store.find("text mom see you at 9").is_none());
-    assert!(store.find(TASK).is_some());
+    assert_eq!(store.flows()[0].steps.len(), taught().steps.len());
+    assert!(store.find("text mom see you at 9").is_some());
+    assert!(store.find("text mom hi and call dad").is_none());
+
+    // "dinner" as the title, "at 9" as the time: not one text for one field.
+    let t = thread();
+    let mut rec = Recorder::new("text mom dinner at 9");
+    for text in ["dinner", "at 9"] {
+        rec.record(RecordedStep {
+            action: Action::Type {
+                element: Some(2),
+                text: text.into(),
+                submit: true,
+            },
+            element: t.get(2),
+            screen: &t,
+        });
+    }
+    assert_eq!(
+        rec.finish(true, 1).unwrap().intent_key,
+        "text mom dinner at 9"
+    );
 }
 
 /// Under a skill the instructions and the values decide too.
@@ -467,6 +510,32 @@ fn an_old_store_is_cleaned_when_it_is_loaded() {
     // Cleaned once is clean.
     let again = MemoryStore::from_json(&loaded.to_json().unwrap()).unwrap();
     assert_eq!(again, loaded);
+}
+
+/// Of an old label the owner's own words stay, so that their list of routines still says
+/// what an old one presses.
+#[test]
+fn an_old_label_leaves_the_owners_words() {
+    let store = serde_json::json!({"flows": {"flows": [{
+        "id": "x", "app_bundle_id": "com.apple.MobileSMS", "intent_key": "tell sam {1}",
+        "steps": [
+            {"label": "Sam Carter, See you!", "app_bundle_id": "com.apple.MobileSMS",
+             "action": {"type": "tap"}, "role": "cell"},
+            {"label": "Your card ends in 88", "app_bundle_id": "com.apple.MobileSMS",
+             "action": {"type": "tap"}, "role": "button"},
+            {"label": "Send", "app_bundle_id": "com.apple.MobileSMS",
+             "action": {"type": "tap"}, "role": "button"}
+        ]
+    }]}});
+    let loaded = MemoryStore::from_json(&store.to_string()).unwrap();
+    assert_eq!(
+        describe::steps_of(&loaded.flows.flows()[0]),
+        [
+            "Tap \u{201C}Sam \u{2026}\u{201D} (in com.apple.MobileSMS)",
+            "Tap a button whose name is not kept",
+            "Tap \u{201C}Send\u{201D}",
+        ]
+    );
 }
 
 /// A step from before Jarvis kept what tells whether it still fits opens its app and hands

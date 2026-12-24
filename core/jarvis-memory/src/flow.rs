@@ -172,6 +172,15 @@ pub struct FlowStep {
     /// only a control whose name holds these words, so what the owner reads is what happens.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub called: String,
+    /// The whole name of the target, which older versions stored. Only read: loading a memory
+    /// takes from it what may be kept ([`FlowStep::called`]) and drops it.
+    #[serde(default, skip_serializing)]
+    pub label: String,
+    /// The steps before this one only led to its page, and the page says by itself all that
+    /// they were chosen by (Sam's chat, Wi-Fi's settings). When the app was left there, a
+    /// replay goes on from here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub starts_here: bool,
     /// What the page and the target looked like. `None` for steps recorded before it was
     /// kept: such a step is not replayed (nothing tells whether it still means the same),
     /// unless it opens the app the flow starts in.
@@ -200,6 +209,8 @@ impl FlowStep {
             fingerprint: None,
             role: None,
             called: String::new(),
+            label: String::new(),
+            starts_here: false,
             seen: None,
             app_bundle_id: app_bundle_id.into(),
             action,
@@ -313,16 +324,95 @@ impl Flow {
         (own == self.steps.len(), own)
     }
 
-    /// Whether `other` takes the same steps on the same controls (what the screens looked
-    /// like beside them may differ).
-    pub(crate) fn same_way(&self, other: &Flow) -> bool {
-        self.steps.len() == other.steps.len()
-            && self.steps.iter().zip(&other.steps).all(|(a, b)| {
-                let control = |s: &FlowStep| s.seen.as_ref().and_then(Seen::control);
-                a.action == b.action
-                    && a.role == b.role
-                    && a.app_bundle_id == b.app_bundle_id
-                    && control(a) == control(b)
-            })
+    /// Whether the flow opens its app itself, so that it can begin on the home screen.
+    pub(crate) fn opens_its_app(&self) -> bool {
+        self.steps
+            .first()
+            .is_some_and(|s| matches!(s.action, FlowAction::OpenApp { .. }))
     }
+
+    /// Opens its app the way `other` does, when it was learned with the app in front already.
+    pub(crate) fn open_the_app_like(&mut self, other: &Flow) {
+        let begins_in = self.steps.first().map(|s| s.app_bundle_id.clone());
+        let opens = other.steps.first().filter(
+            |s| matches!(&s.action, FlowAction::OpenApp { app } if Some(app) == begins_in.as_ref()),
+        );
+        if let Some(step) = opens.filter(|_| !self.opens_its_app()) {
+            self.steps.insert(0, step.clone());
+        }
+    }
+
+    /// Takes over which values `other`, learned for the same request in the same app, has seen
+    /// typed whole ([`Flow::takes`]).
+    pub(crate) fn also_takes(&mut self, other: &Flow) {
+        if self.intent_key == other.intent_key && self.app_bundle_id == other.app_bundle_id {
+            for (slot, held) in &other.takes {
+                *self.takes.entry(*slot).or_insert(0) |= held;
+            }
+        }
+    }
+
+    /// Whether `other` takes the same steps on the same controls (what the screens looked
+    /// like beside them may differ, and so may the waits between them).
+    pub(crate) fn same_way(&self, other: &Flow) -> bool {
+        let steps = |f: &Flow| -> Vec<FlowStep> {
+            let is_wait = |s: &FlowStep| matches!(s.action, FlowAction::Wait { .. });
+            f.steps.iter().filter(|s| !is_wait(s)).cloned().collect()
+        };
+        same_steps(&steps(self), &steps(other))
+    }
+
+    /// Whether this flow goes to the page `other` begins on: `other` was learned with the app
+    /// left there, and knows less of the way.
+    pub(crate) fn leads_to_where(&self, other: &Flow) -> bool {
+        let pages = |f: &Flow| -> Vec<(String, Option<u64>)> {
+            let on_screen = f.steps.iter().filter(|s| s.action.acts_on_screen());
+            on_screen
+                .filter_map(|s| Some((s.app_bundle_id.clone(), s.seen.as_ref()?.page.title)))
+                .chain(f.end.iter().map(End::place))
+                .collect()
+        };
+        let (mine, others) = (pages(self), pages(other));
+        match (mine.split_first(), others.first()) {
+            (Some((first, behind)), Some(start @ (_, Some(_)))) => {
+                first != start && behind.contains(start)
+            }
+            _ => false,
+        }
+    }
+
+    /// Where in this flow `other` begins, when `other` was learned with the app left on a
+    /// page this one leads to and can start at ([`FlowStep::starts_here`]): from there on both
+    /// do the same, and this one knows the way there as well.
+    pub(crate) fn begins_in(&self, other: &Flow) -> Option<usize> {
+        let there = other
+            .steps
+            .iter()
+            .position(|s| s.action.acts_on_screen())
+            .unwrap_or(other.steps.len());
+        let rest = other.steps.get(there..)?;
+        let at = self.steps.len().checked_sub(rest.len())?;
+        let told = match self.steps.get(at) {
+            Some(step) => step.starts_here,
+            None => self.end.as_ref().is_some_and(End::is_told),
+        };
+        let longer = self
+            .steps
+            .get(..at)?
+            .iter()
+            .any(|s| s.action.acts_on_screen());
+        (told && longer && same_steps(self.steps.get(at..)?, rest)).then_some(at)
+    }
+}
+
+/// Whether two rows of steps do the same with the same controls.
+fn same_steps(a: &[FlowStep], b: &[FlowStep]) -> bool {
+    let control = |s: &FlowStep| s.seen.as_ref().and_then(Seen::control);
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            a.action == b.action
+                && a.role == b.role
+                && a.app_bundle_id == b.app_bundle_id
+                && control(a) == control(b)
+        })
 }

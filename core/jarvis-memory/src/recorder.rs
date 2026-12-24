@@ -27,14 +27,14 @@ use crate::flow::{
 };
 use crate::intent::{find_span, intent_key, literal_count, match_slotted, slotted_key, MAX_SLOTS};
 use crate::look::{
-    called, is_no_choice, is_only_one_called_so, leads_on, named, number_appeared, texts_of, End,
-    Last, Look, Mark, Named, Own, Reading, Seen, Sight,
+    called, goes_back, is_no_choice, is_only_one_called_so, leads_on, named, number_appeared,
+    says_what_is_meant, texts_of, End, Last, Look, Mark, Named, Own, Reading, Seen, Sight,
 };
 use crate::private::{holds_value, is_private};
 use crate::profile::placeholder_key;
 use crate::request::{
-    asks, moving, names_controls, only_goes, only_searches, only_starts_or_closes, tells_a_number,
-    Request,
+    asks, holds_in_value::SECOND, moving, names_controls, only_goes, only_searches,
+    only_starts_or_closes, tells_a_number, Request,
 };
 use crate::words::{has_number, numbers, tokens};
 
@@ -260,6 +260,50 @@ impl Recorder {
         if !success || self.spoiled.is_some() || self.steps.is_empty() || self.is_private() {
             return None;
         }
+        let this = self.without_the_way_back();
+        this.learned(stamp)
+    }
+
+    /// The steps without the way back from the page the app had been left on (Mum's chat, for
+    /// a message to Sam): the next time that is another page, and where the way back came out
+    /// a routine begins as well as at the front.
+    fn without_the_way_back(mut self) -> Self {
+        let is_wait = |s: &Taken| matches!(s.action, Action::Wait { .. });
+        let brings_up = |s: &Taken| {
+            is_wait(s)
+                || matches!(
+                    s.action,
+                    Action::OpenApp { .. } | Action::OpenUrl { .. } | Action::PressHome
+                )
+        };
+        let first = self.steps.iter().take_while(|s| brings_up(s)).count();
+        let back = |(i, s): &(usize, &Taken)| {
+            is_wait(s)
+                || (matches!(s.action, Action::Tap { .. })
+                    && s.element()
+                        .zip(self.look_after(*i))
+                        .is_some_and(|(e, after)| goes_back(&s.look, e, after)))
+        };
+        let last = self.steps.iter().enumerate().skip(first).take_while(back);
+        let Some(end) = last.last().map(|(i, _)| i + 1) else {
+            return self;
+        };
+        // Going back may be all that was wanted.
+        if end < self.steps.len() {
+            self.steps.drain(first..end);
+            if let Some((at, _)) = &mut self.cut {
+                *at = if *at < end {
+                    first
+                } else {
+                    *at - (end - first)
+                };
+            }
+        }
+        self
+    }
+
+    /// [`Recorder::finish`] for a run that teaches something.
+    fn learned(self, stamp: u64) -> Option<Flow> {
         let typed: Vec<Option<Typed>> = self.steps.iter().map(|s| self.typed(s)).collect();
         // Where the flow ends decides which typed texts are its slots, and the slots decide
         // which names and pages follow a value: settled in rounds, each ending it earlier.
@@ -277,6 +321,7 @@ impl Recorder {
                     key: &key,
                     own: &own,
                     spans: &spans,
+                    before: &steps,
                     at: i,
                 };
                 match plan.learn(step, typed.get(i).and_then(Option::as_ref)) {
@@ -321,12 +366,6 @@ impl Recorder {
             .find(|s| s.target.is_some())
             .or(kept.last())
             .map(|s| s.look.screen.app_bundle_id.clone())?;
-        let trusted = whole && !self.refused;
-        let end = self
-            .end
-            .as_ref()
-            .filter(|_| trusted)
-            .and_then(|(end, _)| self.end_of(&steps, end, own, &key));
         let asks = asks(&key, &self.request)
             || (whole
                 && self.end.as_ref().is_some_and(|(end, summary)| {
@@ -340,13 +379,19 @@ impl Recorder {
                         .collect();
                     tells_a_number(summary, &self.request, &shown)
                 }));
+        let trusted = whole && !self.refused;
+        let end = self
+            .end
+            .as_ref()
+            .filter(|_| trusted)
+            .and_then(|(end, _)| self.end_of(&steps, end, own, &key, asks));
         if !whole {
             let reason = cut.1.text().to_owned();
             steps.push(FlowStep::new("", FlowAction::HandBack { reason }));
         }
         let takes: BTreeMap<u32, u8> = values
             .iter()
-            .map(|(slot, v)| (*slot, self.request.value_holds(v)))
+            .map(|(slot, v)| (*slot, self.request.value_holds(v) & !SECOND))
             .filter(|(_, held)| *held != 0)
             .collect();
         let shown: Vec<(usize, usize)> = spans.iter().map(|(s, e, _)| (*s, *e)).collect();
@@ -363,11 +408,19 @@ impl Recorder {
         })
     }
 
-    /// The end as it is kept, when the steps are what was wanted. A run that only went
-    /// somewhere found there that there was nothing to do ("Wi-Fi is on already"): whether
-    /// that is so the next time only the model can say, unless going there was the request,
-    /// or the page shows the state of what the request names.
-    fn end_of(&self, steps: &[FlowStep], end: &Look, own: &Own, key: &str) -> Option<End> {
+    /// The end as it is kept. A run that only went somewhere found there that there was
+    /// nothing to do ("Wi-Fi is on already"): whether that is so the next time is known only
+    /// when going there was the request, when the page shows the state of what the request
+    /// names, or when it says exactly the same again; else the model looks.
+    /// (A question is always answered by the model; for it the end is only the page.)
+    fn end_of(
+        &self,
+        steps: &[FlowStep],
+        end: &Look,
+        own: &Own,
+        key: &str,
+        asks: bool,
+    ) -> Option<End> {
         let i = steps
             .iter()
             .rposition(|s| !matches!(s.action, FlowAction::Wait { .. }))?;
@@ -404,14 +457,33 @@ impl Recorder {
             role: step.role.as_ref(),
             risky: taken.risk() != RiskCategory::None,
         };
-        let kept = End::of(end, last, own, anywhere)?;
-        let done = there
+        let told = self.only_led_to(steps, end, own, key);
+        let mut kept = End::of(end, last, own, anywhere, told)?;
+        let done = asks
+            || there
             || kept.shows_a_named_state()
             || steps
                 .iter()
                 .enumerate()
                 .any(|(i, s)| self.did_something(i, s, key));
-        done.then_some(kept)
+        (done || kept.only_if_it_says_the_same(end, own)).then_some(kept)
+    }
+
+    /// Whether the first steps, kept as `steps`, only led to the page `look`, and that page
+    /// says by itself all they were chosen by (Sam's chat, Wi-Fi's settings): then it makes no
+    /// difference whether they were taken or the app was left there.
+    fn only_led_to(&self, steps: &[FlowStep], look: &Look, own: &Own, key: &str) -> bool {
+        let named: Vec<String> = self
+            .steps
+            .iter()
+            .take(steps.len())
+            .filter_map(|s| Some(texts_of(&s.look, s.element()?).join(" ")))
+            .collect();
+        steps
+            .iter()
+            .enumerate()
+            .all(|(i, s)| !self.did_something(i, s, key))
+            && Sight::can_only_be_this(look, own, &named)
     }
 
     /// Whether the step `i`, kept as `step`, may have changed something, and did not only
@@ -441,10 +513,9 @@ impl Recorder {
                     .and_then(|s| s.mark.as_ref())
                     .is_some_and(Mark::opens);
                 let led_on = opens
-                    && taken
-                        .element()
-                        .zip(after)
-                        .is_some_and(|(e, after)| leads_on(e, after));
+                    && taken.element().zip(after).is_some_and(|(e, after)| {
+                        leads_on(e, after) || goes_back(&taken.look, e, after)
+                    });
                 !led_on || taken.risk() != RiskCategory::None
             }
         }
@@ -566,6 +637,8 @@ struct Plan<'a> {
     key: &'a str,
     own: &'a Own,
     spans: &'a [(usize, usize, u32)],
+    /// The steps before this one, as they are stored.
+    before: &'a [FlowStep],
     at: usize,
 }
 
@@ -611,17 +684,39 @@ impl Plan<'_> {
             return Err(Why::NotShown);
         }
         let goes_by_head = mark.as_ref().is_some_and(Mark::goes_by_head);
-        Ok(FlowStep {
+        let mut learned = FlowStep {
             fingerprint: target.map(|e| e.fingerprint),
             role: target.map(|e| e.role.clone()),
             called: target
                 .map(|e| called(e, goes_by_head, self.own, is_owners_word))
                 .unwrap_or_default(),
+            starts_here: !self.before.is_empty()
+                && self
+                    .recorder
+                    .only_led_to(self.before, &step.look, self.own, self.key),
             screen_hash_before: screen_signature(&step.look.screen),
             place: step.place.clone(),
             seen: Some(Seen { page, mark }),
             ..FlowStep::new(step.look.screen.app_bundle_id.clone(), action)
-        })
+        };
+        // The first step is taken on the page the app was left on. Pages before it say
+        // nothing about that one, so it has to be told by itself what is meant here.
+        let first = self.before.iter().all(|s| !s.action.acts_on_screen());
+        let told = |e| says_what_is_meant(&step.look, e, self.own);
+        if first
+            && self.recorder.did_something(self.at, &learned, self.key)
+            && !Sight::can_only_be_this(&step.look, self.own, &[])
+            && !target.is_some_and(told)
+        {
+            let kept = learned
+                .seen
+                .as_mut()
+                .is_some_and(|s| s.page.keep_texts(&step.look, self.own));
+            if !kept {
+                return Err(Why::NoPage);
+            }
+        }
+        Ok(learned)
     }
 
     fn action(&self, step: &Taken, typed: Option<&Typed>) -> Result<FlowAction, Why> {

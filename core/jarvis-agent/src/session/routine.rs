@@ -110,8 +110,10 @@ impl Session {
         {
             self.hand_over("the screen could not be read completely", Fit::Unknown);
         }
-        let replayer = self.replay.as_ref()?;
-        match replayer.next_on(&self.current.look()) {
+        let look = self.current.look();
+        let replayer = self.replay.as_mut()?;
+        replayer.go_on_from(&look);
+        match replayer.next_on(&look) {
             Next::Action(action) => Some(self.propose(now, action, Source::Replay)),
             Next::Complete if self.task.wants_answer => {
                 self.hand_over_for(&Divergence::Answer);
@@ -273,19 +275,9 @@ impl Session {
                 }
             }
             (OutcomeStatus::Success, Fit::Missed) => {
-                let retired = flows.record_result(id, false, stamp) == Some(true);
-                match learned {
-                    // The way that worked today takes the place of the one that did not
-                    // fit, unless it knows less of the way.
-                    Some(flow) if flow.intent_key == old.intent_key => {
-                        if retired || flow.reach().0 || !old.reach().0 {
-                            flows.replace(id, flow);
-                        }
-                    }
-                    Some(flow) => {
-                        flows.upsert(flow);
-                    }
-                    None => {}
+                flows.record_result(id, false, stamp);
+                if let Some(flow) = learned {
+                    flows.learn_after_a_miss(id, flow);
                 }
             }
             (OutcomeStatus::Success, Fit::Unknown) => {

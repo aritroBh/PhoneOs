@@ -13,10 +13,10 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use jarvis_proto::{Action, CompactScreen, Element};
+use jarvis_proto::{Action, CompactScreen, Element, Role};
 
 use crate::flow::{Bindings, Flow, FlowAction, FlowStep, FlowText};
-use crate::look::{is_called, Last, Look, Own, Seen, Unfound};
+use crate::look::{is_called, End, Last, Look, Own, Seen, Unfound};
 use crate::profile::profile_placeholder;
 
 /// Why a replay stopped and handed control back to the model. Never an error. No variant
@@ -221,6 +221,58 @@ impl Replayer {
         self.advance();
     }
 
+    /// Leaves out what `look` does not need:
+    ///
+    /// * a wait, when the step behind it fits already;
+    /// * the answer to an alert that did not come this time (a permission is asked once);
+    /// * the app's tab it begins with, when that one is open;
+    /// * the way to a page that is open already, because the app was left there
+    ///   (`FlowStep::starts_here`).
+    ///
+    /// Nothing else: what is left out never did what the task is about, and the step it goes
+    /// on with has to fit like any other.
+    pub fn go_on_from(&mut self, look: &Look) {
+        let was = self.pos;
+        let steps = &self.flow.steps;
+        let behind_waits = |from: usize| {
+            let is_wait = |s: &&FlowStep| matches!(s.action, FlowAction::Wait { .. });
+            from + steps.iter().skip(from).take_while(is_wait).count()
+        };
+        let on_alert = |at: usize| {
+            let seen = steps.get(at).and_then(|s| s.seen.as_ref());
+            seen.is_some_and(|s| s.page.is_in_front())
+        };
+        // The tab the routine begins with is open already.
+        let is_open_tab = |at: usize| {
+            let first = steps.iter().take(at).all(|s| !s.action.acts_on_screen());
+            let tab = steps.get(at).filter(|s| first && s.role == Some(Role::Tab));
+            let mark = tab.and_then(|s| Some((s, s.seen.as_ref()?.mark.as_ref()?)));
+            mark.and_then(|(s, m)| m.find(s.fingerprint, s.role.as_ref(), look, &self.own).ok())
+                .is_some_and(|e| e.selected && look.is_in_a_bar(e))
+        };
+        let mut next = behind_waits(was);
+        let mut places = vec![next];
+        while !look.around.front && (on_alert(next) || is_open_tab(next)) {
+            next = behind_waits(next + 1);
+            places.push(next);
+        }
+        let further = steps.iter().enumerate().skip(next + 1);
+        places.extend(further.filter(|(_, s)| s.starts_here).map(|(i, _)| i));
+        if self.flow.end.as_ref().is_some_and(End::is_told) {
+            places.push(steps.len());
+        }
+        let found = places.into_iter().find(|at| {
+            self.pos = *at;
+            match self.next_on(look) {
+                Next::Action(_) | Next::Complete => true,
+                Next::Diverged { reason } => {
+                    matches!(reason, Divergence::Answer | Divergence::HandBack { .. })
+                }
+            }
+        });
+        self.pos = found.unwrap_or(was);
+    }
+
     /// [`Replayer::next_on`] a screen of which nothing but the element list is known.
     pub fn next(&self, screen: &CompactScreen) -> Next {
         self.next_on(&Look::plain(screen))
@@ -273,7 +325,8 @@ impl Replayer {
         } else if end.is_just_there(look) {
             true
         } else {
-            let before = self.before.as_ref().ok_or(Divergence::EndChanged)?;
+            // Nothing was done when the app was left on the page of the end.
+            let before = self.before.as_ref().unwrap_or(look);
             end.is(
                 look,
                 Last {
@@ -356,6 +409,13 @@ impl Replayer {
                 });
             }
             let seen = step.seen.as_ref().ok_or(Divergence::NotKept)?;
+            // The app's own tabs lead to their pages from wherever it was left.
+            if self.is_start() && step.role == Some(Role::Tab) && !look.around.front {
+                let tab = self.target(step, seen, look)?;
+                if let Some(e) = tab.filter(|e| look.is_in_a_bar(e)) {
+                    return Ok(Action::Tap { element: e.index });
+                }
+            }
             if !seen.page.is_page(look, &self.own) {
                 return Err(Divergence::PageChanged);
             }
@@ -363,7 +423,12 @@ impl Replayer {
             if !seen.page.shows_the_same(look, &self.own, &self.typed()) {
                 return Err(Divergence::PageChanged);
             }
-            if !seen.page.is_in_the_same_state(look, &self.own, false) {
+            if !seen.page.says_the_same(look, &self.own) {
+                return Err(Divergence::PageChanged);
+            }
+            if !seen.page.is_in_the_same_state(look, &self.own, false)
+                || !seen.page.is_filled_the_same(look, &self.own)
+            {
                 return Err(Divergence::StateChanged);
             }
         }

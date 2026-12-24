@@ -270,11 +270,13 @@ fn typing_without_a_field_is_refused_only_when_the_focus_is_on_a_password() {
             vec![
                 el(1, Role::TextField, "Email", 301),
                 el(2, Role::SecureTextField, "Password", 302),
-                el(3, Role::StaticText, "Sign in", 303),
+                el(3, Role::StaticText, "Garden", 303),
             ],
         );
         s.elements[1].secure = true;
         s.elements[focused].focused = true;
+        // Its heading: the page is the one the request is about, whatever else it says.
+        s.elements[2].frame.y = 60.0;
         s
     };
     // Learned on this page before it had a password field, with no field shown as focused.
@@ -282,7 +284,7 @@ fn typing_without_a_field_is_refused_only_when_the_focus_is_on_a_password() {
     before.elements.remove(1);
     before.elements[0].focused = false;
     before.elements[1].index = 2;
-    let mut rec = Recorder::new("sign in as sam");
+    let mut rec = Recorder::new("sign in to garden as sam");
     rec.record(RecordedStep {
         action: Action::Type {
             element: None,

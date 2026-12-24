@@ -8,11 +8,12 @@ use std::collections::BTreeSet;
 use crate::flow::{flow_id_under, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS};
 use crate::intent::{intent_key, is_slotted, match_slotted, renormalize_key};
 use crate::log::{LogEntry, TaskLog};
+use crate::look::{said_of, Own};
 use crate::private::{holds_value, is_private};
 use crate::profile::{Profile, ProfileField};
 use crate::recorder::is_only_a_site;
 use crate::request::{runs_on_from_a_name, Request};
-use crate::words::{holds, tokens};
+use crate::words::{holds, mentions, tokens};
 
 /// Current schema version written by [`MemoryStore::to_json`].
 pub const SCHEMA_VERSION: u32 = 1;
@@ -169,8 +170,9 @@ impl FlowStore {
     /// Adds a flow learned while no other was replayed. With the same intent key, app and
     /// skill it replaces the old one only if it is better: the old one is retired or was
     /// recorded before Jarvis kept what tells whether a step still fits, the new one goes
-    /// further without the model, or as far in no more steps. A flow that is not replaced
-    /// takes over what its values may hold from one that takes the same steps. The id is
+    /// further without the model, or as far in no more steps. One that began where the app had
+    /// been left does not take the place of one that begins at the front. Either way the flow
+    /// that stays may take every value that was typed whole for this request. The id is
     /// recomputed. Over the cap, the least recently used flow (never the one just stored) is
     /// evicted.
     pub fn upsert(&mut self, mut flow: Flow) -> UpsertOutcome {
@@ -178,34 +180,63 @@ impl FlowStore {
         let Some(old) = self.flows.iter_mut().find(|f| f.id == flow.id) else {
             return self.insert(flow, UpsertOutcome::Inserted);
         };
+        flow.open_the_app_like(old);
         if !is_better(&flow, old) {
-            if old.same_way(&flow) {
-                for (slot, held) in &flow.takes {
-                    *old.takes.entry(*slot).or_insert(0) |= held;
-                }
-            }
+            old.also_takes(&flow);
             return UpsertOutcome::Kept;
         }
-        if old.same_way(&flow) {
-            for (slot, held) in &old.takes {
-                *flow.takes.entry(*slot).or_insert(0) |= held;
-            }
-        }
+        flow.also_takes(old);
         *old = flow.clone();
         self.insert(flow, UpsertOutcome::Replaced)
     }
 
-    /// Puts the way that worked today in the place of the flow `old_id`, which was replayed
-    /// for the same request and did not fit: whatever its length, and whatever app it ends
-    /// in. When only the end looked different, both looks are right ones from now on.
+    /// Learns `flow` from a run in which a replay of the flow `old_id` did not fit. The way
+    /// that worked takes the place of the old one, unless
+    ///
+    /// * it leaves more to the model, or
+    /// * it only began further on, on a page the old one leads to: the app was left there
+    ///   today, and will not be the next time.
+    ///
+    /// Once the old one is retired, the new one replaces it in any case. A flow with another
+    /// key is stored beside it.
+    pub fn learn_after_a_miss(&mut self, old_id: &str, flow: Flow) {
+        let Some(old) = self.get(old_id) else {
+            return;
+        };
+        if flow.intent_key != old.intent_key {
+            self.upsert(flow);
+            return;
+        }
+        let further_on = old.leads_to_where(&flow) && old.begins_in(&flow).is_none();
+        let knows_less = !flow.reach().0 && old.reach().0;
+        if old.retired || !(further_on || knows_less) {
+            self.replace(old_id, flow);
+        }
+    }
+
+    /// Puts `flow`, which did the same request, in the place of the flow `old_id`: whatever
+    /// its length, and whatever app it ends in. When only the end looked different, both
+    /// looks are right ones from now on. When the app had been left on a page of the old way,
+    /// the way there is kept.
     pub fn replace(&mut self, old_id: &str, mut flow: Flow) {
         flow.id = flow_id_under(&flow.intent_key, &flow.app_bundle_id, flow.context);
-        if let Some(old) = self.get(old_id).filter(|o| o.same_way(&flow)) {
-            for (slot, held) in &old.takes {
-                *flow.takes.entry(*slot).or_insert(0) |= held;
+        let old = self.get(old_id);
+        if let Some((old, at)) = old.and_then(|o| Some((o, o.begins_in(&flow)?))) {
+            let own = flow.steps.iter().filter(|s| s.action.acts_on_screen());
+            let mut own: Vec<FlowStep> = own.cloned().collect();
+            if let Some(first) = own.first_mut() {
+                first.starts_here = true;
             }
-            if let (Some(a), Some(b)) = (old.end.clone(), flow.end.take()) {
-                flow.end = Some(a.joined_with(b));
+            flow.steps = old.steps.iter().take(at).cloned().chain(own).collect();
+        }
+        if let Some(old) = self.get(old_id) {
+            flow.open_the_app_like(old);
+            flow.also_takes(old);
+            if old.same_way(&flow) {
+                flow.end = match (old.end.clone(), flow.end.take()) {
+                    (Some(a), Some(b)) => Some(a.joined_with(b)),
+                    (_, new) => new,
+                };
             }
         }
         self.flows.retain(|f| {
@@ -320,8 +351,14 @@ fn is_better(new: &Flow, old: &Flow) -> bool {
         .steps
         .iter()
         .any(|s| s.seen.is_none() && s.action.acts_on_screen());
-    if old.retired || cannot_run {
+    if old.retired || cannot_run || new.leads_to_where(old) {
         return true;
+    }
+    if old.leads_to_where(new) {
+        return false;
+    }
+    if new.opens_its_app() != old.opens_its_app() {
+        return new.opens_its_app();
     }
     match (new.reach(), old.reach()) {
         ((true, new), (true, old)) => new <= old,
@@ -331,9 +368,9 @@ fn is_better(new: &Flow, old: &Flow) -> bool {
 }
 
 /// A stored flow without what a flow must not hold. Older versions kept typed codes and
-/// passwords, replies the model had written and labels from screens (the labels are not even
-/// read any more). A flow whose request is private is dropped. One that types a text or opens
-/// an address that is not in its request ends before that step.
+/// passwords, replies the model had written and labels from screens. A flow whose request is
+/// private is dropped. One that types a text or opens an address that is not in its request
+/// ends before that step. Of a label only the owner's own words stay.
 fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
     let private = |text: &str| is_private(text) || holds_value(text, sensitive);
     if private(&flow.intent_key) || private(&flow.request) {
@@ -361,6 +398,14 @@ fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
         let reason = "this text is not kept".to_owned();
         flow.steps
             .push(FlowStep::new("", FlowAction::HandBack { reason }));
+    }
+    let own = Own::new(&flow.intent_key, &Bindings::new());
+    let words: BTreeSet<String> = key.iter().cloned().collect();
+    for step in &mut flow.steps {
+        let label = std::mem::take(&mut step.label);
+        if step.called.is_empty() && !label.is_empty() {
+            step.called = said_of(&label, false, &own, |w| mentions(&words, w));
+        }
     }
     let useful = flow.steps.iter().any(|s| {
         !matches!(

@@ -241,8 +241,15 @@ fn swapped_same_fingerprint_buttons_never_tap_the_wrong_one() {
     // A single element with the fingerprint but another label also diverges.
     let relabelled = screen("app", vec![el(1, Role::Button, "Delete account", 77)]);
     assert!(matches!(rp.next(&relabelled), Next::Diverged { .. }));
-    // Label case/whitespace differences are fine.
-    let ok = screen("app", vec![el(4, Role::Button, " cancel ", 77)]);
+    // Label case/whitespace differences are fine. (The page says what it said: "cancel it"
+    // does not say what, so it is only repeated on the same page.)
+    let ok = screen(
+        "app",
+        vec![
+            el(3, Role::Button, "Delete account", 78),
+            el(4, Role::Button, " cancel ", 77),
+        ],
+    );
     assert_eq!(rp.next(&ok), Next::Action(Action::Tap { element: 4 }));
 }
 

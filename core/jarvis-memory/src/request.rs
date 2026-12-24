@@ -583,6 +583,10 @@ pub(crate) mod holds_in_value {
     pub(crate) const MORE: u8 = 4;
     /// The name of an app, or a name behind a small word ("in Safari").
     pub(crate) const PLACE: u8 = 8;
+    /// A second request behind a joining word or a stop ("running late and turn on the
+    /// light"). Whether it is one, or part of the message, is the model's to say every time:
+    /// a routine never learns to take it.
+    pub(crate) const SECOND: u8 = 16;
 }
 
 /// A request as the routines see it: the task's words and what else decides about the run.
@@ -730,12 +734,13 @@ impl Request {
     /// Whether a routine whose values were made of `taken` may take `value` in its slot
     /// `slot` (the first is 1; none recorded means a plain phrase).
     pub(crate) fn value_fits(&self, value: &str, taken: u8) -> bool {
+        let taken = taken & !holds_in_value::SECOND;
         self.value_holds(value) & !taken == 0
     }
 
     /// What `value` holds beyond a plain phrase ([`holds_in_value`]).
     pub(crate) fn value_holds(&self, value: &str) -> u8 {
-        use holds_in_value::{MORE, NUMBER, PLACE, TIME};
+        use holds_in_value::{MORE, NUMBER, PLACE, SECOND, TIME};
         let ws = words(value);
         let norms: Vec<String> = ws.iter().map(|w| w.norm.clone()).collect();
         let mut out = 0;
@@ -758,8 +763,14 @@ impl Request {
             if number {
                 out |= NUMBER;
             }
+            let asks = |w: Option<&String>| {
+                w.is_some_and(|w| COMMANDS.contains(&w.as_str()) || QUESTIONS.contains(&w.as_str()))
+            };
             if JOINERS.contains(&n) {
                 out |= MORE;
+                if asks(norms.get(i + 1)) {
+                    out |= SECOND;
+                }
             }
             // A comma, full stop or line end inside the value, with more behind it.
             let gap = ws
@@ -768,6 +779,9 @@ impl Request {
                 .unwrap_or_default();
             if gap.contains([',', '.', ';', '!', '?', ':', '\n', '\u{2014}', '\u{2013}']) {
                 out |= MORE;
+                if asks(norms.get(i + 1)) {
+                    out |= SECOND;
+                }
             }
             let link = i.checked_sub(1).and_then(|k| norms.get(k));
             let capital = value
@@ -917,7 +931,8 @@ pub(crate) fn tells_a_number(summary: &str, request: &Request, screen: &[Vec<Str
 
 /// Whether the value of a slot goes on with the name in front of it: "text Anna {1}" and
 /// "Text Anna Smith I quit". A capital right behind a capital reads as one name; "I" does
-/// not. Said in small letters it cannot be told here.
+/// not, and nor does a word of capitals only ("OK"). Said in small letters it cannot be told
+/// here.
 pub(crate) fn runs_on_from_a_name(text: &str, bindings: &Bindings) -> bool {
     let ws = words(text);
     let capital = |w: &crate::words::Word| {
@@ -936,10 +951,12 @@ pub(crate) fn runs_on_from_a_name(text: &str, bindings: &Bindings) -> bool {
         else {
             return false;
         };
+        let letters = |w: &crate::words::Word| text.get(w.start..w.end).unwrap_or_default();
         // The sentence's own first word is written with a capital too.
         at >= 2
             && capital(before)
             && capital(first)
+            && letters(first).chars().any(char::is_lowercase)
             && !["i", "im", "ill", "ive", "id"].contains(&first.norm.as_str())
             && text
                 .get(before.end..first.start)
@@ -970,7 +987,7 @@ pub(crate) fn names_controls(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::holds_in_value::{MORE, NUMBER, PLACE, TIME};
+    use super::holds_in_value::{MORE, NUMBER, PLACE, SECOND, TIME};
     use super::*;
     use crate::intent::intent_key;
 
@@ -1024,14 +1041,17 @@ mod tests {
             ("leave in an hour", TIME),
             ("flights to Berlin in Safari", PLACE),
             ("sushi in google maps", PLACE),
-            ("pizza and order the first one", MORE),
+            ("pizza and order the first one", MORE | SECOND),
+            ("I'm late. Turn on the light", MORE | SECOND),
+            ("home soon, what's for dinner", MORE | SECOND | TIME),
+            ("bread and butter", MORE),
             ("I am here", 0),
             ("I'm almost there, see you", MORE),
             ("see you later", TIME),
             ("call mom when I get home", TIME),
             ("all ingredients for pancakes", TIME),
             ("call me at 9 pm", TIME | NUMBER),
-            ("pizza, then stop", MORE),
+            ("pizza, then stop", MORE | SECOND),
             ("2 eggs", NUMBER),
         ] {
             assert_eq!(r.value_holds(value), want, "{value}");
@@ -1045,6 +1065,7 @@ mod tests {
             ("Text Anna Smith I quit", "Smith I quit", true),
             ("Text Anna running late", "running late", false),
             ("Text Anna I quit", "I quit", false),
+            ("Text Anna OK", "OK", false),
             ("Text Anna I'm late", "I'm late", false),
             ("Search Lamps", "Lamps", false),
             ("text anna smith i quit", "smith i quit", false),

@@ -711,7 +711,9 @@ fn messages_phone(rows: &[&str]) -> Shared<Messages> {
             }
         },
         |m, cmd, s| {
-            if let Some(c) = &mut m.open {
+            if m.open.is_some() && taps(cmd, s, "Back") {
+                m.open = None;
+            } else if let Some(c) = &mut m.open {
                 act_chat(c, cmd, s);
                 let with = c.with.clone();
                 m.sent = c.sent.iter().map(|t| (with.clone(), t.clone())).collect();
@@ -778,6 +780,104 @@ fn a_chat_is_found_by_the_name_the_request_uses() {
         "the first step is the model's: {:#?}",
         memory.flows.flows()
     );
+}
+
+/// Apps stay where they were left. On the page the request is about, the routine goes on; from
+/// any other one the model finds the way, and the routine is as good as before.
+#[test]
+fn a_routine_goes_on_where_the_app_was_left() {
+    let task = "Tell Sam I'm running late";
+    let rows = ["Mum, Dinner?, 10:12", "Sam Carter, See you!, 9:41"];
+    let steps = [
+        tap("Sam Carter, See you!, 9:41"),
+        type_into("Message", "I'm running late"),
+        tap("Send"),
+        done("Told Sam"),
+    ];
+    let left_at = |name: &str| {
+        let (mut phone, state) = messages_phone(&rows);
+        state.borrow_mut().open = Some(chat(name));
+        phone.screen = draw_chat(&chat(name));
+        (phone, state)
+    };
+    let sent = |state: &Rc<RefCell<Messages>>| state.borrow().sent.clone();
+    let to_sam = vec![("Sam Carter".to_owned(), "I'm running late".to_owned())];
+
+    let memory = teach(task, messages_phone(&rows).0, &steps);
+    let (phone, state) = left_at("Sam Carter");
+    let r = go(task, memory, phone, &[]);
+    assert_replayed(&r);
+    assert_eq!(sent(&state), to_sam);
+    assert_eq!(r.confirms.len(), 1, "the send is asked as always");
+
+    // In Mum's chat nothing is typed; the model goes back and on from there.
+    let (phone, state) = left_at("Mum");
+    let mut from_there = vec![tap("Back")];
+    from_there.extend(steps.clone());
+    let r = go(task, saved(r.memory), phone, &from_there);
+    assert_eq!(r.infers(), 5);
+    assert_eq!(sent(&state), to_sam);
+
+    // The next time from the list, as at first.
+    let (phone, state) = messages_phone(&rows);
+    let r = go(task, saved(r.memory), phone, &[]);
+    assert_replayed(&r);
+    assert_eq!(sent(&state), to_sam);
+}
+
+/// A page that only looks like the one of the routine is no place to go on: what the steps
+/// before it chose does not stand there.
+#[test]
+fn a_routine_does_not_go_on_where_the_way_there_is_not_told() {
+    #[derive(Clone)]
+    struct Shop {
+        page: Option<&'static str>,
+        basket: Vec<&'static str>,
+    }
+    let phone = |left_at: Option<&'static str>| {
+        world(
+            Shop {
+                page: left_at,
+                basket: Vec::new(),
+            },
+            |s| {
+                let children = match s.page {
+                    None => vec![bar("Shop"), row(0, "Oat milk"), row(1, "Candles")],
+                    Some(product) => vec![
+                        bar("Details"),
+                        text(product, rect(16.0, 160.0, 200.0, 24.0)),
+                        text(
+                            &format!("In your basket: {}", s.basket.len()),
+                            rect(16.0, 200.0, 300.0, 24.0),
+                        ),
+                        button(0, "Add to basket"),
+                    ],
+                };
+                app("com.example.shop", "Shop", children, false)
+            },
+            |shop, cmd, s| {
+                for product in ["Oat milk", "Candles"] {
+                    if shop.page.is_none() && taps(cmd, s, product) {
+                        shop.page = Some(product);
+                        return;
+                    }
+                }
+                if let Some(product) = shop.page.filter(|_| taps(cmd, s, "Add to basket")) {
+                    shop.basket.push(product);
+                }
+            },
+        )
+    };
+    let task = "Put the usual into my basket";
+    let steps = [tap("Oat milk"), tap("Add to basket"), done("Added")];
+    let memory = teach(task, phone(None).0, &steps);
+    let (p, state) = phone(None);
+    assert_replayed(&go(task, memory.clone(), p, &[]));
+    assert_eq!(state.borrow().basket, ["Oat milk"]);
+    let (p, state) = phone(Some("Candles"));
+    let r = go(task, memory, p, &[fail("another product is open")]);
+    assert_eq!(r.infers(), 1);
+    assert!(state.borrow().basket.is_empty(), "{:?}", r.acts);
 }
 
 /// "Sam's chat" is Sam's, and "the note called ..." names a note.
