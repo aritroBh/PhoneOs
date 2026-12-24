@@ -607,8 +607,10 @@ first device test (spike S1) must confirm the following assumptions:
    envelope (`v, tok, ts, nonce, ct, tag`) is not implemented. A real sealer for the fork
    plugs in through `RequestSealer`. Error code `-32099` is mapped to "pair again" [source].
 3. **Endpoint**: `http://127.0.0.1:8300/rpc` [readme].
-4. **Observation**: `page_source{visible_only: true, max_children: 50}` [readme] returns
-   `source` (text tree) and `format: "text"` [source]. The keyboard comes from
+4. **Observation**: `page_source{visible_only: true, max_children: 50, bundle_id}` [readme]
+   returns `source` (text tree) and `format: "text"` [source]. `bundle_id` is the app that
+   `device_info` named just before: an app that came to the front in between gives an error
+   [source], not its tree under the other's name. The keyboard comes from
    `keyboard.visible` [readme]. When that is missing, the adapter looks for a `Keyboard` line
    in the tree [unverified] and adds a note.
 5. **Foreground app**: from `device_info` → `system.foreground_app` [source: result lists].
@@ -617,9 +619,12 @@ first device test (spike S1) must confirm the following assumptions:
 6. **Orientation**: `device_info.orientation` [readme]. The value strings
    (`portrait`, `landscape_left`, …) are [unverified]. Unknown or missing values become
    portrait, with a note.
-7. **Screen size**: learned once from a screenshot's `point_width/point_height` [source,
-   iCTRL lineage], or from pixels ÷ `scale` [readme]. It can also be configured. The
-   `device_info` size keys were never seen.
+7. **Screen size**: that of the app in the tree's first line, at every look. LoopCtrl keeps a
+   size of its own and cuts a `visible_only` tree with it [source], so `reset` goes before the
+   first look, and when the size has changed (a turned phone) `reset` and a second read. A tree
+   whose first line says no size costs a screenshot (`point_width/point_height` [source, iCTRL
+   lineage], or pixels ÷ `scale` [readme]), unless one is configured. The `device_info` size
+   keys were never seen.
 8. **Screenshot**: base64 `data`, `format`, `pixel_width/pixel_height` [source]. The MIME
    type is taken from the bytes when `format` is absent.
 9. **Units**: `duration` of `long_press`, `drag` and `wait` is assumed to be seconds
