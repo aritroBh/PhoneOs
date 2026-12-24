@@ -510,7 +510,10 @@ private struct OwnersYes: Sendable {
     func allows(_ request: ConfirmRequest) -> Bool {
         if declines.contains(request.category) || Self.never.contains(request.category) { return false }
         guard apps.contains(request.app) else { return false }
-        if request.category == .firstUse { return true }
+        if request.category == .firstUse {
+            // The first link to a site names it: only the test's own pages are part of a task.
+            return !request.summary.hasPrefix("Let Jarvis open") || request.summary.contains("127.0.0.1")
+        }
         if let sources = SystemAppAgentTests.flowSources(request) {
             guard sources.allSatisfy({ source in carrying.contains { source.contains($0) } }) else { return false }
             if request.flowOnly { return true }
