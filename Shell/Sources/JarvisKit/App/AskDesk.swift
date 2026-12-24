@@ -56,8 +56,14 @@ public struct AskDesk {
             case .success: return .startedWorkflow
             case .failure(let refusal): return .refused(refusal.description)
             }
-        case .askArguments(let candidate): return .askArguments(candidate)
-        case .choose(let workflows, let skills): return .choose(workflows: workflows, skills: skills)
+        // Skills and plain words run as tasks, and a task needs a model: without one no sheet asks
+        // for something that would come to nothing. A workflow may need none.
+        case .askArguments(let candidate):
+            if let refusal = center.modelRefusal { return .refused(refusal.description) }
+            return .askArguments(candidate)
+        case .choose(let workflows, let skills):
+            if let refusal = center.modelRefusal, workflows.allSatisfy(runner.waitsForModel) { return .refused(refusal.description) }
+            return .choose(workflows: workflows, skills: skills)
         }
     }
 
