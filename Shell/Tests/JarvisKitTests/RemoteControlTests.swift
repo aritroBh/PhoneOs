@@ -94,7 +94,10 @@ struct RemoteControlTests {
         let r = RemoteHarness(
             "remote-lock-screen",
             rules: ScriptedOwner.Rules(approve: [.firstUse], decline: [.systemSetting, .delete, .sendMessage], yes: true),
-            demoRunner: { _, _ in phone }
+            demoRunner: { _, _ in phone },
+            // The run looks for the unlock three times. Every 2 s, as in the app, that alone
+            // took 6 of the 10 s the wait below allows, and a busy machine used up the rest.
+            configuration: RemoteHarness.quickLockChecks
         )
         defer { r.cleanUp() }
         let paired = try await r.pairDevice("Test Mac")

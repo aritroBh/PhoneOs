@@ -332,7 +332,10 @@ pub fn confirm_event(category: RiskCategory, summary: &str) -> LocalEvent {
 }
 
 pub fn started(task_id: Option<u64>) -> LocalEvent {
-    LocalEvent::SessionStarted { task_id }
+    LocalEvent::SessionStarted {
+        task_id,
+        device_id: None,
+    }
 }
 
 pub fn finished(task_id: Option<u64>, status: OutcomeStatus, summary: &str) -> LocalEvent {
