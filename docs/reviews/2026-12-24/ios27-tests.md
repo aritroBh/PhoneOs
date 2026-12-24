@@ -11,7 +11,7 @@ Run 51668506539 on `77993a9`: iPhone 18 Pro Max simulator, iOS 27.2, Xcode 27. 7
 | SIM-5 | low | The runner's tile says "Not reachable, Not running", the test expects "Not started yet" (`testJarvisFindsTheRunnerThatStartedIt`) | open, install |
 | SIM-6 | medium | Stop on the Live Activity: the run goes from the question back to working before it stops (`testStopOnTheLiveActivityStopsTheRunAndJarvisMaySleepAgain`) | fixed in `07b4245` |
 | SIM-7 | low | The Live Activity's count of questions stands still at 1 (`testTheRealLiveActivityTellsNothingOfTheTaskAndIsNotLeftBehind`) | wrong: the number is the step, not a count of questions, and that task asks both its questions at step 1; the test uses another task since `b0a9167` |
-| SIM-8 | low | The Safari test does not know the new first question about a link | open, tools |
+| SIM-8 | low | The Safari test does not know the new first question about a link | fixed in `0982c28`: it said yes to that question already and failed by SIM-1; now it also checks that the question comes exactly once |
 
 ## What was seen
 
