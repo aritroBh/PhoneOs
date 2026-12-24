@@ -85,6 +85,39 @@ fn stored_keys_are_renormalized_and_slots_survive() {
     assert_eq!(b.get(&1).map(String::as_str), Some("Wi-Fi password"));
 }
 
+/// A key is read back from disk through `renormalize_key`. A filler word inside a two-word
+/// phrase used to hide the phrase until then: the key changed with the first restart, and
+/// the flow learned under it was not found any more.
+#[test]
+fn a_filler_word_inside_a_phrase_does_not_change_the_key_with_a_restart() {
+    assert_eq!(intent_key("Turn, please, off the lights"), "disable lights");
+    assert_eq!(intent_key("log, can you, in to Acme"), "login to acme");
+    // A slot next to the phrase still gets the owner's own words.
+    let b = match_slotted("disable {1}", "turn please off the kitchen lamp").unwrap();
+    assert_eq!(b.get(&1).map(String::as_str), Some("the kitchen lamp"));
+    for (phrase, _) in EQUIVALENT_PHRASES {
+        for filler in FILLER_PHRASES {
+            let t = format!(
+                "now {} {} then",
+                phrase.join(&format!(" {} ", filler.join(" "))),
+                "the"
+            );
+            let key = intent_key(&t);
+            assert_eq!(renormalize_key(&key), key, "{t:?}");
+            assert_eq!(
+                key,
+                intent_key(&format!("now {} then", phrase.join(" "))),
+                "{t:?}"
+            );
+        }
+        // Holds because no filler phrase uses a word of these phrases.
+        assert!(!FILLER_PHRASES
+            .iter()
+            .flat_map(|f| f.iter())
+            .any(|w| phrase.contains(w)));
+    }
+}
+
 #[test]
 fn intent_key_is_idempotent_and_never_contains_braces() {
     for s in ["Text mom {1} hi", "}{", "a{2}b"] {

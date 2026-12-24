@@ -1,6 +1,10 @@
 import SwiftUI
 import UIKit
+// The Live Activity's extension compiles this file too. It does not link JarvisKit; there the
+// palette's source is one of its own files (project.yml).
+#if !JARVIS_ACTIVITY_EXTENSION
 import JarvisKit
+#endif
 
 /// Every colour, radius, size and duration the views use. Quiet graphite UI: colour only
 /// means state, and the one accent ("tally") appears only while Jarvis is acting.

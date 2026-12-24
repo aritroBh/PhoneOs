@@ -72,7 +72,14 @@ struct ControlView: View {
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("control.workflows")
                         }
-                        // [on-device model] row
+                        RowDivider()
+                        NavigationLink {
+                            ModelView()
+                        } label: {
+                            NavRow(icon: .onDeviceModel, title: "On-device model", detail: model.modelScreen.chosenName)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.model")
                         // [native tools] row
                         // [setup] row
                         // [voice background] row
@@ -158,7 +165,6 @@ struct ControlView: View {
                         }
                     }
 
-                    // [on-device model] section
                     BackgroundSection()
                     // [native tools] section
                     // [setup] section

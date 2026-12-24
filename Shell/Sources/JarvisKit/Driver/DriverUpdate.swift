@@ -77,6 +77,8 @@ public struct RunResult: Sendable, Equatable {
     public var endReason: EndReason
     /// What happened to the session's memory.
     public var memory: MemorySaveStatus
+    /// Whether this run taught Jarvis the task: a routine was recorded in it, and saved.
+    public var learned: Bool
     /// Effects the core emitted, including the final `.finished`.
     public var effectCount: Int
     /// `Effect.infer` effects carried out (model calls).
@@ -86,11 +88,12 @@ public struct RunResult: Sendable, Equatable {
 
     /// Creates a result (the driver builds these; apps use it to report a run that could
     /// not start in the same shape).
-    public init(outcome: Outcome, endReason: EndReason, memory: MemorySaveStatus, effectCount: Int, modelCalls: Int,
-                timing: RunTiming = RunTiming()) {
+    public init(outcome: Outcome, endReason: EndReason, memory: MemorySaveStatus, learned: Bool = false, effectCount: Int,
+                modelCalls: Int, timing: RunTiming = RunTiming()) {
         self.outcome = outcome
         self.endReason = endReason
         self.memory = memory
+        self.learned = learned
         self.effectCount = effectCount
         self.modelCalls = modelCalls
         self.timing = timing

@@ -16,7 +16,8 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: time limits in the core count processor time; Swift tests hold back the thing that must not be waited for |
-| N5c | The Swift check was red by chance since `89ebfce`: one test compared JSON whose keys come in random order, one reads a live run's steps before they are all there | first fixed (`e2dc5ea`), second running |
+| N5c | The Swift check was red by chance since `89ebfce`: one test compared JSON whose keys come in random order; the other showed a real bug, a prompt could overtake the step before it and the Live view named the wrong control | both fixed (`e2dc5ea`, `0f1cdf7`) |
+| N7 | The core check gives an answer for every commit: 19 of 31 runs were cut off by their own time limit (FFI-1) | fixed in `664c958` (tests lightly optimised, two jobs, small cache); first run pending |
 | N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | open; both tests passed in the next two runs |
 
 ## Findings of the code review of 2026-12-24
@@ -31,7 +32,11 @@ Each finding has a scenario, a trace and a proposed fix in `docs/reviews/2026-12
 | C4 | Remote control (`remote.md`) | 1 | 14 | running |
 | C5 | Model replies, grammar, prompt (`model-io.md`) | 2 | 10 | running |
 | C6 | Live view (`viewer.md`) | 0 | 7 | running |
-| C7 | Voice; reading the screen; runner; driver; screens; bridge and scripts | | | being reviewed |
+| C7 | Voice (`voice.md`) | 3 | 14 | running |
+| C8 | Runner: coordinates, typing, connection (`runner.md`) | 1 | 9 | open |
+| C9 | Driver and app state (`driver-app.md`) | 2 | 9 | open |
+| C10 | Bridge between Rust and Swift, scripts (`ffi-scripts.md`) | 0 | 5 | first fixed (`664c958`), rest open |
+| C11 | Reading the screen; screens of the app | | | being reviewed |
 
 ## Installing on the phone
 
@@ -75,7 +80,7 @@ Each finding has a scenario, a trace and a proposed fix in `docs/reviews/2026-12
 
 | # | Check | Status |
 |---|---|---|
-| B1 | Jarvis keeps running in the background for as long as a task runs, and not longer | running |
+| B1 | Jarvis keeps running in the background for as long as a task runs, and not longer | landed (`b5b3099`), first Mac build pending |
 | B2 | A phone call, Siri or another app's sound interrupts: Jarvis goes on afterwards or says that it cannot | running |
 | B3 | Live Activity: step count and Stop; never the task's words, the question or screen text on the lock screen | running |
 | B4 | A question while Jarvis is behind another app reaches the owner (notification, Live Activity) | running |

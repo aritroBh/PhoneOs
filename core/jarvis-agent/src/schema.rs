@@ -1,13 +1,11 @@
 //! The canonical action form, described once and exported as a JSON schema, a GBNF grammar
 //! and the one-line examples shown to the model.
 //!
-//! Canonical form: one flat JSON object, an optional `"thought"` string first, then
-//! `"action"` with the action name, then the action's fields in the order of [`ACTIONS`].
-//! For example `{"thought":"open Wi-Fi","action":"tap","element":3}`. The parser accepts
-//! far more than this (see `parser`), but everything the schema and grammar allow parses to
-//! the action it spells.
-
-use serde_json::{json, Map, Value};
+//! Canonical form: one flat JSON object, the `"thought"` string first, then `"action"` with
+//! the action name, then the action's fields in the order of [`ACTIONS`]. For example
+//! `{"thought":"open Wi-Fi","action":"tap","element":3}`. The schema and the grammar allow
+//! exactly this, in this order. The parser accepts far more (see `parser`), but everything
+//! the schema and grammar allow parses to the action it spells.
 
 /// JSON shape of one action field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,15 +26,28 @@ pub(crate) enum FieldKind {
     Object,
 }
 
-/// One field of an action.
+/// Whether a reply must hold a field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Need {
+    /// The action means nothing without it.
+    Always,
+    /// The canonical form holds it. The parser reads a reply without it too: `type` without
+    /// an element goes into the focused field.
+    Written,
+    /// May be left out.
+    Optional,
+}
+
+/// One field of an action. In every action the optional fields come last: llama.cpp makes a
+/// model write a schema's required properties before its optional ones.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FieldSpec {
     /// Canonical key.
     pub name: &'static str,
     /// Value shape.
     pub kind: FieldKind,
-    /// Whether the canonical form requires it.
-    pub required: bool,
+    /// Whether a reply must hold it.
+    pub need: Need,
     /// Other keys small models use for it (the parser accepts these too).
     pub aliases: &'static [&'static str],
 }
@@ -59,13 +70,13 @@ pub(crate) struct ActionSpec {
 const fn field(
     name: &'static str,
     kind: FieldKind,
-    required: bool,
+    need: Need,
     aliases: &'static [&'static str],
 ) -> FieldSpec {
     FieldSpec {
         name,
         kind,
-        required,
+        need,
         aliases,
     }
 }
@@ -82,27 +93,43 @@ const ELEMENT_ALIASES: &[&str] = &[
 const TEXT_ALIASES: &[&str] = &["input", "value", "content", "string"];
 const SUBMIT_ALIASES: &[&str] = &["enter", "press_enter", "press_return", "return"];
 const DIRECTION_ALIASES: &[&str] = &["dir", "to", "way"];
-const ELEMENT_REQ: FieldSpec = field("element", FieldKind::Element, true, ELEMENT_ALIASES);
-const ELEMENT_OPT: FieldSpec = field("element", FieldKind::Element, false, ELEMENT_ALIASES);
-const DIRECTION: FieldSpec = field("direction", FieldKind::Direction, true, DIRECTION_ALIASES);
+const ELEMENT: FieldSpec = field("element", FieldKind::Element, Need::Always, ELEMENT_ALIASES);
+const ELEMENT_TO_TYPE_IN: FieldSpec = field(
+    "element",
+    FieldKind::Element,
+    Need::Written,
+    ELEMENT_ALIASES,
+);
+const ELEMENT_OPT: FieldSpec = field(
+    "element",
+    FieldKind::Element,
+    Need::Optional,
+    ELEMENT_ALIASES,
+);
+const DIRECTION: FieldSpec = field(
+    "direction",
+    FieldKind::Direction,
+    Need::Always,
+    DIRECTION_ALIASES,
+);
 
 /// Every action, in the order the prompt lists them.
 pub(crate) const ACTIONS: &[ActionSpec] = &[
     ActionSpec {
         name: "tap",
         aliases: &["click", "press", "tap_element", "select", "touch"],
-        fields: &[ELEMENT_REQ],
+        fields: &[ELEMENT],
         example: r#"{"action":"tap","element":17}"#,
     },
     ActionSpec {
         name: "long_press",
         aliases: &["longpress", "hold", "press_and_hold", "long_tap"],
         fields: &[
-            ELEMENT_REQ,
+            ELEMENT,
             field(
                 "duration_ms",
                 FieldKind::Millis,
-                false,
+                Need::Optional,
                 &["duration", "ms", "milliseconds"],
             ),
         ],
@@ -120,16 +147,16 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
             "typing",
         ],
         fields: &[
-            ELEMENT_OPT,
-            field("text", FieldKind::Text, true, TEXT_ALIASES),
-            field("submit", FieldKind::Bool, false, SUBMIT_ALIASES),
+            ELEMENT_TO_TYPE_IN,
+            field("text", FieldKind::Text, Need::Always, TEXT_ALIASES),
+            field("submit", FieldKind::Bool, Need::Optional, SUBMIT_ALIASES),
         ],
         example: r#"{"action":"type","element":4,"text":"<text>","submit":false}"#,
     },
     ActionSpec {
         name: "clear",
         aliases: &["clear_text", "erase", "clear_field"],
-        fields: &[ELEMENT_REQ],
+        fields: &[ELEMENT],
         example: r#"{"action":"clear","element":4}"#,
     },
     ActionSpec {
@@ -154,8 +181,8 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
             "tap_coordinates",
         ],
         fields: &[
-            field("x", FieldKind::Fraction, true, &[]),
-            field("y", FieldKind::Fraction, true, &[]),
+            field("x", FieldKind::Fraction, Need::Always, &[]),
+            field("y", FieldKind::Fraction, Need::Always, &[]),
         ],
         example: r#"{"action":"tap_point","x":0.5,"y":0.3}"#,
     },
@@ -171,7 +198,7 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
         fields: &[field(
             "app",
             FieldKind::Text,
-            true,
+            Need::Always,
             &["app_name", "bundle_id", "name", "application"],
         )],
         example: r#"{"action":"open_app","app":"<app name>"}"#,
@@ -182,7 +209,7 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
         fields: &[field(
             "url",
             FieldKind::Text,
-            true,
+            Need::Always,
             &["link", "href", "uri"],
         )],
         example: r#"{"action":"open_url","url":"https://example.com"}"#,
@@ -193,7 +220,7 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
         fields: &[field(
             "ms",
             FieldKind::Millis,
-            false,
+            Need::Optional,
             &["duration_ms", "duration", "milliseconds", "time"],
         )],
         example: r#"{"action":"wait","ms":1000}"#,
@@ -202,11 +229,16 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
         name: "call_tool",
         aliases: &["tool", "use_tool", "run_tool", "tool_call", "calltool"],
         fields: &[
-            field("name", FieldKind::Text, true, &["tool", "tool_name"]),
+            field(
+                "name",
+                FieldKind::Text,
+                Need::Always,
+                &["tool", "tool_name"],
+            ),
             field(
                 "args",
                 FieldKind::Object,
-                false,
+                Need::Optional,
                 &["arguments", "params", "parameters"],
             ),
         ],
@@ -218,7 +250,7 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
         fields: &[field(
             "question",
             FieldKind::Text,
-            true,
+            Need::Always,
             &["text", "message", "prompt", "q"],
         )],
         example: r#"{"action":"ask_user","question":"<question>"}"#,
@@ -242,7 +274,7 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
         fields: &[field(
             "summary",
             FieldKind::Text,
-            false,
+            Need::Optional,
             &["result", "message", "text", "answer", "reason"],
         )],
         example: r#"{"action":"done","summary":"<what was done>"}"#,
@@ -253,7 +285,7 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
         fields: &[field(
             "reason",
             FieldKind::Text,
-            false,
+            Need::Optional,
             &["message", "text", "error", "summary"],
         )],
         example: r#"{"action":"fail","reason":"<why it cannot be done>"}"#,
@@ -285,51 +317,56 @@ pub fn action_examples() -> Vec<&'static str> {
     ACTIONS.iter().map(|a| a.example).collect()
 }
 
-fn field_schema(kind: FieldKind) -> Value {
+fn field_schema(kind: FieldKind) -> String {
     match kind {
-        FieldKind::Element => json!({"type": "integer", "minimum": 1}),
-        FieldKind::Text => json!({"type": "string"}),
-        FieldKind::Bool => json!({"type": "boolean"}),
-        FieldKind::Direction => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
-        FieldKind::Fraction => json!({"type": "number", "minimum": 0, "maximum": 1}),
-        FieldKind::Millis => json!({"type": "integer", "minimum": 0, "maximum": 99_999}),
-        FieldKind::Object => json!({"type": "object"}),
+        // The same five digits as the grammar's `element` rule: without a maximum a runtime
+        // may emit a number no screen has and the parser refuses.
+        FieldKind::Element => r#"{"type":"integer","minimum":1,"maximum":99999}"#.to_owned(),
+        FieldKind::Text => r#"{"type":"string"}"#.to_owned(),
+        FieldKind::Bool => r#"{"type":"boolean"}"#.to_owned(),
+        FieldKind::Direction => {
+            r#"{"type":"string","enum":["up","down","left","right"]}"#.to_owned()
+        }
+        FieldKind::Fraction => r#"{"type":"number","minimum":0,"maximum":1}"#.to_owned(),
+        FieldKind::Millis => r#"{"type":"integer","minimum":0,"maximum":99999}"#.to_owned(),
+        FieldKind::Object => r#"{"type":"object"}"#.to_owned(),
     }
 }
 
 /// JSON schema (draft 2020-12 subset) of the canonical action object: a `oneOf` with one
-/// closed object schema per action. Keys are sorted, so the text is deterministic.
+/// closed object schema per action.
+///
+/// The text is put together by hand because its order is part of what it says. llama.cpp
+/// makes a model write the required properties in the order in which they stand here, then
+/// the optional ones, so the thought and the action come first and every field that a
+/// canonical reply holds is required. A JSON map would sort the keys; whoever sends the
+/// schema on sends this text as it is.
 pub fn action_json_schema() -> String {
-    let variants: Vec<Value> = ACTIONS
+    let variants: Vec<String> = ACTIONS
         .iter()
         .map(|a| {
-            let mut props = Map::new();
-            props.insert(
-                "thought".to_owned(),
-                json!({"type": "string", "maxLength": MAX_THOUGHT_CHARS}),
-            );
-            props.insert("action".to_owned(), json!({"const": a.name}));
-            let mut required = vec![Value::from("action")];
+            let mut properties = vec![
+                format!(r#""thought":{{"type":"string","maxLength":{MAX_THOUGHT_CHARS}}}"#),
+                format!(r#""action":{{"const":"{}"}}"#, a.name),
+            ];
+            let mut required = vec![r#""thought""#.to_owned(), r#""action""#.to_owned()];
             for f in a.fields {
-                props.insert(f.name.to_owned(), field_schema(f.kind));
-                if f.required {
-                    required.push(Value::from(f.name));
+                properties.push(format!(r#""{}":{}"#, f.name, field_schema(f.kind)));
+                if f.need != Need::Optional {
+                    required.push(format!(r#""{}""#, f.name));
                 }
             }
-            json!({
-                "type": "object",
-                "properties": props,
-                "required": required,
-                "additionalProperties": false,
-            })
+            format!(
+                r#"{{"type":"object","properties":{{{}}},"required":[{}],"additionalProperties":false}}"#,
+                properties.join(","),
+                required.join(",")
+            )
         })
         .collect();
-    json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "JarvisAction",
-        "oneOf": variants,
-    })
-    .to_string()
+    format!(
+        r#"{{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"JarvisAction","oneOf":[{}]}}"#,
+        variants.join(",")
+    )
 }
 
 fn gbnf_rule_name(action: &str) -> String {
@@ -352,7 +389,7 @@ fn gbnf_value_rule(kind: FieldKind) -> &'static str {
 /// whitespace beyond single optional spaces.
 pub fn action_gbnf() -> String {
     let mut out = String::new();
-    out.push_str("root ::= \"{\" ws thought? action-body ws \"}\"\n");
+    out.push_str("root ::= \"{\" ws thought action-body ws \"}\"\n");
     out.push_str(&format!(
         "thought ::= \"\\\"thought\\\"\" ws \":\" ws \"\\\"\" char{{0,{MAX_THOUGHT_CHARS}}} \"\\\"\" ws \",\" ws\n"
     ));
@@ -370,11 +407,11 @@ pub fn action_gbnf() -> String {
                 f.name,
                 gbnf_value_rule(f.kind)
             );
-            if f.required {
+            if f.need == Need::Optional {
+                rule.push_str(&format!(" ( {part} )?"));
+            } else {
                 rule.push(' ');
                 rule.push_str(&part);
-            } else {
-                rule.push_str(&format!(" ( {part} )?"));
             }
         }
         out.push_str(&rule);
@@ -400,6 +437,8 @@ pub fn action_gbnf() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lenient::{parse_value, LVal};
+    use serde_json::Value;
 
     #[test]
     fn names_match_proto_action_names() {
@@ -446,6 +485,52 @@ mod tests {
         ];
         let names: Vec<&str> = all.iter().map(Action::name).collect();
         assert_eq!(names, action_names());
+    }
+
+    /// The keys of an object as they stand in the text.
+    fn keys(v: &LVal) -> Vec<&str> {
+        let LVal::Obj(pairs) = v else {
+            panic!("not an object: {v:?}")
+        };
+        pairs.iter().map(|(k, _)| k.as_str()).collect()
+    }
+
+    fn at<'a>(v: &'a LVal, key: &str) -> &'a LVal {
+        let LVal::Obj(pairs) = v else {
+            panic!("not an object: {v:?}")
+        };
+        &pairs.iter().find(|(k, _)| k == key).unwrap().1
+    }
+
+    /// The order in which llama.cpp makes a model write each reply: the required properties
+    /// as they stand in the schema's text, then the optional ones as they stand
+    /// (`json-schema-to-grammar.cpp`, `_build_object_rule`). It has to be the thought, the
+    /// action, then the fields in canonical order: a model that must write the action first
+    /// chooses it before it thinks, and one that must write the text first can leave out the
+    /// field it belongs in.
+    #[test]
+    fn the_schema_text_makes_a_server_write_thought_action_fields() {
+        let text: Vec<char> = action_json_schema().chars().collect();
+        let schema = parse_value(&text).unwrap();
+        let LVal::Arr(variants) = at(&schema, "oneOf") else {
+            panic!("oneOf is not a list")
+        };
+        assert_eq!(variants.len(), ACTIONS.len());
+        for (variant, spec) in variants.iter().zip(ACTIONS) {
+            let properties = keys(at(variant, "properties"));
+            let LVal::Arr(required) = at(variant, "required") else {
+                panic!("{}: required is not a list", spec.name)
+            };
+            let is_required = |k: &str| required.contains(&LVal::Str(k.to_owned()));
+            let (first, last): (Vec<&str>, Vec<&str>) =
+                properties.into_iter().partition(|k| is_required(k));
+            let written: Vec<&str> = first.into_iter().chain(last).collect();
+            let canonical: Vec<&str> = ["thought", "action"]
+                .into_iter()
+                .chain(spec.fields.iter().map(|f| f.name))
+                .collect();
+            assert_eq!(written, canonical, "{}", spec.name);
+        }
     }
 
     #[test]

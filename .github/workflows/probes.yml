@@ -29,7 +29,8 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - { image: macos-26, xcode: "", cache: ios, artifact: ios-qa }
+          # The version the owner's phone runs. iOS 26 was measured before (docs/spikes); to measure
+          # it again add { image: macos-latest, xcode: "", cache: ios, artifact: ios-qa }.
           - { image: xcode-27, xcode: /Applications/Xcode_27.2.app, cache: ios-27, artifact: ios27-qa }
         part:
           - shard: probes-rows

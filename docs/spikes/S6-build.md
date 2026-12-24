@@ -25,7 +25,7 @@ Do this first; S1 needs the installed apps. The guide is `docs/INSTALL.md`; foll
 
 ## Part B: the `.ipa` files (needs a free slot: delete both apps first)
 
-5. Download `jarvis-iphone` from the newest green `ios-build` run and install both files with SideStore, as in the guide.
+5. Download `jarvis-iphone` from the newest `ios27` run and install both files with SideStore, as in the guide. Write down which VPN app you used and whether its steps were right: they come from other users, not from SideStore's guide.
 6. If a file is refused, copy the text. If the runner installs and closes at once, go on with S1 step 2; it may only lack the developer disk image.
 
 | Write down | Result |
