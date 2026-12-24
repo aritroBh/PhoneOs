@@ -228,14 +228,9 @@ targets:
         DEBUG_INFORMATION_FORMAT: dwarf
         # Started by its icon or by devicectl, the runner must use the iPhone's own copy of
         # Apple's test libraries (it comes with the developer disk image, under
-        # /System/Developer); with a copy of Xcode's inside, only Xcode can start it. So on a
-        # device they are left out of the runner's app, and it is told where the iPhone has
-        # them. The list is what Xcode 26 and 27 put in; scripts/check-packages.py finds one
-        # that is missing here, and the scripts take it out.
-        EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]: >-
-          XCTest.framework XCTestCore.framework XCTestSupport.framework XCUIAutomation.framework
-          XCTAutomationSupport.framework XCUnit.framework Testing.framework _Testing_Foundation.framework
-          ResultDataPublisher.framework libXCTestSwiftSupport.dylib lib_TestingInterop.dylib
+        # /System/Developer); with a copy of Xcode's inside, only Xcode can start it. Xcode 26
+        # puts one in and no setting stops it: scripts/device-build.sh and
+        # scripts/install-on-iphone.sh take it out. Here the runner is told where to look.
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
           - "@executable_path/Frameworks"

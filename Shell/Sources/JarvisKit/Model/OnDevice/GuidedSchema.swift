@@ -105,8 +105,16 @@ public indirect enum GuidedSchema: Sendable, Equatable {
             guard fields["additionalProperties"] == .bool(false) else {
                 throw NotExpressible(description: "\(place) is an object that may hold more than it names")
             }
-            let required = Set(fields["required"]?.arrayValue?.compactMap(\.stringValue) ?? [])
-            return .object(try inWritingOrder(properties.keys).map { name in
+            let required = fields["required"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            guard Set(required).count == required.count, required.allSatisfy({ properties[$0] != nil }) else {
+                throw NotExpressible(description: "\(place) requires something that it does not describe")
+            }
+            // The order the model writes them in, which is the order it decides in: a thought is
+            // worth nothing after the decision, and a text needs its field first. The core lists
+            // the required ones in that order and puts the optional ones after them. A JSON
+            // object has no order of its own; no action has two optional ones.
+            let names = required + properties.keys.filter { !required.contains($0) }.sorted()
+            return .object(try names.map { name in
                 let value = properties[name] ?? .null
                 if isAnyObject(value) {
                     return Property(name: name, schema: .text, isOptional: !required.contains(name), note: "A JSON object, written as text")
@@ -121,15 +129,5 @@ public indirect enum GuidedSchema: Sendable, Equatable {
     private static func isAnyObject(_ json: JSONValue) -> Bool {
         guard case .object(let fields) = json else { return false }
         return fields.filter { !passedOver.contains($0.key) } == ["type": "object"]
-    }
-
-    /// The order the model writes them in, which is the order it decides in: the thought (it is
-    /// worth nothing after the decision), the action's name, the element, and the text only
-    /// when its field is settled. A JSON object has no order of its own; the rest is by name.
-    private static func inWritingOrder(_ names: some Sequence<String>) -> [String] {
-        let first = ["thought", "action", "element", "text"]
-        return names.sorted {
-            (first.firstIndex(of: $0) ?? first.count, $0) < (first.firstIndex(of: $1) ?? first.count, $1)
-        }
     }
 }

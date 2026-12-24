@@ -54,8 +54,11 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
     /// Tokens of prompt and reply together that the core plans with. The model is opened
     /// with more room than that (`windowTokens`).
     public let contextTokens: UInt32
-    /// Memory the loaded model takes: the file, what it keeps of the prompt at
-    /// `windowTokens`, and its working buffers.
+    /// Memory iOS counts for the loaded model: what it keeps of the prompt at `windowTokens`,
+    /// its working buffers, and the file's own bytes if the engine copies them. (llama.cpp
+    /// does on a phone's processor unless it is told not to; pages of a file that is only
+    /// mapped are not counted: docs/research/iphone/memory.md.) A model for which this is more
+    /// than iOS allows is not offered, so the number has to fit the engine that is built in.
     public let memoryBytes: Int64
 
     public init(id: String, name: String, note: String, url: URL?, bytes: Int64, sha256: String, licence: String?,
@@ -91,7 +94,9 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
 /// - `contextTokens`: 4,096, the window of every run of that evaluation (its largest prompt
 ///   was 864 tokens).
 /// - `memoryBytes`: the file plus the buffers llama.cpp reported on a Linux computer for a
-///   window of 6,400 tokens and batches of 512, rounded up. Not measured on a phone.
+///   window of 6,400 tokens and batches of 512, rounded up: an engine that copies the
+///   weights. For one that leaves them mapped the file's size has to come off. Not measured
+///   on a phone.
 public enum LocalModelCatalog {
     public static let standard: [LocalModelEntry] = [
         LocalModelEntry(

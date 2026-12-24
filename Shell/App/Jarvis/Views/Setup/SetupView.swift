@@ -135,7 +135,7 @@ struct SetupStateIcon: View {
             switch state {
             case .ready: Image.decorative(.success, size: Theme.iconProminent).foregroundStyle(Theme.connected)
             case .needsOwner: Image.decorative(.warning, size: Theme.iconProminent).foregroundStyle(Theme.warning)
-            case .working: ProgressView().controlSize(.small).tint(Theme.tally)
+            case .working: ProgressView().controlSize(.small).tint(Theme.textSoft)
             case .unavailable: Image.decorative(.remove, size: Theme.iconProminent).foregroundStyle(Theme.textTertiary)
             }
         }
@@ -150,7 +150,7 @@ struct SetupProgressBar: View {
 
     var body: some View {
         ProgressView(value: min(max(progress, 0), 1))
-            .tint(Theme.tally)
+            .tint(Theme.textPrimary)
             .accessibilityHidden(true)
     }
 }

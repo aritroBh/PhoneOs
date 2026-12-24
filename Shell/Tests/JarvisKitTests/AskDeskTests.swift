@@ -83,6 +83,54 @@ struct AskDeskTests {
         #expect(h.center.session == nil)
     }
 
+    /// Skills and plain words run as tasks. Without a model the sheet for their values, or for
+    /// the choice between them, would only lead to the refusal.
+    @Test("without a model no sheet is put in the way of the refusal, but a workflow that needs none still can be chosen")
+    func withoutModel() throws {
+        let why = "No model is installed yet. Choose one in Control, On-device model."
+        let h = AppHarness("ask-no-model", modelProblem: { why })
+        defer { h.cleanUp() }
+        try h.skills.save(SkillDraft(name: "Text someone", triggers: ["text {who} hello", "say hello"]))
+        try h.skills.save(SkillDraft(name: "Network off at home", triggers: ["network off"], instructions: "Turn off Wi-Fi."))
+        try h.skills.save(SkillDraft(name: "Network off at work", triggers: ["network off"], instructions: "Turn off Wi-Fi."))
+        try h.library.save(WorkflowDraft(name: "Night", trigger: TriggerDraft(kind: .phrase, phrase: "goodnight"),
+                                         steps: [StepDraft(kind: .askOwner, text: "Ready?")]))
+        try h.skills.save(SkillDraft(name: "Lights", triggers: ["goodnight"], instructions: "Turn the lights off."))
+        for words in ["Turn off Wi-Fi", "say hello", "network off"] {
+            #expect(desk(h).ask(words) == .refused(why), "\(words)")
+        }
+        guard case .choose(let workflows, let skills) = desk(h).ask("goodnight") else {
+            Issue.record("the workflow could run")
+            return
+        }
+        #expect(workflows.map(\.name) == ["Night"] && skills.count == 1)
+        #expect(h.center.session == nil && h.center.workflow == nil)
+    }
+
+    /// The same for whatever else a task needs; the setup's card says what it is.
+    @Test("with the runner known to be missing no sheet opens; the words stay, and a start still looks for itself")
+    func somethingMissing() async throws {
+        let h = AppHarness("ask-missing", gate: StartGate(StartGateTests.runnerMissing))
+        defer { h.cleanUp() }
+        try h.skills.save(SkillDraft(name: "Text someone", triggers: ["text {who} hello", "say hello"]))
+        try h.skills.save(SkillDraft(name: "Network off at home", triggers: ["network off"], instructions: "Turn off Wi-Fi."))
+        try h.skills.save(SkillDraft(name: "Network off at work", triggers: ["network off"], instructions: "Turn off Wi-Fi."))
+        try h.library.save(WorkflowDraft(name: "Night", trigger: TriggerDraft(kind: .phrase, phrase: "goodnight"),
+                                         steps: [StepDraft(kind: .askOwner, text: "Ready?")]))
+        try h.skills.save(SkillDraft(name: "Lights", triggers: ["goodnight"], instructions: "Turn the lights off."))
+        let desk = AskDesk(workflows: h.library, center: h.center, runner: h.runner, isMissing: { true })
+        for words in ["say hello", "network off"] { #expect(desk.ask(words) == .missing, "\(words)") }
+        #expect(AskDesk.Answer.missing.keepsWords)
+        guard case .choose = desk.ask("goodnight") else {
+            Issue.record("the workflow could run")
+            return
+        }
+        // Plain words go to the start, which looks now: the runner may be there by then.
+        #expect(desk.ask("Turn off Wi-Fi") == .startedTask(note: nil))
+        try await eventually("the start is refused") { h.center.session == nil }
+        #expect(h.history.isEmpty)
+    }
+
     @Test("nothing typed is nothing to refuse aloud")
     func empty() {
         let h = AppHarness("ask-empty")

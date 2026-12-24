@@ -58,7 +58,8 @@ if [ -s "$log.failed" ]; then
     grep -F "$suite/" "$log.tests" | while IFS= read -r test; do
       # No "$" at the end: the test's full identifier carries more after the name.
       pattern="^$(printf '%s' "$test" | sed 's/[][().*+?^$|\\]/\\&/g')"
-      if swift test --skip-build --filter "$pattern" 2>&1 | grep -Eq "Test run with [1-9][0-9]* tests? .*passed"; then
+      # Not `| grep -q`: it stops reading at the first match, and pipefail then calls it a failure.
+      if grep -Eq "Test run with [1-9][0-9]* tests? .*passed" <<<"$(swift test --skip-build --filter "$pattern" 2>&1)"; then
         echo "  ok      $test"
       else
         echo "  FAILED  $test"

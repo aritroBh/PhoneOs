@@ -5,7 +5,7 @@
   measure URL KIND PID        what a step costs with the model at URL (KIND only names the line)
   sample PID CSV              memory every 10 s until killed (PID: llama-server)
   film UDID LOG DIR ROUND     one film per test, following xcodebuild's log
-  table DIR                   the results of every round under DIR as a table (Markdown)
+  table DIR NAME              the results of the rounds DIR/NAME-1, DIR/NAME-2 … as a table
 
 It talks to 127.0.0.1 only and reads nothing but the files it is given.
 """
@@ -180,7 +180,7 @@ def film(udid, log, folder, round_number):
             started = re.search(r"Test Case '-\[\S+ (\w+)\]' started", line)
             if started:
                 end()
-                path = os.path.join(folder, "%s.round-%s.mp4" % (started.group(1), round_number))
+                path = os.path.join(folder, "%s.%s.mp4" % (started.group(1), round_number))
                 recorder[0] = subprocess.Popen(
                     ["xcrun", "simctl", "io", udid, "recordVideo", "--codec", "h264", "--force", path],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -192,11 +192,12 @@ def film(udid, log, folder, round_number):
 # ------------------------------------------------------------------ results
 
 
-def results(root):
+def results(root, run):
     """What RealModelAgentTests attached for every task, with the round it is from."""
     found = []
     for name in sorted(os.listdir(root)):
-        if not name.startswith("round-"):
+        number = re.fullmatch(re.escape(run) + r"-(\d+)", name)
+        if not number:
             continue
         folder = os.path.join(root, name, "attachments")
         manifest = os.path.join(folder, "manifest.json")
@@ -212,17 +213,17 @@ def results(root):
                     continue
                 with open(os.path.join(folder, attachment["exportedFileName"])) as f:
                     result = json.load(f)
-                result["round"] = int(name.split("-")[1])
+                result["round"] = int(number.group(1))
                 found.append(result)
     return found
 
 
-def table(root):
-    rows = results(root)
+def table(root, run):
+    rows = results(root, run)
     if not rows:
         print("No task left a result.")
         return
-    with open(os.path.join(root, "real-tasks.json"), "w") as f:
+    with open(os.path.join(root, run + ".json"), "w") as f:
         json.dump(rows, f, indent=1, sort_keys=True)
     passed = sum(r["passed"] for r in rows)
     print("### Real tasks: %d of %d runs passed\n" % (passed, len(rows)))

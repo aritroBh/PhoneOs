@@ -72,6 +72,9 @@ public final class LocalModelRuntime: Sendable {
     /// The model in memory, if any.
     public var loadedID: String? { state.withLock { $0.loaded?.entry.id } }
 
+    /// How many jobs wait for the model's thread (tests look at it).
+    var waitingJobs: Int { worker.waiting }
+
     // MARK: - Lending
 
     /// Loads `model` (or takes the loaded one) for one task. The task holds it until

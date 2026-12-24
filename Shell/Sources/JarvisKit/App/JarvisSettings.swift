@@ -274,7 +274,9 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// The Live Activity names the app Jarvis works in. Off by default: the lock screen is
     /// read by others. A value that cannot be decoded reads as off.
     public var liveActivityAppName: Bool
-    // [native tools] fields
+    /// Which groups of native tools are on and which Shortcuts Jarvis may run ("Connections").
+    /// Nothing is on by default; what cannot be decoded reads as off.
+    public var connections: ConnectionSettings
     /// How far the owner is in the first run. A value that cannot be used reads as "not
     /// started": it is shown again.
     public var setupProgress: SetupProgress
@@ -321,7 +323,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         onDeviceModel: String? = nil,
         liveActivity: Bool = true,
         liveActivityAppName: Bool = false,
-        // [native tools] parameters
+        connections: ConnectionSettings = ConnectionSettings(),
         setupProgress: SetupProgress = SetupProgress(),
         localNetworkAsked: Bool = false,
         // [voice background] parameters
@@ -331,7 +333,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         self.onDeviceModel = onDeviceModel
         self.liveActivity = liveActivity
         self.liveActivityAppName = liveActivityAppName
-        // [native tools] values
+        self.connections = connections
         self.setupProgress = setupProgress
         self.localNetworkAsked = localNetworkAsked
         // [voice background] values
@@ -383,7 +385,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case onDeviceModel = "on_device_model"
         case liveActivity = "live_activity"
         case liveActivityAppName = "live_activity_app_name"
-        // [native tools] keys
+        case connections
         case setupProgress = "setup_progress"
         case localNetworkAsked = "local_network_asked"
         // [voice background] keys
@@ -438,7 +440,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         onDeviceModel = (try? c.decodeIfPresent(String.self, forKey: .onDeviceModel)) ?? d.onDeviceModel
         liveActivity = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivity)) ?? d.liveActivity
         liveActivityAppName = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivityAppName)) ?? d.liveActivityAppName
-        // [native tools] decoding
+        connections = (try? c.decodeIfPresent(ConnectionSettings.self, forKey: .connections)) ?? d.connections
         setupProgress = (try? c.decodeIfPresent(SetupProgress.self, forKey: .setupProgress)) ?? d.setupProgress
         localNetworkAsked = (try? c.decodeIfPresent(Bool.self, forKey: .localNetworkAsked)) ?? d.localNetworkAsked
         // [voice background] decoding

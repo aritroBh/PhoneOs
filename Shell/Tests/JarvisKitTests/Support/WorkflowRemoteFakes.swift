@@ -147,14 +147,17 @@ final class AppHarness {
     var history: [TaskRecord] { TaskHistoryStore(fileURL: coordinator.paths.history).load() }
 }
 
-/// Polls on the main actor (yielding it between checks) until `condition` holds.
+/// Polls on the main actor (yielding it between checks) until `condition` holds. The limit is
+/// for a test that hangs: with all suites running, the main actor itself can be out of reach
+/// for seconds (10 s were not enough once).
 @MainActor
-func eventually(_ what: String, seconds: Double = 10, _ condition: @MainActor () -> Bool) async throws {
+func eventually(_ what: String, seconds: Double = 30, _ condition: @MainActor () -> Bool) async throws {
     let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1_000))
     while ContinuousClock.now < deadline {
         if condition() { return }
         try await Task.sleep(for: .milliseconds(5))
     }
+    if condition() { return }
     Issue.record("timed out waiting for \(what)")
     throw WaitTimeout()
 }

@@ -71,6 +71,18 @@ struct LocalModelProviderTests {
         #expect(h.engine.threads == [LocalModelRuntime.threadName])
     }
 
+    @Test("the model's thread has its name, however soon it begins")
+    func threadName() async throws {
+        // On Linux a thread that names itself before the call that started it has returned
+        // stays without a name: about 1 of 3,000, so many are made here.
+        var others: Set<String?> = []
+        for _ in 0..<20_000 {
+            let name = try await BlockingWorker(name: "jarvis.named").run { _ in Thread.current.name }
+            if name != "jarvis.named" { others.insert(name) }
+        }
+        #expect(others.isEmpty, "\(others)")
+    }
+
     @Test("an engine error becomes one sentence for the owner")
     func errors() async throws {
         let h = try RuntimeHarness("local-errors") { _ in throw LocalModelError.TooLong(promptTokens: 9_000, limit: 6_144) }
@@ -138,7 +150,7 @@ struct LocalModelStopTests {
         try await waitUntil { h.engine.state.withLock { $0.began } == 1 }
         let second = Task { try await provider.generate(request("second")) }
         // The second is behind the first on the model's thread; it is cancelled there.
-        try await Task.sleep(for: .milliseconds(20))
+        try await waitUntil { h.runtime.waitingJobs == 1 }
         second.cancel()
         await #expect(throws: CancellationError.self) { _ = try await second.value }
         h.engine.gate.open()

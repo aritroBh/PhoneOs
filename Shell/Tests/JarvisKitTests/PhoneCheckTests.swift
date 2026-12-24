@@ -379,11 +379,15 @@ struct SetupServiceTests {
         #expect(rig.runner.looks == 0)
         await rig.setup.becameActive()
         #expect(rig.runner.looks == 0)
+        watch.cancel()
+        await watch.value
         rig.busy = false
         await rig.setup.becameActive()
         #expect(rig.runner.looks == 1)
-        watch.cancel()
-        await watch.value
+        let again = Task { await rig.setup.watch() }
+        try await eventually("the watch looked") { rig.runner.looks > 1 }
+        again.cancel()
+        await again.value
         #expect(SetupService.whileMissing < SetupService.whileReady)
     }
 }
