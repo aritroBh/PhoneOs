@@ -52,7 +52,10 @@ struct SkillLibraryTests {
         let updated = try library.save(draft)
         #expect(updated.summary == "Evening routine")
         #expect(updated.kind == .written)
-        #expect(updated.params.map(\.name) == ["who"], "a declared parameter without a slot is kept")
+        // Was ["who"] ("a declared parameter without a slot is kept"): the skill then asked for
+        // "who" at every use, and no screen could remove it. One that never was a slot stays
+        // (WorkflowReviewTests, `leftBehind`).
+        #expect(updated.params.isEmpty, "a value whose {slot} was removed is still asked for")
 
         try library.setEnabled(false, id: "lights-out")
         let reloaded = SkillLibrary(fileURL: url)
@@ -328,8 +331,11 @@ struct SkillRoutingTests {
         let snapshot = await coordinator.memorySnapshot()
         let memory = await coordinator.memoryJSON()
         let flowIDs = snapshot.flows.map(\.id)
-        let learned = SkillLibrary.learnedFlowIDs(forTasks: ["Delete my account", "Turn off Wi-Fi", "Turn off Wi-Fi"], memoryJSON: memory, flowIDs: flowIDs)
-        #expect(learned["Delete my account"] == nil && learned.count == 1)
+        // Ask's Learned badge asks the same (APP-10): a task that only begins with learned words
+        // is new, and the learned one is found although its key reads "disable wifi".
+        let other = "Turn off Wi-Fi and delete my account"
+        let learned = SkillLibrary.learnedFlowIDs(forTasks: [other, "Delete my account", "Turn off Wi-Fi", "Turn off Wi-Fi"], memoryJSON: memory, flowIDs: flowIDs)
+        #expect(learned[other] == nil && learned["Delete my account"] == nil && learned.count == 1)
         guard let flowID = learned["Turn off Wi-Fi"] else {
             Issue.record("no flow for the task; flows: \(snapshot.flows.map(\.intentKey))")
             return

@@ -1,25 +1,59 @@
 # Skills and workflows: review of 2026-12-24
 
-Reviewer: one pass over the area at commit `625c66f`, line numbers are of that commit. Not checked by a second reader yet: whoever fixes a finding first shows it with a failing test, or writes down why it is wrong.
+Reviewer: one pass over the area at commit `625c66f`, line numbers are of that commit. Not checked by a second reader; whoever fixed a finding showed it with a failing test first.
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| WF-1 | high | The run view cannot be left when a workflow without a task starts while a finished task's result is still on screen | in work (recovery), as APP-3 |
-| WF-2 | high | Looking for learned flows parses the whole memory once per finished task and per flow on the main thread: the app freezes longer the more it has learned | fixed in `c6d4917` |
+| WF-1 | high | The run view cannot be left when a workflow without a task starts while a finished task's result is still on screen | fixed in dea7dee |
+| WF-2 | high | Looking for learned flows parses the whole memory once per finished task and per flow on the main thread: the app freezes longer the more it has learned | fixed in c6d4917 |
 | WF-3 | high | A replayed flow types a number without its sign: the second "Text +491701234567 saying hello" goes to 491701234567, and "20C" replays the flow learned for "-20C" | reported |
-| WF-4 | medium | A scheduled workflow runs twice when something other than the scheduler started it at that time (the Shortcuts automation the app itself recommends, or Run now) | in work (recovery) |
-| WF-5 | medium | Renaming or removing a {slot} in a skill's phrase leaves the old value required for ever: the skill asks for it on every use and no screen can remove it | reported |
-| WF-6 | medium | An "Ask you" step waits for ever: everything else is refused meanwhile, and after one hour even a Yes ends the run as failed | in work (recovery), as APP-4 |
-| WF-7 | low | Slot values of a skill lose their sign and symbols: "+49 170 1234567" becomes "49 170 1234567", "-5" becomes "5" | reported |
-| WF-8 | low | A save, switch-off or delete that could not be written stays in force until the app restarts and then reverts; a second Save makes a second copy that also runs | fixed in `e16d4c1` (a change that was not written is undone, the refusal is thrown); the switch in the list still shows no reason |
-| WF-9 | low | A workflow whose waits add up to an hour is saved without a word and then always fails at the wait | reported |
-| WF-10 | low | Choosing another skill for a step keeps the old skill's values: the step always fails and the form has no field to clear them | reported |
-| WF-11 | low | A switched-off workflow hides the one that is on with the same name from Shortcuts | reported |
-| WF-12 | low | A phrase like "turn {state} the lights" can be saved but never matches "turn off the lights" or "turn on the lights" | reported |
-| WF-13 | low | With "go on after a failure" a failed step is shown as done in the workflow's result | reported |
-| WF-14 | low | After the phone's clock was ahead for a moment, a scheduled workflow stays silent until that date | fixed in `1be5a9d` |
-| WF-15 | low | "Next run" is an hour off across a daylight-saving change | reported |
-| WF-16 | low | With a Buddhist or Japanese system calendar 29 February and 1 March share one schedule slot: the second day's run is skipped | reported |
+| WF-4 | medium | A scheduled workflow runs twice when something other than the scheduler started it at that time (the Shortcuts automation the app itself recommends, or Run now) | fixed in dea7dee |
+| WF-5 | medium | Renaming or removing a {slot} in a skill's phrase leaves the old value required for ever: the skill asks for it on every use and no screen can remove it | fixed in dea7dee |
+| WF-6 | medium | An "Ask you" step waits for ever: everything else is refused meanwhile, and after one hour even a Yes ends the run as failed | fixed in 01928c0 (core) and dea7dee (app) |
+| WF-7 | low | Slot values of a skill lose their sign and symbols: "+49 170 1234567" becomes "49 170 1234567", "-5" becomes "5" | fixed in a2facb7 |
+| WF-8 | low | A save, switch-off or delete that could not be written stays in force until the app restarts and then reverts; a second Save makes a second copy that also runs | fixed in e16d4c1 (the change is undone) and 8ee18aa (the list says why) |
+| WF-9 | low | A workflow whose waits add up to an hour is saved without a word and then always fails at the wait | fixed in a2facb7 |
+| WF-10 | low | Choosing another skill for a step keeps the old skill's values: the step always fails and the form has no field to clear them | fixed in dea7dee |
+| WF-11 | low | A switched-off workflow hides the one that is on with the same name from Shortcuts | fixed in dea7dee |
+| WF-12 | low | A phrase like "turn {state} the lights" can be saved but never matches "turn off the lights" or "turn on the lights" | fixed in a2facb7 |
+| WF-13 | low | With "go on after a failure" a failed step is shown as done in the workflow's result | fixed in dea7dee |
+| WF-14 | low | After the phone's clock was ahead for a moment, a scheduled workflow stays silent until that date | fixed in 1be5a9d |
+| WF-15 | low | "Next run" is an hour off across a daylight-saving change | fixed in dea7dee |
+| WF-16 | low | With a Buddhist or Japanese system calendar 29 February and 1 March share one schedule slot: the second day's run is skipped | fixed in dea7dee |
+
+## How they were fixed, and what was found on the way
+
+None was wrong. WF-2, WF-14 and the store's half of WF-8 were fixed by the work on recovery (c6d4917, 1be5a9d, e16d4c1); every other one was made to fail in a test first. The Swift tests are in `WorkflowReviewTests.swift` unless another file is named, the Rust tests in `core/jarvis-skills/tests`.
+
+| Id | Test | Fixed differently than proposed |
+|---|---|---|
+| WF-1 | `RunCoverTests` (`workflowOverAResult`, `controls`, `shown`), UI test `testWorkflowOverAnOpenResultCanBeLeft` | both proposals, and one cover for both run views instead of two |
+| WF-2 | `learned_flows_reads_the_memory_once_however_many_tasks_there_are`, `learned_flows_reads_the_memory_once_however_many_flows_there_are` (`core/jarvis-ffi/tests/skills.rs`) | the one core call, and off the main actor; a look that ends after a later one began is dropped |
+| WF-4 | `OneRunPerMinuteTests` (seven tests) | the scheduler hears every start itself (`heard`); a second request by the owner is not refused |
+| WF-5 | `removedSlot`, `leftBehind`; `SkillTests.crud` expected the old value to stay | also takes away what an earlier version left behind |
+| WF-6 | `UnansweredQuestionTests`; `a_question_without_an_answer_stops_the_run` | silence is not a "no": the run stops at the question (`NotAnswered`). As a "no", a workflow without a condition would have gone on to its next task with nobody there |
+| WF-7 | `a_value_keeps_the_signs_and_symbols_written_with_it`, `separators_and_closing_marks_stay_out_of_a_value` | a closing ".", "!" and the like stay out as before, "?" and symbols stay in |
+| WF-8 | `FailedLibrarySaveTests` (`StoreRecoveryTests.swift`), `savedTwice` | |
+| WF-9 | `waits_that_use_up_the_time_of_a_run_are_warned_about` | |
+| WF-10 | `anotherSkill`, `slotRemovedLater` | when saving, not when choosing: the owner who goes back to the first skill finds the values again |
+| WF-11 | `find` | one that is off is never found, and the name comes before the id |
+| WF-12 | `a_slot_may_stand_for_one_word_of_an_equivalent_phrase`, `an_equivalent_phrase_is_not_taken_apart_for_a_phrase_of_one_word` | the phrase is compiled a second time; not when its other words are only the slot ("log {what}") |
+| WF-13 | `failedSteps`, `refusedStep` | |
+| WF-14 | `clockRanAhead` (`ScheduleRecoveryTests.swift`), `clockSetBackDoesNotRefire` (`WorkflowTests.swift`, extended) | a minute more than a day ahead counts as fired up to now |
+| WF-15 | `nextRun` | |
+| WF-16 | `localDays` (ten calendars, two years) | |
+
+Near them, each with a test that failed before, except the first, whose old code was in the app and has only a test of the new texts:
+
+- Siri can start a workflow on a locked phone, and its answer (the workflow's name, the task's result) stood on the lock screen. It now says only whether something ran and went well (`ExternalAnswerTests`). Not seen on a phone yet.
+- A step that was refused in the middle of a run (the rules could not be read any more) was shown as done when the workflow goes on after failures (`refusedStep`).
+- A condition that nothing before it can fulfil ("only continue if you said yes" without a question) stopped every run and was saved without a word: the form names it (`conditions_that_can_never_hold_are_warned_about`).
+- A workflow renamed to something else was still found under its old name before the one that has that name now (`find`).
+- A start noticed while the disk was full was forgotten after a relaunch (`fullDisk`).
+
+Looked for and not found: a second run when the schedule, a phrase, Siri and a paired device ask at the same moment (`allAtOnce`), after flying west (`flyingWest`), a run changed by editing, switching off or deleting its workflow (`changedWhileItRuns`), a "yes" that outlives a later question (`a_yes_does_not_outlive_a_later_question`).
+
+Left open: see "Workflows and schedules" under *Known gaps* in `docs/ARCHITECTURE.md`.
 
 ## WF-1. The run view cannot be left when a workflow without a task starts while a finished task's result is still on screen
 

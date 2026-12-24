@@ -388,6 +388,8 @@ private final class Owner {
     private func answer() -> Bool {
         let approve = app.buttons["confirm.approve"].firstMatch
         if approve.exists {
+            // It cannot be used for a moment (`strayTapGuard`): looked at again in the next round.
+            guard approve.isEnabled else { return false }
             let title = text("confirm.title"), chip = text("confirm.category"), place = text("confirm.app")
             let words = ["confirm.subtitle", "confirm.summary", "confirm.element", "confirm.warnings"].map(text).filter { !$0.isEmpty }.joined(separator: " | ")
             let yes = rule.allows(sheet: title, chip: chip, app: place, words: words)

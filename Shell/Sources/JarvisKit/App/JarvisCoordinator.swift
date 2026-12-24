@@ -173,6 +173,8 @@ public final class JarvisCoordinator: Sendable {
     public let approvalFrames: ApprovalFrameStore
     /// Test seam: the runner of a demo run (default `DemoPhone(delay:lockedPolls:)`).
     private let demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?
+    /// Test seam: the model of a demo run for the task's text (default `ScriptedModel`).
+    private let demoModel: (@Sendable (String) -> any ModelProvider)?
     /// Jarvis's own runner for a live run with `JarvisSettings.runnerKind == .jarvis`: the
     /// app passes a factory building `JarvisRunnerClient` over its loopback connector;
     /// `nil` from it (or no factory) means no runner key is set up, and the run does not
@@ -214,7 +216,8 @@ public final class JarvisCoordinator: Sendable {
         )
     }
 
-    /// The designated initialiser; `demoRunner` replaces the demo phone (tests).
+    /// The designated initialiser; `demoRunner` and `demoModel` replace the demo phone and its
+    /// model (tests).
     init(
         paths: JarvisPaths,
         selection: BackendSelection,
@@ -229,6 +232,7 @@ public final class JarvisCoordinator: Sendable {
         viewerFrames: ViewerFrameStore,
         approvalFrames: ApprovalFrameStore,
         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?,
+        demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
         jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil,
         phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)? = nil,
         files: any FileLayer = DiskFiles()
@@ -239,6 +243,7 @@ public final class JarvisCoordinator: Sendable {
         self.phoneModel = phoneModel
         self.approvalFrames = approvalFrames
         self.demoRunner = demoRunner
+        self.demoModel = demoModel
         self.jarvisRunner = jarvisRunner
         self.viewerFrames = viewerFrames
         self.selection = selection
@@ -257,6 +262,9 @@ public final class JarvisCoordinator: Sendable {
             self.tools = registry
         }
     }
+
+    /// How long a question waits for the owner (`DriverConfiguration.humanTimeout`).
+    var humanTimeout: Duration? { configuration.humanTimeout }
 
     public var memoryURL: URL { selection == .demo ? paths.demoMemory : paths.memory }
 
@@ -358,7 +366,7 @@ public final class JarvisCoordinator: Sendable {
             runner = demoRunner?(demoDelay, demoLockedPolls)
                 ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture,
                              page: text == TryIt.task ? .general : .home)
-            baseModel = ScriptedModel(steps: Self.demoScript(for: text))
+            baseModel = demoModel?(text) ?? ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
             do {
@@ -511,10 +519,16 @@ public final class JarvisCoordinator: Sendable {
 }
 
 extension JarvisCoordinator {
-    /// An empty Live view for a run started here (`framesEnabled`: the driver keeps
-    /// real-screen frames for it). Like the model, it shows nothing of Jarvis's own screen.
-    public func makeLiveView(framesEnabled: Bool = false) -> LiveViewModel {
-        LiveViewModel(framesEnabled: framesEnabled, ownApps: agentBundleIds)
+    /// An empty Live view for a run started here under `settings` (`framesEnabled`: the driver
+    /// keeps real-screen frames for it). Like the model, it shows nothing of Jarvis's own
+    /// screen, and nothing of an app the owner denies.
+    public func makeLiveView(settings: JarvisSettings, framesEnabled: Bool = false) -> LiveViewModel {
+        var rules = try? defaultSessionConfig().policy
+        if var policy = rules {
+            settings.apply(to: &policy)
+            rules = policy
+        }
+        return LiveViewModel(framesEnabled: framesEnabled, ownApps: agentBundleIds, rules: rules)
     }
 }
 

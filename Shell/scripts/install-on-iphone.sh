@@ -115,36 +115,40 @@ lacks() { missing="$missing
 # rustup puts its programs there; a Terminal window opened before it does not look for them there.
 export PATH="$PATH:$HOME/.cargo/bin"
 
-rust_targets="aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin"
 
-# What the build needs besides Xcode and Rust, and what can be had without asking: Rust's parts for
-# the iPhone, and xcodegen, which makes the Xcode project (a release pinned by its checksum).
-get_tools() {
-  local rust installed t
-  rust="$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$shell/../core/rust-toolchain.toml")"
-  installed="$(rustup target list --installed --toolchain "$rust" 2>/dev/null || true)"
-  for t in $rust_targets; do
-    if grep -qx "$t" <<<"$installed"; then continue; fi
-    [ "$dry_run" -eq 1 ] || say "Getting Rust $rust for the iPhone ..."
-    quietly rust rustup toolchain install "$rust" --profile minimal --no-self-update --target "${rust_targets// /,}" \
-      || explain "$logs/rust.log" "Rust's parts for the iPhone could not be installed."
-    break
+# have TOOL: whether it is there, on this Mac or fetched before.
+have() {
+  local folder
+  for folder in "$out"/tools/xcodegen-*/xcodegen/bin "$out"/tools/cmake-*/CMake.app/Contents/bin; do
+    if [ -d "$folder" ]; then case ":$PATH:" in *":$folder:"*) ;; *) export PATH="$PATH:$folder" ;; esac; fi
   done
-
-  if find_xcodegen; then return 0; fi
-  [ "$dry_run" -eq 1 ] || say "Getting xcodegen ..."
-  quietly get-xcodegen env RUNNER_TEMP="$out/tools" GITHUB_PATH= "$here/install-xcodegen.sh" || true
-  [ "$dry_run" -eq 1 ] || find_xcodegen \
-    || stop "xcodegen, which makes the Xcode project, could not be fetched." \
-            "Check the internet connection of the Mac. If it stays: install Homebrew from https://brew.sh, then run: brew install xcodegen" "$logs/get-xcodegen.log"
+  command -v "$1" >/dev/null 2>&1
 }
 
-find_xcodegen() { # this Mac's own, or the one fetched before
-  local folder
-  for folder in "$out"/tools/xcodegen-*/xcodegen/bin; do
-    if [ -d "$folder" ]; then export PATH="$PATH:$folder"; fi
-  done
-  command -v xcodegen >/dev/null 2>&1
+# get TOOL WHAT_IT_DOES COMMAND...: fetches a tool that is not there, into Shell/build/iphone/tools.
+get() {
+  local tool="$1" what="$2"
+  shift 2
+  if have "$tool"; then return 0; fi
+  [ "$dry_run" -eq 1 ] || say "Getting $tool ..."
+  quietly "get-$tool" "$@" || true
+  [ "$dry_run" -eq 1 ] || have "$tool" \
+    || stop "$tool, which $what, could not be fetched." \
+            "Check the internet connection of the Mac. If it stays: install Homebrew from https://brew.sh, then run: brew install $tool" "$logs/get-$tool.log"
+}
+
+# What the build needs besides Xcode and Rust, and what can be had without asking the owner.
+# xcodegen and CMake are releases of their makers, pinned by their checksums.
+get_tools() {
+  local rust
+  rust="$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$shell/../core/rust-toolchain.toml")"
+  if ! rustup target list --installed --toolchain "$rust" 2>/dev/null | grep -x aarch64-apple-ios >/dev/null; then
+    [ "$dry_run" -eq 1 ] || say "Getting Rust $rust for the iPhone ..."
+    quietly rust rustup toolchain install "$rust" --profile minimal --no-self-update --target aarch64-apple-ios \
+      || explain "$logs/rust.log" "Rust's parts for the iPhone could not be installed."
+  fi
+  get xcodegen "makes the Xcode project" env RUNNER_TEMP="$out/tools" GITHUB_PATH= "$here/install-xcodegen.sh"
+  get cmake "builds the engine of the model" "$here/install-cmake.sh" "$out/tools"
 }
 
 check_mac() {
@@ -228,20 +232,21 @@ find_iphone() {
       return 0
     fi
     IFS="$tab" read -r state id name <<<"$other" || true
+    local another="For another iPhone: $me --device \"NAME\"."
     if [ "$state" = unpaired ]; then
+      if [ -z "$names" ]; then another=""; else another=" $another"; fi
       stop "the iPhone \"$name\" does not trust this Mac yet." \
-           "Unlock it, tap Trust and enter your passcode.${names:+ For another iPhone: $me --device \"NAME\".} If it does not ask: xcrun devicectl manage pair --device $(printf '%q' "$id")"
+           "Unlock it, tap Trust and enter your passcode.$another If it does not ask: xcrun devicectl manage pair --device $(printf '%q' "$id")"
     elif [ -n "$known" ]; then
-      stop "the iPhone Jarvis was installed on from this Mac, \"$known_name\", is not connected." \
-           "Connect it with a cable and unlock it. For another iPhone: $me --device \"NAME\""
+      stop "the iPhone Jarvis was installed on from this Mac, \"$known_name\", is not connected." "Connect it with a cable and unlock it. $another"
     elif [ "$state" = away ]; then
       stop "the iPhone \"$name\" is known to this Mac but not connected." "Connect it with a cable and unlock it."
     elif [ -n "$wanted_device" ]; then
       stop "no iPhone called \"$wanted_device\" is connected." "Connected:${names:- none}
 Use one of these names, or connect the iPhone and unlock it."
     fi
-    stop "no iPhone is connected with a cable." \
-         "Connect it to this Mac, unlock it, and tap Trust when it asks.${near:+ (On the same Wi-Fi:$near. Such a one is only used when you name it: --device \"NAME\")}"
+    if [ -n "$near" ]; then near=" (On the same Wi-Fi:$near. Such a one is only used when you name it: --device \"NAME\")"; fi
+    stop "no iPhone is connected with a cable." "Connect it to this Mac, unlock it, and tap Trust when it asks.$near"
   fi
   [ "$ready_count" -eq 1 ] || stop "more than one iPhone is connected:$names" "Say which one, by its name or by the id in brackets: $me --device \"NAME\""
 
@@ -477,7 +482,7 @@ build() {
   fi
   # Refused in an earlier run: not asked for again.
   if [ -f "$out/$team.entitlements" ]; then less="$out/$team.entitlements"; fi
-  quietly bootstrap "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
+  quietly bootstrap env JARVIS_DEVICE_ONLY=1 "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
   quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
   xcode_build Jarvis -scheme Jarvis -configuration Release build
   # Release as well: the runner reads whole screens for days, and the app in it is built already.

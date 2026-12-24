@@ -89,6 +89,11 @@ const CONTACT_CARD: &str = fixture!("p5c-contacts-01-no-delete-tree.txt");
 const SAFARI_PAGE: &str = fixture!("p6a-safari-page-01-page-tree.txt");
 const JS_CONFIRM: &str = fixture!("p6a-safari-page-07-js-confirm-tree.txt");
 const JS_PROMPT: &str = fixture!("p6a-safari-page-10-js-prompt-tree.txt");
+/// The same two dialogs on iOS 27.2 (what the owner's phone runs).
+const JS_CONFIRM_27: &str =
+    include_str!("fixtures/ios27_probes/p6a-safari-page-07-js-confirm-tree.txt");
+const JS_PROMPT_27: &str =
+    include_str!("fixtures/ios27_probes/p6a-safari-page-10-js-prompt-tree.txt");
 const SELECT_OPEN: &str = fixture!("p6b-safari-inputs-01-select-tree.txt");
 const DATE_INPUT_OPEN: &str = fixture!("p6b-safari-inputs-04-date-input-tree.txt");
 const FILE_INPUT_OPEN: &str = fixture!("p6b-safari-inputs-07-file-input-tree.txt");
@@ -1315,6 +1320,45 @@ fn f6_javascript_dialogs_are_the_pages() {
         vec![site]
     );
     assert!(asked(&decide(&default_policy(), &a, &s)).is_some());
+}
+
+/// OBS-3 (review of 2026-12-24): the message of a page's dialog is in the text view inside
+/// `StaticText id=SFDialogViewMessageText`, which has no words of its own. It was never
+/// listed, so OK on "Delete your account?" was tapped without a question. Its words now
+/// decide what OK does, and the question quotes them; Cancel stays free.
+#[test]
+fn f6_ok_in_a_pages_dialog_asks_for_what_the_dialog_says() {
+    for (text, was) in [
+        (JS_CONFIRM, "Probe confirm text"),
+        (JS_PROMPT, "Probe prompt text"),
+        (JS_CONFIRM_27, "Probe confirm text"),
+        (JS_PROMPT_27, "Probe prompt text"),
+    ] {
+        for (words, category) in [
+            (
+                "Delete your account? This cannot be undone.",
+                RiskCategory::Delete,
+            ),
+            ("Place your order for $49.99?", RiskCategory::Payment),
+            ("Send $200.00 to Kate Bell?", RiskCategory::Payment),
+        ] {
+            let mut s = parse(text);
+            edit(&mut s.root, &mut |n| {
+                for t in [&mut n.label, &mut n.value] {
+                    if t.as_deref() == Some(was) {
+                        *t = Some(words.to_owned());
+                    }
+                }
+            });
+            let d = decide(&default_policy(), &tap(&s, "OK"), &s);
+            assert_eq!(asked(&d), Some(category), "{words}: {d:?}");
+            assert_eq!(
+                asked(&decide(&default_policy(), &tap(&s, "Cancel"), &s)),
+                None,
+                "{words}"
+            );
+        }
+    }
 }
 
 // ---- F7: confirmations on real trees --------------------------------------------------------

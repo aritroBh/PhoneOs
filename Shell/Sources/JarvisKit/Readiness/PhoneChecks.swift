@@ -56,8 +56,9 @@ public struct RoomCheck: ReadinessCheck {
         case .partOfIOS:
             return .ready("Apple's model is part of iOS and takes no extra room.")
         case .file(let storage, let memory):
-            if let limit = room.memoryLimit, limit < memory {
-                return .needsOwner("The model needs \(gigabytes: memory, up: true) of memory, and iOS gives Jarvis only \(gigabytes: limit).",
+            // (The library's rule: some of the limit is kept free, and Jarvis needs some itself.)
+            if let limit = room.memoryLimit.map(ModelMemory.room(under:)), limit < memory {
+                return .needsOwner("The model needs \(gigabytes: memory, up: true) of memory, and iOS leaves Jarvis only \(gigabytes: limit) for one.",
                                    SetupAction("Choose another model", .page(.model)))
             }
             guard storage > 0 else { return .ready("The model has its room.") }

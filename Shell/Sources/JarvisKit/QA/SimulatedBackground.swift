@@ -177,6 +177,8 @@ public final class SimulatedNotices: NoticePort {
         public var shown: Set<OwnerNotice> = []
         /// Waiting for their time.
         public var waiting: [OwnerNotice: Duration] = [:]
+        /// Every one shown at once so far, in order.
+        public var alerts: [OwnerNotice] = []
         /// Every call, in order: "post needsYourOK", "post interrupted in 60 s", "remove …".
         public var log: [String] = []
     }
@@ -195,7 +197,12 @@ public final class SimulatedNotices: NoticePort {
             s.log.append("post \(notice)" + (wait > .zero ? " in \(wait.components.seconds) s" : ""))
             s.shown.remove(notice)
             s.waiting[notice] = nil
-            if wait > .zero { s.waiting[notice] = wait } else { s.shown.insert(notice) }
+            if wait > .zero {
+                s.waiting[notice] = wait
+            } else {
+                s.shown.insert(notice)
+                s.alerts.append(notice)
+            }
         }
     }
 

@@ -56,6 +56,11 @@ public struct ModelFiles: Sendable, Equatable {
         ModelFile.setAttributes(piece(id))
     }
 
+    /// Whether what `request` asks for has arrived, complete.
+    func holds(_ request: ModelPieceRequest) -> Bool {
+        ModelFile.size(piece(request.id)) == Int64(request.range.count)
+    }
+
     /// Deletes every folder in `incoming` that is not one of `runs`.
     func removeStrays(keeping runs: Set<String>) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: incoming.path)) ?? []

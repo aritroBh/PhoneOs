@@ -80,6 +80,7 @@ struct RemoteControlView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pairing, onDismiss: { model.cancelPairing() }) {
             PairingSheet()
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
