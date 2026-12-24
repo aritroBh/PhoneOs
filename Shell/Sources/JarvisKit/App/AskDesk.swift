@@ -16,23 +16,33 @@ public struct AskDesk {
         case askArguments(SkillCandidate)
         /// Nothing runs, and why. `nil`: there was nothing to start.
         case refused(String?)
+        /// Nothing runs: something a task needs is missing. The setup says what, with the
+        /// button that fixes it.
+        case missing
 
         /// Whether the words stay where they were typed. They do when nothing came of them:
         /// the owner may want to send them again once the reason is gone.
         public var keepsWords: Bool {
-            if case .refused = self { return true }
-            return false
+            switch self {
+            case .refused, .missing: true
+            case .startedTask, .startedWorkflow, .choose, .askArguments: false
+            }
         }
     }
 
     private let workflows: WorkflowLibrary
     private let center: TaskCenter
     private let runner: WorkflowRunner
+    private let isMissing: @MainActor () -> Bool
 
-    public init(workflows: WorkflowLibrary, center: TaskCenter, runner: WorkflowRunner) {
+    /// `isMissing`: whether something a task needs is known to be missing (`ReadinessReport`).
+    /// It only keeps a sheet from opening in vain; every start looks for itself.
+    public init(workflows: WorkflowLibrary, center: TaskCenter, runner: WorkflowRunner,
+                isMissing: @escaping @MainActor () -> Bool = { false }) {
         self.workflows = workflows
         self.center = center
         self.runner = runner
+        self.isMissing = isMissing
     }
 
     public func ask(_ text: String) -> Answer {
@@ -56,12 +66,14 @@ public struct AskDesk {
             case .success: return .startedWorkflow
             case .failure(let refusal): return .refused(refusal.description)
             }
-        // Skills and plain words run as tasks, and a task needs a model: without one no sheet asks
-        // for something that would come to nothing. A workflow may need none.
+        // Skills and plain words run as tasks, and a task needs a model and more: without them no
+        // sheet asks for something that would come to nothing. A workflow may need none.
         case .askArguments(let candidate):
+            if isMissing() { return .missing }
             if let refusal = center.modelRefusal { return .refused(refusal.description) }
             return .askArguments(candidate)
         case .choose(let workflows, let skills):
+            if isMissing(), workflows.allSatisfy(\.runsTasks) { return .missing }
             if let refusal = center.modelRefusal, workflows.allSatisfy(runner.waitsForModel) { return .refused(refusal.description) }
             return .choose(workflows: workflows, skills: skills)
         }

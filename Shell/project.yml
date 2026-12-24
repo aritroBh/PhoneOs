@@ -129,7 +129,6 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
               - jarvis-return
-        # [setup] keys
         # [voice background] keys
     settings:
       base:
@@ -158,7 +157,6 @@ targets:
       # [on-device model] dependencies
       # Embedded in the app (PlugIns/JarvisActivity.appex).
       - target: JarvisActivity
-      # [setup] dependencies
       # [voice background] dependencies
 
   # The Live Activity with the Dynamic Island, the two controls and the Lock Screen widget: one
