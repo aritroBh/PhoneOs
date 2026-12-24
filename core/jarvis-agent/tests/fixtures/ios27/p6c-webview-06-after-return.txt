@@ -1,0 +1,97 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: WKWebView after the runner's Return: did the page change to the form's answer ("Probe form received")?
+capture 06 (after-return): the raw tree of dev.jarvis.app by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 6: dev.jarvis.app
+screen 440x956 pt, keyboard hidden
+nodes 85, XCUITest snapshot 166 ms
+types without a core role: Other×60
+note: probe round 3 p6c-webview, capture 06: after-return
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Jarvis" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          NavigationBar id=Web view {{0, 62}, {440, 54}}
+                            Button "Fact probes 3" id=BackButton {{20, 62}, {44, 44}}
+                            StaticText "Web view" {{20, 67.7}, {151.7, 40.7}}
+                            StaticText "Web view" {{181.7, 73.7}, {76.3, 20.7}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              Other(Other) {{0, 0}, {440, 956}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  StaticText "Host chrome" id=probe3.web.chrome {{16, 116}, {102.3, 20.3}}
+                                  Button "Host button 0" id=probe3.web.hostbutton {{319, 116}, {105, 20.3}}
+                                  WebView {{0, 144.3}, {440, 728.7}}
+                                    WebView {{0, 144.3}, {440, 728.7}}
+                                      Other(Other) {{0, 144.3}, {440, 728.7}}
+                                        Other(Other) {{0, 823}, {440, 50.0}}
+                                      WebView {{0, 144.3}, {440, 728.7}}
+                                        Other(Other) {{0, 0}, {440, 728}}
+                                          Other(Other) {{0, 0}, {440, 728}}
+                                            Other(Other) {{0, 144}, {440, 728}}
+                                              Other(Other) "Received" {{0, 144}, {440, 729.7}}
+                                                Other(Other) "Probe form received" value="1" {{20, 168.0}, {400, 45.0}}
+                                                  StaticText "Probe form received" value="Probe form received" {{20, 168.0}, {335, 45.0}}
+                                      Other(Other) {{0, 144.3}, {440, 728.7}}
+                                        Other(Other) {{0, 823}, {440, 50.0}}
+                                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 144.3}, {30, 728.7}}
+                                        Other(Other) {{434, 386.0}, {3, 484.0}}
+                                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{0, 840}, {440, 30}}
+                                        Other(Other) {{3, 867}, {434, 3}}
+                                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 144.3}, {30, 728.7}}
+                                        Other(Other) {{434, 386.0}, {3, 484.0}}
+                                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{0, 840}, {440, 30}}
+                                        Other(Other) {{3, 867}, {434, 3}}
+                          Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 873}, {440, 83}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    TabBar "Tab Bar" {{0, 873}, {440, 83}}
+                      Other(Other) {{21, 873}, {398, 62}}
+                        Other(Other) {{21, 873}, {89.7, 54}}
+                        Other(Other) {{21, 873}, {398, 62}}
+                          Button "Playground" id=hand.tap {{25, 877}, {89.7, 54}} [selected]
+                            Image "Hand tapping, filled" id=hand.tap.fill {{56.7, 880.3}, {26.3, 30}}
+                          Button "Ask" id=message {{100.1, 877}, {89.7, 54}}
+                            Image "message" id=message.fill {{129.4, 883}, {30.7, 26}}
+                          Button "Skills" id=sparkles {{175.2, 877}, {89.7, 54}}
+                            Image "sparkle" id=sparkles {{206.8, 881}, {26, 30}}
+                          Button "Apps" id=square.grid.2x2 {{250.3, 877}, {89.7, 54}}
+                            Image "grid 2x2" id=square.grid.2x2.fill {{281.6, 884.3}, {27, 25}}
+                          Button "Control" id=slider.horizontal.3 {{325.3, 877}, {89.7, 54}}
+                            Image "edit" id=slider.horizontal.3 {{355.7, 885}, {29.3, 23.7}}
+                        Other(Other) {{21, 873}, {398, 62}}
+                        Other(Other) {{25, 877}, {89.7, 54}}
+                          Other(Other) {{25, 877}, {89.7, 54}}
+                            Other(Other) {{25, 877}, {89.7, 54}}
+                            Other(Other) {{25, 877}, {89.7, 54}}
+                              Other(Other) {{25, 877}, {89.7, 54}}
+                                Other(Other) {{25, 877}, {89.7, 54}}
+                                  Other(Other) {{25, 877}, {89.7, 54}}
+                                Other(Other) {{25, 877}, {89.7, 54}}
+                              Other(Other) {{25, 877}, {89.7, 54}}
+                  Other(Other) {{0, 873}, {440, 83}}
+                    Other(Other) {{0, 873}, {440, 83}}
+                      Other(Other) {{0, 873}, {440, 83}}
+                        Other(Other) {{0, 873}, {440, 83}}
+                          Other(Other) {{0, 873}, {440, 83}}
+                            Other(Other) {{0, 873}, {440, 83}}
+                        Other(Other) {{0, 873}, {440, 83}}
+                          Other(Other) {{0, 873}, {440, 83}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}

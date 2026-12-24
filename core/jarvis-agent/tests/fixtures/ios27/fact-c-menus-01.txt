@@ -1,0 +1,212 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+observation 1: dev.jarvis.app
+screen 440x956 pt, keyboard visible
+nodes 203, XCUITest snapshot 259 ms
+types without a core role: MenuItem×4, Other×118
+note: fact probe fact-c-menus, capture 01: after a double-tap on the text field (edit menu expected)
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Jarvis" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          NavigationBar id=Menus {{0, 62}, {440, 106}}
+                            Button "Fact probes" id=BackButton {{20, 62}, {44, 44}}
+                            StaticText "Menus" {{20, 119.7}, {107, 40.7}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              Other(Other) {{0, 0}, {440, 956}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  CollectionView {{0, 0}, {440, 956}}
+                                    Other(Other) {{-20, -1744}, {480, 4058}}
+                                    Other(Other) {{0, 0}, {440, 956}}
+                                      Other(Other) {{0, 0}, {440, 156}}
+                                      Other(Other) {{0, 649}, {440, 174}}
+                                    Other(Other) {{0, 0}, {440, 956}}
+                                    Cell {{20, 168}, {400, 52}}
+                                      Other(Other) {{20, 168}, {400, 52}}
+                                        Other(Other) {{20, 168}, {400, 52}}
+                                      Other(Other) {{20, 168}, {400, 52}}
+                                        Other(Other) {{20, 168}, {16.5, 16.5}}
+                                        Other(Other) {{20, 168}, {16.5, 16.5}}
+                                        Other(Other) {{20, 168}, {400, 52}}
+                                          Other(Other) {{20, 168}, {400, 52}}
+                                            TextField value="Probe edit menu text" placeholder="Probe text" id=probe.menus.field {{40, 183}, {360, 22}} [focused]
+                                    Cell {{20, 220}, {400, 110}}
+                                      Other(Other) {{20, 220}, {400, 110}}
+                                        Other(Other) {{20, 220}, {400, 110}}
+                                      Other(Other) {{20, 220}, {400, 110}}
+                                        Other(Other) {{20, 220}, {400, 110}}
+                                          Other(Other) {{20, 220}, {400, 110}}
+                                            StaticText "Hold for the context menu" id=probe.menus.context {{20, 220}, {400, 110}}
+                                    Other(Other) {{40, 219}, {360, 1}}
+                                    Cell {{20, 330}, {400, 52}}
+                                      Other(Other) {{20, 330}, {400, 52}}
+                                        Other(Other) {{20, 330}, {400, 52}}
+                                      Other(Other) {{20, 330}, {400, 52}}
+                                        Other(Other) {{20, 330}, {400, 52}}
+                                          Other(Other) {{20, 330}, {400, 52}}
+                                            StaticText "No action chosen" id=probe.menus.status {{20, 330}, {400, 52}}
+                                    Other(Other) {{120.8, 329}, {279.2, 1}}
+                                    Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 116}, {30, 493}}
+                                      Other(Other) {{434, 326}, {3, 280}}
+                                    Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 116}, {30, 493}}
+                                      Other(Other) {{434, 326}, {3, 280}}
+                          Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 873}, {440, 83}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    TabBar "Tab Bar" {{0, 873}, {440, 83}}
+                      Other(Other) {{21, 873}, {398, 62}}
+                        Other(Other) {{21, 873}, {89.7, 54}}
+                        Other(Other) {{21, 873}, {398, 62}}
+                          Button "Playground" id=hand.tap {{25, 877}, {89.7, 54}} [selected]
+                            Image "Hand tapping, filled" id=hand.tap.fill {{56.7, 880.3}, {26.3, 30}}
+                          Button "Ask" id=message {{100.1, 877}, {89.7, 54}}
+                            Image "message" id=message.fill {{129.4, 883}, {30.7, 26}}
+                          Button "Skills" id=sparkles {{175.2, 877}, {89.7, 54}}
+                            Image "sparkle" id=sparkles {{206.8, 881}, {26, 30}}
+                          Button "Apps" id=square.grid.2x2 {{250.3, 877}, {89.7, 54}}
+                            Image "grid 2x2" id=square.grid.2x2.fill {{281.6, 884.3}, {27, 25}}
+                          Button "Control" id=slider.horizontal.3 {{325.3, 877}, {89.7, 54}}
+                            Image "edit" id=slider.horizontal.3 {{355.7, 885}, {29.3, 23.7}}
+                        Other(Other) {{21, 873}, {398, 62}}
+                        Other(Other) {{25, 877}, {89.7, 54}}
+                          Other(Other) {{25, 877}, {89.7, 54}}
+                            Other(Other) {{25, 877}, {89.7, 54}}
+                            Other(Other) {{25, 877}, {89.7, 54}}
+                              Other(Other) {{25, 877}, {89.7, 54}}
+                                Other(Other) {{25, 877}, {89.7, 54}}
+                                  Other(Other) {{25, 877}, {89.7, 54}}
+                                Other(Other) {{25, 877}, {89.7, 54}}
+                              Other(Other) {{25, 877}, {89.7, 54}}
+                  Other(Other) {{0, 873}, {440, 83}}
+                    Other(Other) {{0, 873}, {440, 83}}
+                      Other(Other) {{0, 873}, {440, 83}}
+                        Other(Other) {{0, 873}, {440, 83}}
+                          Other(Other) {{0, 873}, {440, 83}}
+                            Other(Other) {{0, 873}, {440, 83}}
+                        Other(Other) {{0, 873}, {440, 83}}
+                          Other(Other) {{0, 873}, {440, 83}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 609}, {440, 347}}
+        Other(Other) id=inputView {{0, 609}, {440, 347}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{20, 220}, {342, 44}}
+        Other(Other) {{20, 220}, {348, 44}}
+          Other(Other) {{20, 220}, {342, 44}}
+            Other(Other) {{24, 220}, {304, 44}}
+              CollectionView {{20, 220}, {312, 44}}
+                Other(MenuItem) "Cut" {{24.0, 220}, {56.3, 44}}
+                  Other(Other) {{40, 233}, {24.3, 18}}
+                    StaticText "Cut" {{40, 233}, {24.3, 18}}
+                Other(Other) {{80.3, 220}, {1, 44}}
+                  Other(Other) {{80.3, 233}, {1, 18}}
+                Other(MenuItem) "Copy" {{80.3, 220}, {68, 44}}
+                  Other(Other) {{96.3, 233}, {36, 18}}
+                    StaticText "Copy" {{96.3, 233}, {36, 18}}
+                Other(Other) {{148.3, 220}, {1, 44}}
+                  Other(Other) {{148.3, 233}, {1, 18}}
+                Other(MenuItem) "Replace…" {{148.3, 220}, {98.7, 44}}
+                  Other(Other) {{164.3, 233}, {66.7, 18}}
+                    StaticText "Replace…" {{164.3, 233}, {66.7, 18}}
+                Other(Other) {{247, 220}, {1, 44}}
+                  Other(Other) {{247, 233}, {1, 18}}
+                Other(MenuItem) "AutoFill" {{247, 220}, {83, 44}}
+                  Other(Other) {{263, 233}, {51, 18}}
+                    StaticText "AutoFill" {{263, 233}, {51, 18}}
+            Button "Previous Page" {{-11, 224}, {36, 36}}
+            Button "Next Page" {{328, 224}, {36, 36}}
+            Other(Other) {{20, 220}, {0, 0}} [hidden]
+              Other(Other) {{20, 220}, {0, 0}} [hidden]
+          Other(Other) {{20, 220}, {348, 44}}
+            Other(Other) {{20, 220}, {348, 44}}
+              Other(Other) {{20, 220}, {348, 44}}
+                Other(Other) {{20, 220}, {348, 44}}
+                  Other(Other) {{20, 220}, {348, 44}}
+                    Other(Other) {{20, 220}, {348, 44}}
+                Other(Other) {{20, 220}, {348, 44}}
+                  Other(Other) {{20, 220}, {348, 44}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 609}, {440, 347}}
+        Other(Other) id=SystemInputAssistantView {{0, 609}, {440, 44}}
+          Other(Other) {{0, 609}, {440, 44}}
+            Other(Other) id=CenterPageView {{0, 609}, {440, 44}}
+              Other(Other) {{0, 9}, {440, 1244}}
+                ScrollView {{0, 609}, {440, 44}}
+              Other(Other) {{0, 609}, {440, 44}}
+                Other(Other) {{0, 609}, {440, 44}}
+                  Other(Other) "Typing Predictions" {{0, 609}, {440, 44}}
+                    Other(Other) {{0, 609}, {440, 44}}
+                      Other(Other) {{0, 609}, {440, 44}}
+                        Button {{0, 609}, {146.7, 44}}
+                        Button {{146.7, 609}, {146.7, 44}}
+                        Button {{293.3, 609}, {146.7, 44}}
+        Other(Other) {{0, 609}, {440, 348}}
+          Other(Other) {{0, 609}, {440, 348}}
+            Other(Other) {{0, 609}, {440, 348}}
+        Other(Other) {{0, 653}, {440, 245}}
+          Keyboard {{0, 653}, {440, 245}}
+            Other(Other) {{0, 653}, {440, 245}}
+              Other(Other) id=UIKeyboardLayoutStar Preview {{0, 653}, {440, 245}}
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "q" {{4.7, 660}, {43, 56}}
+                Key "w" {{47.7, 660}, {43.3, 56}}
+                Key "e" {{91.0, 660}, {43.3, 56}}
+                Key "r" {{134.3, 660}, {43.3, 56}}
+                Key "t" {{177.7, 660}, {43.3, 56}}
+                Key "y" {{221, 660}, {43.3, 56}}
+                Key "u" {{264.3, 660}, {43.3, 56}}
+                Key "i" {{307.7, 660}, {43.3, 56}}
+                Key "o" {{351, 660}, {43.3, 56}}
+                Key "p" {{394.3, 660}, {43.3, 56}}
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "a" {{26.0, 716}, {43.3, 56}}
+                Key "s" {{69.3, 716}, {43.3, 56}}
+                Key "d" {{112.7, 716}, {43.3, 56}}
+                Key "f" {{156, 716}, {43.3, 56}}
+                Key "g" {{199.3, 716}, {43.3, 56}}
+                Key "h" {{242.7, 716}, {43.3, 56}}
+                Key "j" {{286, 716}, {43.3, 56}}
+                Key "k" {{329.3, 716}, {43.3, 56}}
+                Key "l" {{372.7, 716}, {43.3, 56}}
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Button "shift" id=shift {{4.7, 772}, {56, 56}}
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "z" {{69.3, 772}, {43.3, 56}}
+                Key "x" {{112.7, 772}, {43.3, 56}}
+                Key "c" {{156, 772}, {43.3, 56}}
+                Key "v" {{199.3, 772}, {43.3, 56}}
+                Key "b" {{242.7, 772}, {43.3, 56}}
+                Key "n" {{286, 772}, {43.3, 56}}
+                Key "m" {{329.3, 772}, {43.3, 56}}
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "delete" id=delete {{381.3, 772}, {56.3, 56}}
+                Key "numbers" id=more {{4.7, 828}, {108, 56}}
+                Key "space" id=space {{112.7, 828}, {216.7, 56}}
+                Button "return" id=Return {{329.3, 828}, {108.3, 56}}
+        Other(Other) {{0, 653}, {440, 303}}
+          Button "Emoji" {{2.5, 887.7}, {80.1, 68.7}}
+            StaticText {{2.5, 887.7}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]

@@ -4,6 +4,7 @@ use std::ffi::{c_char, CStr, CString};
 use std::io::Read;
 use std::path::Path;
 use std::ptr;
+use std::sync::Arc;
 
 use llama_cpp_sys_2 as sys;
 
@@ -33,13 +34,15 @@ pub(crate) enum Purpose {
         repack: bool,
     },
     /// To split texts into tokens.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "fuzz"))]
     Vocabulary,
 }
 
 /// A loaded model file.
 pub(crate) struct ModelFile {
     pub(super) model: *mut sys::llama_model,
+    /// Shared with every context over this model: they must be gone before it.
+    pub(super) in_use: Arc<()>,
     pub(super) vocab: *const sys::llama_vocab,
     /// One entry per token of the vocabulary.
     pub(super) kinds: Vec<Kind>,
@@ -84,7 +87,7 @@ impl ModelFile {
             params.no_alloc = true;
             params.load_mode = sys::LLAMA_LOAD_MODE_NONE;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "fuzz"))]
         if purpose == Purpose::Vocabulary {
             params.vocab_only = true;
         }
@@ -98,6 +101,7 @@ impl ModelFile {
         }
         let mut this = Self {
             model,
+            in_use: Arc::new(()),
             // SAFETY: `model` was just returned by the load and is not null; the vocabulary
             // belongs to it.
             vocab: unsafe { sys::llama_model_get_vocab(model) },
@@ -106,8 +110,24 @@ impl ModelFile {
             start: None,
             bytes: Vec::new(),
         };
+        this.check_numbers()?;
         this.read_vocabulary();
         Ok(this)
+    }
+
+    /// Refuses what llama.cpp asserts only while it evaluates a prompt, on a thread of its own
+    /// (found by fuzzing): the small number that keeps a division from being one by zero.
+    fn check_numbers(&self) -> Result<(), LlmError> {
+        let architecture = self.meta("general.architecture").unwrap_or_default();
+        for key in ["layer_norm_rms_epsilon", "layer_norm_epsilon"] {
+            let key = format!("{architecture}.attention.{key}");
+            if let Some(value) = self.meta(&key).filter(|v| v.starts_with('-') || v == "nan") {
+                return Err(LlmError::BadFile {
+                    reason: format!("{key} is {value}"),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// What the file says about the model; an error for a kind of model the engine cannot run.
@@ -224,7 +244,7 @@ impl ModelFile {
     }
 
     /// How many tokens the vocabulary has.
-    pub(super) fn token_count(&self) -> usize {
+    pub(crate) fn token_count(&self) -> usize {
         self.kinds.len()
     }
 
@@ -239,6 +259,11 @@ impl ModelFile {
 
 impl Drop for ModelFile {
     fn drop(&mut self) {
+        debug_assert_eq!(
+            Arc::strong_count(&self.in_use),
+            1,
+            "a model is freed while a context still uses it"
+        );
         // SAFETY: made by the load, freed once; a context over it is freed before it (the
         // order of the fields in `Llama`).
         unsafe { sys::llama_model_free(self.model) }

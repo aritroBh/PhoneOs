@@ -764,6 +764,17 @@ fn a_routine_of_another_shape_is_refused() {
         assert_eq!(backup.refused, []);
         assert_eq!(backup.plan(&empty_phone(), NOW).routines.len(), 1);
     }
+    // Nine such names in one routine are more text than that.
+    full.steps = vec![
+        FlowStep {
+            label: "x".repeat(2_000),
+            ..step
+        };
+        9
+    ];
+    let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
+    let backup = open_forged(&[("routines", 1, json)]).unwrap();
+    assert_eq!(backup.refused, [(PartKind::Routines, 1)]);
 }
 
 #[test]

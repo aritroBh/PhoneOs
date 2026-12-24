@@ -1,0 +1,162 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: SpringBoard showing jiggle mode (after a long press on empty wallpaper): which identifiers would recognise it; what is on screen?
+capture 11 (jiggle): the raw tree of com.apple.springboard by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 11: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 150, XCUITest snapshot 278 ms
+types without a core role: Other×84, PageIndicator×1
+note: probe round 3 p15-springboard, capture 11: jiggle
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 100}}
+      Other(Other) id=Home screen icons {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{880, 0}, {440, 956}} [hidden]
+            Button "Edit" {{52.3, 19}, {68, 28}}
+            Button "Done" {{319.7, 19}, {68, 28}}
+            Button {{0, 0}, {0, 0}} [hidden]
+              Button "Maps" value="Widget" id=Maps {{-411, 92.0}, {180.7, 203.3}} [hidden]
+                Button id=DeleteButton {{-415.1, 87.9}, {26, 26}} [hidden]
+              Button "Calendar" value="Widget, Stack" id=Calendar {{-209.7, 92.0}, {180.7, 203.3}} [hidden]
+                Button id=DeleteButton {{-213.8, 87.9}, {26, 26}} [hidden]
+              Button "Calendar" value="Thursday, December 24" id=Calendar {{-407.3, 309.3}, {72.3, 94.7}} [hidden]
+                Button id=DeleteButton {{-414.7, 301.6}, {26, 26}} [hidden]
+              Button "Photos" id=Photos {{-306.3, 309.3}, {72, 94.7}} [hidden]
+                Button id=DeleteButton {{-314.0, 301.6}, {26, 26}} [hidden]
+              Button "Maps" id=Maps {{-205.7, 309.3}, {72, 94.7}} [hidden]
+                Button id=DeleteButton {{-213.4, 301.6}, {26, 26}} [hidden]
+              Button "News" id=News {{-105, 309.3}, {72, 94.7}} [hidden]
+                Button id=DeleteButton {{-112.7, 301.6}, {26, 26}} [hidden]
+              Button "Health" id=Health {{-407, 418}, {72, 94.7}} [hidden]
+                Button id=DeleteButton {{-414.7, 410.3}, {26, 26}} [hidden]
+              Button "Wallet" id=Wallet {{-306.3, 418}, {72, 94.7}} [hidden]
+                Button id=DeleteButton {{-314.0, 410.3}, {26, 26}} [hidden]
+              Button "Siri" id=Siri {{-205.7, 418}, {72, 94.7}} [hidden]
+                Button id=DeleteButton {{-213.4, 410.3}, {26, 26}} [hidden]
+              Button "Settings" id=Settings {{-105, 418}, {72, 94.7}} [hidden]
+                Button id=DeleteButton {{-112.7, 410.3}, {26, 26}} [hidden]
+            Button {{0, 0}, {0, 0}} [hidden]
+              Button "Fitness" id=Fitness {{33, 92}, {72, 94.7}}
+                Button id=DeleteButton {{25.3, 84.3}, {26, 26}}
+              Button "Watch" id=Watch {{133.7, 92}, {72, 94.7}}
+                Button id=DeleteButton {{126.0, 84.3}, {26, 26}}
+              Button "Reminders" id=Reminders {{229.3, 92}, {81.3, 94.7}}
+                Button id=DeleteButton {{226.6, 84.3}, {26, 26}}
+              Button "Files" id=Files {{335, 92}, {72, 94.7}}
+                Button id=DeleteButton {{327.3, 84.3}, {26, 26}}
+              Button "Preview" id=Preview {{33, 200.7}, {72, 94.7}}
+                Button id=DeleteButton {{25.3, 193.0}, {26, 26}}
+              Button "Utilities folder" value="2 apps" id=Utilities {{133.7, 200.7}, {72, 94.7}}
+                Button "Shortcuts" id=Shortcuts {{0, 0}, {0, 0}} [hidden]
+                Button "Passwords" id=Passwords {{0, 0}, {0, 0}} [hidden]
+              Button "Contacts" id=Contacts {{234, 200.7}, {72.3, 94.7}}
+                Button id=DeleteButton {{226.6, 193.0}, {26, 26}}
+              Button "JarvisUITests-Runner" id=JarvisUITests-Runner {{316.7, 200.7}, {109, 98.0}}
+                Button id=DeleteButton {{327.3, 193.0}, {26, 26}}
+              Button "Jarvis" id=Jarvis {{33, 309.3}, {72, 94.7}}
+                Button id=DeleteButton {{25.3, 301.6}, {26, 26}}
+            Button {{0, 0}, {0, 0}} [hidden]
+            Other(Other) value="Page 2 of 3" id=spotlight-pill {{181.8, 764.0}, {76.4, 29.4}}
+              Other(PageIndicator) value="Page 2 of 3" id=Page control {{181, 763.7}, {78, 35}}
+              Other(Other) id=spotlight-pill {{181.8, 764.0}, {76.4, 29.4}}
+                Other(Other) {{181.8, 764.0}, {76.4, 29.4}}
+                  Image "Search" id=magnifyingglass {{193.2, 773.1}, {11.1, 10.5}}
+                  StaticText "Search" {{207.3, 771.5}, {39.5, 14.0}}
+            Other(Other) {{0, 821.7}, {440, 134.3}}
+              Other(Other) {{17, 821.7}, {406, 117.3}}
+                Other(Other) "Dock" {{0, 821.7}, {440, 117.3}}
+                  Other(Other) {{0, 821.7}, {440, 117.3}}
+                  Button "Safari" id=Safari {{136, 844.3}, {72, 72}}
+                    Button id=DeleteButton {{128.3, 836.6}, {26, 26}}
+                  Button "Messages" id=Messages {{232, 844.3}, {72, 72}}
+                    Button id=DeleteButton {{224.3, 836.6}, {26, 26}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.7, 15.0}, {92.7, 34.7}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.3, 14.7}, {93.3, 35.3}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) id=jindo-container-view:1 {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{162.7, 10}, {114.7, 52}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+                Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+        Other(Other) {{221.7, 28}, {9, 9}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{518, 42.0}, {284, 110.0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {0, 0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}

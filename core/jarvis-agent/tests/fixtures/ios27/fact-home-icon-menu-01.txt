@@ -1,0 +1,59 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+observation 1: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 50, XCUITest snapshot 336 ms
+types without a core role: Other×29
+note: fact probe fact-home-icon-menu, capture 01: Settings icon menu up
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{-26.4, -57.4}, {492.8, 1070.7}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{160.3, 123}, {250, 272}}
+            Other(Other) {{160.3, 123}, {250, 272}}
+              Other(Other) {{160.3, 123}, {250, 272}}
+                Other(Other) {{160.3, 123}, {250, 272}}
+                CollectionView {{160.3, 123}, {250, 956}}
+                  Cell {{160.3, 133}, {250, 42}}
+                    Button "Remove App" id=com.apple.springboardhome.application-shortcut-item.remove-app {{160.3, 133}, {250, 42}}
+                      Image "remove" id=minus.circle {{190.7, 144.3}, {19.7, 19.7}}
+                  Cell {{160.3, 175}, {250, 42}}
+                    Button "Edit Home Screen" id=com.apple.springboardhome.application-shortcut-item.rearrange-icons {{160.3, 175}, {250, 42}}
+                      Image "Apps" id=apps.iphone {{191.7, 186}, {17.7, 20.3}}
+                  Cell {{160.3, 217}, {250, 42}}
+                    Button "Battery" id=Battery {{160.3, 217}, {250, 42}}
+                      Image "Full battery" id=battery.100 {{186.0, 231.3}, {28.7, 14}}
+                  Cell {{160.3, 259}, {250, 42}}
+                    Button "Cellular" id=Cellular {{160.3, 259}, {250, 42}}
+                      Image "cellular data" id=antenna.radiowaves.left.and.right {{190.3, 271}, {20.3, 18.3}}
+                  Cell {{160.3, 301}, {250, 42}}
+                    Button "Wi-Fi" id=Wi-Fi {{160.3, 301}, {250, 42}}
+                      Image "Wi-Fi" id=wifi {{189.3, 314}, {22.3, 16.3}}
+                  Cell {{160.3, 343}, {250, 42}}
+                    Button "Bluetooth" id=Bluetooth {{160.3, 343}, {250, 42}}
+                      Image "Bluetooth symbol" id=bluetooth {{192.0, 354}, {17, 20.3}}
+                  Other(Other) "Vertical scroll bar, 1 page" value="0%" {{377.3, 153}, {30, 212}}
+                    Other(Other) {{404.3, 156}, {3, 206}}
+                  Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{160.3, 332}, {217.7, 30}}
+                    Other(Other) {{163.3, 359}, {211.7, 3}}
+                  Other(Other) "Vertical scroll bar, 1 page" value="0%" {{377.3, 153}, {30, 212}}
+                    Other(Other) {{404.3, 156}, {3, 206}}
+                  Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{160.3, 332}, {217.7, 30}}
+                    Other(Other) {{163.3, 359}, {211.7, 3}}
+              Other(Other) {{160.3, 123}, {250, 272}}
+                Other(Other) {{160.3, 123}, {250, 272}}
+                  Other(Other) {{160.3, 123}, {250, 272}}
+                    Other(Other) {{160.3, 123}, {250, 272}}
+                      Other(Other) {{160.3, 123}, {250, 272}}
+                        Other(Other) {{160.3, 123}, {250, 44}}
+                    Other(Other) {{160.3, 123}, {250, 272}}
+                      Other(Other) {{160.3, 123}, {250, 44}}
+          Other(Other) "Preview" {{332, 415}, {78.3, 78.3}}
+            Other(Other) {{337, 420}, {68, 68}}
+              Other(Other) {{337, 420}, {68, 68}}
+                Other(Other) {{337, 420}, {68, 68}}

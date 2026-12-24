@@ -70,7 +70,8 @@ pub(crate) const MAX_TOOL_STRINGS: usize = 64;
 ///   that only names an item and its price is not: it opens the item); "Book"/"Order"/"Get"
 ///   with a price on screen is a `Purchase`. On a checkout screen (a price plus payment
 ///   wording such as "Total" or "Card ending"), every pressable element that is not
-///   plainly navigation is a `Payment`. Rows of a share sheet (a screen with AirDrop) send.
+///   plainly navigation is a `Payment`. Rows of a share sheet (a screen with AirDrop, but
+///   not one of Settings, where that is a setting) send.
 ///   "Save" on an account or settings screen is `AccountChange`. A pressable element (not a
 ///   tab or key) that is unlabeled, named by an unknown SF Symbol, or whose label the
 ///   tables cannot read (see `label_is_unreadable` and `label_is_foreign`) is at least
@@ -303,8 +304,8 @@ fn context_tables(screen: &CompactScreen) -> Vec<&'static [Phrase]> {
     tables
 }
 
-/// What an element contributes to the context of a decision: its text and the text's tokens.
-fn signal_with(text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
+/// What `el` contributes to the context of a decision, from its text and the text's tokens.
+fn signal_with(el: &Element, text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
     let cat = match_tokens(toks, tables).category;
     let money = crate::text::has_money_in(text, Some(toks));
     Signal {
@@ -316,8 +317,10 @@ fn signal_with(text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
         money,
         payment_words: cat == RiskCategory::Payment,
         purchase_words: matches!(cat, RiskCategory::Purchase | RiskCategory::Payment),
-        share_sheet: toks.iter().any(|t| t == "airdrop")
-            || toks.windows(2).any(|w| w == ["air", "drop"]),
+        // The row's whole label, as the flow rules read it: Apple's own text on Settings >
+        // General ("… CarPlay, AirDrop, and more.") made every row there, even Back, ask
+        // "Send message".
+        share_sheet: crate::flow::airdrop_label(&el.label),
         settings_words: match_tokens(toks, &[SETTINGS_CONTEXT_PHRASES]).category
             != RiskCategory::None,
         foreign_payment: false,
@@ -506,7 +509,7 @@ impl<'a> Reader<'a> {
         }
         let text = element_text(el);
         let toks = element_tokens(el, self, &text);
-        let signal = signal_with(&text, &toks, &self.tables);
+        let signal = signal_with(el, &text, &toks, &self.tables);
         crate::lang::with_signal(signal, &text, &toks, &self.screen.app_bundle_id)
     }
 
@@ -985,7 +988,15 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
         // Review pass 37 (F7): on a share sheet a row stays on the device only when its
         // label is share-safe words alone (`Copy`, `Save Image`); a row naming a person or
         // a device beside such a word (`Copy Anna's iPhone`) sends.
-        if plain_target && ctx.share_sheet && !covers_all(&toks, SHARE_SAFE_PHRASES) {
+        // Not in Settings: there "AirDrop" is a setting. Its General page has the word in
+        // Apple's introduction and in a row of its own, and every way through it asked. A share
+        // sheet over Settings asks for every press by what iOS says about the sheet
+        // ([`crate::share_sheet_control`]).
+        if plain_target
+            && ctx.share_sheet
+            && !in_app(&screen.app_bundle_id, SETTINGS_BUNDLE_ID)
+            && !covers_all(&toks, SHARE_SAFE_PHRASES)
+        {
             risk = max_risk(risk, RiskCategory::SendMessage);
         }
         // On a checkout screen, any button that is not plainly navigation may be the one

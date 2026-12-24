@@ -3,9 +3,10 @@
 //! of `jarvis-runner`.
 //!
 //! Swift moves the bytes over a loopback TCP connection, supplies fresh entropy
-//! (`SecRandomCopyBytes`, at least 32 bytes, one channel per connection) and writes every
-//! `send` event's bytes in order. The pre-shared key crosses the boundary once per
-//! channel, into a zeroizing buffer; it is never returned, logged or put in an error.
+//! (`SecRandomCopyBytes`, at least 32 bytes, one channel per connection) and carries out the
+//! events in order. The pre-shared keys cross the boundary once per channel, into zeroizing
+//! buffers; they are never returned, logged or put in an error. A new lasting key comes back
+//! once, in `keepKey`.
 //! Swift also passes the time: `not_after_ms` with each request (the client) and `now_ms`
 //! with each `receive` (the server), both in milliseconds of the uptime clock the two
 //! processes on the phone share (`RunnerUptimeClock`); Rust reads no clock.
@@ -138,12 +139,15 @@ pub enum RunnerWireReply {
     },
 }
 
-/// What the app must do or know after `receive`.
+/// What the app must do or know after `receive`, in this order.
 // A UniFFI enum cannot box its variants; the snapshot is moved, not copied, so the size
 // difference costs nothing measurable.
 #[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+#[derive(Clone, PartialEq, uniffi::Enum)]
 pub enum RunnerClientEvent {
+    /// SECRET. The runner proved the launch key; this is the lasting key both sides have from
+    /// now on. Store it before the next event is carried out, which tells the runner.
+    KeepKey { key: Vec<u8> },
     /// Write these bytes to the connection.
     Send { bytes: Vec<u8> },
     /// The runner proved the key; requests may be sent.
@@ -155,9 +159,27 @@ pub enum RunnerClientEvent {
     },
 }
 
-/// What the runner must do or know after `receive`.
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+impl std::fmt::Debug for RunnerClientEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunnerClientEvent::KeepKey { .. } => f.write_str("KeepKey(<redacted>)"),
+            RunnerClientEvent::Send { bytes } => write!(f, "Send({} bytes)", bytes.len()),
+            RunnerClientEvent::Authenticated => f.write_str("Authenticated"),
+            RunnerClientEvent::Reply { request_id, reply } => f
+                .debug_struct("Reply")
+                .field("request_id", request_id)
+                .field("reply", reply)
+                .finish(),
+        }
+    }
+}
+
+/// What the runner must do or know after `receive`, in this order.
+#[derive(Clone, PartialEq, uniffi::Enum)]
 pub enum RunnerServerEvent {
+    /// SECRET. The app proved the launch key, which is used up with that; this is the lasting
+    /// key both sides have from now on. Store it before a request is answered.
+    KeepKey { key: Vec<u8> },
     /// Write these bytes to the connection.
     Send { bytes: Vec<u8> },
     /// The app proved the key.
@@ -169,6 +191,26 @@ pub enum RunnerServerEvent {
         not_after_ms: u64,
         request: RunnerWireRequest,
     },
+}
+
+impl std::fmt::Debug for RunnerServerEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunnerServerEvent::KeepKey { .. } => f.write_str("KeepKey(<redacted>)"),
+            RunnerServerEvent::Send { bytes } => write!(f, "Send({} bytes)", bytes.len()),
+            RunnerServerEvent::Authenticated => f.write_str("Authenticated"),
+            RunnerServerEvent::Request {
+                request_id,
+                not_after_ms,
+                request,
+            } => f
+                .debug_struct("Request")
+                .field("request_id", request_id)
+                .field("not_after_ms", not_after_ms)
+                .field("request", request)
+                .finish(),
+        }
+    }
 }
 
 /// A sealed request: its id and the bytes to write.
@@ -523,6 +565,10 @@ fn with_slot<S, T>(
     })
 }
 
+fn bytes_of(key: &Option<Zeroizing<Vec<u8>>>) -> Option<&[u8]> {
+    key.as_ref().map(|k| k.as_slice())
+}
+
 /// The Jarvis app's side of one runner connection. Swift: `JarvisRunnerClientChannel`.
 #[derive(uniffi::Object)]
 pub struct JarvisRunnerClientChannel {
@@ -531,14 +577,26 @@ pub struct JarvisRunnerClientChannel {
 
 #[uniffi::export]
 impl JarvisRunnerClientChannel {
-    /// A channel for one new connection: the 32-byte key and at least 32 fresh CSPRNG
+    /// A channel for one new connection: the 32-byte lasting key and at least 32 fresh CSPRNG
     /// bytes. Both buffers are zeroized here.
     #[uniffi::constructor]
     pub fn new(key: Vec<u8>, entropy: Vec<u8>) -> Result<Arc<Self>, JarvisError> {
-        let key = Zeroizing::new(key);
+        Self::with_keys(Some(key), None, entropy)
+    }
+
+    /// The same for an app that may have a lasting key, the key of its launch, or both.
+    #[uniffi::constructor]
+    pub fn with_keys(
+        lasting: Option<Vec<u8>>,
+        launch: Option<Vec<u8>>,
+        entropy: Vec<u8>,
+    ) -> Result<Arc<Self>, JarvisError> {
+        let (lasting, launch) = (lasting.map(Zeroizing::new), launch.map(Zeroizing::new));
         let entropy = Zeroizing::new(entropy);
         guarded("runner client", || {
-            let channel = r::RunnerClientChannel::new(&key, &entropy).map_err(channel_error)?;
+            let channel =
+                r::RunnerClientChannel::with_keys(bytes_of(&lasting), bytes_of(&launch), &entropy)
+                    .map_err(channel_error)?;
             Ok(Arc::new(Self {
                 inner: Mutex::new(Some(channel)),
             }))
@@ -559,6 +617,9 @@ impl JarvisRunnerClientChannel {
             Ok(events
                 .into_iter()
                 .map(|e| match e {
+                    r::ClientEvent::KeepKey(key) => RunnerClientEvent::KeepKey {
+                        key: key.as_bytes().to_vec(),
+                    },
                     r::ClientEvent::Send(bytes) => RunnerClientEvent::Send { bytes },
                     r::ClientEvent::Authenticated => RunnerClientEvent::Authenticated,
                     r::ClientEvent::Reply { id, reply } => RunnerClientEvent::Reply {
@@ -599,14 +660,27 @@ pub struct JarvisRunnerServerChannel {
 
 #[uniffi::export]
 impl JarvisRunnerServerChannel {
-    /// A channel for one accepted connection: the 32-byte key and at least 32 fresh
+    /// A channel for one accepted connection: the 32-byte lasting key and at least 32 fresh
     /// CSPRNG bytes. Both buffers are zeroized here.
     #[uniffi::constructor]
     pub fn new(key: Vec<u8>, entropy: Vec<u8>) -> Result<Arc<Self>, JarvisError> {
-        let key = Zeroizing::new(key);
+        Self::with_keys(Some(key), None, entropy)
+    }
+
+    /// The same for a runner that may have a lasting key, the key of the app's latest launch, or
+    /// both. A launch key that a client has proved goes into no further channel.
+    #[uniffi::constructor]
+    pub fn with_keys(
+        lasting: Option<Vec<u8>>,
+        launch: Option<Vec<u8>>,
+        entropy: Vec<u8>,
+    ) -> Result<Arc<Self>, JarvisError> {
+        let (lasting, launch) = (lasting.map(Zeroizing::new), launch.map(Zeroizing::new));
         let entropy = Zeroizing::new(entropy);
         guarded("runner server", || {
-            let channel = r::RunnerServerChannel::new(&key, &entropy).map_err(channel_error)?;
+            let channel =
+                r::RunnerServerChannel::with_keys(bytes_of(&lasting), bytes_of(&launch), &entropy)
+                    .map_err(channel_error)?;
             Ok(Arc::new(Self {
                 inner: Mutex::new(Some(channel)),
             }))
@@ -626,6 +700,9 @@ impl JarvisRunnerServerChannel {
             Ok(events
                 .into_iter()
                 .map(|e| match e {
+                    r::ServerEvent::KeepKey(key) => RunnerServerEvent::KeepKey {
+                        key: key.as_bytes().to_vec(),
+                    },
                     r::ServerEvent::Send(bytes) => RunnerServerEvent::Send { bytes },
                     r::ServerEvent::Authenticated => RunnerServerEvent::Authenticated,
                     r::ServerEvent::Request {
