@@ -143,8 +143,8 @@ use jarvis_safety::{
     url_destination, verb_of, wait_level, widget_names_denied_app, Budget, BudgetVerdict,
     Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, InputKind, PointError,
     ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX,
-    HOME_SCREEN_READ, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP,
-    UNREADABLE_SCREEN_PREFIX,
+    HOME_SCREEN_READ, MAX_LONG_PRESS_MS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT,
+    UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
 };
 
 use crate::act::{Out, TypedState};
@@ -154,12 +154,12 @@ use crate::commands::{
     spotlight_launch, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
 };
 use crate::history::{clean, describe, History, MAX_SHOWN};
-use crate::parser::{parse_model_output, ParseError};
+use crate::parser::{open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS};
 use crate::profile::{
     mask, owner_values, sanitize_keys, sensitive_keys_in, sensitive_texts, substitute,
 };
-use crate::prompt::{self, PromptParts, ACTION_MAX_TOKENS};
-use crate::schema::{action_gbnf, action_json_schema};
+use crate::prompt::{self, PromptParts};
+use crate::schema::{action_gbnf_for, action_json_schema_for, Offer, MIN_LONG_PRESS_MS};
 use crate::state::{
     ApprovalLook, Chosen, Exec, FlowAsk, FlowGrant, FocusCheck, Keep, Late, ObservePurpose, Owed,
     Pending, PlanBasis, Resume, Settle, Source, Stage, State, TypeCheck, Why,
@@ -1232,26 +1232,7 @@ impl Session {
                     self.notes.clear();
                     self.act_on_reply(now, parsed.action, Source::Model)
                 }
-                Err(ParseError::Truncated) if !self.truncation_retried => {
-                    // Cut off at the token cap: almost always a rambling thought. One extra
-                    // retry asks for a shorter one; it does not use up a parse retry.
-                    self.model_failures = 0;
-                    self.truncation_retried = true;
-                    self.total_parse_retries = self.total_parse_retries.saturating_add(1);
-                    self.correction = Some(prompt::truncated_note());
-                    self.infer(kind)
-                }
-                Err(e) if self.parse_retries < self.config.policy.max_parse_retries => {
-                    self.model_failures = 0;
-                    self.parse_retries = self.parse_retries.saturating_add(1);
-                    self.total_parse_retries = self.total_parse_retries.saturating_add(1);
-                    self.correction = Some(prompt::correction(&e));
-                    self.infer(kind)
-                }
-                Err(e) => {
-                    let summary = format!("The model's reply could not be understood: {e}.");
-                    self.finish(now, OutcomeStatus::Failed, &summary)
-                }
+                Err(e) => self.unusable_reply(now, kind, &out.text, &e),
             },
             Event::ModelFailed { error } => {
                 // The runtime may fail transiently (model still loading, memory pressure):
@@ -1277,6 +1258,35 @@ impl Session {
             }
             other => self.protocol_error(now, &other, state),
         }
+    }
+
+    /// A reply that is no action: the model is asked again, with what was wrong, a bounded
+    /// number of times.
+    ///
+    /// The first cut-off of a decision has a retry of its own, with more room for the reply
+    /// ([`prompt::reply_tokens`]): a long text is not a mistake in the format.
+    fn unusable_reply(&mut self, now: u64, kind: RequestKind, reply: &str, e: &ParseError) -> Out {
+        let cut_off = *e == ParseError::Truncated;
+        if cut_off && !self.truncation_retried {
+            self.truncation_retried = true;
+        } else if self.parse_retries < self.config.policy.max_parse_retries {
+            self.parse_retries = self.parse_retries.saturating_add(1);
+        } else {
+            let summary = format!("The model's reply could not be understood: {e}.");
+            return self.finish(now, OutcomeStatus::Failed, &summary);
+        }
+        self.model_failures = 0;
+        self.total_parse_retries = self.total_parse_retries.saturating_add(1);
+        let last = self
+            .last_request
+            .as_ref()
+            .map_or(0, |r| prompt::last_element(&r.user));
+        self.correction = Some(if cut_off {
+            prompt::truncated_note(open_text(reply), last)
+        } else {
+            prompt::correction(e, last)
+        });
+        self.infer(kind)
     }
 
     fn on_act(
@@ -3270,20 +3280,31 @@ impl Session {
             vision,
             guidance: self.guidance.as_deref(),
         };
-        let (system, user) = prompt::build(&parts, &self.config.model);
+        let max_tokens = prompt::reply_tokens(&self.config.model, self.truncation_retried);
+        let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
+        let marks = if vision {
+            marks(&cur.screen)
+        } else {
+            Vec::new()
+        };
+        // What this prompt shows: the elements in its list or marked in its picture, and a
+        // tool when there was room for one.
+        let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
+        let offer = Offer {
+            elements: prompt::last_element(&user).max(marked),
+            tools: prompt::lists_tools(&user),
+            vision: self.config.model.supports_vision && !self.own_hidden,
+            picture: vision,
+        };
         let grammar = self.config.model.supports_grammar;
         ModelRequest {
             system,
             user,
-            marks: if vision {
-                marks(&cur.screen)
-            } else {
-                Vec::new()
-            },
+            marks,
             image: screenshot,
-            max_tokens: ACTION_MAX_TOKENS,
-            grammar: grammar.then(action_gbnf),
-            json_schema: grammar.then(action_json_schema),
+            max_tokens,
+            grammar: grammar.then(|| action_gbnf_for(offer)),
+            json_schema: grammar.then(|| action_json_schema_for(offer)),
             kind: if vision {
                 RequestKind::Vision
             } else {
@@ -3301,8 +3322,22 @@ impl Session {
         // The stuck count still keys on the action as asked (unchanged by this rule: waits
         // of different asked durations count apart, as before).
         let asked = serde_json::to_string(&action).unwrap_or_default();
+        // One over the longest is the longest: the model can wait again. A press too short to
+        // be a long one would act as a tap; routines recorded before keep such presses.
         let action = match action {
-            Action::Wait { ms } => Action::Wait { ms: wait_level(ms) },
+            Action::Wait { ms } => Action::Wait {
+                ms: wait_level(ms.min(MAX_WAIT_MS)),
+            },
+            Action::LongPress {
+                element,
+                duration_ms,
+            } => Action::LongPress {
+                element,
+                duration_ms: match duration_ms {
+                    ms if ms < MIN_LONG_PRESS_MS => DEFAULT_LONG_PRESS_MS,
+                    ms => ms.min(MAX_LONG_PRESS_MS),
+                },
+            },
             other => other,
         };
         self.action_allowed.clear();
