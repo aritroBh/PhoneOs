@@ -6,6 +6,12 @@
 //! pool. One call runs at a time and the others wait for it. `cancel` returns at once, may
 //! be called from any thread, and ends the running call and those waiting for it.
 //!
+//! iOS ends an app in the background that uses too much of the processor, so a call waits
+//! now and then unless Jarvis is on the screen. The shell says which it is with
+//! `setInFront`: right after opening (a model begins in the background) and at every change.
+//! `progress` tells how far a call is and whether it is waiting; a reply says how long it
+//! waited in all.
+//!
 //! Whether llama.cpp is in the library is decided at build time (feature
 //! `jarvis-llm/llama`, turned on by `scripts/build-xcframework.sh`). Without it
 //! `localModelsBuiltIn()` is false and `open` throws `LocalModelError.NotBuiltIn`; the rest
@@ -51,6 +57,26 @@ pub struct LocalModelOptions {
     pub threads: u32,
     /// The prompt template.
     pub template: LocalModelTemplate,
+    /// Keep a copy of the weights that is rearranged for speed. It counts against the app's
+    /// memory limit, unlike the mapped file (`localModelMemory` says how much).
+    #[uniffi(default = false)]
+    pub repack_weights: bool,
+}
+
+/// What a model takes of the memory, in bytes (`localModelMemory`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct LocalModelMemory {
+    /// What counts against the app's memory limit: the sum of the three after the next one.
+    pub counted_bytes: u64,
+    /// Weights used where they are in the mapped file. iOS does not count them and may drop
+    /// and reread them.
+    pub mapped_bytes: u64,
+    /// The copy of the weights (`repackWeights`).
+    pub repacked_bytes: u64,
+    /// The context: what the model keeps of the prompt and the reply.
+    pub context_bytes: u64,
+    /// Room for results in between and for the vocabulary.
+    pub working_bytes: u64,
 }
 
 /// How the start of the prompt that did not change since the last call is reused.
@@ -78,6 +104,63 @@ pub struct LocalModelInfo {
     pub template: LocalModelTemplate,
     /// How the unchanged start of the prompt is reused.
     pub prefix_reuse: PrefixReuse,
+    /// The threads it is evaluated with.
+    #[uniffi(default = 0)]
+    pub threads: u32,
+    /// What the built-in llama.cpp was compiled to use of the processor, in its own words, and
+    /// the devices it found. On an iPhone `DOTPROD = 1`, `MATMUL_INT8 = 1` and the device
+    /// `BLAS` (Accelerate) must be in it: without them it is several times slower.
+    #[uniffi(default = "")]
+    pub system_info: String,
+}
+
+/// Whose processor time a `LocalCpuLimit` counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LocalCpuScope {
+    /// The whole app's, all threads together, whatever they do.
+    App,
+    /// Only that of the thread that computes, over all calls; the others work beside it and
+    /// are never busier.
+    Thread,
+}
+
+/// A limit on the use of the processor while Jarvis is not in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct LocalCpuLimit {
+    /// Whose use counts.
+    pub scope: LocalCpuScope,
+    /// The most milliseconds of processor time ...
+    pub cpu_ms: u32,
+    /// ... in any window of this many milliseconds, at most 600 000.
+    pub window_ms: u32,
+}
+
+/// What a model is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LocalPhase {
+    /// Nothing.
+    Idle,
+    /// Evaluating a prompt.
+    Prompt,
+    /// Writing a reply.
+    Reply,
+}
+
+/// How far the running call is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct LocalProgress {
+    /// What it is doing.
+    pub phase: LocalPhase,
+    /// Tokens in the whole prompt.
+    pub prompt_tokens: u32,
+    /// How many of them are done, the reused ones included.
+    pub prompt_tokens_done: u32,
+    /// Tokens of the reply so far.
+    pub reply_tokens: u32,
+    /// Milliseconds this call has waited for the processor limit so far.
+    pub waited_ms: u64,
+    /// When it is waiting now: the milliseconds that is expected to take still.
+    pub waiting_ms: Option<u64>,
 }
 
 /// One model call.
@@ -117,12 +200,15 @@ pub struct LocalReply {
     pub reused_tokens: u32,
     /// Tokens in the reply.
     pub reply_tokens: u32,
-    /// Milliseconds spent on the prompt.
+    /// Milliseconds spent on the prompt, without waiting.
     pub prompt_ms: u64,
-    /// Milliseconds spent on the reply.
+    /// Milliseconds spent on the reply, without waiting.
     pub reply_ms: u64,
     /// Why the reply ended.
     pub stop: LocalStop,
+    /// Milliseconds waited in both because of a limit on processor time.
+    #[uniffi(default = 0)]
+    pub waited_ms: u64,
 }
 
 /// Every error a `LocalModel` call can throw.
@@ -175,6 +261,27 @@ pub fn local_models_built_in() -> bool {
     l::built_in()
 }
 
+/// How much memory a model file would take with these options, before it is opened. Reads the
+/// file's description and vocabulary (up to a second), not its weights; blocks. Compare
+/// `countedBytes` with what iOS leaves the app (`os_proc_available_memory`). The errors are
+/// those of `LocalModel.open`, and only a file known to be good may be asked about here too.
+#[uniffi::export]
+pub fn local_model_memory(
+    path: String,
+    options: LocalModelOptions,
+) -> Result<LocalModelMemory, LocalModelError> {
+    contained("local_model_memory", || {
+        Ok(l::LocalModel::memory_need(Path::new(&path), &options.into())?.into())
+    })
+}
+
+/// The limit on processor time that every model keeps in the background unless it is given
+/// others: 30 seconds of the whole app in any 60.
+#[uniffi::export]
+pub fn local_model_strict_limit() -> LocalCpuLimit {
+    l::CpuLimit::STRICT.into()
+}
+
 /// One open model (see the module documentation for threads and `cancel`). The model file
 /// must stay where it is and unchanged while the object lives: it is mapped, not read.
 #[derive(Debug, uniffi::Object)]
@@ -210,6 +317,27 @@ impl LocalModel {
         contained("LocalModel.generate", || {
             Ok(self.model.generate(&request.into())?.into())
         })
+    }
+
+    /// Says whether Jarvis is on the screen, from any thread, also while a call runs. In front
+    /// calls never wait; in the background they keep to the limits on processor time. A model
+    /// begins in the background, so an app on the screen says so right after `open`.
+    pub fn set_in_front(&self, in_front: bool) {
+        self.model.set_in_front(in_front);
+    }
+
+    /// Replaces the limits on processor time in the background (`localModelStrictLimit`), from
+    /// any thread, also while a call runs. All of them hold at once; with an empty list calls
+    /// never wait. `Unsupported` for a limit that cannot be kept (0 ms, or a window above ten
+    /// minutes); the old ones then stay.
+    pub fn set_cpu_limits(&self, limits: Vec<LocalCpuLimit>) -> Result<(), LocalModelError> {
+        let limits: Vec<l::CpuLimit> = limits.into_iter().map(Into::into).collect();
+        Ok(self.model.set_cpu_limits(&limits)?)
+    }
+
+    /// How far the running call is, from any thread; does not wait for the call.
+    pub fn progress(&self) -> LocalProgress {
+        self.model.progress().into()
     }
 
     /// Ends the running call and the calls waiting for it, from any thread: they throw
@@ -266,6 +394,62 @@ impl From<LocalModelOptions> for l::ModelOptions {
             context_tokens: o.context_tokens,
             threads: o.threads,
             template: o.template.into(),
+            repack_weights: o.repack_weights,
+        }
+    }
+}
+
+impl From<l::MemoryNeed> for LocalModelMemory {
+    fn from(m: l::MemoryNeed) -> Self {
+        Self {
+            counted_bytes: m.counted_bytes(),
+            mapped_bytes: m.mapped_bytes,
+            repacked_bytes: m.repacked_bytes,
+            context_bytes: m.context_bytes,
+            working_bytes: m.working_bytes,
+        }
+    }
+}
+
+impl From<LocalCpuLimit> for l::CpuLimit {
+    fn from(c: LocalCpuLimit) -> Self {
+        Self {
+            scope: match c.scope {
+                LocalCpuScope::App => l::CpuScope::App,
+                LocalCpuScope::Thread => l::CpuScope::Thread,
+            },
+            cpu_ms: c.cpu_ms,
+            window_ms: c.window_ms,
+        }
+    }
+}
+
+impl From<l::CpuLimit> for LocalCpuLimit {
+    fn from(c: l::CpuLimit) -> Self {
+        Self {
+            scope: match c.scope {
+                l::CpuScope::App => LocalCpuScope::App,
+                l::CpuScope::Thread => LocalCpuScope::Thread,
+            },
+            cpu_ms: c.cpu_ms,
+            window_ms: c.window_ms,
+        }
+    }
+}
+
+impl From<l::Progress> for LocalProgress {
+    fn from(p: l::Progress) -> Self {
+        Self {
+            phase: match p.phase {
+                l::Phase::Idle => LocalPhase::Idle,
+                l::Phase::Prompt => LocalPhase::Prompt,
+                l::Phase::Reply => LocalPhase::Reply,
+            },
+            prompt_tokens: p.prompt_tokens,
+            prompt_tokens_done: p.prompt_tokens_done,
+            reply_tokens: p.reply_tokens,
+            waited_ms: p.waited_ms,
+            waiting_ms: p.waiting_ms,
         }
     }
 }
@@ -288,6 +472,8 @@ impl From<l::ModelInfo> for LocalModelInfo {
             trained_context_tokens: i.trained_context_tokens,
             template: i.template.into(),
             prefix_reuse: i.prefix_reuse.into(),
+            threads: i.threads,
+            system_info: i.system_info,
         }
     }
 }
@@ -324,6 +510,7 @@ impl From<l::Reply> for LocalReply {
             prompt_ms: r.prompt_ms,
             reply_ms: r.reply_ms,
             stop: r.stop.into(),
+            waited_ms: r.waited_ms,
         }
     }
 }
@@ -359,9 +546,27 @@ mod tests {
             context_tokens: 4096,
             threads: 0,
             template: LocalModelTemplate::FromFile,
+            repack_weights: false,
         };
-        let opened = LocalModel::open("/nonexistent.gguf".to_owned(), options);
+        let path = "/nonexistent.gguf".to_owned();
+        let need = local_model_memory(path.clone(), options);
+        assert_eq!(need, Err(LocalModelError::NotBuiltIn));
+        let opened = LocalModel::open(path, options);
         assert_eq!(opened.err(), Some(LocalModelError::NotBuiltIn));
+    }
+
+    #[test]
+    fn a_limit_crosses_both_ways() {
+        let strict = local_model_strict_limit();
+        assert_eq!(l::CpuLimit::from(strict), l::CpuLimit::STRICT);
+        for scope in [LocalCpuScope::App, LocalCpuScope::Thread] {
+            let limit = LocalCpuLimit {
+                scope,
+                cpu_ms: 7_000,
+                window_ms: 15_000,
+            };
+            assert_eq!(LocalCpuLimit::from(l::CpuLimit::from(limit)), limit);
+        }
     }
 
     #[test]

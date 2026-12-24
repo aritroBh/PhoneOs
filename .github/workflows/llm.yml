@@ -43,11 +43,13 @@ jobs:
           cmake --version
           clang --version | head -n 1
 
-      # Two workspaces: the engine's own, for its tests, and the core's, for the simulator.
+      # The engine's own workspace, for its tests, once with each kind of matrix code, and the
+      # core's, for the simulator.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             core/jarvis-llm
+            core/jarvis-llm -> target-blas
             core
           shared-key: llm
           cache-on-failure: true
@@ -74,6 +76,21 @@ jobs:
       - name: Tests with real models
         working-directory: core/jarvis-llm
         run: cargo test --locked --features llama
+
+      # On the iPhone a library does the matrix products of a prompt (Accelerate). Here it is
+      # OpenBLAS, switched on in the same way: off for the bindings, on in the file that CMake
+      # reads afterwards.
+      - name: Tests with real models, prompts through a matrix library
+        working-directory: core/jarvis-llm
+        env:
+          GGML_BLAS: "OFF"
+          CMAKE_PROJECT_INCLUDE: ${{ github.workspace }}/core/jarvis-llm/cmake/accelerate.cmake
+          JARVIS_BLAS_VENDOR: OpenBLAS
+          RUSTFLAGS: ${{ env.RUSTFLAGS }} -C link-arg=-Wl,--no-as-needed -C link-arg=-lopenblas
+          CARGO_TARGET_DIR: target-blas
+        run: |
+          sudo apt-get install -y --no-install-recommends libopenblas-dev > /dev/null
+          cargo test --locked --features llama
 
       - name: Three simulator tasks through the engine
         working-directory: core
