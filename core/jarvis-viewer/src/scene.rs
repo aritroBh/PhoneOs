@@ -88,9 +88,10 @@ impl Scene<'_> {
             };
         }
         match activity {
-            Activity::WaitingForApproval(_) | Activity::WaitingForAnswer | Activity::Locked => {
-                Tone::Waiting
-            }
+            Activity::WaitingForApproval(_)
+            | Activity::WaitingForAnswer
+            | Activity::Locked
+            | Activity::NeedsOwner(_) => Tone::Waiting,
             Activity::Finished(ViewerOutcome::Success) => Tone::Success,
             Activity::Finished(ViewerOutcome::Cancelled | ViewerOutcome::Interrupted) => {
                 Tone::Neutral

@@ -139,6 +139,7 @@ fn redact_only() {
         black_box(jarvis_viewer::reducer::wireframe(
             &root,
             ViewerSize::new(393.0, 852.0),
+            &[],
             &mut jarvis_viewer::privacy::LabelCache::new(),
         ));
     }
@@ -152,6 +153,7 @@ fn redact_only() {
         black_box(jarvis_viewer::reducer::wireframe(
             &root,
             ViewerSize::new(393.0, 852.0),
+            &[],
             &mut cache,
         ));
     }

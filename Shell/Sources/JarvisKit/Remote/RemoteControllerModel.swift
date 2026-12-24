@@ -436,7 +436,9 @@ public final class RemoteControllerModel {
             case .failed: "Failed"
             case .cancelled: "Stopped"
             case .blocked: "Blocked"
-            case .interrupted: "Phone stayed locked"
+            // The phone stayed locked, the owner did not do their part, or iOS suspended
+            // Jarvis: the summary says which.
+            case .interrupted: "Interrupted"
             }
         }
     }
@@ -1556,6 +1558,7 @@ public final class RemoteControllerModel {
         case .waitingForUser: "Waiting for an answer"
         case .finished: "Finished"
         case .waitingForUnlock: "Waiting for an unlock"
+        case .waitingForOwner: "Waiting for its owner"
         }
     }
 

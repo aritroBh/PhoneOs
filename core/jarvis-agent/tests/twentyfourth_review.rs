@@ -183,6 +183,8 @@ fn drive(
                 }
             }
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            // The owner's part of a sign-in: the shell's timer, nothing done.
+            Effect::AwaitOwner { .. } => Event::Tick,
             Effect::Finished(o) => {
                 trace.status = o.status;
                 return trace;

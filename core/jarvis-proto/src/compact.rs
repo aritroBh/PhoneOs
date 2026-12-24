@@ -124,6 +124,56 @@ pub struct ScreenCues {
     /// action on it asks, phone only, and none runs while the owner denies a category.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+    /// Listed elements that are iOS's own suggestions in the bar above the keyboard — a saved
+    /// password, a passkey, a one-time code — by ascending element index. Recognised by where
+    /// the system draws them (`jarvis_safety::signin`), never by a label a page can write. The
+    /// element's label is composed by the core and never holds a password or a code.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offers: Vec<Offer>,
+    /// Listed elements that may be such a suggestion although they are not where the system is
+    /// known to draw them: whatever lies in a bar with the identifier of the one above the
+    /// keyboard, and every control with iOS's key symbol for a saved password, by ascending
+    /// element index. Pressing one is asked like everything that enters what a question cannot
+    /// show (`jarvis_safety::insert_control`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub maybe_offers: Vec<u32>,
+    /// Listed secure fields that hold something, by ascending element index: that they are
+    /// filled, never with what or how much.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filled: Vec<u32>,
+}
+
+/// What iOS offers to fill in from the bar above the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferKind {
+    /// A saved user name and password.
+    Password,
+    /// A passkey.
+    Passkey,
+    /// A one-time code (from a message, a mail, or a code generator set up on the phone).
+    Code,
+}
+
+impl OfferKind {
+    /// What it fills in, in Jarvis's words, without the account: what is shown where the
+    /// account's name must not go.
+    pub fn name(self) -> &'static str {
+        match self {
+            OfferKind::Password => "saved password",
+            OfferKind::Passkey => "passkey",
+            OfferKind::Code => "one-time code",
+        }
+    }
+}
+
+/// A listed suggestion of iOS's own ([`ScreenCues::offers`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offer {
+    /// The element's index in the screen.
+    pub index: u32,
+    /// What it fills in.
+    pub kind: OfferKind,
 }
 
 impl ScreenCues {
@@ -139,6 +189,23 @@ impl ScreenCues {
             && self.unplaced.is_empty()
             && self.named_by.is_empty()
             && !self.truncated
+            && self.offers.is_empty()
+            && self.maybe_offers.is_empty()
+            && self.filled.is_empty()
+    }
+
+    /// What element `index` fills in, if it is one of iOS's own suggestions
+    /// ([`Self::offers`]).
+    pub fn offer_of(&self, index: u32) -> Option<OfferKind> {
+        self.offers
+            .iter()
+            .find(|o| o.index == index)
+            .map(|o| o.kind)
+    }
+
+    /// Whether element `index` is a secure field that holds something ([`Self::filled`]).
+    pub fn is_filled(&self, index: u32) -> bool {
+        self.filled.binary_search(&index).is_ok()
     }
 
     /// The index of the element that names the row of control `index`, when another control
@@ -332,6 +399,13 @@ pub struct RawInput {
     /// Jarvis typed into a field is still known once the field scrolls away).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<u64>,
+    /// For a secure field that holds something: [`crate::UiNode::filled`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled: Option<u32>,
+    /// Its frame as the tree gives it (not clipped): how a field is told apart from the others
+    /// of its form when neither identifier nor label does.
+    #[serde(default)]
+    pub frame: Rect,
 }
 
 impl std::fmt::Debug for RawInput {
@@ -344,6 +418,7 @@ impl std::fmt::Debug for RawInput {
                 &self.value.as_ref().map(|v| v.chars().count()),
             )
             .field("secure", &self.secure)
+            .field("filled", &self.filled.is_some())
             .field("on_screen", &self.on_screen)
             .finish()
     }

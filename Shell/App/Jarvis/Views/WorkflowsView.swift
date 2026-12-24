@@ -262,7 +262,7 @@ extension WorkflowStatus {
         case .stopped: "Stopped by a condition"
         case .cancelled: "Stopped"
         case .blocked: "Blocked"
-        case .interrupted: "Phone stayed locked"
+        case .interrupted: "Interrupted"
         }
     }
 

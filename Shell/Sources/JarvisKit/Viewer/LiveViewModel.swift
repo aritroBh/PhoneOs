@@ -79,7 +79,8 @@ public final class LiveViewModel: Sendable {
             case .awaitingUnlock: .awaitingUnlock
             case .effectCompleted(let effect, let event): .effectCompleted(effect: effect, event: event)
             case .finished(let result): .finished(status: result.outcome.status)
-            case .lockDetected, .unlockWaitEnded, .ioFailed, .note: .ignored
+            // The wait for the owner is in its effect (`awaitOwner`).
+            case .lockDetected, .unlockWaitEnded, .awaitingOwner, .ownerWaitEnded, .ioFailed, .note: .ignored
             }
         }
     }

@@ -137,6 +137,8 @@ impl Page {
                 secure: n.secure,
                 on_screen: true,
                 fingerprint: Some(u64::from(at)),
+                filled: n.filled,
+                frame: n.frame,
             });
         }
         if n.role == Role::WebView {
