@@ -11,7 +11,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | WF-5 | medium | Renaming or removing a {slot} in a skill's phrase leaves the old value required for ever: the skill asks for it on every use and no screen can remove it | fixed in dea7dee |
 | WF-6 | medium | An "Ask you" step waits for ever: everything else is refused meanwhile, and after one hour even a Yes ends the run as failed | fixed in 01928c0 (core) and dea7dee (app) |
 | WF-7 | low | Slot values of a skill lose their sign and symbols: "+49 170 1234567" becomes "49 170 1234567", "-5" becomes "5" | fixed in a2facb7 |
-| WF-8 | low | A save, switch-off or delete that could not be written stays in force until the app restarts and then reverts; a second Save makes a second copy that also runs | fixed in e16d4c1 (the change is undone) and dea7dee (the list says why) |
+| WF-8 | low | A save, switch-off or delete that could not be written stays in force until the app restarts and then reverts; a second Save makes a second copy that also runs | fixed in e16d4c1 (the change is undone) and 8ee18aa (the list says why) |
 | WF-9 | low | A workflow whose waits add up to an hour is saved without a word and then always fails at the wait | fixed in a2facb7 |
 | WF-10 | low | Choosing another skill for a step keeps the old skill's values: the step always fails and the form has no field to clear them | fixed in dea7dee |
 | WF-11 | low | A switched-off workflow hides the one that is on with the same name from Shortcuts | fixed in dea7dee |

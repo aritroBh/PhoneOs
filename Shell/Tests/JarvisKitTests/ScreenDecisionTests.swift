@@ -125,4 +125,95 @@ struct ScreenDecisionTests {
         own.apply(.update(.started(TaskSpec(id: "t", text: "Write to Tom"))))
         #expect(own.requestedBy == nil && own.runAgainMark == nil)
     }
+
+    // MARK: UI-4: a run behind an open sheet
+
+    @Test("the bar in a sheet says what runs behind it, what it waits for, and how it ended")
+    @MainActor
+    func runBar() async throws {
+        func bar(_ status: LiveRun.Status, isRunning: Bool, workflow: WorkflowRunner.Progress? = nil) -> RunBarText {
+            var live = LiveRun(task: "Turn off Wi-Fi")
+            live.status = status
+            return RunBarText(isRunning: isRunning, live: live, workflow: workflow)
+        }
+        #expect(bar(.driving, isRunning: true).title == "Jarvis is working")
+        #expect(bar(.replaying, isRunning: true).detail == "Turn off Wi-Fi")
+        #expect(bar(.needsYou, isRunning: true).title == "Jarvis needs you")
+        #expect(bar(.locked, isRunning: true).title == "Unlock to continue")
+        #expect(bar(.done, isRunning: false).title == "Jarvis is done")
+        #expect(bar(.done, isRunning: false).detail == "Turn off Wi-Fi. Close this to see the result.")
+        #expect(bar(.stopped, isRunning: false).title == "Jarvis has stopped")
+
+        // A workflow by its name, also between its steps, when no task runs.
+        let app = AppHarness("run-bar")
+        defer { app.cleanUp() }
+        let evening = try app.library.save(WorkflowDraft(name: "Evening", steps: [StepDraft(kind: .notify, text: "Good night")]))
+        guard case .success(let task) = app.runner.start(id: evening.id) else { Issue.record("refused"); return }
+        _ = try await value(of: task, "the workflow")
+        let ended = try #require(app.runner.progress)
+        var between = ended
+        between.outcome = nil
+        #expect(bar(.standingBy, isRunning: true, workflow: between) == RunBarText(isRunning: true, live: LiveRun(), workflow: between))
+        #expect(bar(.standingBy, isRunning: true, workflow: between).title == "Jarvis is working")
+        #expect(bar(.standingBy, isRunning: false, workflow: ended).title == "Jarvis is done")
+        #expect(bar(.standingBy, isRunning: false, workflow: ended).detail == "Evening. Close this to see the result.")
+    }
+
+    // MARK: UI-22: a rule that could not be saved
+
+    @Test("a rule that could not be saved is said until it is, and saved once there is room")
+    @MainActor
+    func unsavedRule() throws {
+        let dir = scratchDirectory("unsaved-rule")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let files = FaultyFiles()
+        let url = dir.appendingPathComponent("settings.json")
+        let gate = SettingsGate(store: SettingsStore(fileURL: url, files: files))
+        try gate.save(JarvisSettings(maxSteps: 20))
+        #expect(gate.unsavedMessage == nil)
+
+        files.setFault { _, call in if case .write = call { .full } else { nil } }
+        #expect(throws: (any Error).self) { try gate.save(JarvisSettings(maxSteps: 5)) }
+        #expect(gate.unsavedMessage?.hasPrefix("Your change could not be saved") == true)
+        gate.saveAgain()
+        #expect(gate.unsavedMessage != nil, "there is still no room")
+        files.setFault { _, _ in nil }
+        gate.saveAgain()
+        #expect(gate.unsavedMessage == nil)
+        #expect(SettingsGate(store: SettingsStore(fileURL: url)).settings.maxSteps == 5)
+    }
+
+    @Test("a change made while the rules could not be read never replaces them")
+    @MainActor
+    func unreadRules() throws {
+        let dir = scratchDirectory("unread-rules")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("settings.json")
+        try SettingsStore(fileURL: url).save(JarvisSettings(maxSteps: 7))
+        let files = FaultyFiles { _, call in if case .read = call { .ioError } else { nil } }
+        let gate = SettingsGate(store: SettingsStore(fileURL: url, files: files))
+        #expect(throws: (any Error).self) { try gate.save(JarvisSettings(maxSteps: 99)) }
+        // The phone is unlocked and the file can be read: the rules in it apply, whichever
+        // comes first.
+        files.setFault { _, _ in nil }
+        gate.saveAgain()
+        #expect(gate.refresh())
+        gate.saveAgain()
+        #expect(gate.settings.maxSteps == 7 && gate.unsavedMessage == nil)
+        #expect(SettingsGate(store: SettingsStore(fileURL: url)).settings.maxSteps == 7)
+    }
+
+    // MARK: UI-27: the apps of a skill's form
+
+    @Test("a skill's form lists the apps the skill names, also those that were denied since")
+    func skillApps() {
+        func app(_ id: String, _ trust: TrustLevelOption?) -> AppAccess {
+            AppAccess(bundleId: id, name: id, trust: trust, deniedByCore: false, appActions: [], directTools: [])
+        }
+        let apps = [app("notes", .trusted), app("bank", .denied), app("wallet", .denied), app("maps", nil)]
+        #expect(AppAccess.forSkill(apps, naming: []).map(\.bundleId) == ["notes", "maps"])
+        let listed = AppAccess.forSkill(apps, naming: ["bank", "com.gone.app"])
+        #expect(listed.map(\.bundleId) == ["notes", "bank", "maps", "com.gone.app"])
+        #expect(listed.first { $0.bundleId == "bank" }?.screen == false, "the form says that it is denied")
+    }
 }

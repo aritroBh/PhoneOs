@@ -124,6 +124,8 @@ final class AppHarness {
         self.files = files ?? FaultyFiles()
         owner = ScriptedOwner(rules)
         let paths = JarvisPaths(directory: dir)
+        // As the app does at every launch: the kill may have come in the middle of a save.
+        if dead != nil { paths.removeLeftovers() }
         coordinator = JarvisCoordinator(
             paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: configuration,
             demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: nil, viewerFrames: ViewerFrameStore(),
