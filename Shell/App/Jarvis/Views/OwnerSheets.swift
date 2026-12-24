@@ -8,6 +8,8 @@ import JarvisKit
 /// the real screen when Jarvis asks" is on and a checked frame of that very observation was
 /// kept, else its layout), question, the app and the control, warnings, Decline / Approve. The
 /// picture gives way first when there is little room, so Decline and Approve stay where they are.
+/// When it still does not fit (large text, a long question), the question comes first and the
+/// picture after it: nobody may see Approve before what it approves.
 struct ConfirmationSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
@@ -61,13 +63,22 @@ struct ConfirmationSheet: View {
             // and the buttons never leave the screen.
             ViewThatFits(in: .vertical) {
                 VStack(alignment: .leading, spacing: Theme.gutter) {
-                    question(pictureHeight: nil)
+                    category
+                    picture(height: nil)
+                    question
                     Spacer(minLength: 0).layoutPriority(-2)
                 }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.gutter) { question(pictureHeight: Theme.approvalPreviewScrollingHeight) }
-                        .padding(.bottom, 4)
+                    VStack(alignment: .leading, spacing: Theme.gutter) {
+                        category
+                        question
+                        picture(height: Theme.approvalPreviewScrollingHeight)
+                    }
+                    .padding(.bottom, Theme.edgeFade)
                 }
+                // There is more below: the line that shows where one is, and a soft end.
+                .scrollIndicatorsFlash(onAppear: true)
+                .fadesAtEnd(into: Theme.sheet)
                 .onAppear { detent = .large }
             }
             AdaptiveStack {
@@ -123,30 +134,41 @@ struct ConfirmationSheet: View {
         static let warning = 3.0, warningLines = 2.0, decline = 0.0, approve = -1.0, last = -2.0
     }
 
-    /// `pictureHeight`: fixed inside a scrolling page, `nil` when the picture takes what is left.
-    @ViewBuilder
-    private func question(pictureHeight: CGFloat?) -> some View {
+    private var category: some View {
         Chip(text: wording.chip, icon: .warning,
              foreground: Theme.warning, fill: Theme.warningFill)
             .accessibilityIdentifier("confirm.category")
             .accessibilitySortPriority(Reading.warning)
+    }
+
+    /// `height`: fixed inside a scrolling page, `nil` when the picture takes what is left.
+    @ViewBuilder
+    private func picture(height: CGFloat?) -> some View {
         if let preview {
             VStack(spacing: 6) {
                 ApprovalPreviewThumbnail(preview: preview, screen: model.approvalScreen(preview),
                                          image: image(for: preview), onOpen: { open() })
                     // The ideal height is the least it needs: `ViewThatFits` asks for it.
-                    .frame(maxWidth: .infinity, minHeight: pictureHeight ?? Theme.approvalPreviewMinHeight,
-                           idealHeight: pictureHeight ?? Theme.approvalPreviewMinHeight,
-                           maxHeight: pictureHeight ?? Theme.approvalPreviewMaxHeight)
+                    .frame(maxWidth: .infinity, minHeight: height ?? Theme.approvalPreviewMinHeight,
+                           idealHeight: height ?? Theme.approvalPreviewMinHeight,
+                           maxHeight: height ?? Theme.approvalPreviewMaxHeight)
                     .accessibilitySortPriority(Reading.picture)
-                Text(preview.caption)
-                    .font(Theme.meta)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .accessibilityIdentifier("confirm.preview.caption")
-                    .accessibilitySortPriority(Reading.caption)
+                VStack(spacing: 2) {
+                    // What the picture is. Under it, not on it: there it lay over what it shows.
+                    // VoiceOver says it with the picture.
+                    Text(preview.badge(screen: model.approvalScreen(preview), drawsScreenshot: image(for: preview) != nil))
+                        .font(Theme.meta.weight(.semibold))
+                        .foregroundStyle(Theme.textSoft)
+                        .accessibilityHidden(true)
+                    Text(preview.caption)
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityIdentifier("confirm.preview.caption")
+                        .accessibilitySortPriority(Reading.caption)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
             .layoutPriority(-1)
             .fullScreenCover(isPresented: $enlarged) {
@@ -155,6 +177,10 @@ struct ConfirmationSheet: View {
                     .preferredColorScheme(.dark)
             }
         }
+    }
+
+    /// What will happen and where, and the warnings.
+    @ViewBuilder private var question: some View {
         Text(wording.title)
             .font(Theme.question)
             .foregroundStyle(Theme.textPrimary)
@@ -171,7 +197,7 @@ struct ConfirmationSheet: View {
                 .accessibilityIdentifier("confirm.subtitle")
                 .accessibilitySortPriority(Reading.subtitle)
         }
-        let lines = ConfirmationQuestion(request)
+        let lines = ConfirmationQuestion(request, under: wording.title)
         if !lines.facts.isEmpty {
             ConfirmationLines(lines: lines.facts, spoken: lines.spokenFacts, identifier: "confirm.summary")
                 .accessibilitySortPriority(Reading.question)

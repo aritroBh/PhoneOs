@@ -921,7 +921,7 @@ struct WorkflowRunView: View {
         .padding(.horizontal, Theme.gutter)
         .padding(.top, 20)
         .padding(.bottom, 12)
-        .screenBackground()
+        .screenBackground(underBars: false)
         .ownerPrompts(active: model.covers.shown == .workflow)
     }
 
@@ -929,7 +929,7 @@ struct WorkflowRunView: View {
         AdaptiveStack {
             Chip(text: progress.isRunning ? "Running workflow" : "Workflow", icon: .workflows,
                  foreground: progress.isRunning ? Theme.tally : Theme.textSoft, fill: Theme.raised)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if case .remote(_, _, let name) = progress.origin, let name {
                 Text("From \(name)").font(Theme.meta).foregroundStyle(Theme.textSecondary)
             }
