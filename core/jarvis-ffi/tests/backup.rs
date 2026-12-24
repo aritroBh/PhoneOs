@@ -46,6 +46,42 @@ fn file(passphrase: Option<&str>) -> Vec<u8> {
     .unwrap()
 }
 
+/// The gate's own answer: the longest id wins whatever its case, a `*` at its end says
+/// nothing, and without a rule the mode counts.
+#[test]
+fn what_counts_for_an_app_is_what_the_gate_finds() {
+    let rule = |id: &str, level| AppRule {
+        bundle_id_prefix: id.to_owned(),
+        level,
+        name: None,
+    };
+    let policy = Policy {
+        mode: PolicyMode::StepByStep,
+        app_rules: vec![
+            rule("com.Bank.*", TrustLevel::Denied),
+            rule("com.bank.demo", TrustLevel::Trusted),
+        ],
+        ..api::default_policy().unwrap()
+    };
+    let apps = [
+        "com.bank.app",
+        "com.bank.demo",
+        "com.bankother",
+        "com.apple.Passwords",
+    ];
+    let levels = backup_app_levels(policy, apps.map(str::to_owned).to_vec()).unwrap();
+    let said: Vec<_> = levels.iter().map(|l| (l.level, l.by_rule)).collect();
+    assert_eq!(
+        said,
+        [
+            (TrustLevel::Denied, true),
+            (TrustLevel::Trusted, true),
+            (TrustLevel::StepByStep, false),
+            (TrustLevel::Denied, true),
+        ]
+    );
+}
+
 #[test]
 fn made_opened_planned_and_merged() {
     let summary = backup_summary(stores()).unwrap();

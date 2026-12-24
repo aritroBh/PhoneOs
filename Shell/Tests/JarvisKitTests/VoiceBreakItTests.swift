@@ -188,7 +188,7 @@ struct VoiceBreakItTests {
         await h.service.start()
         h.pass()
         try await eventually("settled") { h.service.isSettled }
-        let rearmed = await waitUntil(seconds: 2) { h.wake.armed != nil }
+        let rearmed = await turnsTrue(within: 2) { h.wake.armed != nil }
         #expect(rearmed, "the wake word is never armed again after stop() and start()")
     }
 
@@ -321,10 +321,11 @@ struct VoiceBreakItTests {
     }
 }
 
-/// Waits up to `seconds` for `condition`; `false` when it never held (for a test that
-/// asserts the outcome itself).
+/// Whether `condition` turns true within `seconds` (for a test that asserts the outcome
+/// itself). It has a name of its own: with `waitUntil`'s (`Support/Fakes.swift`, which throws)
+/// a test on the main actor got this one, and a wait that ran out passed unseen.
 @MainActor
-func waitUntil(seconds: Double, _ condition: @MainActor () -> Bool) async -> Bool {
+func turnsTrue(within seconds: Double, _ condition: @MainActor () -> Bool) async -> Bool {
     let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1_000))
     while ContinuousClock.now < deadline {
         if condition() { return true }

@@ -802,6 +802,17 @@ fn what_the_words_do_not_hold_does_not_arrive() {
         assert_eq!(line.steps.len(), 3, "{:?}", line.steps);
         assert_eq!(line.steps[2], "Let the model go on");
     }
+    // Nine such names in one routine are more text than that.
+    full.steps = vec![
+        FlowStep {
+            label: "x".repeat(2_000),
+            ..step
+        };
+        9
+    ];
+    let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
+    let backup = open_forged(&[("routines", 1, json)]).unwrap();
+    assert_eq!(backup.refused, [(PartKind::Routines, 1)]);
 }
 
 #[test]

@@ -6,6 +6,8 @@
 //! - `JarvisBackup.open(file:passphrase:)`: a file somebody hands over. `info()` says what it
 //!   holds, `plan(stores:nowMs:)` what taking it over would do, `merge(stores:take:nowMs:)`
 //!   the stores after it. None of them changes anything: the shell writes.
+//! - `backupAppLevels(policy:apps:)`: what counts for an app now, so the shell can tell which
+//!   levels of a file let Jarvis do more.
 //!
 //! **What the shell does.** It limits a file's length before it reads it
 //! (`backupMaxFileBytes()`), calls `makeBackup` and `open` off the main thread (an encrypted
@@ -23,7 +25,7 @@ use jarvis_backup as b;
 use zeroize::Zeroizing;
 
 use crate::guard;
-use crate::types::{Skill, Workflow};
+use crate::types::{Policy, Skill, TrustLevel, Workflow};
 
 /// Why a backup file was not opened or not made.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
@@ -255,6 +257,15 @@ pub struct BackupMerged {
     pub memory_json: Option<String>,
 }
 
+/// What counts for acting in an app under a policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct BackupAppLevel {
+    /// How much Jarvis may do there.
+    pub level: TrustLevel,
+    /// A rule for this app, or for more apps than this one, says so; else the policy's mode.
+    pub by_rule: bool,
+}
+
 // ---- conversions ----------------------------------------------------------------------------
 
 impl From<b::PartKind> for BackupPartKind {
@@ -417,6 +428,24 @@ pub fn make_backup(
 }
 
 // ---- reading one ----------------------------------------------------------------------------
+
+/// What counts under `policy` for each of `apps` (bundle ids, or what several begin with), as
+/// the safety gate finds it.
+#[uniffi::export]
+pub fn backup_app_levels(
+    policy: Policy,
+    apps: Vec<String>,
+) -> Result<Vec<BackupAppLevel>, BackupFileError> {
+    guarded(|| {
+        let policy = jarvis_proto::Policy::from(policy);
+        let level = |app: &String| BackupAppLevel {
+            level: jarvis_safety::app_level(&policy, app).into(),
+            by_rule: jarvis_safety::check_app(&policy, app).is_denied()
+                || jarvis_safety::matching_rule(&policy, app).is_some(),
+        };
+        Ok(apps.iter().map(level).collect())
+    })
+}
 
 /// Whether `file` needs a passphrase. Throws what is wrong with it when it is no whole backup
 /// file, so the owner is not asked for a passphrase first.

@@ -313,7 +313,13 @@ fn a_later_jarvis_may_have_32_parts_and_no_more() {
 }
 
 #[test]
-fn a_full_history_is_read() {
+fn full_settings_and_a_full_history_are_read() {
+    // A level for each of 500 apps: the most the shell takes over.
+    let app = |i: usize| serde_json::json!({ "bundle_id_prefix": format!("com.example.{i:0100}"), "name": "x".repeat(60), "level": "trusted" });
+    let json = serde_json::json!({ "app_trust": (0..500).map(app).collect::<Vec<_>>() });
+    let parts = [Part::new(PartKind::Settings, json.to_string())];
+    assert_eq!(open(&plain(&parts), None).unwrap().parts, parts);
+
     // 200 past tasks of 70 values each with 3 MiB of text: more than the shell ever writes.
     let task = serde_json::json!({ "steps": vec!["x"; 70], "summary": "x".repeat(15_700) });
     let json = serde_json::json!({ "records": vec![task; 200] }).to_string();

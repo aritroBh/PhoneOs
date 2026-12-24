@@ -45,7 +45,29 @@ public struct WorkflowDraft: Sendable, Equatable {
         steps.swapAt(index, target)
     }
 
-    public var coreSteps: [Step] { steps.map(\.core) }
+    public var coreSteps: [Step] {
+        steps.indices.map { index in
+            var step = steps[index]
+            step.condition = condition(ofStep: index)
+            return step.core
+        }
+    }
+
+    /// What the condition at `index` looks at: what the owner chose, and until then what the
+    /// step above it gives, the answer to a question or the result of a task. Preset to the
+    /// result everywhere, "Only continue if" below a question let the next task run after a No.
+    public func condition(ofStep index: Int) -> StepDraft.ConditionKind {
+        guard steps.indices.contains(index) else { return .lastSucceeded }
+        if let chosen = steps[index].condition { return chosen }
+        for step in steps[..<index].reversed() {
+            switch step.kind {
+            case .askOwner: return .ownerSaidYes
+            case .runTask, .runSkill: return .lastSucceeded
+            case .stopUnless, .notify, .wait: continue
+            }
+        }
+        return .lastSucceeded
+    }
 
     /// The draft without values that a step's skill does not take. The form keeps what was
     /// typed for another skill (the owner may go back to it) and shows no field for it; a
@@ -218,11 +240,12 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
     /// Task text, question or notification text (one field, kept across kinds).
     public var text: String
     public var waitSeconds: Int
-    public var condition: ConditionKind
+    /// `nil` until the owner chooses: `WorkflowDraft.condition(ofStep:)` says what it looks at.
+    public var condition: ConditionKind?
     public var conditionText: String
 
     public init(kind: Kind = .runTask, skillId: String = "", args: [String: String] = [:], text: String = "",
-                waitSeconds: Int = 60, condition: ConditionKind = .lastSucceeded, conditionText: String = "") {
+                waitSeconds: Int = 60, condition: ConditionKind? = nil, conditionText: String = "") {
         self.kind = kind
         self.skillId = skillId
         self.args = args
@@ -276,8 +299,9 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
             && a.waitSeconds == b.waitSeconds && a.condition == b.condition && a.conditionText == b.conditionText
     }
 
-    /// The core step. Negative waits go to the core as 0 so it refuses them itself.
-    public var core: Step {
+    /// The core step, for `WorkflowDraft.coreSteps`, which knows the steps above it. Negative
+    /// waits go to the core as 0 so it refuses them itself.
+    var core: Step {
         switch kind {
         case .runSkill:
             .runSkill(skillId: skillId, args: args.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty })
@@ -287,7 +311,7 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
         case .wait: .wait(ms: UInt64(max(0, waitSeconds)) * 1_000)
         case .stopUnless:
             switch condition {
-            case .lastSucceeded: .stopUnless(condition: .lastSucceeded)
+            case .lastSucceeded, nil: .stopUnless(condition: .lastSucceeded)
             case .ownerSaidYes: .stopUnless(condition: .ownerSaidYes)
             case .lastSummaryContains: .stopUnless(condition: .lastSummaryContains(text: conditionText))
             }
