@@ -40,11 +40,12 @@ core/
 ├─ jarvis-skills/        skills (store, matcher) and workflows (runner, schedules)
 ├─ jarvis-viewer/        the Live view: timeline reducer, privacy, wire format, cursor, replay
 ├─ jarvis-voice/         voice: wake phrase, push to talk, spoken status (state machine)
+├─ jarvis-backup/        the owner's backup file: format, encryption, checks, merge
 ├─ jarvis-sim/           simulated phone, scripted/HTTP model, eval CLI
 └─ jarvis-ffi/           UniFFI surface for Swift
 ```
 
-Dependency direction: `proto` ← `observe`, `safety`, `memory` ← `agent` ← `sim`, `ffi`; `proto`, `memory` ← `skills` ← `ffi` (and `sim` tests); `proto`, `safety` ← `viewer` ← `ffi`; `proto`, `safety` ← `voice` ← `ffi`. No cycles. Nothing but `sim` may do IO.
+Dependency direction: `proto` ← `observe`, `safety`, `memory` ← `agent` ← `sim`, `ffi`; `proto`, `memory` ← `skills` ← `ffi` (and `sim` tests); `proto`, `safety` ← `viewer` ← `ffi`; `proto`, `safety` ← `voice` ← `ffi`; `proto`, `safety`, `memory`, `skills` ← `backup` ← `ffi`. No cycles. Nothing but `sim` may do IO.
 
 Rules for every crate:
 
@@ -882,6 +883,72 @@ The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (
 **Trying it without a phone.** `-jarvis-setup <name>` with `-jarvis-playground` puts the checks into fixed states (`SetupFixture`): `fresh`, `runner-started`, `downloading`, `ending`, `ready`, and `states-0`, `states-1`, …, which together show every state of every check. `-jarvis-first-run` opens the first run, which test starts otherwise skip. `SetupUITests` uses them.
 
 **Not known before a phone has shown it**: whether the profile's date is what iOS goes by, what iOS lets the listener see after a "no" to the local network, and how long the first look takes while the runner wakes up.
+
+## Backup
+
+One file with what is the owner's in Jarvis. A Jarvis signed with another Apple ID is a new app to iOS and starts empty; with the file the owner takes everything along, and has a copy when the phone breaks. **Nothing of this section has run on a phone yet.**
+
+The format, the encryption, every check and the merge are the crate `jarvis-backup` (no IO, no clock, no randomness; FFI in `jarvis-ffi/src/backup.rs`). The settings part, the past tasks, the swap of the files and all words are in `Shell/Sources/JarvisKit/Backup` and `Store/FileSwap.swift` (tested on Linux). The app has the screens (`Views/BackupView.swift`, `Views/RestoreSheet.swift`) and the wiring (`AppModel+Backup.swift`).
+
+### What is in it, and what is not
+
+| In the file | |
+|---|---|
+| Settings | rules, limits, switches, levels of apps, the list of Shortcuts Jarvis may run |
+| Skills, workflows | all that can be read, with whether they were on |
+| Learned routines | the words that start one, its app and steps; retired ones are left out |
+| Past tasks | only when the owner ticks it; every text goes through the core's redaction once more |
+
+| Not in the file | Why |
+|---|---|
+| First-use approvals of apps | Only a touch on the phone Jarvis runs on lets it act in an app, and never an old answer: months later, on another phone, with other accounts signed in, the question is a new one. A file can also be made by somebody else, so the format has no place for approvals at all. It costs one touch per app, at the moment it matters. |
+| Anything from the Keychain: the runner's key, paired devices and their keys, API keys | A key in a file that travels is a copied key. They are made anew in a minute. |
+| Remote control on or off | It opens the phone to the network, and the paired devices are not there. |
+| Addresses of a model or a runner, the chosen model, the runner's kind | They belong to one phone and one network. At another place another computer has the address, and everything on the screen would go there. |
+| Which connections (Calendar, Contacts, …) are on | iOS asks for each when it is switched on, on this phone. |
+| Away mode's acknowledgement, the place in the first run | Answers and states of one phone. |
+| The profile, the core's own task log, when schedules ran last, the remote control log, runs that were going on, statistics, the alarms Jarvis set | Private, of no use on another phone, or (alarms) held by iOS on the phone they were set on. |
+| The model file, pictures | Too large and to be had again; never stored. |
+| A skill, workflow or routine that holds what looks like a password, a code, a card number or a key | It is named on the screen, and in the file neither it nor its name. |
+
+### The file
+
+All numbers are big endian. Fixed for every later version: the first ten bytes, and the checksum at the end. So every Jarvis can tell a file from a newer one from a damaged one.
+
+| Bytes | |
+|---|---|
+| 8 | `JARVISBK` |
+| 2 | version of the format, 1 |
+| 1 + 1 | protection (0 none, 1 passphrase), 0 |
+| 3 × 4 | Argon2id: memory in KiB, passes, lanes |
+| 16, 12 | salt, nonce |
+| 4 | length of the content |
+| … | the content, or its ciphertext with the 16-byte tag |
+| 32 | SHA-256 of everything before |
+
+The content is the length of a JSON list (4 bytes), the list, and the parts one after the other. The list names each part's kind, its own version, its length and its SHA-256, and when and by which version of Jarvis the file was made. There is no compression, so no small file becomes a large one.
+
+- **Versions.** A part in a later version than this Jarvis reads is left out and named; so is a kind it does not know. A file of a later format is refused with "made by a newer version". `core/jarvis-backup/tests/files` holds a file of every version, with and without a passphrase; they are never rewritten, and the tests of the core and of the shell open them.
+- **Encryption.** The key comes from the passphrase with Argon2id (64 MiB, 3 passes, 1 lane; stored in the file, so a later Jarvis can ask for more), the content is encrypted with ChaCha20-Poly1305, and the header is authenticated with it. Salt and nonce come from 32 fresh bytes of iOS mixed with the content. One key took 257 ms on a 2.1 GHz Xeon; not measured on an iPhone. The passphrase has at least 10 characters and is not only digits, is typed twice and kept nowhere (the core overwrites its copy after use). Without one a file is made only after a warning that says what it means.
+- **Checked from outside.** A separate reader in another language, written from this description, opened both files of version 1.
+
+### A file is somebody else's until the owner says otherwise
+
+1. **Before anything is computed:** the length of the file (16 MiB of content at most), its beginning, and its checksum. What a file asks of the key derivation is bounded too (128 MiB, 1 GiB of memory times passes, 4 lanes).
+2. **Before a part is parsed:** its length, its number of values and how deep they are nested, each bounded by its kind (`scan.rs`).
+3. **Each item** goes through the checks of one typed by hand: skills and workflows through their stores' own, routines through the shape the core records, settings through the types of the settings file with numbers clamped to the core's limits. What fails is left out and counted. A path, a link or a name of a file is never read from a backup; app ids and names are shown as text, without hidden characters, and an id that calls itself like an app the phone knows is shown as its id.
+4. **A preview** (`BackupPreview`) lists what would happen, by name, and what each thing does, before anything changes. Restoring computes it once more under the locks of all stores; if anything differs, nothing happens and the new one is shown.
+5. **Restoring only adds.** What the phone has under the same id (a routine: for the same words) stays as it is. The same file twice changes nothing the second time. Past tasks are marked as from a backup, and the phone's own come first when there is no room for all.
+6. **Skills and workflows arrive switched off**, all of them: one without a phrase or a schedule of its own can still be named by a workflow that is already here. They are switched on one by one, by hand. Learned routines run without the model as soon as their words are said, so their switch is off in the preview, and the places they had been allowed to work in are taken out: Jarvis asks there again.
+7. **Settings.** What makes Jarvis more careful, or neither way, changes with one switch. Whatever loosens something (it asks less, may do more, sees, hears, keeps, says or shows more) is a line of its own with the value now and then, and changes only when the owner switches on that very line.
+
+**All or nothing** (`FileSwap`). The new settings, skills, workflows, memory and history are written into a folder beside the old ones and synced; then a marker makes them count; then each is renamed into place. A kill or a power cut before the marker leaves all of the old, one after it all of the new: the next launch finishes the renames before anything reads a store, and it needs no file's content for that, so it also works before the first unlock. `BackupServiceTests` ends a restore at every call to the disk in six ways and starts Jarvis again.
+
+A restore is refused while a task or a workflow runs, and while one of the phone's own files cannot be read: an empty backup must not look like a good one.
+
+**Screens.** Control, Backup: what a backup made now holds, what is never in it, a switch for the past tasks, the passphrase twice, then the share sheet. The copy for the share sheet is unreadable while the phone is locked and goes with the page. Restoring begins at the row there, on the first page of the first run, or in another app: iOS knows the file type (`app.jarvis-phone-agent.backup`, `.jarvisbackup`) and offers "Open in Jarvis". A file only opens the sheet; the link rule of `LinkEntryTests` holds for it too. Tests and pictures: `BackupUITests`, `-jarvis-open-backup`, `-jarvis-open-damaged-backup` with `-jarvis-playground`.
+
+**Not known before a phone has shown it**: how long the key derivation takes on an iPhone and whether iOS lets Jarvis have its 64 MiB beside a loaded model, how the share sheet and "Open in Jarvis" behave with the file from Messages, Mail and AirDrop, and two Jarvis of different signing accounts on one phone.
 
 ## Installing on an iPhone
 
