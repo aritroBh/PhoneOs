@@ -125,7 +125,11 @@ public protocol AudioSessionPort: Sendable {
     /// Starts (or starts again) the silence.
     func startSilence() throws
     func stopSilence()
+    /// What the player says about itself. It can say so for a while after its sound has ended.
     var isPlayingSilence: Bool { get }
+    /// Where the player is in its sound, in seconds. It moves while the sound really plays; two
+    /// looks up to some seconds apart find it at different places.
+    var silencePosition: TimeInterval { get }
     /// Whether another app plays sound now.
     var isOtherAudioPlaying: Bool { get }
 }
@@ -166,6 +170,12 @@ public actor AudioSessionCoordinator {
     public private(set) var applied = AudioSessionConfiguration.inactive
 
     private let port: any AudioSessionPort
+    private let clock: any MonotonicClock
+    /// Where the silence was at the last look, and when that was.
+    private var looked: (position: TimeInterval, atMs: UInt64)?
+    /// Two looks closer together than this say nothing: a player moves on in steps, a piece of
+    /// sound at a time.
+    static let lookApart: Duration = .milliseconds(300)
     /// What was done to other apps' sound since the last deactivation, which is what ends it.
     private var owed = AudioSessionConfiguration.Toll.none
     private var inFront = true
@@ -177,8 +187,9 @@ public actor AudioSessionCoordinator {
     private let subscribers = Mutex<[Int: AsyncStream<Event>.Continuation]>([:])
     private let nextSubscriber = Mutex(0)
 
-    public init(port: any AudioSessionPort) {
+    public init(port: any AudioSessionPort, clock: any MonotonicClock = SystemMonotonicClock()) {
         self.port = port
+        self.clock = clock
     }
 
     deinit {
@@ -251,11 +262,22 @@ public actor AudioSessionCoordinator {
         serveTheRest()
     }
 
-    /// Whether the silence that should play does play; when not, everything is applied again.
-    /// `KeepAlive` asks on every beat: a player can stop without a report, and a Jarvis that
-    /// only believes it plays is suspended seconds later.
+    /// Whether the silence that should play does play; when not, everything is applied again
+    /// with a new player. `KeepAlive` asks on every beat: a player can stop without a report and
+    /// go on saying that it plays (headphones, a car), and a Jarvis that only believes it plays
+    /// is suspended seconds later. So its position is looked at too: it must have moved.
     public func check() {
-        if applied.playsSilence, !port.isPlayingSilence { reapply() }
+        guard applied.playsSilence else { return }
+        let (position, now) = (port.silencePosition, clock.nowMs())
+        var stands = false
+        if let last = looked {
+            guard now &- last.atMs >= Self.lookApart.wholeMilliseconds || !port.isPlayingSilence else { return }
+            stands = position == last.position
+        }
+        looked = (position, now)
+        guard stands || !port.isPlayingSilence else { return }
+        port.stopSilence()
+        reapply()
     }
 
     /// Ends everything as an interruption by iOS does, the session included. For the phone test,
@@ -347,7 +369,10 @@ public actor AudioSessionCoordinator {
             applied.isActive = true
         }
         if wanted.playsSilence {
-            if !port.isPlayingSilence { try port.startSilence() }
+            if !port.isPlayingSilence {
+                looked = nil
+                try port.startSilence()
+            }
             applied.playsSilence = true
         } else if applied.playsSilence {
             port.stopSilence()

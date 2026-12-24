@@ -32,6 +32,9 @@ public struct DriverDependencies: Sendable {
     /// with what the model or the runner report themselves. `SessionDriver.updates` then stays
     /// empty.
     public var onUpdate: (@Sendable (DriverUpdate) -> Void)?
+    /// Waited for once, before the first thing that can bring another app to the front (a
+    /// command or a tool): what keeps Jarvis running there has to be in place.
+    public var beforeLeaving: (@Sendable () async -> Void)?
 
     /// Bundles the dependencies; the clock defaults to the system's monotonic clock.
     public init(
@@ -46,7 +49,8 @@ public struct DriverDependencies: Sendable {
         viewerFrames: ViewerFrameStore? = nil,
         approvalFrames: ApprovalFrameStore? = nil,
         suspension: SuspensionWatch = SuspensionWatch(),
-        onUpdate: (@Sendable (DriverUpdate) -> Void)? = nil
+        onUpdate: (@Sendable (DriverUpdate) -> Void)? = nil,
+        beforeLeaving: (@Sendable () async -> Void)? = nil
     ) {
         self.runner = runner
         self.model = model
@@ -60,6 +64,7 @@ public struct DriverDependencies: Sendable {
         self.approvalFrames = approvalFrames
         self.suspension = suspension
         self.onUpdate = onUpdate
+        self.beforeLeaving = beforeLeaving
     }
 }
 
@@ -119,6 +124,7 @@ public actor SessionDriver {
     private var cancelInFlightIO: (@Sendable () -> Void)?
     private var lastObservationIssue: String?
     private var waitingForUnlock = false
+    private var isReadyToLeave = false
     // Guard against a runner whose lock answers contradict (refuses a command as locked,
     // answers `lockState()` unlocked): a wait that ended under `shortUnlockWait` followed
     // within `suspectWindow` by another wait needs two consecutive unlocked polls
@@ -316,8 +322,10 @@ public actor SessionDriver {
         case .infer(let request):
             return await infer(request)
         case .act(let command, let expect):
+            await getReadyToLeave()
             return await act(command, expect: expect)
         case .callTool(let call):
+            await getReadyToLeave()
             return await callTool(call)
         case .confirm(let request):
             return await confirm(request)
@@ -328,6 +336,12 @@ public actor SessionDriver {
         case .finished:
             return stop(.cancelled) // unreachable: the loop ends on .finished
         }
+    }
+
+    private func getReadyToLeave() async {
+        guard !isReadyToLeave else { return }
+        isReadyToLeave = true
+        await deps.beforeLeaving?()
     }
 
     /// `forViewer`: the observation answers `Effect.observe` (not an unlock-wait poll), so
