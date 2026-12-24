@@ -147,10 +147,12 @@ class Answers(unittest.TestCase):
         self.check(6, reader.CHANGE, "has no effect", steps={"memory": {"entitlement": True}})
         self.check(6, reader.CHANGE, "smaller of the two", steps={"speed_behind": {"limit_mb": 2000}})
         self.check(6, reader.KEEP, steps={"memory": {"raised_limit_mb": "none", "entitlement": "unknown"}})
+        self.check(6, reader.CHANGE, "4 of its pages", "Sign with", steps={"work": {"page_reads": [900, 5, 5, 5, 5, 4, 4, 4, 4, 4]}})
+        self.check(6, reader.CHANGE, "offer a smaller one", steps={"work": {"page_reads": [900, 5, 5, 400, 300, 500, 700, 700, 800, 900]}})
         self.check(32, reader.OPEN, "install one")
         reload = {"state": "done", "values": {"before_mb": 180, "open_mb": [900, 910], "after_mb": [190, 200]}}
         self.check(32, reader.KEEP, "180 MB before, and 200 MB after", "2 times", steps={"reload": reload})
-        self.check(32, reader.CHANGE, "llama-cpp-sys-2", steps={"reload": dict(reload, values={"before_mb": 180, "after_mb": [700, 1215]})})
+        self.check(32, reader.CHANGE, "keeps its model open", steps={"reload": dict(reload, values={"before_mb": 180, "after_mb": [700, 1215]})})
         self.check(32, reader.CHANGE, "for its memory", "back 3 times", steps={"reload": {
             "state": "ended", "ending": {"byPulse": "memory"}, "values": {"before_mb": 180, "after_mb": [700, 1215, 1700]}}})
         self.check(7, reader.KEEP, "units of the fixed load", "90 % of the speed")

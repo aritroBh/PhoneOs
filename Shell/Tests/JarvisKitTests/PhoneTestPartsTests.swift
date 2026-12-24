@@ -420,7 +420,8 @@ struct PhoneTestPartsTests {
         func open(path: String, options: LocalModelOptions) throws -> any LoadedModel { self }
         func warmUp(system: String) throws -> UInt32 { 0 }
         func generate(request: LocalRequest) throws -> LocalReply {
-            LocalReply(text: "", promptTokens: 100, reusedTokens: 0, replyTokens: 20, promptMs: 1_000, replyMs: 2_000, stop: .endOfReply, waitedMs: 4_500)
+            LocalReply(text: "", promptTokens: 100, reusedTokens: 0, replyTokens: 20, promptMs: 1_000, replyMs: 2_000, stop: .endOfReply, waitedMs: 4_500,
+                       pageReads: 12)
         }
         func cancel() {}
         func setInFront(inFront: Bool) { told.withLock { $0.append(inFront) } }
@@ -442,7 +443,7 @@ struct PhoneTestPartsTests {
         load.setInFront(false)
         #expect(engine.told.withLock { $0 } == [true, false])
         let done = try await load.work(threads: 2, for: .seconds(4))
-        #expect(done.seconds == 3 && done.rested == 4.5)
+        #expect(done.seconds == 3 && done.rested == 4.5 && done.pageReads == 12)
         #expect(load.restsByItself)
         #expect(load.facts().flag("engine_dotprod") == true && load.facts().flag("engine_i8mm") == false && load.facts().flag("engine_accelerate") == true)
         await load.finish()

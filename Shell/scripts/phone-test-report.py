@@ -323,14 +323,20 @@ def memory(r):
         todo.append("Sign with com.apple.developer.kernel.increased-memory-limit: this iPhone would give %s (docs/INSTALL.md)" % mb(raised))
     if limit < 3300:
         todo.append("LocalModelCatalog: less than the 3,376 MB it is made for")
+    pages = r.step("work").numbers("page_reads")[5:]
+    if pages:
+        # A reply that finds the model in memory reads nothing.
+        said += " While the model worked for ten minutes, %d of its pages were read from storage again in each reply." % statistics.median(pages)
+        if statistics.median(pages) > 200:
+            todo.append("iOS takes the model out of memory while it works: offer a smaller one on this iPhone (LocalModelCatalog.standard)")
     return change(said, *todo) if todo else keep(said)
 
 
 @question(32, "The memory of a model that was given back")
 def given_back(r):
     step = r.step("reload")
-    fix = ("core/jarvis-llm/Cargo.toml: llama-cpp-sys-2 =0.1.161 has this fault. Take one with llama.cpp's change 31437 (0.1.162, by a commit "
-           "of its repository), or patch the two TARGET_OS_OSX checks in its ggml.c")
+    fix = ("The correction in the build (core/jarvis-llm/cmake/jarvis.cmake, llama.cpp's change 31437) is not enough: until it is, Jarvis keeps "
+           "its model open instead of giving it back")
     after = step.numbers("after_mb")
     if step.state == "ended" and step.cause == "memory":
         return change("iOS ended Jarvis for its memory after the model had been given back %d times." % len(after), fix)

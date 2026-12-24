@@ -674,12 +674,14 @@ extension PhoneTest {
              PhoneTestReading("charging", ports.screen.isCharging))
         let began = now()
         let part = max(1, times.work.wholeMilliseconds / 10)
-        var speeds: [Double] = [], heats: [Double] = [], reads: [Double] = []
+        var speeds: [Double] = [], heats: [Double] = [], reads: [Double] = [], pages: [Double] = []
         var units = 0.0, busy = 0.0, serious: Double?, missedTouches = 0
         var firstLook: PhoneTestRunner.Look?, lastLook: PhoneTestRunner.Look?
         var cost = piece.inSeconds * Double(threads)
         let aloneFrom = load.restsByItself ? times.work.wholeMilliseconds / 5 * 4 : .max
         var alone = 0.0, rested = 0.0, most = 0.0
+        // Pages of the model that were not in memory, per reply.
+        var pageReads: [Double] = []
         while now() &- began < times.work.wholeMilliseconds {
             let turnBegan = now()
             // Too much is an answer too: from then on the test holds it back again, before iOS
@@ -691,6 +693,7 @@ extension PhoneTest {
             cost = ports.meters.processorSeconds() - before
             units += done.units
             busy += done.seconds
+            if let count = done.pageReads { pages.append(count) }
             let heat = ports.meters.heat()
             if heat >= .serious, serious == nil { serious = seconds(since: began) }
             if now() &- began >= part * UInt64(speeds.count + 1) {
@@ -698,6 +701,11 @@ extension PhoneTest {
                 heats.append(Double(heat.rawValue))
                 (units, busy) = (0, 0)
                 keep(PhoneTestReading("speed", speeds), PhoneTestReading("heat", heats))
+                if !pages.isEmpty {
+                    pageReads.append((pages.reduce(0, +) / Double(pages.count)).rounded())
+                    pages = []
+                    keep(PhoneTestReading("page_reads", pageReads))
+                }
             }
             switch await keepAwake() {
             case .touched(let look)?:

@@ -274,6 +274,7 @@ struct PhoneTestTests {
         let work = readings(record, .work)
         #expect(record[.work]?.state == .done && record.steps.allSatisfy { $0.state != .ended }, "\(String(describing: record[.work]))")
         #expect(work.flag("still_unlocked") == true && work.numbers("speed")?.count == 10, "\(work)")
+        #expect(work.numbers("page_reads")?.count == work.numbers("speed")?.count && work.numbers("page_reads")?.first == 4)
         let most = try #require(work.number("engine_60")), alone = try #require(work.number("engine_alone_s"))
         if rests {
             #expect(most > 25 && most <= PhoneTest.engineMayUse, "\(work)")

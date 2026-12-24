@@ -680,7 +680,8 @@ private final class LifeLoad: PhoneTestLoad, Sendable {
             }
             if life.isDead { throw CancellationError() }
             let speed = 100 * (Double(min(threads, 2)) + 0.3 * Double(max(0, threads - 2))) * (phone.jarvisIsInFront ? 1 : 0.9)
-            return PhoneTestWork(units: speed * duration.inSeconds, seconds: duration.inSeconds, rested: Double(rested) / 1_000)
+            return PhoneTestWork(units: speed * duration.inSeconds, seconds: duration.inSeconds, rested: Double(rested) / 1_000,
+                                 pageReads: kind == "model" ? 4 : nil)
         }
     }
 }
