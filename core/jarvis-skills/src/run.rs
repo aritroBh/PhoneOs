@@ -19,8 +19,8 @@
 //! # Protocol
 //!
 //! Exactly one effect is outstanding at a time and each has one answer: `StartSession` ->
-//! `SessionFinished`, `AskOwner` -> `OwnerAnswered`, `Notify` -> `Notified`, `Wait` ->
-//! `WaitElapsed`. `Cancel` is accepted in every state. Any other event is a
+//! `SessionFinished`, `AskOwner` -> `OwnerAnswered` (or `NotAnswered`), `Notify` ->
+//! `Notified`, `Wait` -> `WaitElapsed`. `Cancel` is accepted in every state. Any other event is a
 //! [`RunError::UnexpectedEvent`]: the run is left exactly as it was (still waiting for the
 //! right answer), never panics. `WaitElapsed` before `until_ms` repeats the `Wait`. Once
 //! finished, every event returns the same `Finished` effect.
@@ -98,12 +98,11 @@ pub enum WorkflowEvent {
         /// Its summary.
         summary: String,
     },
-    /// The owner answered `AskOwner`, or nobody did (`yes: false` with an empty `text`: the
-    /// question timed out or was withdrawn), which counts as no.
+    /// The owner answered `AskOwner`.
     OwnerAnswered {
         /// Yes or no.
         yes: bool,
-        /// What they said; empty when nobody answered.
+        /// What they said, if anything.
         #[serde(default)]
         text: String,
     },
@@ -113,6 +112,9 @@ pub enum WorkflowEvent {
     WaitElapsed,
     /// The owner stopped the run.
     Cancel,
+    /// Nobody answered `AskOwner`: the question timed out or was withdrawn. The run stops at
+    /// the question, whatever `on_failure` says: going on would invent an answer.
+    NotAnswered,
 }
 
 impl WorkflowEvent {
@@ -125,6 +127,7 @@ impl WorkflowEvent {
             WorkflowEvent::Notified => "notified",
             WorkflowEvent::WaitElapsed => "wait_elapsed",
             WorkflowEvent::Cancel => "cancel",
+            WorkflowEvent::NotAnswered => "not_answered",
         }
     }
 }
@@ -141,7 +144,8 @@ pub enum WorkflowEffect {
         /// The skill context, for `RunSkill` steps.
         skill: Option<SkillContext>,
     },
-    /// Ask the owner a yes/no question; answer with `OwnerAnswered`.
+    /// Ask the owner a yes/no question; answer with `OwnerAnswered`, or with `NotAnswered`
+    /// when no answer came in time.
     AskOwner {
         /// The question.
         question: String,
@@ -217,15 +221,6 @@ enum State {
     Finished(WorkflowOutcome),
 }
 
-/// How the last `AskOwner` ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Answer {
-    Yes,
-    No,
-    /// Nobody answered: no yes, and the outcome does not say that the owner said no.
-    Missing,
-}
-
 /// One run of a workflow. See the module docs.
 #[derive(Debug, Clone)]
 pub struct WorkflowRun {
@@ -240,7 +235,7 @@ pub struct WorkflowRun {
     failures: u32,
     /// The last result (see `Condition`): success and summary.
     last_result: Option<(bool, String)>,
-    last_answer: Option<Answer>,
+    last_answer: Option<bool>,
     last_effect: Option<WorkflowEffect>,
 }
 
@@ -341,7 +336,10 @@ impl WorkflowRun {
             (&self.state, &event),
             (State::Idle, WorkflowEvent::Start)
                 | (State::Session { .. }, WorkflowEvent::SessionFinished { .. })
-                | (State::Answer { .. }, WorkflowEvent::OwnerAnswered { .. })
+                | (
+                    State::Answer { .. },
+                    WorkflowEvent::OwnerAnswered { .. } | WorkflowEvent::NotAnswered
+                )
                 | (State::Notified { .. }, WorkflowEvent::Notified)
                 | (State::Waiting { .. }, WorkflowEvent::WaitElapsed)
         );
@@ -360,13 +358,16 @@ impl WorkflowRun {
                 let summary = truncate_chars(summary.trim(), MAX_SUMMARY_CHARS).to_owned();
                 Ok(self.session_finished(now, step, status, summary, skills))
             }
-            (State::Answer { step }, WorkflowEvent::OwnerAnswered { yes, text }) => {
-                self.last_answer = Some(match (yes, text.trim().is_empty()) {
-                    (true, _) => Answer::Yes,
-                    (false, false) => Answer::No,
-                    (false, true) => Answer::Missing,
-                });
+            (State::Answer { step }, WorkflowEvent::OwnerAnswered { yes, .. }) => {
+                self.last_answer = Some(yes);
                 Ok(self.advance(now, step + 1, skills))
+            }
+            (State::Answer { step }, WorkflowEvent::NotAnswered) => {
+                let summary = format!(
+                    "Stopped at step {}: the question was not answered.",
+                    step + 1
+                );
+                Ok(self.finish(WorkflowStatus::Stopped, &summary))
             }
             (State::Notified { step }, WorkflowEvent::Notified) => {
                 Ok(self.advance(now, step + 1, skills))
@@ -494,13 +495,11 @@ impl WorkflowRun {
                         index += 1;
                         continue;
                     }
-                    let why = match (&condition, self.last_answer) {
-                        (Condition::OwnerSaidYes, Some(Answer::Missing)) => {
-                            "the question was not answered".to_owned()
-                        }
-                        _ => format!("{} did not hold", describe_condition(&condition)),
-                    };
-                    let summary = format!("Stopped at step {}: {why}.", index + 1);
+                    let summary = format!(
+                        "Stopped at step {}: {} did not hold.",
+                        index + 1,
+                        describe_condition(&condition)
+                    );
                     return self.finish(WorkflowStatus::Stopped, &summary);
                 }
             };
@@ -557,7 +556,7 @@ impl WorkflowRun {
                         .as_ref()
                         .is_some_and(|(_, s)| s.to_lowercase().contains(&needle))
             }
-            Condition::OwnerSaidYes => self.last_answer == Some(Answer::Yes),
+            Condition::OwnerSaidYes => self.last_answer == Some(true),
         }
     }
 

@@ -871,49 +871,166 @@ fn waits_that_use_up_the_time_of_a_run_are_warned_about() {
     assert_eq!(WorkflowStore::warnings(&w, &skills), Vec::<String>::new());
 }
 
-/// WF-6: a question nobody answered counts as no, and the outcome says that nobody answered:
-/// the owner never said no.
+/// WF-6: a question nobody answered ends the run at the question, and the outcome says so. The
+/// steps behind it do not run, whether or not a condition looks at the answer; the owner who
+/// says no still decides with a condition.
 #[test]
-fn a_question_without_an_answer_stops_at_the_condition_and_says_so() {
-    let steps = vec![
-        Step::AskOwner {
-            question: "Lock the front door?".into(),
-        },
-        Step::StopUnless {
-            condition: Condition::OwnerSaidYes,
-        },
-        Step::RunTask {
-            text: "Lock the front door".into(),
-        },
-    ];
-    let w = Workflow {
-        id: "door".into(),
-        name: "Door".into(),
-        steps,
-        ..Workflow::default()
+fn a_question_without_an_answer_stops_the_run() {
+    let question = Step::AskOwner {
+        question: "Lock the front door?".into(),
     };
-    let answered = |text: &str| {
-        let mut run = R::new(w.clone(), &store_with(vec![]), RunLimits::default());
+    let only_if = Step::StopUnless {
+        condition: Condition::OwnerSaidYes,
+    };
+    let task = Step::RunTask {
+        text: "Lock the front door".into(),
+    };
+    let after = |steps: Vec<Step>, answer: WorkflowEvent| {
+        let w = Workflow {
+            id: "door".into(),
+            name: "Door".into(),
+            steps,
+            on_failure: OnFailure::Continue,
+            ..Workflow::default()
+        };
+        let mut run = R::new(w, &store_with(vec![]), RunLimits::default());
         ok(&mut run, 0, WorkflowEvent::Start);
-        let end = ok(
-            &mut run,
-            10,
-            WorkflowEvent::OwnerAnswered {
-                yes: false,
-                text: text.into(),
-            },
-        );
-        finished(&end).clone()
+        ok(&mut run, 10, answer)
     };
-    let silent = answered("");
-    assert_eq!(silent.status, WorkflowStatus::Stopped);
-    assert_eq!(silent.steps_run, 2);
+    let no = WorkflowEvent::OwnerAnswered {
+        yes: false,
+        text: String::new(),
+    };
+    for steps in [
+        vec![question.clone(), only_if.clone(), task.clone()],
+        vec![question.clone(), task.clone()],
+    ] {
+        let end = after(steps, WorkflowEvent::NotAnswered);
+        let silent = finished(&end);
+        assert_eq!(silent.status, WorkflowStatus::Stopped);
+        assert_eq!((silent.steps_run, silent.failed_step), (1, None));
+        assert_eq!(
+            silent.summary,
+            "Stopped at step 1: the question was not answered."
+        );
+    }
+    let end = after(vec![question.clone(), only_if, task.clone()], no.clone());
     assert_eq!(
-        silent.summary,
-        "Stopped at step 2: the question was not answered."
-    );
-    assert_eq!(
-        answered("no").summary,
+        finished(&end).summary,
         "Stopped at step 2: \"the owner said yes\" did not hold."
     );
+    assert!(matches!(
+        after(vec![question, task.clone()], no),
+        WorkflowEffect::StartSession { .. }
+    ));
+    // It answers a question only.
+    let w = Workflow {
+        id: "task".into(),
+        name: "Task".into(),
+        steps: vec![task],
+        ..Workflow::default()
+    };
+    let mut run = R::new(w, &store_with(vec![]), RunLimits::default());
+    ok(&mut run, 0, WorkflowEvent::Start);
+    assert!(matches!(
+        run.step(1, WorkflowEvent::NotAnswered),
+        Err(RunError::UnexpectedEvent {
+            got: "not_answered",
+            ..
+        })
+    ));
+}
+
+/// A yes counts for the last question only: asked again and not answered, there is no yes.
+#[test]
+fn a_yes_does_not_outlive_a_later_question() {
+    let ask = |q: &str| Step::AskOwner { question: q.into() };
+    let w = Workflow {
+        id: "two".into(),
+        name: "Two".into(),
+        steps: vec![
+            ask("Close the windows?"),
+            ask("Lock the front door?"),
+            Step::StopUnless {
+                condition: Condition::OwnerSaidYes,
+            },
+            Step::RunTask {
+                text: "Lock the front door".into(),
+            },
+        ],
+        ..Workflow::default()
+    };
+    let mut run = R::new(w, &store_with(vec![]), RunLimits::default());
+    ok(&mut run, 0, WorkflowEvent::Start);
+    ok(&mut run, 1, yes());
+    let end = ok(&mut run, 2, WorkflowEvent::NotAnswered);
+    assert_eq!(finished(&end).status, WorkflowStatus::Stopped);
+}
+
+/// Near WF-9: a condition that nothing before it can fulfil stops every run at its step, and
+/// was saved without a word too.
+#[test]
+fn conditions_that_can_never_hold_are_warned_about() {
+    let skills = store_with(vec![wifi_skill()]);
+    let only_if = |condition: Condition| Step::StopUnless { condition };
+    let mentions = || Condition::LastSummaryContains {
+        text: "found".into(),
+    };
+    let ask = Step::AskOwner {
+        question: "Go on?".into(),
+    };
+    let task = Step::RunTask {
+        text: "Turn on Bluetooth".into(),
+    };
+    let skill = Step::RunSkill {
+        skill_id: "wifi-off".into(),
+        args: BTreeMap::new(),
+    };
+    let note = Step::Notify { text: "hi".into() };
+    let warned = |steps: Vec<Step>| {
+        let w = Workflow {
+            id: "w".into(),
+            name: "W".into(),
+            steps,
+            ..Workflow::default()
+        };
+        assert_eq!(w.validate(), Ok(()));
+        WorkflowStore::warnings(&w, &skills)
+    };
+    for (steps, start) in [
+        (
+            vec![only_if(Condition::OwnerSaidYes), task.clone()],
+            "step 1:",
+        ),
+        // The question comes after the condition.
+        (
+            vec![
+                note.clone(),
+                only_if(Condition::OwnerSaidYes),
+                ask.clone(),
+                task.clone(),
+            ],
+            "step 2:",
+        ),
+        (
+            vec![only_if(Condition::LastSucceeded), task.clone()],
+            "step 1:",
+        ),
+        (
+            vec![ask.clone(), note.clone(), only_if(mentions()), task.clone()],
+            "step 3:",
+        ),
+    ] {
+        let found = warned(steps);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(start), "{found:?}");
+        assert!(found[0].contains("always stops here"), "{found:?}");
+    }
+    for steps in [
+        vec![ask, only_if(Condition::OwnerSaidYes), task.clone()],
+        vec![task, note, only_if(Condition::LastSucceeded)],
+        vec![skill, only_if(mentions())],
+    ] {
+        assert_eq!(warned(steps), Vec::<String>::new());
+    }
 }
