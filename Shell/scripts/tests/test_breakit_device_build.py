@@ -37,10 +37,9 @@ class DebugSymbols(base.DeviceBuild):
             f.write(XCODEBUILD % stand_in)
         os.chmod(real, 0o755)
 
-    @unittest.expectedFailure
     def test_the_packages_are_in_order_with_what_xcode_really_writes(self):
-        """The symbols stay in the runner's package, the check refuses it, and the script ends with
-        an error: no iPhone build of CI can be green."""
+        """Symbols left in the runner's package made the check refuse it, and every iPhone build
+        of CI ended with an error (run 51668506525)."""
         self.assertEqual(self.build(), 0, self.said)
 
 
