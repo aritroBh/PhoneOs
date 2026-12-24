@@ -566,6 +566,12 @@ impl<'a> Walker<'a> {
                     .or_else(|| non_empty(&node.identifier))
                     .unwrap_or_default();
                 let label = with_inner_words(label, &target.extra);
+                // The stand-in the runner puts where a notification banner lies: nameless,
+                // disabled, taking no touch. What it covers is marked from the drawn nodes;
+                // listed, it would only renumber the screen for the seconds it is there.
+                if label.is_empty() && !node.enabled && !node.hittable && node.children.is_empty() {
+                    return;
+                }
                 self.push(node, label, &st, Some(target));
             }
             Kind::Text => {
@@ -605,9 +611,15 @@ impl<'a> Walker<'a> {
         // A row holding controls is not itself the target: list the controls, and lend the
         // row's text to a single unlabeled control.
         let merged = self.sums.merged_text(sp);
+        // A control whose picture has a name (the heart in a list of restaurants) is labelled
+        // by that name: lent the row's text, it would only make the text disappear.
         let unlabeled = first.is_some_and(|f| {
             non_empty(&f.label).is_none()
-                && (!f.role.is_text_input() || non_empty(&f.placeholder).is_none())
+                && if f.role.is_text_input() {
+                    non_empty(&f.placeholder).is_none()
+                } else {
+                    self.sums.merged_text(self.sums.span(f)).is_empty()
+                }
         });
         let lend = count == 1 && unlabeled && !merged.is_empty();
         let inner = State {

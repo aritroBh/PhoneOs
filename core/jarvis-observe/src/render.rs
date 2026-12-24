@@ -190,8 +190,8 @@ fn header(screen: &CompactScreen) -> String {
     if let Some((page, count)) = screen.cues.page {
         out.push_str(&format!("\nPage {page} of {count}"));
         out.push_str(match (page > 1, page < count) {
-            (_, true) => " (swipe left for the next page)",
-            (true, false) => " (swipe right for the previous page)",
+            (_, true) => " (scroll right for the next page)",
+            (true, false) => " (scroll left for the previous page)",
             (false, false) => "",
         });
     }

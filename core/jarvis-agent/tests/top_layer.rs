@@ -863,20 +863,11 @@ fn a_banner_covers_the_control_under_it() {
     };
     assert!(!line(&before).contains("(covered)"), "{before}");
     assert!(line(&after).contains("(covered)"), "{after}");
-    // Nothing of the banner's text reaches the model: the covering node is listed as an
-    // unlabelled, disabled control (as the Home Screen's stubs are), and the rest is the
-    // same screen with the marker.
-    let added: Vec<&str> = after
-        .lines()
-        .filter(|l| l.contains("Button (disabled)"))
-        .collect();
-    assert_eq!(added.len(), 1, "{after}");
-    assert!(!added[0].contains('"'), "{}", added[0]);
-    assert_eq!(
-        before.lines().count() + 1,
-        after.lines().count(),
-        "{before}\n---\n{after}"
-    );
+    // Nothing of the banner reaches the model: the same screen, line for line and number for
+    // number, but for the markers. (Before, the covering node was listed as an unlabelled,
+    // disabled control, and every number after it moved by one while the banner was up.)
+    let unmarked = after.replace(" (covered)", "");
+    assert_eq!(unmarked, before.replace(" (covered)", ""));
     for (screen, sent) in [(plain, true), (covered, false)] {
         let r = run(
             config(),

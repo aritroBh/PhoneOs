@@ -82,6 +82,59 @@ fn cell_with_one_unlabeled_button_lends_its_text_to_the_button() {
     );
 }
 
+/// A row of restaurants with a heart to tap: the heart has a name of its own (its picture's),
+/// so it takes no text from the row, and the row's text must not go missing.
+#[test]
+fn a_button_named_by_its_picture_leaves_the_row_its_text() {
+    let heart = UiNode::new(Role::Button, r(330.0, 105.0, 40.0, 40.0))
+        .hittable(true)
+        .with_children(vec![
+            UiNode::new(Role::Image, r(338.0, 113.0, 24.0, 24.0)).with_label("Favourite")
+        ]);
+    let row = UiNode::new(Role::Cell, r(0.0, 100.0, 393.0, 50.0)).with_children(vec![
+        label("Green Bowl", 16.0, 104.0),
+        label("Salads, 20 min", 16.0, 126.0),
+        heart,
+    ]);
+    let c = compacted(vec![row]);
+    assert_eq!(
+        roles_and_labels(&c),
+        vec![
+            ("static_text".into(), "Green Bowl".into()),
+            ("button".into(), "Favourite".into()),
+            ("static_text".into(), "Salads, 20 min".into()),
+        ]
+    );
+}
+
+/// The runner marks the place of a notification banner with a nameless, disabled control
+/// that takes no touch. It says nothing to the model and must not renumber what is listed;
+/// a disabled button with a name stays, and so does a nameless one that can be pressed.
+#[test]
+fn a_nameless_dead_control_is_not_listed() {
+    let dead = |role: Role| {
+        let mut n = UiNode::new(role, r(8.0, 60.0, 377.0, 80.0));
+        n.enabled = false;
+        n
+    };
+    let rest = || {
+        vec![
+            button("Pay later", 20.0, 200.0, 100.0, 44.0),
+            UiNode::new(Role::Button, r(20.0, 300.0, 44.0, 44.0)).hittable(true),
+        ]
+    };
+    let mut with = vec![dead(Role::Button)];
+    with.extend(rest());
+    assert_eq!(
+        roles_and_labels(&compacted(with)),
+        roles_and_labels(&compacted(rest()))
+    );
+    assert_eq!(compacted(rest()).elements.len(), 2);
+    let mut named = dead(Role::Button);
+    named.label = Some("Send".into());
+    assert_eq!(labels(&compacted(vec![named])), vec!["Send"]);
+}
+
 #[test]
 fn button_takes_label_from_its_text_child() {
     let b = UiNode::new(Role::Button, r(20.0, 300.0, 200.0, 44.0))
