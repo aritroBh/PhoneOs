@@ -147,7 +147,10 @@ final class AppModel: ObservableObject {
             }
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
             modelSettingsChanged(from: oldValue)
-            if settings.connections != oldValue.connections { Task { await readToolSpecs() } }
+            if settings.connections != oldValue.connections {
+                native.ownerChanged(settings.connections)
+                Task { await readToolSpecs() }
+            }
             // The tiles speak of who was asked; nobody has asked the new runner or server yet.
             if settings.runnerKind != oldValue.runnerKind || settings.runnerBaseURL != oldValue.runnerBaseURL { runnerStatus = .unknown }
             if settings.modelBaseURL != oldValue.modelBaseURL, !modelIsOnThisPhone { modelStatus = .unknown }
