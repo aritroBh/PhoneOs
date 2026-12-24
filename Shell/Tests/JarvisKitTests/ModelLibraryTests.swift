@@ -187,7 +187,7 @@ struct ModelInstallTests {
             try await h.arrive(0)
             try await h.waitFor("a piece") { if case .downloading(let b, _) = $0 { b >= 999 } else { false } }
             let first = try #require(h.transfer.started.first?.id.run)
-            h.transfer.dropAll(.rangeIgnored)
+            try await h.drop(.rangeIgnored)
             try await eventually("the whole file") { h.transfer.started.count == 5 }
             let whole = try #require(h.transfer.started.last)
             #expect(whole.isWholeFile && whole.rangeHeader == nil && whole.expectedStatus == 200 && whole.range == 0..<3_500)
@@ -202,9 +202,9 @@ struct ModelInstallTests {
         let h = LibraryHarness("no-parts-either")
         defer { h.cleanUp() }
         try await h.begin()
-        h.transfer.dropAll(.rangeIgnored)
+        try await h.drop(.rangeIgnored)
         try await eventually("the whole file") { h.transfer.started.last?.isWholeFile == true }
-        h.transfer.dropAll(.rangeIgnored)
+        try await h.drop(.rangeIgnored)
         try await eventually("a pause") { h.sleep.waiting == 1 }
     }
 
@@ -301,6 +301,8 @@ struct ModelDownloadRulesTests {
             // The system gives the pieces up; more often than the library tries after a drop.
             for _ in 0...ModelLibrary.retryDelays.count { h.transfer.dropAll(.offline) }
             h.transfer.report(.stopped(ModelPieceID(model: "small", run: h.transfer.started[0].id.run, index: 1), .offline))
+            // The network's news and the pieces' reports come on ways of their own.
+            try await h.allReportsRead()
             h.network.become(.open)
             try await eventually("the rest is asked for again") { h.transfer.started.count == 7 }
             #expect(h.sleep.asked.isEmpty, "waiting for the network was counted as a failure")
@@ -362,7 +364,7 @@ struct ModelResumeTests {
         try await h.arrive(0)
         try await h.arrive(3)
         try await h.waitFor("two pieces") { if case .downloading(let b, _) = $0 { b >= 1_499 } else { false } }
-        h.transfer.dropAll()
+        try await h.drop()
         try await eventually("one pause for all pieces") { h.sleep.asked == [ModelLibrary.retryDelays[0]] }
         h.sleep.wake()
         try await eventually("the missing pieces") { h.transfer.runningIndexes == [1, 2] }
@@ -382,7 +384,7 @@ struct ModelResumeTests {
         try await h.waitFor("the first piece") { if case .downloading(let b, _) = $0 { b >= 999 } else { false } }
         for attempt in 0...ModelLibrary.retryDelays.count {
             try await eventually("the pieces run (\(attempt))") { h.transfer.runningIndexes == [1, 2, 3] }
-            h.transfer.dropAll()
+            try await h.drop()
             if attempt < ModelLibrary.retryDelays.count {
                 try await eventually("pause \(attempt)") { h.sleep.waiting == 1 }
                 h.sleep.wake()
@@ -396,12 +398,12 @@ struct ModelResumeTests {
         // Progress in between starts the count again.
         #expect(await h.library.download(h.entry.id) == .started)
         try await eventually("only the rest") { h.transfer.runningIndexes == [1, 2, 3] }
-        h.transfer.dropAll()
+        try await h.drop()
         try await eventually("a short pause again") { h.sleep.asked.last == ModelLibrary.retryDelays[0] && h.sleep.waiting == 1 }
         h.sleep.wake()
         try await eventually("running") { h.transfer.runningIndexes == [1, 2, 3] }
         try await h.arrive(1)
-        h.transfer.dropAll()
+        try await h.drop()
         try await eventually("still a short pause") { h.sleep.waiting == 1 }
         #expect(h.sleep.asked.last == ModelLibrary.retryDelays[0])
     }
@@ -411,7 +413,7 @@ struct ModelResumeTests {
         let h = LibraryHarness("storage-full")
         defer { h.cleanUp() }
         try await h.begin()
-        h.transfer.dropAll(.storageFull)
+        try await h.drop(.storageFull)
         try await h.waitFor("the failure") { $0?.failure != nil }
         #expect(h.state()?.failure == "The download stopped: this phone's storage is full. What has arrived is kept.")
         #expect(h.sleep.asked.isEmpty)
@@ -508,6 +510,26 @@ struct ModelResumeTests {
             #expect(again.transfer.started.isEmpty, "fetched what was there")
             #expect(again.incoming.isEmpty)
         }
+    }
+
+    @Test("woken for a finished download, Jarvis is done when the file has been checked")
+    func settles() async throws {
+        let h = LibraryHarness("settles")
+        defer { h.cleanUp() }
+        try await h.begin()
+        let settled = Mutex(false)
+        let waiting = Task { @MainActor in
+            await h.library.settle(within: .seconds(30))
+            #expect(h.state() == .installed, "suspended before the file was checked")
+            settled.withLock { $0 = true }
+        }
+        for index in 0..<4 { try await h.arrive(index) }
+        #expect(!settled.withLock { $0 })
+        h.transfer.report(.caughtUp)
+        try await value(of: waiting, "the end of the wait")
+
+        // Nothing comes: the wait ends all the same.
+        try await value(of: Task { @MainActor in await h.library.settle(within: .milliseconds(200)) }, "the limit")
     }
 
     @Test("cancel deletes what arrived; late reports about it change nothing; a new download is another run")

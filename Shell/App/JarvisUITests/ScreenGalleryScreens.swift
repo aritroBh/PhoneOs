@@ -74,11 +74,25 @@ enum GalleryScreens {
         .start("apps", pages: true, .tab("Apps"), .wait("apps.title")),
         .start("apps-details", .tab("Apps"), .tap("apps.row.com.apple.MobileSMS"), .wait("apps.trust.com.apple.MobileSMS")),
         .then("apps-denied", .tap("apps.row.com.apple.Passbook"), .wait("apps.trust.com.apple.Passbook")),
-        .start("apps-endpoints", .tab("Apps"), .tap("apps.endpointsToggle"), .wait("apps.modelName")),
+        .start("apps-endpoints", .tab("Apps"), .tap("apps.endpointsToggle"), .wait("apps.runnerURL")),
     ]
 
     static let control: [GalleryScreen] = [
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
+    ]
+
+    private static let model = "test-model-one"
+
+    static let models: [GalleryScreen] = [
+        .start("model", pages: true, .tab("Control"), .tap("control.model"), .wait("model.title")),
+        .start("model-server", .tab("Control"), .tap("control.model"), .tap("model.server.toggle"), .show("model.server.use")),
+        .start("model-downloading", with: [slow], .tab("Control"), .tap("control.model"), .tap("model.download.\(model)"), .show("model.pause.\(model)")),
+        .then("model-paused", .tap("model.pause.\(model)"), .waitText("model.state.\(model)", contains: "Paused")),
+        .start("model-installed", pages: true, .tab("Control"), .tap("control.model"), .tap("model.download.\(model)"), .wait("model.chosen.\(model)")),
+        .then("model-tried", .tap("model.try"), .show("model.try.result")),
+        .then("model-delete", .tap("model.delete.\(model)"), .waitName("Delete Test model one?")),
+        .start("model-mobile-data", with: ["-jarvis-model-mobile-data"], .tab("Control"), .tap("control.model"), .tap("model.download.\(model)"), .waitName("Use mobile data?")),
+        .start("ask-no-model", with: ["-jarvis-model-needed"], .tap("ask.suggestion.0"), .wait("ask.setupError")),
     ]
 
     static let remote: [GalleryScreen] = [
@@ -107,6 +121,6 @@ enum GalleryScreens {
     ]
 
     /// Every list, in the order of the contact sheet.
-    static let all: [GalleryScreen] = ask + run + questions + skills + workflows + workflowEditor + apps + control + remote + controller
+    static let all: [GalleryScreen] = ask + run + questions + skills + workflows + workflowEditor + apps + control + models + remote + controller
         + activityAndAway
 }

@@ -255,6 +255,28 @@ struct ModelSettingsTests {
     }
 }
 
+@Suite("Apple's model")
+struct AppleModelTests {
+    @Test("a prompt planned to fill the window fits the model, also when its tokens are short ones")
+    func window() throws {
+        // 4,096 tokens: what Apple documents for iOS 26. The numbers measured with other
+        // models: see `LocalModelCatalogTests.window`.
+        let planned = AppleModelProblem.plannedTokens(of: 4_096)
+        #expect((Double(planned) - 256 - 573) * 1.63 + 628 + 256 <= 4_096)
+        // The core works with that: its fixed prompt and the reply take a small part of it.
+        let request = ModelCapabilities(contextTokens: planned, supportsVision: false, constrainedDecoding: .jsonSchema)
+        #expect(try request.modelProfile().contextTokens == planned)
+        #expect(try systemPrompt().utf8.count / 4 + 256 < Int(planned) / 2)
+    }
+
+    @Test("every reason is one sentence for the owner")
+    func words() {
+        let all = AppleModelProblem.allCases.map(\.words)
+        #expect(Set(all).count == all.count)
+        #expect(all.allSatisfy { $0.contains("Apple") && $0.hasSuffix(".") })
+    }
+}
+
 @Suite("The core's schema for Apple's guided generation")
 struct GuidedSchemaTests {
     @Test("every action of the core can be expressed; the thought comes first, then the action")
@@ -289,7 +311,7 @@ struct GuidedSchemaTests {
         h.model = FakeModel { _, n in
             n == 1 ? #"{"action":"call_tool","name":"echo","args":"{\"text\":\"hi\"}"}"# : #"{"action":"done","summary":"ok"}"#
         }
-        await SampleTools.registerEcho(in: h.tools)
+        SampleTools.registerEcho(in: h.tools)
         let (_, updates) = try await h.run()
         let results = updates.compactMap { update -> ToolResult? in
             if case .effectCompleted(.callTool, event: .toolResult(let result)) = update { return result }
@@ -401,6 +423,34 @@ struct ModelTaskTests {
         let task = try h.runner.start(id: plain.id).get()
         #expect(try await value(of: task, "the workflow").status == .succeeded)
         #expect(h.notifier.posted.withLock { $0 } == ["hi"])
+    }
+
+    @Test("a schedule that needs a model waits for one inside its window, and holds up no other")
+    func scheduleWaits() async throws {
+        let model = Mutex<String?>("No model is installed yet.")
+        let h = AppHarness("task-schedule", libraryNow: { Date(timeIntervalSince1970: 0) }, modelProblem: { model.withLock { $0 } })
+        defer { h.cleanUp() }
+        let trigger = TriggerDraft(kind: .schedule, days: Set(WeekdayOption.allCases), hour: 7, minute: 30)
+        // Due in the order of their ids: the one that waits comes first.
+        let task = try h.library.save(WorkflowDraft(name: "A task", trigger: trigger, steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")],
+                                                    onFailure: .stop))
+        let plain = try h.library.save(WorkflowDraft(name: "Plain", trigger: trigger, steps: [StepDraft(kind: .notify, text: "hi")], onFailure: .stop))
+        #expect(task.id < plain.id)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let day = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 23, hour: 7, minute: 30)))
+        func at(_ minute: Int) -> LocalTime { LocalTime(date: day.addingTimeInterval(Double(minute) * 60), calendar: calendar) }
+        let scheduler = WorkflowScheduler(library: h.library, stateURL: h.coordinator.paths.workflowSchedule)
+
+        #expect(scheduler.tick(at: at(0), runner: h.runner) == plain.id)
+        try await eventually("the plain one") { !h.runner.isRunning }
+        #expect(scheduler.tick(at: at(1), runner: h.runner) == nil)
+        #expect(scheduler.due(at: at(1)).map(\.workflow.id) == [task.id], "it was counted as run without having run")
+
+        model.withLock { $0 = nil }
+        #expect(scheduler.tick(at: at(2), runner: h.runner) == task.id)
+        try await eventually("the task") { !h.runner.isRunning }
+        #expect(scheduler.due(at: at(3)).isEmpty)
     }
 
     @Test("a model that does not load is told once, and the phone was not touched")

@@ -6,8 +6,9 @@ import FoundationNetworking
 
 // The IO the model library needs, one port per system service. Every decision (what to
 // fetch, whether there is room, whether a file is the right one) is `ModelLibrary`'s; the
-// ports only carry out and report. The app's adapters are in `App/Jarvis/Platform/
-// ModelDownloader.swift`; tests use the fakes in `Tests/JarvisKitTests/Support/ModelFakes.swift`.
+// ports only carry out and report. What only a phone has is in the app, in
+// `App/Jarvis/Platform/ModelDownloader.swift`; tests use the fakes in
+// `Tests/JarvisKitTests/Support/ModelFakes.swift`.
 
 /// One piece of one download. A download has a name of its own (`run`), made when it starts,
 /// so a late report about an earlier download of the same model is never taken for this one.
@@ -71,6 +72,9 @@ public enum ModelTransferEvent: Sendable, Equatable {
     case finished(ModelPieceID, status: Int)
     /// The piece stopped before its end.
     case stopped(ModelPieceID, ModelTransferProblem)
+    /// Everything the system had to say from while Jarvis was suspended or closed has been
+    /// said.
+    case caughtUp
 }
 
 /// Why a piece stopped.
@@ -122,8 +126,8 @@ public enum ModelTransferProblem: Sendable, Equatable {
     }
 }
 
-/// Fetches pieces of model files. The app's adapter is a background `URLSession`, which
-/// goes on while Jarvis is suspended.
+/// Fetches pieces of model files (`ModelDownloadSession`; in the app over a background
+/// `URLSession`, which goes on while Jarvis is suspended).
 ///
 /// - Everything that ends a piece is one event: `.finished` or `.stopped`.
 /// - An answer longer than the piece is cut off at once (`.rangeIgnored`): on mobile data it

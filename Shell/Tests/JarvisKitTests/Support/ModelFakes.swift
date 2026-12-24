@@ -232,6 +232,20 @@ final class LibraryHarness {
         transfer.arrive(request.id, content)
     }
 
+    /// Every report the transfer has sent so far has reached the library.
+    func allReportsRead() async throws {
+        let before = library.catchUps
+        transfer.report(.caughtUp)
+        try await eventually("the reports to be read") { library.catchUps > before }
+    }
+
+    /// Every running piece ends early, and the library has read that of each of them. (In the
+    /// app two seconds pass before it tries again; here the test ends that pause.)
+    func drop(_ why: ModelTransferProblem = .connectionLost) async throws {
+        transfer.dropAll(why)
+        try await allReportsRead()
+    }
+
     func waitFor(_ what: String, _ condition: @MainActor (ModelState?) -> Bool) async throws {
         try await eventually(what) { condition(state()) }
     }
@@ -334,7 +348,7 @@ final class FakeEngine: LocalModelEngine {
             defer { condition.unlock() }
             while closed.withLock({ $0 }) {
                 if stopped() { return false }
-                condition.wait(until: Date(timeIntervalSinceNow: 0.01))
+                _ = condition.wait(until: Date(timeIntervalSinceNow: 0.01))
             }
             return !stopped()
         }

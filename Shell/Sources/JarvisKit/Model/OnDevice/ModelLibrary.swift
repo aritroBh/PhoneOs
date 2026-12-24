@@ -154,6 +154,8 @@ public final class ModelLibrary {
     private var retries: [String: Task<Void, Never>] = [:]
     private var checking: Set<String> = []
     private var failures: [String: String] = [:]
+    /// How often the system has said everything it had to say (`ModelTransferEvent.caughtUp`).
+    private(set) var catchUps = 0
     private var networkNow: ModelNetwork = .open
 
     private enum Order {
@@ -452,6 +454,18 @@ public final class ModelLibrary {
         }
     }
 
+    /// For the moment iOS wakes Jarvis because a download has finished, and suspends it again
+    /// when it says it is done: returns when everything the system had to say has been read
+    /// and a file that is complete now has been checked, or after `limit`. (What is not done
+    /// by then goes on the next time Jarvis runs.)
+    public func settle(within limit: Duration) async {
+        let before = catchUps
+        let end = ContinuousClock.now + limit
+        while catchUps == before || !checking.isEmpty, ContinuousClock.now < end {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     private func networkChanged(_ network: ModelNetwork) {
         networkNow = network
         // A download that waited for it goes on (pieces that are being fetched are left alone).
@@ -495,6 +509,8 @@ public final class ModelLibrary {
         case .stopped(let piece, let why):
             guard isCurrent(piece) else { return }
             stopped(piece.model, why)
+        case .caughtUp:
+            catchUps += 1
         }
     }
 

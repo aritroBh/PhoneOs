@@ -33,6 +33,13 @@ struct LaunchOptions {
     /// `-jarvis-voice-scripted-long` (with `-jarvis-playground`): voice uses `ScriptedVoice`'s
     /// ports with the wake word off; push to talk hears `ScriptedVoice.uiTestLongTranscript`.
     var voiceScriptedLong: Bool
+    /// `-jarvis-model-needed` (with `-jarvis-playground`): a task is refused while no model is
+    /// installed, as in the app proper. Without it the playground's tasks, which run on the
+    /// scripted demo model, need none.
+    var modelNeeded: Bool
+    /// `-jarvis-model-mobile-data` (with `-jarvis-playground`): the model screen finds the
+    /// phone on mobile data.
+    var modelOnMobileData: Bool
     /// The screen gallery's states (playground mode only).
     var gallery: GalleryStates
 
@@ -51,6 +58,8 @@ struct LaunchOptions {
         seedRemoteDevice = arguments.contains("-jarvis-seed-remote-device")
         voiceScripted = arguments.contains("-jarvis-voice-scripted")
         voiceScriptedLong = arguments.contains("-jarvis-voice-scripted-long")
+        modelNeeded = arguments.contains("-jarvis-model-needed")
+        modelOnMobileData = arguments.contains("-jarvis-model-mobile-data")
         gallery = GalleryStates(arguments: arguments)
     }
 }
@@ -91,6 +100,7 @@ final class AppModel: ObservableObject {
                 setupError = SettingsGate.unsavedMessage(error)
             }
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
+            modelSettingsChanged(from: oldValue)
         }
     }
     /// Why the owner's rules cannot be used yet (tasks are refused with these words).
@@ -111,7 +121,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var storageProblems: [String] = []
     @Published private(set) var memory: MemorySnapshot = .empty
     @Published private(set) var runnerStatus: ConnectionStatus = .unknown
-    @Published private(set) var modelStatus: ConnectionStatus = .unknown
+    /// Set here and in `AppModel+OnDeviceModel.swift`.
+    @Published var modelStatus: ConnectionStatus = .unknown
     /// Why the last request did not start, if it did not.
     @Published private(set) var setupError: String?
     @Published private(set) var lastTask: String?
@@ -177,7 +188,15 @@ final class AppModel: ObservableObject {
 
     // Newer features keep their code in AppModel+<Feature>.swift; what must be stored in the
     // class goes under the feature's mark, here and at the end of `init`.
-    // [on-device model]
+
+    /// The models that run on this phone (`AppModel+OnDeviceModel.swift`).
+    let phoneModels: PhoneModels
+    /// What the model screen shows.
+    @Published var modelScreen = ModelScreenState()
+    /// "Try it", while it runs.
+    var modelTrial: Task<Void, Never>?
+    var memoryWarningObserver: NSObjectProtocol?
+
     // [background]
     // [native tools]
     // [setup]
@@ -215,7 +234,8 @@ final class AppModel: ObservableObject {
     /// The one entry every task takes (Ask, Siri, Run now, workflow steps, paired devices).
     private(set) lazy var center = TaskCenter(coordinator: coordinator, broker: broker, attention: UnlockNotifier(),
                                               settings: { [weak self] in self?.settings ?? JarvisSettings() },
-                                              settingsProblem: { [weak self] in self?.settingsGate.refusal })
+                                              settingsProblem: { [weak self] in self?.settingsGate.refusal },
+                                              modelProblem: { [weak self] in self?.modelProblem })
     private(set) lazy var workflowRunner: WorkflowRunner = {
         let runner = WorkflowRunner(library: workflows, center: center,
                                     notifier: launch.playground ? SilentWorkflowNotifier() as any WorkflowNotifier : UserNotificationWorkflowNotifier())
@@ -345,6 +365,8 @@ final class AppModel: ObservableObject {
         let ownRunner = JarvisRunnerClient(connector: NWRunnerConnector(), keySource: ownRunnerKeys, random: SecureRandomSource())
         self.ownRunner = ownRunner
         self.settings = settingsGate.settings
+        let phoneModels = Self.makePhoneModels(launch, paths)
+        self.phoneModels = phoneModels
         // Playground mode backs the UI tests: lock polls and the lock watch run every
         // 0.5 s / 1 s and a lock wait ends after 20 s, so a wrong lock signal fails a test in
         // seconds. The demo phone stays locked for 12 polls (about 6 s) so the "Unlock to
@@ -369,7 +391,8 @@ final class AppModel: ObservableObject {
             jarvisRunner: { () -> (any PhoneRunner)? in
                 guard (try? ownRunnerKeys.runnerKey()) != nil else { return nil }
                 return ownRunner
-            }
+            },
+            phoneModel: { settings in try await phoneModels.prepare(settings) }
         )
         let skills = SkillLibrary(fileURL: paths.skills)
         self.skills = skills
@@ -425,7 +448,7 @@ final class AppModel: ObservableObject {
         // read and nothing listens on a phone that launched locked.
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)
         Task { [weak self] in await self?.voice.start() }
-        // [on-device model] start
+        startPhoneModels()
         // [background] start
         // [native tools] start
         // [setup] start
@@ -1257,14 +1280,13 @@ final class AppModel: ObservableObject {
             // An NWListener often fails while the app is suspended: listen again.
             if remote.ensureListening() { mirrorRemote() }
             refreshNotificationAccess()
-            // [on-device model] active
+            phoneModelsBecameActive()
             // [background] active
             // [native tools] active
             // [setup] active
             // [voice background] active
         } else {
             away.appLeftForeground()
-            // [on-device model] left
             // [background] left
             // [native tools] left
             // [setup] left
@@ -1373,7 +1395,7 @@ final class AppModel: ObservableObject {
         }
         let probe = ConnectionProbe()
         if settings.runnerKind == .jarvis {
-            async let model = probe.model(settings.modelBaseURL)
+            async let model = modelConnection(probe)
             do {
                 // One cheap authenticated request: the runner proved the key and answered.
                 _ = try await ownRunner.frontBundleId()
@@ -1385,7 +1407,7 @@ final class AppModel: ObservableObject {
             return
         }
         async let runner = probe.runner(settings.runnerBaseURL)
-        async let model = probe.model(settings.modelBaseURL)
+        async let model = modelConnection(probe)
         runnerStatus = await runner
         modelStatus = await model
     }

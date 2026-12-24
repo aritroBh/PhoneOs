@@ -50,8 +50,16 @@ public enum ScriptedModels {
             transfer: ScriptedTransfer(files: files, contents: [first, second], step: step),
             storage: VolumeStorage(), network: FixedNetwork(network), pieceBytes: 400_000
         )
-        return PhoneModels(library: library, runtime: LocalModelRuntime(engine: ScriptedEngine()), apple: apple)
+        return PhoneModels(library: library, runtime: LocalModelRuntime(engine: ScriptedEngine()),
+                           apple: apple ?? SwitchedOffAppleModel())
     }
+}
+
+/// Apple's model as most simulators and many phones have it: not to be used, with a reason.
+struct SwitchedOffAppleModel: AppleModelSource {
+    func availability() -> AppleModelAvailability { .switchedOff }
+    /// Never asked for while it is not available; it would answer nothing.
+    func makeProvider() -> any ModelProvider { ScriptedModel(steps: []) }
 }
 
 /// Delivers the pieces of its files one after the other, in steps.

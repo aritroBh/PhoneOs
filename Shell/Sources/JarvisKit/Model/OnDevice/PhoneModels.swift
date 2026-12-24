@@ -32,6 +32,45 @@ public protocol AppleModelSource: Sendable {
     func makeProvider() -> any ModelProvider
 }
 
+/// Why Apple's model gave no reply. The app's adapter maps the system's errors to these.
+public enum AppleModelProblem: Error, Sendable, Equatable, CaseIterable {
+    /// Prompt and reply together are longer than the model can take.
+    case tooLong
+    /// Apple's safety filter stopped the prompt or the reply.
+    case filtered
+    case refused
+    /// iOS allows an app that is not in front only so many requests.
+    case tooOften
+    /// The model is not on the phone (yet, or any more).
+    case missing
+    case language
+    /// The reply ended before it was complete.
+    case brokenOff
+    case timedOut
+    case busy
+
+    /// One sentence for the owner.
+    public var words: String {
+        switch self {
+        case .tooLong: "This screen is longer than Apple's model can read at once."
+        case .filtered: "Apple's safety filter stopped this step. Another model may do it: choose one in Control, On-device model."
+        case .refused: "Apple's model refused to answer."
+        case .tooOften: "iOS allows no more requests to Apple's model for now, because Jarvis works behind another app. Try again later, or choose another model in Control, On-device model."
+        case .missing: "Apple's model is not on this phone right now. Try again later."
+        case .language: "Apple's model does not know the language of this task or screen."
+        case .brokenOff: "Apple's model broke off its reply."
+        case .timedOut: "Apple's model took too long."
+        case .busy: "Apple's model is still busy with another request."
+        }
+    }
+
+    /// The window the core plans with for a model that holds `size` tokens. The core counts a
+    /// token for every 4 bytes, and lists of numbers take up to 1.63 times that (measured with
+    /// other models, see `LocalModelEntry.windowTokens`; Apple publishes no tokenizer), so it
+    /// is told of 16/25 of the room.
+    public static func plannedTokens(of size: Int) -> UInt32 { UInt32(clamping: size / 25 * 16) }
+}
+
 /// A model that is ready for one task.
 public struct PreparedModel: Sendable {
     public let provider: any ModelProvider
@@ -99,6 +138,9 @@ public final class PhoneModels {
 
     public var appleAvailability: AppleModelAvailability { apple?.availability() ?? .notSupported }
 
+    /// Why no model file can run in this build, whichever it is; nil when they can.
+    public var engineProblem: String? { runtime.isBuiltIn ? nil : LocalModelError.NotBuiltIn.words("") }
+
     // MARK: - Before a task
 
     /// Why no task can start with `settings`, in one sentence that names what to do; nil when
@@ -112,8 +154,7 @@ public final class PhoneModels {
             guard availability != .available else { return nil }
             return "Apple's model cannot be used. \(availability.words) Or choose another model in \(Self.place)."
         case .onDevice:
-            guard runtime.isBuiltIn else { return LocalModelError.NotBuiltIn.words("") }
-            if let problem = library.problem { return problem }
+            if let problem = engineProblem ?? library.problem { return problem }
             if let id = settings.onDeviceModel, library.usable(id) != nil { return nil }
             return notUsable(settings.onDeviceModel)
         }
