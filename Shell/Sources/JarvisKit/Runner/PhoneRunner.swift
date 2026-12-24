@@ -110,6 +110,23 @@ extension RunnerResult {
     }
 }
 
+/// `PhoneRunner.perform` failed before anything of the command was sent to the phone, so it
+/// certainly did not happen.
+///
+/// Every other error thrown out of `perform` leaves that open: the phone may have carried the
+/// command out, and only the answer is missing. `SessionDriver` reports those as
+/// `RunnerFailure.unanswered`.
+public struct CommandNotSent: Error, CustomStringConvertible {
+    /// What went wrong.
+    public let underlying: any Error
+
+    public init(_ underlying: any Error) {
+        self.underlying = underlying
+    }
+
+    public var description: String { String(describing: underlying) }
+}
+
 /// Stale-screen guard, layer 2 (docs/ARCHITECTURE.md, *Stale-screen guard*): a gesture or
 /// typing command says which app it was planned on (`Effect.act`'s `expect`), and is
 /// refused (`RunnerFailure.stale`, nothing sent) when the runner reads another app in front
@@ -123,8 +140,8 @@ extension RunnerResult {
 ///   of the run returns a note saying the check could not be made (once per guard).
 /// - No `expect` (launching an app, opening a link, waiting, Home): sent unchecked.
 /// - A runner that `verifiesFrontApp` (twenty-first review): a read that throws refuses the
-///   command (the error is rethrown, nothing is sent), since for such a runner a throw is a
-///   failure, not "cannot tell"; a `nil` reading sends it without a note. Either way the
+///   command (`CommandNotSent`), since for such a runner a throw is a failure, not
+///   "cannot tell"; a `nil` reading sends it without a note. Either way the
 ///   command goes out with its `expect` (`perform(_:expect:)`) and the runner checks it
 ///   again next to the gesture, so a channel that fails between the two calls cannot make
 ///   an unchecked command.
@@ -164,7 +181,13 @@ public final class FrontAppGuard: Sendable {
         let front: String?
         if runner.verifiesFrontApp {
             // A throw here is the runner failing: refuse (surface it), never send unchecked.
-            front = try await runner.frontBundleId()
+            do {
+                front = try await runner.frontBundleId()
+            } catch let error where error is CancellationError || error is CommandOutdated {
+                throw error
+            } catch {
+                throw CommandNotSent(error)
+            }
         } else {
             front = try? await runner.frontBundleId()
         }

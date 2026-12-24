@@ -27,6 +27,10 @@
 #                               LocalModel.open then throws NotBuiltIn. The macOS slice never
 #                               has it: `swift test` runs no model, and it would be one more
 #                               llama.cpp build of several minutes.
+#   JARVIS_DEVICE_ONLY=1        only the iPhone: one Rust build instead of up to five, and one
+#                               Rust target to install. For whoever only wants Jarvis on a phone
+#                               (Shell/scripts/install-on-iphone.sh, device-build.sh). The result
+#                               serves neither a simulator nor `swift test` on the Mac.
 #   JARVIS_SIMULATOR_ONLY=1     only the simulator of this Mac's own processor: one Rust build
 #                               instead of up to five, for a run that does nothing but simulator
 #                               tests (about 3 minutes each on a 4-core Intel Mac). The result
@@ -56,7 +60,12 @@ need_target() {
   grep -qx "$1" <<<"$installed" || die "Rust target $1 missing; run: rustup target add $1"
 }
 slices=(ios-arm64 ios-sim macos)
-if [ "${JARVIS_SIMULATOR_ONLY:-0}" = 1 ]; then
+if [ "${JARVIS_DEVICE_ONLY:-0}" = 1 ]; then
+  [ "${JARVIS_SIMULATOR_ONLY:-0}" != 1 ] || die "JARVIS_DEVICE_ONLY and JARVIS_SIMULATOR_ONLY leave nothing to build"
+  slices=(ios-arm64)
+  need_target aarch64-apple-ios
+  log "JARVIS_DEVICE_ONLY=1: only aarch64-apple-ios"
+elif [ "${JARVIS_SIMULATOR_ONLY:-0}" = 1 ]; then
   slices=(ios-sim)
   if [ "$(uname -m)" = x86_64 ]; then sim_targets=(x86_64-apple-ios); else sim_targets=(aarch64-apple-ios-sim); fi
   need_target "${sim_targets[0]}"
@@ -181,6 +190,13 @@ make_slice() {
     cp "${libs[0]}" "$dir/libjarvis_core_ffi.a"
   fi
 }
+# Writes what `nm` lists into $work/symbols.txt. Its exit status says nothing: some members of
+# Rust's own library hold bitcode of a newer LLVM than Xcode's, and for them it ends with an error
+# after it has listed all the others.
+symbols() {
+  xcrun nm "$@" > "$work/symbols.txt" 2> "$work/nm-errors.txt" || true
+  [ -s "$work/symbols.txt" ] || die "nm lists no symbols: $(tail -n 1 "$work/nm-errors.txt")"
+}
 # Fails when the phone's library lacks the fast instructions or Accelerate: it would work,
 # only slowly, so nothing else would notice.
 check_speed() {
@@ -191,11 +207,11 @@ check_speed() {
   case "$found" in
     0\ * | *\ 0) die "the phone's library was built without them (wanted: $phone_arch)" ;;
   esac
-  # The names a library calls and defines stand in it as plain text. (nm gives up on archives
-  # with parts it cannot read.)
-  LC_ALL=C grep -q cblas_sgemm "$1" \
-    || die "the phone's library does not call Accelerate (cblas_sgemm)"
-  if LC_ALL=C grep -q ggml_backend_metal "$1"; then
+  # Accelerate's name for it carries a suffix (new interface, 64-bit sizes).
+  symbols -u "$1"
+  grep -q cblas_sgemm "$work/symbols.txt" || die "the phone's library does not call Accelerate (cblas_sgemm)"
+  symbols "$1"
+  if grep -q ggml_backend_metal "$work/symbols.txt"; then
     die "the phone's library has llama.cpp's Metal code: iOS refuses GPU work in the background"
   fi
 }

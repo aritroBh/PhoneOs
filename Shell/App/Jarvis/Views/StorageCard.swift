@@ -42,3 +42,12 @@ struct StorageCard: View {
         .accessibilityIdentifier(identifier)
     }
 }
+
+/// Beside the rules: the last change of them is not on disk, although the switch shows it.
+struct UnsavedRulesNote: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if let why = model.rulesUnsaved { InlineError(text: why, identifier: "rules.unsaved") }
+    }
+}
