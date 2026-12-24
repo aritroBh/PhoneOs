@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Security
+import Synchronization
 import JarvisKit
 
 // Loopback TCP for Jarvis's own runner protocol (docs/JARVIS-RUNNER.md). Compiled into the
@@ -18,12 +19,15 @@ private final class ResumeOnce<Value: Sendable>: @unchecked Sendable {
         self.continuation = continuation
     }
 
-    func resume(_ result: Result<Value, any Error>) {
+    /// `false` when it was resumed before (this call did nothing).
+    @discardableResult
+    func resume(_ result: Result<Value, any Error>) -> Bool {
         lock.lock()
         let continuation = self.continuation
         self.continuation = nil
         lock.unlock()
         continuation?.resume(with: result)
+        return continuation != nil
     }
 }
 
@@ -173,13 +177,29 @@ final class NWRunnerListener: @unchecked Sendable {
     private let server: RunnerServer
     private let queue = DispatchQueue(label: "dev.jarvis.runner.listener")
     private var listener: NWListener?
+    /// Told once when a listener that was ready stops by itself; `nil` after that and after
+    /// `stop()`.
+    private let ended: Mutex<(@Sendable (String) -> Void)?>
 
-    init(server: RunnerServer) {
+    init(server: RunnerServer, ended: (@Sendable (String) -> Void)? = nil) {
         self.server = server
+        self.ended = Mutex(ended)
+    }
+
+    /// The listener is over: says so, unless it was said or `stop()` was called.
+    private func finished(_ why: String) {
+        ended.withLock { e in
+            defer { e = nil }
+            return e
+        }?(why)
     }
 
     /// Starts listening on 127.0.0.1:`port` (0: any free port) and returns the bound port.
     /// A port another app holds fails here (spike R4).
+    ///
+    /// The port is not shared (`allowLocalEndpointReuse` stays off). Sharing would free the
+    /// port sooner after a runner was killed, but it would also let any other app listen on it
+    /// beside a running runner and take its connections; `RunnerHost` tries again instead.
     func start(port: UInt16) async throws -> UInt16 {
         let parameters = NWParameters.tcp
         parameters.includePeerToPeer = false
@@ -211,13 +231,14 @@ final class NWRunnerListener: @unchecked Sendable {
                 case .ready:
                     once.resume(.success(listener.port?.rawValue ?? port))
                 case .failed(let error):
-                    once.resume(.failure(Failed(detail: "\(error)")))
+                    // Before it was ready this is the answer to `start`; after it, the end.
+                    if !once.resume(.failure(Failed(detail: "\(error)"))) { self.finished("\(error)") }
                     listener.cancel()
                 case .waiting(let error):
-                    once.resume(.failure(Failed(detail: "\(error)")))
+                    if !once.resume(.failure(Failed(detail: "\(error)"))) { self.finished("\(error)") }
                     listener.cancel()
                 case .cancelled:
-                    once.resume(.failure(Failed(detail: "cancelled")))
+                    if !once.resume(.failure(Failed(detail: "cancelled"))) { self.finished("cancelled") }
                 default:
                     break
                 }
@@ -227,6 +248,7 @@ final class NWRunnerListener: @unchecked Sendable {
     }
 
     func stop() {
+        ended.withLock { $0 = nil }
         listener?.cancel()
         listener = nil
     }
@@ -239,5 +261,23 @@ final class NWRunnerListener: @unchecked Sendable {
         case .name(let name, _): return name == "localhost"
         @unknown default: return false
         }
+    }
+}
+
+/// The runner's port for `RunnerHost`: a new `NWRunnerListener` each time it is opened.
+final class NWRunnerPort: RunnerPort {
+    private let listener = Mutex<NWRunnerListener?>(nil)
+
+    func open(_ port: UInt16, for server: RunnerServer, ended: @escaping @Sendable (String) -> Void) async throws {
+        let new = NWRunnerListener(server: server, ended: ended)
+        _ = try await new.start(port: port)
+        listener.withLock { $0 = new }
+    }
+
+    func close() async {
+        listener.withLock { l in
+            defer { l = nil }
+            return l
+        }?.stop()
     }
 }

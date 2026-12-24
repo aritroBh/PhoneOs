@@ -85,6 +85,7 @@ final class AppModel: ObservableObject {
                 setupError = SettingsGate.unsavedMessage(error)
             }
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
+            if settings.runnerKind != oldValue.runnerKind { watchRunner(appIsActive) }
         }
     }
     /// Why the owner's rules cannot be used yet (tasks are refused with these words).
@@ -101,6 +102,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var history: [TaskRecord] = []
     @Published private(set) var memory: MemorySnapshot = .empty
     @Published private(set) var runnerStatus: ConnectionStatus = .unknown
+    /// Where Jarvis's own runner stands (`.unknown` while the text runner is chosen).
+    @Published private(set) var runnerReadiness: RunnerReadiness = .unknown
     @Published private(set) var modelStatus: ConnectionStatus = .unknown
     /// Why the last request did not start, if it did not.
     @Published private(set) var setupError: String?
@@ -194,6 +197,8 @@ final class AppModel: ObservableObject {
     /// Jarvis's own runner (docs/JARVIS-RUNNER.md), used when `settings.runnerKind` is
     /// `.jarvis`: one client (it reconnects by itself), its key in the Keychain.
     private let ownRunner: JarvisRunnerClient
+    /// Looks for it while Jarvis is in front (`watchRunner`).
+    private var runnerWatch: Task<Void, Never>?
     private var seededRemote: InProcessRemote?
     private var schedulerLoop: Task<Void, Never>?
 
@@ -227,7 +232,7 @@ final class AppModel: ObservableObject {
         model.onChange = { [weak self] in self?.mirrorController() }
         return model
     }()
-    static let controllerKeychainService = "dev.jarvis.app.controller"
+    static let controllerKeychainService = KeychainService.controller
     /// The controller's Live view never has real-screen frames (the stream carries none);
     /// an empty store of its own.
     let controllerFrames = ViewerFrameStore()
@@ -312,6 +317,7 @@ final class AppModel: ObservableObject {
             if !launch.playground {
                 try? KeychainSecretStore().delete(RemoteControlService.secretKey)
                 try? KeychainSecretStore(service: Self.controllerKeychainService).delete(RemoteControllerModel.secretKey)
+                try? KeychainSecretStore(service: KeychainService.runner).delete(ProvisionedRunnerKeySource.secretKey)
             }
         }
         let paths = JarvisPaths(directory: directory)
@@ -321,7 +327,7 @@ final class AppModel: ObservableObject {
         self.settingsGate = settingsGate
         // Jarvis's own runner hands its key over in the launch environment when it starts
         // (candidate R2, docs/JARVIS-RUNNER.md); kept in the Keychain, never logged.
-        let ownRunnerKeys = ProvisionedRunnerKeySource(store: KeychainSecretStore(service: "dev.jarvis.app.runner"))
+        let ownRunnerKeys = ProvisionedRunnerKeySource(store: KeychainSecretStore(service: KeychainService.runner))
         var runnerKeyProblem: String?
         if !launch.playground {
             do {
@@ -330,6 +336,8 @@ final class AppModel: ObservableObject {
                 // The value is never repeated; the stored key (if any) stays.
                 runnerKeyProblem = "Jarvis's runner passed a key this build cannot use (\(error))."
             }
+            // Read once: nothing in this process can pick the key up from here later.
+            unsetenv(ProvisionedRunnerKeySource.environmentVariable)
         }
         let ownRunner = JarvisRunnerClient(connector: NWRunnerConnector(), keySource: ownRunnerKeys, random: SecureRandomSource())
         self.ownRunner = ownRunner
@@ -346,8 +354,9 @@ final class AppModel: ObservableObject {
         self.coordinator = JarvisCoordinator(
             paths: paths, selection: launch.playground ? .demo : .live,
             // Seventeenth review: Jarvis's own bundle id is an OS fact, never a literal.
-            // Twenty-fifth review: the exact list of Jarvis's own bundles built from it.
-            agentBundleIds: JarvisOwnBundles.ids(main: Bundle.main.bundleIdentifier ?? "dev.jarvis.app"),
+            // Twenty-fifth review: the exact list of Jarvis's own bundles built from it, for
+            // whatever id this installation was built and signed with.
+            agentBundleIds: JarvisOwnBundles.ids(JarvisBundleFacts(app: .main, builtIdIn: .main)),
             configuration: launch.playground
                 ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
                 : DriverConfiguration(),
@@ -1239,6 +1248,7 @@ final class AppModel: ObservableObject {
             checkSchedules()
             // An NWListener often fails while the app is suspended: listen again.
             if remote.ensureListening() { mirrorRemote() }
+            watchRunner(true)
             refreshNotificationAccess()
             // [on-device model] active
             // [background] active
@@ -1247,6 +1257,7 @@ final class AppModel: ObservableObject {
             // [voice background] active
         } else {
             away.appLeftForeground()
+            watchRunner(false)
             // [on-device model] left
             // [background] left
             // [native tools] left
@@ -1341,20 +1352,47 @@ final class AppModel: ObservableObject {
         let probe = ConnectionProbe()
         if settings.runnerKind == .jarvis {
             async let model = probe.model(settings.modelBaseURL)
-            do {
-                // One cheap authenticated request: the runner proved the key and answered.
-                _ = try await ownRunner.frontBundleId()
-                runnerStatus = .reachable("Jarvis runner answered and proved its key")
-            } catch {
-                runnerStatus = .unreachable(String(describing: error))
-            }
+            showRunner(await ownRunnerWatch.look())
             modelStatus = await model
             return
         }
+        runnerReadiness = .unknown
         async let runner = probe.runner(settings.runnerBaseURL)
         async let model = probe.model(settings.modelBaseURL)
         runnerStatus = await runner
         modelStatus = await model
+    }
+
+    /// One look is one cheap authenticated request: the runner proved the key and answered.
+    private var ownRunnerWatch: RunnerWatch {
+        RunnerWatch(probe: { [ownRunner] in _ = try await ownRunner.frontBundleId() })
+    }
+
+    /// While Jarvis is in front it keeps looking for its own runner, so a runner that comes up
+    /// is found without a touch and one that went is noticed. Not while a task runs: that one
+    /// talks to the runner itself.
+    private func watchRunner(_ on: Bool) {
+        runnerWatch?.cancel()
+        runnerWatch = nil
+        guard on, !launch.playground, settings.runnerKind == .jarvis else { return }
+        let watch = ownRunnerWatch
+        runnerWatch = Task { [weak self] in
+            await watch.run(
+                skip: { [weak self] in await self?.isRunning ?? true },
+                report: { [weak self] in await self?.showRunner($0) }
+            )
+        }
+    }
+
+    private func showRunner(_ readiness: RunnerReadiness) {
+        guard settings.runnerKind == .jarvis else { return }
+        if runnerReadiness != readiness { runnerReadiness = readiness }
+        let status: ConnectionStatus = switch readiness {
+        case .unknown: .unknown
+        case .ready: .reachable(readiness.explanation)
+        case .neverStarted, .notRunning, .silent, .wrongKey, .failing: .unreachable(readiness.title)
+        }
+        if runnerStatus != status { runnerStatus = status }
     }
 
     func setTrust(_ level: TrustLevelOption, for bundleIdPrefix: String, name: String? = nil) {
