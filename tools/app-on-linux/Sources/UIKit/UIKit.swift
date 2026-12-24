@@ -20,6 +20,7 @@
     nonisolated public static let openSettingsURLString = "app-settings:"
     nonisolated public static let openNotificationSettingsURLString = "app-settings:notifications"
     nonisolated public static let didReceiveMemoryWarningNotification = Notification.Name("memoryWarning")
+    nonisolated public static let didEnterBackgroundNotification = Notification.Name("didEnterBackground")
     nonisolated public static let willTerminateNotification = Notification.Name("willTerminate")
     nonisolated public static let protectedDataDidBecomeAvailableNotification = Notification.Name("protectedDataAvailable")
     nonisolated public static let protectedDataWillBecomeUnavailableNotification = Notification.Name("protectedDataUnavailable")
