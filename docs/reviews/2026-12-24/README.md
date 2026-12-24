@@ -11,3 +11,6 @@ Twelve areas outside the safety gate, each read completely by one reviewer. Each
 | [Live view](viewer.md) | 7 |
 | [Voice](voice.md) | 14 |
 | [Model replies, grammar, prompt](model-io.md) | 10 |
+| [Runner: coordinates, typing, connection](runner.md) | 9 |
+| [Driver and app state](driver-app.md) | 9 |
+| [Bridge between Rust and Swift, scripts](ffi-scripts.md) | 5 |

@@ -74,16 +74,6 @@ impl Recorder {
         self.non_recordable
     }
 
-    /// Number of steps recorded so far.
-    pub fn len(&self) -> usize {
-        self.steps.len()
-    }
-
-    /// True when nothing has been recorded.
-    pub fn is_empty(&self) -> bool {
-        self.steps.is_empty()
-    }
-
     fn is_sensitive(&self, typed: &str) -> bool {
         let t = alnum(typed);
         if t.is_empty() {

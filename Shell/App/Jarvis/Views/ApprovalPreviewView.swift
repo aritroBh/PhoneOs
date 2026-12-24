@@ -5,8 +5,7 @@ import JarvisKit
 
 /// The approval sheet's picture: the screen from when Jarvis asked, phone-shaped, with the
 /// control it will act on outlined in the Live view cursor's colour, and a small label saying
-/// what the picture is ("Screen when Jarvis asked", "Layout from the app's data", "Layout from
-/// the runner's text", "No picture of this screen"). Everything it shows is decided in
+/// what the picture is (`ApprovalPreview`'s badges). Everything it shows is decided in
 /// `ApprovalPreview` (JarvisKit) and the core's viewer; this view only draws. Tapping it
 /// opens it full screen with pinch zoom.
 struct ApprovalPreviewThumbnail: View {
@@ -62,9 +61,11 @@ struct ApprovalScreenPicture: View {
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Theme.raised.opacity(0.94)))
-                .overlay(Capsule().strokeBorder(Theme.bezel, lineWidth: Theme.bezelWidth))
+                .modifier(Bezeled(fill: Theme.raised.opacity(0.94), radius: Theme.radiusChip))
                 .padding(Theme.gapSmall)
+                // Part of the picture: larger text would cover it (full screen it has a line
+                // of its own).
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityIdentifier("confirm.preview.badge")
         }
         .padding(Theme.viewerBezel)
@@ -162,7 +163,7 @@ private struct ApprovalWireframe: View {
     }
 }
 
-/// The picture full screen: pinch to zoom (1×–5×), double tap to reset, Done to close.
+/// The picture full screen: pinch to zoom (1×–5×), double tap to reset, Close.
 /// Under Reduce Motion the zoom resets without animation.
 struct ApprovalPreviewFullScreen: View {
     var preview: ApprovalPreview
@@ -170,7 +171,6 @@ struct ApprovalPreviewFullScreen: View {
     var image: UIImage?
     var onClose: @MainActor () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var zoom: CGFloat = 1
     @State private var settledZoom: CGFloat = 1
 
@@ -180,7 +180,7 @@ struct ApprovalPreviewFullScreen: View {
                 Text(preview.badge(screen: screen, drawsScreenshot: image != nil))
                     .font(Theme.sectionLabel)
                     .foregroundStyle(Theme.textSoft)
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: onClose) {
                     Image.decorative(.close, size: Theme.iconStandard)
                         .foregroundStyle(Theme.textPrimary)
@@ -189,7 +189,7 @@ struct ApprovalPreviewFullScreen: View {
                         .contentShape(RoundedRectangle(cornerRadius: Theme.radiusElement, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Done")
+                .accessibilityLabel("Close")
                 .accessibilityIdentifier("confirm.preview.close")
             }
             ApprovalScreenPicture(preview: preview, screen: screen, image: image)
@@ -207,11 +207,7 @@ struct ApprovalPreviewFullScreen: View {
                         }
                 )
                 .onTapGesture(count: 2) {
-                    if reduceMotion {
-                        zoom = 1
-                    } else {
-                        withAnimation(Theme.medium) { zoom = 1 }
-                    }
+                    withMotion(Theme.medium) { zoom = 1 }
                     settledZoom = 1
                 }
                 .accessibilityElement(children: .ignore)

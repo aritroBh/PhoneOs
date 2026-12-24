@@ -7,14 +7,16 @@ ATTACHMENTS is what `xcresulttool export attachments` wrote (with its manifest.j
 gallery's files are moved out of it, so an artifact holds each picture once. In OUT it makes:
 
     contact-sheet.html   every screen as a row, every look (text size, bold and contrast) as a
-                         column, what the checks found under each picture. One file: the
-                         pictures are inside, scaled down.
+                         column; under each picture what the checks found and what VoiceOver
+                         reads, in its order. One file: the pictures are inside, scaled down.
     gallery/             the pictures in full size, under readable names; a click on a picture
                          on the page opens it when the folder lies beside the page.
     gallery-checks.txt   what the checks found, screen by screen.
+    gallery-reading.txt  what VoiceOver reads, screen by screen.
 
 Without gallery pictures it writes nothing. Names come from ScreenGallery.swift:
-gallery--<screen number>.<page>--<screen>--<look> and checks--… for the findings.
+gallery--<screen number>.<page>--<screen>--<look>, checks--… for the findings and
+reading--… for what VoiceOver reads.
 """
 import base64
 import html
@@ -36,11 +38,11 @@ LOOK_TITLES = {
     "bold-contrast": "Bold Text, Increase Contrast",
 }
 # xcresulttool appends "_<number>_<UUID>.<extension>" to the name the test gave.
-NAME = re.compile(r"^(gallery|checks)--(\d+)\.(\d+)--(.+?)--([a-z-]+)(?:_\d+_[0-9A-Fa-f-]{36})?\.[A-Za-z]+$")
+NAME = re.compile(r"^(gallery|checks|reading)--(\d+)\.(\d+)--(.+?)--([a-z-]+)(?:_\d+_[0-9A-Fa-f-]{36})?\.[A-Za-z]+$")
 
 
 def collect(root):
-    """{(screen number, page, screen): {look: {"gallery": path, "checks": path}}}"""
+    """{(screen number, page, screen): {look: {"gallery": path, "checks": path, "reading": path}}}"""
     found = {}
     with open(os.path.join(root, "manifest.json")) as f:
         manifest = json.load(f)
@@ -70,12 +72,18 @@ def thumbnail(path):
         return "data:image/png;base64," + base64.b64encode(f.read()).decode()
 
 
-def findings(path):
-    if not path:
-        return ["not checked"]
+def take_lines(path):
+    """The lines of a text attachment, which then leaves the attachments."""
     with open(path, errors="replace") as f:
         lines = [line.strip() for line in f if line.strip()]
     os.remove(path)
+    return lines
+
+
+def findings(path):
+    if not path:
+        return ["not checked"]
+    lines = take_lines(path)
     return [] if lines == ["nothing found"] else lines
 
 
@@ -87,7 +95,7 @@ def main():
     folder = os.path.join(out, "gallery")
     os.makedirs(folder, exist_ok=True)
     looks = [look for look in LOOKS if any(look in row for row in found.values())]
-    rows, report = [], []
+    rows, report, readings = [], [], []
     pictures = 0
     for (number, page, screen), row in sorted(found.items()):
         title = screen if page == 1 else "%s, page %d" % (screen, page)
@@ -104,9 +112,14 @@ def main():
             lines = findings(kinds.pop("checks", None))
             report += ["%s (%s): %s" % (title, look, line) for line in lines]
             notes = "".join("<li>%s</li>" % html.escape(line) for line in lines)
+            below = "<ul>%s</ul>" % notes if notes else ""
+            if "reading" in kinds:
+                read = take_lines(kinds.pop("reading"))
+                readings += ["== %s (%s)" % (title, look)] + read + [""]
+                below += "<details><summary>VoiceOver reads</summary><ol>%s</ol></details>" % (
+                    "".join("<li>%s</li>" % html.escape(line) for line in read))
             cells.append('<td><a href="gallery/%s"><img loading="lazy" src="%s" alt="%s"></a>%s</td>' % (
-                html.escape(name), thumbnail(picture), html.escape("%s, %s" % (title, look)),
-                "<ul>%s</ul>" % notes if notes else ""))
+                html.escape(name), thumbnail(picture), html.escape("%s, %s" % (title, look)), below))
         rows.append('<tr id="%s-%d"><th>%s</th>%s</tr>' % (html.escape(screen), page, html.escape(title), "".join(cells)))
     heads = "".join("<th>%s</th>" % LOOK_TITLES[look] for look in looks)
     page = """<!DOCTYPE html>
@@ -114,9 +127,10 @@ def main():
 body { margin: 24px; background: #0e0e0f; color: #fafafa; font: 14px -apple-system, "Segoe UI", sans-serif; }
 table { border-collapse: collapse; } th, td { padding: 12px; vertical-align: top; text-align: left; border-top: 1px solid #333; }
 thead th { position: sticky; top: 0; background: #0e0e0f; } img { width: 300px; border: 1px solid #444; border-radius: 18px; }
-ul { width: 300px; margin: 8px 0 0; padding-left: 16px; color: #ffce2f; font-size: 12px; overflow-wrap: anywhere; }
+ul, ol { width: 280px; margin: 8px 0 0; padding-left: 20px; font-size: 12px; overflow-wrap: anywhere; }
+ul { color: #ffce2f; } summary { margin-top: 8px; color: #a6a6a6; font-size: 12px; cursor: pointer; }
 </style></head><body><h1>Jarvis: every screen</h1><p>%d pictures. A picture opens in full size when the folder
-<code>gallery</code> lies beside this page. Under a picture: what the checks found.</p>
+<code>gallery</code> lies beside this page. Under a picture: what the checks found, and what VoiceOver reads.</p>
 <table><thead><tr><th>Screen</th>%s</tr></thead><tbody>
 %s
 </tbody></table></body></html>
@@ -125,6 +139,9 @@ ul { width: 300px; margin: 8px 0 0; padding-left: 16px; color: #ffce2f; font-siz
         f.write(page)
     with open(os.path.join(out, "gallery-checks.txt"), "w") as f:
         f.write("\n".join(report) + ("\n" if report else "nothing found\n"))
+    if readings:
+        with open(os.path.join(out, "gallery-reading.txt"), "w") as f:
+            f.write("\n".join(readings))
     print("contact sheet: %d pictures, %d findings" % (pictures, len(report)))
 
 
