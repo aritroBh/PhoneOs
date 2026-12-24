@@ -47,9 +47,11 @@
 //!    exchange was over) never start anything later: the recognition that heard them is
 //!    replaced before the wake phrase counts again.
 //! 7. The wake phrase is off by default; push to talk works without it and, by default,
-//!    shows the transcript for a touch on Start before anything runs.
+//!    shows the transcript for a touch on Start before anything runs. That row holds
+//!    everything heard between the two taps, whatever the recogniser did with its text, and
+//!    it is there again when the recogniser fails or the start is refused.
 //! 8. While a task started elsewhere runs, a voice request is answered "I am busy." and
-//!    nothing starts; the stop words still stop it.
+//!    nothing starts (a dictated one waits on the row); the stop words still stop it.
 //! 9. Every `StartTask` carries a fresh request id; only a start the shell reports with it
 //!    ([`VoiceEvent::RequestTask`]) is the voice task. A start without it is another task
 //!    (never spoken for, never listened for); a late start of an earlier request is

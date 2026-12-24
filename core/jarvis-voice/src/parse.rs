@@ -128,6 +128,42 @@ pub fn stop_follows(words: &[String]) -> bool {
         || name_after_report(words.iter().map(String::as_str)).is_some_and(|at| stops(at + 1))
 }
 
+/// `words` begin with a stop phrase.
+pub(crate) fn starts_with_stop(words: &[String]) -> bool {
+    phrase_len(words, STOP_PHRASES) > 0
+}
+
+/// Where the wake phrase begins that `words` begin with; said twice ("Hey Jarvis, hey
+/// Jarvis"), the last one.
+pub(crate) fn wake_phrase_at_start(words: &[String]) -> Option<usize> {
+    let phrase = |at: usize| words.get(at..).map_or(0, |r| phrase_len(r, WAKE_PHRASES));
+    let mut at = 0;
+    let mut len = phrase(at);
+    if len == 0 {
+        return None;
+    }
+    loop {
+        let next = phrase(at + len);
+        // (A bare name after it may belong to the request: "Hey Jarvis, Jarvis Cocker".)
+        if next < 2 {
+            return Some(at);
+        }
+        at += len;
+        len = next;
+    }
+}
+
+/// The last of `words` are a wake phrase.
+pub(crate) fn ends_with_wake_phrase(words: &[String]) -> bool {
+    WAKE_PHRASES.iter().any(|p| {
+        words
+            .len()
+            .checked_sub(p.len())
+            .and_then(|at| words.get(at..))
+            .is_some_and(|last| last.iter().zip(p.iter()).all(|(w, p)| w == p))
+    })
+}
+
 /// The stop grammar's second form, read on words: `words` is made only of stop phrases and
 /// wake phrases, in any order and number, with at least one stop phrase ("Stop, stop!",
 /// "Stop, Jarvis!", "Cancel, cancel"). Acts only where a bare stop does.
@@ -258,15 +294,29 @@ fn after_name(text: &str, word: &Word) -> Utterance {
     parse_utterance(&format!("{WAKE_WORD} {rest}"))
 }
 
-/// Which of the first words is the name, or the nearest to it (see [`LETTERS_OFF`]).
+/// Which of the first words is the name, or the nearest to it (see [`LETTERS_OFF`]): the last
+/// one called ("hey") when there is such a one, because the phrase was heard just now and what
+/// was said before it is no request.
 fn name_after_report<'a>(words: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let mut before = "";
     words
         .take(BEFORE_NAME + 1)
-        .map(letters_off)
         .enumerate()
-        .filter(|(_, off)| *off <= LETTERS_OFF)
-        .min_by_key(|(_, off)| *off)
-        .map(|(at, _)| at)
+        .filter_map(|(at, word)| {
+            let called = calls(std::mem::replace(&mut before, word));
+            let off = letters_off(word);
+            let order = if called { BEFORE_NAME - at } else { at };
+            (off <= LETTERS_OFF).then_some(((!called, off, order), at))
+        })
+        .min()
+        .map(|(_, at)| at)
+}
+
+/// `word` stands before the name in a wake phrase ("hey").
+fn calls(word: &str) -> bool {
+    WAKE_PHRASES
+        .iter()
+        .any(|phrase| phrase.len() > 1 && phrase.first() == Some(&word))
 }
 
 /// How many letters have to be changed, added or left out to make the name of `word`.

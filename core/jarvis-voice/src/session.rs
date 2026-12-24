@@ -16,6 +16,9 @@
 //!    │◀──── finished / failed / stopped ──────────────────────────────── TaskRunning
 //! ```
 //!
+//! From Starting a refusal or the timeout leads back to Confirming when the start was a touch
+//! on Start: the text is the owner's.
+//!
 //! Speaking overlays every phase: while an utterance is in flight, and for
 //! [`SPEAKING_TAIL_MS`] after the last one ended, transcripts are ignored except the stop
 //! words; while a model-written answer is read and for [`ECHO_WINDOW_MS`] after it ended,
@@ -23,8 +26,9 @@
 //! (`Mic::Wake`, armed only in Idle, or in a Listening exchange that it opened), the
 //! recogniser (`Mic::Recognizer`, one utterance at a time, restarted for barge-in while the
 //! voice-started task runs, and in Idle for a moment after a report of the wake-word engine,
-//! to find the phrase or the stop words in the same sound), or nothing. The audio session is active exactly while
-//! something listens or speaks.
+//! to find the phrase or the stop words in the same sound), or nothing. The audio session is
+//! active exactly while something listens or speaks (behind another app also while Jarvis is
+//! about to listen again by itself).
 //!
 //! Every `StartTask` carries a fresh request id; only a `Started` reported with that id
 //! ([`VoiceEvent::RequestTask`]) is the voice task. Any other start is a task started
@@ -33,9 +37,9 @@
 use jarvis_proto::TaskOrigin;
 
 use crate::parse::{
-    clean_request, contained_in, contains_wake_word, only_stop_words, parse_after_report,
-    parse_reported, parse_utterance, stop_follows, wake_then_stop, word_list, Utterance,
-    MAX_TRANSCRIPT_CHARS,
+    clean_request, contained_in, contains_wake_word, ends_with_wake_phrase, only_stop_words,
+    parse_after_report, parse_reported, parse_utterance, stop_follows, wake_phrase_at_start,
+    wake_then_stop, word_list, Utterance, MAX_TRANSCRIPT_CHARS,
 };
 use crate::phrases::{
     answer_line, clean_spoken, APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE,
@@ -109,14 +113,16 @@ struct Listen {
     since_ms: u64,
     /// When the first speech of the request was heard.
     speech_ms: Option<u64>,
-    /// The latest partial transcript.
+    /// What was heard of the request so far.
     last_partial: Option<String>,
-    /// When the latest partial arrived.
+    /// When its words last changed.
     heard_ms: u64,
     /// Push to talk: when the button was released.
     released_ms: Option<u64>,
-    /// Opened after a report of the wake-word engine: the cue was played, and the transcript
-    /// holds the wake phrase too, in whatever spelling.
+    /// The "listening" sound was played for it.
+    cued: bool,
+    /// Opened after a report of the wake-word engine: the transcript holds the wake phrase too,
+    /// in whatever spelling.
     after_report: bool,
     /// The words it had until a pause that came before any request.
     phrase: Vec<String>,
@@ -141,6 +147,7 @@ impl Listen {
             last_partial: None,
             heard_ms: now,
             released_ms: None,
+            cued: false,
             after_report: false,
             phrase: Vec::new(),
         }
@@ -151,9 +158,20 @@ impl Listen {
 enum Phase {
     Idle,
     Listening(Listen),
-    Confirming { text: String },
-    Starting { since_ms: u64, request: u64 },
-    TaskRunning { question: bool, request: u64 },
+    Confirming {
+        text: String,
+    },
+    /// `row`: the text the owner touched Start for. It is on the row again when the start is
+    /// refused or never answers.
+    Starting {
+        since_ms: u64,
+        request: u64,
+        row: Option<String>,
+    },
+    TaskRunning {
+        question: bool,
+        request: u64,
+    },
 }
 
 /// A line being said.
@@ -230,7 +248,8 @@ pub struct VoiceSession {
     /// A partial stop outside Listening, waiting for the endpoint.
     pending_stop: Option<PendingStop>,
     /// The wake-word engine reported the wake phrase, and the recogniser is looking for it (or
-    /// for the stop words). Only in Idle.
+    /// for the stop words). Only in Idle, and in Confirming while a task started elsewhere
+    /// runs.
     check: Option<Check>,
     /// What the current recognition has heard (one utterance on the recogniser, or the wake
     /// word's stream until its next final).
@@ -321,6 +340,7 @@ impl VoiceSession {
         // Time alone may have ended what made the words count for nothing (an answer's echo).
         self.drop_spent_recognition(&mut out);
         let was_stop_context = self.stop_context();
+        let another_ran = self.other_task;
         match event {
             VoiceEvent::WakeDetected { sure } => self.on_wake_detected(&mut out, sure),
             VoiceEvent::PushToTalk { pressed } => self.on_push_to_talk(&mut out, pressed),
@@ -361,6 +381,9 @@ impl VoiceSession {
             // What the current stream heard before the stop context began is not read as a
             // stop for it.
             self.consume_stream();
+        } else if !another_ran && self.other_task && matches!(self.phase, Phase::Listening(_)) {
+            // The same while a request is listened for, which goes on.
+            self.stream.mark_stops_read();
         }
         self.drop_spent_recognition(&mut out);
         self.reconcile(&mut out);
@@ -424,8 +447,10 @@ impl VoiceSession {
     // -----------------------------------------------------------------------------------
 
     fn on_wake_detected(&mut self, out: &mut Out, sure: bool) {
-        // Only the armed wake word reports it; a late report after disarming is stale.
-        if self.mic != Mic::Wake || self.phase != Phase::Idle {
+        // Only the armed wake word reports it; a late report after disarming is stale. In
+        // Confirming it is armed for the task that runs meanwhile, never for a request.
+        let idle = self.phase == Phase::Idle;
+        if self.mic != Mic::Wake || !(idle || self.row_waits_while_another_runs()) {
             return;
         }
         // Something to stop is heard for, covered or not.
@@ -448,26 +473,22 @@ impl VoiceSession {
     /// A report of the wake-word engine opens the exchange, on the recogniser that runs.
     fn open_after_report(&mut self, out: &mut Out) {
         self.check = None;
-        out.push(VoiceEffect::PlayCue(CueKind::Listening));
         self.phase = Phase::Listening(Listen {
             after_report: true,
             ..Listen::new(false, self.now)
         });
+        self.cue(out);
     }
 
-    /// What is being said, read. What follows a report of the wake-word engine holds the wake
+    /// What was heard, read. What follows a report of the wake-word engine holds the wake
     /// phrase, and may begin with words said before it.
     fn read(&self, text: &str) -> Utterance {
-        match &self.phase {
+        let mut heard = match &self.phase {
             Phase::Listening(l) if l.after_report => parse_reported(text, &l.phrase),
-            Phase::Idle if self.check.is_some() => parse_after_report(text),
+            _ if self.check.is_some() => parse_after_report(text),
             _ => parse_utterance(text),
-        }
-    }
-
-    fn read_stream(&self, stream: &Stream) -> Utterance {
-        let mut heard = self.read(stream.utterance_text());
-        heard.too_long |= stream.is_cut();
+        };
+        heard.too_long |= self.stream.is_cut();
         heard
     }
 
@@ -523,8 +544,32 @@ impl VoiceSession {
     /// Opens (or reopens) Listening for a request on the recogniser, with the cue.
     fn listen_for_request(&mut self, out: &mut Out, ptt: bool) {
         self.swap_to_recognizer(out);
-        out.push(VoiceEffect::PlayCue(CueKind::Listening));
         self.phase = Phase::Listening(Listen::new(ptt, self.now));
+        self.cue(out);
+    }
+
+    /// The sound that says "I am listening", once in an exchange.
+    fn cue(&mut self, out: &mut Out) {
+        if let Phase::Listening(l) = &mut self.phase {
+            if !l.cued {
+                l.cued = true;
+                out.push(VoiceEffect::PlayCue(CueKind::Listening));
+            }
+        }
+    }
+
+    /// "Hey Jarvis" and a pause: the request comes next, on the recognition that goes on (one
+    /// started now would miss what is said while it starts).
+    fn listen_on(&mut self, out: &mut Out) {
+        if let Phase::Listening(l) = &mut self.phase {
+            *l = Listen {
+                cued: l.cued,
+                after_report: l.after_report,
+                phrase: l.last_partial.as_deref().map(word_list).unwrap_or_default(),
+                ..Listen::new(l.ptt, self.now)
+            };
+        }
+        self.cue(out);
     }
 
     fn on_partial(&mut self, out: &mut Out, text: &str) {
@@ -532,16 +577,30 @@ impl VoiceSession {
             return;
         }
         let open = matches!(self.phase, Phase::Listening(_));
-        self.stream.hear(self.now, text, open);
+        let started_over = self.stream.hear(self.now, text, open);
         let counts = self.wake_phrase_counts();
         if !counts && !open && !self.stream.is_empty() {
             self.stream.stale = true;
         }
+        self.begin_at_wake_phrase();
         if self.stop_context() {
-            self.read_stop_partial(out);
+            if started_over && self.pending_stop.is_some() {
+                // Something else is being said: the stop words before it stand alone. A stop
+                // in it says the same again.
+                if self.wake_stop(&self.stream) || only_stop_words(self.stream.utterance()) {
+                    self.stream.mark_read();
+                }
+                self.pending_stop_acts(out);
+            } else {
+                self.read_stop_partial(out);
+            }
             return;
         }
-        let heard = self.read_stream(&self.stream);
+        if self.stops_another_task(&self.stream) {
+            self.stop(out, true);
+            return;
+        }
+        let (text, heard) = self.request_so_far();
         if self.quiet() || self.is_echo(&heard) {
             return;
         }
@@ -560,13 +619,19 @@ impl VoiceSession {
                 }
                 let mut l = Listen::new(false, now);
                 l.speech_ms = Some(now);
-                l.last_partial = Some(self.stream.utterance_text().to_owned());
+                l.last_partial = Some(text);
                 self.phase = Phase::Listening(l);
             }
             Phase::Listening(l) => {
+                // The same words again (some recognisers repeat an utterance once it is over)
+                // are no speech.
+                let changed = self.stream.changed_ms();
+                if changed < l.since_ms {
+                    return;
+                }
                 l.speech_ms.get_or_insert(now);
-                l.last_partial = Some(self.stream.utterance_text().to_owned());
-                l.heard_ms = now;
+                l.last_partial = Some(text);
+                l.heard_ms = l.heard_ms.max(changed);
             }
             Phase::Confirming { .. } | Phase::Starting { .. } | Phase::TaskRunning { .. } => {
                 return;
@@ -588,26 +653,38 @@ impl VoiceSession {
             self.mic = Mic::Off;
         }
         let open = matches!(self.phase, Phase::Listening(_));
-        self.stream.hear(self.now, text, open);
+        let started_over = self.stream.hear(self.now, text, open);
+        self.begin_at_wake_phrase();
+        if started_over && self.stop_context() && self.pending_stop.is_some() {
+            self.pending_stop_acts(out);
+            self.reset_stream();
+            return;
+        }
+        let blank = word_list(text).is_empty();
+        let heard = if blank && !self.push_to_talk_heard() {
+            Utterance::default()
+        } else {
+            // Push to talk ends with a touch: when the final holds no words (some recognisers
+            // have none left after a pause), what was heard before it counts.
+            self.request_so_far().1
+        };
         // The recognition is over (the wake word's stream starts a new one).
         let stream = std::mem::take(&mut self.stream);
         self.pending_stop = None;
-        let heard = if word_list(text).is_empty() {
-            Utterance::default()
-        } else {
-            self.read_stream(&stream)
-        };
         let in_stop_context = self.stop_context();
         // The stop words come first: while Jarvis speaks, and even when they repeat what it
         // says (stopping is the safe direction). In a stop context they are read on the
         // words not read yet (see `read_stop_partial`).
         if in_stop_context {
-            let wake_stop = self.wake_stop(stream.unread());
+            let wake_stop = self.wake_stop(&stream);
             if wake_stop || (self.bare_stop_allowed() && only_stop_words(stream.utterance())) {
                 self.stop(out, wake_stop);
                 return;
             }
-        } else if self.is_stop_for_now(&heard) {
+        } else if self.stops_another_task(&stream) {
+            self.stop(out, true);
+            return;
+        } else if self.is_stop_for_now(&heard, stream.utterance()) {
             self.stop(out, heard.wake);
             return;
         }
@@ -627,25 +704,79 @@ impl VoiceSession {
         if self.answer_window() && !matches!(&self.phase, Phase::Listening(l) if l.ptt) {
             return;
         }
-        self.on_request_heard(out, &heard, false);
+        self.on_request_heard(out, &heard, blank);
+    }
+
+    /// What was heard of the request being listened for (before one is: of the utterance being
+    /// said), as written and read: all of it, whatever the recogniser did with its text at
+    /// the pauses.
+    fn request_so_far(&self) -> (String, Utterance) {
+        let text = self.stream.request_text();
+        (text.to_owned(), self.read(text))
+    }
+
+    /// Without a touch a request begins with the wake phrase, also when that is said again
+    /// after a pause.
+    fn begin_at_wake_phrase(&mut self) {
+        if matches!(&self.phase, Phase::Listening(l) if l.ptt) {
+            return;
+        }
+        if let Some(at) = wake_phrase_at_start(self.stream.utterance()) {
+            self.stream.ask(at);
+        }
+    }
+
+    /// Push to talk is open and has heard something.
+    fn push_to_talk_heard(&self) -> bool {
+        matches!(&self.phase, Phase::Listening(l) if l.ptt && l.last_partial.is_some())
     }
 
     /// The stop words, in a form that acts now outside a stop context: after the wake
-    /// phrase, or while an exchange is open or Jarvis speaks.
-    fn is_stop_for_now(&self, heard: &Utterance) -> bool {
-        heard.is_stop() && (heard.wake || self.bare_stop_allowed())
+    /// phrase, or while an exchange is open or Jarvis speaks. `last`: the words after the last
+    /// pause. "Never mind" there takes a hands-free request back; a dictated one waits for
+    /// the owner's touch with everything that was said.
+    fn is_stop_for_now(&self, heard: &Utterance, last: &[String]) -> bool {
+        let taken_back =
+            matches!(&self.phase, Phase::Listening(l) if !l.ptt) && only_stop_words(last);
+        (heard.is_stop() || taken_back) && (heard.wake || self.bare_stop_allowed())
+    }
+
+    /// "Jarvis, stop" while a request is listened for and a task started elsewhere runs: said
+    /// to that task, whatever else is being said.
+    fn stops_another_task(&self, stream: &Stream) -> bool {
+        self.other_task
+            && matches!(self.phase, Phase::Listening(_))
+            && wake_then_stop(stream.unread()).is_some()
     }
 
     /// A stop without the wake phrase acts: while an exchange is open (barge-in on the voice
-    /// task) or Jarvis speaks, and right after the wake-word engine heard the wake phrase.
+    /// task) or Jarvis speaks, and right after the wake-word engine heard the wake phrase. A
+    /// row that waits for Start is no such exchange: what is stopped is another task.
     fn bare_stop_allowed(&self) -> bool {
-        self.exchange_open() || self.quiet() || self.check.is_some()
+        let open = !matches!(self.phase, Phase::Idle | Phase::Confirming { .. });
+        open || self.quiet() || self.check.is_some()
     }
 
-    /// `words` hold a stop said to Jarvis: a wake phrase right before a stop phrase, or, when
-    /// the wake-word engine has just heard the wake phrase, a stop phrase at their start.
-    fn wake_stop(&self, words: &[String]) -> bool {
-        wake_then_stop(words).is_some() || (self.check.is_some() && stop_follows(words))
+    /// A transcript waits for Start while a task started elsewhere runs: the stop words are
+    /// for that task.
+    fn row_waits_while_another_runs(&self) -> bool {
+        self.other_task && matches!(self.phase, Phase::Confirming { .. })
+    }
+
+    /// What is not read yet holds a stop said to Jarvis: a wake phrase right before a stop
+    /// phrase (the recogniser may have dropped it from its text in between), or, when the
+    /// wake-word engine has just heard the wake phrase, a stop phrase at the start.
+    fn wake_stop(&self, stream: &Stream) -> bool {
+        wake_then_stop(stream.unread()).is_some()
+            || stream.stops_after_a_pause()
+            || (self.check.is_some() && stop_follows(stream.unread()))
+    }
+
+    /// The stop words that waited for silence act.
+    fn pending_stop_acts(&mut self, out: &mut Out) {
+        if let Some(p) = self.pending_stop.take() {
+            self.stop(out, p.wake);
+        }
     }
 
     /// A partial in a stop context (barge-in while the voice task starts or runs, the wake
@@ -665,7 +796,14 @@ impl VoiceSession {
     fn read_stop_partial(&mut self, out: &mut Out) {
         let unread = self.stream.unread();
         let said = self.stream.utterance();
-        let wake_stop = self.wake_stop(unread);
+        if let Some(check) = &mut self.check {
+            if ends_with_wake_phrase(unread) {
+                // The wake phrase again: what follows it is listened for as long as after the
+                // first.
+                check.since_ms = self.now;
+            }
+        }
+        let wake_stop = self.wake_stop(&self.stream);
         // Other words not read yet stand before it only when a wake phrase is among them.
         let alone = only_stop_words(said) && (!wake_stop || only_stop_words(unread));
         if alone && (wake_stop || self.bare_stop_allowed()) {
@@ -690,7 +828,8 @@ impl VoiceSession {
         match self.phase {
             Phase::Starting { .. } | Phase::TaskRunning { .. } => true,
             Phase::Idle => self.other_task || (self.check.is_some() && !self.speaking.is_empty()),
-            Phase::Listening(_) | Phase::Confirming { .. } => false,
+            Phase::Confirming { .. } => self.other_task,
+            Phase::Listening(_) => false,
         }
     }
 
@@ -724,8 +863,10 @@ impl VoiceSession {
                 if heard.too_long {
                     self.end_exchange(out, Some(TOO_LONG));
                 } else if heard.request_is_empty() {
-                    if heard.wake && !ptt {
-                        // "Hey Jarvis" and a pause: listen for the request itself.
+                    if heard.wake && !ptt && self.mic != Mic::Off && endpointed {
+                        self.listen_on(out);
+                    } else if heard.wake && !ptt {
+                        // Its recognition has ended.
                         self.listen_for_request(out, false);
                     } else {
                         self.end_exchange(out, Some(NOT_CAUGHT));
@@ -752,7 +893,14 @@ impl VoiceSession {
             return;
         }
         if self.other_task {
-            self.end_exchange(out, Some(BUSY));
+            if ptt {
+                // What the owner dictated is not lost: it waits for Start.
+                self.stop_recognizer(out);
+                self.wait_for_start(out, request, endpointed);
+                self.say(out, BUSY, UtteranceKind::Status);
+            } else {
+                self.end_exchange(out, Some(BUSY));
+            }
             return;
         }
         let answer_window = self.answer_window();
@@ -766,14 +914,19 @@ impl VoiceSession {
         // Covered or in the window: even with confirmation off, a push-to-talk request waits
         // for a touch on Start.
         if ptt && (self.settings.confirm_push_to_talk || answer_window || !self.active()) {
-            out.push(show(request, true, true, endpointed));
-            self.phase = Phase::Confirming {
-                text: request.to_owned(),
-            };
+            self.wait_for_start(out, request, endpointed);
             return;
         }
         out.push(show(request, true, false, endpointed));
         self.start_task(out, request, TaskOrigin::Voice);
+    }
+
+    /// The transcript row with Start.
+    fn wait_for_start(&mut self, out: &mut Out, text: &str, endpointed: bool) {
+        out.push(show(text, true, true, endpointed));
+        self.phase = Phase::Confirming {
+            text: text.to_owned(),
+        };
     }
 
     fn start_task(&mut self, out: &mut Out, text: &str, origin: TaskOrigin) {
@@ -790,7 +943,23 @@ impl VoiceSession {
         self.phase = Phase::Starting {
             since_ms: self.now,
             request,
+            row: (origin == TaskOrigin::Phone).then(|| text.to_owned()),
         };
+    }
+
+    /// The start was refused, or never answered: `line` is said. The text that the owner
+    /// touched Start for is on the row again; not after a stop, which means it.
+    fn start_failed(&mut self, out: &mut Out, line: &str) {
+        let row = match &mut self.phase {
+            Phase::Starting { row, .. } => row.take(),
+            _ => None,
+        };
+        self.phase = Phase::Idle;
+        let stopped = std::mem::take(&mut self.stop_requested);
+        if let Some(text) = row.filter(|_| !stopped) {
+            self.wait_for_start(out, &text, false);
+        }
+        self.say(out, line, UtteranceKind::Status);
     }
 
     fn on_confirmed(&mut self, out: &mut Out, text: &str) {
@@ -800,7 +969,8 @@ impl VoiceSession {
             return;
         }
         if text.chars().nth(MAX_TRANSCRIPT_CHARS).is_some() {
-            self.end_exchange(out, Some(TOO_LONG));
+            // The row stays, with what the owner wrote.
+            self.say(out, TOO_LONG, UtteranceKind::Status);
             return;
         }
         let request = clean_request(text);
@@ -808,9 +978,9 @@ impl VoiceSession {
             out.push(VoiceEffect::ClearTranscript);
             self.phase = Phase::Idle;
         } else if request.chars().count() > MAX_REQUEST_CHARS {
-            self.end_exchange(out, Some(TOO_LONG));
+            self.say(out, TOO_LONG, UtteranceKind::Status);
         } else if self.other_task {
-            self.end_exchange(out, Some(BUSY));
+            self.say(out, BUSY, UtteranceKind::Status);
         } else {
             // The row's Start is used: it shows what runs, with no Start any more.
             out.push(show(&request, true, false, false));
@@ -836,7 +1006,7 @@ impl VoiceSession {
                 // The wake word is armed again; the owner can say it again.
                 self.check = None;
                 match self.phase {
-                    Phase::Listening(_) => self.end_exchange(out, Some(NOT_CAUGHT)),
+                    Phase::Listening(_) => self.listening_failed(out),
                     Phase::TaskRunning { .. } | Phase::Starting { .. } => {
                         // Barge-in comes back after the delay, as often as it fails.
                         self.barge_in_retry_at = self.now.saturating_add(WAKE_RETRY_MS);
@@ -847,6 +1017,21 @@ impl VoiceSession {
         }
     }
 
+    /// The recogniser failed in an exchange. What push to talk has heard waits for Start
+    /// (whatever the settings: a failure starts nothing); else the exchange ends.
+    fn listening_failed(&mut self, out: &mut Out) {
+        let dictated = match &self.phase {
+            Phase::Listening(l) if l.ptt => l.last_partial.as_deref().map(parse_utterance),
+            _ => None,
+        };
+        match dictated {
+            Some(heard) if !heard.request_is_empty() && !heard.is_stop() => {
+                self.wait_for_start(out, &heard.request, true);
+            }
+            _ => self.end_exchange(out, Some(NOT_CAUGHT)),
+        }
+    }
+
     /// Stop words: whatever is open ends; a running task is asked to stop. `wake`: said
     /// after the wake phrase.
     fn stop(&mut self, out: &mut Out, wake: bool) {
@@ -854,7 +1039,15 @@ impl VoiceSession {
         self.pending_stop = None;
         self.close_check(out);
         match self.phase {
-            Phase::Listening(_) => self.end_exchange(out, None),
+            Phase::Listening(Listen { ptt, .. }) => {
+                self.end_exchange(out, None);
+                // Said to the task that runs; after the microphone button without the wake
+                // phrase too.
+                if self.other_task && (wake || ptt) {
+                    self.stop_other_task(out);
+                }
+            }
+            Phase::Confirming { .. } if self.other_task => self.stop_other_task(out),
             Phase::Confirming { .. } => {
                 out.push(VoiceEffect::ClearTranscript);
                 self.phase = Phase::Idle;
@@ -866,8 +1059,7 @@ impl VoiceSession {
                     out.push(VoiceEffect::StopTask);
                 } else if wake {
                     // What runs is another task: only "Jarvis, stop" stops it (rule 8).
-                    out.push(VoiceEffect::StopTask);
-                    self.other_stop_requested = true;
+                    self.stop_other_task(out);
                 }
             }
             Phase::TaskRunning { .. } => {
@@ -876,11 +1068,16 @@ impl VoiceSession {
             }
             Phase::Idle => {
                 if self.other_task {
-                    out.push(VoiceEffect::StopTask);
-                    self.other_stop_requested = true;
+                    self.stop_other_task(out);
                 }
             }
         }
+    }
+
+    /// Asks the task started elsewhere to stop.
+    fn stop_other_task(&mut self, out: &mut Out) {
+        out.push(VoiceEffect::StopTask);
+        self.other_stop_requested = true;
     }
 
     /// Closes the exchange (back to Idle), saying `line` if given.
@@ -947,26 +1144,27 @@ impl VoiceSession {
         let now = self.now;
         // The endpoint over a partial stop (barge-in, the wake word's stream while another
         // task runs).
-        if let Some(p) = &self.pending_stop {
-            if now.saturating_sub(p.since_ms) >= ENDPOINT_SILENCE_MS {
-                let wake = p.wake;
-                self.pending_stop = None;
-                if self.stop_context() {
-                    self.consume_stream();
-                    self.stop(out, wake);
-                }
-            }
-        }
-        if self.check.is_some_and(|c| {
+        let check_ends = self.check.is_some_and(|c| {
             let most = if c.stops_only {
                 LISTEN_NO_SPEECH_MS
             } else {
                 PHRASE_CHECK_MS
             };
             now.saturating_sub(c.since_ms) >= most
-        }) {
+        });
+        if let Some(p) = &self.pending_stop {
+            if check_ends || now.saturating_sub(p.since_ms) >= ENDPOINT_SILENCE_MS {
+                if self.stop_context() {
+                    self.stream.mark_read();
+                    self.pending_stop_acts(out);
+                }
+                self.pending_stop = None;
+            }
+        }
+        if check_ends {
             self.close_check(out);
         }
+        self.answer_busy(out);
         match &self.phase {
             Phase::Listening(l) => {
                 let l = l.clone();
@@ -989,7 +1187,9 @@ impl VoiceSession {
                     self.endpoint(out, l.last_partial.as_deref());
                 }
             }
-            Phase::Starting { since_ms, request } => {
+            Phase::Starting {
+                since_ms, request, ..
+            } => {
                 if now.saturating_sub(*since_ms) >= START_TIMEOUT_MS {
                     let request = *request;
                     if self.stop_requested {
@@ -999,12 +1199,31 @@ impl VoiceSession {
                             self.stopped_requests.remove(0);
                         }
                     }
-                    self.phase = Phase::Idle;
-                    self.stop_requested = false;
-                    self.say(out, COULD_NOT, UtteranceKind::Status);
+                    self.start_failed(out, COULD_NOT);
                 }
             }
             Phase::Idle | Phase::Confirming { .. } | Phase::TaskRunning { .. } => {}
+        }
+    }
+
+    /// "Hey Jarvis, <request>" while a task started elsewhere runs: "I am busy.", once, when
+    /// the words have not changed for [`ENDPOINT_SILENCE_MS`].
+    fn answer_busy(&mut self, out: &mut Out) {
+        let stops_only = self.phase == Phase::Idle || self.row_waits_while_another_runs();
+        if !self.other_task
+            || !stops_only
+            || !self.hands_free()
+            || self.quiet()
+            || self.answer_window()
+            || self.now.saturating_sub(self.stream.changed_ms()) < ENDPOINT_SILENCE_MS
+        {
+            return;
+        }
+        let heard = self.read(self.stream.utterance_text());
+        if heard.wake && !heard.request_is_empty() && !heard.is_stop() {
+            self.consume_stream();
+            self.close_check(out);
+            self.say(out, BUSY, UtteranceKind::Status);
         }
     }
 
@@ -1015,19 +1234,9 @@ impl VoiceSession {
             return;
         };
         let heard = self.read(text);
-        if heard.is_stop() {
+        if self.is_stop_for_now(&heard, self.stream.utterance()) {
             self.stop(out, heard.wake);
             return;
-        }
-        if let Phase::Listening(l) = &mut self.phase {
-            if l.after_report && heard.request_is_empty() && self.mic == Mic::Recognizer {
-                // "Hey Jarvis" and a pause: the cue was played and the recogniser goes on. A new
-                // recognition would lose the first words of the request.
-                l.phrase = word_list(text);
-                l.speech_ms = None;
-                l.last_partial = None;
-                return;
-            }
         }
         self.on_request_heard(out, &heard, true);
     }
@@ -1101,14 +1310,12 @@ impl VoiceSession {
             }
             TaskEvent::StartRefused { .. } | TaskEvent::NotReady => {
                 if ours && matches!(self.phase, Phase::Starting { .. }) {
-                    self.phase = Phase::Idle;
-                    self.stop_requested = false;
                     let line = match event {
                         TaskEvent::StartRefused { busy: true } => BUSY,
                         TaskEvent::NotReady => NOT_READY,
                         _ => COULD_NOT,
                     };
-                    self.say(out, line, UtteranceKind::Status);
+                    self.start_failed(out, line);
                 }
             }
             TaskEvent::WaitingForApproval => {
@@ -1404,17 +1611,18 @@ impl VoiceSession {
         self.other_task
     }
 
-    fn exchange_open(&self) -> bool {
-        self.phase != Phase::Idle
-    }
-
     /// Brings the wake word, the barge-in recogniser and the audio session in line with the
     /// state. The activation goes first, the deactivation last.
     fn reconcile(&mut self, out: &mut Out) {
+        // A request is listened for only while the microphone may run: what was heard of it is
+        // discarded, not started when it may again.
+        if matches!(self.phase, Phase::Listening(_)) && !self.can_listen() {
+            self.end_exchange(out, None);
+        }
         // The stop words are listened for only while something can be stopped.
         let nothing_to_stop = !self.other_task && self.speaking.is_empty();
-        if !self.can_listen()
-            || self.phase != Phase::Idle
+        let may_check = self.phase == Phase::Idle || self.row_waits_while_another_runs();
+        if !(self.settings.wake_word && self.can_listen() && may_check)
             || (nothing_to_stop && self.check.is_some_and(|c| c.stops_only))
         {
             self.close_check(out);
@@ -1426,9 +1634,10 @@ impl VoiceSession {
                 Phase::Idle => self.check.is_none(),
                 // An exchange the wake word's own stream opened goes on on that stream.
                 Phase::Listening(l) => !l.ptt && self.mic == Mic::Wake,
-                Phase::Confirming { .. } | Phase::Starting { .. } | Phase::TaskRunning { .. } => {
-                    false
-                }
+                // A row waits for a touch: nothing is listened for, but "Jarvis, stop" while
+                // a task started elsewhere runs.
+                Phase::Confirming { .. } => self.other_task && self.check.is_none(),
+                Phase::Starting { .. } | Phase::TaskRunning { .. } => false,
             };
         // Barge-in listens for the voice task only: not while what runs is another task.
         let task_phase = matches!(
@@ -1445,15 +1654,14 @@ impl VoiceSession {
         let recognizer_wanted = match self.phase {
             Phase::Listening(_) => self.can_listen(),
             Phase::Starting { .. } | Phase::TaskRunning { .. } => barge_in_wanted,
-            Phase::Idle => self.check.is_some(),
-            Phase::Confirming { .. } => false,
+            Phase::Idle | Phase::Confirming { .. } => self.check.is_some(),
         };
         if self.mic == Mic::Recognizer && !recognizer_wanted {
             out.push(VoiceEffect::StopRecognizer);
             self.mic = Mic::Off;
         }
         if self.mic == Mic::Off {
-            if wake_wanted && self.phase == Phase::Idle {
+            if wake_wanted && !matches!(self.phase, Phase::Listening(_)) {
                 out.push(VoiceEffect::ArmWakeWord);
                 self.mic = Mic::Wake;
             } else if barge_in_wanted && self.now >= self.barge_in_retry_at {

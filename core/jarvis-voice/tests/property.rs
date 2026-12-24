@@ -34,6 +34,8 @@
 //!   streams whose every transcript was heard in the stop context. Right after the wake-word
 //!   engine heard the wake phrase there (the recogniser runs in Idle), a stop phrase at the
 //!   start of the transcript is one with the wake phrase before it.
+//! - Stop words alone wait for silence. They act too when something else is said instead of
+//!   it, by a recogniser that starts its text over.
 //! - One stop acts once: after a stop, the same words again on that stream stop nothing. Once
 //!   its text has become another one (the recogniser started it over after a pause), they are
 //!   words said again.
@@ -48,8 +50,8 @@ use jarvis_voice::phrases::ON_IT;
 use jarvis_voice::{
     contains_wake_word, only_stop_words, parse_after_report, parse_utterance, stop_follows,
     wake_then_stop, AppScene, CueKind, SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect,
-    VoiceEvent, VoicePhase, VoiceSession, VoiceSettings, ECHO_WINDOW_MS, MAX_SPEAKING_MS,
-    START_TIMEOUT_MS,
+    VoiceEvent, VoicePhase, VoiceSession, VoiceSettings, ECHO_WINDOW_MS, LISTEN_NO_SPEECH_MS,
+    MAX_SPEAKING_MS, START_TIMEOUT_MS,
 };
 
 struct Rng(u64);
@@ -110,6 +112,10 @@ const TEXTS: &[&str] = &[
     "Cancel, cancel",
     "the news at nine, hey jarvis never mind and more news",
 ];
+
+fn letters(words: &[String]) -> usize {
+    words.iter().map(|w| w.chars().count()).sum()
+}
 
 fn text(rng: &mut Rng) -> String {
     match rng.below(10) {
@@ -276,6 +282,10 @@ struct Model {
     stream_stop_words: Option<Vec<String>>,
     /// The current stream's latest partial words.
     stream_partial: Vec<String>,
+    /// Those of them that a pause came after.
+    stream_over: Vec<String>,
+    /// They follow a wake phrase that the recogniser has dropped from its text.
+    after_phrase: bool,
     /// Since nothing was open: the wake phrase was in a transcript (in a near spelling only
     /// after a report of the wake-word engine), the engine was sure of it, or the owner pressed
     /// the button.
@@ -311,6 +321,7 @@ fn random_sequences_keep_every_safety_property() {
     let mut not_active_heard = 0usize;
     let mut background_starts = 0usize;
     let mut window_stops = 0usize;
+    let mut started_over_stops = 0usize;
     for seq in 0..4_000 {
         let initial = settings(&mut rng);
         let mut session = VoiceSession::new(initial);
@@ -431,8 +442,27 @@ fn random_sequences_keep_every_safety_property() {
                     } else {
                         &u.words
                     };
-                    let wake_stop =
-                        wake_then_stop(words).is_some() || (window && stop_follows(words));
+                    // Other words than the ones before: after a pause, or too few to be a
+                    // correction of them, or without those from before the last pause.
+                    let waited = &model.stream_partial;
+                    let started_over = !words.starts_with(waited)
+                        && (now.saturating_sub(model.stream_at) >= 1_000
+                            || letters(words) * 3 < letters(waited) * 2
+                            || !words.starts_with(&model.stream_over));
+                    // The recogniser has dropped the wake phrase before them from its text.
+                    model.after_phrase = if started_over {
+                        now.saturating_sub(model.stream_at) < LISTEN_NO_SPEECH_MS
+                            && waited.last().is_some_and(|w| w == "jarvis")
+                    } else {
+                        model.after_phrase
+                    };
+                    let follows = model.after_phrase
+                        && wake_then_stop(words).is_none()
+                        && wake_then_stop(&[vec!["jarvis".to_owned()], words.clone()].concat())
+                            .is_some();
+                    let wake_stop = wake_then_stop(words).is_some()
+                        || follows
+                        || (window && stop_follows(words));
                     let only = only_stop_words(words);
                     // Before: also a part of them however late, and whatever was heard in
                     // between. That was the defect: after one stop, "Jarvis, stop" said again
@@ -456,7 +486,9 @@ fn random_sequences_keep_every_safety_property() {
                             assert!(out.contains(&VoiceEffect::StopSpeaking), "{ctx}: {out:?}");
                         }
                     }
-                    if model.stream_stop_words.is_none() && !wake_stop && !only {
+                    if started_over && only_stop_words(waited) {
+                        started_over_stops += usize::from(stopped);
+                    } else if model.stream_stop_words.is_none() && !wake_stop && !only {
                         bare_inside += 1;
                         assert!(!stopped, "{ctx}: other speech stopped: {out:?}");
                     }
@@ -465,7 +497,14 @@ fn random_sequences_keep_every_safety_property() {
                     model.stream_dirty = true;
                 }
             }
-            if stopped {
+            // (A late start of an earlier request is stopped too, whatever was said.)
+            let by_words = matches!(
+                e,
+                VoiceEvent::PartialTranscript { .. }
+                    | VoiceEvent::FinalTranscript { .. }
+                    | VoiceEvent::Tick
+            );
+            if stopped && by_words {
                 let words = match &heard {
                     Some((u, _)) => u.words.clone(),
                     None => model.stream_partial.clone(),
@@ -482,6 +521,11 @@ fn random_sequences_keep_every_safety_property() {
                         model.stream_stop_words = None;
                     }
                     if model.stream_partial != u.words {
+                        if !u.words.starts_with(&model.stream_partial) {
+                            model.stream_over.clear();
+                        } else if now.saturating_sub(model.stream_at) >= 1_000 {
+                            model.stream_over = model.stream_partial.clone();
+                        }
                         model.stream_at = now;
                     }
                     model.stream_partial = u.words.clone();
@@ -509,6 +553,8 @@ fn random_sequences_keep_every_safety_property() {
                 model.stream_dirty = false;
                 model.stream_stop_words = None;
                 model.stream_partial.clear();
+                model.stream_over.clear();
+                model.after_phrase = false;
             }
             for effect in &out {
                 match effect {
@@ -712,6 +758,10 @@ fn random_sequences_keep_every_safety_property() {
     assert!(
         window_stops > 20,
         "only {window_stops} stops right after the wake-word engine"
+    );
+    assert!(
+        started_over_stops > 20,
+        "only {started_over_stops} stops with other words after them"
     );
 }
 
