@@ -26,4 +26,8 @@ struct JarvisActivityAttributes: ActivityAttributes {
     var run: String
     /// iOS counts from here by itself: the one thing that stays true without a word from Jarvis.
     var startedAt: Date
+
+    /// The activity of the phone test, which shows a number to see whether updates arrive
+    /// (docs/PHONE-TEST.md). JarvisKit has the same name as `PhoneTestRunner.activityRun`.
+    var isPhoneTest: Bool { run == "phone-test" }
 }

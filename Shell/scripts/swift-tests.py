@@ -60,7 +60,7 @@ def command(pattern, alone=False):
         program = next((n for n in sorted(os.listdir(folder)) if n.endswith("PackageTests.xctest")), None)
         if program:
             return [os.path.join(folder, program), "--testing-library", "swift-testing", "--filter", pattern]
-        # Swift 6.4 builds it under another name; `swift test` knows where.
+        # Swift 6.4 builds in another way and names its test program otherwise: SwiftPM knows how.
     return ["swift", "test", "--skip-build", *([] if alone else ["--ignore-lock"]), "--filter", pattern]
 
 

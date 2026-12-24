@@ -1,46 +1,18 @@
 # S8: Locked phone
 
-Question: what exactly happens to the runner and to Jarvis when the side button is pressed, and can anything get back in without you?
+Question: what happens to the runner and to Jarvis when the side button is pressed, and what still works?
 
-Do this after S1 and S5. Phone has a passcode and Face ID. Keep the Mac connected for logs.
+**The phone test answers** (`docs/PHONE-TEST.md`, Q11, Q17, Q26): what the runner reports while the iPhone is locked, how soon, whether it goes on by itself after unlocking, and whether its taps keep the iPhone awake; with a tick, a night.
 
-## Steps
+| # | Do | Write down |
+|---|---|---|
+| 1 | Press the side button in the middle of a task, wait a minute, unlock | Does Jarvis say that it waits for you, and does the task go on? |
+| 2 | On the locked iPhone: "Hey Siri, ask Jarvis to ..." and a tap on one of Jarvis's notifications | Which of them asks you to unlock? |
+| 3 | Stop on the Live Activity: with another app in front, then on the locked iPhone | Does the task stop at once? |
+| 4 | "Hey Jarvis" to the locked iPhone on a table | Heard? Is the orange dot there? |
+| 5 | A call in the middle of a task: answered once, declined once | Does the task go on afterwards by itself? |
+| 6 | Restart the iPhone and unlock it | What has to be done again (disk image, runner, passcode), and how long does it take? |
 
-1. **Lock while idle.** Runner started, Jarvis in front. Press the side button. From the client call `is_locked`, `device_info`, `page_source`, `screenshot`, `tap`, `launch_app` Settings. Save every response and error text verbatim.
-2. **Unlock and resume.** Unlock with Face ID. Without restarting anything, call `page_source` and `tap`. Do they work at once? How long after unlock?
-3. **Lock mid-task.** Start a five-step task. Press the side button after step 2. What does the runner return for the next call? Unlock: does the next call succeed?
-4. **Long lock.** Lock for 10 minutes, 1 hour, overnight. After each: is the runner process still answering `device_info`? Does it work again after unlock, or must it be restarted (and does restarting ask for the passcode)?
-5. **What is on the lock screen.** Locked, display woken (raise or tap). Call `page_source` for SpringBoard and save it. Swipe up so the passcode pad shows; call `page_source` again. Record whether the pad's buttons or a "Passcode field" appear in the tree, with types and identifiers.
-6. **Keypad experiment (optional, your decision).** Only if step 5 shows the pad in the tree: with a throwaway passcode, send one `tap` at a digit's coordinates. Does the dot fill? If yes, try the whole code. Record the result either way, then restore your passcode. This is to settle the question, not to adopt it.
-7. **keep_awake.** Auto-Lock 30 seconds. Call the runner's `keep_awake` for 5 minutes with another app in front. Does the phone stay awake? Repeat with plain taps every 20 seconds instead. Set Auto-Lock back.
-8. **Lock button from the runner.** Call `lock`. On iOS 27 does it lock, do nothing, or open Siri?
-9. **Background intent while locked.** From the lock screen, run a Jarvis App Shortcut by voice and from a notification action. Which run without asking for unlock?
-10. **Wake word while locked.** Say the wake phrase with the phone locked on a table. Detected? Is the orange microphone dot shown?
-11. **After a call.** Take a phone call while Jarvis is listening in the background. After hanging up, is the wake word still detected without opening Jarvis?
-12. **Reboot.** Restart the phone. Before unlocking: nothing should work. After unlocking once: what must be redone (disk image mount, runner start, passcode prompt)? Time it.
-13. **Bluetooth keyboard (optional).** Pair a keyboard. Lock the phone. Press a key, type the passcode, Return. Unlocked? Does the runner then work?
+Not tried, on purpose: entering the passcode through the runner or a keyboard. Jarvis never does that and never keeps your passcode (PLAN.md 3.3).
 
-## What to observe
-
-| Check | Result |
-|---|---|
-| `is_locked` true after side button | |
-| Runner answers while locked (which calls) | |
-| Exact error from `launch_app` while locked | |
-| Works again after Face ID with no restart | |
-| Runner alive after 1 h / overnight locked | |
-| Passcode pad visible in SpringBoard tree | |
-| Synthesized tap fills a passcode dot | |
-| `keep_awake` holds off auto-lock | |
-| Plain taps hold off auto-lock | |
-| `lock` works on iOS 27 | |
-| Voice shortcut / notification action runs while locked | |
-| Wake word detected while locked | |
-| Listening survives a phone call | |
-| Steps needed after reboot | |
-
-## Decision
-
-- Steps 1 to 4 as expected (dead while locked, alive after unlock) → the pause-and-resume design in PLAN 3.3 stands.
-- Runner dies on lock → Jarvis must restart it after unlock; measure whether that needs the passcode each time.
-- Step 6 works → note it; adopting it is a separate security decision.
+Decision: 1 goes on by itself: pause and resume as planned (PLAN.md 3.3). The runner is gone after a lock: Jarvis says that it has to be started again, and long tasks need an iPhone that stays unlocked.
