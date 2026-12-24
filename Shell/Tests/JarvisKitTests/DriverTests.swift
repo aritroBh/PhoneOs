@@ -195,7 +195,9 @@ struct DriverTests {
         h.configuration.maxEffects = 3
         let (result, _) = try await h.run()
         #expect(result.endReason == .effectLimitReached(3))
-        #expect(result.outcome.status == .cancelled)
+        // It was .cancelled, "Cancelled by the owner.": the owner did nothing of the kind.
+        #expect(result.outcome.status == .failed)
+        #expect(result.outcome.summary == "Jarvis stopped: the task came to no end (3 steps of work).")
         #expect(h.memory.saves.count == 1)
     }
 
