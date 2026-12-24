@@ -534,7 +534,7 @@ fn probe12_timing_candidates() {
     let mut slow = Vec::new();
     for (name, s) in cases {
         let idx = index_of(&s, "Pay now");
-        let t0 = std::time::Instant::now();
+        let t0 = jarvis_testkit::CpuTimer::now();
         let v = compact_view(&s);
         let tc = t0.elapsed();
         let tree = ScreenTree {
@@ -545,7 +545,7 @@ fn probe12_timing_candidates() {
             nodes: &v.nodes,
             inputs: &v.inputs,
         };
-        let t = std::time::Instant::now();
+        let t = jarvis_testkit::CpuTimer::now();
         let d = evaluate_with(
             &Policy::default(),
             &Action::Tap { element: idx },
@@ -556,7 +556,7 @@ fn probe12_timing_candidates() {
             &[],
         );
         let el = t.elapsed();
-        let t1 = std::time::Instant::now();
+        let t1 = jarvis_testkit::CpuTimer::now();
         let _ = jarvis_observe::screen_digest(&s);
         eprintln!("{name}: compact {tc:?}, digest {:?}", t1.elapsed());
         let q = match d {

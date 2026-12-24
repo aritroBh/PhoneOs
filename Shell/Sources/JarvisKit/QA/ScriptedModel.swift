@@ -107,6 +107,8 @@ public enum ScriptStep: Sendable, Equatable, CustomStringConvertible {
     case done(summary: String, expecting: [ElementQuery])
     /// `fail`.
     case fail(reason: String)
+    /// `ask_user`: asks the owner in words, once, then goes on with the next step.
+    case ask(question: String)
 
     // Builders that read like the step they are.
 
@@ -138,6 +140,7 @@ public enum ScriptStep: Sendable, Equatable, CustomStringConvertible {
         case .done(let summary, let expecting):
             expecting.isEmpty ? "done \"\(summary)\"" : "done \"\(summary)\" when any of \(expecting.map(\.description).joined(separator: ", "))"
         case .fail(let reason): "fail \"\(reason)\""
+        case .ask(let question): "ask_user \"\(question)\""
         }
     }
 }
@@ -517,6 +520,7 @@ public final class ScriptedModel: ModelProvider {
         case .wait(let ms): (Self.json(["action": "wait", "ms": .number(Double(ms))], thought: thought), true)
         case .done(let summary, _): (Self.json(["action": "done", "summary": .string(summary)], thought: thought), true)
         case .fail(let reason): (Self.json(["action": "fail", "reason": .string(reason)], thought: thought), true)
+        case .ask(let question): (Self.json(["action": "ask_user", "question": .string(question)], thought: thought), true)
         case .tap, .type, .scrollTo: (failJSON("internal: \(step) needs an element", screen), false)
         }
     }

@@ -1,0 +1,52 @@
+name: gallery
+
+# A picture of every screen, sheet and state of the app (ScreenGalleryUITests), checked for
+# accessibility, on a large iPhone with iOS 27 and on the smallest iPhone with iOS 26. Open
+# contact-sheet.html in the artifact. On its own, so that whoever changes a screen sees it
+# without waiting for the other UI tests; only when something on the screens can have changed.
+on:
+  push:
+    paths:
+      - "Shell/App/Jarvis/**"
+      - "Shell/App/JarvisUITests/ScreenGallery*"
+      - "Shell/App/JarvisUITests/Support/Screen*"
+      - "Shell/project.yml"
+      - "Shell/scripts/sim-qa.sh"
+      - "Shell/scripts/contact-sheet.py"
+      - ".github/workflows/gallery.yml"
+      - ".github/workflows/sim.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: gallery-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  large:
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/sim.yml
+    with:
+      image: xcode-27
+      xcode: /Applications/Xcode_27.2.app
+      shard: large
+      cache: ios-27
+      artifact: gallery
+      tests: >-
+        --only-testing JarvisUITests/ScreenGalleryUITests
+        --only-testing JarvisUITests/ScreenGalleryLargestTextUITests
+        --only-testing JarvisUITests/ScreenGalleryBoldContrastUITests
+
+  # The normal text size only, to stay short.
+  small:
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/sim.yml
+    with:
+      image: macos-26
+      shard: small
+      artifact: gallery
+      tests: >-
+        --only-testing JarvisUITests/ScreenGalleryUITests
+        --device "iPhone SE (3rd generation)"

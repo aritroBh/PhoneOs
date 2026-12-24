@@ -38,7 +38,7 @@ From `Shell/`: `scripts/bootstrap.sh`, then `scripts/host-test.sh`. Three runs i
 
 ## Code that only a Mac can compile
 
-`Shell/App`, `Shell/project.yml` and the Mac scripts. Check the syntax with `swiftc -frontend -parse FILE`; that finds syntax errors only. A push starts two Mac workflows: `ios-build` (does it compile for a real iPhone) and `ios` (the UI tests on three simulators). Each runs one at a time and only the newest waiting push is kept, so your own commit may have no Mac run: then the next run that contains your commit answers for it. The Linux workflows (`core`, `shell`) run for every commit. Read a result with:
+`Shell/App`, `Shell/project.yml` and the Mac scripts. Check the syntax with `swiftc -frontend -parse FILE`; that finds syntax errors only. A push starts three Mac workflows: `ios-build` (does it compile for a real iPhone, with Xcode 27 and with Xcode 26), `ios` (the UI tests on iOS 26) and `ios27` (the same on iOS 27, the version the owner's phone runs); `probes` joins when the runner or the probe screens change. Each runs one at a time and only the newest waiting push is kept, so your own commit may have no Mac run: then the next run that contains your commit answers for it. GitHub drops a job that no Mac took within 15 minutes ("not acquired by Runner"): that says nothing about your code. The Linux workflows (`core`, `shell`) run for every commit. Read a result with:
 
 ```
 gh api "repos/aritrobh/phoneos/commits/$(git rev-parse HEAD)/check-runs" --jq '.check_runs[] | [.name,.status,.conclusion,.id] | @tsv'

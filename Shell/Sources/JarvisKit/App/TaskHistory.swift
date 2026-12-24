@@ -5,7 +5,8 @@ import JarvisCore
 public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     public enum Status: String, Codable, Sendable {
         case success, failed, cancelled, blocked
-        /// The phone stayed locked past the limit; nothing is wrong with the task.
+        /// The phone stayed locked past the limit, or Jarvis was closed while it ran
+        /// (`closedWhileRunning`); nothing is wrong with the task.
         case interrupted
 
         public init(_ status: OutcomeStatus) {
@@ -60,11 +61,16 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     /// the owner's words); absent otherwise, and in records written before voice. Kept apart
     /// from `requestedBy` so no device name can read as voice.
     public var heardByVoice: Bool?
+    /// `true` when Jarvis was closed (killed, crashed, the phone restarted) before the run's
+    /// end was saved: written by the next launch (`TaskLedger`), with the status
+    /// `interrupted`; absent otherwise.
+    public var closedWhileRunning: Bool?
 
     public init(id: String, task: String, status: Status, summary: String, steps: Int, modelCalls: Int,
                 durationMs: Int, apps: [String] = [], finishedAt: Date, skillId: String? = nil, skillName: String? = nil,
                 isWorkflow: Bool? = nil, workflowRunId: String? = nil, workflowName: String? = nil,
-                sessionIds: [String]? = nil, requestedBy: String? = nil, heardByVoice: Bool? = nil) {
+                sessionIds: [String]? = nil, requestedBy: String? = nil, heardByVoice: Bool? = nil,
+                closedWhileRunning: Bool? = nil) {
         self.id = id
         self.task = task
         self.status = status
@@ -82,6 +88,7 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
         self.sessionIds = sessionIds
         self.requestedBy = requestedBy
         self.heardByVoice = heardByVoice
+        self.closedWhileRunning = closedWhileRunning
     }
 
     /// A record of a driver run.
@@ -115,6 +122,10 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
         return nil
     }
 
+    /// The words Activity shows in place of the status for a run that Jarvis did not live to
+    /// finish; nil for every other run.
+    public var closedText: String? { closedWhileRunning == true ? "Interrupted, Jarvis was closed" : nil }
+
     /// Whether this is one session of a workflow run (Activity shows it under the run).
     public var isWorkflowSession: Bool { isWorkflow != true && workflowRunId != nil }
 
@@ -132,18 +143,24 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
 public struct TaskHistoryStore: Sendable {
     public let fileURL: URL
     public let capacity: Int
+    private let files: any FileLayer
     private let now: @Sendable () -> Date
 
     public init(fileURL: URL, capacity: Int = 200, now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(fileURL: fileURL, capacity: capacity, files: DiskFiles(), now: now)
+    }
+
+    init(fileURL: URL, capacity: Int = 200, files: any FileLayer, now: @escaping @Sendable () -> Date = Date.init) {
         self.fileURL = fileURL
         self.capacity = max(1, capacity)
+        self.files = files
         self.now = now
     }
 
     /// The records, newest first, and which case the file was in. A damaged file is renamed
     /// to `<name>.corrupt-<ms>`.
     public func read() -> StoredFileRead<[TaskRecord]> {
-        StoredFile.read(fileURL, now: now) { data in
+        StoredFile.read(fileURL, files: files, now: now) { data in
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             return try decoder.decode([TaskRecord].self, from: data)
@@ -160,17 +177,28 @@ public struct TaskHistoryStore: Sendable {
     /// list starts again from `record`.
     @discardableResult
     public func append(_ record: TaskRecord) throws -> [TaskRecord] {
-        let current = read()
-        try StoredFile.requireWritable(current, fileURL)
-        var records = current.value(or: [])
-        records.removeAll { $0.id == record.id }
-        records.insert(record, at: 0)
-        if records.count > capacity { records.removeLast(records.count - capacity) }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys]
-        try StoredFile.write(try encoder.encode(records), to: fileURL)
-        return records
+        try append([record])
+    }
+
+    /// Adds `new` (oldest first) in one save; a record with an id that is there replaces it.
+    @discardableResult
+    func append(_ new: [TaskRecord]) throws -> [TaskRecord] {
+        // Read, change and write as one: two savers at once would each write back a list
+        // without the other's record.
+        try StoredFile.exclusively(fileURL) {
+            let current = read()
+            try StoredFile.requireWritable(current, fileURL)
+            var records = current.value(or: [])
+            let ids = Set(new.map(\.id))
+            records.removeAll { ids.contains($0.id) }
+            records.insert(contentsOf: new.reversed(), at: 0)
+            if records.count > capacity { records.removeLast(records.count - capacity) }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.sortedKeys]
+            try StoredFile.write(try encoder.encode(records), to: fileURL, files: files)
+            return records
+        }
     }
 }
 

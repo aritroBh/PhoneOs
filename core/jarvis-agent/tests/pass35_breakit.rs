@@ -10,8 +10,8 @@
 
 mod common;
 
+use jarvis_testkit::CpuTimer;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::time::Instant;
 
 use common::*;
 use jarvis_agent::parse_model_output;
@@ -175,7 +175,7 @@ fn sound_parser_time_is_bounded_on_hostile_shapes() {
         "tap(x=[1,".repeat(5_000),
     ];
     for s in &shapes {
-        let t = Instant::now();
+        let t = CpuTimer::now();
         let r = catch_unwind(AssertUnwindSafe(|| {
             let _ = parse_model_output(s);
         }));

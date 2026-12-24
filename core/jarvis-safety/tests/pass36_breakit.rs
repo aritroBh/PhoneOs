@@ -234,33 +234,34 @@ fn f8_lookalike_readings_multiply_the_cost_of_a_tap_point() {
             .collect();
         app_screen(elements)
     }
-    // The same number of tokens without a look-alike (`a-a-…`), and with one (`a1a1…`).
-    let plain: String = "a-".repeat(512);
+    // The same number of words, 1,024, without a look-alike (`a-a-…`) and with one: the
+    // tokenizer splits `a1a1…` at every step between a letter and a digit. (This compared
+    // 1,024 words with 512 before, so an honest ratio of 2 stood at the limit of 2.)
+    let plain: String = "a-".repeat(1024);
     let foldable: String = "a1".repeat(512);
     let at = Action::TapPoint {
         x: 196.0 / 393.0,
         y: 322.0 / 852.0,
     };
-    // The best of five runs each: one run of a few milliseconds on a loaded machine (the
-    // whole workspace's tests run beside it) failed this comparison by noise alone once the
-    // fix made both decisions short. The bound itself is unchanged.
-    let mut times = Vec::new();
-    for label in [&plain, &foldable] {
-        let s = page(label);
-        let mut best = f64::INFINITY;
-        for _ in 0..5 {
-            let t = std::time::Instant::now();
-            let d = evaluate(&Policy::default(), &at, &s, None);
-            let dt = t.elapsed();
-            best = best.min(dt.as_secs_f64());
-            println!(
-                "tap_point over 3000 controls, label {:?}…: {dt:?} ({})",
-                &label[..8],
-                short(&d)
-            );
+    // Processor time, the best of seven runs each, the two pages in turn: a machine that
+    // slows down between one page and the other failed this comparison with the code
+    // unchanged (on a busy machine and in CI). The bound itself is unchanged.
+    let pages = [page(&plain), page(&foldable)];
+    let mut times = [f64::INFINITY; 2];
+    for _ in 0..7 {
+        for (s, best) in pages.iter().zip(times.iter_mut()) {
+            let dt =
+                jarvis_testkit::best_cpu_time(1, || evaluate(&Policy::default(), &at, s, None));
+            *best = best.min(dt.as_secs_f64());
         }
-        times.push(best);
     }
+    println!(
+        "tap_point over 3000 controls: plain {:.3} s, with readings {:.3} s, ratio {:.2} ({})",
+        times[0],
+        times[1],
+        times[1] / times[0],
+        short(&evaluate(&Policy::default(), &at, &pages[1], None))
+    );
     // The readings may cost, but not more than the words they are read beside.
     assert!(
         times[1] <= 2.0 * times[0] + 0.05,

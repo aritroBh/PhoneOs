@@ -16,7 +16,7 @@ public enum MemoryStoreError: Error, Equatable, Sendable, CustomStringConvertibl
 
 /// The session memory JSON in one file.
 ///
-/// - Writes are atomic (temporary file, then rename), so a crash never leaves half a file.
+/// - Saves follow `StoredFile.write`: a crash leaves the old or the new memory, never half a file.
 /// - A file that is not a JSON object is renamed aside (`<name>.corrupt-<timestamp>`) and
 ///   `load()` returns `""` (fresh memory) instead of failing; call `quarantine()` yourself
 ///   when the core rejects bytes that are valid JSON (an incompatible schema).
@@ -31,13 +31,19 @@ public final class FileMemoryStore: MemoryPersisting {
     /// The memory file.
     public let fileURL: URL
     private let queue: DispatchQueue
+    private let files: any FileLayer
     private let now: @Sendable () -> Date
 
     /// A store for `fileURL`; its directory is created on the first save. `now` names
     /// quarantined files (injectable for tests).
-    public init(fileURL: URL, now: @escaping @Sendable () -> Date = Date.init) {
+    public convenience init(fileURL: URL, now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(fileURL: fileURL, files: DiskFiles(), now: now)
+    }
+
+    init(fileURL: URL, files: any FileLayer, now: @escaping @Sendable () -> Date = Date.init) {
         self.fileURL = fileURL
         self.queue = Self.queue(for: fileURL)
+        self.files = files
         self.now = now
     }
 
@@ -84,7 +90,7 @@ public final class FileMemoryStore: MemoryPersisting {
 
     private func readSync() -> StoredFileRead<String> {
         let data: Data
-        switch StoredFile.readData(fileURL) {
+        switch StoredFile.readData(fileURL, files: files) {
         case .missing: return .missing
         case .unreadable(let reason): return .unreadable(reason: reason)
         case .damaged(let reason, let setAside): return .damaged(reason: reason, setAside: setAside)
@@ -102,32 +108,20 @@ public final class FileMemoryStore: MemoryPersisting {
     }
 
     private func saveSync(_ memoryJSON: String) throws {
-        let fm = FileManager.default
-        let directory = fileURL.deletingLastPathComponent()
         do {
-            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-            try Data(memoryJSON.utf8).write(to: fileURL, options: Self.writeOptions)
+            try StoredFile.write(Data(memoryJSON.utf8), to: fileURL, files: files)
         } catch {
             throw MemoryStoreError.io("cannot write \(fileURL.path): \(error)")
         }
     }
 
     private func quarantineSync() throws -> URL? {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: fileURL.path) else { return nil }
-        let stamp = (now().timeIntervalSince1970 * 1_000).clampedInt
-        var target = fileURL.appendingPathExtension("corrupt-\(stamp)")
-        var n = 1
-        while fm.fileExists(atPath: target.path) {
-            target = fileURL.appendingPathExtension("corrupt-\(stamp)-\(n)")
-            n += 1
-        }
+        guard files.exists(fileURL) else { return nil }
         do {
-            try fm.moveItem(at: fileURL, to: target)
+            return try StoredFile.setAside(fileURL, files: files, now: now)
         } catch {
             throw MemoryStoreError.io("cannot quarantine \(fileURL.path): \(error)")
         }
-        return target
     }
 
     /// One serial queue per file path, shared by every store of that path.
@@ -145,16 +139,6 @@ public final class FileMemoryStore: MemoryPersisting {
 
     /// Whether `other` serialises its file work with this store (same path).
     func sharesQueue(with other: FileMemoryStore) -> Bool { queue === other.queue }
-
-    private static var writeOptions: Data.WritingOptions {
-        #if canImport(Darwin)
-        // Readable by the background agent after the first unlock; encrypted before it.
-        // (The option exists from iOS 4 / macOS 11, below this package's minimums.)
-        return [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        #else
-        return [.atomic]
-        #endif
-    }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in

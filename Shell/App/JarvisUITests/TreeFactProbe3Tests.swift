@@ -3115,11 +3115,12 @@ final class ExpectationGate: Sendable {
 /// A minimal HTTP/1.1 server on 127.0.0.1 for probe round 3 (the shape of JarvisKit's
 /// `FormCaptureServer`, which this round cannot change): `GET /auth…` answers 401 with an HTTP
 /// Basic challenge (realm "Probe realm") unless an Authorization header came, `POST /submit`
-/// records the form, every other `GET` serves `page`. Every request is logged. Nothing leaves
-/// the simulator's loopback.
+/// records the form, every other `GET` serves the page `pages` has for its path, else `page`.
+/// Every request is logged. Nothing leaves the simulator's loopback.
 final class Probe3Server: Sendable {
     let port: UInt16
     let page: String
+    let pages: [String: String]
     private let listenFD: Int32
     private let submitted = Mutex<[[String: String]]>([])
     private let logged = Mutex<[String]>([])
@@ -3131,8 +3132,9 @@ final class Probe3Server: Sendable {
 
     enum ServerError: Error { case socket(String) }
 
-    init(page: String) throws {
+    init(page: String, pages: [String: String] = [:]) throws {
         self.page = page
+        self.pages = pages
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { throw ServerError.socket("socket() failed") }
         var yes: Int32 = 1
@@ -3224,7 +3226,7 @@ final class Probe3Server: Sendable {
             if request.path.hasPrefix("/favicon") {
                 status = "404 Not Found"
             } else {
-                body = page
+                body = pages[String(request.path.prefix { $0 != "?" })] ?? page
             }
         } else {
             logged.withLock { $0.append("\(request.method) \(request.path) (not handled)") }

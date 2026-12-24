@@ -25,13 +25,13 @@ enum AppTab: Hashable {
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab: AppTab = LaunchOptions.current.playground ? .playground : .ask
+    @State private var tab: AppTab = LaunchOptions.current.showsPlayground ? .playground : .ask
 
     var body: some View {
         // `tabItem` + `tag` (stable since iOS 13) rather than the iOS 18 `Tab` builder, so
         // the optional tabs are plain `if`s.
         TabView(selection: $tab) {
-            if model.launch.playground {
+            if model.launch.showsPlayground {
                 PlaygroundView()
                     .tabItem { Label("Playground", systemImage: JarvisIcon.playground.rawValue) }
                     .tag(AppTab.playground)
@@ -42,7 +42,7 @@ struct RootView: View {
             SkillsView()
                 .tabItem { Label("Skills", systemImage: JarvisIcon.skills.rawValue) }
                 .tag(AppTab.skills)
-            if !model.launch.playground {
+            if !model.launch.showsPlayground {
                 NavigationStack { WorkflowsView() }
                     .tabItem { Label("Workflows", systemImage: JarvisIcon.workflows.rawValue) }
                     .tag(AppTab.workflows)
@@ -90,6 +90,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             model.sceneBecameActive(phase == .active)
         }
+        .onAppear { model.launch.gallery.applyTraits() }
         // Voice's scene, from the first phase on: active, covered (inactive) or background.
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)

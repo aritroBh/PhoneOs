@@ -1,0 +1,23 @@
+[package]
+name = "jarvis-llm"
+description = "Runs a language model inside the Jarvis app: prompt template, prefix reuse, constrained replies."
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+publish = false
+
+# Its own workspace, with its own Cargo.lock: the core workspace excludes this crate, so
+# `cargo ... --workspace --all-features` in `core/` never compiles llama.cpp.
+[workspace]
+
+[dependencies]
+thiserror = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"

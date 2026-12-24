@@ -13,7 +13,11 @@ members = [
     "jarvis-voice",
     "jarvis-sim",
     "jarvis-ffi",
+    "jarvis-testkit",
 ]
+# Runs a language model through llama.cpp. Outside the workspace, with its own Cargo.lock, so
+# that no `--workspace --all-features` build ever compiles llama.cpp.
+exclude = ["jarvis-llm"]
 
 [workspace.package]
 edition = "2021"
@@ -48,6 +52,7 @@ jarvis-remote = { path = "jarvis-remote" }
 jarvis-runner = { path = "jarvis-runner" }
 jarvis-viewer = { path = "jarvis-viewer" }
 jarvis-voice = { path = "jarvis-voice" }
+jarvis-testkit = { path = "jarvis-testkit" }
 
 # Tuned for the iOS static library (jarvis-ffi). `panic = "unwind"` is load-bearing: the
 # FFI layer catches panics with `catch_unwind`, which `abort` would turn into a crash.

@@ -10,7 +10,8 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use jarvis_testkit::CpuTimer;
+use std::time::Duration;
 
 use common::{app_screen, button, el, field, label, screen};
 use jarvis_proto::{
@@ -47,7 +48,7 @@ fn hostile_sizes_classify_quickly() {
     }
     elements.push(button(2_001, "OK"));
     let s = app_screen(elements);
-    let started = Instant::now();
+    let started = CpuTimer::now();
     let r = classify(&tap(2_001), &s, None);
     assert_eq!(r, Payment);
     let big_target = app_screen(vec![button(1, &huge)]);
@@ -1615,10 +1616,10 @@ fn the_screen_record_of_a_huge_screen_is_cheap() {
         ));
     }
     let s = app_screen(els);
-    let t = Instant::now();
+    let t = CpuTimer::now();
     let ctx = jarvis_safety::approval_context(&tap(3), &s);
     let record = t.elapsed();
-    let t = Instant::now();
+    let t = CpuTimer::now();
     assert!(ctx.holds_on(&tap(3), &s));
     let compare = t.elapsed();
     println!("5,000 elements: record {record:?}, compare {compare:?}");

@@ -94,6 +94,8 @@ targets:
         NSPhotoLibraryUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSPhotoLibraryAddUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSUserTrackingUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
+        # Sign-in probes (Playground, App/Jarvis/Playground/CredentialFixtures.swift).
+        NSFaceIDUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         # [on-device model] keys
         # [background] keys
         # [native tools] keys
@@ -104,6 +106,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.jarvis.app
         PRODUCT_NAME: Jarvis
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+        # Sign-in probes: empty unless scripts/sim-qa.sh --sign-in-probes passes a value
+        # (entitlements for the simulator build of the app; never a device build).
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": "$(inherited) $(JARVIS_PROBE_LDFLAGS)"
     dependencies:
       - package: JarvisKit
         product: JarvisKit

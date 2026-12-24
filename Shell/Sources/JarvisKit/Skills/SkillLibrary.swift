@@ -152,8 +152,8 @@ public enum SkillRoute: Sendable, Equatable {
 
 /// The owner's skills in one JSON file, backed by the core's `JarvisSkills`.
 ///
-/// - Writes are atomic (temporary file, then rename) and, on Apple platforms, get
-///   complete-until-first-user-authentication protection, as `FileMemoryStore`.
+/// - Saves follow `StoredFile.write` (old or new content, protected until the first unlock),
+///   as `FileMemoryStore`.
 /// - The core keeps damaged entries verbatim and writes them back, so saving never drops
 ///   them; `loadIssues` lists them (and unknown fields) for the owner.
 /// - A file the core refuses as a whole (not JSON, a newer schema) is renamed aside
@@ -163,70 +163,67 @@ public enum SkillRoute: Sendable, Equatable {
 /// - Calls are synchronous and serialised; the file is small (≤ 500 skills).
 public final class SkillLibrary: Sendable {
     public let fileURL: URL
+    private let files: any FileLayer
     private let now: @Sendable () -> Date
 
     private struct State {
         var store: JarvisSkills
-        /// Issues found by the shell (a file set aside), shown before the core's.
-        var shellIssues: [String]
+        /// What loading reported: a file set aside, then the core's lines. Kept from the load:
+        /// undoing a failed save makes a new core store, which does not repeat all of them.
+        var issues: [String]
         var writeBlocked: String?
     }
 
     private let state: Mutex<State>
 
     /// Loads `fileURL` (missing means empty). Never throws: problems become `loadIssues`.
-    public init(fileURL: URL, now: @escaping @Sendable () -> Date = Date.init) {
-        self.fileURL = fileURL
-        self.now = now
-        self.state = Mutex(Self.load(fileURL: fileURL, now: now))
+    public convenience init(fileURL: URL, now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(fileURL: fileURL, files: DiskFiles(), now: now)
     }
 
-    private static func load(fileURL: URL, now: () -> Date) -> State {
+    init(fileURL: URL, files: any FileLayer, now: @escaping @Sendable () -> Date = Date.init) {
+        self.fileURL = fileURL
+        self.files = files
+        self.now = now
+        self.state = Mutex(Self.load(fileURL: fileURL, files: files, now: now))
+    }
+
+    private static func load(fileURL: URL, files: any FileLayer, now: () -> Date) -> State {
+        struct NotText: Error, CustomStringConvertible { var description: String }
         let empty = { () -> JarvisSkills in
             // The core accepts the empty snapshot by contract ("empty for a new store").
             // swiftlint:disable:next force_try
             try! JarvisSkills(json: "")
         }
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: fileURL.path) else {
-            return State(store: empty(), shellIssues: [], writeBlocked: nil)
-        }
-        let text: String
-        do {
-            let data = try Data(contentsOf: fileURL)
-            guard let decoded = String(data: data, encoding: .utf8) else {
-                return setAside(fileURL, reason: "it is not UTF-8 text", now: now, empty: empty())
+        // The core's own words for a file it refuses.
+        var refusal = ""
+        let read = StoredFile.read(fileURL, files: files, now: now) { data -> JarvisSkills in
+            do {
+                guard let text = String(data: data, encoding: .utf8) else { throw NotText(description: "it is not UTF-8 text") }
+                // Empty text means "a new store" to the core; a file is never saved empty.
+                if text.allSatisfy(\.isWhitespace) { throw NotText(description: "it is empty") }
+                return try JarvisSkills(json: text)
+            } catch {
+                refusal = CoreErrorMessage(error).message
+                throw error
             }
-            text = decoded
-        } catch {
-            let why = "cannot read \(fileURL.lastPathComponent): \(error)"
-            return State(store: empty(), shellIssues: ["The skills file could not be read (\(why)). Saving is off so it is not overwritten."],
+        }
+        switch read {
+        case .loaded(let store):
+            return State(store: store, issues: (try? store.loadIssues()) ?? [], writeBlocked: nil)
+        case .missing:
+            return State(store: empty(), issues: [], writeBlocked: nil)
+        case .unreadable(let reason):
+            let why = "cannot read \(fileURL.lastPathComponent): \(reason)"
+            return State(store: empty(), issues: ["The skills file could not be read (\(why)). Saving is off so it is not overwritten."],
                          writeBlocked: why)
-        }
-        do {
-            return State(store: try JarvisSkills(json: text), shellIssues: [], writeBlocked: nil)
-        } catch {
-            return setAside(fileURL, reason: CoreErrorMessage(error).message, now: now, empty: empty())
-        }
-    }
-
-    private static func setAside(_ fileURL: URL, reason: String, now: () -> Date, empty: JarvisSkills) -> State {
-        let fm = FileManager.default
-        let stamp = (now().timeIntervalSince1970 * 1_000).clampedInt
-        var target = fileURL.appendingPathExtension("corrupt-\(stamp)")
-        var n = 1
-        while fm.fileExists(atPath: target.path) {
-            target = fileURL.appendingPathExtension("corrupt-\(stamp)-\(n)")
-            n += 1
-        }
-        do {
-            try fm.moveItem(at: fileURL, to: target)
-            return State(store: empty, shellIssues: [
-                "The skills file could not be loaded (\(reason)). It was kept as \(target.lastPathComponent); nothing was deleted.",
+        case .damaged(_, let setAside?):
+            return State(store: empty(), issues: [
+                "The skills file could not be loaded (\(refusal)). It was kept as \(setAside.lastPathComponent); nothing was deleted.",
             ], writeBlocked: nil)
-        } catch {
-            return State(store: empty, shellIssues: [
-                "The skills file could not be loaded (\(reason)) and could not be set aside (\(error)). Saving is off so it is not overwritten.",
+        case .damaged(_, nil):
+            return State(store: empty(), issues: [
+                "The skills file could not be loaded (\(refusal)) and could not be set aside. Saving is off so it is not overwritten.",
             ], writeBlocked: "the unreadable skills file could not be set aside")
         }
     }
@@ -240,7 +237,7 @@ public final class SkillLibrary: Sendable {
     public func reloadIfBlocked() -> Bool {
         state.withLock { s in
             guard s.writeBlocked != nil else { return false }
-            let fresh = Self.load(fileURL: fileURL, now: now)
+            let fresh = Self.load(fileURL: fileURL, files: files, now: now)
             s = fresh
             return fresh.writeBlocked == nil
         }
@@ -263,7 +260,7 @@ public final class SkillLibrary: Sendable {
     /// What loading reported, one line each: a file set aside, unknown fields, and entries
     /// the core could not load (kept unchanged and written back on every save).
     public var loadIssues: [String] {
-        state.withLock { $0.shellIssues + ((try? $0.store.loadIssues()) ?? []) }
+        state.withLock { $0.issues }
     }
 
     public var hasLoadIssues: Bool { !loadIssues.isEmpty }
@@ -441,13 +438,17 @@ public final class SkillLibrary: Sendable {
     }
 
     /// Runs `change` on the store, then writes the snapshot. Core errors become
-    /// `SkillLibraryError`s with the core's words.
+    /// `SkillLibraryError`s with the core's words. A change that could not be saved is undone:
+    /// the owner was told it failed, so the list must not show it (nor may the next save
+    /// write it).
     private func mutate<T>(_ change: (JarvisSkills) throws -> T) throws -> T {
         try state.withLock { s in
             if let blocked = s.writeBlocked { throw SkillLibraryError.io(blocked) }
             let value: T
             let json: String
+            let before: String
             do {
+                before = try s.store.toJson()
                 value = try change(s.store)
                 json = try s.store.toJson()
             } catch let error as SkillLibraryError {
@@ -455,26 +456,22 @@ public final class SkillLibrary: Sendable {
             } catch {
                 throw SkillLibraryError(core: error)
             }
-            try write(json)
+            do {
+                try write(json)
+            } catch {
+                if let undone = try? JarvisSkills(json: before) { s.store = undone }
+                throw error
+            }
             return value
         }
     }
 
     private func write(_ json: String) throws {
         do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(json.utf8).write(to: fileURL, options: Self.writeOptions)
+            try StoredFile.write(Data(json.utf8), to: fileURL, files: files)
         } catch {
             throw SkillLibraryError.io("cannot write \(fileURL.lastPathComponent): \(error)")
         }
-    }
-
-    private static var writeOptions: Data.WritingOptions {
-        #if canImport(Darwin)
-        return [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        #else
-        return [.atomic]
-        #endif
     }
 
     /// An id for a new skill (or workflow) from its name: lowercase ASCII letters and digits
