@@ -28,6 +28,7 @@ pub const CHECKS: &[Check] = &[
     ("screen_json", checks::screen::check_json),
     ("reply", checks::reply::check),
     ("stored", checks::stored::check),
+    ("backup", checks::backup::check),
     ("remote", checks::remote::check),
     ("runner", checks::runner::check),
     ("viewer", checks::viewer::check),

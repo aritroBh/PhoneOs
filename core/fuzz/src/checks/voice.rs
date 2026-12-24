@@ -109,7 +109,8 @@ fn session(s: &mut Src<'_>) {
             _ => now.saturating_add(u64::from(s.u8()) * 8),
         };
         let event = match s.below(22) {
-            0 | 1 => VoiceEvent::WakeDetected,
+            0 => VoiceEvent::WakeDetected { sure: true },
+            1 => VoiceEvent::WakeDetected { sure: false },
             2 | 3 => VoiceEvent::PushToTalk {
                 pressed: s.chance(60),
             },

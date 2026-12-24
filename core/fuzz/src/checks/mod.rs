@@ -1,5 +1,6 @@
 //! One module per surface.
 
+pub mod backup;
 pub mod ffi;
 pub mod gate;
 pub mod phone;
