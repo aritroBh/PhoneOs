@@ -22,6 +22,8 @@
 //! - No `StartTask` and no answer read while Jarvis is not active (covered or in the
 //!   background), except that with the owner's setting "listen while I use other apps" a
 //!   `Voice` request may start in the background.
+//! - No task starts that nobody called Jarvis for: since nothing was open there was the wake
+//!   phrase in a transcript, a report the wake-word engine was sure of, or the button.
 //! - Nothing is armed and no recognition starts while the phone is locked, while the audio
 //!   session is interrupted, or in the background without that setting; and nothing goes on
 //!   listening then.
@@ -44,9 +46,10 @@ use std::collections::HashSet;
 
 use jarvis_voice::phrases::ON_IT;
 use jarvis_voice::{
-    contains_wake_word, only_stop_words, parse_utterance, stop_follows, wake_then_stop, AppScene,
-    SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase, VoiceSession,
-    VoiceSettings, ECHO_WINDOW_MS, MAX_SPEAKING_MS, START_TIMEOUT_MS,
+    contains_wake_word, only_stop_words, parse_after_report, parse_utterance, stop_follows,
+    wake_then_stop, AppScene, CueKind, SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect,
+    VoiceEvent, VoicePhase, VoiceSession, VoiceSettings, ECHO_WINDOW_MS, MAX_SPEAKING_MS,
+    START_TIMEOUT_MS,
 };
 
 struct Rng(u64);
@@ -187,7 +190,9 @@ fn event(rng: &mut Rng, spoken: &[u64], last_request: Option<u64>) -> (u64, Voic
         _ => u64::try_from(rng.below(800)).unwrap(),
     };
     let e = match rng.below(24) {
-        0 => VoiceEvent::WakeDetected,
+        0 => VoiceEvent::WakeDetected {
+            sure: rng.below(3) == 0,
+        },
         1 | 2 => VoiceEvent::PushToTalk {
             pressed: rng.below(2) == 0,
         },
@@ -271,6 +276,10 @@ struct Model {
     stream_stop_words: Option<Vec<String>>,
     /// The current stream's latest partial words.
     stream_partial: Vec<String>,
+    /// Since nothing was open: the wake phrase was in a transcript (in a near spelling only
+    /// after a report of the wake-word engine), the engine was sure of it, or the owner pressed
+    /// the button.
+    called: bool,
 }
 
 impl Model {
@@ -374,7 +383,9 @@ fn random_sequences_keep_every_safety_property() {
                 );
             }
             // The wake-word engine heard the phrase while something could be stopped.
-            let window = before == VoicePhase::Idle && status.recognizing;
+            let window = before == VoicePhase::Idle
+                && status.recognizing
+                && (status.other_task_running || status.speaking);
             // The stop grammar in a stop context, on a stream heard only in it.
             let stop_context = matches!(
                 before,
@@ -393,6 +404,20 @@ fn random_sequences_keep_every_safety_property() {
                 _ => None,
             };
             let stopped = out.contains(&VoiceEffect::StopTask);
+            model.called |= match &e {
+                VoiceEvent::PushToTalk { pressed: true } => {
+                    out.contains(&VoiceEffect::StartRecognizer)
+                }
+                VoiceEvent::WakeDetected { sure: true } => {
+                    out.contains(&VoiceEffect::PlayCue(CueKind::Listening))
+                }
+                VoiceEvent::PartialTranscript { text } | VoiceEvent::FinalTranscript { text } => {
+                    // The recogniser runs in Idle only after a report of the engine.
+                    let after_report = before == VoicePhase::Idle && status.recognizing;
+                    parse_utterance(text).wake || after_report && parse_after_report(text).wake
+                }
+                _ => false,
+            };
             if let Some((u, is_final)) = &heard {
                 if model.not_active() {
                     not_active_heard += 1;
@@ -469,7 +494,7 @@ fn random_sequences_keep_every_safety_property() {
                 after.phase,
                 VoicePhase::Starting | VoicePhase::TaskRunning { .. }
             ) || (after.phase == VoicePhase::Idle
-                && (after.other_task_running || after.recognizing));
+                && (after.other_task_running || after.recognizing && after.speaking));
             if stop_context_after != stop_context && !model.stream_partial.is_empty() {
                 model.stream_dirty = true;
             }
@@ -499,6 +524,7 @@ fn random_sequences_keep_every_safety_property() {
                             !model.not_active() || background,
                             "{ctx}: StartTask while Jarvis is not active"
                         );
+                        assert!(model.called, "{ctx}: a task nobody called Jarvis for");
                         let allowed = match &e {
                             VoiceEvent::FinalTranscript { .. } => *origin == TaskOrigin::Voice,
                             VoiceEvent::TranscriptConfirmed { .. } => *origin == TaskOrigin::Phone,
@@ -628,6 +654,10 @@ fn random_sequences_keep_every_safety_property() {
             };
             if matches!(e, VoiceEvent::PartialTranscript { .. }) {
                 model.partial_since_start = true;
+            }
+            let now_open = session.status();
+            if now_open.phase == VoicePhase::Idle && !now_open.recognizing {
+                model.called = false;
             }
             if let Some(t) = t {
                 match t {

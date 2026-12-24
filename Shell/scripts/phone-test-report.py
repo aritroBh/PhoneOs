@@ -224,9 +224,10 @@ def counting(r):
         raise Unanswered(two.why_not() if two.state != "missing" else "\"How much may Jarvis compute?\" was not ticked")
     if counts:
         return change("Per thread: two threads at 60 % for 150 s, and Jarvis lived.",
-                      "The engine's pacing behind another app: 30 s in any 60 for each thread, not for all together")
+                      "core/jarvis-llm/src/types.rs, CpuLimit::STRICT: scope from App to Thread (30 s in any 60 for each thread); two threads then "
+                      "work half of the time instead of a quarter")
     return keep("All together: two threads at 60 %% each ended Jarvis after %.0f s." % two.busy_for,
-                "The engine's pacing: 30 s in any 60 for all threads together")
+                "CpuLimit::STRICT stays: 30 s in any 60 for the whole app")
 
 
 @question(5, "The limit applies to Jarvis")
@@ -238,14 +239,16 @@ def limit_applies(r):
     if one.state == "ended" and one.cause == "processor":
         said += "One busy thread ended Jarvis after %.0f s." % one.busy_for
     elif one.get("survived"):
-        again = "once more on battery, then the pauses can go" if one.get("charging") else "the engine's pauses behind another app can go"
-        return change(said + "One busy thread for 90 s, and Jarvis lived.", "No limit was found: " + again)
+        again = "once more on battery, then" if one.get("charging") else ""
+        return change(said + "One busy thread for 90 s, and Jarvis lived.",
+                      ("No limit was found: " + again).rstrip() + " the engine's rests behind another app can go (LocalModel.setCpuLimits with an empty list)")
     elif per_thread(r) is False:
         said += "Jarvis was ended for it."
     elif not said:
         raise Unanswered(one.why_not())
     if percent and seconds and (percent, seconds) != (80, 60):
-        return change(said, "The engine's pacing is made for 80 %% over 60 s: 60 %% of what iOS says is %.0f s in any %d" % (percent * seconds * 0.006, seconds))
+        return change(said, "CpuLimit::STRICT is made for 80 %% over 60 s; for this limit: cpu_ms %d, window_ms %d" % (
+            round(percent * seconds * 0.006) * 1000, seconds * 1000))
     return keep(said)
 
 
@@ -254,11 +257,11 @@ def new_threads(r):
     step = r.step("limit_new")
     if step.get("survived"):
         return change("Yes: a new thread every 20 s, one after another without a pause for 150 s, and Jarvis lived.",
-                      "The engine's pacing: 30 s for every call instead of one budget for all; each has a thread of its own "
-                      "(core/jarvis-llm/src/calls.rs), so only heat limits the calls together")
+                      "core/jarvis-llm/src/pace.rs: 30 s for every call instead of one budget for all; each has a thread of its own "
+                      "(calls.rs), so only heat limits the calls together")
     if step.state == "ended" and step.cause == "processor":
         return keep("No: Jarvis was ended although no thread was busy for more than 20 s.",
-                    "The engine's pacing: one budget for all calls, although each has a thread of its own")
+                    "The engine keeps one budget for all calls, although each has a thread of its own")
     raise Unanswered(step.why_not() if per_thread(r) is not False else "not needed: all threads count together")
 
 
@@ -274,6 +277,22 @@ def held(r):
     return change("Yes: a thread asked to stay at 50 %% got %.0f %%." % (share * 100),
                   "core/jarvis-llm/src/calls.rs, on_own_thread: call proc_setthread_cpupercent(70, 60000) at the start of a call's thread, "
                   "as a net under the engine's own pacing")
+
+
+@question(31, "The engine rests by itself behind another app")
+def engine_rests(r):
+    step = r.step("work")
+    if step.state == "ended" and step.cause == "processor":
+        return change("No: iOS ended Jarvis while the model worked.", "core/jarvis-llm/src/pace.rs: its rests are too short on this iPhone; no task until that is found")
+    if step.get("works_with") != "model":
+        raise Unanswered(step.why_not() if step.state != "done" else "no model was at work: install one and run the test again")
+    most, rested, alone = step.need("engine_60", "engine_rested_s", "engine_alone_s")
+    if alone < 30 and most <= 36:
+        raise Unanswered("the engine was left to itself for only %.0f s" % alone)
+    said = "Left to itself for %.0f s it used at most %.0f processor seconds in any 60, and rested %.0f %% of the time." % (alone, most, rested / alone * 100 if alone else 0)
+    if most > 36:
+        return change(said, "core/jarvis-llm/src/pace.rs: more than its limit of 30; find out what it does not count on an iPhone, and lower CpuLimit::STRICT until then")
+    return keep(said)
 
 
 @question(6, "The memory iOS gives this installation")
@@ -335,9 +354,13 @@ def speed(r):
     if seconds:
         said += " There a step takes about %.0f s without pauses." % seconds
     seconds = seconds or steps[threads]
-    # The pacing lets the model work for half of the time.
-    if seconds and seconds * 2 > 60:
-        todo.append("DriverConfiguration.inferTimeout (180 s) to %d s, or a smaller model" % max(180, round(seconds * 6 / 10) * 10))
+    if seconds:
+        # In 60 seconds each thread may work for 30, or all of them together (CpuLimit::STRICT).
+        busy = 1 if per_thread(r) else behind.number("busy_%d" % threads) or front.number("busy_%d" % threads) or threads
+        rested = seconds * max(1, 2 * busy)
+        said += " One step after another it takes %.0f s with its rests." % rested
+        if rested > 60:
+            todo.append("DriverConfiguration.inferTimeout (180 s) to %d s, or a smaller model" % max(180, round(rested * 3 / 10) * 10))
     return change(said, *todo) if todo else keep(said)
 
 
@@ -470,7 +493,7 @@ def heat(r):
     if left < 0.75:
         todo.append("Plan step times with %.0f %% of the cool speed, not 75 %%" % (left * 100))
     if serious is not None:
-        todo.append("The engine's pacing behind another app: 20 s in any 60")
+        todo.append("core/jarvis-llm/src/types.rs, CpuLimit::STRICT: cpu_ms from 30,000 to 20,000")
     return change(said + ".", *todo) if todo else keep(said + ".")
 
 
@@ -484,6 +507,12 @@ def chip(r):
             for name in ("dotprod", "i8mm") if not has[name]]
     if step.get("engine") is False:
         todo.append("This build has no engine: build it with JARVIS_LLM=1 (core/jarvis-ffi/scripts/build-xcframework.sh) and repeat the test with a model")
+    front = r.step("speed_front")
+    without = [name for name, reading in (("Accelerate", "engine_accelerate"), ("dotprod", "engine_dotprod"), ("i8mm", "engine_i8mm")) if front.get(reading) is False]
+    if without:
+        todo.append("The engine on the iPhone was built without %s, which makes it several times slower: build-xcframework.sh" % " and ".join(without))
+    elif front.get("engine_accelerate"):
+        said += " The engine uses them, and Accelerate."
     if has["sme2"]:
         said += " Its matrix unit is %s bits wide; Accelerate uses it by itself." % step.get("sme_bits")
     if step.get("gpu_behind"):

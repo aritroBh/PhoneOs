@@ -30,16 +30,20 @@ pub enum Recognizer {
     /// whole utterance once more, then its text starts from empty.
     ClosingRepeat,
     /// An engine of its own listens for the wake phrase and gives no text at all. The
-    /// recogniser that is then started (a `ClosingRepeat`) is given the sound from the wake
-    /// phrase on.
-    KeywordEngine,
+    /// recogniser that is then started (a `ClosingRepeat`) is given the sound from shortly
+    /// before the end of the phrase on.
+    KeywordEngine {
+        /// The engine can be believed alone.
+        sure: bool,
+    },
 }
 
-pub const RECOGNIZERS: [Recognizer; 4] = [
+pub const RECOGNIZERS: [Recognizer; 5] = [
     Recognizer::StartsOver,
     Recognizer::KeepsEverything,
     Recognizer::ClosingRepeat,
-    Recognizer::KeywordEngine,
+    Recognizer::KeywordEngine { sure: true },
+    Recognizer::KeywordEngine { sure: false },
 ];
 
 /// What a recogniser that starts over reports when its sound ends long after the last word.
@@ -74,6 +78,10 @@ const RESULT_MS: u64 = 150;
 const FINAL_MS: u64 = 300;
 /// Starting the microphone: a word that began before it runs is lost.
 const START_MS: u64 = 100;
+/// After a phrase of the keyword engine the recogniser hears from this long before its end on
+/// (`KeywordWakeWord.lead`), when it is asked for within a second (`KeywordWakeWord.fresh`).
+const LEAD_MS: u64 = 1_600;
+const FRESH_MS: u64 = 1_000;
 /// From `StopTask` to the task's end.
 const TASK_STOPS_MS: u64 = 200;
 
@@ -162,9 +170,8 @@ pub struct Phone {
     reports: Vec<Report>,
     /// Every word that sounded: when it began, as written.
     sounds: Vec<(u64, String)>,
-    /// The keyword engine heard the wake phrase, which began then: the next recognition is
-    /// given the sound from there on.
-    woken_from: Option<u64>,
+    /// When the keyword engine last heard the wake phrase (its end).
+    phrase_ended: Option<u64>,
     lines: VecDeque<Line>,
     task: Option<Task>,
     story: String,
@@ -188,7 +195,7 @@ impl Phone {
             recognizer: None,
             reports: Vec::new(),
             sounds: Vec::new(),
-            woken_from: None,
+            phrase_ended: None,
             lines: VecDeque::new(),
             task: None,
             story: String::new(),
@@ -450,11 +457,14 @@ impl Phone {
     }
 
     fn start_recognizer(&mut self) {
-        let from = self.woken_from.take();
+        let phrase = self.phrase_ended.take();
+        let from = phrase
+            .filter(|at| self.now - at <= FRESH_MS)
+            .map(|at| at - LEAD_MS);
         let ear = self.ear(from.unwrap_or(self.now + START_MS));
         self.recognizer = Some(ear);
         let Some(from) = from else { return };
-        // The sound since the wake phrase began, at once.
+        // The sound since then, at once.
         let missed: Vec<_> = self
             .sounds
             .iter()
@@ -471,7 +481,7 @@ impl Phone {
     /// The kind of the recogniser that gives text.
     fn text_kind(&self) -> Recognizer {
         match self.kind {
-            Recognizer::KeywordEngine => Recognizer::ClosingRepeat,
+            Recognizer::KeywordEngine { .. } => Recognizer::ClosingRepeat,
             kind => kind,
         }
     }
@@ -481,7 +491,7 @@ impl Phone {
         match self.text_kind() {
             Recognizer::StartsOver => Some(1_000),
             Recognizer::KeepsEverything => None,
-            Recognizer::ClosingRepeat | Recognizer::KeywordEngine => Some(1_900),
+            Recognizer::ClosingRepeat | Recognizer::KeywordEngine { .. } => Some(1_900),
         }
     }
 
@@ -489,8 +499,8 @@ impl Phone {
     fn sound(&mut self, word: &str, began: u64) {
         self.sounds.push((began, word.to_owned()));
         if self.wake.as_ref().is_some_and(|e| began >= e.from_ms) {
-            if self.kind == Recognizer::KeywordEngine {
-                self.engine_hears(began);
+            if matches!(self.kind, Recognizer::KeywordEngine { .. }) {
+                self.engine_hears();
             } else {
                 self.wake_word_hears(word);
             }
@@ -504,28 +514,19 @@ impl Phone {
         }
     }
 
-    /// The keyword engine: "Jarvis", with or without the word before it.
-    fn engine_hears(&mut self, began: u64) {
-        let letters = |w: &str| -> String {
-            w.chars()
+    /// The keyword engine: "Jarvis", with or without the word before it. (The real one is made
+    /// for "Hey Jarvis"; the name alone may wake it too.)
+    fn engine_hears(&mut self) {
+        let name = |word: &str| {
+            word.chars()
                 .filter(char::is_ascii_alphabetic)
                 .collect::<String>()
-                .to_ascii_lowercase()
+                .eq_ignore_ascii_case("jarvis")
         };
-        let mut last = self.sounds.iter().rev();
-        if last.next().map(|(_, w)| letters(w)).as_deref() != Some("jarvis") {
+        if !self.sounds.last().is_some_and(|(_, word)| name(word)) {
             return;
         }
-        let from = match last.next() {
-            Some((at, w))
-                if began - at <= 2 * WORD_MS
-                    && ["hey", "hi", "ok", "okay"].contains(&letters(w).as_str()) =>
-            {
-                *at
-            }
-            _ => began,
-        };
-        self.woken_from = Some(from);
+        self.phrase_ended = Some(self.now);
         let id = self.wake.as_ref().unwrap().id;
         self.report(RESULT_MS, Source::Wake, id, What::Detected);
     }
@@ -662,8 +663,9 @@ impl Phone {
         if ends {
             *current = None;
         }
+        let sure = self.kind == Recognizer::KeywordEngine { sure: true };
         self.send(match report.what {
-            What::Detected => VoiceEvent::WakeDetected,
+            What::Detected => VoiceEvent::WakeDetected { sure },
             What::Partial(text) => VoiceEvent::PartialTranscript { text },
             What::Final(text) => VoiceEvent::FinalTranscript { text },
             What::Failed(reason) => VoiceEvent::RecognizerFailed { reason },

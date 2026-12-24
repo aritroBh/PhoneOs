@@ -161,7 +161,7 @@ fn while_an_answer_echoes_no_wake_phrase_opens_an_exchange() {
     let before = v.log.len();
     v.partial("Hey Jarvis");
     v.partial("Hey Jarvis, open Safari");
-    v.send(VoiceEvent::WakeDetected);
+    v.send(VoiceEvent::WakeDetected { sure: true });
     v.final_("Hey Jarvis");
     v.wait(ENDPOINT_SILENCE_MS * 2);
     let after = &v.log[before..];

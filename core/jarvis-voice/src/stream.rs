@@ -6,7 +6,7 @@
 //! [`Stream`] cuts the text into utterances at the pauses, whatever the recogniser makes of
 //! them, and knows the words that are over by what they are, not by their number.
 
-use crate::parse::{collapse_whitespace, parse_utterance, words, Utterance, MAX_PARSE_CHARS};
+use crate::parse::{collapse_whitespace, words, MAX_PARSE_CHARS};
 use crate::session::ENDPOINT_SILENCE_MS;
 
 /// While somebody speaks, a recogniser's text changes several times a second. So a change
@@ -134,11 +134,9 @@ impl Stream {
         &self.utterance
     }
 
-    /// The utterance being said, read.
-    pub(crate) fn read_utterance(&self) -> Utterance {
-        let mut heard = parse_utterance(&self.utterance);
-        heard.too_long |= self.cut;
-        heard
+    /// Its end is missing.
+    pub(crate) fn is_cut(&self) -> bool {
+        self.cut
     }
 }
 
@@ -304,7 +302,7 @@ mod tests {
         assert!(!heard(&[(0, "word word")]).is_too_long());
         let padded = format!("Hey Jarvis{}open Mail", " ".repeat(20_000));
         let s = heard(&[(0, padded.as_str())]);
-        assert!(s.is_too_long() && s.read_utterance().too_long);
+        assert!(s.is_too_long() && s.is_cut());
     }
 
     #[test]

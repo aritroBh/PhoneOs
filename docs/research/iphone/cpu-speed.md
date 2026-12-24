@@ -26,7 +26,7 @@ Heat: an A18 Pro was 9 % slower after 10 minutes, 21 to 25 % after about 15.
 5. At start, log llama.cpp's devices and system info and refuse background work if BLAS is missing, a Metal device is attached or a CPU_REPACK buffer appears. In CI, disassemble the device library and fail if sdot, smmla or the reference to cblas_sgemm is missing.
 6. Feed the prompt in pieces of 256 to 512 tokens and rest between the pieces, never in pieces below 32 tokens. Rest between reply tokens in the same way.
 7. Pace every thread to at most 36 busy seconds in any sliding 60 seconds, starting with 30. The window runs on across steps and tasks. Until question Q4 of docs/PHONE-TEST.md has confirmed counting per thread, apply the limit to the sum of all threads. Make this a setting.
-8. Measure three builds on the phone, not one: Q4_K_M with Accelerate, Q4_0 with the i8mm copy, Q4_K_M with the i8mm copy. docs/PHONE-TEST.md (Q7, Q14) knows only the i8mm build; add Accelerate there and in its line about other builds.
+8. Measure three builds on the phone, not one: Q4_K_M with Accelerate, Q4_0 with the i8mm copy, Q4_K_M with the i8mm copy. The phone test (docs/PHONE-TEST.md, Q7) measures the build it is in.
 9. Use 2 threads by default, up to 4, never 5 or 6. With Accelerate also try 1, because the matrix unit does most of the prompt work.
 10. Do not attach a thread pool with llama_attach_threadpool, or set its polling to 0.
 11. Leave KleidiAI off and never combine it with Q4_K_M. Test it later at most with Q4_0 and 1 to 2 threads.

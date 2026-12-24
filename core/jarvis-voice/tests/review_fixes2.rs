@@ -349,7 +349,7 @@ fn while_covered_the_wake_phrase_gets_no_exchange_and_nothing_is_said() {
         v.wait(ENDPOINT_SILENCE_MS * 2);
         assert_eq!(v.session.status().phase, VoicePhase::Idle, "{t}");
     }
-    assert!(v.send(VoiceEvent::WakeDetected).is_empty());
+    assert!(v.send(VoiceEvent::WakeDetected { sure: true }).is_empty());
     assert!(v.send(VoiceEvent::PushToTalk { pressed: true }).is_empty());
     assert!(v.starts().is_empty() && v.said().is_empty(), "{:?}", v.log);
     // Active again: a request starts.

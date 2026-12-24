@@ -5,7 +5,9 @@
 //! `jarvis-safety` folds it (lowercase, accents and look-alikes to ASCII). So case,
 //! diacritics and punctuation do not matter: "Hey, JARVIS!" and "hey jarvís" both start
 //! with the wake phrase. Only the listed phrases count; a mis-hearing ("hey service",
-//! "hey travis") is not Jarvis. No mis-hearing is accepted on purpose.
+//! "hey travis") is not Jarvis. No mis-hearing is accepted on purpose, with one exception: when
+//! the wake-word engine has just heard the phrase in the same sound, the recogniser's text only
+//! has to agree with it ([`parse_after_report`]).
 
 use jarvis_safety::{fold_char, is_combining, is_invisible};
 
@@ -109,19 +111,21 @@ pub fn wake_then_stop(words: &[String]) -> Option<usize> {
     })
 }
 
-/// Words before a stop phrase that [`stop_follows`] still reads as the rest of the wake
-/// phrase or a small word: the recogniser may have caught its end and made words of it
-/// ("Travis, stop", "hey service stop").
+/// Words before a stop phrase that [`stop_follows`] still reads as what the recogniser made of
+/// the wake phrase ("Travis, stop", "hey service stop").
 const LEFT_OF_WAKE: usize = 2;
 
-/// The stop grammar right after the wake-word engine heard the wake phrase: a stop phrase at
-/// the start of `words`, or after at most two others ("stop the music", "please stop").
+/// The stop grammar right after the wake-word engine reported the wake phrase: a stop phrase at
+/// the start of `words`, after at most two others ("stop the music", "please stop"), or right
+/// after the name as [`parse_after_report`] finds it.
 pub fn stop_follows(words: &[String]) -> bool {
-    (0..=LEFT_OF_WAKE).any(|at| {
+    let stops = |at: usize| {
         words
             .get(at..)
             .is_some_and(|rest| phrase_len(rest, STOP_PHRASES) > 0)
-    })
+    };
+    (0..=LEFT_OF_WAKE).any(stops)
+        || name_after_report(words.iter().map(String::as_str)).is_some_and(|at| stops(at + 1))
 }
 
 /// The stop grammar's second form, read on words: `words` is made only of stop phrases and
@@ -192,6 +196,95 @@ pub fn parse_utterance(text: &str) -> Utterance {
         words: words.into_iter().map(|w| w.text).collect(),
         too_long,
     }
+}
+
+/// Words that may come before the name in [`parse_after_report`]: "hey", and before it the end
+/// of what was said until then. The shell gives the recogniser the sound from about a second and
+/// a half before the report on; the phrase itself takes more than half a second of it, and
+/// people say three to four words a second.
+const BEFORE_NAME: usize = 5;
+
+/// Letters by which a word may be off and still be what the recogniser made of the name, after
+/// a report of the wake-word engine ("jervis", "javis", "darvis"). On synthetic voices a
+/// recogniser wrote the name itself in about seven of eight cases, and within two letters in
+/// nearly all (`jarvis-wake/measure/README.md`).
+const LETTERS_OFF: usize = 2;
+
+/// Reads the transcript of sound in which the wake-word engine has just heard the wake phrase.
+/// The name must be in it, among the first words and at most [`LETTERS_OFF`] letters off; the
+/// request is what follows it. Without the name it is a transcript without the wake phrase.
+pub fn parse_after_report(text: &str) -> Utterance {
+    let (collapsed, _) = collapse_whitespace(text);
+    let words = words(bounded(&collapsed));
+    match name_after_report(words.iter().map(|w| w.text.as_str())).and_then(|at| words.get(at)) {
+        Some(name) => after_name(&collapsed, name),
+        None => parse_utterance(text),
+    }
+}
+
+/// The wake phrase has two words, also misheard.
+const PHRASE_WORDS: usize = 2;
+
+/// Reads the transcript of an exchange that opened with a report of the wake-word engine: the
+/// request is what follows the phrase, however the recogniser wrote it.
+///
+/// - Until there was a pause (`phrase` is empty): what follows the name, as in
+///   [`parse_after_report`]. Without the name, one or two words are the phrase misheard and no
+///   request yet; more are taken whole.
+/// - After a pause `phrase` holds the words until then, and the request is what follows them.
+///   A text that does not begin with them was started over by the recogniser and is all
+///   request.
+pub fn parse_reported(text: &str, phrase: &[String]) -> Utterance {
+    let (collapsed, _) = collapse_whitespace(text);
+    let words = words(bounded(&collapsed));
+    if phrase.is_empty() {
+        let heard = parse_after_report(text);
+        if heard.wake || words.len() > PHRASE_WORDS {
+            return heard;
+        }
+        return parse_utterance(WAKE_WORD);
+    }
+    let goes_on =
+        words.len() >= phrase.len() && words.iter().zip(phrase).all(|(w, p)| w.text == *p);
+    match phrase.len().checked_sub(1).and_then(|last| words.get(last)) {
+        Some(last) if goes_on => after_name(&collapsed, last),
+        _ => parse_utterance(text),
+    }
+}
+
+/// What follows `word` in `text`, read as if the name stood before it.
+fn after_name(text: &str, word: &Word) -> Utterance {
+    let rest = text.get(word.end..).unwrap_or("");
+    parse_utterance(&format!("{WAKE_WORD} {rest}"))
+}
+
+/// Which of the first words is the name, or the nearest to it (see [`LETTERS_OFF`]).
+fn name_after_report<'a>(words: impl Iterator<Item = &'a str>) -> Option<usize> {
+    words
+        .take(BEFORE_NAME + 1)
+        .map(letters_off)
+        .enumerate()
+        .filter(|(_, off)| *off <= LETTERS_OFF)
+        .min_by_key(|(_, off)| *off)
+        .map(|(at, _)| at)
+}
+
+/// How many letters have to be changed, added or left out to make the name of `word`.
+fn letters_off(word: &str) -> usize {
+    let mut row: Vec<usize> = (0..=WAKE_WORD.len()).collect();
+    for letter in word.chars() {
+        let (mut diagonal, mut left) = (0, 0);
+        for (column, cell) in row.iter_mut().enumerate() {
+            let above = *cell;
+            let name_letter = column.checked_sub(1).and_then(|c| WAKE_WORD.chars().nth(c));
+            *cell = match name_letter {
+                None => above + 1,
+                Some(n) => (above.min(left) + 1).min(diagonal + usize::from(n != letter)),
+            };
+            (diagonal, left) = (above, *cell);
+        }
+    }
+    row.last().copied().unwrap_or(usize::MAX)
 }
 
 /// The number of words of the longest wake phrase `words` starts with (0: none).
