@@ -6,8 +6,8 @@ Somebody who did not write `runner.md` ran or traced each of its findings and lo
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| TAP-10 | high | A tap whose effect is the lock itself ("Lock Screen" in Shortcuts) is repeated after every unlock: 113 times in a test run, no limit counts it | reported |
-| TAP-11 | medium | A command whose answer comes late or never is told to the model as failed, although it may have been carried out: one glass became two | reported |
+| TAP-10 | high | A tap whose effect is the lock itself ("Lock Screen" in Shortcuts) is repeated after every unlock: 113 times in a test run, no limit counts it | fixed in `c2e3c3a` (an answered tap is not told as refused); a runner that answers "locked" each time is believed once |
+| TAP-11 | medium | A command whose answer comes late or never is told to the model as failed, although it may have been carried out: one glass became two | fixed in `f5f5572`, as RUN-2 |
 | TAP-12 | medium | A text that does not fit into one reply (about 1,000 characters) ends the whole task | reported |
 
 **TAP-10.** Shell/Sources/JarvisKit/Runner/PhoneRunner.swift:391 with core/jarvis-agent/src/session.rs (interrupt, set_aside :2126): a tap whose effect IS the lock, for example a "Lock Screen" tile in the Shortcuts app, turns into a loop. The tap locks the phone, is reported as "not done: the phone locked first", and its step and repeat count are given back. After the owner unlocks, Jarvis taps it again and the phone locks again. No step, repeat or failure limit counts it, and locked time does not count either. In my scratch run (tests/verify_runner.rs, typed tree, no question asked) the tap was sent 113 times with 113 unlocks before the 10-minute limit ended the run. With the result left ok it was sent once and the task finished. Severity high. The one-line fix of the first finding also ends this loop; add it as a second test there.
