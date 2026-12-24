@@ -54,7 +54,7 @@ jobs:
       run:
         shell: bash
     env:
-      ARGUMENTS: ${{ github.event_name == 'workflow_dispatch' && inputs.arguments || '--measure-only' }}
+      ARGUMENTS: ${{ inputs.arguments }}
     steps:
       - uses: actions/checkout@v6
 
@@ -94,20 +94,24 @@ jobs:
         run: |
           rustup show
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+          # An Intel Mac's simulator and host run the other processor's code.
+          if [ "$(uname -m)" = x86_64 ]; then rustup target add x86_64-apple-ios x86_64-apple-darwin; fi
 
       - uses: Swatinem/rust-cache@v2
         if: ${{ !contains(env.ARGUMENTS, '--measure-only') }}
         with:
           workspaces: core
-          shared-key: ${{ matrix.machine == 'xcode-27' && 'ios-27' || 'ios' }}
+          shared-key: ${{ matrix.machine == 'xcode-27' && 'ios-27' || matrix.machine == 'macos-26-intel' && 'ios-intel' || 'ios' }}
           save-if: false
 
       - name: Bootstrap (Rust core, bindings, xcframework)
         if: ${{ !contains(env.ARGUMENTS, '--measure-only') }}
-        timeout-minutes: 20
-        run: |
-          command -v xcodegen >/dev/null || brew install xcodegen
-          Shell/scripts/bootstrap.sh
+        timeout-minutes: 45
+        run: Shell/scripts/bootstrap.sh
+
+      - name: Install xcodegen
+        if: ${{ !contains(env.ARGUMENTS, '--measure-only') }}
+        run: Shell/scripts/install-xcodegen.sh
 
       - name: Real tasks
         id: tasks
