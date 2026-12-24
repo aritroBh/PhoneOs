@@ -121,16 +121,6 @@ impl Replayer {
         self.pos
     }
 
-    /// Number of steps in the flow.
-    pub fn total_steps(&self) -> usize {
-        self.flow.steps.len()
-    }
-
-    /// Id of the flow being replayed.
-    pub fn flow_id(&self) -> &str {
-        &self.flow.id
-    }
-
     /// Moves to the next step; call after the current step's action was confirmed.
     pub fn advance(&mut self) {
         self.pos = self.pos.saturating_add(1).min(self.flow.steps.len());
