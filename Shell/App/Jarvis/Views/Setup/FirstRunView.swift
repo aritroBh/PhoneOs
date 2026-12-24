@@ -40,6 +40,7 @@ struct FirstRunView: View {
                 .preferredColorScheme(.dark)
         }
         .ownerPrompts(active: !model.showingRun)
+        .modifier(OpenedBackupScene(active: !model.showingRun))
     }
 
     private var header: some View {
@@ -79,6 +80,10 @@ private struct FirstRunWelcome: View {
     var body: some View {
         FirstRunList(title: FirstRunCopy.neverTitle, icon: .denied, lines: FirstRunCopy.never, identifier: "firstRun.never")
         FirstRunList(title: FirstRunCopy.asksTitle, icon: .guardrail, lines: FirstRunCopy.asks, identifier: "firstRun.asks")
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: BackupText.usedBefore.text)
+            RestoreBackupRow().card()
+        }
     }
 }
 

@@ -5,7 +5,7 @@ knows, and provisioning profiles. Everything here only reads and prints, except 
 
 Output is one item per line with tab-separated fields; a field with nothing in it is "-".
 
-  iphone.py phones DEVICES_JSON            state  udid  name  iOS version  developer mode
+  iphone.py phones DEVICES_JSON            state  udid  name  iOS version  developer mode  link
   iphone.py processes PROCESSES_JSON       pid  executable path
   iphone.py layout JSON                    the fields in a file of `devicectl`, without what they hold
   iphone.py teams                          team id  name  where it was found
@@ -15,6 +15,7 @@ Output is one item per line with tab-separated fields; a field with nothing in i
   iphone.py setting FILE NAME              the value of NAME in FILE
   iphone.py without PLIST KEY NEW_FILE     writes PLIST to NEW_FILE, without KEY
   iphone.py rename INFO_PLIST BUNDLE_ID    puts another bundle id into INFO_PLIST
+  iphone.py clean                          copies its input, without names and control characters
 
 Written for the Python that comes with the Xcode command line tools (3.9).
 """
@@ -46,7 +47,8 @@ def section(value, key):
 
 def phones(path):
     """The iPhones in `devicectl list devices --json-output`. State: `ready` (paired and within
-    reach), `unpaired` (within reach, this Mac is not trusted yet), `away` (known, not connected)."""
+    reach), `unpaired` (within reach, this Mac is not trusted yet), `away` (known, not connected).
+    Link: `wifi` for one that is only on the same network, `cable` for every other."""
     with open(path, encoding="utf-8") as f:
         devices = section(json.load(f), "result").get("devices")
     for device in devices if isinstance(devices, list) else []:
@@ -63,7 +65,7 @@ def phones(path):
         else:
             state = "ready"
         line(state, hardware["udid"], props.get("name") or hardware.get("marketingName"),
-             props.get("osVersionNumber"), props.get("developerModeStatus"))
+             props.get("osVersionNumber"), props.get("developerModeStatus"), "wifi" if link.get("transportType") == "localNetwork" else "cable")
 
 
 def processes(path):
@@ -229,8 +231,28 @@ def rename(path, bundle_id):
         plistlib.dump(info, f, fmt=plistlib.FMT_BINARY if data.startswith(b"bplist") else plistlib.FMT_XML)
 
 
+# What a terminal acts on instead of showing it, and what turns text around.
+CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+# An e-mail address, but not a picture's name (`x@2x.png`).
+MAIL = re.compile(r"[\w.%+-]+@(?!\dx\.)[\w-]+(?:\.[\w-]+)+")
+SIGNER = re.compile(r"\b(Apple Development|Apple Distribution|iPhone Developer|iPhone Distribution): [^(\n]*\(")
+
+
+def clean():
+    """For a log that the owner may be asked to send, and that is shown in a terminal: Xcode names
+    the Apple ID with every signature it makes, and the Mac's user in every path."""
+    home = os.path.expanduser("~").rstrip("/")
+    for raw in sys.stdin.buffer:
+        text = CONTROL.sub("", raw.decode("utf-8", "replace"))
+        text = MAIL.sub("(e-mail address)", SIGNER.sub(r"\1: (name) (", text))
+        if len(home) > 1:
+            text = text.replace(home + "/", "~/")
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
+
+
 def main(arguments):
-    commands = {"phones": (phones, 1), "processes": (processes, 1), "layout": (layout, 1), "teams": (teams, 0), "expiry": (expiry, 1),
+    commands = {"clean": (clean, 0), "phones": (phones, 1), "processes": (processes, 1), "layout": (layout, 1), "teams": (teams, 0), "expiry": (expiry, 1),
                 "config": (config, 3), "setting": (setting, 2), "without": (without, 3), "rename": (rename, 2)}
     if arguments and arguments[0] == "profiles" and len(arguments) > 1:
         return profiles(arguments[1:])
