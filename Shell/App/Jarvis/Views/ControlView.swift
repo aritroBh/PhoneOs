@@ -80,7 +80,14 @@ struct ControlView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.model")
-                        // [native tools] row
+                        RowDivider()
+                        NavigationLink {
+                            ConnectionsView()
+                        } label: {
+                            NavRow(icon: .wayDirect, title: "Connections", detail: model.connectionsDetail)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.connections")
                         // [setup] row
                         // [voice background] row
                         RowDivider()
@@ -166,7 +173,6 @@ struct ControlView: View {
                     }
 
                     BackgroundSection()
-                    // [native tools] section
                     // [setup] section
                     // [voice background] section
                     VStack(alignment: .leading, spacing: 8) {

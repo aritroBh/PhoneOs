@@ -41,7 +41,7 @@ Way A does steps 1 and 2 for you. The iPhone must be online: iOS checks a new si
 
 1. Open **JarvisRunner-Runner** on the Home Screen. If the iPhone asks for your passcode, enter it within a minute: you allow the runner to see the screen and tap.
 2. The runner goes to the background by itself, and a little later Jarvis opens. If it stays in front, swipe up to the Home Screen and wait half a minute.
-3. In Jarvis: Apps > Connections. **Runner: Connected** means that it works. Jarvis finds the runner by itself; you never enter anything.
+3. In Jarvis: Apps > Runner and model. **Runner: Connected** means that it works. Jarvis finds the runner by itself; you never enter anything.
 
 Leave the runner open in the background; closing it in the app switcher stops it. While it runs, iOS shows "Automation Running". **Holding both volume buttons ends it at any time.**
 
