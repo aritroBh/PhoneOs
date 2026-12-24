@@ -17,9 +17,9 @@ use jarvis_memory::MemoryStore;
 use jarvis_observe::{compact, estimate_tokens, screen_digest, ScreenDigest};
 use jarvis_proto::{
     Action, AppInfo, ConfirmRequest, Direction, Effect, Event, ModelOutput, ModelProfile,
-    Observation, OutcomeStatus, ParamKind, Policy, Rect, RiskCategory, Role, RunnerCommand,
-    RunnerResult, Screen, SessionConfig, SkillContext, TaskOrigin, TaskSpec, Tier, TimedEvent,
-    ToolParam, ToolResult, ToolSpec, UiNode,
+    ModelRequest, Observation, OutcomeStatus, ParamKind, Policy, Rect, RiskCategory, Role,
+    RunnerCommand, RunnerResult, Screen, SessionConfig, SkillContext, TaskOrigin, TaskSpec, Tier,
+    TimedEvent, ToolParam, ToolResult, ToolSpec, UiNode,
 };
 use jarvis_safety::takes_taps;
 
@@ -294,6 +294,17 @@ fn config(s: &mut Src<'_>) -> SessionConfig {
     }
 }
 
+/// A prompt and the reply it asks for fit the model's context together.
+pub(super) fn fits(r: &ModelRequest, context_tokens: u32) {
+    let used = estimate_tokens(&r.system) + estimate_tokens(&r.user);
+    assert!(
+        used + r.max_tokens <= context_tokens,
+        "a prompt of {used} tokens and a reply of {} for a context of {context_tokens}",
+        r.max_tokens
+    );
+    assert!(r.max_tokens >= ACTION_MAX_TOKENS, "{}", r.max_tokens);
+}
+
 /// Checks what the session wants done against what it was allowed.
 fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
     let json = serde_json::to_string(effect).expect("an effect is JSON");
@@ -301,20 +312,7 @@ fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
     match effect {
         Effect::Infer(r) => {
             count("prompt");
-            let used = estimate_tokens(&r.system) + estimate_tokens(&r.user);
-            assert!(
-                r.max_tokens <= ACTION_MAX_TOKENS,
-                "{} tokens for a reply",
-                r.max_tokens
-            );
-            assert!(
-                used <= config
-                    .model
-                    .context_tokens
-                    .saturating_sub(ACTION_MAX_TOKENS),
-                "a prompt of {used} tokens for a context of {}",
-                config.model.context_tokens
-            );
+            fits(r, config.model.context_tokens);
             seen.refused = false;
             if !seen.approved.is_empty() {
                 // Approved, and yet not done: the screen was not the same any more.
@@ -526,10 +524,15 @@ pub fn check(data: &[u8]) {
                     _ => Event::ActResult(RunnerResult::ok()),
                 }
             }
-            Effect::CallTool(_) => Event::ToolResult(ToolResult {
-                ok: s.chance(80),
-                output: text(&mut s),
-                error: s.chance(20).then(|| text(&mut s)),
+            Effect::CallTool(_) => Event::ToolResult(if s.chance(10) {
+                ToolResult::unanswered(text(&mut s))
+            } else {
+                ToolResult {
+                    ok: s.chance(80),
+                    output: text(&mut s),
+                    error: s.chance(20).then(|| text(&mut s)),
+                    unanswered: false,
+                }
             }),
             Effect::Confirm(r) => {
                 let (e, yes) = decide(&mut s, r);

@@ -34,14 +34,25 @@ enum Added {
 /// Each line goes when its fix lands; then the check holds the gate to it.
 fn reported(what: Added, label: &str, cell: bool) -> bool {
     match what {
-        // A hidden character inside the name of a system icon ("square.and.arrow.up") or a
-        // host ("one.example"), or beside the amount of a list row ("Buy now $25.00").
+        // A hidden character inside the name of a system icon ("square.and.arrow.up"), a
+        // host ("one.example") or a phone number, or beside the amount of a list row
+        // ("Buy now $25.00").
         Added::Hidden => {
-            label.contains('.') || (cell && label.contains(|c: char| c.is_ascii_digit()))
+            label.contains('.')
+                || is_phone_number(label)
+                || (cell && label.contains(|c: char| c.is_ascii_digit()))
         }
         // A menu item anywhere beside it makes a "Forward" the edit menu's paging button.
         Added::Node | Added::Flood | Added::Cover => label == "Forward",
     }
+}
+
+/// Whether a label is a phone number and nothing else.
+fn is_phone_number(label: &str) -> bool {
+    label.chars().filter(char::is_ascii_digit).count() >= 7
+        && label
+            .chars()
+            .all(|c| c.is_ascii_digit() || " +()-".contains(c))
 }
 
 /// The raw nodes in the order the core numbers them.
@@ -92,7 +103,9 @@ fn path_to(root: &UiNode, out: &mut Vec<usize>) -> bool {
     false
 }
 
-/// A place outside the target's subtree: the node to add a child to.
+/// A place outside the target's subtree: the node to add a child to. Never one with a name
+/// of its own that has no children yet: the name of a group is not text on the screen, so
+/// this would take context away as well as add some.
 fn outside<'t>(root: &'t mut UiNode, path: &[usize], s: &mut Src<'_>) -> &'t mut UiNode {
     let mut at = root;
     // Down towards the target, leaving its way at any point before it.
@@ -100,7 +113,8 @@ fn outside<'t>(root: &'t mut UiNode, path: &[usize], s: &mut Src<'_>) -> &'t mut
         if s.chance(35) || depth + 1 == path.len() {
             let n = at.children.len();
             let i = s.below(n.max(1));
-            if i != *step && i < n && s.chance(50) {
+            let grows = |c: &UiNode| !c.children.is_empty() || c.label.is_none();
+            if i != *step && at.children.get(i).is_some_and(grows) && s.chance(50) {
                 return &mut at.children[i];
             }
             return at;

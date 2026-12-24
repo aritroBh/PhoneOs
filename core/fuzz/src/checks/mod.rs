@@ -2,6 +2,7 @@
 
 pub mod ffi;
 pub mod gate;
+pub mod phone;
 pub mod remote;
 pub mod reply;
 pub mod runner;

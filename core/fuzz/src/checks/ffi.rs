@@ -92,6 +92,7 @@ fn event(s: &mut Src<'_>) -> f::Event {
                 ok: s.chance(50),
                 output: text(s),
                 error: opt_text(s, 40),
+                unanswered: s.chance(20),
             },
         },
         12 | 13 => f::Event::UserDecision {
@@ -174,6 +175,7 @@ fn session(s: &mut Src<'_>) {
                         ok: true,
                         output: text(s),
                         error: None,
+                        unanswered: false,
                     },
                 },
                 f::Effect::Confirm { .. } => f::Event::UserDecision {

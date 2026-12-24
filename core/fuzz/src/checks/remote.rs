@@ -10,8 +10,8 @@ use jarvis_proto::{Action, ConfirmRequest, Outcome, OutcomeStatus, Phase, Progre
 use jarvis_remote::codec::{encode_record, Kind};
 use jarvis_remote::message::{ClientMessage, ServerMessage};
 use jarvis_remote::{
-    parse_code, ClientCredentials, ClientEvent, DeviceId, HubEffect, LocalEvent, RemoteClient,
-    RemoteHub, RemotePermissions, ViewerRequest, MAX_CONNECTIONS, MAX_RECORD_LEN,
+    parse_code, task_text, ClientCredentials, ClientEvent, DeviceId, HubEffect, LocalEvent,
+    RemoteClient, RemoteHub, RemotePermissions, ViewerRequest, MAX_CONNECTIONS, MAX_RECORD_LEN,
 };
 
 use crate::bytes::Src;
@@ -308,6 +308,10 @@ fn local(s: &mut Src<'_>, w: &mut World) -> LocalEvent {
     match s.below(9) {
         0 => LocalEvent::SessionStarted {
             task_id: s.chance(50).then(|| s.u64() & 7),
+            // As after a restart of the hub: a task of a device, or of one long removed.
+            device_id: s
+                .chance(50)
+                .then(|| w.devices[s.below(w.devices.len())].creds.device_id),
         },
         1 | 2 => {
             let locked = s.chance(40);
@@ -390,6 +394,13 @@ pub fn check(data: &[u8]) {
                 "a code's canonical form reads back"
             );
         }
+        if let Ok(kept) = task_text(&t) {
+            assert_eq!(task_text(&kept).as_ref(), Ok(&kept), "cleaned twice");
+        }
+        assert!(
+            paired().1.iter().all(|c| !c.recognises(&t)),
+            "a stranger's announcement is taken for the paired phone"
+        );
         let _ = ClientMessage::from_bytes(t.as_bytes());
         let _ = ServerMessage::from_bytes(t.as_bytes());
         let _ = jarvis_remote::ViewerMessage::from_bytes(t.as_bytes()).map(|m| m.payload());
@@ -464,6 +475,7 @@ pub fn check(data: &[u8]) {
                 let Some(client) = w.devices[k].client.as_mut() else {
                     continue;
                 };
+                let honest = raw.is_none();
                 let sent = match raw {
                     Some(b) => client.send_raw(&b),
                     None => client.send(&msg),
@@ -473,7 +485,19 @@ pub fn check(data: &[u8]) {
                     let i = usize::from(s.u16()) % bytes.len();
                     bytes[i] ^= 1 << (s.u8() & 7);
                 }
-                w.hub.receive(conn, &bytes, w.now)
+                let fx = w.hub.receive(conn, &bytes, w.now);
+                if let ClientMessage::StartTask { text } = msg {
+                    for e in fx.iter().filter(|_| honest) {
+                        if let HubEffect::StartTask { text: started, .. } = e {
+                            assert_eq!(
+                                task_text(&text).as_ref(),
+                                Ok(started),
+                                "the device was told another text than the one that is started"
+                            );
+                        }
+                    }
+                }
+                fx
             }
             5 | 6 => {
                 let e = local(&mut s, &mut w);
@@ -513,6 +537,14 @@ pub fn check(data: &[u8]) {
                     Some(Ok(b)) => w.hub.receive(conn, &b, w.now),
                     _ => Vec::new(),
                 }
+            }
+            10 => {
+                // The phone announces itself: its devices know it again, a removed one no more.
+                let mark = w.hub.announcement(&entropy(s.u8() | 1)).expect("entropy");
+                for d in &w.devices {
+                    assert_eq!(d.creds.recognises(&mark), !d.gone, "the phone's mark");
+                }
+                Vec::new()
             }
             _ => {
                 // A stranger: records and noise on a link of its own.

@@ -33,6 +33,7 @@ It prints how many inputs each target tried, and fails when one of them found so
 | `words` | labels, card numbers and links in every disguise | nothing invisible gets through; a disguised risky word is still asked |
 | `gate` | a screen, and the same screen with something added | what was asked or refused never becomes free |
 | `session` | a whole task: random screens, replies, faults and answers | it ends; nothing risky without a fresh approval on the phone; nothing of a secure field or the lock screen in any effect, prompt or file; the same events give the same effects |
+| `phone` | one to three tasks on the simulator's phones, whose apps react | nothing is sent, bought, called or deleted more often than the owner agreed to; a denied app is never touched; a typed password is nowhere; what was learned does nothing unasked in the next task |
 | `ffi` | the entry points the app calls, in any order | no panic, also none that the bridge would catch |
 
 ## When something fails
@@ -50,7 +51,7 @@ Fix the core, not the check: a check is only wrong when it demands something the
 architecture notes do not promise. The fix comes with an ordinary test in the crate it
 belongs to; an input here keeps its meaning only as long as its generator reads the bytes in
 the same order. Rules of the gate that the checks know to be missing are listed in
-`checks/gate.rs` (`reported`).
+`checks/gate.rs` (`reported`) and at the calls in `checks/phone.rs`.
 
 `soak` also runs a check on random bytes (`soak session 60`), prints how often the
 interesting cases came up, and needs no nightly toolchain.

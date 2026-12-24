@@ -7,15 +7,20 @@
 #   JOBS=4          targets at the same time (default: one per processor)
 #   SANITIZER=none  address, thread, leak or none (default none: the core has no unsafe
 #                   code, and without a sanitizer several times as many inputs are tried)
+#   LIMITS=...      what one input may use; default: 10 seconds and 2 GB (a normal one
+#                   takes milliseconds and a few megabytes), so a hang or runaway memory is
+#                   a finding like a panic
+#   FUZZ_DIR=DIR    another fuzz crate (llm/run.sh sets it)
 #
 # An input that fails is kept in artifacts/<target>/; the README says how to replay it.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "${FUZZ_DIR:-$(dirname "$0")}"
 
 seconds="${1:-60}"
 [ $# -gt 0 ] && shift
 jobs="${JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 sanitizer="${SANITIZER:-none}"
+read -ra limits <<<"${LIMITS:--timeout=10 -rss_limit_mb=2048}"
 if [ $# -gt 0 ]; then
     targets=("$@")
 else
@@ -26,7 +31,9 @@ else
 fi
 
 # The repository's own trees, replies and messages, for the targets that read raw bytes.
-cargo run -q --release --no-default-features --features tools --bin seeds
+if [ -f src/bin/seeds.rs ]; then
+    cargo run -q --release --no-default-features --features tools --bin seeds
+fi
 
 cargo fuzz build --fuzz-dir . --sanitizer "$sanitizer"
 triple="$(rustc -vV | sed -n 's/^host: //p')"
@@ -38,13 +45,11 @@ for t in "${targets[@]}"; do
     cp "${CARGO_TARGET_DIR:-target}/$triple/release/$t" "$bins/$t"
 done
 
-# One target: at most 10 seconds and 2 GB for one input (a normal one takes milliseconds
-# and a few megabytes), so a hang or runaway memory is a finding like a panic.
 one() {
     local t="$1" status=0
     mkdir -p "corpus/$t" "artifacts/$t" "seeds/$t"
     "$bins/$t" "corpus/$t" "seeds/$t" \
-        -max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 -len_control=20 \
+        -max_total_time="$seconds" "${limits[@]}" -len_control=20 \
         -print_final_stats=1 -artifact_prefix="artifacts/$t/" >"$logs/$t.log" 2>&1 || status=$?
     echo "$status" >"$logs/$t.status"
 }

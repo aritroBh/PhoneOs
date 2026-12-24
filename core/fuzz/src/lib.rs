@@ -35,5 +35,6 @@ pub const CHECKS: &[Check] = &[
     ("words", checks::words::check),
     ("gate", checks::gate::check),
     ("session", checks::session::check),
+    ("phone", checks::phone::check),
     ("ffi", checks::ffi::check),
 ];

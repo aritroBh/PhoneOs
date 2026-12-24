@@ -165,3 +165,11 @@ test = false
 doc = false
 bench = false
 required-features = ["libfuzzer"]
+
+[[bin]]
+name = "phone"
+path = "fuzz_targets/phone.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
