@@ -87,7 +87,7 @@ public final class JarvisRunnerClient: PhoneRunner {
                     switch event {
                     case .send(let more):
                         try await stream.write(more)
-                    case .authenticated:
+                    case .keepKey, .authenticated:
                         throw JarvisRunnerError.protocolError("a second handshake")
                     case .reply(let id, let reply):
                         guard id == out.requestId else { throw JarvisRunnerError.protocolError("a reply to another request") }
@@ -127,6 +127,16 @@ public final class JarvisRunnerClient: PhoneRunner {
                 s.abandoned = true
                 defer { s.stream = nil }
                 return s.stream
+            }
+        }
+
+        /// Does `work` unless the caller gave up, which it cannot do meanwhile. `false` when it
+        /// had.
+        func unlessAbandoned(_ work: () -> Void) -> Bool {
+            state.withLock { s in
+                if s.abandoned { return false }
+                work()
+                return true
             }
         }
     }
@@ -338,15 +348,17 @@ public final class JarvisRunnerClient: PhoneRunner {
             // The server closes idle connections: start afresh rather than meet a closed one.
             await drop(existing)
         }
-        guard let key = try keySource.runnerKey() else { throw JarvisRunnerError.notProvisioned }
         let startedMs = clock()
         let untilMs = min(notAfterMs, startedMs &+ configuration.connectTimeout.wholeMilliseconds)
         let limit = Duration.milliseconds(Int64(clamping: untilMs &- startedMs))
         // Counted as well: a clock can stand still (a test's does).
         var triesLeft = limit / Self.reconnectPause
         while true {
+            // Read anew for each try: the one before may have come to another key.
+            guard let keys = keySource.runnerKeys() else { throw JarvisRunnerError.notProvisioned }
             do {
-                let made = try await connect(key, untilMs: untilMs, limit: limit)
+                let made = try await connect(keys, untilMs: untilMs, limit: limit)
+                keySource.runnerAnswered()
                 current.withLock { $0 = made }
                 return made
             } catch JarvisRunnerError.turnedAway where triesLeft > 1 && clock() < untilMs {
@@ -358,15 +370,16 @@ public final class JarvisRunnerClient: PhoneRunner {
     }
 
     /// One try at a connection. `limit`: how long all tries together may take, for the error.
-    private func connect(_ key: Redacted<Data>, untilMs: UInt64, limit: Duration) async throws -> Connection {
+    private func connect(_ keys: RunnerKeys, untilMs: UInt64, limit: Duration) async throws -> Connection {
         let pending = PendingStream()
         let connector = connector
+        let keySource = keySource
         let random = random
         let clock = clock
         let left = Duration.milliseconds(Int64(clamping: untilMs &- min(untilMs, clock())))
         do {
             return try await IORace<Connection>().run(kind: .observe, timeout: left) {
-                try await Self.open(connector: connector, key: key, random: random, pending: pending,
+                try await Self.open(connector: connector, keys: keys, keep: keySource.keep, random: random, pending: pending,
                                     clock: clock, helloNotAfterMs: untilMs)
             }
         } catch {
@@ -380,17 +393,21 @@ public final class JarvisRunnerClient: PhoneRunner {
         }
     }
 
-    /// Connects, proves the key both ways and exchanges hellos.
+    /// Connects, proves a key both ways and exchanges hellos. `keep`: takes the lasting key when
+    /// the two met with a launch key.
     static func open(
         connector: any RunnerConnector,
-        key: Redacted<Data>,
+        keys: RunnerKeys,
+        keep: @Sendable (Redacted<Data>) -> Void,
         random: any RandomSource,
         pending: PendingStream,
         clock: @escaping @Sendable () -> UInt64,
         helloNotAfterMs: UInt64
     ) async throws -> Connection {
         // First of all: a key that is none is no connection that broke.
-        let channel = try JarvisRunnerClientChannel(key: key.reveal(), entropy: random.bytes(count: 32))
+        let channel = try JarvisRunnerClientChannel.withKeys(
+            lasting: keys.lasting?.reveal(), launch: keys.launch?.reveal(), entropy: random.bytes(count: 32)
+        )
         let stream: any RunnerByteStream
         do {
             stream = try await connector.connect()
@@ -410,6 +427,10 @@ public final class JarvisRunnerClient: PhoneRunner {
                 guard let bytes = try await stream.read() else { throw RunnerStreamClosed() }
                 for event in try channel.receive(bytes: bytes) {
                     switch event {
+                    case .keepKey(let key):
+                        // An attempt the caller gave up keeps nothing: the next one may already
+                        // have kept another key, and the runner knows only that one.
+                        guard pending.unlessAbandoned({ keep(Redacted(key)) }) else { throw CancellationError() }
                     case .send(let out): try await stream.write(out)
                     case .authenticated: authenticated = true
                     case .reply: throw JarvisRunnerError.protocolError("a reply before any request")

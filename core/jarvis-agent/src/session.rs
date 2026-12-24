@@ -143,12 +143,12 @@ use jarvis_safety::{
     handoff_note, home_view, in_alert, insert_control, is_launcher, is_spotlight, is_springboard,
     is_unidentified_app, label_names_denied_app, link_app, not_owner_note, observed_places,
     paste_note, point_is_clear, question_noted_unreadable, redact, redact_screen,
-    return_question_noted_unreadable, sanitize_screen_text, search_names_denied_app,
-    sensitive_note, tool_place, touches_screen, url_destination, verb_of, wait_level,
-    widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy, Decision,
-    FirstUse, FlowContext, InputKind, PointError, ScreenPlaces, ScreenSource, ScreenTree,
+    return_question_noted_unreadable, sanitize_screen_text, sanitize_screen_text_with_limit,
+    search_names_denied_app, sensitive_note, tool_place, touches_screen, url_destination, verb_of,
+    wait_level, widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
+    Decision, FirstUse, FlowContext, InputKind, PointError, ScreenPlaces, ScreenSource, ScreenTree,
     TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS,
-    MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP,
+    MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP,
     UNREADABLE_SCREEN_PREFIX,
 };
 
@@ -156,10 +156,11 @@ use crate::act::{Out, TypedState};
 use crate::changes::describe_change;
 use crate::commands::{
     home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
-    spotlight_launch, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
+    spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
 };
 use crate::evidence::{weight, Doubt, Evidence, Silence, Tried, Weight};
 use crate::history::{clean, describe, History, MAX_SHOWN};
+use crate::owner::OwnerWords;
 use crate::parser::{open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS};
 use crate::profile::{
     mask, owner_values, sanitize_keys, sensitive_keys_in, sensitive_texts, substitute,
@@ -173,7 +174,9 @@ use crate::state::{
     TypeCheck, Why,
 };
 use crate::tools::{check_call, date_note, relevant, signature, MAX_TOOLS, MAX_TOOL_LINE_CHARS};
-use crate::typing::{arrived_inside, check_typed, repair, MismatchKind, Repair, TypedVerdict};
+use crate::typing::{
+    arrived_inside, begins_like, check_typed, may_go_on, repair, MismatchKind, Repair, TypedVerdict,
+};
 
 /// Stale-screen guard: fresh looks in a row, for one step, that may send the model back to
 /// decide again because the screen changed before its action; the next change is a failed
@@ -239,8 +242,6 @@ pub const TYPING_LOOK_MS: u64 = 400;
 /// overhead (about 1.2 s on that run): past 3 s after the tap, beyond what any run showed,
 /// while a screen that really did not change costs under a second more, and only then.
 pub const VERIFY_SETTLE_MS: u64 = 800;
-/// Characters of an owner's answer kept in the history.
-const MAX_RESULT_CHARS: usize = 300;
 /// Characters of a tool's output kept in the history: the shell's lists hold at most ten
 /// entries of about 70 characters and say what they left out, so they arrive whole.
 const MAX_TOOL_RESULT_CHARS: usize = 900;
@@ -461,6 +462,11 @@ pub struct Session {
     log_steps: Vec<LogStep>,
     /// The owner's guidance block when the session runs a skill (built once).
     guidance: Option<String>,
+    /// The owner's answers to the model's questions, oldest first.
+    answers: Vec<prompt::Answer>,
+    /// The last field whose text is longer than iOS gives back, by its fingerprint, and what
+    /// it holds as far as the session knows: what it held before and what was typed.
+    long_field: Option<(u64, String)>,
     /// `known_apps` plus the named app rules whose prefix is a whole bundle id: the apps
     /// whose display names the session can resolve (icons, `open_app`, deny checks).
     apps: Vec<AppInfo>,
@@ -662,6 +668,23 @@ fn profile_masked(screen: &CompactScreen, memory: &MemoryStore) -> CompactScreen
     masked
 }
 
+/// What a text field holds, for the prompt: a long text with its end, where a text that is
+/// typed in parts goes on. Any other text is cut at its end.
+fn field_text(value: &str) -> String {
+    let text = sanitize_screen_text_with_limit(value, usize::MAX);
+    let n = text.chars().count();
+    if n <= MAX_SCREEN_TEXT_CHARS {
+        return text;
+    }
+    let (head, tail) = (
+        MAX_SCREEN_TEXT_CHARS * 2 / 5,
+        MAX_SCREEN_TEXT_CHARS * 3 / 5 - 3,
+    );
+    let start: String = text.chars().take(head).collect();
+    let end: String = text.chars().skip(n - tail).collect();
+    format!("{start} … {end}")
+}
+
 /// The prompt-safe copy of a screen: profile values masked back to placeholders, secrets
 /// redacted (secure fields lose their value), every text sanitised. Fingerprints, frames
 /// and indices are kept, so element numbers match the original.
@@ -671,7 +694,11 @@ fn prompt_safe(screen: &CompactScreen, memory: &MemoryStore) -> CompactScreen {
     let mut safe = redact_screen(&masked);
     for e in &mut safe.elements {
         e.label = sanitize_screen_text(&e.label);
-        e.value = e.value.as_deref().map(sanitize_screen_text);
+        let field = e.role.is_text_input();
+        e.value = e.value.as_deref().map(|v| match field {
+            true => field_text(v),
+            false => sanitize_screen_text(v),
+        });
         e.placeholder = e.placeholder.as_deref().map(sanitize_screen_text);
     }
     safe.app_name = safe.app_name.as_deref().map(|n| clean(n, 60));
@@ -731,6 +758,8 @@ impl Session {
             last_action: None,
             log_steps: Vec::new(),
             guidance,
+            answers: Vec::new(),
+            long_field: None,
             apps,
             last_try: None,
             observe_failures: 0,
@@ -1037,9 +1066,10 @@ impl Session {
                 event,
                 state_name,
             ),
-            State::AwaitingAnswer { described } => {
-                self.on_answer(now, described, event, state_name)
-            }
+            State::AwaitingAnswer {
+                question,
+                described,
+            } => self.on_answer(now, question, described, event, state_name),
             State::AwaitingUnlock { resume, late } => {
                 self.on_locked(now, resume, late, event, state_name)
             }
@@ -1100,6 +1130,12 @@ impl Session {
                 self.started = true;
                 self.started_ms = now;
                 self.budget = Budget::new(&self.config.policy, now);
+                // Before the first look, and before a learned routine too: when that stops,
+                // the model goes on with the whole request or not at all.
+                let (skill, model) = (self.config.skill.as_ref(), &self.config.model);
+                if let Some(problem) = prompt::request_problem(&self.task.text, skill, model) {
+                    return self.finish(now, OutcomeStatus::Failed, &problem);
+                }
                 if let Some((flow, bindings)) = self.memory.flows.find(&self.task.text) {
                     self.replayed_flow = Some(flow.id.clone());
                     self.replay = Some(Replayer::new(flow, bindings));
@@ -1170,14 +1206,14 @@ impl Session {
 
     fn on_model(&mut self, now: u64, kind: RequestKind, event: Event, state: &str) -> Out {
         match event {
-            Event::ModelOutput(out) => match parse_model_output(&out.text) {
-                Ok(parsed) => {
+            Event::ModelOutput(out) => match self.read_reply(&out.text) {
+                Ok(action) => {
                     self.model_failures = 0;
                     self.parse_retries = 0;
                     self.truncation_retried = false;
                     self.correction = None;
                     self.notes.clear();
-                    self.act_on_reply(now, parsed.action, Source::Model)
+                    self.act_on_reply(now, action, Source::Model)
                 }
                 Err(e) => self.unusable_reply(now, kind, &out.text, &e),
             },
@@ -1205,6 +1241,52 @@ impl Session {
             }
             other => self.protocol_error(now, &other, state),
         }
+    }
+
+    /// The action a reply asks for. A text that copies the owner's words holds their own
+    /// characters from here on (`crate::owner`): the gate, the question, the typing and its
+    /// check see the real text.
+    fn read_reply(&self, reply: &str) -> Result<Action, ParseError> {
+        let mut action = parse_model_output(reply)?.action;
+        let words = || OwnerWords::new(self.texts_of_owner());
+        match &mut action {
+            Action::Type { element, text, .. } => {
+                let screen = self.with_long_field(&self.current.screen);
+                let field = match element {
+                    Some(n) => screen.get(*n),
+                    None => focused_input(&screen),
+                };
+                *text = words().as_written(text, field.and_then(|f| f.value.as_deref()));
+            }
+            Action::OpenUrl { url } => *url = words().as_written(url, None),
+            Action::CallTool {
+                args: serde_json::Value::Object(args),
+                ..
+            } => {
+                for v in args.values_mut() {
+                    if let serde_json::Value::String(text) = v {
+                        *text = words().as_written(text, None);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(action)
+    }
+
+    /// Every text of the owner that the prompt shows, whole: the request, the skill's
+    /// instructions and values, answers.
+    fn texts_of_owner(&self) -> impl Iterator<Item = &str> {
+        let skill = self
+            .config
+            .skill
+            .iter()
+            .flat_map(|s| std::iter::once(&s.instructions).chain(s.args.values()));
+        let answers = self.answers.iter().map(|a| &a.text);
+        std::iter::once(&self.task.text)
+            .chain(skill)
+            .chain(answers)
+            .map(String::as_str)
     }
 
     /// A reply that is no action: the model is asked again, with what was wrong, a bounded
@@ -1311,11 +1393,20 @@ impl Session {
                 .unwrap_or("the runner could not do it"),
             120,
         );
-        let msg = if pending.stage == Stage::Return {
+        let mut msg = if pending.stage == Stage::Return {
             prompt::return_refused(&error)
         } else {
             format!("failed: {error}")
         };
+        // A text goes out in pieces: the ones before this one are in the field.
+        let left = queue
+            .iter()
+            .filter(|c| matches!(c, RunnerCommand::TypeText { .. }))
+            .count();
+        let partly = |c: &TypeCheck| c.repairs == 0 && type_commands(&c.typed).len() > left + 1;
+        if pending.check.as_ref().is_some_and(partly) {
+            msg.push_str(prompt::RESULT_TYPED_PART);
+        }
         self.record_failure(&pending, &msg);
         self.observe(Owed::AfterCommand, ObservePurpose::Decide)
     }
@@ -1600,19 +1691,42 @@ impl Session {
         }
     }
 
-    fn on_answer(&mut self, now: u64, described: String, event: Event, state: &str) -> Out {
+    fn on_answer(
+        &mut self,
+        now: u64,
+        question: String,
+        described: String,
+        event: Event,
+        state: &str,
+    ) -> Out {
         let Event::UserAnswer { text } = event else {
             return self.protocol_error(now, &event, state);
         };
-        self.record_answer(described, &text);
+        if let Some(problem) = self.answer_problem(&text) {
+            let again = format!("{problem} {question}");
+            self.state = State::AwaitingAnswer {
+                question,
+                described,
+            };
+            return Out::ask_user(again);
+        }
+        self.record_answer(question, described, text);
         self.observe(Owed::AfterAnswer, ObservePurpose::Decide)
     }
 
+    /// Why an answer cannot be used as a whole. It is never cut: its end can be what matters.
+    fn answer_problem(&self, text: &str) -> Option<String> {
+        let before = [self.task.text.as_str()]
+            .into_iter()
+            .chain(self.guidance.as_deref())
+            .chain(self.answers.iter().map(|a| a.text.as_str()));
+        prompt::answer_problem(text, before, &self.config.model)
+    }
+
     /// Records the owner's answer to a question.
-    fn record_answer(&mut self, described: String, text: &str) {
-        let answer = prompt::neutralize_user_text(text, MAX_RESULT_CHARS);
-        self.history
-            .push(described, format!("owner answered: {answer}"), false);
+    fn record_answer(&mut self, question: String, described: String, text: String) {
+        self.answers.push(prompt::Answer { question, text });
+        self.history.push(described, prompt::RESULT_ANSWERED, false);
         self.budget.record_success();
         self.evidence.answered(self.current.screen.clone());
         let question = Action::AskUser {
@@ -1743,9 +1857,16 @@ impl Session {
                     (Resume::Reconsider(pending), Some(late))
                 }
             }
-            State::AwaitingAnswer { described } => {
-                (Resume::Decide, Some(Late::Answer { described }))
-            }
+            State::AwaitingAnswer {
+                question,
+                described,
+            } => (
+                Resume::Decide,
+                Some(Late::Answer {
+                    question,
+                    described,
+                }),
+            ),
             // Not reached: `step` routes these elsewhere. Keep the session consistent.
             State::Idle | State::AwaitingUnlock { .. } | State::Finished(_) => {
                 (Resume::Decide, None)
@@ -1857,8 +1978,15 @@ impl Session {
                 _ => self.protocol_error(now, &Event::UserDecision { approved, by }, state),
             },
             Event::UserAnswer { text } => match late {
-                Some(Late::Answer { described }) => {
-                    self.record_answer(described, &text);
+                Some(Late::Answer {
+                    question,
+                    described,
+                }) => {
+                    match self.answer_problem(&text) {
+                        // Nobody can be asked on a locked phone; the model can ask again.
+                        Some(problem) => self.history.push(described, problem, false),
+                        None => self.record_answer(question, described, text),
+                    }
                     self.await_unlock(now, resume, None)
                 }
                 _ => self.protocol_error(now, &Event::UserAnswer { text }, state),
@@ -1874,7 +2002,7 @@ impl Session {
             Some(Late::Tool(pending)) => {
                 self.locked_result(&pending, prompt::RESULT_LOCK_TOOL_UNKNOWN);
             }
-            Some(Late::Answer { described }) => {
+            Some(Late::Answer { described, .. }) => {
                 self.history
                     .push(described, prompt::RESULT_LOCK_UNANSWERED, false);
             }
@@ -2989,7 +3117,7 @@ impl Session {
         self.current = Current {
             hash,
             digest,
-            safe: Arc::new(prompt_safe(&screen, &self.memory)),
+            safe: Arc::new(prompt_safe(&self.with_long_field(&screen), &self.memory)),
             masked: profile_masked(&screen, &self.memory),
             sources: view.sources,
             parents: view.parents,
@@ -3353,6 +3481,7 @@ impl Session {
         let vision = screenshot.is_some();
         let parts = PromptParts {
             task: &self.task.text,
+            answers: &self.answers,
             tools,
             tools_note: date_note(&offered).map(|n| clean(&n, prompt::MAX_NOTE_CHARS)),
             profile_keys: sanitize_keys(&self.memory.profile),
@@ -3362,7 +3491,11 @@ impl Session {
             vision,
             guidance: self.guidance.as_deref(),
         };
-        let max_tokens = prompt::reply_tokens(&self.config.model, self.truncation_retried);
+        let max_tokens = prompt::reply_tokens(
+            &self.config.model,
+            self.truncation_retried,
+            self.texts_of_owner(),
+        );
         let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
         let marks = if vision {
             marks(&cur.screen)
@@ -3588,7 +3721,10 @@ impl Session {
                     let before = self.current.safe.clone();
                     self.next_round(step, &described, before, action);
                 }
-                self.state = State::AwaitingAnswer { described };
+                self.state = State::AwaitingAnswer {
+                    question: question.clone(),
+                    described,
+                };
                 Out::ask_user(question)
             }
             Ok(Prepared::Look) => self.look_now(now, action),
@@ -4818,6 +4954,39 @@ impl Session {
         }
     }
 
+    /// Keeps what a field holds after typing when it cannot be read to its end.
+    fn note_long_field(&mut self, field: Option<u64>, check: &TypeCheck, after: Option<&str>) {
+        let known = self.long_field.take();
+        let (Some(field), true) = (field, after.is_some_and(may_go_on)) else {
+            return;
+        };
+        let prior = check.prior.as_deref().unwrap_or_default();
+        let mut text = match known {
+            Some((f, text)) if f == field && begins_like(&text, prior) => text,
+            _ => prior.to_owned(),
+        };
+        text.push_str(&check.typed);
+        self.long_field = Some((field, text));
+    }
+
+    /// `screen` with the whole text of that field, for as long as the part that can be read is
+    /// still its beginning.
+    fn with_long_field<'a>(&self, screen: &'a CompactScreen) -> Cow<'a, CompactScreen> {
+        let known = self.long_field.as_ref().and_then(|(field, text)| {
+            let e = screen.find_by_fingerprint(*field)?;
+            let read = e.value.as_deref()?;
+            (may_go_on(read) && begins_like(text, read)).then_some((e.index, text))
+        });
+        let Some((index, text)) = known else {
+            return Cow::Borrowed(screen);
+        };
+        let mut whole = screen.clone();
+        for e in whole.elements.iter_mut().filter(|e| e.index == index) {
+            e.value = Some(text.clone());
+        }
+        Cow::Owned(whole)
+    }
+
     /// Checks that typed text arrived, by reading the field back, and mends what did not:
     /// text that stopped half-way is typed on from there, a wrong end is deleted and typed
     /// again (`crate::typing::repair`), a few times while more of it is right each time. What
@@ -4892,7 +5061,11 @@ impl Session {
                 // while a field holds exactly it).
                 self.act
                     .remember(&pending, field_fp, &self.current.screen.app_bundle_id);
-                if unseen {
+                // A text whose end lies behind what can be read is not "unseen": the prompt
+                // shows it (`with_long_field`).
+                let out_of_sight = after.as_deref().is_some_and(may_go_on);
+                self.note_long_field(field_fp, &check, after.as_deref());
+                if unseen && !out_of_sight {
                     // The text may be there although nothing shows it: typing it again is
                     // asked first.
                     let step = self.tried_step(&pending);
@@ -4979,7 +5152,9 @@ impl Session {
         // An empty field says that nothing arrived, not why: typing the whole text once more is
         // the model's to choose. (Empty after a repair's own Deletes is another matter.)
         let told = after.is_some() || check.keeps.is_some();
-        if stable && told && focused_here && check.repairs < MAX_REPAIRS {
+        // Nor is anything mended where the field's end cannot be read: Delete works there.
+        let end_known = !may_go_on(&reading);
+        if stable && told && end_known && focused_here && check.repairs < MAX_REPAIRS {
             if let Some((queue, came, keeps)) =
                 next_repair(&check, &reading, placeholder.as_deref())
             {
@@ -6179,6 +6354,12 @@ fn tried(gate: &Action, stage: Stage, risk: RiskCategory, screen: &CompactScreen
     }
 }
 
+/// The text input that has the focus.
+fn focused_input(screen: &CompactScreen) -> Option<&jarvis_proto::Element> {
+    let mut inputs = screen.elements.iter().filter(|e| e.role.is_text_input());
+    inputs.find(|e| e.focused)
+}
+
 /// `result` as it is told of `pending`: a Return that had nothing to type says nothing about a
 /// text.
 fn in_words_for<'a>(pending: &Pending, result: &'a str) -> Cow<'a, str> {
@@ -6363,7 +6544,7 @@ fn next_repair(
 ) -> Option<(VecDeque<RunnerCommand>, Came, Option<String>)> {
     let prior = check.prior.as_deref();
     let typed = check.typed.chars().count();
-    let type_text = |text: String| VecDeque::from([RunnerCommand::TypeText { text, expect: None }]);
+    let type_text = |text: String| VecDeque::from(type_commands(&text));
     // Jarvis's own Deletes took more than they were to take: what was there comes back first.
     if check.keeps.is_some() {
         if let Some(lost) = prior
