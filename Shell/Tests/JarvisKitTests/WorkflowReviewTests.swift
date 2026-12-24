@@ -299,13 +299,28 @@ struct OneRunPerMinuteTests {
         #expect(s.externalRefusal(w, at: at(8, 0)) == .startedBySchedule(workflow: "Morning"), "the automation runs it a second time")
         let relaunched = WorkflowScheduler(library: h.library, stateURL: h.coordinator.paths.workflowSchedule)
         #expect(relaunched.externalRefusal(w, at: at(8, 1)) != nil)
-        // Later in the day it is the owner's wish.
+        // A few minutes later it is the owner's wish: an automation comes at its minute.
+        #expect(s.externalRefusal(w, at: at(8, 5)) == nil, "the owner starts the shortcut by hand and nothing happens")
         #expect(s.externalRefusal(w, at: at(8, 30)) == nil)
         // The next day the automation is first, then the owner asks Siri for it again.
         now.set(at(8, 0, day: 1))
         #expect(s.externalRefusal(w, at: at(8, 0, day: 1)) == nil)
         try await run(h, w.id)
         #expect(s.externalRefusal(w, at: at(8, 5, day: 1)) == nil, "a run the owner asked for blocks the next one")
+    }
+
+    @Test("Jarvis was opened late and caught up: what counts is when the schedule really started it")
+    func automationAfterACatchUp() async throws {
+        let h = AppHarness("one-run-late", libraryNow: { long })
+        defer { h.cleanUp() }
+        let w = try h.library.save(daily("Morning", 8, 0))
+        let s = scheduler(h, Now(at(8, 14)))
+        #expect(s.tick(at: at(8, 14), runner: h.runner) == w.id)
+        try await eventually("the run") { !h.runner.isRunning }
+        // A phone unlocked a moment ago starts both at once.
+        #expect(s.externalRefusal(w, at: at(8, 14)) == .startedBySchedule(workflow: "Morning"))
+        #expect(s.externalRefusal(w, at: at(8, 16)) != nil, "outside the window of the schedule, and just after its run")
+        #expect(s.externalRefusal(w, at: at(8, 20)) == nil)
     }
 
     @Test("the schedule's start came to nothing because something is missing: nobody is told that it ran, and the automation may try", arguments: [false, true])
@@ -405,6 +420,58 @@ struct OneRunPerMinuteTests {
 }
 
 // MARK: - WF-6
+
+@Suite("A new condition looks at what stands before it")
+struct ConditionPresetTests {
+    private let ask = StepDraft(kind: .askOwner, text: "Text Sam that I walk?")
+    private let task = StepDraft(kind: .runTask, text: "Text Sam I'm walking")
+    /// As "Add step" makes it, before the owner chose what it looks at.
+    private let condition = StepDraft(kind: .stopUnless)
+
+    private func conditions(_ steps: [StepDraft]) -> [Condition] {
+        WorkflowDraft(name: "W", steps: steps).coreSteps.compactMap { if case .stopUnless(let c) = $0 { c } else { nil } }
+    }
+
+    @Test("below a question it looks at the answer, below a task at its result")
+    func preset() {
+        #expect(conditions([task, ask, condition, task]) == [.ownerSaidYes], "the owner says No and the task runs")
+        #expect(conditions([ask, condition, task]) == [.ownerSaidYes])
+        #expect(conditions([ask, StepDraft(kind: .notify, text: "ok"), StepDraft(kind: .wait), condition, task]) == [.ownerSaidYes])
+        #expect(conditions([ask, task, condition, task]) == [.lastSucceeded])
+        #expect(conditions([StepDraft(kind: .runSkill, skillId: "s"), condition, task]) == [.lastSucceeded])
+        // A second condition below the first looks at the same step.
+        #expect(conditions([task, ask, condition, condition, task]) == [.ownerSaidYes, .ownerSaidYes])
+        #expect(conditions([condition, task]) == [.lastSucceeded])
+    }
+
+    @Test("it follows the steps while the owner moves them, until the owner chooses")
+    func followsTheSteps() {
+        var draft = WorkflowDraft(name: "W", steps: [task, condition, ask, task])
+        #expect(draft.condition(ofStep: 1) == .lastSucceeded)
+        draft.moveStep(at: 1, by: 1)
+        #expect(draft.condition(ofStep: 2) == .ownerSaidYes)
+        draft.steps[2].condition = .lastSucceeded
+        #expect(draft.condition(ofStep: 2) == .lastSucceeded)
+        draft.steps.swapAt(0, 1)
+        #expect(draft.coreSteps[2] == .stopUnless(condition: .lastSucceeded), "what the owner chose was changed")
+    }
+
+    @Test("a saved condition stays what it is, whatever stands before it")
+    func savedStays() {
+        for saved in [Condition.lastSucceeded, .ownerSaidYes, .lastSummaryContains(text: "rain")] {
+            let workflow = Workflow(id: "w", name: "W", enabled: true, trigger: .manual, steps: [
+                .askOwner(question: "Go?"), .stopUnless(condition: saved), .runTask(text: "Go"),
+            ], onFailure: .stop, createdMs: 0, updatedMs: 0, runs: 0, lastRunMs: nil, lastOutcome: nil)
+            #expect(WorkflowDraft(workflow: workflow).coreSteps == workflow.steps)
+        }
+    }
+
+    @Test("out of range, and a step that is no condition: no crash")
+    func bounds() {
+        let draft = WorkflowDraft(name: "W", steps: [ask])
+        for index in [-1, 0, 1, 99] { _ = draft.condition(ofStep: index) }
+    }
+}
 
 @Suite("A question nobody answers ends (WF-6)", .timeLimit(.minutes(1)))
 @MainActor
