@@ -140,7 +140,7 @@ pub(crate) struct Visit {
 }
 
 /// Whether `role` is a web view, scroll view, table or collection view.
-fn is_content_role(role: &Role) -> bool {
+pub(crate) fn is_content_role(role: &Role) -> bool {
     match role {
         Role::WebView | Role::ScrollView | Role::Table | Role::CollectionView => true,
         Role::Other(name) => {
@@ -670,6 +670,24 @@ struct IndexFrame<'a> {
 }
 
 impl RawIndex {
+    /// The parent of raw node `i`, if it has one.
+    pub fn parent(&self, i: u32) -> Option<u32> {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| self.parents.get(i))
+            .copied()
+            .filter(|p| *p != u32::MAX)
+    }
+
+    /// One past the last descendant of raw node `i`.
+    pub fn end(&self, i: u32) -> u32 {
+        usize::try_from(i)
+            .ok()
+            .and_then(|k| self.ends.get(k))
+            .copied()
+            .unwrap_or(i)
+    }
+
     /// Indexes `root` as `layout` walks it. Iterative.
     pub fn build(layout: &Layout<'_>, root: &UiNode) -> RawIndex {
         let mut out = RawIndex {

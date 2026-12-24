@@ -304,3 +304,19 @@ fn snapshot_from_before_first_use_approval_loads() {
     let again = MemoryStore::from_json(&m.to_json().unwrap()).unwrap();
     assert_eq!(again, m);
 }
+
+/// A file an earlier version let grow: the flow with a name of megabytes is left out, the
+/// others stay, and the next save is small again.
+#[test]
+fn a_flow_with_too_much_text_is_left_out_when_the_file_is_read() {
+    let mut m = populated();
+    let small = m.to_json().unwrap().len();
+    let mut huge = record_text_flow("text mom the news", "zzz").unwrap();
+    huge.steps[1].label = "x".repeat(20_000_000);
+    m.flows.upsert(huge);
+    let json = m.to_json().unwrap();
+    assert!(json.len() > 20_000_000);
+    let back = MemoryStore::from_json(&json).unwrap();
+    assert_eq!(back, populated());
+    assert_eq!(back.to_json().unwrap().len(), small);
+}

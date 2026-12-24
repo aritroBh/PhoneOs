@@ -223,6 +223,36 @@ fn a_swipe_on_a_card_is_read_and_scrolling_past_it_is_not() {
     );
 }
 
+/// A row of a list shows its delete button when it is pulled aside, also when a text of its
+/// size stands beside it. One of two cards beside each other is only scrolled on.
+#[test]
+fn a_row_beside_a_text_is_still_a_row() {
+    let half = |index: u32, role: Role, text: &str, x: f64| {
+        let mut e = el(index, role, text);
+        e.frame = Rect::new(x, 400.0, 190.0, 60.0);
+        e
+    };
+    let beside = |role: Role| {
+        let s = phone(vec![
+            half(1, Role::Cell, "Anna", 0.0),
+            half(2, role, "Yesterday", 200.0),
+        ]);
+        classify(&swipe(Direction::Left, Some(1)), &s, None)
+    };
+    assert_eq!(beside(Role::StaticText), Delete);
+    assert_eq!(beside(Role::Cell), Harmless);
+}
+
+/// "Get" beside a price buys, whether it is drawn as a button, a tab or a text.
+#[test]
+fn a_get_beside_a_price_buys() {
+    for role in [Role::Button, Role::Tab, Role::StaticText] {
+        let with = |other: &str| tap_on(vec![el(1, role.clone(), "Get"), label(2, other)]);
+        assert_eq!(with("$4.99"), Purchase, "{role:?}");
+        assert_eq!(with("Free of ads"), Harmless, "{role:?}");
+    }
+}
+
 /// Scrolling the page down passes over a volume slider and a switch without moving them. A
 /// picker wheel turns and a slide-to-pay control is pulled.
 #[test]

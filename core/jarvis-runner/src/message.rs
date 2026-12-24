@@ -123,7 +123,7 @@ pub enum Request {
     FrontBundleId,
 }
 
-/// Which reply answers a request (an [`Reply::Error`] answers any).
+/// Which reply answers a request ([`Reply::Error`] and [`Reply::Busy`] answer any).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReplyKind {
     /// [`Reply::Hello`].
@@ -179,10 +179,21 @@ pub enum Reply {
         /// What went wrong.
         message: String,
     },
+    /// The phone has not come back from a call: from an earlier one, which this request had
+    /// to wait for, or from the reading this request asked for. Nothing was done for this
+    /// request that could change anything.
+    Busy {
+        /// The operation of the call that has not come back ("snapshot").
+        operation: String,
+        /// The app it waits for (its bundle id), when it waits for one.
+        app: Option<String>,
+        /// How long it has been going on, in milliseconds.
+        for_ms: u64,
+    },
 }
 
 impl Reply {
-    /// The kind of this reply; `None` for [`Reply::Error`].
+    /// The kind of this reply; `None` for [`Reply::Error`] and [`Reply::Busy`].
     pub fn kind(&self) -> Option<ReplyKind> {
         match self {
             Reply::Hello { .. } => Some(ReplyKind::Hello),
@@ -191,7 +202,7 @@ impl Reply {
             Reply::LockState(_) => Some(ReplyKind::LockState),
             Reply::ViewerScreenshot(_) => Some(ReplyKind::ViewerScreenshot),
             Reply::FrontBundleId(_) => Some(ReplyKind::FrontBundleId),
-            Reply::Error { .. } => None,
+            Reply::Error { .. } | Reply::Busy { .. } => None,
         }
     }
 }
@@ -209,6 +220,7 @@ const REP_PERFORMED: u8 = 0x83;
 const REP_LOCK: u8 = 0x84;
 const REP_VIEWER_SHOT: u8 = 0x85;
 const REP_FRONT: u8 = 0x86;
+const REP_BUSY: u8 = 0xEE;
 const REP_ERROR: u8 = 0xEF;
 
 /// Encodes a request with its id and expiry (`not_after_ms`, see the module docs).
@@ -308,6 +320,17 @@ pub fn encode_reply(id: u64, reply: &Reply) -> Result<Vec<u8>, MessageError> {
             w.u64(id);
             w.str(message)?;
         }
+        Reply::Busy {
+            operation,
+            app,
+            for_ms,
+        } => {
+            w.u8(REP_BUSY);
+            w.u64(id);
+            w.str(operation)?;
+            w.opt_str(app.as_deref())?;
+            w.u64(*for_ms);
+        }
     }
     Ok(w.buf)
 }
@@ -329,6 +352,11 @@ pub fn decode_reply(bytes: &[u8]) -> Result<(u64, Reply), MessageError> {
         REP_FRONT => Reply::FrontBundleId(r.opt_string()?),
         REP_ERROR => Reply::Error {
             message: r.string()?,
+        },
+        REP_BUSY => Reply::Busy {
+            operation: r.string()?,
+            app: r.opt_string()?,
+            for_ms: r.u64()?,
         },
         _ => return Err(MessageError::Unknown("reply kind")),
     };

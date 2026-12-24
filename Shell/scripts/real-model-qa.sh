@@ -198,6 +198,10 @@ sampler_pid=""
 stop_server() {
   [ -n "$server_pid" ] || return 0
   kill "$server_pid" 2>/dev/null || true
+  # In the middle of a long evaluation the server ends only after it. Nothing is lost with it.
+  local waited=0
+  while [ "$waited" -lt 5 ] && kill -0 "$server_pid" 2>/dev/null; do sleep 1; waited=$((waited + 1)); done
+  kill -KILL "$server_pid" 2>/dev/null || true
   wait "$server_pid" 2>/dev/null || true
   server_pid=""
 }
@@ -244,6 +248,7 @@ start_server() {
 if [ "$do_prepare" -eq 1 ] && [ "$measure_only" -eq 0 ] && { [ "$part" = all ] || [ "$part" = build ]; }; then
   "$here/sim-qa.sh" --build-only --out "$out/build" ${pass[@]+"${pass[@]}"}
   udid="$(cut -d'|' -f3 "$out/build/device.txt")"
+  git -C "$here" log -1 --format='commit %H of %ci' 2>/dev/null | tee "$out/tested.txt" || true
 
   # The tests judge a task by what iOS holds (contacts, calendars, reminders), read with Apple's
   # own frameworks from the test process. Permission is given to that process only, never to

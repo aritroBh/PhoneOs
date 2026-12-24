@@ -10,13 +10,17 @@
 //! * `Look`, `Done` and `Fail` are not UI steps and are ignored;
 //! * typing into a secure field (or typing a value registered as sensitive) is never stored:
 //!   the step becomes [`FlowAction::HandBack`] and the flow ends there;
+//! * a session whose steps hold more than [`MAX_FLOW_TEXT`] bytes of text (a control named with
+//!   a whole article, a link of megabytes) is not learned;
 //! * typing exactly one `{{profile.KEY}}` placeholder is stored as
 //!   [`FlowText::Profile`] (the key, never the value), sensitive fields included, and
 //!   replays as the placeholder for the agent to substitute.
 
 use jarvis_proto::{Action, CompactScreen, Element};
 
-use crate::flow::{flow_id, screen_signature, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS};
+use crate::flow::{
+    flow_id, screen_signature, Flow, FlowAction, FlowStep, FlowText, MAX_FLOW_TEXT, MAX_STEPS,
+};
 use crate::intent::{
     find_span, intent_key, is_slotted, literal_count, match_slotted, slotted_key, MAX_SLOTS,
 };
@@ -38,6 +42,8 @@ pub struct RecordedStep<'a> {
 pub struct Recorder {
     task_text: String,
     steps: Vec<FlowStep>,
+    /// The bytes of text in `steps`.
+    text_len: usize,
     non_recordable: Option<&'static str>,
     handed_back: bool,
     sensitive_values: Vec<String>,
@@ -51,6 +57,7 @@ impl Recorder {
         Self {
             task_text: task_text.into(),
             steps: Vec::new(),
+            text_len: 0,
             non_recordable: None,
             handed_back: false,
             sensitive_values: Vec::new(),
@@ -190,7 +197,13 @@ impl Recorder {
         if target.is_some() {
             self.target_app = Some(screen.app_bundle_id.clone());
         }
-        self.steps.push(FlowStep {
+        // Before a name of megabytes is copied.
+        let name = target.map_or(0, |e| e.label.len());
+        if self.text_len.saturating_add(name) > MAX_FLOW_TEXT {
+            self.give_up_on_text();
+            return;
+        }
+        let step = FlowStep {
             fingerprint: target.map(|e| e.fingerprint),
             role: target.map(|e| e.role.clone()),
             label: target.map(|e| e.label.clone()).unwrap_or_default(),
@@ -198,7 +211,18 @@ impl Recorder {
             action: flow_action,
             screen_hash_before: screen_signature(screen),
             place,
-        });
+        };
+        self.text_len = self.text_len.saturating_add(step.text_len());
+        if self.text_len > MAX_FLOW_TEXT {
+            self.give_up_on_text();
+            return;
+        }
+        self.steps.push(step);
+    }
+
+    fn give_up_on_text(&mut self) {
+        self.non_recordable = Some("more text than a flow may hold");
+        self.steps = Vec::new();
     }
 
     /// Ends recording. Returns a flow only when the session succeeded, stayed recordable and
@@ -246,7 +270,7 @@ impl Recorder {
         if key.is_empty() {
             return None;
         }
-        Some(Flow {
+        let flow = Flow {
             id: flow_id(&key, &app),
             app_bundle_id: app,
             intent_key: key,
@@ -255,7 +279,9 @@ impl Recorder {
             failures: 0,
             last_used_ms: now_ms,
             retired: false,
-        })
+        };
+        // With the task's words, which may be long too.
+        (flow.text_len() <= MAX_FLOW_TEXT).then_some(flow)
     }
 }
 

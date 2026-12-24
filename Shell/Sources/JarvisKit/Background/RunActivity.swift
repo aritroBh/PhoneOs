@@ -282,6 +282,7 @@ public final class RunActivityController {
         case .removeAll:
             clean = true
             await port.removeAll()
+            onChange?()
         case .start(let run, let since, let state):
             // The result of the run before may still be up: only one is ever shown.
             await port.removeAll()
