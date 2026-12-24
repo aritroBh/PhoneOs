@@ -69,6 +69,19 @@ public struct AppAccess: Sendable, Equatable, Identifiable {
     }
 }
 
+extension AppAccess {
+    /// The apps a skill's form lists: those Jarvis may open, and those the skill names (`chosen`)
+    /// although the owner has denied them since or Jarvis no longer knows them. What the form
+    /// does not list cannot be taken out of the skill.
+    public static func forSkill(_ apps: [AppAccess], naming chosen: [String]) -> [AppAccess] {
+        let known = Set(apps.map(\.bundleId))
+        return apps.filter { $0.screen || chosen.contains($0.bundleId) }
+            + chosen.filter { !known.contains($0) }.map {
+                AppAccess(bundleId: $0, name: KnownApps.name(of: $0) ?? $0, deniedByCore: false, appActions: [], directTools: [])
+            }
+    }
+}
+
 /// Builds the Apps list from data the app really has: the owner's trust list, the apps the
 /// agent knows by name, and the registered tools that declare an app. Nothing is invented:
 /// an app shows "app actions" or "direct" only when such a tool is registered.

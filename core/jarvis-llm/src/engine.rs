@@ -13,10 +13,11 @@ use std::time::Instant;
 
 use crate::backend::{Backend, EvalError, Grammar, Token};
 use crate::gbnf;
+use crate::pace::{millis, Control};
 use crate::prompt::{self, Prompt};
 use crate::sampler::{self, Sampler};
 use crate::template::Frame;
-use crate::types::{LlmError, PrefixReuse, Reply, Request, Stop};
+use crate::types::{LlmError, Phase, PrefixReuse, Reply, Request, Stop};
 
 /// The state saved after a system prompt.
 struct Saved<S> {
@@ -52,7 +53,7 @@ impl<B: Backend> Engine<B> {
 
     /// Evaluates everything that comes before the user text, and returns how many tokens
     /// that took.
-    pub fn warm_up(&mut self, system: &str, cancelled: &dyn Fn() -> bool) -> Result<u32, LlmError> {
+    pub fn warm_up(&mut self, system: &str, control: &dyn Control) -> Result<u32, LlmError> {
         self.check_size(system, "", 1)?;
         let tokens = prompt::fixed_part(&self.backend, &self.frame, system)?;
         let limit = self.limit(1);
@@ -72,7 +73,8 @@ impl<B: Backend> Engine<B> {
             tokens,
         };
         let kept = self.reuse_start(&prompt);
-        self.evaluate_prompt(&prompt, kept, false, cancelled)?;
+        control.begins(Phase::Prompt, prompt.tokens.len(), kept);
+        self.evaluate_prompt(&prompt, kept, false, control)?;
         Ok(count(prompt.tokens.len() - kept))
     }
 
@@ -80,7 +82,7 @@ impl<B: Backend> Engine<B> {
     pub fn generate(
         &mut self,
         request: &Request,
-        cancelled: &dyn Fn() -> bool,
+        control: &dyn Control,
     ) -> Result<Reply, LlmError> {
         let started = Instant::now();
         let mut sampler = Sampler::new(request.temperature, request.seed)?;
@@ -98,10 +100,14 @@ impl<B: Backend> Engine<B> {
             return Err(too_long(prompt.tokens.len(), limit));
         }
 
+        let length = prompt.tokens.len();
         let kept = self.reuse_start(&prompt);
-        self.evaluate_prompt(&prompt, kept, true, cancelled)?;
-        let prompt_ms = started.elapsed().as_millis();
+        control.begins(Phase::Prompt, length, kept);
+        self.evaluate_prompt(&prompt, kept, true, control)?;
+        let waited = control.waited();
+        let prompt_time = started.elapsed().saturating_sub(waited);
 
+        control.begins(Phase::Reply, length, length);
         let started = Instant::now();
         let mut bytes = Vec::new();
         let mut reply_tokens = 0;
@@ -109,7 +115,7 @@ impl<B: Backend> Engine<B> {
             if reply_tokens == request.max_reply_tokens {
                 break Stop::MaxTokens;
             }
-            if cancelled() {
+            if control.cancelled() {
                 return Err(LlmError::Cancelled);
             }
             let token = sampler.pick(&self.backend, grammar.as_mut())?;
@@ -126,16 +132,18 @@ impl<B: Backend> Engine<B> {
             }
             // The last token needs no evaluation: nothing is asked after it.
             if reply_tokens < request.max_reply_tokens {
-                self.evaluate(&[token], true, cancelled)?;
+                self.evaluate(&[token], true, control)?;
             }
         };
+        let waited_in_reply = control.waited().saturating_sub(waited);
         Ok(Reply {
             text: sampler::text(bytes),
-            prompt_tokens: count(prompt.tokens.len()),
+            prompt_tokens: count(length),
             reused_tokens: count(kept),
             reply_tokens,
-            prompt_ms: u64::try_from(prompt_ms).unwrap_or(u64::MAX),
-            reply_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            prompt_ms: millis(prompt_time),
+            reply_ms: millis(started.elapsed().saturating_sub(waited_in_reply)),
+            waited_ms: millis(waited + waited_in_reply),
             stop,
         })
     }
@@ -211,32 +219,33 @@ impl<B: Backend> Engine<B> {
         prompt: &Prompt,
         kept: usize,
         scores: bool,
-        cancelled: &dyn Fn() -> bool,
+        control: &dyn Control,
     ) -> Result<(), LlmError> {
         let (fixed, rest) = prompt.tokens.split_at(prompt.fixed);
         if self.reuse == PrefixReuse::SavedState && kept < fixed.len() {
-            self.evaluate(fixed.get(kept..).unwrap_or_default(), false, cancelled)?;
+            self.evaluate(fixed.get(kept..).unwrap_or_default(), false, control)?;
             // Without a saved state the next call evaluates everything again: slow, not
             // wrong. So a failure to save does not fail this call.
             self.saved = self.backend.save().ok().map(|state| Saved {
                 tokens: fixed.to_vec(),
                 state,
             });
-            return self.evaluate(rest, scores, cancelled);
+            return self.evaluate(rest, scores, control);
         }
         self.evaluate(
             prompt.tokens.get(kept..).unwrap_or_default(),
             scores,
-            cancelled,
+            control,
         )
     }
 
-    /// Appends `tokens` to the memory, in pieces the backend takes.
+    /// Appends `tokens` to the memory, in pieces the backend takes, each when `control` lets
+    /// it.
     fn evaluate(
         &mut self,
         tokens: &[Token],
         scores: bool,
-        cancelled: &dyn Fn() -> bool,
+        control: &dyn Control,
     ) -> Result<(), LlmError> {
         let Some(mut held) = self.held.take() else {
             return Err(LlmError::Failed {
@@ -245,17 +254,23 @@ impl<B: Backend> Engine<B> {
         };
         // From here on `held` is `None` until all of it is in: a call that is cut off leaves
         // the memory unknown, and the next one starts from the saved state or from nothing.
-        let pieces = tokens.chunks(self.backend.batch_tokens().max(1));
+        let pieces = pieces(tokens, self.backend.batch_tokens());
         let last = pieces.len();
-        for (i, piece) in pieces.enumerate() {
-            if cancelled() {
+        for (i, piece) in pieces.into_iter().enumerate() {
+            if let Err(cancelled) = control.before(piece.len()) {
                 // Between two pieces the memory is still known.
                 self.held = Some(held);
-                return Err(LlmError::Cancelled);
+                return Err(cancelled);
             }
             let scores = scores && i + 1 == last;
-            match self.backend.evaluate(piece, held.len(), scores, cancelled) {
-                Ok(()) => held.extend_from_slice(piece),
+            let evaluated = self
+                .backend
+                .evaluate(piece, held.len(), scores, &|| control.cancelled());
+            match evaluated {
+                Ok(()) => {
+                    control.after(piece.len());
+                    held.extend_from_slice(piece);
+                }
                 Err(e) => {
                     // A memory that can forget its tail is known again without it.
                     if self.reuse == PrefixReuse::Truncate && self.backend.truncate(held.len()) {
@@ -271,6 +286,17 @@ impl<B: Backend> Engine<B> {
         self.held = Some(held);
         Ok(())
     }
+}
+
+/// Cuts `tokens` into as few pieces of at most `most` as there can be, all about as long. A
+/// short piece at the end would cost far more for each of its tokens than the others: below
+/// 32 tokens llama.cpp does not use Accelerate.
+fn pieces(tokens: &[Token], most: usize) -> Vec<&[Token]> {
+    let count = tokens.len().div_ceil(most.max(1));
+    let end = |i: usize| tokens.len() * i / count;
+    (0..count)
+        .filter_map(|i| tokens.get(end(i)..end(i + 1)))
+        .collect()
 }
 
 /// How many tokens two sequences have in common at their start.
@@ -292,6 +318,7 @@ fn too_long(prompt: usize, limit: usize) -> LlmError {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::time::Duration;
 
     use super::*;
     use crate::fake::{Fake, BATCH};
@@ -299,8 +326,27 @@ mod tests {
     use crate::types::Template;
 
     const SYSTEM: &str = "You are Jarvis. You operate the phone one action at a time.";
-    const NEVER: &dyn Fn() -> bool = &|| false;
+    const NEVER: &dyn Control = &|| false;
     const BOTH: [PrefixReuse; 2] = [PrefixReuse::Truncate, PrefixReuse::SavedState];
+
+    /// The question alone, for tests that need no pacing.
+    impl<F: Fn() -> bool> Control for F {
+        fn cancelled(&self) -> bool {
+            self()
+        }
+        fn begins(&self, _: Phase, _: usize, _: usize) {}
+        fn before(&self, _: usize) -> Result<(), LlmError> {
+            if self() {
+                Err(LlmError::Cancelled)
+            } else {
+                Ok(())
+            }
+        }
+        fn after(&self, _: usize) {}
+        fn waited(&self) -> Duration {
+            Duration::ZERO
+        }
+    }
 
     fn engine(reuse: PrefixReuse) -> Engine<Fake> {
         with_template(Template::ChatMl, reuse, 512)
@@ -669,6 +715,25 @@ mod tests {
                 assert_eq!(counted(&mut e, &ask("two")).0.text, "two");
             }
         }
+    }
+
+    #[test]
+    fn a_prompt_is_cut_into_few_pieces_of_about_the_same_length() {
+        let tokens: Vec<Token> = (0..2_000).collect();
+        for (length, lengths) in [
+            (0, vec![]),
+            (1, vec![1]),
+            (512, vec![512]),
+            (513, vec![256, 257]),
+            (530, vec![265, 265]),
+            (1_500, vec![500, 500, 500]),
+            (1_537, vec![384, 384, 384, 385]),
+        ] {
+            let cut = pieces(&tokens[..length], 512);
+            assert_eq!(cut.iter().map(|p| p.len()).collect::<Vec<_>>(), lengths);
+            assert_eq!(cut.concat(), tokens[..length], "in order, none lost");
+        }
+        assert_eq!(pieces(&tokens[..3], 0).len(), 3);
     }
 
     #[test]

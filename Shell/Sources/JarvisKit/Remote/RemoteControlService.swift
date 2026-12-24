@@ -71,6 +71,30 @@ public struct RemotePairingOffer: Sendable, Equatable, CustomStringConvertible, 
     public var customMirror: Mirror { Mirror(self, children: ["expiresAtMs": expiresAtMs], displayStyle: .struct) }
 }
 
+/// How a pairing code came to its end, for the sheet that showed it.
+public enum RemotePairingEnd: Sendable, Equatable {
+    /// A device used it and the owner confirmed it.
+    case paired
+    /// A device used it and was removed, or was not confirmed in time.
+    case removed
+    /// Nobody used it in time.
+    case expired
+
+    /// `before`: the ids of the devices that were paired when the code was shown. `waited`: a
+    /// device has waited for the owner's confirmation since.
+    public init(before: Set<String>, now: [DeviceInfo], waited: Bool) {
+        self = now.contains { !before.contains($0.id) } ? .paired : waited ? .removed : .expired
+    }
+
+    public var text: String {
+        switch self {
+        case .paired: "Done. The code no longer works."
+        case .removed: "That device is not paired. Close this and tap Pair a device for a new code."
+        case .expired: "This code has expired. Close this and tap Pair a device for a new one."
+        }
+    }
+}
+
 /// Remote control on the phone: the core's `JarvisRemoteHub` plus the IO it needs.
 ///
 /// - **Effects in order, persistence first.** Every hub call goes through one FIFO inbox;
@@ -96,7 +120,14 @@ public struct RemotePairingOffer: Sendable, Equatable, CustomStringConvertible, 
 ///   category and the request on screen are checked too, and an approval also needs
 ///   `remotelyApprovable(category:)` and a request that is not `phoneOnly` (thirteenth review).
 /// - **Lifecycle.** Off by default; on starts the listener and a tick timer; off stops both
-///   and drops the hub. A poisoned hub is rebuilt from the secret store.
+///   and drops the hub. A poisoned hub is rebuilt from the secret store. A hub that was just
+///   loaded is told what it cannot know: the task that runs (and the device it belongs to)
+///   and the question on the screen. When the saved state cannot be loaded, nothing listens.
+/// - **Where a device finds the phone again.** The listener asks for the port it had last
+///   time (`portKey`), so an address a device knows stays right when Jarvis starts again. What
+///   the phone announces on the network carries a mark that only its own devices recognise
+///   (`JarvisRemoteHub.announcement`; a new one at every start and when a device comes or
+///   goes), so one that does not find the phone where it was finds it anyway.
 /// - **Live view stream.** `feedLiveView(_:_:)` is the phone's one FFI call per driver
 ///   update while remote control is on (`JarvisViewer.feedAndStream`: feeds the Live view
 ///   and hands the hub its timeline); the frames it returns go out through the same ordered
@@ -117,6 +148,9 @@ public final class RemoteControlService {
     }
 
     public static let secretKey = "remote-hub"
+    /// The port the listener had last. Not a secret; it is kept where the hub's state is,
+    /// because the two are read at the same moment.
+    public static let portKey = "remote-port"
 
     public private(set) var status: Status = .off
     public private(set) var devices: [DeviceInfo] = []
@@ -172,7 +206,8 @@ public final class RemoteControlService {
 
     private enum Input {
         case hub(@MainActor (any JarvisRemoteHubProtocol) throws -> [HubEffect])
-        case confirmRequested(ConfirmRequest)
+        /// `prompt`: the id of the prompt it belongs to, when that is known already.
+        case confirmRequested(ConfirmRequest, prompt: Int?)
         case confirmResolved(approved: Bool)
         case local(LocalEvent)
     }
@@ -188,7 +223,11 @@ public final class RemoteControlService {
     /// The highest broker prompt id already bound to a hub request (or shown before remote
     /// control started): a later request binds only to a newer prompt.
     private var boundPromptId = 0
+    /// The latest screen the running task was given, `nil` before the first one and while
+    /// none may be sent.
     private var lastScreen: Screen?
+    /// The devices the announcement was last made for.
+    private var announcedFor: Set<String>?
     private var lastCatalog: (skills: [CatalogEntry], workflows: [CatalogEntry])?
 
     public init(
@@ -253,24 +292,34 @@ public final class RemoteControlService {
         if observer == nil {
             observer = center.observe { [weak self] event in self?.taskEvent(event) }
         }
-        // Prompts shown before remote control started were never announced to the hub.
-        boundPromptId = max(boundPromptId, desk.latestPromptId)
-        lastCatalog = nil
-        refreshCatalog()
-        if let session = center.session, session.origin.workflow == nil {
-            enqueue(.local(.sessionStarted(taskId: session.origin.remoteTaskId)))
-        } else if let workflow = center.workflow {
-            enqueue(.local(.sessionStarted(taskId: workflow.origin.remoteTaskId)))
-        }
+        // Nothing of a task that ran while remote control was off was seen here.
+        lastScreen = nil
+        tellHubWhatRuns()
     }
 
-    /// Makes and starts a transport and the task that consumes its events. Every `.received`
-    /// is acknowledged to the transport that produced it (`consumed`) once it was handled.
+    /// Tells a hub that was just loaded what it cannot know: what a device may run, the task
+    /// that runs and whose it is, and the question on the screen.
+    private func tellHubWhatRuns() {
+        lastCatalog = nil
+        refreshCatalog()
+        let question = desk.pendingConfirmation
+        // A question asked later is never taken for a prompt from before.
+        boundPromptId = max(boundPromptId, desk.latestPromptId)
+        // A start that Jarvis still looks at is told when it begins, like any other.
+        guard let origin = center.runningOrigin, origin.workflow == nil else { return }
+        enqueue(.local(.sessionStarted(taskId: origin.remoteTaskId, deviceId: origin.remoteDeviceId)))
+        if let question { enqueue(.confirmRequested(question.request, prompt: question.id)) }
+    }
+
+    /// Makes and starts a transport, on the port of last time when it is free, and the task
+    /// that consumes its events. Every `.received` is acknowledged to the transport that
+    /// produced it (`consumed`) once it was handled.
     private func startTransport() {
         let transport = makeTransport()
         self.transport = transport
         status = .starting
-        let events = transport.start()
+        renewAnnouncement()
+        let events = transport.start(port: storedPort)
         consumer = Task { @MainActor [weak self] in
             for await event in events {
                 self?.handle(event)
@@ -278,6 +327,30 @@ public final class RemoteControlService {
             }
         }
     }
+
+    private var storedPort: UInt16? {
+        guard let text = try? secrets.read(Self.portKey), let port = UInt16(text), port > 0 else { return nil }
+        return port
+    }
+
+    /// The listener has `port`: asked for again at the next start. If it cannot be stored, a
+    /// device finds the phone by its announcement.
+    private func keepPort(_ port: UInt16) {
+        guard port != storedPort else { return }
+        try? secrets.write(Self.portKey, String(port))
+    }
+
+    /// Gives the announcement a new mark: at each start of the listener, and when a device
+    /// came or went (a removed one recognises the phone no longer). Without fresh random
+    /// bytes the phone is announced without a mark.
+    private func renewAnnouncement() {
+        guard let hub, let transport else { return }
+        announcedFor = knownDevices
+        let entropy = try? random.bytes(count: Int(remoteMinEntropyLen()))
+        transport.announce(entropy.flatMap { try? hub.announcement(entropy: $0) })
+    }
+
+    private var knownDevices: Set<String> { Set(devices.map(\.id) + pendingDevices.map(\.device.id)) }
 
     /// Stops the transport only (the hub stays): its connections are closed and the hub is
     /// told so.
@@ -327,22 +400,28 @@ public final class RemoteControlService {
     }
 
     private func stop() {
-        guard let hub else {
-            if case .storeProblem = status {} else { status = .off }
-            return
-        }
-        for id in open.sorted() {
-            if let effects = try? hub.connectionClosed(connId: id, nowMs: clock()) { carryOut(effects, closing: true) }
-        }
-        // A change not saved yet gets one last try before the hub is dropped.
-        if changesUnsaved {
-            changesUnsaved = false
-            if let json = try? hub.toJson(), (try? secrets.write(Self.secretKey, json)) != nil {
-                if lastError == Self.unsavedMessage { lastError = nil }
-            } else {
-                lastError = "Changes could not be saved before remote control was turned off; the state saved last will load."
+        if let hub {
+            for id in open.sorted() {
+                if let effects = try? hub.connectionClosed(connId: id, nowMs: clock()) { carryOut(effects, closing: true) }
+            }
+            // A change not saved yet gets one last try before the hub is dropped.
+            if changesUnsaved {
+                changesUnsaved = false
+                if let json = try? hub.toJson(), (try? secrets.write(Self.secretKey, json)) != nil {
+                    if lastError == Self.unsavedMessage { lastError = nil }
+                } else {
+                    lastError = "Changes could not be saved before remote control was turned off; the state saved last will load."
+                }
             }
         }
+        hub = nil
+        shutDown()
+        // Why the saved state could not be used stays on the screen.
+        if case .storeProblem = status {} else { status = .off }
+    }
+
+    /// Ends everything that listens, sends or waits, whether or not there is a hub.
+    private func shutDown() {
         consumer?.cancel()
         ticker?.cancel()
         consumer = nil
@@ -360,10 +439,11 @@ public final class RemoteControlService {
         watching = []
         pairing = nil
         hubConfirm = nil
+        lastScreen = nil
+        announcedFor = nil
         inbox = []
         ready = []
-        self.hub = nil
-        status = .off
+        changesUnsaved = false
     }
 
     // MARK: - Owner actions
@@ -418,9 +498,13 @@ public final class RemoteControlService {
 
     /// Removes a device at once (a paired one, or one waiting for confirmation): its key is
     /// forgotten, its connections close and the task it asked for stops (never one the
-    /// owner started).
+    /// owner or another device started).
     public func revoke(deviceId: String) throws {
+        guard isOn else { throw RemoteControlError.off }
         let pending = pendingDevices.first { $0.device.id == deviceId }
+        // Here and not only through the hub's effects: they end at a write the Keychain
+        // refused. The task's own origin says whose it is.
+        defer { stopWhatRuns { $0.remoteDeviceId == deviceId } }
         try ownerAction { try $0.revokeDevice(nowMs: self.clock(), deviceId: deviceId) }
         if let pending {
             note("Removed \u{201C}\(pending.device.name)\u{201D} before it was confirmed", device: nil, warning: false)
@@ -483,6 +567,14 @@ public final class RemoteControlService {
         return streamed.changed
     }
 
+    /// The phone's Live view is a new, empty one (`viewer`): a run begins, or the owner has
+    /// dismissed the last. The hub's copy of the old one goes with it: a device that watches
+    /// loses that picture now, and one that starts to watch later never gets it.
+    public func resetLiveView(to viewer: LiveViewModel) {
+        // An event no viewer takes anything from.
+        if isOn { feedLiveView(viewer, .reply("")) }
+    }
+
     /// The transport wrote `count` bytes of a connection's frames: reported to the hub
     /// (coalesced per connection) through the inbox; frames waiting for room follow.
     private func reportWritten(_ id: UInt64, _ count: Int) {
@@ -536,8 +628,9 @@ public final class RemoteControlService {
     private func handle(_ event: RemoteTransportEvent) {
         guard hub != nil else { return }
         switch event {
-        case .listening(let detail):
+        case .listening(let detail, let port):
             status = .listening(detail)
+            if let port { keepPort(port) }
         case .failed(let why):
             status = .failed(why)
         case .opened(let id):
@@ -616,9 +709,11 @@ public final class RemoteControlService {
                     carryOut(try call(hub))
                 case .local(let event):
                     carryOut(try hub.localEvent(nowMs: clock(), event: event))
-                case .confirmRequested(let request):
+                case .confirmRequested(let request, let prompt):
                     let effects = try hub.localEvent(nowMs: clock(), event: .confirmRequested(request: request))
-                    if let id = try hub.pendingRequestId() { hubConfirm = (id, request, bindPrompt(for: request)) }
+                    if let id = try hub.pendingRequestId() {
+                        hubConfirm = (id, request, prompt ?? bindPrompt(for: request))
+                    }
                     carryOut(effects)
                 case .confirmResolved(let approved):
                     guard let pending = hubConfirm else { break }
@@ -635,12 +730,24 @@ public final class RemoteControlService {
     }
 
     /// Carries out `effects` in order. `storeChanged` is written before anything after it;
-    /// if that write fails, only `close` effects still run and every connection is closed.
+    /// if that write fails, every connection is closed, and of what follows only the closes
+    /// and the stop of a task are carried out: nothing is sent and nothing starts.
     private func carryOut(_ effects: [HubEffect], closing: Bool = false) {
         var persistFailed = false
         for effect in effects {
             if persistFailed {
-                if case .close(let id, _) = effect { closeConnection(id) }
+                switch effect {
+                case .close(let id, _):
+                    closeConnection(id)
+                case .cancelTask(_, let taskId):
+                    stopWhatRuns { $0.remoteTaskId == taskId }
+                case .startTask(let taskId, _, _), .runSkill(let taskId, _, _, _), .runWorkflow(let taskId, _, _):
+                    // Not started, and said so: the hub would otherwise wait for this task and
+                    // refuse every other one as busy.
+                    enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(Self.unsavedMessage))))
+                default:
+                    break
+                }
                 continue
             }
             switch effect {
@@ -685,7 +792,8 @@ public final class RemoteControlService {
                     enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(refusal.description))))
                 }
             case .cancelTask(_, let taskId):
-                cancel(taskId: taskId)
+                // Only what `taskId` names (`nil`: the owner's own task or workflow).
+                stopWhatRuns { $0.remoteTaskId == taskId }
             case .decide(let requestId, let approved, let category, let deviceId):
                 decide(requestId: requestId, approved: approved, category: category, deviceId: deviceId)
             case .devicePaired(let device):
@@ -742,11 +850,11 @@ public final class RemoteControlService {
         }
     }
 
-    /// Cancels only what `taskId` names (`nil`: the owner's own task or workflow).
-    private func cancel(taskId: UInt64?) {
+    /// Stops the workflow or the task that runs, if it `belongs` to whom this is about.
+    private func stopWhatRuns(_ belongs: (TaskOrigin) -> Bool) {
         if let workflow = center.workflow {
-            if workflow.origin.remoteTaskId == taskId { runner.cancel() }
-        } else if let session = center.session, session.origin.workflow == nil, session.origin.remoteTaskId == taskId {
+            if belongs(workflow.origin) { runner.cancel() }
+        } else if let session = center.session, belongs(session.origin) {
             center.cancelSession()
         }
     }
@@ -794,7 +902,7 @@ public final class RemoteControlService {
         case .sessionStarted(let session):
             lastScreen = nil
             if session.origin.workflow == nil {
-                enqueue(.local(.sessionStarted(taskId: session.origin.remoteTaskId)))
+                enqueue(.local(.sessionStarted(taskId: session.origin.remoteTaskId, deviceId: session.origin.remoteDeviceId)))
             }
         case .session(_, .update(let update)):
             switch update {
@@ -807,6 +915,11 @@ public final class RemoteControlService {
                 lastScreen = observation.deviceLocked ? nil : observation.screen
             case .effectCompleted(.observe, .observedRunnerText(let snapshot)):
                 lastScreen = snapshot.deviceLocked ? nil : (try? parseRunnerTextToScreen(snapshot: snapshot))
+            case .effectCompleted(.confirm, .deviceLocked):
+                // The driver gave the question up, and its prompt has left the phone: the
+                // devices lose it too. After the unlock it is asked anew, under a new id.
+                lastScreen = nil
+                enqueue(.confirmResolved(approved: false))
             case .effectCompleted(_, .deviceLocked):
                 lastScreen = nil
             case .progress(let progress):
@@ -817,7 +930,10 @@ public final class RemoteControlService {
                 if withheld { lastScreen = nil }
                 enqueue(.local(.progress(progress: progress, screen: withheld ? nil : lastScreen)))
             case .confirmationPending(let request):
-                enqueue(.confirmRequested(request))
+                // Not when the hub was told already (`tellHubWhatRuns`, while this was on its way).
+                if let known = hubConfirm, known.request == request, let prompt = known.promptId,
+                   desk.pendingConfirmation?.id == prompt { break }
+                enqueue(.confirmRequested(request, prompt: nil))
             case .effectCompleted(.confirm, let decision):
                 let approved = if case .userDecision(approved: true, _) = decision { true } else { false }
                 enqueue(.confirmResolved(approved: approved))
@@ -827,6 +943,7 @@ public final class RemoteControlService {
         case .session:
             break
         case .sessionFinished(let session, let outcome):
+            lastScreen = nil
             enqueue(.confirmResolved(approved: false))
             if session.origin.workflow == nil {
                 enqueue(.local(.sessionFinished(taskId: session.origin.remoteTaskId, outcome: outcome.outcome)))
@@ -842,7 +959,7 @@ public final class RemoteControlService {
                 enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(block.sentence.text))))
             }
         case .workflowStarted(let slot):
-            enqueue(.local(.sessionStarted(taskId: slot.origin.remoteTaskId)))
+            enqueue(.local(.sessionStarted(taskId: slot.origin.remoteTaskId, deviceId: slot.origin.remoteDeviceId)))
         case .workflowFinished(let slot, let outcome):
             enqueue(.local(.sessionFinished(taskId: slot.origin.remoteTaskId, outcome: Self.outcome(outcome))))
         }
@@ -893,9 +1010,9 @@ public final class RemoteControlService {
         lastError = "Remote control restarted after an internal error; devices reconnect by themselves."
         note("Remote control restarted after an internal error", device: nil, warning: true)
         if loadHub() {
-            lastCatalog = nil
-            refreshCatalog()
+            tellHubWhatRuns()
         } else {
+            // Nothing listens for a hub that is not there.
             stop()
         }
     }
@@ -927,6 +1044,7 @@ public final class RemoteControlService {
             for (conn, device) in connected where (try? hub.isWatching(connId: conn)) == true { now.insert(device) }
         }
         watching = now
+        if hub != nil, knownDevices != announcedFor { renewAnnouncement() }
     }
 
     private func changed() { onChange?() }

@@ -39,6 +39,9 @@ impl InProcessModel {
                 .to_owned(),
             e => format!("{}: {e}", path.display()),
         })?;
+        // On a phone the engine rests now and then, because iOS ends an app that uses too much
+        // of the processor in the background. Nobody does that here.
+        model.set_in_front(true);
         Ok(Self {
             model,
             temperature: 0.0,

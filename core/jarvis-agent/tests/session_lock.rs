@@ -242,9 +242,9 @@ fn search_session() -> Session {
     )
 }
 
-#[test]
-fn lock_part_way_through_an_action_leaves_its_result_unknown_and_learns_nothing() {
-    let mut s = search_session();
+/// The typing up to its text, which the runner refuses because the phone is locked: only the
+/// focusing tap ran.
+fn text_refused_by_the_lock(s: &mut Session) -> String {
     s.step(ev(10, Event::Start));
     expect_infer(s.step(ev(20, observed(search_screen(false, None)))));
     let idx = index_of(&search_screen(false, None), "Search");
@@ -268,25 +268,91 @@ fn lock_part_way_through_an_action_leaves_its_result_unknown_and_learns_nothing(
             }),
         })
     );
-    // The tap ran, the typing was refused: the action is half done.
     expect_wait(&s.step(ev(50, Event::ActResult(RunnerResult::device_locked()))));
     assert_eq!(s.progress().step, 1, "part of it ran: no refund");
     s.step(ev(60, Event::DeviceUnlocked));
+    typed
+}
+
+/// A typing whose text was refused is not half done: the field was tapped, nothing of the
+/// text is in it. (Before: "it may or may not have happened" and nothing learned, as after a
+/// command that was interrupted; a refused command was not carried out, so there is nothing
+/// to be unsure about.)
+#[test]
+fn text_refused_by_the_lock_is_not_typed_and_is_typed_afterwards_unasked() {
+    let mut s = search_session();
+    let typed = text_refused_by_the_lock(&mut s);
     let r = expect_infer(s.step(ev(70, observed(search_screen(true, None)))));
     assert!(
-        r.user.contains("it may or may not have happened"),
+        r.user
+            .contains("not done: the phone locked before anything was typed"),
         "{}",
         r.user
     );
-    // The model finishes the job; the session succeeds but its recording is not trusted.
-    let retype = format!(r#"{{"action":"type","element":{idx},"text":"milk"}}"#);
-    assert!(matches!(s.step(ev(80, model(&retype))), Effect::Act(_)));
+    // The model types it now: no question whether it may already be there.
+    assert!(matches!(s.step(ev(80, model(&typed))), Effect::Act(_)));
     assert!(matches!(
         s.step(ev(90, Event::ActResult(RunnerResult::ok()))),
         Effect::Observe { .. }
     ));
     expect_infer(s.step(ev(100, observed(search_screen(true, Some("milk"))))));
     let o = finished(s.step(ev(110, model(r#"{"action":"done","summary":"typed"}"#))));
+    assert_eq!(o.status, OutcomeStatus::Success);
+    let mem = s.into_memory();
+    assert_eq!(mem.flows.len(), 1, "the recording lacks nothing");
+    let entry = mem.log.entries().last().unwrap();
+    assert_eq!(entry.lock_waits, 1);
+    assert_eq!(entry.locked_ms, 10);
+}
+
+#[test]
+fn lock_part_way_through_an_action_leaves_its_result_unknown_and_learns_nothing() {
+    let mut s = search_session();
+    let before = search_screen(false, Some("milk"));
+    s.step(ev(10, Event::Start));
+    expect_infer(s.step(ev(20, observed(before.clone()))));
+    let clear = format!(
+        r#"{{"action":"clear","element":{}}}"#,
+        index_of(&before, "Search")
+    );
+    assert!(matches!(
+        s.step(ev(30, model(&clear))),
+        Effect::Act(RunnerCommand::Tap { .. })
+    ));
+    s.step(ev(40, Event::ActResult(RunnerResult::ok())));
+    let delete = |e: &Effect| {
+        matches!(
+            e,
+            Effect::Act(RunnerCommand::PressKey {
+                key: jarvis_proto::Key::Delete,
+                ..
+            })
+        )
+    };
+    let e = s.step(ev(45, observed(search_screen(true, Some("milk")))));
+    assert!(delete(&e), "{e:?}");
+    let e = s.step(ev(46, Event::ActResult(RunnerResult::ok())));
+    assert!(delete(&e), "{e:?}");
+    // One Delete ran, the second was refused: the action is half done.
+    expect_wait(&s.step(ev(50, Event::ActResult(RunnerResult::device_locked()))));
+    assert_eq!(s.progress().step, 1, "part of it ran: no refund");
+    s.step(ev(60, Event::DeviceUnlocked));
+    let r = expect_infer(s.step(ev(70, observed(search_screen(true, Some("mil"))))));
+    assert!(
+        r.user.contains("it may or may not have happened"),
+        "{}",
+        r.user
+    );
+    // The model goes on; the session succeeds but its recording is not trusted.
+    let idx = index_of(&search_screen(true, Some("mil")), "Cancel");
+    let cancel = format!(r#"{{"action":"tap","element":{idx}}}"#);
+    assert!(matches!(s.step(ev(80, model(&cancel))), Effect::Act(_)));
+    assert!(matches!(
+        s.step(ev(90, Event::ActResult(RunnerResult::ok()))),
+        Effect::Observe { .. }
+    ));
+    expect_infer(s.step(ev(100, observed(search_screen(false, None)))));
+    let o = finished(s.step(ev(110, model(r#"{"action":"done","summary":"cleared"}"#))));
     assert_eq!(o.status, OutcomeStatus::Success);
     let mem = s.into_memory();
     assert!(
@@ -480,7 +546,7 @@ fn call_approved(s: &mut Session, now: u64, call: &str) -> Effect {
 }
 
 #[test]
-fn a_tool_result_while_locked_is_recorded_a_missing_one_is_unknown() {
+fn a_tool_result_while_locked_is_recorded_a_missing_one_is_unanswered() {
     let call = r#"{"action":"call_tool","name":"note","args":{"text":"hi"}}"#;
     let mut s = session();
     thinking(&mut s);
@@ -495,6 +561,7 @@ fn a_tool_result_while_locked_is_recorded_a_missing_one_is_unknown() {
             ok: true,
             output: "saved".into(),
             error: None,
+            unanswered: false,
         }),
     )));
     s.step(ev(60, Event::DeviceUnlocked));
@@ -529,6 +596,7 @@ fn a_tool_result_while_locked_is_recorded_a_missing_one_is_unknown() {
             ok: true,
             output: String::new(),
             error: None,
+            unanswered: false,
         }),
     )));
     assert!(o.summary.starts_with("protocol error"));

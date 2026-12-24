@@ -94,7 +94,10 @@ struct RemoteControlTests {
         let r = RemoteHarness(
             "remote-lock-screen",
             rules: ScriptedOwner.Rules(approve: [.firstUse], decline: [.systemSetting, .delete, .sendMessage], yes: true),
-            demoRunner: { _, _ in phone }
+            demoRunner: { _, _ in phone },
+            // The run looks for the unlock three times. Every 2 s, as in the app, that alone
+            // took 6 of the 10 s the wait below allows, and a busy machine used up the rest.
+            configuration: RemoteHarness.quickLockChecks
         )
         defer { r.cleanUp() }
         let paired = try await r.pairDevice("Test Mac")
@@ -106,7 +109,9 @@ struct RemoteControlTests {
         try await Task.sleep(for: .milliseconds(50))
         let mark = paired.messages.count
         try paired.send(.startTask(text: "Turn off Wi-Fi"))
-        _ = try await paired.waitForMessage(after: mark, where: isFinished)
+        // The three lock polls take 6 s by themselves, and in the whole suite the main actor is
+        // shared with hundreds of tests: the usual limit of 10 s was missed there by chance.
+        _ = try await paired.waitForMessage(after: mark, timeout: .seconds(40), where: isFinished)
         var texts: [String] = []
         var sawProgress = false
         for m in paired.messages.dropFirst(mark) {

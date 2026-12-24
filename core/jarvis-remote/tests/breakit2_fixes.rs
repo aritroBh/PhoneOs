@@ -64,15 +64,20 @@ fn a_confirming_failure_dropped_with_an_error_is_written_by_the_next_call() {
     let mut rig = Rig::new();
     let (_l, _owner) = rig.pair("Owner Mac");
     let (_p, pending) = rig.pair_pending("Other Mac");
-    // The pending device runs out of time; the owner taps Confirm just after: refused,
-    // and the removal (asked for by the expiry inside that call) is asked for again.
+    // The pending device runs out of time; the owner taps Confirm just after: refused.
+    // Before (REM-13): the refused call removed the device, dropped what the removal asked
+    // for with the error, and marked the store dirty so that at least the write was asked
+    // for again. Now a refused call changes nothing, so there is nothing to ask again: the
+    // next call removes the device and asks for the write itself.
     rig.now += jarvis_remote::PENDING_CONFIRM_TTL_MS + 1;
+    let before = rig.hub.to_json();
     assert_eq!(
         rig.hub.confirm_device(pending.device_id, rig.now),
         Err(HubError::UnknownDevice)
     );
-    assert!(rig.hub.store_dirty());
+    assert_eq!(*rig.hub.to_json(), *before, "removed without a write");
     assert!(rig.hub.tick(rig.now).contains(&HubEffect::StoreChanged));
+    assert!(rig.hub.pending_devices().is_empty());
 }
 
 #[test]

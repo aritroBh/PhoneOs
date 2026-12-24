@@ -220,6 +220,7 @@ fn drive_with(
                 ok: true,
                 output: "ok".into(),
                 error: None,
+                unanswered: false,
             }),
             Effect::Confirm(_) => Event::phone_decision(false),
             Effect::AskUser { .. } => {

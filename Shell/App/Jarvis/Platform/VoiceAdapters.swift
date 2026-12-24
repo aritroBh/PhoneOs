@@ -74,10 +74,13 @@ enum MicrophoneError: LocalizedError {
 /// is expected end the current recognition with a failure (`onFailure`), which the core
 /// retries.
 final class Microphone: @unchecked Sendable {
-    private let engine = AVAudioEngine()
+    /// Made for the first recognition, not with Jarvis's launch: Ask is drawn without the phone's
+    /// audio. Guarded by `engineLock`.
+    private var made: AVAudioEngine?
     /// Guards `request` and `onFailure` only. Taken by the tap callback with `try()`.
     private let lock = NSLock()
-    /// Serializes the engine calls of `start` and `stop`. Never taken by the tap callback.
+    /// Serializes the engine calls of `start` and `stop`. Never taken by the tap callback, and
+    /// not held while a failure is reported (whoever hears of it calls `stop`).
     private let engineLock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     /// Called (once) when the engine stops under the current request.
@@ -86,12 +89,17 @@ final class Microphone: @unchecked Sendable {
     /// While a request is fed: checks every second that the engine still runs (M2).
     private var watchdog: DispatchSourceTimer?
 
-    init() {
+    /// The engine; `engineLock` is held.
+    private func engine() -> AVAudioEngine {
+        if let made { return made }
+        let engine = AVAudioEngine()
         observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
         ) { [weak self] _ in
             self?.fail("The audio input changed.")
         }
+        made = engine
+        return engine
     }
 
     deinit {
@@ -104,6 +112,7 @@ final class Microphone: @unchecked Sendable {
                onFailure: @escaping @Sendable (String) -> Void) throws {
         engineLock.lock()
         defer { engineLock.unlock() }
+        let engine = engine()
         let input = engine.inputNode
         // With no usable input (a simulator host without a microphone, a route that just
         // went away) the format has no rate or channels, and installing a tap with it
@@ -158,8 +167,8 @@ final class Microphone: @unchecked Sendable {
         watchdog?.cancel()
         watchdog = nil
         // Outside `lock`: these wait for a tap callback in flight (see M3 above).
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        made?.inputNode.removeTap(onBus: 0)
+        made?.stop()
     }
 
     /// The engine stopped under the current request: it ends with a failure.
@@ -184,7 +193,8 @@ final class Microphone: @unchecked Sendable {
     /// A tap is expected (a recognition is being fed) but the engine is not running.
     func checkRunning() {
         let expected = lock.withLock { request != nil }
-        if expected && !engine.isRunning { fail("The microphone stopped.") }
+        let isRunning = engineLock.withLock { made?.isRunning == true }
+        if expected && !isRunning { fail("The microphone stopped.") }
     }
 }
 
@@ -482,7 +492,8 @@ final class ForegroundWakeWord: WakeWordDetecting, @unchecked Sendable {
 
 /// `AVSpeechSynthesizer`; every utterance's end (finished or cancelled) is reported by id.
 final class SystemSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynthesizerDelegate, @unchecked Sendable {
-    private let synthesizer = AVSpeechSynthesizer()
+    /// Made for the first words, not with Jarvis's launch. Used on the main actor only.
+    @MainActor private var made: AVSpeechSynthesizer?
     private let stream: AsyncStream<UInt64>
     private let sink: AsyncStream<UInt64>.Continuation
     private let lock = NSLock()
@@ -491,9 +502,16 @@ final class SystemSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynth
     override init() {
         (stream, sink) = AsyncStream.makeStream(of: UInt64.self)
         super.init()
+    }
+
+    @MainActor private func synthesizer() -> AVSpeechSynthesizer {
+        if let made { return made }
+        let synthesizer = AVSpeechSynthesizer()
         synthesizer.delegate = self
         // The app's audio session is used as configured (`AudioSessionCoordinator`).
         synthesizer.usesApplicationAudioSession = true
+        made = synthesizer
+        return synthesizer
     }
 
     func events() -> AsyncStream<UInt64> { stream }
@@ -505,12 +523,12 @@ final class SystemSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynth
             let utterance = AVSpeechUtterance(string: text)
             utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
             lock.withLock { ids[ObjectIdentifier(utterance)] = id }
-            synthesizer.speak(utterance)
+            synthesizer().speak(utterance)
         }
     }
 
     func stopSpeaking() async {
-        _ = await MainActor.run { synthesizer.stopSpeaking(at: .immediate) }
+        _ = await MainActor.run { made?.stopSpeaking(at: .immediate) }
     }
 
     func playCue(_ cue: VoiceCueSound) async {

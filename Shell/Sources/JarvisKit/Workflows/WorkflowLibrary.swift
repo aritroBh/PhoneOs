@@ -172,9 +172,10 @@ public final class WorkflowLibrary: Sendable {
         }
     }
 
-    /// Warnings for a form that is not saved yet.
+    /// Warnings for a form that is not saved yet, for the workflow that saving it would make.
     public func warnings(for draft: WorkflowDraft) -> [String] {
-        warnings(for: Workflow(id: draft.id ?? "draft", name: draft.name, enabled: draft.enabled, trigger: draft.trigger.core,
+        let draft = draft.withKnownValues(of: skills.skills)
+        return warnings(for: Workflow(id: draft.id ?? "draft", name: draft.name, enabled: draft.enabled, trigger: draft.trigger.core,
                                steps: draft.coreSteps, onFailure: draft.onFailure, createdMs: 0, updatedMs: 0,
                                runs: 0, lastRunMs: nil, lastOutcome: nil))
     }
@@ -203,14 +204,16 @@ public final class WorkflowLibrary: Sendable {
         }
     }
 
-    /// The workflow a Shortcuts automation names: its external key first, then its id, then
-    /// its name (ignoring case). Disabled workflows are not found by key (the core skips them).
+    /// The workflow a Shortcuts automation names: its external key first, then its name
+    /// (ignoring case), then its id (no screen shows ids, and one keeps a name its workflow no
+    /// longer has). One that is off counts as not there: it must not hide another that is on.
     public func find(_ key: String) -> Workflow? {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if let byKey = forExternal(key: trimmed).first { return byKey }
-        if let byId = workflow(id: trimmed) { return byId }
-        return workflows.first { $0.name.compare(trimmed, options: [.caseInsensitive]) == .orderedSame }
+        let on = workflows.filter(\.enabled)
+        return on.first { $0.name.compare(trimmed, options: [.caseInsensitive]) == .orderedSame }
+            ?? on.first { $0.id == trimmed }
     }
 
     public static let unreadableAnswer = "Jarvis cannot read its workflows until the phone has been unlocked once."
@@ -270,6 +273,7 @@ public final class WorkflowLibrary: Sendable {
     @discardableResult
     public func save(_ draft: WorkflowDraft) throws -> Workflow {
         let nowMs = self.nowMs
+        let draft = draft.withKnownValues(of: skills.skills)
         return try mutate { store in
             let id: String
             if let given = draft.id {
@@ -328,6 +332,23 @@ public final class WorkflowLibrary: Sendable {
 
     // MARK: - Internals
 
+    /// The snapshot as it would be saved.
+    func snapshotJSON() throws -> String {
+        try state.withLock { s in
+            do { return try s.store.toJson() } catch { throw WorkflowLibraryError(core: error) }
+        }
+    }
+
+    /// As `SkillLibrary.whileReplaced`. `body` may take the skill library's lock (lock order).
+    func whileReplaced<T: Sendable>(_ body: (_ snapshot: String) throws -> T) throws -> T {
+        try state.withLock { s in
+            if let blocked = s.writeBlocked { throw WorkflowLibraryError.io(blocked) }
+            let snapshot = try s.store.toJson()
+            defer { s = Self.load(fileURL: fileURL, files: files, now: now) }
+            return try body(snapshot)
+        }
+    }
+
     private var nowMs: UInt64 {
         UInt64(max(0, (now().timeIntervalSince1970 * 1_000).rounded()))
     }
@@ -385,9 +406,13 @@ public struct LocalTime: Sendable, Equatable {
         self.timeZone = timeZone
     }
 
-    /// `date` in `calendar`'s time zone.
+    /// `date` in `calendar`'s time zone. The date is read in the Gregorian calendar whatever the
+    /// phone is set to: `localDay` counts by its rules, and the years of another calendar (2571
+    /// for 2028) have their leap days elsewhere, so two days would share a number.
     public init(date: Date, calendar: Calendar = .current) {
-        let parts = calendar.dateComponents([.year, .month, .day, .weekday, .hour, .minute], from: date)
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let parts = gregorian.dateComponents([.year, .month, .day, .weekday, .hour, .minute], from: date)
         // Calendar: 1 = Sunday … 7 = Saturday; the core: 0 = Monday.
         let index = UInt32(((parts.weekday ?? 2) + 5) % 7)
         self.weekday = (try? weekdayFromIndex(index: index)) ?? .mon

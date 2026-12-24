@@ -17,7 +17,7 @@ private final class CountingViewer: JarvisViewerProtocol {
 
     init(framesEnabled: Bool = false, maxSteps: UInt32 = LiveViewModel.maxSteps) throws {
         inner = try JarvisViewer(config: CoreViewerConfig(maxSteps: maxSteps, framesEnabled: framesEnabled,
-                                                          knownApps: LiveViewModel.knownApps))
+                                                          knownApps: LiveViewModel.knownApps, ownApps: [], rules: nil))
     }
 
     func calls(_ method: String) -> Int { counts.withLock { $0[method] ?? 0 } }
@@ -55,13 +55,13 @@ private func button(_ label: String, y: Double) -> UiNode {
            selected: false, secure: false, children: [])
 }
 
-private func observed(_ label: String) -> Event {
+private func observed(_ label: String, app: String = "com.apple.mobilemail", appName: String = "Mail") -> Event {
     let full = Rect(x: 0, y: 0, width: phone.width, height: phone.height)
-    let root = UiNode(role: .application, label: "Mail", value: nil, identifier: nil, placeholder: nil, frame: full, enabled: true,
+    let root = UiNode(role: .application, label: appName, value: nil, identifier: nil, placeholder: nil, frame: full, enabled: true,
                       visible: true, hittable: true, focused: false, selected: false, secure: false,
                       children: [button(label, y: 400)])
     return .observed(observation: ScreenObservation(
-        screen: Screen(appBundleId: "com.apple.mobilemail", appName: "Mail", size: phone, root: root, keyboardVisible: false,
+        screen: Screen(appBundleId: app, appName: appName, size: phone, root: root, keyboardVisible: false,
                        orientation: .portrait),
         screenshot: nil, deviceLocked: false
     ))
@@ -137,7 +137,8 @@ struct LiveViewModelTests {
             #expect(scene.caption == step.caption)
         }
         #expect(t.steps.map(\.caption) == ["Tap \u{201C}Wi-Fi\u{201D}", "Tap \u{201C}Wi-Fi\u{201D}"])
-        #expect(t.steps[0].target?.role == "StaticText")
+        // The row that was tapped. Before (VIEW-1): the text inside it, the deepest node there.
+        #expect(t.steps[0].target?.role == "Cell")
         #expect(t.steps[1].target?.role == "Switch")
         #expect(t.steps[1].target?.frame == Rect(x: 312, y: 166, width: 51, height: 31))
         #expect(t.steps.map(\.number) == [1, 2])
@@ -276,6 +277,50 @@ struct LiveViewModelTests {
         #expect(viewer.encode() == nil)
         #expect(!viewer.needsFrames(nowMs: 0, reduceMotion: true))
         #expect(LiveViewModel().timeline == .empty, "a fresh viewer's timeline is the empty one")
+    }
+
+    /// VIEW-3: while Jarvis works, its own screen shows the task's exact words and full links.
+    /// The model is not shown it, and neither is a device that watches.
+    @Test("nothing of Jarvis's own screen is in the Live view the app makes")
+    @MainActor
+    func ownScreen() throws {
+        let h = AppHarness("viewer-own-screen")
+        defer { h.cleanUp() }
+        let viewer = h.coordinator.makeLiveView(settings: JarvisSettings())
+        for own in h.coordinator.agentBundleIds {
+            #expect(try drawn(on: viewer, "Text my sister that I am pregnant", in: own).isEmpty, "\(own)")
+        }
+        #expect(!h.coordinator.agentBundleIds.isEmpty)
+        #expect(!String(decoding: viewer.encode() ?? Data(), as: UTF8.self).contains("pregnant"))
+        #expect(try drawn(on: viewer, "Send", in: "com.example.jarvis").contains("Send"), "another app is drawn")
+    }
+
+    /// The labels the Live view draws for one look at a screen of `app` with `label` on it.
+    private func drawn(on viewer: LiveViewModel, _ label: String, in app: String) throws -> [String] {
+        let event = observed(label, app: app, appName: "X")
+        viewer.apply(.update(.effectCompleted(.observe(screenshot: false), event: event)))
+        let screen = try #require(viewer.screen(id: viewer.timeline.screens.last?.id))
+        return screen.elements.compactMap(\.label)
+    }
+
+    /// VIEW-8: a run ends at its first look at an app the owner denies, before the model is
+    /// asked; that look has been taken all the same.
+    @Test("nothing of an app the owner denies is in the Live view, and nothing of Passwords and Wallet")
+    @MainActor
+    func deniedApps() throws {
+        let h = AppHarness("viewer-denied")
+        defer { h.cleanUp() }
+        var settings = JarvisSettings()
+        settings.appTrust = [AppTrust(bundleIdPrefix: "com.examplebank", name: "ExampleBank", level: .denied)]
+        let viewer = h.coordinator.makeLiveView(settings: settings)
+        for app in ["com.examplebank.mobile", "com.apple.Passwords", "com.apple.Passbook"] {
+            #expect(try drawn(on: viewer, "Balance 1,204.16", in: app).isEmpty, "\(app)")
+        }
+        #expect(!String(decoding: viewer.encode() ?? Data(), as: UTF8.self).contains("1,204.16"))
+        #expect(try drawn(on: viewer, "Send", in: "com.example.shop").contains("Send"), "another app is drawn")
+        // Without a rule for it the bank is an app like any other.
+        let other = h.coordinator.makeLiveView(settings: JarvisSettings())
+        #expect(try drawn(on: other, "Send", in: "com.examplebank.mobile").contains("Send"))
     }
 
     @Test("frame keys convert losslessly from the core's; frames on gives each unlocked screen one")

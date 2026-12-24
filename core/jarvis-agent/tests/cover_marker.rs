@@ -74,7 +74,7 @@ fn the_model_sees_the_cover_and_then_the_clear_row() {
 
 #[test]
 fn the_system_prompt_explains_the_marker() {
-    let s = system_prompt();
+    let s = system_prompt(false);
     assert!(
         s.contains("(under the tab bar: scroll)") && s.contains("(covered)"),
         "{s}"

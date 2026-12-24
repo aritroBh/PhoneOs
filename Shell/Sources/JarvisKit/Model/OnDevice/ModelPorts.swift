@@ -138,8 +138,8 @@ public protocol ModelTransferring: Sendable {
     func events() -> AsyncStream<ModelTransferEvent>
     /// The pieces the system is fetching now (some may go on from before a restart).
     func running() async -> Set<ModelPieceID>
-    /// Fetches `pieces`, each from its first byte. A piece that is being fetched already is
-    /// left alone.
+    /// Fetches `pieces`, each from its first byte. One that is being fetched already, or has
+    /// arrived since the library looked, is left alone.
     func start(_ pieces: [ModelPieceRequest]) async
     /// Stops every piece of one download. What an unfinished piece had is lost; the finished
     /// ones are the library's.
@@ -186,14 +186,31 @@ public protocol ModelNetworkReading: Sendable {
 }
 
 /// How much memory the system lets Jarvis have. Both are `nil` when it does not say (the
-/// simulator, a Mac, Linux).
+/// simulator, a Mac, Linux). Asked for every decision: the limit can change while Jarvis runs.
 public protocol ModelMemoryReading: Sendable {
     /// What Jarvis may take now in addition to what it has.
     func availableBytes() -> Int64?
-    /// The most it may ever have on this phone, with what it has now. It depends on the phone
-    /// and on how Jarvis was signed (docs/research/iphone/memory.md: 3,376 MB, or 6,144 MB
-    /// with Apple's memory entitlement), not on what else runs.
+    /// The most it may have, with what it has now. It depends on the phone and on how Jarvis
+    /// was signed (docs/research/iphone/memory.md: 3,376 MB, or 6,144 MB with Apple's memory
+    /// entitlement), not on what else runs.
     func limitBytes() -> Int64?
+}
+
+/// How much of its memory Jarvis leaves to a model. iOS ends an app, without a word, in the
+/// moment its counted memory passes the limit, so there is room to spare.
+public enum ModelMemory {
+    /// What Jarvis takes beside a model: its screens, pictures and lists. Reckoned, not
+    /// measured on a phone (docs/research/iphone/memory.md).
+    static let ofJarvis: Int64 = 150_000_000
+    /// 6,144 MB, the limit with the entitlement. iOS says more to some apps; that this holds
+    /// behind another app was never shown (same place).
+    static let mostCounted: Int64 = 6_144 << 20
+
+    /// The room for a model when iOS gives Jarvis `limit`: four fifths of that, less what
+    /// Jarvis takes itself.
+    public static func room(under limit: Int64) -> Int64 {
+        max(min(limit, mostCounted) / 5 * 4 - ofJarvis, 0)
+    }
 }
 
 /// No word about memory: nothing is refused for it.
