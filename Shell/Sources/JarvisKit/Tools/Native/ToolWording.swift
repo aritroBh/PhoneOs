@@ -42,32 +42,40 @@ struct ToolWording: Equatable {
         NativeToolSpecs.locationNow.name: "Let Jarvis see where you are?",
     ]
 
+    /// The step of a run that called `tool` ("Add to your calendar"), `nil` for a tool that is
+    /// not of `Tools/Native`.
+    static func step(_ tool: String) -> String? {
+        if tool.hasPrefix(shortcutToolPrefix()) { return "Run the Shortcut “\(tool.dropFirst(shortcutToolPrefix().count))”" }
+        return words[tool]?.step
+    }
+
     private static let questions: [String: (group: ConnectionGroup, question: String)] = {
         var all: [String: (group: ConnectionGroup, question: String)] = [:]
         for group in ConnectionGroup.allCases {
-            for spec in NativeToolSpecs.specs(of: group) { all[spec.name] = (group, question(spec.name)) }
+            for spec in NativeToolSpecs.specs(of: group) {
+                all[spec.name] = (group, words[spec.name]?.question ?? "Use \(spec.name)?")
+            }
         }
         return all
     }()
 
-    private static func question(_ tool: String) -> String {
-        switch tool {
-        case NativeToolSpecs.calendarFind.name: "Look at your calendar?"
-        case NativeToolSpecs.calendarAdd.name: "Add this event to your calendar?"
-        case NativeToolSpecs.calendarDelete.name: "Delete this event from your calendar?"
-        case NativeToolSpecs.remindersFind.name: "Look at your reminders?"
-        case NativeToolSpecs.remindersAdd.name: "Add this reminder?"
-        case NativeToolSpecs.remindersDone.name: "Mark this reminder as done?"
-        case NativeToolSpecs.contactsFind.name: "Look this name up in your contacts?"
-        case NativeToolSpecs.alarmSet.name: "Set this alarm?"
-        case NativeToolSpecs.timerSet.name: "Start this timer?"
-        case NativeToolSpecs.alarmsList.name: "List the alarms Jarvis set?"
-        case NativeToolSpecs.alarmCancel.name: "Cancel this alarm?"
-        case NativeToolSpecs.musicPlay.name: "Play this in Music?"
-        case NativeToolSpecs.musicControl.name: "Control the music?"
-        case NativeToolSpecs.locationNow.name: "Look up where you are?"
-        case NativeToolSpecs.deviceStatus.name: "Read battery and storage?"
-        default: "Use \(tool)?"
-        }
-    }
+    private typealias S = NativeToolSpecs
+
+    private static let words: [String: (step: String, question: String)] = [
+        S.calendarFind.name: ("Look at your calendar", "Look at your calendar?"),
+        S.calendarAdd.name: ("Add to your calendar", "Add this event to your calendar?"),
+        S.calendarDelete.name: ("Delete from your calendar", "Delete this event from your calendar?"),
+        S.remindersFind.name: ("Look at your reminders", "Look at your reminders?"),
+        S.remindersAdd.name: ("Add a reminder", "Add this reminder?"),
+        S.remindersDone.name: ("Mark a reminder as done", "Mark this reminder as done?"),
+        S.contactsFind.name: ("Look in your contacts", "Look this name up in your contacts?"),
+        S.alarmSet.name: ("Set an alarm", "Set this alarm?"),
+        S.timerSet.name: ("Start a timer", "Start this timer?"),
+        S.alarmsList.name: ("List the alarms Jarvis set", "List the alarms Jarvis set?"),
+        S.alarmCancel.name: ("Cancel an alarm", "Cancel this alarm?"),
+        S.musicPlay.name: ("Play music", "Play this in Music?"),
+        S.musicControl.name: ("Control the music", "Control the music?"),
+        S.locationNow.name: ("Look up where you are", "Look up where you are?"),
+        S.deviceStatus.name: ("Read battery and storage", "Read battery and storage?"),
+    ]
 }

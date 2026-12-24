@@ -16,6 +16,15 @@ concurrency:
 permissions:
   contents: read
 
+# Smaller builds (no debug info, nothing incremental): the cache was 4.5 GB, and moving it took
+# four minutes of every run.
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+# Two jobs side by side, so that neither comes near its time limit: a run that is cut off at the
+# limit says nothing about the code.
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -29,14 +38,10 @@ jobs:
         run: |
           rustup show
           rustup target add aarch64-apple-ios
-      - uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            core/target
-          key: core-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
-          restore-keys: core-${{ runner.os }}-
+          workspaces: core
+          cache-on-failure: true
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -47,6 +52,21 @@ jobs:
         run: cargo check -p jarvis-ffi --target aarch64-apple-ios --no-default-features
       - name: Simulator eval (scripted)
         run: cargo run -q -p jarvis-sim -- eval builtin --strict
+
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          cache-on-failure: true
       - name: Performance budgets
         run: |
           cargo build --release -p jarvis-sim

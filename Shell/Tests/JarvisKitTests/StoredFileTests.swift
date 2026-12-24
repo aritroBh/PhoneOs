@@ -577,7 +577,8 @@ struct DriverStartMemoryTests {
             Issue.record("started")
             return
         }
-        #expect(refusal.text.hasPrefix("the core could not start a session"))
+        // Was "the core could not start a session: …"; the reason after it is the core's own.
+        #expect(refusal.text.hasPrefix("Jarvis could not start the task: "))
         #expect(refusal.text != JarvisCoordinator.memoryUnreadable)
         #expect(calls.withLock { $0 } == [#"{"flows":[]}"#], "retried with fresh memory")
         #expect(try Data(contentsOf: url) == bytes, "the memory file was changed")

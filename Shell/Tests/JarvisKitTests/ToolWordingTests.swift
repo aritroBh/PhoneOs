@@ -99,7 +99,10 @@ struct ToolWordingTests {
                 let wording = ToolWording(ConfirmRequest(category: .none, summary: text, app: ""))
                 #expect(wording != nil && wording?.question.hasPrefix("Use ") == false, "\(text)")
             }
+            #expect(ToolWording.step(spec.name) != nil, "\(spec.name)")
         }
+        #expect(ToolWording.step("shortcut_run:Log water") == "Run the Shortcut “Log water”")
+        #expect(ToolWording.step("clock_now") == nil)
         for other in ["Run note (text: x)", "Tap \"Run calendar_add\"", "Run ", "Run the Shortcut \"x"] {
             #expect(ToolWording(ConfirmRequest(category: .none, summary: other, app: "")) == nil, "\(other)")
         }

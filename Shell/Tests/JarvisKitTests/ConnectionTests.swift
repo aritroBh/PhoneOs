@@ -158,7 +158,7 @@ struct ConnectionTests {
         #expect(result.outcome.status == .success, "\(result.outcome.summary)")
         #expect(result.outcome.summary.contains("Added to the calendar “Home”") && result.outcome.summary.contains("“Dinner with Sam”"))
         #expect(phone.now.events.last?.title == "Dinner with Sam")
-        #expect(steps.map(\.label) == ["Call clock_now", "Call calendar_add"])
+        #expect(steps.map(\.label) == ["Clock now", "Add to your calendar"])
         // The demo phone shows an app from the start, so there is something Jarvis has read:
         // the call itself is asked about, and then the first use of Calendar.
         #expect(asked.map(\.app) == ["com.apple.mobilecal", "com.apple.mobilecal"])
