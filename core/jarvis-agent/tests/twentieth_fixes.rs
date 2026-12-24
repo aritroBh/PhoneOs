@@ -781,6 +781,13 @@ fn safari_task_asks_three_flow_questions() {
     let link = index_of(&news(), "Story");
     let back = index_of(&story(), "Back");
     let phone = Phone::new(s0, |cmd, s| {
+        if matches!(cmd, RunnerCommand::TypeText { .. }) {
+            // The address field shows what is typed (it stayed empty before: that a field with
+            // a placeholder shows no text now means that nothing arrived).
+            let mut typed = s.clone();
+            edit_focused(&mut typed, cmd);
+            return Transition::Go(typed);
+        }
         if matches!(cmd, RunnerCommand::PressKey { .. }) && s.root.children[0].children.len() == 2 {
             return Transition::Go(news());
         }

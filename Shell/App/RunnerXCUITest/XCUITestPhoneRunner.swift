@@ -99,6 +99,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private var lastActivated: String?
     private var applications: [String: XCUIApplication] = [:]
     private var settlePending = false
+    /// How long a look that finds no app goes on looking.
+    private var opening = OpeningWatch()
+    /// What the last foreground reading said about the active applications.
+    private var frontReading = OpeningWatch.Reading.unclear
     private var focusNoteGiven = false
     private var notifyToken: Int32?
     private var lastLockEvidence: String?
@@ -149,12 +153,29 @@ final class XCUITestPhoneRunner: PhoneRunner {
             try await Task.sleep(for: configuration.settleAfterAction)
         }
         let first = try await observe(includeScreenshot: includeScreenshot)
-        // An app Jarvis cannot identify, read right after a command, may be a transition (an
-        // app launching or closing while SpringBoard animates): look once more after a short
-        // pause (off the main actor) before reporting it. The second look decides.
+        // An app Jarvis cannot identify may be one that is opening or closing: watch the app in
+        // front for a while (off the main actor, `OpeningWatch`) before reporting it. The look
+        // after the watch decides.
         guard FrontApp.isUnidentified(first.appBundleId) else { return first }
-        try await Task.sleep(for: .milliseconds(700))
+        let patience = await openingPatience()
+        let named = try await OpeningWatch.watch(for: patience) { await self.frontHasName() }
+        await openingEnded(named: named)
+        // The app has just come to the front: the same pause its launch gets.
+        if named, patience > OpeningWatch.secondLook { try await Task.sleep(for: configuration.settleAfterAction) }
         return try await observe(includeScreenshot: includeScreenshot)
+    }
+
+    /// How long to watch after the look that was just taken (`OpeningWatch.patience`).
+    private func openingPatience() -> Duration {
+        opening.patience(surface: reportedSurface, reading: frontReading)
+    }
+
+    private func frontHasName() -> Bool {
+        !FrontApp.isUnidentified(frontOnMain())
+    }
+
+    private func openingEnded(named: Bool) {
+        opening.ended(named: named)
     }
 
     nonisolated func lockState() async throws -> DeviceLockState {
@@ -407,7 +428,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
             focusNoteGiven = true
             notes.append("keyboard focus is not readable from snapshots on this iOS; focused flags are false")
         }
-        let shot = XCUIScreen.main.screenshot()
+        // A picture costs processor time, and iOS ends a runner that uses too much of it.
+        let shot = includeScreenshot || onObservation != nil ? XCUIScreen.main.screenshot() : nil
         let number = nextObservationNumber()
         onObservation?(RunnerObservationRecord(
             number: number, bundleId: bundleId, raw: raw, built: built, screenshot: shot,
@@ -420,7 +442,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             screenSize: size,
             keyboardVisible: built.keyboardVisible,
             orientation: orientation(),
-            screenshot: includeScreenshot ? captured(shot) : nil,
+            screenshot: includeScreenshot ? shot.map { captured($0) } : nil,
             deviceLocked: false,
             notes: notes,
             treeCut: built.treeCut
@@ -509,6 +531,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// SpringBoard (which counts as "in front" under every app, so it is checked last — and
     /// then must show its Home Screen, `TopLayer.decide`).
     private func foregroundBundleId(notes: inout [String]) -> String {
+        frontReading = .unclear
         if let id = lastActivated, application(id).state == .runningForeground {
             frontAppPath = "the last launched app (\(id)) is in front (its application state)"
             return id
@@ -518,6 +541,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             if let id = answer, !FrontApp.isUnidentified(id) {
                 frontAppPath = FrontProcess.lastPath
                 if TopLayer.isSpringBoard(id) {
+                    frontReading = .springBoardAlone
                     if let gone = lastActivated {
                         notes.append("\(gone) is no longer in front; reading SpringBoard")
                     }
@@ -806,6 +830,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             return refusal
         }
         settlePending = true
+        opening.commandSent()
         eventStarted = ContinuousClock.now
         let executed = allowed(execute(command, in: top))
         // The window XCUITest leaves open: a banner or an alert that came up after the checks

@@ -1,0 +1,65 @@
+== 01
+App: com.apple.springboard
+Page 2 of 2 (swipe right for the previous page)
+[1] Button "Fitness" @ 33,92 72x95
+[2] Button "Watch" @ 134,92 72x95
+[3] Button "Contacts" @ 234,92 72x95
+[4] Button "Files" @ 335,92 72x95
+[5] Button "Preview" @ 33,201 72x95
+[6] Button "Utilities folder" value="2 apps" @ 134,201 72x95
+[7] Button "JarvisUITests-Runner" @ 216,201 109x98
+[8] Button "Jarvis" @ 335,201 72x95
+[9] Image "Search" @ 193,773 11x11
+[10] Button "Safari" @ 136,844 72x72
+[11] Button "Messages" @ 232,844 72x72
+
+== 02
+App: Safari (com.apple.mobilesafari)
+[1] TextView (focused) @ 0,62 440x894
+[2] StaticText "Start Page" @ 178,102 84x20 no point
+[3] Button "close" (covered) @ 381,98 23x23 refused: [1]
+[4] StaticText "Customize your wallpaper and sections that appear when creating new tabs." @ 40,276 360x38 no point
+[5] Button "Customize Start Page" (covered) @ 40,326 360x34 refused: [1]
+[6] StaticText "Favorites" @ 20,411 123x26 no point
+[7] Cell "A, Apple" (covered) @ 20,447 72x94 refused: [1]
+[8] Cell "B, Bing" (covered) @ 129,447 72x94 refused: [1]
+[9] Cell "G, Google" (covered) @ 239,447 72x94 refused: [1]
+[10] Cell "Y, Yahoo" (covered) @ 348,447 72x94 refused: [1]
+[11] StaticText "Privacy Report" @ 20,571 151x26 no point
+[12] Cell "In the last seven days, Safari has prevented 0 trackers from profiling you." (covered) @ 20,608 400x78 refused: [1]
+[13] Button "Edit" (covered) @ 185,724 71x34 refused: [1]
+[14] Button "Back" (disabled) (covered) @ 34,874 48x48 refused: [1]
+[15] Button "PageFormatMenuButton" (covered) @ 94,878 40x40 refused: [1]
+[16] StaticText "‎127.0.0.1" @ 187,888 66x20 no point
+[17] Button "Close" (covered) @ 319,888 18x20 refused: [1]
+[18] Button "More" (covered) @ 358,874 48x48 refused: [1]
+
+== 03
+App: Safari (com.apple.mobilesafari)
+[1] TextView (focused) @ 0,62 440x796
+[2] Button "Back" (disabled) @ 34,874 48x48
+[3] Button "PageFormatMenuButton" @ 94,878 40x40
+[4] StaticText "‎127.0.0.1" @ 187,888 66x20
+[5] Button "refresh" @ 319,888 18x21
+[6] Button "More" @ 358,874 48x48
+
+== 04
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "View Bookmarks, Share Menu, and Open Tabs" @ 190,693 185x64
+[2] Button "Close" @ 390,689 26x26
+[3] StaticText "You can now view these items in the menu. You can change this at any time in Safari settings." @ 190,762 218x78
+
+== 06
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Contact form" @ 24,88 244x50
+[2] StaticText "Full name" @ 24,164 84x26
+[3] TextField "Full name" @ 24,189 392x45
+[4] StaticText "Email address" @ 24,249 122x26
+[5] TextField "Email address" @ 24,274 392x45
+[6] Button "Send form" @ 24,342 392x51
+[7] Button "Back" (disabled) @ 34,874 48x48
+[8] Button "Page Menu" @ 94,878 40x40
+[9] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[10] Button "refresh" @ 319,888 18x21
+[11] Button "More" @ 358,874 48x48
+

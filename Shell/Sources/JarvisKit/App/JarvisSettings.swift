@@ -631,7 +631,7 @@ public enum SettingsProblem: Sendable, Equatable {
             let kept = setAside.map { " It was kept as \($0.lastPathComponent); nothing was deleted." }
                 ?? " It could not be moved aside, so Jarvis leaves it as it is."
             return "Your rules file was damaged and has been set aside." + kept
-                + " Your rules are back to the defaults until you review them. Check them, then confirm you have reviewed them."
+                + " Your rules are back to the defaults until you review them: you find them in Control and in Apps. Then tap \u{201C}I have checked my rules\u{201D} in Ask."
         }
     }
 

@@ -119,6 +119,28 @@ struct RunCoverTests {
         #expect(covers.shown == .task && covers.last == .task)
     }
 
+    /// The run view of a workflow shows what the runner remembers of it. Without that it has
+    /// nothing to show and no button.
+    @Test("a workflow that did not start leaves the outcome on the screen as it was, with its way out")
+    func refusedOverAnOutcome() async throws {
+        let gate = StartGate()
+        let h = AppHarness("cover-refused", gate: gate)
+        defer { h.cleanUp() }
+        let screen = Screen(h.center)
+        let note = try h.library.save(WorkflowDraft(name: "Morning note", steps: [StepDraft(kind: .notify, text: "Good morning")]))
+        let evening = try h.library.save(WorkflowDraft(name: "Evening", steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        _ = try await value(of: h.runner.start(id: note.id).get(), "the first workflow")
+        let outcome = try #require(h.runner.progress)
+        #expect(!outcome.isRunning)
+
+        // The outcome stays open; a schedule or Siri starts one that needs the runner.
+        gate.block = StartGateTests.runnerMissing
+        #expect(try await value(of: h.runner.start(id: evening.id).get(), "the refused workflow").status == .failed)
+        #expect(screen.covers.shown == .workflow)
+        #expect(h.runner.progress == outcome, "the open view lost what it shows: \(String(describing: h.runner.progress))")
+        #expect(!h.runner.isRunning)
+    }
+
     @Test("Stop is there exactly while something runs")
     func controls() {
         #expect(LiveRun().controls(isBusy: false) == .leave(runAgain: false))
@@ -129,6 +151,57 @@ struct RunCoverTests {
         var lost = LiveRun(task: "Turn off Wi-Fi")
         lost.status = .driving
         #expect(lost.controls(isBusy: false) == .leave(runAgain: true))
+    }
+}
+
+// MARK: - A start that comes to nothing
+
+@Suite("A workflow that does not start because something is missing", .timeLimit(.minutes(1)))
+@MainActor
+struct RefusedWorkflowTests {
+    @Test("nothing of it is in Activity, also not after Jarvis was closed and opened again")
+    func leavesNothing() async throws {
+        let h = AppHarness("refused-leaves-nothing", gate: StartGate(StartGateTests.runnerMissing))
+        defer { h.cleanUp() }
+        let w = try h.library.save(WorkflowDraft(name: "Evening", steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        #expect(try await value(of: h.runner.start(id: w.id).get(), "the refused workflow").status == .failed)
+        #expect(h.history.isEmpty)
+        h.kill()
+        let relaunched = AppHarness("refused-leaves-nothing", relaunchOf: h)
+        #expect(relaunched.history.isEmpty, "a workflow that never began is listed: \(relaunched.history.map(\.summary))")
+    }
+
+    @Test("closed while Jarvis still looks: nothing ran, so nothing is listed")
+    func closedWhileLooking() async throws {
+        let looking = Latch()
+        let h = AppHarness("refused-closed", gate: StartGate(hang: looking))
+        defer { h.cleanUp() }
+        let w = try h.library.save(WorkflowDraft(name: "Evening", steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        let run = try h.runner.start(id: w.id).get()
+        try await waitUntil { looking.entered == 1 }
+        h.kill()
+        let relaunched = AppHarness("refused-closed", relaunchOf: h)
+        #expect(relaunched.history.isEmpty, "\(relaunched.history.map(\.summary))")
+        run.cancel()
+        looking.release()
+        _ = try await value(of: run, "the first process's run")
+    }
+
+    @Test("cut off after it began, it is listed as interrupted, as before")
+    func cutOff() async throws {
+        let h = AppHarness("refused-cut-off", gate: StartGate())
+        defer { h.cleanUp() }
+        let w = try h.library.save(WorkflowDraft(name: "Evening", steps: [
+            StepDraft(kind: .wait, waitSeconds: 600), StepDraft(kind: .runTask, text: "Turn off Wi-Fi"),
+        ]))
+        let run = try h.runner.start(id: w.id).get()
+        try await eventually("the wait") { if case .waiting? = h.runner.progress?.activity { true } else { false } }
+        h.kill()
+        let relaunched = AppHarness("refused-cut-off", relaunchOf: h)
+        #expect(relaunched.history.map(\.task) == ["Evening"])
+        #expect(!relaunched.runner.isRunning && !relaunched.center.isBusy, "something runs by itself after a restart")
+        h.runner.cancel()
+        _ = try await value(of: run, "the first process's run")
     }
 }
 
@@ -223,7 +296,7 @@ struct OneRunPerMinuteTests {
         #expect(s.externalRefusal(w, at: at(8, 0)) == nil, "refused before anything ran")
         #expect(s.tick(at: at(8, 0), runner: h.runner) == w.id)
         try await eventually("the run") { !h.runner.isRunning }
-        #expect(s.externalRefusal(w, at: at(8, 0))?.contains("already") == true, "the automation runs it a second time")
+        #expect(s.externalRefusal(w, at: at(8, 0)) == .startedBySchedule(workflow: "Morning"), "the automation runs it a second time")
         let relaunched = WorkflowScheduler(library: h.library, stateURL: h.coordinator.paths.workflowSchedule)
         #expect(relaunched.externalRefusal(w, at: at(8, 1)) != nil)
         // Later in the day it is the owner's wish.
@@ -233,6 +306,41 @@ struct OneRunPerMinuteTests {
         #expect(s.externalRefusal(w, at: at(8, 0, day: 1)) == nil)
         try await run(h, w.id)
         #expect(s.externalRefusal(w, at: at(8, 5, day: 1)) == nil, "a run the owner asked for blocks the next one")
+    }
+
+    @Test("the schedule's start came to nothing because something is missing: nobody is told that it ran, and the automation may try", arguments: [false, true])
+    func automationAfterARefusedStart(relaunched: Bool) async throws {
+        let gate = StartGate(StartGateTests.runnerMissing)
+        let h = AppHarness("one-run-refused", libraryNow: { long }, gate: gate)
+        defer { h.cleanUp() }
+        let w = try h.library.save(daily("Morning", 8, 0, [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        let now = Now(at(8, 0))
+        var s = scheduler(h, now)
+        #expect(s.tick(at: at(8, 0), runner: h.runner) == w.id)
+        try await eventually("the refusal") { !h.runner.isRunning }
+        #expect(h.library.workflow(id: w.id)?.runs == 0)
+        if relaunched { s = WorkflowScheduler(library: h.library, stateURL: h.coordinator.paths.workflowSchedule) }
+        #expect(s.externalRefusal(w, at: at(8, 0)) == nil, "the owner is told that it ran")
+        // The owner heard of it once, not at every check.
+        #expect(s.tick(at: at(8, 1), runner: h.runner) == nil)
+        #expect(gate.asked.count == 1)
+    }
+
+    @Test("Run now that came to nothing says nothing about the schedule's own run a minute before")
+    func refusedByHandAfterTheSchedule() async throws {
+        let gate = StartGate()
+        let h = AppHarness("one-run-refused-by-hand", rules: ScriptedOwner.Rules(approve: [.firstUse, .systemSetting]), libraryNow: { long }, gate: gate)
+        defer { h.cleanUp() }
+        let w = try h.library.save(daily("Morning", 8, 0, [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        let now = Now(at(8, 0))
+        let s = scheduler(h, now)
+        #expect(s.tick(at: at(8, 0), runner: h.runner) == w.id)
+        try await eventually("the run") { !h.runner.isRunning }
+        #expect(h.library.workflow(id: w.id)?.runs == 1)
+        gate.block = StartGateTests.runnerMissing
+        now.set(at(8, 1))
+        try await run(h, w.id)
+        #expect(s.externalRefusal(w, at: at(8, 1)) != nil, "the automation runs it a second time")
     }
 
     @Test("the schedule, a phrase, Siri and a paired device at the same moment: one run, and the others are told", arguments: [true, false])
@@ -599,6 +707,7 @@ struct ExternalAnswerTests {
         let summary = "Done. Text Mom that I am late"
         for answer in [
             ExternalAnswer.refused("The workflow \u{201C}Morning\u{201D} is already running; one workflow runs at a time."),
+            .unknown("Morning"), .startedBySchedule(workflow: "Morning"),
             .running(workflow: "Morning"), .running(workflow: nil),
             .ended(workflow: "Morning", summary: summary, succeeded: true), .ended(workflow: "Morning", summary: summary, succeeded: false),
             .ended(workflow: nil, summary: summary, succeeded: true), .ended(workflow: nil, summary: summary, succeeded: false),
@@ -607,6 +716,8 @@ struct ExternalAnswerTests {
             #expect(!text.isEmpty)
             for word in words { #expect(!text.contains(word), "on the lock screen: \(text)") }
         }
+        // Its own schedule has started it: nothing went wrong.
+        #expect(ExternalAnswer.startedBySchedule(workflow: "Morning").text(phoneLocked: true) == "Its schedule has started it already.")
         // Whether it went well is said.
         #expect(ExternalAnswer.ended(workflow: nil, summary: summary, succeeded: true).text(phoneLocked: true)
                 != ExternalAnswer.ended(workflow: nil, summary: summary, succeeded: false).text(phoneLocked: true))
@@ -615,6 +726,8 @@ struct ExternalAnswerTests {
     @Test("an unlocked phone tells what happened, as before")
     func unlocked() {
         #expect(ExternalAnswer.refused("Why.").text(phoneLocked: false) == "Why.")
+        #expect(ExternalAnswer.unknown("Morning").text(phoneLocked: false) == "There is no workflow \u{201C}Morning\u{201D} (or it is off).")
+        #expect(ExternalAnswer.startedBySchedule(workflow: "Morning").text(phoneLocked: false).hasPrefix("\u{201C}Morning\u{201D} was already started by its schedule"))
         #expect(ExternalAnswer.running(workflow: "Morning").text(phoneLocked: false) == "Morning is still running in Jarvis.")
         #expect(ExternalAnswer.running(workflow: nil).text(phoneLocked: false) == "Jarvis is still working on it.")
         #expect(ExternalAnswer.ended(workflow: "Morning", summary: "Done.", succeeded: true).text(phoneLocked: false) == "Morning: Done.")
