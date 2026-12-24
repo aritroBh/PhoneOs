@@ -1,0 +1,212 @@
+import Foundation
+import JarvisCore
+import Synchronization
+import Testing
+@testable import JarvisKit
+
+@Suite("Connections: what is on, and what iOS allows", .timeLimit(.minutes(1)))
+struct ConnectionTests {
+    // MARK: - Settings
+
+    @Test("nothing is on at first, and the settings file keeps what the owner chose")
+    func settings() throws {
+        #expect(JarvisSettings().connections.on.isEmpty && JarvisSettings().connections.shortcuts.isEmpty)
+        var settings = JarvisSettings()
+        settings.connections.set(.calendar, on: true)
+        settings.connections.set(.shortcuts, on: true)
+        try settings.connections.save(ListedShortcut(name: " Log water ", purpose: "Water", takesText: true, asksEveryTime: false))
+        #expect(settings.connections.shortcuts.first?.name == "Log water")
+        let back = try JSONDecoder().decode(JarvisSettings.self, from: JSONEncoder().encode(settings))
+        #expect(back == settings)
+        // A file from before the feature: nothing is on.
+        #expect(try JSONDecoder().decode(JarvisSettings.self, from: Data("{}".utf8)).connections == ConnectionSettings())
+    }
+
+    @Test("what cannot be read is off, and a Shortcut without a readable switch asks every time")
+    func lenient() throws {
+        func read(_ json: String) throws -> ConnectionSettings {
+            try JSONDecoder().decode(JarvisSettings.self, from: Data(#"{"connections":\#(json)}"#.utf8)).connections
+        }
+        for broken in ["null", "7", #""calendar""#, "[]", #"{"on":"calendar"}"#, #"{"on":[1,2]}"#] {
+            #expect(try read(broken).on.isEmpty, "\(broken)")
+        }
+        let mixed = try read(#"""
+        {"on":["calendar","telepathy","contacts"],
+         "shortcuts":[{"name":"A"},{"purpose":"no name"},{"name":"B","asks_every_time":"no"},{"name":"A","purpose":"twice"},{"name":"","purpose":"x"},
+                      {"name":"C","asks_every_time":false,"takes_text":true}]}
+        """#)
+        #expect(mixed.on == [.calendar, .contacts])
+        #expect(mixed.shortcuts.map(\.name) == ["A", "B", "C"])
+        #expect(mixed.shortcuts.map(\.asksEveryTime) == [true, true, false])
+        #expect(mixed.shortcuts.map(\.takesText) == [false, false, true])
+    }
+
+    @Test("an entry that cannot be told apart in a question is not listed", arguments: [
+        ("", ListedShortcut.Problem.noName), ("  \n", .noName), (String(repeating: "x", count: 61), .nameTooLong),
+        ("Log\nwater", .nameUnusable), ("Log\u{202E}water", .nameUnusable), ("Log\u{00A0}water", .nameUnusable), ("Log water", .listedAlready),
+    ])
+    func problems(_ name: String, _ problem: ListedShortcut.Problem) {
+        var settings = ConnectionSettings(shortcuts: [ListedShortcut(name: "Log water")])
+        #expect(throws: problem) { try settings.save(ListedShortcut(name: name)) }
+        #expect(settings.shortcuts.map(\.name) == ["Log water"])
+    }
+
+    @Test("editing keeps the place in the list; removing removes one")
+    func edit() throws {
+        var settings = ConnectionSettings()
+        let (a, b) = (ListedShortcut(name: "A 👍"), ListedShortcut(name: "B"))
+        try settings.save(a)
+        try settings.save(b)
+        var changed = a
+        changed.name = "A2"
+        changed.asksEveryTime = false
+        try settings.save(changed)
+        #expect(settings.shortcuts == [changed, b])
+        settings.removeShortcut(id: a.id)
+        #expect(settings.shortcuts == [b])
+        #expect(throws: ListedShortcut.Problem.purposeTooLong) { try settings.save(ListedShortcut(name: "D", purpose: String(repeating: "x", count: 141))) }
+        for n in 1..<ConnectionSettings.maxShortcuts { try settings.save(ListedShortcut(name: "N\(n)")) }
+        #expect(throws: ListedShortcut.Problem.tooMany) { try settings.save(ListedShortcut(name: "One more")) }
+    }
+
+    // MARK: - Permissions
+
+    @Test("iOS asks when a group is switched on, once, and never before")
+    func asking() async {
+        let phone = InMemoryNativePhone()
+        phone.change { $0.answers = [.contacts: .denied, .location: .restricted] }
+        let toolkit = NativeToolkit(ports: phone.ports, alarms: URL(fileURLWithPath: "/dev/null"))
+        var settings = ConnectionSettings()
+        // Reading, listing and calling never ask.
+        for group in ConnectionGroup.allCases { _ = await toolkit.isOffered(group, in: ConnectionSettings(on: Set(ConnectionGroup.allCases))) }
+        let host = toolkit.host(base: ToolRegistry(), settings: ConnectionSettings(on: Set(ConnectionGroup.allCases)), runner: nil)
+        #expect(await host.toolSpecs().map(\.name) == ["device_status"], "nothing iOS has not allowed is offered")
+        _ = await host.execute(ToolCall(name: "calendar_find", argsJson: #"{"from":"2026-12-24"}"#))
+        #expect(phone.now.asked.isEmpty)
+
+        let change = ConnectionSwitch(permissions: phone)
+        #expect(await change.set(.calendar, on: true, in: &settings) == .done)
+        #expect(phone.now.asked == [.calendar] && settings.on == [.calendar])
+        // Off and on again: iOS has answered, so it is not asked a second time.
+        #expect(await change.set(.calendar, on: false, in: &settings) == .done)
+        #expect(settings.on.isEmpty)
+        #expect(await change.set(.calendar, on: true, in: &settings) == .done)
+        #expect(phone.now.asked == [.calendar])
+        // The owner said no: the switch stays off.
+        #expect(await change.set(.contacts, on: true, in: &settings) == .notAllowed(.denied))
+        #expect(await change.set(.location, on: true, in: &settings) == .notAllowed(.restricted))
+        #expect(settings.on == [.calendar])
+        // No permission exists for these two.
+        #expect(await change.set(.device, on: true, in: &settings) == .done)
+        #expect(await change.set(.shortcuts, on: true, in: &settings) == .done)
+        #expect(phone.now.asked == [.calendar, .contacts, .location])
+    }
+
+    @Test("only what is on and allowed is offered; a permission taken away ends it at once")
+    func offered() async {
+        let kit = NativeKit(settings: ConnectionSettings(on: [.calendar, .music]))
+        let host = kit.host()
+        #expect(await host.toolSpecs().map(\.name) == ["calendar_find", "calendar_add", "calendar_delete", "music_play", "music_control"])
+        // A group that is off cannot be called by its tool's name either.
+        #expect(await host.execute(ToolCall(name: "contacts_find", argsJson: #"{"name":"Sam"}"#)).error == "Contacts is switched off in Jarvis's Connections.")
+        #expect(await host.execute(ToolCall(name: "calendar_find", argsJson: #"{"from":"2026-12-24"}"#)).ok)
+        // Taken away in Settings while the run goes on.
+        for (state, why) in [(ConnectionPermission.denied, "iOS does not let Jarvis use Calendar. The owner can allow it in Settings."),
+                             (.restricted, "Calendar is restricted on this iPhone (Screen Time or a profile)."),
+                             (.notAsked, "iOS has not been asked to let Jarvis use Calendar. The owner can do that in Jarvis's Connections.")] {
+            kit.phone.change { $0.permissions[.calendar] = state }
+            #expect(await host.execute(ToolCall(name: "calendar_find", argsJson: #"{"from":"2026-12-24"}"#)) == ToolResult(ok: false, output: "", error: why))
+            #expect(await host.toolSpecs().map(\.name) == ["music_play", "music_control"])
+        }
+        #expect(kit.phone.now.asked.isEmpty)
+    }
+
+    @Test("every group says what it does; the two that send or show something say so")
+    func words() {
+        for group in ConnectionGroup.allCases {
+            #expect(!group.title.isEmpty && !group.symbol.isEmpty && !group.abilities.isEmpty)
+        }
+        #expect(ConnectionGroup.location.note?.contains("Apple") == true)
+        #expect(ConnectionGroup.alarms.note?.contains("lock screen") == true)
+    }
+
+    // MARK: - A whole run
+
+    private func run(_ task: String, on: Set<ConnectionGroup>, shortcuts: [ListedShortcut] = [NativeToolsDemo.listed],
+                     decide: @escaping @Sendable (ConfirmRequest) -> Bool = { _ in true }) async throws -> (InMemoryNativePhone, RunResult, [ConfirmRequest], [LiveRun.Step]) {
+        let clock = clock("2026-12-24T20:13")
+        let returns = ShortcutReturns()
+        let phone = InMemoryNativePhone(NativeToolsDemo.phone(time: clock).now, onOpen: { NativeToolsDemo.answer($0, as: "250 ml", to: returns) })
+        for group in on where group != .device && group != .shortcuts { phone.change { $0.permissions[group] = .allowed } }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("run-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let paths = JarvisPaths(directory: directory)
+        let toolkit = NativeToolkit(ports: phone.ports, alarms: paths.alarms, returns: returns)
+        let coordinator = JarvisCoordinator(paths: paths, selection: .demo, native: toolkit, demoDelay: .zero)
+        var settings = JarvisSettings()
+        settings.connections = ConnectionSettings(on: on, shortcuts: shortcuts)
+        let gate = RecordingGate(decide)
+        let live = Mutex(LiveRun(maxSteps: 40))
+        let outcome = await coordinator.run(task: task, settings: settings, human: gate) { e in live.withLock { $0.apply(e) } }
+        guard case .finished(_, let result) = outcome else { throw InjectedError(message: "\(outcome)") }
+        return (phone, result, gate.asked.withLock { $0 }, live.withLock { $0.steps })
+    }
+
+    @Test("a task adds the event with one call, after the owner's yes")
+    func calendarRun() async throws {
+        let (phone, result, asked, steps) = try await run("Add dinner with Sam on Friday at 7", on: [.calendar])
+        #expect(result.outcome.status == .success, "\(result.outcome.summary)")
+        #expect(result.outcome.summary.contains("Added to the calendar “Home”") && result.outcome.summary.contains("“Dinner with Sam”"))
+        #expect(phone.now.events.last?.title == "Dinner with Sam")
+        #expect(steps.map(\.label) == ["Clock now", "Add to your calendar"])
+        // The demo phone shows an app from the start, so there is something Jarvis has read:
+        // the call itself is asked about, and then the first use of Calendar.
+        #expect(asked.map(\.app) == ["com.apple.mobilecal", "com.apple.mobilecal"])
+        #expect(asked.first?.summary.hasPrefix("Run calendar_add (") == true, "\(asked.map(\.summary))")
+        #expect(asked.last?.category == .firstUse)
+    }
+
+    @Test("a declined call changes nothing")
+    func declined() async throws {
+        let (phone, result, _, _) = try await run("Add dinner with Sam on Friday at 7", on: [.calendar]) { $0.category == .firstUse }
+        #expect(result.outcome.status != .success)
+        #expect(phone.now.events.map(\.title) == ["Dentist"])
+    }
+
+    @Test("with the group off the task cannot reach the calendar")
+    func off() async throws {
+        let (phone, result, asked, _) = try await run("Add dinner with Sam on Friday at 7", on: [])
+        #expect(result.outcome.status == .failed)
+        #expect(result.outcome.summary.contains("there is no tool"), "\(result.outcome.summary)")
+        #expect(phone.now.events.count == 1 && asked.isEmpty)
+    }
+
+    @Test("a listed Shortcut runs after one question; one that is not listed is refused unasked")
+    func shortcutRun() async throws {
+        let (phone, result, asked, _) = try await run("Run my Log water shortcut", on: [.shortcuts])
+        #expect(result.outcome.summary == "The Shortcut “Log water” ran. Its answer: 250 ml")
+        #expect(phone.now.opened.count == 1)
+        #expect(asked.map(\.summary).allSatisfy { $0.contains("Shortcut \"Log water\"") } && asked.count == 1, "\(asked.map(\.summary))")
+        let (other, refused, unasked, _) = try await run("Run my Movie night shortcut", on: [.shortcuts])
+        #expect(refused.outcome.status == .failed)
+        #expect(refused.outcome.summary.contains("there is no tool"), "\(refused.outcome.summary)")
+        #expect(other.now.opened.isEmpty && unasked.isEmpty)
+    }
+}
+
+/// The owner at the phone: answers every question with `rule` and keeps what was asked.
+private final class RecordingGate: HumanGate {
+    let asked = Mutex<[ConfirmRequest]>([])
+    private let rule: @Sendable (ConfirmRequest) -> Bool
+
+    init(_ rule: @escaping @Sendable (ConfirmRequest) -> Bool) { self.rule = rule }
+
+    func confirm(_ request: ConfirmRequest) async throws -> Bool { try await decide(request).approved }
+
+    func decide(_ request: ConfirmRequest) async throws -> OwnerDecision {
+        asked.withLock { $0.append(request) }
+        return OwnerDecision(approved: rule(request), byPhone: true)
+    }
+
+    func answer(_ question: String) async throws -> String { "" }
+}
