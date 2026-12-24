@@ -28,6 +28,10 @@ public struct DriverDependencies: Sendable {
     public var approvalFrames: ApprovalFrameStore?
     /// Notices that iOS suspended Jarvis in the middle of the run.
     public var suspension: SuspensionWatch
+    /// Called with every update before the driver goes on, for someone who puts them in line
+    /// with what the model or the runner report themselves. `SessionDriver.updates` then stays
+    /// empty.
+    public var onUpdate: (@Sendable (DriverUpdate) -> Void)?
 
     /// Bundles the dependencies; the clock defaults to the system's monotonic clock.
     public init(
@@ -41,7 +45,8 @@ public struct DriverDependencies: Sendable {
         clock: any MonotonicClock = SystemMonotonicClock(),
         viewerFrames: ViewerFrameStore? = nil,
         approvalFrames: ApprovalFrameStore? = nil,
-        suspension: SuspensionWatch = SuspensionWatch()
+        suspension: SuspensionWatch = SuspensionWatch(),
+        onUpdate: (@Sendable (DriverUpdate) -> Void)? = nil
     ) {
         self.runner = runner
         self.model = model
@@ -54,6 +59,7 @@ public struct DriverDependencies: Sendable {
         self.viewerFrames = viewerFrames
         self.approvalFrames = approvalFrames
         self.suspension = suspension
+        self.onUpdate = onUpdate
     }
 }
 
@@ -847,7 +853,7 @@ public actor SessionDriver {
     }
 
     private func emit(_ update: DriverUpdate) {
-        continuation.yield(update)
+        if let onUpdate = deps.onUpdate { onUpdate(update) } else { continuation.yield(update) }
     }
 
     private func describe(_ error: any Error) -> String {
