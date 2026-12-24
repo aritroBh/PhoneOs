@@ -10,11 +10,11 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass on `aa72a66` (`core` run 51683792643, `shell` run 51683792628); newer commits running |
-| N2 | UI tests green on iOS 26 | pass on `ca78109` (39 app tests, 0 failed). Not seen green since: on `77993a9` the Swift tests did not compile on the Mac (fixed `119c308`) |
+| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass on `4ba1df5` (`core` run 51688085775, `shell` run 51688085805); newer commits running. In between, `core` was red on `bba28b9` for one backup test |
+| N2 | UI tests green on iOS 26 | pass on `ca78109` (39 app tests, 0 failed). Not seen green since: on `d8f7dba` 1 of 1,341 Swift tests failed on the Mac (`RunnerFaultTests.swift`, fix landed `ee075b5`, not yet seen on a Mac) |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail** on `77993a9` (first run on iOS 27.2, run 51668506539): 71 tests, 44 passed, 7 failed, 20 skipped (those need a real model). Fixed since and not yet seen on a Mac: Jarvis could not tell which app was opening (`bd3f4b0`), a button's lost name (`f6989ac`). The rest: `docs/reviews/2026-12-24/ios27-tests.md` |
-| N2c | Tree probes on iOS 27: what the screens look like there | running: a few screens of iOS 27 are in the repository, more are coming. On GitHub the system probes stopped at their 75-minute limit (`77993a9`), the next part is running. One difference is being built in (IPH-6) |
-| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | running. Xcode 27: pass on `77993a9` (run 51668506539, both `.ipa`, before the model engine was in them). Xcode 26: last pass on `57861f9`; failed since (debug symbols in the runner's package, fixed `879427e`; the check of the model engine, fixed `2d20af7`). No package with the engine in it has been built yet |
+| N2c | Tree probes on iOS 27: what the screens look like there | running: on iOS 27 the second half of the probes passed (`77993a9`, run 51668506587: 18 passed, 1 skipped); the system probes stopped at their 75-minute limit. One difference is being built in (IPH-6) |
+| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | pass, one build each. Xcode 27: `77993a9` (run 51668506539, before the model engine was in). Xcode 26: `57dd1b9`, with the engine, Jarvis 12.6 MB and runner 10.1 MB, both checked (run 51682116656; that job then failed on a script test, see I1) |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: more tests no longer depend on the machine's speed (`2a1ed0f`, `29ee870`, `e6acc46`, `1e2f464`) |
@@ -31,23 +31,23 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | Area | Findings | High | Fixed | Wrong | Open | High open |
 |---|---|---|---|---|---|---|
-| `driver-app.md` | 15 | 2 | 12 | 0 | 3 | 0 |
+| `driver-app.md` | 15 | 2 | 13 | 0 | 2 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
-| `install.md` | 21 | 0 | 17 | 0 | 4 | 0 |
-| `ios27-tests.md` | 8 | 1 | 2 | 0 | 6 | 0 |
+| `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
+| `ios27-tests.md` | 8 | 1 | 3 | 1 | 4 | 0 |
 | `memory-replay.md` | 30 | 12 | 0 | 0 | 30 | 12 |
-| `model-io.md` | 17 | 2 | 11 | 0 | 6 | 0 |
+| `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 2 | 0 | 20 | 2 |
-| `product-gaps.md` | 23 | 3 | 0 | 0 | 23 | 3 |
-| `real-iphone.md` | 20 | 7 | 3 | 0 | 17 | 7 |
+| `product-gaps.md` | 23 | 3 | 1 | 0 | 22 | 3 |
+| `real-iphone.md` | 20 | 7 | 7 | 0 | 13 | 5 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
-| `runner.md` | 12 | 2 | 5 | 1 | 6 | 1 |
-| `session.md` | 29 | 8 | 15 | 0 | 14 | 6 |
-| `skills-workflows.md` | 24 | 4 | 15 | 0 | 9 | 2 |
+| `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
+| `session.md` | 29 | 8 | 17 | 0 | 12 | 6 |
+| `skills-workflows.md` | 24 | 4 | 19 | 0 | 5 | 2 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 29 | 0 | 1 | 0 |
-| `voice.md` | 25 | 3 | 0 | 0 | 25 | 3 |
-| **all** | 318 | 51 | 153 | 1 | 164 | 36 |
+| `voice.md` | 25 | 3 | 7 | 0 | 18 | 1 |
+| **all** | 318 | 51 | 187 | 2 | 129 | 31 |
 
 ### High findings still open
 
@@ -67,11 +67,8 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | RUN-19 | One No while a routine runs replaces the good routine | run and typing |
 | WF-3, WF-18 | A routine loses a "+" or a single digit: wrong phone number, wrong value | skills and workflows |
 | VOICE-1 | Push to talk keeps only the words after the last pause | voice |
-| VOICE-2 | "Jarvis, stop" works once; later tasks cannot be stopped by voice | voice |
-| VOICE-3 | A cancelled or refused spoken request starts seconds later | voice |
 | OBS-1 | No day can be chosen in the compact date picker | reading the screen; fix landed (`a2a1f80e`), table not updated yet |
 | OBS-2 | Buttons of the photo picker are refused | reading the screen; fix landed (`a2a1f80e`), table not updated yet |
-| TAP-10 | A tap that locks the phone is repeated after every unlock | runner |
 | GAP-1 | The result of a task never reaches the owner (a notification at the end landed, `9c8016f`; coming back to the front has not) | background, workflows |
 | GAP-2 | A task started from another app stops with a needless question, or ends at once | workflows, core |
 | GAP-4 | A workflow or paired device takes the phone over without a word | workflows, background |
@@ -84,7 +81,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | # | Check | Status |
 |---|---|---|
-| I1 | One command on a Mac builds, signs with a free Apple ID, installs both apps and starts the runner | running: the script landed (`083da23`, `d4c74fb`) and passes its tests with stand-ins for Apple's tools; on a Mac one of them failed (`77993a9`), not seen green there since. Never run with a real Apple ID and iPhone |
+| I1 | One command on a Mac builds, signs with a free Apple ID, installs both apps and starts the runner | running: the script landed (`083da23`, `d4c74fb`); on a Mac one of its tests failed on `57dd1b9` (`test_folder_names`, run 51682116656), not seen green there since. Never run with a real Apple ID and iPhone |
 | I2 | The unsigned `.ipa` files install through a sideloading tool | phone |
 | I3 | The runner starts by tapping its icon, without a Mac | phone |
 | I4 | Another bundle id than `dev.jarvis.app` works everywhere (free accounts need their own) | landed, Mac pending: one setting for the id (`d015f05`) |
@@ -164,7 +161,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | # | Check | Status |
 |---|---|---|
 | S1 | Pass 42 on the fixes of pass 41 | open |
-| S2 | Risk words in the languages the owner may meet: German, French, Spanish, Italian, Portuguese, Dutch, and more | running: not on the branch yet; risk words are still English only |
+| S2 | Risk words in the languages the owner may meet: German, French, Spanish, Italian, Portuguese, Dutch, and more | pass: risk words of 26 other languages (`b31d423b`; `core` run 51688085775 on `4ba1df5`) |
 | S3 | The new surfaces attacked together: tools, links into the app, the model file, the runner that serves by itself | running: installer and runner attacked (I9) and twelve areas reviewed; tools, links and the model file not yet shown as attacked together |
 | S4 | The independent flow checker with the new actions in its alphabet | open |
 | S5 | Number of questions in the scripted tasks before and after every change | pass: tests pin every question of the scripted tasks, so a change shows (`core` green on `17b0ed9`) |
