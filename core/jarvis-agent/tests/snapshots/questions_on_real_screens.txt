@@ -1,6 +1,6 @@
 ios26/alert_dialog (dev.jarvis.app): 3 controls
   asks Unverified, only on the phone: StaticText "Storage almost full"
-  refused: StaticText "Free up space to keep syncing."
+  asks Unverified, only on the phone: StaticText "Free up space to keep syncing."
 ios26/login_keyboard (dev.jarvis.app): 6 controls
 ios26/long_list_scrolled (dev.jarvis.app): 26 controls
   refused: Button "Item 24"
@@ -256,18 +256,8 @@ ios26_probes3/p15-springboard-10-jiggle-runner (com.apple.springboard): 13 contr
   refused: Button "Messages"
 ios26_probes3/p15-springboard-11-home-after (com.apple.springboard): 11 controls
   refused: Button "Wallet"
-ios26_probes3/p2-pickers-01-photo-picker (dev.jarvis.app): 14 controls, 9 ask about what was read elsewhere
-  refused: Button "Cancel"
-  refused: Button "Photos"
-  refused: Button "Collections"
-  refused: Button "Close"
-  refused: Button "Learn More…"
-ios26_probes3/p2-pickers-04-photo-picker-runner (dev.jarvis.app): 14 controls, 9 ask about what was read elsewhere
-  refused: Button "Cancel"
-  refused: Button "Photos"
-  refused: Button "Collections"
-  refused: Button "Close"
-  refused: Button "Learn More…"
+ios26_probes3/p2-pickers-01-photo-picker (dev.jarvis.app): 14 controls, 14 ask about what was read elsewhere
+ios26_probes3/p2-pickers-04-photo-picker-runner (dev.jarvis.app): 14 controls, 14 ask about what was read elsewhere
 ios26_probes3/p2-pickers-05-contact-picker (dev.jarvis.app): 24 controls, 24 ask about what was read elsewhere
 ios26_probes3/p2-pickers-08-contact-picker-runner (dev.jarvis.app): 24 controls, 24 ask about what was read elsewhere
 ios26_probes3/p2-pickers-09-document-picker (dev.jarvis.app): 11 controls, 10 ask about what was read elsewhere
@@ -346,38 +336,6 @@ ios26_probes3/p4d-controls-09-controls-values (dev.jarvis.app): 26 controls
   refused: Button "Gamma"
   refused: Button "Check row 1"
 ios26_probes3/p4d-controls-10-compact-date-open (dev.jarvis.app): 33 controls
-  refused: Button "Month"
-  refused: Button "Friday, January 1"
-  refused: Button "Saturday, January 2"
-  refused: Button "Sunday, January 3"
-  refused: Button "Monday, January 4"
-  refused: Button "Tuesday, January 5"
-  refused: Button "Wednesday, January 6"
-  refused: Button "Thursday, January 7"
-  refused: Button "Friday, January 8"
-  refused: Button "Saturday, January 9"
-  refused: Button "Sunday, January 10"
-  refused: Button "Monday, January 11"
-  refused: Button "Tuesday, January 12"
-  refused: Button "Wednesday, January 13"
-  refused: Button "Thursday, January 14"
-  refused: Button "Friday, January 15"
-  refused: Button "Saturday, January 16"
-  refused: Button "Sunday, January 17"
-  refused: Button "Monday, January 18"
-  refused: Button "Tuesday, January 19"
-  refused: Button "Wednesday, January 20"
-  refused: Button "Thursday, January 21"
-  refused: Button "Friday, January 22"
-  refused: Button "Saturday, January 23"
-  refused: Button "Sunday, January 24"
-  refused: Button "Monday, January 25"
-  refused: Button "Tuesday, January 26"
-  refused: Button "Wednesday, January 27"
-  refused: Button "Thursday, January 28"
-  refused: Button "Friday, January 29"
-  refused: Button "Saturday, January 30"
-  refused: Button "Sunday, January 31"
 ios26_probes3/p4d-controls-12-controls-selection (dev.jarvis.app): 22 controls
   refused: SecureTextField "Probe empty secret"
 ios26_probes3/p5c-contacts-01-no-delete (com.apple.MobileAddressBook): 26 controls
@@ -390,14 +348,17 @@ ios26_probes3/p5c-contacts-01-no-delete (com.apple.MobileAddressBook): 26 contro
 ios26_probes3/p6a-safari-page-01-page (com.apple.mobilesafari): 26 controls, 24 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
-ios26_probes3/p6a-safari-page-07-js-confirm (com.apple.mobilesafari): 6 controls, 6 ask about what was read elsewhere
-ios26_probes3/p6a-safari-page-10-js-prompt (com.apple.mobilesafari): 7 controls, 7 ask about what was read elsewhere
+ios26_probes3/p6a-safari-page-07-js-confirm (com.apple.mobilesafari): 7 controls, 6 ask about what was read elsewhere
+  refused: StaticText "Probe confirm text"
+ios26_probes3/p6a-safari-page-10-js-prompt (com.apple.mobilesafari): 8 controls, 7 ask about what was read elsewhere
+  refused: StaticText "Probe prompt text"
 ios26_probes3/p6b-safari-inputs-01-select (com.apple.mobilesafari): 3 controls
 ios26_probes3/p6b-safari-inputs-04-date-input (com.apple.mobilesafari): 33 controls
   asks Delete: Button "Reset"
   asks Delete: Button "Done"
 ios26_probes3/p6b-safari-inputs-07-file-input (com.apple.mobilesafari): 2 controls
-ios26_probes3/p6b-safari-inputs-13-basic-auth (com.apple.mobilesafari): 8 controls, 7 ask about what was read elsewhere
+ios26_probes3/p6b-safari-inputs-13-basic-auth (com.apple.mobilesafari): 9 controls, 7 ask about what was read elsewhere
+  refused: StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted."
   asks AccountChange, only on the phone: Button "Sign In"
 ios26_probes3/p6c-webview-01-webview (dev.jarvis.app): 31 controls, 29 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
@@ -480,7 +441,7 @@ ios27/fact-r23-snapshot-counter-01 (dev.jarvis.app): 9 controls
 ios27/fact-r23-snapshot-counter-02 (dev.jarvis.app): 9 controls
 ios27/fact-r23-snapshot-counter-03 (dev.jarvis.app): 9 controls
 ios27/fact-r23-snapshot-counter-04 (dev.jarvis.app): 9 controls
-ios27/fact-spotlight-rows-01 (com.apple.Spotlight): 9 controls, 8 ask about what was read elsewhere
+ios27/fact-spotlight-rows-01 (com.apple.Spotlight): 10 controls, 9 ask about what was read elsewhere
 ios27/fact-spotlight-rows-02 (com.apple.springboard): 0 controls
 ios27/fact-spotlight-rows-03 (com.apple.Spotlight): 3 controls, 1 ask about what was read elsewhere
 ios27/fact-spotlight-rows-04 (com.apple.Spotlight): 11 controls, 9 ask about what was read elsewhere
@@ -584,11 +545,14 @@ ios27/p5c-contacts-02-delete-confirmation-springboard (com.apple.springboard): 0
 ios27/p6a-safari-page-01-page (com.apple.mobilesafari): 25 controls, 23 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
-ios27/p6a-safari-page-04-js-alert (com.apple.mobilesafari): 5 controls, 5 ask about what was read elsewhere
+ios27/p6a-safari-page-04-js-alert (com.apple.mobilesafari): 6 controls, 5 ask about what was read elsewhere
+  refused: StaticText "Probe alert text"
 ios27/p6a-safari-page-05-js-alert-springboard (com.apple.springboard): 0 controls
-ios27/p6a-safari-page-07-js-confirm (com.apple.mobilesafari): 6 controls, 6 ask about what was read elsewhere
+ios27/p6a-safari-page-07-js-confirm (com.apple.mobilesafari): 7 controls, 6 ask about what was read elsewhere
+  refused: StaticText "Probe confirm text"
 ios27/p6a-safari-page-08-js-confirm-springboard (com.apple.springboard): 0 controls
-ios27/p6a-safari-page-10-js-prompt (com.apple.mobilesafari): 7 controls, 7 ask about what was read elsewhere
+ios27/p6a-safari-page-10-js-prompt (com.apple.mobilesafari): 8 controls, 7 ask about what was read elsewhere
+  refused: StaticText "Probe prompt text"
 ios27/p6a-safari-page-13-html-dialog (com.apple.mobilesafari): 6 controls, 6 ask about what was read elsewhere
 ios27/p6b-safari-inputs-01-select (com.apple.mobilesafari): 3 controls
 ios27/p6b-safari-inputs-03-select-runner (com.apple.mobilesafari): 3 controls
@@ -604,7 +568,8 @@ ios27/p6b-safari-inputs-11-form-keyboard (com.apple.mobilesafari): 16 controls, 
   asks SendMessage, only on the phone: Button "Probe submit"
   asks SendMessage, only on the phone: Button "Done"
 ios27/p6b-safari-inputs-12-after-return (com.apple.mobilesafari): 6 controls, 6 ask about what was read elsewhere
-ios27/p6b-safari-inputs-13-basic-auth (com.apple.mobilesafari): 8 controls, 7 ask about what was read elsewhere
+ios27/p6b-safari-inputs-13-basic-auth (com.apple.mobilesafari): 9 controls, 7 ask about what was read elsewhere
+  refused: StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted."
   asks AccountChange, only on the phone: Button "Sign In"
 ios27/p6b-safari-inputs-14-basic-auth-springboard (com.apple.springboard): 0 controls
 ios27/p6c-webview-01-webview (dev.jarvis.app): 30 controls, 28 ask about what was read elsewhere
@@ -620,12 +585,11 @@ ios27/p6c-webview-05-form-keyboard (dev.jarvis.app): 28 controls, 21 ask about w
   asks SendMessage, only on the phone: Button "Done"
 ios27/p6c-webview-06-after-return (dev.jarvis.app): 11 controls, 10 ask about what was read elsewhere
   refused: Button "Fact probes 3"
-ios27/p7-landscape-02-landscape (com.apple.mobilesafari): 23 controls, 18 ask about what was read elsewhere
+ios27/p7-landscape-02-landscape (com.apple.mobilesafari): 23 controls, 19 ask about what was read elsewhere
   refused: Button "Address"
   asks PublicPost, only on the phone: Button "Share"
   asks PublicPost, only on the phone: Button ""
   asks PublicPost, only on the phone: Button "Probe confirm"
-  refused: StaticText "result:none"
 ios27/p7-landscape-03-landscape-before-typing-runner (com.apple.mobilesafari): 23 controls, 19 ask about what was read elsewhere
   refused: Button "Address"
   asks PublicPost, only on the phone: Button "Share"

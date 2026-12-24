@@ -1268,6 +1268,13 @@ fn home_node(n: &UiNode, tree: HomeTree, area: &jarvis_proto::Rect) -> HomeNode 
     let gone = (hidden && surely_outside(&n.frame, area))
         || small_island(n)
         || (kids.is_empty() && plain_container(n));
+    // Who had children keeps one: a labelled `Other` without any is a leaf, and leaves are
+    // listed (a scroll bar would be offered as a control).
+    if kids.is_empty() && !n.children.is_empty() {
+        let mut bare = UiNode::new(Role::Other("Other".to_owned()), n.frame);
+        bare.visible = n.visible;
+        kids.push(bare);
+    }
     let left = if holds {
         // Alert-like content is kept in full, whatever holds it: a holder that is not kept
         // stays as a bare container (no label, value, identifier or placeholder).

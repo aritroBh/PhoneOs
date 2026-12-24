@@ -387,10 +387,12 @@ fn unclassified_words_are_bound_but_not_shown() {
     assert_ne!(screen_digest(&app), screen_digest(&later));
 }
 
-/// Every recorded Home Screen (iOS 26.5 and 27.2): the model is shown each icon it was shown
-/// before nodes were left out, and nothing that was not on the screen.
+/// Every recorded SpringBoard screen (iOS 26.5 and 27.2: Home Screens, the lock screen,
+/// Notification Centre, menus, banners, Control Centre): the model is offered nothing it was
+/// not offered from the raw tree, and on a Home Screen every icon it was. (Without its empty
+/// containers a scroll bar was a leaf, and leaves are listed.)
 #[test]
-fn the_model_loses_no_icon_on_any_recorded_home_screen() {
+fn the_reduced_tree_offers_the_same_controls_on_every_recorded_springboard_screen() {
     fn icons(n: &UiNode, out: &mut Vec<String>) {
         if is_widget(n) {
             return;
@@ -402,42 +404,49 @@ fn the_model_loses_no_icon_on_any_recorded_home_screen() {
             _ => n.children.iter().for_each(|c| icons(c, out)),
         }
     }
-    let labels = |s: &Screen| -> Vec<String> {
-        let list = compact_view(s).screen.elements;
-        list.into_iter()
-            .map(|e| e.label)
-            .filter(|l| !l.is_empty())
+    let list = |s: &Screen| -> Vec<(String, String, Rect)> {
+        let elements = compact_view(s).screen.elements;
+        elements
+            .into_iter()
+            .filter(|e| !e.label.is_empty())
+            .map(|e| (format!("{:?}", e.role), e.label, e.frame))
             .collect()
     };
-    let mut seen = 0;
-    for name in [
-        "ios27/p15-springboard-01-home",
-        "ios27/p15-springboard-02-home-runner",
-        "ios27/p15-springboard-14-home-after",
-        "ios27/p12a-surfaces-02-home-badge",
-        "ios27/lock-probe-4a-home-once-observe-01",
-        "ios26_probes3/p15-springboard-01-home-tree",
-        "ios26_probes3/p15-springboard-11-home-after-tree",
-        "ios26_probes3/p12a-surfaces-01-home-badge-tree",
-        "ios27_home_looks/look-1",
-        "ios27_home_looks/look-2",
-    ] {
-        let raw = ios::capture(name);
-        assert_eq!(raw.app_bundle_id, "com.apple.springboard", "{name}");
-        let (before, now) = (labels(&raw), labels(&home_view(&raw).unwrap()));
-        for l in &now {
-            assert!(before.contains(l), "{name}: {l:?} was not on the screen");
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let (mut screens, mut seen) = (0, 0);
+    for folder in ["ios26_probes", "ios26_probes3", "ios27", "ios27_home_looks"] {
+        for file in std::fs::read_dir(fixtures.join(folder)).unwrap() {
+            let file = file.unwrap().path();
+            if file.extension().is_none_or(|x| x != "txt") {
+                continue;
+            }
+            let name = format!("{folder}/{}", file.file_stem().unwrap().to_string_lossy());
+            let raw = ios::capture(&name);
+            let Some(view) = home_view(&raw) else {
+                continue;
+            };
+            screens += 1;
+            let (before, now) = (list(&raw), list(&view));
+            for e in &now {
+                assert!(before.contains(e), "{name}: {e:?} is new");
+            }
+            if !name.contains("home") || name.contains("menu") {
+                continue;
+            }
+            let mut want = Vec::new();
+            icons(&raw.root, &mut want);
+            want.retain(|l| before.iter().any(|(_, b, _)| b == l));
+            for l in &want {
+                let there = now.iter().any(|(_, n, _)| n == l);
+                assert!(there, "{name}: the icon {l:?} is gone");
+            }
+            seen += want.len();
         }
-        let mut want = Vec::new();
-        icons(&raw.root, &mut want);
-        want.retain(|l| before.contains(l));
-        assert!(!want.is_empty(), "{name}: no icon");
-        for l in &want {
-            assert!(now.contains(l), "{name}: the icon {l:?} is gone");
-        }
-        seen += want.len();
     }
-    assert!(seen >= 100, "{seen}");
+    assert!(
+        screens >= 25 && seen >= 100,
+        "{screens} screens, {seen} icons"
+    );
 }
 
 /// What one scripted run did.
