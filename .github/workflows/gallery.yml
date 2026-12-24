@@ -4,6 +4,11 @@ name: gallery
 # accessibility, on a large iPhone with iOS 27 and on the smallest iPhone with iOS 26. Open
 # contact-sheet.html in the artifact. On its own, so that whoever changes a screen sees it
 # without waiting for the other UI tests; only when something on the screens can have changed.
+#
+# The small iPhone runs on an Intel Mac. Those are slower, but GitHub has them free: on
+# 24 December 2026 an Intel job started within a minute, while the jobs for Apple silicon had
+# waited for more than half an hour. So there are pictures soon, and one job less waits for the
+# scarce ones.
 on:
   push:
     paths:
@@ -17,16 +22,17 @@ on:
       - ".github/workflows/sim.yml"
   workflow_dispatch:
 
-concurrency:
-  group: gallery-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
+# Each job on its own: the small one does not wait until the large one of an earlier push got
+# its Mac. A job in flight is never cancelled; of those that wait, GitHub keeps the newest.
 jobs:
   large:
     if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: gallery-large-${{ github.ref }}
+      cancel-in-progress: false
     uses: ./.github/workflows/sim.yml
     with:
       image: xcode-27
@@ -42,10 +48,14 @@ jobs:
   # The normal text size only, to stay short.
   small:
     if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: gallery-small-${{ github.ref }}
+      cancel-in-progress: false
     uses: ./.github/workflows/sim.yml
     with:
-      image: macos-26
+      image: macos-26-intel
       shard: small
+      cache: ios-intel
       artifact: gallery
       tests: >-
         --only-testing JarvisUITests/ScreenGalleryUITests

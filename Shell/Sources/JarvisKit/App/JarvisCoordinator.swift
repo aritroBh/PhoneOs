@@ -55,7 +55,8 @@ public enum ModelBackendFactory {
 
         public var description: String {
             switch self {
-            case .invalidBaseURL(let s): "the model base URL \"\(s)\" is not a valid http(s) URL"
+            case .invalidBaseURL(let s):
+                "The address of the model, “\(s)”, cannot be used: it has to start with http:// or https://. You can change it in Apps."
             }
         }
     }
@@ -371,7 +372,7 @@ public final class JarvisCoordinator: Sendable {
                 }
             )
         } catch {
-            return .notStarted("the core rejected the configuration: \(error)")
+            return .notStarted("Jarvis could not start with these settings: \(error)")
         }
 
         // The memory holds the learned flows and the apps the owner approved. A run saves it
@@ -474,7 +475,7 @@ extension JarvisCoordinator {
             return .success(try make(memoryJSON))
         } catch {
             guard CoreErrorMessage(error).isInvalidMemory, !memoryJSON.isEmpty else {
-                return .failure(DriverStartRefusal(text: "the core could not start a session: \(CoreErrorMessage(error).message)"))
+                return .failure(DriverStartRefusal(text: "Jarvis could not start the task: \(CoreErrorMessage(error).message)"))
             }
         }
         // The core rejected the saved memory: set it aside and start fresh.
@@ -486,7 +487,7 @@ extension JarvisCoordinator {
         do {
             return .success(try make(""))
         } catch {
-            return .failure(DriverStartRefusal(text: "the core could not start a session: \(CoreErrorMessage(error).message)"))
+            return .failure(DriverStartRefusal(text: "Jarvis could not start the task: \(CoreErrorMessage(error).message)"))
         }
     }
 }
@@ -511,7 +512,8 @@ public struct ConnectionProbe: Sendable {
         self.transport = transport ?? URLSessionTransport(timeout: timeout)
     }
 
-    /// LoopCtrl answers `/whoami` without pairing [readme]; any HTTP status counts.
+    /// LoopCtrl answers `/whoami` without pairing [readme]; any HTTP status counts, and the
+    /// words do not name it: to the owner "answered HTTP 404" would read as a failure.
     public func runner(_ baseURL: String) async -> ConnectionStatus {
         await probe(baseURL, what: "runner") { $0.appendingPathComponent("whoami") }
     }
@@ -520,14 +522,14 @@ public struct ConnectionProbe: Sendable {
     /// calls use. 404 there means that a server answers but not one that a task can use, so
     /// it counts as not reachable; any other status counts.
     public func model(_ baseURL: String) async -> ConnectionStatus {
-        await probe(baseURL, what: "model server", refused: [404]) { ModelEndpoint.url($0, "/v1/models") }
+        await probe(baseURL, what: "model", refused: [404]) { ModelEndpoint.url($0, "/v1/models") }
     }
 
     private func probe(
         _ base: String, what: String, refused: Set<Int> = [], endpoint: (URL) -> URL
     ) async -> ConnectionStatus {
         guard let server = try? ModelBackendFactory.validURL(base) else {
-            return .unreachable("\"\(base)\" is not a valid http(s) URL")
+            return .unreachable("“\(base)” is not an address: it has to start with http:// or https://.")
         }
         let url = endpoint(server)
         var request = URLRequest(url: url)
@@ -535,11 +537,11 @@ public struct ConnectionProbe: Sendable {
         do {
             let (_, response) = try await transport.send(request)
             guard !refused.contains(response.statusCode) else {
-                return .unreachable("no \(what) at \(url.absoluteString): HTTP \(response.statusCode)")
+                return .unreachable("Something answers at \(base), but there is no \(what) at \(url.absoluteString).")
             }
-            return .reachable("\(what) answered HTTP \(response.statusCode)")
+            return .reachable("The \(what) answers.")
         } catch {
-            return .unreachable("\(what) at \(server.absoluteString): \(error)")
+            return .unreachable("The \(what) does not answer at \(base) (\(error)).")
         }
     }
 }

@@ -371,7 +371,9 @@ struct CoordinatorTests {
         for e in replayEvents.withLock({ $0 }) { replayed.apply(e) }
         #expect(replayed.steps.count == 2)
         #expect(replayed.steps.allSatisfy { $0.source == .replay })
-        #expect(replayed.steps.first?.label == "Tap [1]")
+        // Was "Tap [1]": a learned step names its control by its position in a list the owner
+        // never sees.
+        #expect(replayed.steps.first?.label == "Tap the learned control")
     }
 
     @Test("needs-you while a confirmation waits; cancelling the run stops it")
@@ -456,7 +458,8 @@ struct CoordinatorTests {
             Issue.record("expected notStarted, got \(outcome)")
             return
         }
-        #expect(why.contains("not a valid http(s) URL"))
+        // Was "the model base URL \"not a url\" is not a valid http(s) URL".
+        #expect(why == "The address of the model, “not a url”, cannot be used: it has to start with http:// or https://. You can change it in Apps.")
     }
 
     @Test("probes: any HTTP answer is reachable; a closed port and a bad URL are not")
@@ -464,8 +467,10 @@ struct CoordinatorTests {
         let server = try StubHTTPServer { r in r.path == "/v1/models" ? .json(["data": []]) : .text("nope", status: 404) }
         defer { server.stop() }
         let probe = ConnectionProbe(timeout: 2)
-        #expect(await probe.runner(server.baseURL.absoluteString) == .reachable("runner answered HTTP 404"))
-        #expect(await probe.model(server.baseURL.absoluteString) == .reachable("model server answered HTTP 200"))
+        // Any answer counts, also the 404 this server gives. Was "runner answered HTTP 404",
+        // which reads as a failure under the word Connected.
+        #expect(await probe.runner(server.baseURL.absoluteString) == .reachable("The runner answers."))
+        #expect(await probe.model(server.baseURL.absoluteString) == .reachable("The model answers."))
         #expect(await probe.model(server.baseURL.absoluteString + "/v1").isReachable)
         #expect(server.requests.map(\.path) == ["/whoami", "/v1/models", "/v1/models"])
         #expect(!(await probe.runner("http://127.0.0.1:1")).isReachable)
@@ -483,7 +488,7 @@ struct CoordinatorTests {
             Issue.record("expected unreachable, got \(status)")
             return
         }
-        #expect(why.contains("HTTP 404") && why.contains("/v1/models"))
+        #expect(why.contains(server.baseURL.absoluteString + "/v1/models"))
         // A server that wants a key is there.
         let locked = try StubHTTPServer { _ in .text("no key", status: 401) }
         defer { locked.stop() }

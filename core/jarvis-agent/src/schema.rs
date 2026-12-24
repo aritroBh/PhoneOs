@@ -319,7 +319,9 @@ pub fn action_examples() -> Vec<&'static str> {
 
 fn field_schema(kind: FieldKind) -> String {
     match kind {
-        FieldKind::Element => r#"{"type":"integer","minimum":1}"#.to_owned(),
+        // The same five digits as the grammar's `element` rule: without a maximum a runtime
+        // may emit a number no screen has and the parser refuses.
+        FieldKind::Element => r#"{"type":"integer","minimum":1,"maximum":99999}"#.to_owned(),
         FieldKind::Text => r#"{"type":"string"}"#.to_owned(),
         FieldKind::Bool => r#"{"type":"boolean"}"#.to_owned(),
         FieldKind::Direction => {

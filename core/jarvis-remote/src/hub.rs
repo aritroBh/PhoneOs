@@ -3211,4 +3211,198 @@ mod tests {
         assert_eq!(hub.proof_checks, 4);
         assert!(hub.is_authenticated(13));
     }
+
+    // The checks below stand behind another one that already refuses the case (named in each
+    // test), so no message from outside reaches them. They are tested directly: the day the
+    // outer check changes, they must hold alone.
+
+    fn sent(fx: &[HubEffect], conn: ConnId) -> Vec<u8> {
+        fx.iter()
+            .filter_map(|e| match e {
+                HubEffect::Send { conn_id, bytes } if *conn_id == conn => Some(bytes.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    fn close_reason(fx: &[HubEffect]) -> Option<CloseReason> {
+        fx.iter().find_map(|e| match e {
+            HubEffect::Close { reason, .. } => Some(*reason),
+            _ => None,
+        })
+    }
+
+    /// A phone with an open offer, a controller that knows the code, and the pairing
+    /// request it sent on connection 1 (the phone has not read it yet). The same every time.
+    fn about_to_pair() -> (RemoteHub, crate::client::RemoteClient, Vec<u8>) {
+        let mut hub = RemoteHub::new("Phone");
+        let offer = hub.open_pairing(1_000, &test_entropy(1)).unwrap();
+        let hello = sent(&hub.connection_opened(1, 1_000, &test_entropy(2)), 1);
+        let mut client =
+            crate::client::RemoteClient::pair(&offer.code, "Mac", &test_entropy(3)).unwrap();
+        let events = client.receive(&hello).unwrap();
+        let [crate::client::ClientEvent::Send { bytes }] = &events[..] else {
+            panic!("{events:?}")
+        };
+        (hub, client, bytes.clone())
+    }
+
+    /// The controller's first message after the phone accepted the pairing.
+    fn first_message(client: &mut crate::client::RemoteClient, accept: &[u8]) -> Vec<u8> {
+        client
+            .receive(accept)
+            .unwrap()
+            .into_iter()
+            .find_map(|e| match e {
+                crate::client::ClientEvent::Send { bytes } => Some(bytes),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    fn known_device(id: DeviceId) -> DeviceRecord {
+        DeviceRecord {
+            id,
+            name: "The owner's Mac".into(),
+            key: Secret32::from_bytes([9; 32]),
+            permissions: RemotePermissions::NEW_DEVICE,
+            paired_at_ms: 1,
+        }
+    }
+
+    fn waiting(record: DeviceRecord) -> PendingDevice {
+        PendingDevice {
+            record,
+            check: "123 456".into(),
+            expires_at_ms: Some(u64::MAX),
+        }
+    }
+
+    fn some_id(n: usize) -> DeviceId {
+        DeviceId([u8::try_from(n).unwrap() + 100; 16])
+    }
+
+    /// Hidden by `expire`, which every entry point runs first and which drops the offer.
+    #[test]
+    fn a_right_code_after_its_time_pairs_nothing() {
+        let (mut hub, _, request) = about_to_pair();
+        let ends = hub.offer.as_ref().unwrap().expires_at_ms;
+        let mut fx = Vec::new();
+        hub.handle_pair(1, &request[6..], ends, &mut fx);
+        assert_eq!(close_reason(&fx), Some(CloseReason::AuthFailed));
+        assert!(sent(&fx, 1).is_empty());
+        let (mut hub, _, request) = about_to_pair();
+        let mut fx = Vec::new();
+        hub.handle_pair(1, &request[6..], ends - 1, &mut fx);
+        assert_eq!(close_reason(&fx), None);
+    }
+
+    /// Hidden by the id itself: 16 bytes from the code and both nonces never repeat. If one
+    /// did, the device that has it keeps its key.
+    #[test]
+    fn a_new_device_never_takes_the_id_of_a_known_one() {
+        let (mut hub, mut client, request) = about_to_pair();
+        first_message(&mut client, &sent(&hub.receive(1, &request, 1_000), 1));
+        let id = client.credentials().unwrap().device_id;
+        for confirmed in [true, false] {
+            // Known when the pairing request comes.
+            let (mut hub, _, request) = about_to_pair();
+            if confirmed {
+                hub.devices.push(known_device(id));
+            } else {
+                hub.pending_devices.push(waiting(known_device(id)));
+            }
+            let fx = hub.receive(1, &request, 1_000);
+            assert_eq!(close_reason(&fx), Some(CloseReason::Internal));
+            // Known only when its first message comes.
+            let (mut hub, mut client, request) = about_to_pair();
+            let accept = sent(&hub.receive(1, &request, 1_000), 1);
+            if confirmed {
+                hub.devices.push(known_device(id));
+            } else {
+                hub.pending_devices.push(waiting(known_device(id)));
+            }
+            let fx = hub.receive(1, &first_message(&mut client, &accept), 1_000);
+            assert_eq!(close_reason(&fx), Some(CloseReason::TooManyDevices));
+            assert_eq!(hub.devices.len() + hub.pending_devices.len(), 1);
+        }
+    }
+
+    /// Hidden by `device_count`, which counts the device in the middle of pairing too, so
+    /// the table cannot fill up behind its back.
+    #[test]
+    fn a_device_whose_place_is_gone_is_not_kept() {
+        for confirmed in [0, 1, MAX_DEVICES - 1, MAX_DEVICES] {
+            let (mut hub, mut client, request) = about_to_pair();
+            let accept = sent(&hub.receive(1, &request, 1_000), 1);
+            hub.devices
+                .extend((0..confirmed).map(|n| known_device(some_id(n))));
+            hub.pending_devices
+                .extend((confirmed..MAX_DEVICES).map(|n| waiting(known_device(some_id(n)))));
+            let fx = hub.receive(1, &first_message(&mut client, &accept), 1_000);
+            assert_eq!(close_reason(&fx), Some(CloseReason::TooManyDevices));
+            assert_eq!(hub.devices.len() + hub.pending_devices.len(), MAX_DEVICES);
+        }
+    }
+
+    /// Hidden by pairing, which counts the waiting devices against the limit.
+    #[test]
+    fn the_owner_cannot_confirm_a_device_beyond_the_limit() {
+        let mut hub = RemoteHub::new("Phone");
+        hub.devices
+            .extend((0..MAX_DEVICES).map(|n| known_device(some_id(n))));
+        hub.pending_devices
+            .push(waiting(known_device(DeviceId([1; 16]))));
+        assert_eq!(
+            hub.confirm_device(DeviceId([1; 16]), 1_000),
+            Err(HubError::TooManyDevices)
+        );
+        assert_eq!(hub.devices.len(), MAX_DEVICES);
+        hub.devices.pop();
+        assert!(hub.confirm_device(DeviceId([1; 16]), 1_000).is_ok());
+    }
+
+    /// Hidden by `watch_screen_changed`, which ends the device's streams in the same call.
+    #[test]
+    fn a_stream_without_the_permission_is_not_fed() {
+        let id = DeviceId([1; 16]);
+        let store = DeviceStore {
+            devices: vec![known_device(id)],
+            nonce_lease: 0,
+        };
+        let mut hub = RemoteHub::with_store("Phone", store).unwrap();
+        connect_once(
+            &mut hub,
+            13,
+            crate::client::ClientCredentials {
+                device_id: id,
+                device_key: Secret32::from_bytes([9; 32]),
+            },
+        );
+        if let Some(Conn {
+            phase: Phase::Established { watch, .. },
+            ..
+        }) = hub.conns.get_mut(&13)
+        {
+            *watch = Some(Box::default());
+        }
+        assert!(hub.is_watching(13));
+        assert_eq!(hub.watcher_ids(), Vec::<ConnId>::new());
+        hub.watch_allowed.insert(id);
+        assert_eq!(hub.watcher_ids(), vec![13]);
+    }
+
+    /// Screens come at most every 250 ms: one is held back. When a new run begins, a screen
+    /// held back from the old run must not follow it.
+    #[test]
+    fn a_new_run_drops_the_screen_held_back_from_the_old_one() {
+        let mut w = Watch::default();
+        w.offer(DeltaClass::Side, b"screen 1", 1_000);
+        w.offer(DeltaClass::Side, b"screen 2", 1_100);
+        assert_eq!(w.pending_screen.as_deref(), Some(&b"screen 2"[..]));
+        w.offer(DeltaClass::Reset, b"new run", 1_150);
+        assert_eq!(w.pending_screen, None);
+        assert_eq!(w.queue, [b"screen 1".to_vec(), b"new run".to_vec()]);
+    }
 }
