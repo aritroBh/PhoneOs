@@ -1386,8 +1386,8 @@ final class AppModel: ObservableObject {
 
     func checkConnections() async {
         if launch.playground {
-            runnerStatus = .reachable("demo phone (playground mode)")
-            modelStatus = .reachable("scripted demo model (playground mode)")
+            runnerStatus = .reachable("A demo phone, for trying things out")
+            modelStatus = .reachable("A scripted model, for trying things out")
             return
         }
         let probe = ConnectionProbe()
