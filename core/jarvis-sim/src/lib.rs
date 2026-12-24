@@ -38,6 +38,7 @@ pub mod human;
 pub mod model;
 pub mod phone;
 pub mod runner_text;
+pub mod tools;
 
 pub use driver::{run, run_with, RunCounts, RunOptions, RunReport, TranscriptStep};
 pub use error::SimError;
@@ -46,3 +47,4 @@ pub use harness::{run_task, RunSetup};
 pub use human::Human;
 pub use model::{Model, ModelError, ScriptedModel};
 pub use phone::{ClockCosts, ObserveMode, SimObservation, SimPhone, SimSnapshot};
+pub use tools::SimTool;

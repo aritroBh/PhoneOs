@@ -649,6 +649,9 @@ fn tool_calls_are_read_deeper() {
         risk: NONE,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     };
     let a = call(
         "run_shortcut",
@@ -668,6 +671,9 @@ fn tool_calls_are_read_deeper() {
         risk: NONE,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     };
     let a = call(
         "create_note",

@@ -480,6 +480,9 @@ fn tool_call_round_trip_and_unknown_tool() {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }];
     let run = run(
         c,
@@ -516,7 +519,11 @@ fn tool_call_round_trip_and_unknown_tool() {
         u.contains("failed: missing required parameter 'title'"),
         "{u}"
     );
-    assert!(u.contains("ok: Created reminder 'Buy milk'"), "{u}");
+    // Rule changed: a tool's result is quoted and names its source (was `ok: Created …`).
+    assert!(
+        u.contains("ok; data from reminder_add: \"Created reminder 'Buy milk'"),
+        "{u}"
+    );
     // Tool output cannot close the data block.
     assert_eq!(u.matches(jarvis_safety::SCREEN_BLOCK_END).count(), 1);
     // Flows with tool calls are not learned.
@@ -894,6 +901,9 @@ fn profile_values_in_tool_output_are_masked() {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }];
     let mut memory = MemoryStore::new();
     memory.profile.set("email", "sam.secret@example.org", false);
@@ -910,7 +920,9 @@ fn profile_values_in_tool_output_are_masked() {
     );
     assert!(!run.all_prompt_text().contains("sam.secret@example.org"));
     assert!(
-        run.requests[1].user.contains("ok: Sam, {{profile.email}}"),
+        run.requests[1]
+            .user
+            .contains("ok; data from me: \"Sam, {{profile.email}}\""),
         "{}",
         run.requests[1].user
     );

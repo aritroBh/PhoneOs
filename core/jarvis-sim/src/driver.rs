@@ -6,7 +6,7 @@ use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::{
     ConfirmRequest, Effect, Event, ModelOutput, ModelRequest, Outcome, OutcomeStatus, RiskCategory,
-    RunnerCommand, TimedEvent, ToolResult,
+    RunnerCommand, TimedEvent, ToolCall,
 };
 
 use crate::human::Human;
@@ -119,6 +119,8 @@ pub struct RunReport {
     pub questions: Vec<String>,
     /// Every runner command sent.
     pub commands: Vec<RunnerCommand>,
+    /// Every tool call made.
+    pub tool_calls: Vec<ToolCall>,
     /// Every model request.
     pub requests: Vec<ModelRequest>,
     /// Every raw model output.
@@ -233,6 +235,7 @@ pub fn run_with(
         confirmations: Vec::new(),
         questions: Vec::new(),
         commands: Vec::new(),
+        tool_calls: Vec::new(),
         requests: Vec::new(),
         model_outputs: Vec::new(),
         final_state: phone.snapshot(),
@@ -396,15 +399,14 @@ pub fn run_with(
             }
             Effect::CallTool(call) => {
                 phone.advance(costs.tool_ms);
-                (
-                    format!("call_tool {}", call.name),
-                    "the simulator has no tools".to_owned(),
-                    Some(Event::ToolResult(ToolResult {
-                        ok: false,
-                        output: String::new(),
-                        error: Some("no tools are available in the simulator".to_owned()),
-                    })),
-                )
+                let result = phone.call_tool(&call);
+                let said = match &result.error {
+                    None => format!("tool answers {:?}", one_line(&result.output, 200)),
+                    Some(e) => format!("tool FAILED: {}", one_line(e, 200)),
+                };
+                let label = format!("call_tool {} {}", call.name, call.args);
+                report.tool_calls.push(call);
+                (label, said, Some(Event::ToolResult(result)))
             }
             Effect::Confirm(req) => {
                 report.counts.confirmations += 1;
