@@ -127,9 +127,9 @@ use std::collections::VecDeque;
 use jarvis_proto::{
     render_rows, Action, Answerer, AppInfo, BarNode, CompactScreen, ConfirmRequest, ConfirmStage,
     ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation, Outcome,
-    OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode, RequestKind,
-    RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall, ToolResult,
-    ToolSpec,
+    OutcomeStatus, ParamKind, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode,
+    RequestKind, RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall,
+    ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{
@@ -340,7 +340,9 @@ impl Default for Current {
 /// shows as "nothing changed"), and neither do adjusters: sliders, pickers, controls named
 /// like a stepper or pager (`+`, `Increment`, `Next`, `Show more`...) and controls whose
 /// own value changed (a stepper reaching a value). Typing different text, or into another
-/// field, is a different action. At [`REPEAT_WARN`] the model is told what happened since
+/// field, is a different action. A tool call counts with its name and arguments, whatever is
+/// on the screen; one that only picks from a closed set (`music_control` next) is the tools'
+/// adjuster and does not. At [`REPEAT_WARN`] the model is told what happened since
 /// the first time, at [`REPEAT_FINAL`] it is warned that one more ends the task, and the
 /// next proposal of it finishes `Failed` as stuck.
 #[derive(Debug, Clone)]
@@ -387,8 +389,9 @@ const ADJUSTER_LABELS: &[&str] = &[
 ];
 
 /// The run key of `action` on `screen`: action name, the target control's fingerprint and,
-/// for `type`, the text and submit flag. `None` for actions that never count.
-fn repeat_key(action: &Action, screen: &CompactScreen) -> Option<String> {
+/// for `type`, the text and submit flag; for a tool call its name and arguments. `None` for
+/// actions that never count.
+fn repeat_key(action: &Action, screen: &CompactScreen, tools: &[ToolSpec]) -> Option<String> {
     let target = |i: u32| screen.get(i).filter(|e| !is_adjuster(e));
     match action {
         Action::Tap { element } | Action::LongPress { element, .. } | Action::Clear { element } => {
@@ -406,8 +409,26 @@ fn repeat_key(action: &Action, screen: &CompactScreen) -> Option<String> {
             field.map(|e| format!("type#{}#{submit}#{text}", e.fingerprint))
         }
         Action::TapPoint { x, y } => Some(format!("tap_point#{x:.3}#{y:.3}")),
+        Action::CallTool { name, args } => {
+            (!only_chooses(name, args, tools)).then(|| format!("call_tool#{name}#{args}"))
+        }
         _ => None,
     }
+}
+
+/// Whether a call hands its tool nothing but values of closed sets (`ParamKind::Choice`), at
+/// least one: "next song", said four times, is four songs.
+fn only_chooses(name: &str, args: &serde_json::Value, tools: &[ToolSpec]) -> bool {
+    let Some(spec) = tools.iter().find(|t| t.name == name) else {
+        return false;
+    };
+    let given = args.as_object().filter(|m| !m.is_empty());
+    given.is_some_and(|m| {
+        m.keys().all(|key| {
+            let param = spec.params.iter().find(|p| p.name == *key);
+            param.is_some_and(|p| matches!(p.kind, ParamKind::Choice(_)))
+        })
+    })
 }
 
 /// Run 146: whether an action that showed no change on its verifying look gets one more look
@@ -1340,10 +1361,13 @@ impl Session {
             (!text.is_empty()).then(|| prompt::tool_data(&clean(&name, 60), &text))
         };
         if result.ok {
-            let line = match said(&result.output) {
+            let mut line = match said(&result.output) {
                 Some(data) => format!("{}; {data}", prompt::RESULT_OK),
                 None => prompt::RESULT_OK.to_owned(),
             };
+            if let Some(times) = self.count_repeat(pending) {
+                line.push_str(&format!(" (done {times} times in a row)"));
+            }
             self.record_success(pending, &line);
         } else {
             let error = result
@@ -5198,11 +5222,12 @@ impl Session {
     /// repeating; `None` otherwise. Any other action ends the run.
     fn repeat_check(&mut self, now: u64, action: &Action, source: Source) -> Option<Out> {
         let key = (source == Source::Model)
-            .then(|| repeat_key(action, &self.current.screen))
+            .then(|| repeat_key(action, &self.current.screen, &self.config.tools))
             .flatten();
         let run = self.repeat.as_ref()?;
         let same = key.as_deref() == Some(run.key.as_str())
-            && same_layout(&run.layout, &layout(&self.current.screen));
+            && (matches!(action, Action::CallTool { .. })
+                || same_layout(&run.layout, &layout(&self.current.screen)));
         if !same {
             self.repeat = None;
             return None;
@@ -5224,7 +5249,7 @@ impl Session {
     /// given.
     fn count_repeat(&mut self, pending: &Pending) -> Option<u32> {
         let key = (pending.source == Source::Model)
-            .then(|| repeat_key(&pending.action, &pending.before))
+            .then(|| repeat_key(&pending.action, &pending.before, &self.config.tools))
             .flatten();
         let Some(key) = key else {
             self.repeat = None;
@@ -5248,8 +5273,9 @@ impl Session {
             return None;
         }
         let here = layout(&pending.before);
+        let on_screen = !matches!(pending.action, Action::CallTool { .. });
         let run = match self.repeat.take() {
-            Some(mut run) if run.key == key && same_layout(&run.layout, &here) => {
+            Some(mut run) if run.key == key && !(on_screen && !same_layout(&run.layout, &here)) => {
                 run.count = run.count.saturating_add(1);
                 run.layout = here;
                 run

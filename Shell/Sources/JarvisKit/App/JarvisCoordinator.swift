@@ -27,6 +27,8 @@ public struct JarvisPaths: Sendable, Equatable {
     public var workflowSchedule: URL { directory.appendingPathComponent("workflow-schedule.json") }
     /// One file per run that has not ended (`TaskLedger`).
     public var running: URL { directory.appendingPathComponent("running", isDirectory: true) }
+    /// The alarms and timers Jarvis set (`AlarmBook`).
+    public var alarms: URL { directory.appendingPathComponent("alarms.json") }
     /// Remote control's audit log (no secrets: the core keeps them out of audit entries).
     public var remoteAudit: URL { directory.appendingPathComponent("remote-audit.json") }
 
@@ -107,27 +109,17 @@ public enum KnownApps {
         AppInfo(bundleId: "com.apple.Passbook", name: "Wallet"),
         AppInfo(bundleId: "com.apple.Passwords", name: "Passwords"),
     ]
-}
 
-/// A `ModelProvider` wrapper that reports each prompt (user part) and reply.
-public final class TappedModel: ModelProvider {
-    private let inner: any ModelProvider
-    private let onPrompt: @Sendable (ModelRequest) -> Void
-    private let onReply: @Sendable (String) -> Void
+    /// Apps only a native tool reaches: they have a name on the sheet and in Apps, and are not
+    /// among those the agent opens by name.
+    static let ofTools: [AppInfo] = [
+        AppInfo(bundleId: NativeToolSpecs.musicApp, name: "Music"),
+        AppInfo(bundleId: NativeToolSpecs.shortcutsApp, name: "Shortcuts"),
+    ]
 
-    public init(_ inner: any ModelProvider, onPrompt: @escaping @Sendable (ModelRequest) -> Void, onReply: @escaping @Sendable (String) -> Void) {
-        self.inner = inner
-        self.onPrompt = onPrompt
-        self.onReply = onReply
-    }
-
-    public var capabilities: ModelCapabilities { inner.capabilities }
-
-    public func generate(_ request: ModelRequest) async throws -> String {
-        onPrompt(request)
-        let reply = try await inner.generate(request)
-        onReply(reply)
-        return reply
+    /// The display name of an app Jarvis knows.
+    public static func name(of bundleId: String) -> String? {
+        (common + ofTools).first { $0.bundleId == bundleId }?.name
     }
 }
 
@@ -148,7 +140,10 @@ public final class JarvisCoordinator: Sendable {
     public let selection: BackendSelection
     /// Jarvis's own bundle ids (never need first-use approval; matched exactly).
     public let agentBundleIds: [String]
+    /// The tools every run has (the clock).
     private let tools: ToolRegistry
+    /// The native tools and Shortcuts, offered as far as the owner switched them on.
+    private let native: NativeToolkit?
     private let configuration: DriverConfiguration
     private let demoDelay: Duration
     private let demoLockedPolls: Int
@@ -188,6 +183,7 @@ public final class JarvisCoordinator: Sendable {
         selection: BackendSelection,
         agentBundleIds: [String] = [],
         tools: ToolRegistry? = nil,
+        native: NativeToolkit? = nil,
         configuration: DriverConfiguration = DriverConfiguration(),
         demoDelay: Duration = .milliseconds(350),
         demoLockedPolls: Int = 0,
@@ -198,7 +194,7 @@ public final class JarvisCoordinator: Sendable {
         jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil
     ) {
         self.init(
-            paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, configuration: configuration,
+            paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, native: native, configuration: configuration,
             demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, demoPicture: demoPicture,
             maxLockedWaitOverrideMs: maxLockedWaitOverrideMs,
             viewerFrames: viewerFrames, approvalFrames: approvalFrames, demoRunner: nil, jarvisRunner: jarvisRunner
@@ -211,6 +207,7 @@ public final class JarvisCoordinator: Sendable {
         selection: BackendSelection,
         agentBundleIds: [String],
         tools: ToolRegistry?,
+        native: NativeToolkit? = nil,
         configuration: DriverConfiguration,
         demoDelay: Duration,
         demoLockedPolls: Int,
@@ -236,6 +233,7 @@ public final class JarvisCoordinator: Sendable {
         self.demoLockedPolls = demoLockedPolls
         self.demoPicture = demoPicture
         self.maxLockedWaitOverrideMs = maxLockedWaitOverrideMs
+        self.native = native
         if let tools {
             self.tools = tools
         } else {
@@ -250,9 +248,15 @@ public final class JarvisCoordinator: Sendable {
     /// The apps the agent knows by name for this selection.
     public var knownApps: [AppInfo] { selection == .demo ? DemoPhone.knownApps : KnownApps.common }
 
-    /// The tools runs offer the core (the Apps screen derives "app actions" and "direct"
-    /// from them).
-    public func toolSpecs() async -> [ToolSpec] { await tools.toolSpecs() }
+    /// The tools runs offer the core under these connections (the Apps screen derives "app
+    /// actions" and "direct" from them).
+    public func toolSpecs(_ connections: ConnectionSettings = ConnectionSettings()) async -> [ToolSpec] {
+        await toolHost(connections, runner: nil).toolSpecs()
+    }
+
+    private func toolHost(_ connections: ConnectionSettings, runner: (any PhoneRunner)?) -> any ToolHost {
+        native?.host(base: tools, settings: connections, runner: runner) ?? tools
+    }
 
     /// The memory JSON as saved (for promoting a learned flow to a skill).
     public func memoryJSON() async -> String {
@@ -287,10 +291,11 @@ public final class JarvisCoordinator: Sendable {
         "Jarvis cannot read what it has learned yet, so it did not start. Unlock the phone and try again; nothing was changed."
 
     /// The demo script for a task text: the Delete-account task, a task that asks the owner a
-    /// question first ("Ask me …"), or the Wi-Fi task.
+    /// question first ("Ask me …"), one for the native tools, or the Wi-Fi task.
     public static func demoScript(for text: String) -> [ScriptStep] {
         let words = text.lowercased()
         if words.hasPrefix("ask me") { return DemoPhone.askOwnerScript }
+        if let steps = NativeToolsDemo.script(for: words) { return steps }
         return words.contains("delete") ? DemoPhone.deleteAccountScript : DemoPhone.wifiOffScript
     }
 
@@ -317,19 +322,19 @@ public final class JarvisCoordinator: Sendable {
         let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice)
         let screenshots = ScreenshotStore()
         let runner: any PhoneRunner
-        let baseModel: any ModelProvider
+        let model: any ModelProvider
         let knownApps: [AppInfo]
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
                 ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture)
-            baseModel = ScriptedModel(steps: Self.demoScript(for: text))
+            model = ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
             do {
-                baseModel = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
+                model = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
-                if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
+                if let system = try? systemPrompt() { startPromptWarmUp(for: model, system: system) }
                 switch settings.runnerKind {
                 case .textRunner:
                     let runnerURL = try ModelBackendFactory.validURL(settings.runnerBaseURL)
@@ -346,12 +351,9 @@ public final class JarvisCoordinator: Sendable {
             }
             knownApps = self.knownApps
         }
-        let model = TappedModel(
-            baseModel,
-            onPrompt: { onEvent(.prompt($0.user)) },
-            onReply: { onEvent(.reply($0)) }
-        )
-
+        // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
+        // while Jarvis is behind another app.
+        let tools = toolHost(settings.connections, runner: runner)
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
@@ -427,7 +429,19 @@ public final class JarvisCoordinator: Sendable {
                         ledger.update(entry)
                     }
                 }
-                onEvent(.update(update))
+                // The prompt and the reply come from the same updates, so they keep their place
+                // among them: told by the model on the side, they overtook the updates, and a
+                // step was labelled with the words of the next screen.
+                switch update {
+                case .effect(.infer(let request), _):
+                    onEvent(.update(update))
+                    onEvent(.prompt(request.user))
+                case .effectCompleted(.infer, .modelOutput(let output)):
+                    onEvent(.reply(output.text))
+                    onEvent(.update(update))
+                default:
+                    onEvent(.update(update))
+                }
             }
             return entry.apps
         }

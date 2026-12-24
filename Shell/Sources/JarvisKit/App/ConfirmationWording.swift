@@ -20,14 +20,25 @@ public struct ConfirmationWording: Sendable, Equatable {
     /// SpringBoard's bundle id, the `app` of a home-screen launch request.
     public static let springboard = "com.apple.springboard"
 
-    /// - Parameter appName: the app's display name, as the sheet shows it today.
+    /// - Parameter appName: the app's display name, as the sheet shows it today; the bundle id
+    ///   when the sheet has none (then an app Jarvis knows gets its name here).
     public init(_ request: ConfirmRequest, appName: String) {
+        let appName = appName == request.app ? KnownApps.name(of: request.app) ?? appName : appName
         if request.category == .firstUse, request.app == Self.springboard,
            let target = Self.homeScreenTarget(in: request.summary) {
             homeScreenTarget = target
             subtitle = nil
             title = "Open \(target) from the Home Screen?"
             chip = "Home Screen"
+        } else if request.category == .firstUse, request.verb == .openUrl || request.verb == .callTool,
+                  !request.summary.hasPrefix("Let Jarvis act in ") {
+            // A site, a tool or a Shortcut, asked about by its name (an app reached by a link
+            // or a tool is asked about as an app, below): the core's sentence is the question,
+            // and what a tool does follows it in the lines under the title.
+            homeScreenTarget = nil
+            subtitle = nil
+            title = ToolWording.firstUse(in: request.summary)
+            chip = request.verb == .openUrl ? "First link to this site" : "First time"
         } else if request.flowOnly, request.rows.contains(where: { $0.kind == .flow }) {
             // Rule T asked for the flow alone: the core sends it as `SendMessage` (what was read
             // could be sent on), but nothing is being sent; the owner is asked whether what
@@ -37,6 +48,11 @@ public struct ConfirmationWording: Sendable, Equatable {
             subtitle = "In \(appName)"
             title = "Let Jarvis use what it read here?"
             chip = "Use of what was read"
+        } else if request.verb == .callTool, let tool = ToolWording(request) {
+            homeScreenTarget = nil
+            subtitle = nil
+            title = tool.question
+            chip = request.category == .delete ? riskCategoryTitle(.delete) : tool.group
         } else {
             homeScreenTarget = nil
             subtitle = nil

@@ -259,7 +259,9 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     public var approvalScreenshots: Bool
     // [on-device model] fields
     // [background] fields
-    // [native tools] fields
+    /// Which groups of native tools are on and which Shortcuts Jarvis may run ("Connections").
+    /// Nothing is on by default; what cannot be decoded reads as off.
+    public var connections: ConnectionSettings
     // [setup] fields
     // [voice background] fields
     /// Voice: listen for "Hey Jarvis" while Jarvis is in front. Off by default; push to talk
@@ -300,7 +302,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         approvalScreenshots: Bool = true,
         // [on-device model] parameters
         // [background] parameters
-        // [native tools] parameters
+        connections: ConnectionSettings = ConnectionSettings(),
         // [setup] parameters
         // [voice background] parameters
         voiceWakeWord: Bool = false,
@@ -308,7 +310,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     ) {
         // [on-device model] values
         // [background] values
-        // [native tools] values
+        self.connections = connections
         // [setup] values
         // [voice background] values
         self.voiceWakeWord = voiceWakeWord
@@ -358,7 +360,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case approvalScreenshots = "approval_screenshots"
         // [on-device model] keys
         // [background] keys
-        // [native tools] keys
+        case connections
         // [setup] keys
         // [voice background] keys
         case voiceWakeWord = "voice_wake_word"
@@ -407,7 +409,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         approvalScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .approvalScreenshots)) ?? d.approvalScreenshots
         // [on-device model] decoding
         // [background] decoding
-        // [native tools] decoding
+        connections = (try? c.decodeIfPresent(ConnectionSettings.self, forKey: .connections)) ?? d.connections
         // [setup] decoding
         // [voice background] decoding
         // Voice: a value that cannot be used reads as the default, which listens and says
