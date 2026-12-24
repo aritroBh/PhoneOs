@@ -247,7 +247,7 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   Written skills with an id from the name; `{slot}`s in the phrases become parameters),
   `setEnabled`, `remove`, `recordRun`, `promote(flowId:memoryJSON:name:)`, `route(text)`,
   `context(for:values:)`, `context(skillId:values:)`, `taskText(skillId:values:)`, and
-  `learnedFlowID(forTask:memoryJSON:flowIDs:)` (which flow a finished task would replay, decided
+  `learnedFlowIDs(forTasks:memoryJSON:flowIDs:)` (which flow each finished task would replay, decided
   by the core: each flow is promoted into a scratch store and the task is matched against it).
 - **Errors**: `CoreErrorMessage` matches the generated `JarvisError` (it is `public`; the
   generator prints `public` and `enum JarvisError` on separate lines) and gives the case name
@@ -650,7 +650,7 @@ xcframework as a SwiftPM binary target. Clang should find its module map in the
 - `JarvisWorkflowRun` reads skills from the live `JarvisSkills`, but `JarvisWorkflows.due` and
   `nextScheduled` take local time only, so "fired minutes" are the shell's to remember; a
   `due` that returned the scheduled minute would save a second call per workflow.
-- There is no FFI for `intent_key`; `SkillLibrary.learnedFlowID` gets the same answer by
+- There is no FFI for `intent_key`; `SkillLibrary.learnedFlowIDs` gets the same answer by
   promoting flows into a scratch store and matching. An `intentKey(text)` export would be
   simpler.
 - Set-of-marks drawing is the shell's job (`ScreenshotAnnotator`). No annotator that draws
