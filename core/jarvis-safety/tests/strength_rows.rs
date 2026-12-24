@@ -4,7 +4,12 @@
 //! drag, and refused in the direction a row was already pulled in: its buttons show, and a
 //! second swipe presses the last of them.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 mod strength;
 

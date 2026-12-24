@@ -5,6 +5,9 @@
 use super::*;
 use jarvis_proto::{AppRule, Policy, Rect, Role, TrustLevel};
 
+/// A change made to a screen, and its name.
+type Change<'a, T> = (&'a str, &'a dyn Fn(&mut T));
+
 /// A look at one switch, "Wi-Fi", at its place on the screen.
 fn look() -> Current {
     let element = Element {
@@ -69,7 +72,7 @@ fn a_plan_is_for_the_control_that_was_seen() {
     assert!(same(&with_element(|e| e.focused = true)));
     assert!(same(&with_element(|e| e.frame.y += 2.0)));
 
-    let changes: [(&str, &dyn Fn(&mut Element)); 13] = [
+    let changes: [Change<Element>; 13] = [
         ("another number", &|e| e.index = 2),
         ("another identity", &|e| e.fingerprint = 8),
         ("another kind", &|e| e.role = Role::Button),
@@ -113,7 +116,7 @@ fn a_plan_is_for_what_lay_under_the_finger() {
     };
     assert!(same(&|n| banner(n, 700.0)), "a banner elsewhere");
     assert!(same(&|n| n[0].frame.x += 2.0), "two points");
-    let changes: [(&str, &dyn Fn(&mut Vec<RawNode>)); 8] = [
+    let changes: [Change<Vec<RawNode>>; 8] = [
         ("a banner over it", &|n| banner(n, 100.0)),
         ("nothing there", &|n| n.clear()),
         ("another node", &|n| n[0].node = 4),

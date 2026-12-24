@@ -16,9 +16,9 @@ use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::fixtures::{keyboard, node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
-    ConfirmRequest, ConfirmStage, Effect, Event, ImageRef, Key, ModelOutput, Observation, Outcome,
-    OutcomeStatus, RiskCategory, Role, RunnerCommand, RunnerResult, Screen, SessionConfig,
-    TaskSpec, TimedEvent, UiNode,
+    AppRule, ConfirmRequest, ConfirmStage, Effect, Event, ImageRef, Key, ModelOutput, Observation,
+    Outcome, OutcomeStatus, RiskCategory, Role, RunnerCommand, RunnerResult, Screen, SessionConfig,
+    TaskSpec, TimedEvent, TrustLevel, UiNode,
 };
 
 /// A session led step by step.
@@ -665,4 +665,411 @@ fn a_saved_paste_is_for_the_place_it_was_learned_in() {
         assert_eq!(last.contains("could be passed on"), asks, "{last}");
         assert!(last.contains(&format!("into {host}")), "{last}");
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// What the owner's question hides, and whom it names.
+// ---------------------------------------------------------------------------------------
+
+/// The owner's phone number stands in a part of the form that is scrolled out of sight. The
+/// question says that the form holds it, by its name in the profile, never the number: a
+/// paired device sees the question too.
+#[test]
+fn a_question_names_the_owners_data_without_showing_it() {
+    let number = "+1 555 0100 200";
+    let mut memory = MemoryStore::new();
+    memory.profile.set("phone", number, true);
+    let below = |label: &str, value: Option<&str>, y: f64| {
+        let mut f = field(label, y, value, false);
+        f.placeholder = Some(format!("like {number}"));
+        f
+    };
+    let send = node(Role::Button, "Send", rect(16.0, 600.0, 361.0, 44.0));
+    let form = UiNode::new(Role::ScrollView, rect(0.0, 100.0, 393.0, 700.0)).with_children(vec![
+        field("Message", 200.0, Some("On my way"), false),
+        send,
+        below(&format!("Call {number}"), Some("yes"), 900.0),
+        below("Phone", Some(number), 960.0),
+    ]);
+    let s = app(CHAT, "Chat", vec![form], false);
+    let mut t = Talk::new(config(), TELL, memory);
+    let q = question(t.begin(&s, &tap(index_of(&s, "Send"))));
+    assert!(q.summary.contains("Phone"), "{}", q.summary);
+    assert!(!q.summary.contains("0100"), "{}", q.summary);
+}
+
+/// While Jarvis waits on a page, everything on it can tell: the site and the browser are
+/// both named.
+#[test]
+fn a_question_about_waiting_names_everyone_who_can_tell() {
+    let code = text("Your code is 482913.", rect(16.0, 140.0, 361.0, 40.0));
+    let messages = app("com.apple.MobileSMS", "Messages", vec![code], false);
+    let mut t = Talk::new(config(), "Read the news", MemoryStore::new());
+    assert!(looks(&t.step(Event::Start)));
+    assert!(matches!(t.sees(&messages), Effect::Infer(_)));
+    told(wait_for(&mut t, &article()));
+    let q = question(t.says(WAIT));
+    for who in ["news.example", "Safari", "Messages"] {
+        assert!(q.summary.contains(who), "{who}: {}", q.summary);
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Saved routines.
+// ---------------------------------------------------------------------------------------
+
+/// A routine opens an app the owner has denied since: the step is not done and the model
+/// takes over; it is told that this was a saved step.
+#[test]
+fn a_routine_that_cannot_go_on_hands_over_to_the_model() {
+    let shop = product_screen();
+    let goes = shop.clone();
+    let phone = Phone::new(home_screen(), move |cmd, _| match cmd {
+        RunnerCommand::LaunchApp { .. } => Transition::Go(goes.clone()),
+        _ => Transition::Stay,
+    });
+    let task = "Open the shop";
+    let script = Script::model(&[
+        r#"{"action":"open_app","app":"Shop"}"#,
+        r#"{"action":"done","summary":"open"}"#,
+    ]);
+    let first = run(config(), task, MemoryStore::new(), phone, script);
+    assert_eq!(first.outcome.status, OutcomeStatus::Success);
+
+    let mut denied = config();
+    let rule = AppRule::new("com.example.shop", TrustLevel::Denied);
+    denied.policy.app_rules.push(rule);
+    let mut t = Talk::new(denied, task, first.memory);
+    assert!(looks(&t.step(Event::Start)));
+    let user = told(t.sees(&home_screen()));
+    assert!(user.contains("is on the deny list"), "{user}");
+    assert!(user.contains("(saved)"), "{user}");
+}
+
+// ---------------------------------------------------------------------------------------
+// The screen changed while the model was thinking.
+// ---------------------------------------------------------------------------------------
+
+/// The model decided to switch Wi-Fi on. By the time it answers it is on: the old plan would
+/// switch it off again. It is dropped, and the model decides anew.
+#[test]
+fn an_old_plan_does_not_undo_what_happened_meanwhile() {
+    let mut c = config();
+    // Nothing asks here: a plan that still holds is carried out at once.
+    c.policy.confirm = Default::default();
+    let switch = |on: bool| {
+        let mut s = UiNode::new(Role::Switch, rect(16.0, 200.0, 361.0, 44.0))
+            .with_label("Wi-Fi")
+            .hittable(true);
+        s = s.with_value(if on { "1" } else { "0" });
+        app("com.example.acme", "Acme", vec![s], false)
+    };
+    for (now_on, sent) in [(false, true), (true, false)] {
+        let mut t = Talk::new(c.clone(), "Switch Wi-Fi on", MemoryStore::new());
+        assert!(looks(&t.step(Event::Start)));
+        assert!(matches!(t.sees(&switch(false)), Effect::Infer(_)));
+        t.now += 5_000;
+        assert!(looks(&t.says(&tap(1))), "a slow answer needs a fresh look");
+        let e = t.sees(&switch(now_on));
+        assert_eq!(
+            matches!(e, Effect::Act(RunnerCommand::Tap { .. })),
+            sent,
+            "{e:?}"
+        );
+    }
+}
+
+/// The cursor lands in another field than the one that was tapped. Twice that costs no step
+/// (the model just decides again); the third time in a row is a failed step.
+#[test]
+fn typing_that_misses_its_field_counts_from_the_third_time_on() {
+    let form = |name: bool, note: bool| {
+        let kids = vec![
+            field("Name", 200.0, None, name),
+            field("Note", 300.0, None, note),
+            keyboard("return"),
+        ];
+        app(CHAT, "Chat", kids, true)
+    };
+    let mut t = Talk::new(config(), "Write anna as the name", MemoryStore::new());
+    let reply = r#"{"action":"type","element":1,"text":"anna"}"#;
+    let mut e = t.begin(&form(false, false), reply);
+    for (round, steps) in [(1, 0), (2, 0), (3, 1)] {
+        assert!(matches!(e, Effect::Act(RunnerCommand::Tap { .. })), "{e:?}");
+        assert!(looks(&t.done()));
+        let user = told(t.sees(&form(false, true)));
+        assert_eq!(t.s.progress().step, steps, "round {round}: {user}");
+        e = t.says(reply);
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Which place a screen is.
+// ---------------------------------------------------------------------------------------
+
+/// The contact picker over an app is the phone's, not the app's: what was read in it is
+/// named as the picker's. The app without its sheet is the app again, and another app with
+/// a sheet of its own is that app.
+#[test]
+fn a_picker_is_one_only_over_its_app_and_while_its_sheet_is_up() {
+    let sheet = || {
+        let (w, h) = (IPHONE_SIZE.width, IPHONE_SIZE.height);
+        let behind = rect(-w, -h, 3.0 * w, 3.0 * h);
+        UiNode::new(Role::Other("Other".into()), behind)
+    };
+    let line = |t: &str| text(t, rect(16.0, 140.0, 361.0, 40.0));
+    let people = UiNode::new(Role::Other("Other".into()), rect(0.0, 100.0, 393.0, 700.0))
+        .with_identifier("ContactsListView")
+        .with_children(vec![line("Anna Smith")]);
+    let picker = app(CHAT, "Chat", vec![sheet(), people], false);
+    let chat = app(CHAT, "Chat", vec![line("Hello")], false);
+    let notes = app(NOTES, "Notes", vec![sheet(), line("New note")], false);
+
+    let mut c = config();
+    c.known_apps.push(jarvis_proto::AppInfo::new(CHAT, "Chat"));
+    c.known_apps
+        .push(jarvis_proto::AppInfo::new(NOTES, "Notes"));
+    let read_before = |seen: &Screen| {
+        let mut t = Talk::new(c.clone(), "Read the news", MemoryStore::new());
+        assert!(looks(&t.step(Event::Start)));
+        assert!(matches!(t.sees(&picker), Effect::Infer(_)));
+        // What is read next may have to be asked first: the owner says yes.
+        let mut e = t.says(WAIT);
+        for _ in 0..12 {
+            e = match e {
+                Effect::Confirm(_) => t.step(Event::phone_decision(true)),
+                Effect::Act(_) => t.done(),
+                Effect::Observe { .. } => t.sees(seen),
+                other => {
+                    e = other;
+                    break;
+                }
+            };
+        }
+        told(e);
+        told(wait_through(&mut t, &article()));
+        question(t.says(&tap(index_of(&article(), "Next")))).summary
+    };
+    for (seen, named) in [(&chat, "Chat"), (&notes, "Notes")] {
+        let q = read_before(seen);
+        assert!(q.contains("Chat (showing the contact picker)"), "{q}");
+        let plain = q.replace("Chat (showing the contact picker)", "");
+        assert!(plain.contains(named), "{q}");
+        assert!(!plain.contains("showing the contact picker"), "{q}");
+    }
+}
+
+/// [`wait_for`], saying yes when the wait itself is asked about.
+fn wait_through(t: &mut Talk, s: &Screen) -> Effect {
+    let mut e = t.says(WAIT);
+    for _ in 0..12 {
+        e = match e {
+            Effect::Confirm(_) => t.step(Event::phone_decision(true)),
+            Effect::Act(_) => t.done(),
+            Effect::Observe { .. } => t.sees(s),
+            other => return other,
+        };
+    }
+    panic!("the wait does not end")
+}
+
+/// The phone gave only a part of the screen. The model is told once, however often Jarvis
+/// looked before it is asked.
+#[test]
+fn a_screen_read_in_part_is_said_once() {
+    let mut part = article();
+    part.tree_cut = true;
+    let next = tap(index_of(&part, "Next"));
+    let mut t = Talk::new(config(), "Read the news", MemoryStore::new());
+    question(t.begin(&part, &next));
+    assert!(looks(&t.step(Event::phone_decision(true))));
+    let mut e = t.sees(&part);
+    let mut seen = 0;
+    while !matches!(e, Effect::Infer(_)) {
+        e = match e {
+            Effect::Act(_) => t.done(),
+            Effect::Observe { .. } => {
+                seen += 1;
+                t.sees(&part)
+            }
+            other => panic!("{other:?}"),
+        };
+    }
+    assert!(seen > 1);
+    let user = told(e);
+    assert_eq!(
+        user.matches("deeper than Jarvis can read").count(),
+        1,
+        "{user}"
+    );
+}
+
+/// The owner denied an app called Bank. Another app of that name is refused too, by its
+/// name and by its icon: Jarvis cannot tell them apart by what it is asked for.
+#[test]
+fn an_app_with_a_denied_name_is_not_opened() {
+    let mut c = config();
+    c.known_apps
+        .push(jarvis_proto::AppInfo::new("com.other.bank", "Bank"));
+    let rule = AppRule::new("com.examplebank.mobile", TrustLevel::Denied).with_name("Bank");
+    c.policy.app_rules.push(rule);
+    let icon = node(Role::Button, "Bank", rect(110.0, 100.0, 64.0, 64.0));
+    let home = app(HOME, "Home", vec![icon], false);
+    for reply in [
+        r#"{"action":"open_app","app":"Bank"}"#.to_owned(),
+        tap(index_of(&home, "Bank")),
+    ] {
+        let mut t = Talk::new(c.clone(), "Open my bank", MemoryStore::new());
+        let user = told(t.begin(&home, &reply));
+        assert!(user.contains("on the deny list"), "{reply}: {user}");
+    }
+}
+
+/// Emptying a field is one tap, one look at where the cursor went, then all deletes.
+#[test]
+fn a_field_is_emptied_after_one_look() {
+    let form = |value: Option<&str>, focused: bool| {
+        let note = field("Note", 200.0, value, focused);
+        app(CHAT, "Chat", vec![note, keyboard("return")], true)
+    };
+    let mut t = Talk::new(config(), "Empty the note", MemoryStore::new());
+    let e = t.begin(
+        &form(Some("abc"), false),
+        r#"{"action":"clear","element":1}"#,
+    );
+    assert!(matches!(e, Effect::Act(RunnerCommand::Tap { .. })), "{e:?}");
+    assert!(looks(&t.done()));
+    let mut e = t.sees(&form(Some("abc"), true));
+    let mut deletes = 0;
+    while let Effect::Act(RunnerCommand::PressKey { key, .. }) = &e {
+        assert_eq!(*key, Key::Delete);
+        deletes += 1;
+        e = t.done();
+    }
+    assert!(looks(&e) && deletes >= 3, "{deletes} {e:?}");
+}
+
+// ---------------------------------------------------------------------------------------
+// What was allowed once, what is asked again.
+// ---------------------------------------------------------------------------------------
+
+/// An app the phone cannot name is asked about each time. After a "no" to buying in it the
+/// task ends at the next purchase, before the owner is asked whether Jarvis may act there.
+#[test]
+fn a_declined_purchase_ends_the_task_before_any_other_question() {
+    let mut shop = product_screen();
+    shop.app_bundle_id = jarvis_proto::UNIDENTIFIED_APP_BUNDLE_ID.into();
+    let buy = tap(index_of(&shop, "Buy now"));
+    let mut t = Talk::new(first_use_config(), "Buy headphones", MemoryStore::new());
+    let first = question(t.begin(&shop, &buy));
+    assert_eq!(first.category, RiskCategory::FirstUse);
+    let second = question(t.step(Event::phone_decision(true)));
+    assert_eq!(second.category, RiskCategory::Purchase);
+    told(t.step(Event::phone_decision(false)));
+    let o = finished(t.says(&buy));
+    assert_eq!(o.status, OutcomeStatus::Blocked);
+}
+
+/// Text in a field that lost its cursor: the phone locks while the owner is asked about
+/// Return, and after the unlock the same question comes again for the same field.
+#[test]
+fn a_question_about_return_comes_again_for_the_same_field() {
+    let there = chat_with(field("Message", 200.0, Some("On my way"), false));
+    let mut t = Talk::new(config(), TELL, MemoryStore::new());
+    t.begin(&chat(None), SEND);
+    assert!(looks(&t.done()));
+    let q = question(t.sees(&there));
+    assert!(waits_for_the_owner_to_unlock(&t.step(Event::DeviceLocked)));
+    assert!(looks(&t.step(Event::DeviceUnlocked)));
+    assert_eq!(question(t.sees(&there)), q);
+}
+
+/// A calendar tool writes into Calendar: the question about what may be passed on names
+/// that app, not the one on the screen.
+#[test]
+fn a_question_about_a_tool_is_about_its_own_app() {
+    let mut c = config();
+    c.tools = vec![jarvis_proto::ToolSpec {
+        name: "calendar_add".into(),
+        description: "Adds an event".into(),
+        params: vec![jarvis_proto::ToolParam {
+            name: "title".into(),
+            description: String::new(),
+            kind: jarvis_proto::ParamKind::String,
+            required: true,
+        }],
+        tier: jarvis_proto::Tier::Native,
+        risk: RiskCategory::None,
+        app: Some("com.apple.mobilecal".into()),
+        self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
+    }];
+    let code = text("Your code is 482913.", rect(16.0, 140.0, 361.0, 40.0));
+    let messages = app("com.apple.MobileSMS", "Messages", vec![code], false);
+    let call = r#"{"action":"call_tool","name":"calendar_add","args":{"title":"Lunch"}}"#;
+    let mut t = Talk::new(c, "Add Lunch to my calendar", MemoryStore::new());
+    let q = question(t.begin(&messages, call));
+    assert!(q.flow_only, "{}", q.summary);
+    assert_eq!(q.app, "com.apple.mobilecal");
+}
+
+/// A tap by coordinates on the keyboard is refused and says where it would have gone.
+#[test]
+fn a_refused_point_is_named() {
+    let mut t = Talk::new(vision_config(), TELL, MemoryStore::new());
+    assert!(looks(&t.step(Event::Start)));
+    // So few things to tap: the session takes a picture by itself.
+    assert_eq!(t.sees(&chat(None)), Effect::Observe { screenshot: true });
+    let shown = Observation {
+        screenshot: Some(ImageRef {
+            id: "shot".into(),
+            width: 1179,
+            height: 2556,
+        }),
+        ..Observation::new(chat(None))
+    };
+    assert!(matches!(t.step(Event::Observed(shown)), Effect::Infer(_)));
+    let user = told(t.says(r#"{"action":"tap_point","x":0.5,"y":0.9}"#));
+    assert!(
+        user.contains("(50%, 90%) is not a listed control"),
+        "{user}"
+    );
+}
+
+/// The phone gave up on a step while it was locked: the line in the model's list of steps
+/// says "saved" for a step of a routine and not for the model's own.
+#[test]
+fn only_steps_of_a_routine_are_marked_as_saved() {
+    let lock_during_the_tap = |memory: MemoryStore| {
+        let shop = product_screen();
+        let wish = tap(index_of(&shop, "Add to wishlist"));
+        let mut t = Talk::new(config(), "Put it on my list", memory);
+        assert!(looks(&t.step(Event::Start)));
+        let mut e = t.sees(&shop);
+        if matches!(e, Effect::Infer(_)) {
+            e = t.says(&wish);
+        }
+        assert!(matches!(e, Effect::Act(RunnerCommand::Tap { .. })), "{e:?}");
+        assert!(waits_for_the_owner_to_unlock(&t.step(Event::DeviceLocked)));
+        assert!(looks(&t.step(Event::DeviceUnlocked)));
+        told(t.sees(&shop))
+    };
+    let own = lock_during_the_tap(MemoryStore::new());
+    assert!(
+        own.contains("Add to wishlist") && !own.contains("(saved)"),
+        "{own}"
+    );
+    let done = bought_screen();
+    let phone = Phone::new(product_screen(), move |cmd, _| match cmd {
+        RunnerCommand::Tap { .. } => Transition::Go(done.clone()),
+        _ => Transition::Stay,
+    });
+    let wish = tap(index_of(&product_screen(), "Add to wishlist"));
+    let script = Script::model(&[&wish, r#"{"action":"done","summary":"done"}"#]);
+    let task = "Put it on my list";
+    let first = run(config(), task, MemoryStore::new(), phone, script);
+    let saved = lock_during_the_tap(first.memory);
+    assert!(saved.contains("(saved)"), "{saved}");
 }
