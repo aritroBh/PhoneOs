@@ -73,7 +73,7 @@ def xcodebuild(args, mode):
     print("Command line invocation:\n    xcodebuild")
     if mode == "broken":
         sys.exit("x.swift:1:1: error: cannot find 'y' in scope")
-    if "Release" in args:
+    if args[-1] == "build":
         app = os.path.join(products, "Release-iphoneos", "Jarvis.app")
         write(app + "/Info.plist", info(OWN, "Jarvis", JarvisBuiltBundleId=OWN))
         write(app + "/Jarvis", program(signed=APPLE))
@@ -81,7 +81,7 @@ def xcodebuild(args, mode):
         write(appex + "/Info.plist", info(OWN + ".activity", "JarvisActivity"))
         write(appex + "/JarvisActivity", program(signed=APPLE))
     elif "JarvisRunner" in args:
-        app = os.path.join(products, "Debug-iphoneos", "JarvisRunner-Runner.app")
+        app = os.path.join(products, "Release-iphoneos", "JarvisRunner-Runner.app")
         write(app + "/Info.plist", info(OWN + ".runner.xctrunner", "JarvisRunner-Runner"))
         write(app + "/JarvisRunner-Runner", program(signed=APPLE))
         write(app + "/_CodeSignature/CodeResources", b"x")

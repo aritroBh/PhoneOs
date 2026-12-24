@@ -57,7 +57,7 @@ elif tool == "xcodebuild":
         if args[-1] == "build":
             package(os.path.join(products, "Release-iphoneos", "Jarvis.app"), scenario.get("days", 6.99))
         elif args[-1] == "build-for-testing":
-            package(os.path.join(products, "Debug-iphoneos", "JarvisRunner-Runner.app"), scenario.get("days", 6.99),
+            package(os.path.join(products, "Release-iphoneos", "JarvisRunner-Runner.app"), scenario.get("days", 6.99),
                     scenario.get("frameworks", []))
 elif tool == "xcrun":
     if "--show-sdk-version" in args:
