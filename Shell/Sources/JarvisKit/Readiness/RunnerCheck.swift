@@ -37,7 +37,7 @@ public struct RunnerCheck: ReadinessCheck {
         case .ready:
             .ready("The runner is running.")
         case .neverStarted:
-            .needsOwner("The runner has not been started on this iPhone yet.", SetupAction("Start the runner", .page(.runner)))
+            .needsOwner("The runner has not been started on this iPhone yet.", SetupAction("Start the runner", .page(.runnerFirst)))
         case .notRunning:
             .needsOwner("The runner is not running.", SetupAction("Start the runner", .page(.runner)))
         case .silent:
@@ -45,7 +45,7 @@ public struct RunnerCheck: ReadinessCheck {
         case .stuck:
             .needsOwner("The runner is waiting for an app that does not answer.", again)
         case .busy:
-            .needsOwner("Another app on this iPhone keeps the runner busy.", .lookAgain)
+            .needsOwner("Another app on this iPhone keeps the runner busy.", SetupAction("Free the runner", .page(.runnerBusy)))
         case .wrongKey:
             .needsOwner("Jarvis does not recognise the runner that answers, so it does not use it.", again)
         case .otherBuild:

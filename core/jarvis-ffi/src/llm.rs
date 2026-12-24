@@ -209,6 +209,11 @@ pub struct LocalReply {
     /// Milliseconds waited in both because of a limit on processor time.
     #[uniffi(default = 0)]
     pub waited_ms: u64,
+    /// How often the app had to wait for storage meanwhile because a page was not in memory.
+    /// Hundreds in every reply mean that iOS takes the mapped weights away because memory is
+    /// short; a model is then many times slower.
+    #[uniffi(default = 0)]
+    pub page_reads: u64,
 }
 
 /// Every error a `LocalModel` call can throw.
@@ -511,6 +516,7 @@ impl From<l::Reply> for LocalReply {
             reply_ms: r.reply_ms,
             stop: r.stop.into(),
             waited_ms: r.waited_ms,
+            page_reads: r.page_reads,
         }
     }
 }

@@ -204,7 +204,7 @@ class WholeWay(Mac):
             if call.startswith(READS) or "info processes" in call or call.startswith("sleep"):
                 continue
             words = call.replace("bootstrap.sh", "").split()
-            self.assertTrue(any(all(w in s.replace("\\", "") for w in words) for s in shown), "%s was not shown in %s" % (call, shown))
+            self.assertTrue(any(all(w in s.replace("'", "") for w in words) for s in shown), "%s was not shown in %s" % (call, shown))
 
     def test_dry_run_without_phone_or_team_uses_names_for_them(self):
         self.scenario(devices=[], xcode_settings={})
@@ -521,6 +521,15 @@ class WhoSigns(Mac):
         self.assertEqual(self.calls("open"), ["open " + os.path.join(self.shell, "Jarvis.xcodeproj")])
         self.assertFalse(os.path.exists(self.local))
 
+    def test_the_id_from_the_source(self):
+        with open(os.path.join(self.shell, "Config", "Jarvis.xcconfig"), "w", encoding="utf-8") as f:
+            f.write("// Every target makes its id from JARVIS_BUNDLE_ID\nJARVIS_BUNDLE_ID = dev.jarvis.app\n")
+        self.run_script("--bundle-id", "dev.jarvis.app")
+        self.stops("dev.jarvis.app is the id in the source", ME + " --bundle-id ")
+        self.assertFalse(os.path.exists(self.local))
+        self.run_script()
+        self.assertEqual(self.code, 0, self.said)
+
     def test_two_teams(self):
         both = accounts((TEAM, "Somebody (Personal Team)"), (OTHER, "Company GmbH"))
         self.scenario(xcode_settings=both)
@@ -662,7 +671,7 @@ class Failures(Mac):
         self.scenario(build_needs={"JARVIS_ENTITLEMENTS=": refused})
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
-        self.says("the right to more memory", "about 3 GB", "The runner is running and has opened Jarvis.")
+        self.says("the right to more memory", "3.4 GB instead of 6 GB", "The runner is running and has opened Jarvis.")
         self.assertEqual(len(self.calls("xcodebuild -project")), 3, "the app twice, the runner (which builds the app too) once")
         less = os.path.join(self.shell, "build", "iphone", TEAM + ".entitlements")
         self.assertIn("JARVIS_ENTITLEMENTS=" + less, self.calls("xcodebuild -project")[2])
@@ -705,6 +714,18 @@ class Starting(Mac):
         self.assertEqual(self.calls("xcodebuild -project") + self.calls("xcrun devicectl device install"), [])
         self.assertEqual(len(self.calls("xcrun devicectl device process launch --device " + UDID + " --terminate-existing org.example.jarvis.runner.xctrunner")), 1)
 
+    def test_iphone_mirroring_takes_the_question_away(self):
+        self.start(*GOOD_START)
+        self.assertNotIn("Mirroring", self.said)
+        mirroring = os.path.join(self.fake, "bin", "pgrep")
+        with open(mirroring, "w", encoding="utf-8") as f:
+            f.write('#!/bin/sh\ncase "$*" in *"iPhone Mirroring.app"*) echo 4711 ;; *) exit 1 ;; esac\n')
+        os.chmod(mirroring, 0o755)
+        self.start(*GOOD_START)
+        self.assertEqual(self.code, 0, self.said)
+        told, launched = self.said.index("iPhone Mirroring is open on this Mac. Quit it now"), self.said.index("enter it within a minute")
+        self.assertLess(told, launched)
+
     def test_a_jarvis_that_was_running_before_does_not_count(self):
         old, both = [[60, JARVIS]], [[60, JARVIS], [70, RUNNER]]
         self.start(old, both, both, [[70, RUNNER]], [[70, RUNNER], [80, JARVIS]])
@@ -737,7 +758,7 @@ class Starting(Mac):
 
     def test_a_runner_that_never_opens_jarvis(self):
         self.start([], [[70, RUNNER]])
-        self.stops("has not opened Jarvis", "passcode", "--through-xcode")
+        self.stops("has not opened Jarvis", "passcode", "Enable UI Automation", "--through-xcode")
 
     def test_the_id_must_be_known(self):
         self.scenario()

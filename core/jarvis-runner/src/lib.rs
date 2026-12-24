@@ -12,23 +12,28 @@
 //!   port, and can bind the runner's port first. So (a) a stranger may send bytes to the
 //!   runner, and (b) a stranger may pose as the runner and serve forged "typed" trees to
 //!   Jarvis. Both must fail: the typed tree is what the core's safety gate trusts.
-//! * **Both sides hold one 32-byte pre-shared key** (provisioned by the shell; see
-//!   `docs/JARVIS-RUNNER.md`). Whoever lacks it can connect, but learns nothing and makes
-//!   neither side act: the server proves the key before the client sends any request, the
-//!   client proves it before the server accepts one, and every later byte is under an AEAD
-//!   tag.
+//! * **Both sides hold one 32-byte pre-shared key**, the lasting key. Whoever lacks it can
+//!   connect, but learns nothing and makes neither side act: the server proves the key before
+//!   the client sends any request, the client proves it before the server accepts one, and
+//!   every later byte is under an AEAD tag.
+//! * **How they come to it.** The runner makes a launch key and hands it to Jarvis in the
+//!   environment of a start (`docs/JARVIS-RUNNER.md`). XCTest writes every launch down with its
+//!   environment, so that key has to be worth nothing by the time somebody reads the record:
+//!   it is good for one handshake, and the lasting key both sides keep comes out of that
+//!   handshake. A side may hold a key of each kind; a key never counts as the other kind.
 //! * **Recordings are useless.** Keys are derived per connection from a nonce of each
 //!   side, so a recorded session replayed into a new connection fails at its first MAC.
 //!   Inside a connection every frame carries a strict per-direction counter: replayed,
 //!   reordered, dropped-then-resumed and cross-direction frames all fail.
-//! * **Out of scope.** A compromised phone, a stolen key, and denial of service (a
-//!   stranger can squat the port, or crowd it with connections; the client then says so).
+//! * **Out of scope.** A compromised phone, a stolen key, denial of service (a
+//!   stranger can squat the port, or crowd it with connections; the client then says so),
+//!   and somebody who reads a launch key and uses it in the moment before Jarvis does.
 //!
 //! # Wire format
 //!
 //! ```text
 //! frame        = length (u32 BE, of body) || body          1 <= length <= limit
-//! ClientHello  = 0x01 || "JRUN" || version || Nc (32)
+//! ClientHello  = 0x01 || "JRUN" || version || Nc (32) || name of the lasting key (16) || name of the launch key (16)
 //! ServerHello  = 0x02 || "JRUN" || version || Ns (32) || mac_s (32)
 //! ClientFinish = 0x03 || mac_c (32)
 //! Data         = 0x10 || counter (u64 BE) || ChaCha20-Poly1305(plaintext) || tag (16)
@@ -37,13 +42,20 @@
 //! Key schedule (HKDF-SHA256, HMAC-SHA256, labels are part of the protocol):
 //!
 //! ```text
-//! th    = "JRUN" || version || Nc || Ns
-//! prk   = HKDF-Extract(salt = "jarvis-runner v1" || Nc || Ns, ikm = psk)
+//! name  = HKDF(salt = "jarvis-runner v1 name" || Nc, ikm = key, info = "lasting" or "launch")
+//! th    = "JRUN" || version || Nc || both names || Ns
+//! prk   = HKDF-Extract(salt = "jarvis-runner v1" || Nc || Ns, ikm = lasting key)
+//!      or HKDF-Extract(salt = "jarvis-runner v1 launch" || Nc || Ns, ikm = launch key)
 //! k_mac = Expand(prk, "mac"); k_c2s = Expand(prk, "client-to-server"); k_s2c = Expand(prk, "server-to-client")
+//! next  = Expand(prk, "lasting-key")          the new lasting key; from a launch key only
 //! mac_s = HMAC(k_mac, "server-finished" || th);   mac_c = HMAC(k_mac, "client-finished" || th)
 //! nonce = direction (0x43 client→server, 0x53 server→client) || 0 0 0 || counter (u64 BE)
 //! aad   = "JRUN" || version || 0x10 || counter (u64 BE)
 //! ```
+//!
+//! The names tell the server which of its two keys to prove. They are different in every hello
+//! and say nothing to anyone without the keys; a key the client does not have gets a random
+//! name. A name that was changed on the way breaks both proofs, because the names are in `th`.
 //!
 //! Before authentication a side accepts only frames of the exact handshake size, so a
 //! stranger cannot make it buffer more than a few dozen bytes. The plaintext of a data
@@ -80,10 +92,10 @@ pub use message::{LockState, Reply, ReplyKind, Request, Screenshot, Snapshot};
 ///
 /// Version 2 (twenty-first review) added `not_after_ms` to every request; version 3 (review
 /// pass 31, L1) added `tree_cut` to every snapshot (a tree past a bound is cut and flagged,
-/// never refused); version 4 added [`Reply::Busy`]. A peer of
-/// another version is refused in the hello; nothing is negotiated.
+/// never refused); version 4 added [`Reply::Busy`], the launch key and the names in the client's
+/// hello. A peer of another version is refused in the hello; nothing is negotiated.
 pub const PROTOCOL_VERSION: u8 = 4;
-/// Length of the pre-shared key, in bytes.
+/// Length of a pre-shared key, in bytes.
 pub const KEY_LEN: usize = 32;
 /// Least entropy the shell passes per connection, in bytes.
 pub const MIN_ENTROPY_LEN: usize = 32;

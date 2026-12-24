@@ -1,0 +1,117 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+observation 2: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 108, XCUITest snapshot 123 ms
+types without a core role: Other×87, StatusBar×1
+note: fact probe fact-b-browser-sheets, capture 02: SFSafariViewController presented (SpringBoard)
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.7, 15.0}, {92.7, 34.7}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.3, 14.7}, {93.3, 35.3}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) id=jindo-container-view:1 {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{162.7, 10}, {114.7, 52}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+                Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+        Other(Other) {{221.7, 28}, {9, 9}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+  Window id=SBSwitcherWindow:Main {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            ScrollView {{0, 0}, {440.0, 956}}
+            Other(Other) id=AppSwitcherContentView {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) "Jarvis" id=card:dev.jarvis.app:sceneID:dev.jarvis.app-default {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          ScrollView {{0, -478}, {440, 1434}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              Other(Other) {{0, 0}, {440, 956}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  Other(Other) {{0, 0}, {440, 956}}
+                                    Other(Other) {{0, 0}, {440, 956}}
+                                      Other(Other) {{0, 0}, {440, 956}}
+                                        Other(Other) {{0, 0}, {440, 956}}
+                                          Other(Other) {{0, 0}, {440, 956}}
+                                            Other(Other) {{0, 0}, {440, 956}}
+                                              Other(StatusBar) {{0, 0}, {440, 54}}
+                                                Other(Other) {{0, 0}, {440, 54}}
+                                                  Other(Other) {{0, 0}, {440, 54}}
+                                                    StaticText "8:45 PM" {{70.3, 21}, {42, 23}}
+                                                    Other(Other) {{73, 14.3}, {36.7, 36.7}}
+                                                    Other(Other) {{329.7, 14.3}, {36.7, 36.7}}
+                                                    Other(Other) "Cellular" value="No signal" {{302, 24}, {22.3, 15}}
+                                                    Other(Other) value="SSID, 3 of 3 Wi-Fi bars" id=3 of 3 Wi-Fi bars {{332.7, 26}, {20.7, 13}}
+                                                      Image "Wi-Fi" id=wifi {{330.3, 23.3}, {25, 18.3}}
+                                                    Other(Other) "100% battery power" value="Not charging" {{361.7, 24.7}, {32.3, 15}}
+                                        Other(Other) {{0, 0}, {440, 956}}
+                                          Other(Other) {{0, 0}, {440, 956}}
+                                            Other(Other) {{0, 0}, {440, 956}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{518, 42.0}, {284, 110.0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {0, 0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
