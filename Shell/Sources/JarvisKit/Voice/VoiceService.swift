@@ -335,9 +335,9 @@ public final class VoiceService {
 
     private func wake(_ event: WakeWordEvent) {
         switch event {
-        case .detected(let id):
+        case .detected(let id, let sure):
             guard armed, id == armId else { return }
-            send(.wakeDetected)
+            send(.wakeDetected(sure: sure))
         case .partial(let id, let text):
             guard armed, id == armId else { return }
             send(.partialTranscript(text: text))
@@ -464,6 +464,10 @@ public final class VoiceService {
                 await perform(effect, listens: listens)
             }
             guard generation == self.generation else { continue }
+            if let use = audioUse, use != .speaking, use != listening {
+                // The owner changed whether Jarvis listens over other apps.
+                await activateAudio(for: listening)
+            }
             if let now = try? core.status() { status = now }
             // The row lives as long as its exchange: a row waiting for a touch only while the
             // core is Confirming, any row only while an exchange is open.
@@ -479,7 +483,7 @@ public final class VoiceService {
     private func perform(_ effect: VoiceEffect, listens: Bool) async {
         if effect.usesMicrophone, audioUse == .speaking {
             // The session was activated for speech only; the microphone needs more.
-            await activateAudio(for: .listening)
+            await activateAudio(for: listening)
         }
         switch effect {
         case .armWakeWord:
@@ -526,11 +530,16 @@ public final class VoiceService {
         case .stopTask:
             stopTask()
         case .activateAudioSession:
-            await activateAudio(for: listens ? .listening : .speaking)
+            await activateAudio(for: listens ? listening : .speaking)
         case .deactivateAudioSession:
             audioUse = nil
             await ports.audio.deactivate()
         }
+    }
+
+    /// What the microphone needs the audio session for, by the owner's settings.
+    private var listening: VoiceAudioUse {
+        settings.listensBehindOtherApps ? .listeningBesideOthers : .listening
     }
 
     private func activateAudio(for use: VoiceAudioUse) async {

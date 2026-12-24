@@ -104,7 +104,6 @@ struct RootView: View {
         }
         .modifier(BackgroundScene(tab: $tab))
         .setupScreens(tab: $tab)
-        // [voice background] scene
         .task {
             await model.refresh()
             model.startSchedulerLoop()

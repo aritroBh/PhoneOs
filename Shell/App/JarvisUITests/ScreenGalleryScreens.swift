@@ -83,6 +83,7 @@ enum GalleryScreens {
 
     static let control: [GalleryScreen] = [
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
+        .start("control-voice-on", with: ["-jarvis-voice-scripted-long"], .tab("Control"), .turnOn("voice.wakeWord"), .show("voice.listenInBackground")),
     ]
 
     static let connections: [GalleryScreen] = [

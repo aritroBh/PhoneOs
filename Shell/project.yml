@@ -98,9 +98,10 @@ targets:
         # Jarvis itself asks for none of those that say so outside the Playground.
         NSCameraUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         # Voice (App/Jarvis/Platform/VoiceAdapters.swift): the microphone for push to talk and,
-        # when the owner turns it on, "Hey Jarvis" while Jarvis is open. Recognition is
+        # when the owner turns it on, "Hey Jarvis" (behind other apps only with a second
+        # switch). Recognition is
         # on-device only. (The QA Playground also raises this prompt once in simulator tests.)
-        NSMicrophoneUsageDescription: "Jarvis listens when you tap the microphone, and for “Hey Jarvis” while Jarvis is open if you turn that on in Control."
+        NSMicrophoneUsageDescription: "Jarvis listens when you tap the microphone, and for “Hey Jarvis” if you turn that on in Control: while Jarvis is open, or also while you use other apps if you choose that."
         NSSpeechRecognitionUsageDescription: "Jarvis turns what you say into a task on this iPhone. Speech is recognised on the device and never sent to a server."
         NSPhotoLibraryUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSPhotoLibraryAddUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
@@ -129,7 +130,6 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
               - jarvis-return
-        # [voice background] keys
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID)
@@ -157,7 +157,6 @@ targets:
       # [on-device model] dependencies
       # Embedded in the app (PlugIns/JarvisActivity.appex).
       - target: JarvisActivity
-      # [voice background] dependencies
 
   # The Live Activity with the Dynamic Island, the two controls and the Lock Screen widget: one
   # extension for all of them (each needs one of a free Apple ID's ten app ids a week). It draws

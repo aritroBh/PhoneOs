@@ -248,7 +248,6 @@ final class AppModel: ObservableObject {
     /// because something is missing, they go back into the field (`unstartedText`).
     var askedText: String?
     @Published var unstartedText: String?
-    // [voice background]
 
     // Away mode
     @Published private(set) var awayPhase: AwayModeController.Phase = .off
@@ -510,7 +509,6 @@ final class AppModel: ObservableObject {
         startBackground()
         if launch.playground && launch.seedConnections { settings.connections = NativeToolsDemo.connections }
         startSetup()
-        // [voice background] start
     }
 
     private static func seedSkills(_ launch: LaunchOptions, at url: URL) {
@@ -713,6 +711,10 @@ final class AppModel: ObservableObject {
 
     func setVoiceWakeWord(_ on: Bool) {
         settings.voiceWakeWord = on
+    }
+
+    func setVoiceListenInBackground(_ on: Bool) {
+        settings.voiceListenInBackground = on
     }
 
     func setVoiceSpeakAnswers(_ option: SpeakAnswersOption) {
@@ -1358,11 +1360,9 @@ final class AppModel: ObservableObject {
             // The owner may have been in Settings and changed what iOS allows.
             Task { await readToolSpecs() }
             setupBecameActive()
-            // [voice background] active
         } else {
             away.appLeftForeground()
             watchRunner(false)
-            // [voice background] left
         }
         awayPhase = away.phase
     }
