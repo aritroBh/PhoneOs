@@ -835,15 +835,35 @@ impl TryFrom<ToolCall> for p::ToolCall {
 
 impl From<p::ToolResult> for ToolResult {
     fn from(v: p::ToolResult) -> Self {
-        let p::ToolResult { ok, output, error } = v;
-        ToolResult { ok, output, error }
+        let p::ToolResult {
+            ok,
+            output,
+            error,
+            unanswered,
+        } = v;
+        ToolResult {
+            ok,
+            output,
+            error,
+            unanswered,
+        }
     }
 }
 
 impl From<ToolResult> for p::ToolResult {
     fn from(v: ToolResult) -> Self {
-        let ToolResult { ok, output, error } = v;
-        p::ToolResult { ok, output, error }
+        let ToolResult {
+            ok,
+            output,
+            error,
+            unanswered,
+        } = v;
+        p::ToolResult {
+            ok,
+            output,
+            error,
+            unanswered,
+        }
     }
 }
 
@@ -2919,8 +2939,16 @@ impl TryFrom<HubEffect> for r::HubEffect {
 /// redacted screen (`jarvis_safety::redact_screen`: secure fields emptied, credential
 /// fields masked, secrets in labels and values masked), one `label: value` item per
 /// element. The hub normalises, redacts again and caps it before sending.
+///
+/// No more of the Home Screen than the model is shown (as in the Live view): not the words
+/// of its widgets, and nothing of its edit mode, of the App Library or of an open folder.
 pub(crate) fn remote_screen_text(screen: &p::Screen) -> String {
-    let safe = jarvis_safety::redact_screen(&jarvis_observe::compact(screen));
+    let home = jarvis_safety::home_view(screen);
+    if home.is_some() && jarvis_safety::home_screen_mode(&screen.root).is_some() {
+        return String::new();
+    }
+    let shown = home.as_ref().unwrap_or(screen);
+    let safe = jarvis_safety::redact_screen(&jarvis_observe::compact(shown));
     let mut items: Vec<String> = Vec::new();
     for e in &safe.elements {
         let label = e.label.trim();
@@ -2941,7 +2969,10 @@ impl TryFrom<LocalEvent> for r::LocalEvent {
 
     fn try_from(v: LocalEvent) -> Result<Self, JarvisError> {
         Ok(match v {
-            LocalEvent::SessionStarted { task_id } => r::LocalEvent::SessionStarted { task_id },
+            LocalEvent::SessionStarted { task_id, device_id } => r::LocalEvent::SessionStarted {
+                task_id,
+                device_id: opt_device_id_from(device_id)?,
+            },
             LocalEvent::Progress { progress, screen } => {
                 // Sixteenth review (F9): no lock-screen content goes to a remote device. A
                 // screen passed with a progress that says the latest observation was locked

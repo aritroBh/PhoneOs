@@ -168,10 +168,7 @@ final class QARun {
     ) async throws -> QAOutcome {
         let transcript = transcript
         let runner = runner
-        runner.onObservation = { [weak self] record in self?.observed(record) }
-        runner.onCommand = { command, result in
-            transcript.record("command", "\(Transcript.describe(command)) -> \(result.ok ? "ok" : "failed: \(result.error ?? "?")")")
-        }
+        follow()
         let prompts = prompts
         let model = RecordingModel(inner, transcript: transcript) { request in
             let n = runner.observationCounter.withLock { $0 }
@@ -213,12 +210,9 @@ final class QARun {
         }
         let result = await driver.run()
         await collector.value
-        runner.onObservation = nil
-        runner.onCommand = nil
-
         attachScreens()
         let json = String(decoding: transcript.jsonData(), as: UTF8.self)
-        attach(XCTAttachment(data: transcript.jsonData(), uniformTypeIdentifier: "public.json"), "\(name).transcript.json")
+        endFollowing()
         let outcome = QAOutcome(
             result: result, memoryJSON: memory.saves.last, requests: model.requests, replies: model.replies,
             commands: transcript.entries.filter { $0.kind == "command" }.map(\.title),
@@ -229,6 +223,23 @@ final class QARun {
     }
 
     // MARK: - Artifacts
+
+    /// Keeps every tree and every command of the runner from now on. `run` does it by itself; a
+    /// test whose runner is driven by the app calls it, and `endFollowing` when the run is over.
+    func follow() {
+        let transcript = transcript
+        runner.onObservation = { [weak self] record in self?.observed(record) }
+        runner.onCommand = { command, result in
+            transcript.record("command", "\(Transcript.describe(command)) -> \(result.ok ? "ok" : "failed: \(result.error ?? "?")")")
+        }
+    }
+
+    /// Attaches the transcript.
+    func endFollowing() {
+        runner.onObservation = nil
+        runner.onCommand = nil
+        attach(XCTAttachment(data: transcript.jsonData(), uniformTypeIdentifier: "public.json"), "\(name).transcript.json")
+    }
 
     private func observed(_ record: RunnerObservationRecord) {
         observationNumbers.append(record.number)

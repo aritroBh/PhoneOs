@@ -16,6 +16,18 @@ struct AlarmRecord: Codable, Sendable, Equatable, Identifiable {
     var weekdays: [Int]?
 }
 
+/// An alarm or timer Jarvis set, for the owner's own list of them in Connections.
+public struct SetAlarm: Sendable, Equatable, Identifiable {
+    public var id: UUID
+    /// `nil` for one that iOS has and Jarvis's list does not know any more.
+    public var title: String?
+    public var isTimer: Bool
+    /// When it rings next.
+    public var next: Date?
+    /// "Every day", "Monday to Friday"; `nil` when it rings once.
+    public var days: String?
+}
+
 /// Jarvis's list of the alarms it set, in one file. An alarm is written here before iOS is
 /// told, so there is never one ringing that Jarvis does not know.
 public struct AlarmBook: Sendable {
@@ -50,9 +62,6 @@ public struct AlarmBook: Sendable {
 }
 
 /// `alarm_set`, `timer_set`, `alarms_list` and `alarm_cancel` over `AlarmsPort`.
-///
-/// A timer is an alarm at the moment it ends: iOS shows a countdown only for an app with a
-/// widget extension, and warns that a countdown without one may not ring.
 struct AlarmTools {
     let port: any AlarmsPort
     let book: AlarmBook
@@ -93,7 +102,7 @@ struct AlarmTools {
         let title = try arguments.text("title", max: 60)
         let end = time.now().addingTimeInterval(Double(seconds))
         let record = AlarmRecord(id: UUID(), title: title ?? "Timer", kind: .timer, at: end)
-        try await save(record, .once(end))
+        try await save(record, .after(seconds: seconds))
         return "Timer started: \(words(seconds)), it rings at \(time.stamp(end)) “\(PlainText.line(record.title, max: 60))”."
     }
 
@@ -111,7 +120,7 @@ struct AlarmTools {
 
     func list(_: NativeArguments) async throws -> String {
         let (records, unknown) = try await current()
-        let lost = unknown == 0 ? "" : " iOS has \(unknown) more of Jarvis whose title and time are lost."
+        let lost = unknown.isEmpty ? "" : " iOS has \(unknown.count) more of Jarvis whose title and time are lost."
         guard !records.isEmpty else { return "Jarvis has set no alarms or timers.\(lost)" }
         return ResultList.sentence(records.count, "alarm or timer", "alarms and timers", " set by Jarvis", entries: records.map(entry)) + lost
     }
@@ -137,9 +146,23 @@ struct AlarmTools {
         return "Cancelled: \(entry(record))."
     }
 
+    /// Everything of Jarvis's that iOS still has, for the owner.
+    func set() async throws -> [SetAlarm] {
+        let (records, unknown) = try await current()
+        return records.map { record in
+            SetAlarm(id: record.id, title: record.title, isTimer: record.kind == .timer, next: next(record), days: record.weekdays.map(days))
+        } + unknown.sorted { $0.uuidString < $1.uuidString }.map { SetAlarm(id: $0, title: nil, isTimer: false, next: nil, days: nil) }
+    }
+
+    /// The owner cancels one in Connections.
+    func cancel(id: UUID) async throws {
+        try await port.cancel(id: id)
+        try book.change { all in all.removeAll { $0.id == id } }
+    }
+
     /// What iOS still has, soonest first: an alarm that rang is gone there, and then here. And
-    /// how many iOS has that the list does not know.
-    private func current() async throws -> (known: [AlarmRecord], unknown: Int) {
+    /// those iOS has that the list does not know.
+    private func current() async throws -> (known: [AlarmRecord], unknown: Set<UUID>) {
         let there = try await port.scheduled()
         let records = try book.read()
         let known = records.filter { there.contains($0.id) }
@@ -150,7 +173,7 @@ struct AlarmTools {
             let (x, y) = (next(a) ?? a.at, next(b) ?? b.at)
             return x == y ? a.title < b.title : x < y
         }
-        return (sorted, there.subtracting(known.map(\.id)).count)
+        return (sorted, there.subtracting(known.map(\.id)))
     }
 
     // MARK: - When
@@ -181,14 +204,17 @@ struct AlarmTools {
     private func entry(_ record: AlarmRecord) -> String {
         let title = "“\(PlainText.line(record.title, max: 60))”"
         let kind = record.kind == .timer ? "timer " : ""
-        guard let days = record.weekdays, let next = next(record) else { return "\(kind)\(time.stamp(record.at)) \(title)" }
-        let when = switch Set(days) {
+        guard let weekdays = record.weekdays, let next = next(record) else { return "\(kind)\(time.stamp(record.at)) \(title)" }
+        return "\(time.stamp(next)) \(title), \(days(weekdays)) at \(time.clock(next))"
+    }
+
+    private func days(_ weekdays: [Int]) -> String {
+        switch Set(weekdays) {
         case Set(0...6): "every day"
         case Set(1...5): "Monday to Friday"
         case [0, 6]: "Saturday and Sunday"
-        default: "every " + days.map { LocalDay.longWeekdayNames[$0] }.joined(separator: ", ")
+        default: "every " + weekdays.map { LocalDay.longWeekdayNames[$0] }.joined(separator: ", ")
         }
-        return "\(time.stamp(next)) \(title), \(when) at \(time.clock(next))"
     }
 
     /// `1 hour 30 minutes`

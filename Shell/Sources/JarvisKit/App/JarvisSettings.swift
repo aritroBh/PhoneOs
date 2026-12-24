@@ -361,7 +361,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         self.approvalScreenshots = approvalScreenshots
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case policyMode = "policy_mode"
         case firstUseApproval = "first_use_approval"
         case relaxedCategories = "relaxed_categories"
@@ -582,10 +582,15 @@ public struct SettingsStore: Sendable {
     public func save(_ settings: JarvisSettings) throws {
         try StoredFile.exclusively(fileURL) {
             try StoredFile.requireWritable(read(), fileURL)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try StoredFile.write(try encoder.encode(settings), to: fileURL, files: files)
+            try StoredFile.write(try Self.encoded(settings), to: fileURL, files: files)
         }
+    }
+
+    /// What the file holds for `settings`.
+    static func encoded(_ settings: JarvisSettings) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(settings)
     }
 
     /// The damaged rules file that was set aside and whose review the owner has not
@@ -688,6 +693,11 @@ public final class SettingsGate {
     public func save(_ new: JarvisSettings) throws {
         try store.save(new)
         settings = new
+    }
+
+    /// Takes the rules as the file has them now (a restored backup replaced it).
+    func reload() {
+        apply(store.read())
     }
 
     /// What the owner is told when `save` threw: the file keeps the rules it had, and they

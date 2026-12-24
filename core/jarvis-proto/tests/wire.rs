@@ -224,6 +224,7 @@ fn all_events() -> Vec<Event> {
             ok: true,
             output: "Reminder created".into(),
             error: None,
+            unanswered: false,
         }),
         Event::phone_decision(true),
         Event::phone_decision(false),

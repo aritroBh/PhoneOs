@@ -9,35 +9,15 @@ struct ActivityView: View {
     @State private var skillName = ""
     @State private var promoteMessage: (text: String, failed: Bool)?
 
-    private var days: [(title: String, records: [TaskRecord])] {
-        let calendar = Calendar.current
-        var groups: [(String, [TaskRecord])] = []
-        // A workflow's sessions are listed under its entry, not on their own.
-        for record in model.history where !record.isWorkflowSession {
-            let title: String
-            if calendar.isDateInToday(record.finishedAt) {
-                title = "Today"
-            } else if calendar.isDateInYesterday(record.finishedAt) {
-                title = "Yesterday"
-            } else {
-                title = record.finishedAt.formatted(date: .abbreviated, time: .omitted)
-            }
-            if let last = groups.indices.last, groups[last].0 == title {
-                groups[last].1.append(record)
-            } else {
-                groups.append((title, [record]))
-            }
-        }
-        return groups.map { (title: $0.0, records: $0.1) }
-    }
-
-    /// The sessions a workflow entry groups, in order.
-    private func sessions(of record: TaskRecord) -> [TaskRecord] {
-        (record.sessionIds ?? []).compactMap { id in model.history.first { $0.id == id } }
-    }
+    /// Every learned task is shown, not only the first ones.
+    @State private var showsAllFlows = false
+    /// Learned tasks shown at first: a few lines, so the past tasks are not far below.
+    private static let firstFlows = 12
 
     var body: some View {
-        ScrollView {
+        // Read here and not in the rows, which are made later: this view then hears of a change.
+        let promotable = model.promotableFlows
+        return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 ScreenTitle(title: "Activity", identifier: "activity.title")
                 if let promoteMessage {
@@ -60,7 +40,12 @@ struct ActivityView: View {
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textTertiary)
                             .padding(.horizontal, 4)
-                        FlowChips(flows: model.memory.flows)
+                        FlowChips(flows: showsAllFlows ? model.memory.flows : Array(model.memory.flows.prefix(Self.firstFlows)))
+                        if !showsAllFlows, model.memory.flows.count > Self.firstFlows {
+                            Button("Show all \(model.memory.flows.count)") { showsAllFlows = true }
+                                .buttonStyle(SecondaryButtonStyle())
+                                .accessibilityIdentifier("activity.flows.all")
+                        }
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("activity.flows")
@@ -71,24 +56,27 @@ struct ActivityView: View {
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityIdentifier("activity.empty")
                 }
-                ForEach(days, id: \.title) { day in
-                    VStack(alignment: .leading, spacing: 10) {
-                        SectionLabel(text: day.title)
-                        VStack(spacing: 0) {
-                            ForEach(Array(day.records.enumerated()), id: \.element.id) { index, record in
-                                if index > 0 { Divider().overlay(Theme.bezel).padding(.leading, 60) }
-                                ActivityRow(record: record, canPromote: record.isWorkflow != true && model.promotableFlows[record.task] != nil) {
-                                    skillName = record.task
-                                    promoting = record
-                                }
-                                if record.isWorkflow == true {
-                                    ForEach(sessions(of: record)) { session in
+                // `ActivityList` was made when the history changed: nothing is looked up here.
+                LongList(count: model.history.count) {
+                    ForEach(model.activity.days) { day in
+                        DayLabel(day: day)
+                            .padding(.top, day.id == model.activity.days.first?.id ? 0 : 28)
+                        ForEach(day.slices) { slice in
+                            VStack(spacing: 0) {
+                                ForEach(slice.rows) { row in
+                                    if row.id != day.rows.first?.id { Divider().overlay(Theme.bezel).padding(.leading, 60) }
+                                    ActivityRow(record: row.record,
+                                                canPromote: row.record.isWorkflow != true && promotable[row.record.task] != nil) {
+                                        skillName = row.record.task
+                                        promoting = row.record
+                                    }
+                                    ForEach(row.sessions) { session in
                                         ActivityRow(record: session, canPromote: false, nested: true) {}
                                     }
                                 }
                             }
+                            .modifier(CardSlice(isFirst: slice.isFirst, isLast: slice.isLast))
                         }
-                        .card()
                     }
                 }
             }
@@ -127,6 +115,42 @@ struct ActivityView: View {
     }
 }
 
+/// "Today" above the day's tasks. Looked at again every minute while it is on the screen, and
+/// when Jarvis comes back: at midnight it is "Yesterday", and nothing else tells it.
+private struct DayLabel: View {
+    var day: ActivityList.Day
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            SectionLabel(text: day.title(now: context.date))
+        }
+        .padding(.bottom, 10)
+    }
+}
+
+/// One of the pieces a long card is made in: it looks like `card()`, rounded and closed only
+/// where the card begins and ends.
+private struct CardSlice: ViewModifier {
+    var isFirst: Bool
+    var isLast: Bool
+
+    func body(content: Content) -> some View {
+        let top = isFirst ? Theme.radiusCard : 0
+        let bottom = isLast ? Theme.radiusCard : 0
+        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
+                                           bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
+        content
+            .background(shape.fill(Theme.surface))
+            .overlay {
+                // Where the card goes on, its line would be drawn across: pushed out and cut off.
+                shape.strokeBorder(Theme.bezel, lineWidth: Theme.bezelWidth)
+                    .padding(.top, isFirst ? 0 : -Theme.bezelWidth)
+                    .padding(.bottom, isLast ? 0 : -Theme.bezelWidth)
+            }
+            .clipped()
+    }
+}
+
 private struct FlowChips: View {
     var flows: [MemorySnapshot.LearnedFlow]
 
@@ -161,6 +185,7 @@ private struct ActivityRow: View {
             if record.status == .success && record.modelCalls == 0 && record.steps > 0 { parts.append("learned") }
         }
         if let requester = record.requesterText { parts.append(requester) }
+        if record.fromBackup == true { parts.append("from a backup") }
         return parts.joined(separator: " · ")
     }
 

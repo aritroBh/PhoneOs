@@ -237,6 +237,7 @@ fn drive(
                     ok: true,
                     output: "ok".into(),
                     error: None,
+                    unanswered: false,
                 })
             }
             Effect::AskUser { .. } => {

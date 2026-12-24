@@ -133,17 +133,18 @@ use jarvis_proto::{
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{
-    approval_context, check_app, check_app_name, check_confinement, control_at, copy_control,
-    egress_owned_by, evaluate_sheeted, first_use, first_use_question, first_use_request,
-    flow_checked, flow_note_into, flow_note_kinds, handoff_control, handoff_note, home_view,
-    in_alert, insert_control, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
-    label_names_denied_app, link_app, not_owner_note, observed_places, paste_note, point_is_clear,
-    question_noted_unreadable, redact, redact_screen, return_question_noted_unreadable,
-    sanitize_screen_text, search_names_denied_app, sensitive_note, tool_place, touches_screen,
-    url_destination, verb_of, wait_level, widget_names_denied_app, Budget, BudgetVerdict,
-    Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, InputKind, PointError,
-    ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX,
-    HOME_SCREEN_READ, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP,
+    approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
+    copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
+    first_use_request, flow_checked, flow_note_into, flow_note_kinds, handoff_control,
+    handoff_note, home_view, in_alert, insert_control, is_launcher, is_spotlight, is_springboard,
+    is_unidentified_app, label_names_denied_app, link_app, not_owner_note, observed_places,
+    paste_note, point_is_clear, question_noted_unreadable, redact, redact_screen,
+    return_question_noted_unreadable, sanitize_screen_text, search_names_denied_app,
+    sensitive_note, tool_place, touches_screen, url_destination, verb_of, wait_level,
+    widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy, Decision,
+    FirstUse, FlowContext, InputKind, PointError, ScreenPlaces, ScreenSource, ScreenTree,
+    TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS,
+    MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP,
     UNREADABLE_SCREEN_PREFIX,
 };
 
@@ -153,13 +154,15 @@ use crate::commands::{
     home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
     spotlight_launch, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
 };
+use crate::evidence::{weight, Doubt, Evidence, Silence, Tried, Weight};
 use crate::history::{clean, describe, History, MAX_SHOWN};
-use crate::parser::{parse_model_output, ParseError};
+use crate::parser::{open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS};
 use crate::profile::{
     mask, owner_values, sanitize_keys, sensitive_keys_in, sensitive_texts, substitute,
 };
-use crate::prompt::{self, PromptParts, ACTION_MAX_TOKENS};
-use crate::schema::{action_gbnf, action_json_schema};
+use crate::prompt::{self, PromptParts};
+use crate::rounds::step_key;
+use crate::schema::{action_gbnf_for, action_json_schema_for, Offer, MIN_LONG_PRESS_MS};
 use crate::state::{
     ApprovalLook, Chosen, Exec, FlowAsk, FlowGrant, FocusCheck, Keep, Late, ObservePurpose, Owed,
     Pending, PlanBasis, Resume, Settle, Source, Stage, State, TypeCheck, Why,
@@ -436,12 +439,15 @@ fn only_chooses(name: &str, args: &serde_json::Value, tools: &[ToolSpec]) -> boo
 /// Run 146: whether an action that showed no change on its verifying look gets one more look
 /// after [`VERIFY_SETTLE_MS`] (see `Session::verify`): every action expected to change the
 /// screen but a scroll or swipe (the end of a list is information, and the content moves
-/// with the drag) and typing (its own check).
-fn settles(action: &Action) -> bool {
-    !matches!(
-        action,
-        Action::Scroll { .. } | Action::Swipe { .. } | Action::Type { .. }
-    )
+/// with the drag) and typing (its own check). Return is not typing, and a command that was
+/// not answered always gets it: its effect may come late, whatever it was.
+fn settles(pending: &Pending) -> bool {
+    pending.unanswered
+        || pending.stage == Stage::Return
+        || !matches!(
+            pending.action,
+            Action::Scroll { .. } | Action::Swipe { .. } | Action::Type { .. }
+        )
 }
 
 /// Sliders, pickers and controls labelled like a stepper or pager.
@@ -585,14 +591,9 @@ pub struct Session {
     observe_failures: u32,
     /// The current run of one repeated action on a changing screen.
     repeat: Option<RepeatRun>,
-    /// What the owner declined, while no action has worked since (a `done` now is not a
-    /// success).
-    declined_open: Option<String>,
-    /// The latest step's failure, while no step has worked since.
-    last_failed: Option<String>,
-    /// The last command the runner never answered, and the screen before it: a "done" on a
-    /// screen that still looks like that is not confirmed. Cleared when a step works or fails.
-    unanswered: Option<(String, Arc<CompactScreen>)>,
+    /// What speaks against taking a `done` as a success now, and the steps of this task
+    /// whose result was never known.
+    evidence: Evidence,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
     /// The current wait for an unlock so far (forward time only).
@@ -837,9 +838,7 @@ impl Session {
             last_repeat_key: None,
             observe_failures: 0,
             repeat: None,
-            declined_open: None,
-            last_failed: None,
-            unanswered: None,
+            evidence: Evidence::default(),
             truncation_retried: false,
             lock_wait_ms: 0,
             lock_last_ms: 0,
@@ -975,7 +974,7 @@ impl Session {
         decided: &Action,
         tool: Option<&ToolSpec>,
     ) -> Decision {
-        evaluate_sheeted(
+        let decision = evaluate_sheeted(
             &self.config.policy,
             executed,
             &self.current.screen,
@@ -987,7 +986,43 @@ impl Session {
             !self.sensitive_keys(decided).is_empty(),
             self.read_for(executed, tool),
             Some(self.share_here),
-        )
+        );
+        match self.asked_as_tried(decided, tool) {
+            Some(category) if decision == Decision::Allow => {
+                Decision::Confirm(ConfirmRequest::from_rows(
+                    category,
+                    Vec::new(),
+                    self.current.screen.app_bundle_id.clone(),
+                ))
+            }
+            _ => decision,
+        }
+    }
+
+    /// The category under which `decided` is asked although nothing else asks: it was sent
+    /// before in this task, nobody knows what became of it, and doing it twice matters — a
+    /// step of a risk category, a tool call, text typed into a field that does not show it.
+    /// A harmless press is not asked: the screens since show that nothing came of it.
+    fn asked_as_tried(&self, decided: &Action, tool: Option<&ToolSpec>) -> Option<RiskCategory> {
+        if !self.evidence.any_tried() {
+            return None;
+        }
+        let screen = &self.current.screen;
+        let risk = classify_from(decided, screen, tool, self.current.source);
+        if !self
+            .evidence
+            .tried_before(&tried(decided, Stage::Whole, risk, screen))
+        {
+            return None;
+        }
+        // Text is asked about only while the field does not show whether it is there.
+        let unseen = || action_target(decided, screen).is_some_and(|e| e.value.is_none());
+        match decided {
+            _ if risk != RiskCategory::None => Some(risk),
+            Action::CallTool { .. } => Some(RiskCategory::Unverified),
+            Action::Type { .. } if unseen() => Some(RiskCategory::Unverified),
+            _ => None,
+        }
     }
 
     /// What the session typed in the app in front (see [`TypedState`]); non-empty is the
@@ -1038,6 +1073,16 @@ impl Session {
         }
         if matches!(event, Event::Cancel) {
             return self.finish(now, OutcomeStatus::Cancelled, "Cancelled by the owner.");
+        }
+        // The owner's time is not the task's: how long a question was up does not count
+        // (a "yes" that comes late still goes through the look after an approval).
+        if self.started
+            && matches!(
+                state,
+                State::AwaitingConfirm { .. } | State::AwaitingAnswer { .. }
+            )
+        {
+            self.budget.skip(now);
         }
         if self.started && !locked {
             self.budget.observe(now);
@@ -1232,26 +1277,7 @@ impl Session {
                     self.notes.clear();
                     self.act_on_reply(now, parsed.action, Source::Model)
                 }
-                Err(ParseError::Truncated) if !self.truncation_retried => {
-                    // Cut off at the token cap: almost always a rambling thought. One extra
-                    // retry asks for a shorter one; it does not use up a parse retry.
-                    self.model_failures = 0;
-                    self.truncation_retried = true;
-                    self.total_parse_retries = self.total_parse_retries.saturating_add(1);
-                    self.correction = Some(prompt::truncated_note());
-                    self.infer(kind)
-                }
-                Err(e) if self.parse_retries < self.config.policy.max_parse_retries => {
-                    self.model_failures = 0;
-                    self.parse_retries = self.parse_retries.saturating_add(1);
-                    self.total_parse_retries = self.total_parse_retries.saturating_add(1);
-                    self.correction = Some(prompt::correction(&e));
-                    self.infer(kind)
-                }
-                Err(e) => {
-                    let summary = format!("The model's reply could not be understood: {e}.");
-                    self.finish(now, OutcomeStatus::Failed, &summary)
-                }
+                Err(e) => self.unusable_reply(now, kind, &out.text, &e),
             },
             Event::ModelFailed { error } => {
                 // The runtime may fail transiently (model still loading, memory pressure):
@@ -1279,6 +1305,35 @@ impl Session {
         }
     }
 
+    /// A reply that is no action: the model is asked again, with what was wrong, a bounded
+    /// number of times.
+    ///
+    /// The first cut-off of a decision has a retry of its own, with more room for the reply
+    /// ([`prompt::reply_tokens`]): a long text is not a mistake in the format.
+    fn unusable_reply(&mut self, now: u64, kind: RequestKind, reply: &str, e: &ParseError) -> Out {
+        let cut_off = *e == ParseError::Truncated;
+        if cut_off && !self.truncation_retried {
+            self.truncation_retried = true;
+        } else if self.parse_retries < self.config.policy.max_parse_retries {
+            self.parse_retries = self.parse_retries.saturating_add(1);
+        } else {
+            let summary = format!("The model's reply could not be understood: {e}.");
+            return self.finish(now, OutcomeStatus::Failed, &summary);
+        }
+        self.model_failures = 0;
+        self.total_parse_retries = self.total_parse_retries.saturating_add(1);
+        let last = self
+            .last_request
+            .as_ref()
+            .map_or(0, |r| prompt::last_element(&r.user));
+        self.correction = Some(if cut_off {
+            prompt::truncated_note(open_text(reply), last)
+        } else {
+            prompt::correction(e, last)
+        });
+        self.infer(kind)
+    }
+
     fn on_act(
         &mut self,
         now: u64,
@@ -1302,26 +1357,26 @@ impl Session {
         if result.is_stale() {
             return self.runner_stale(&pending, fresh);
         }
-        if result.is_unanswered() {
-            // As a lock while the command ran: what it did is unknown, and the rest of the
-            // action is dropped. It does count towards the failures in a row: a runner that
-            // answers every look and no command must end the task.
-            self.replans = 0;
-            self.repeat = None;
-            self.budget.record_failure();
-            self.unknown_result(
-                &pending,
-                prompt::RESULT_UNANSWERED,
-                "the phone did not answer during a saved step",
-            );
-            self.unanswered = Some((pending.described.clone(), pending.before.clone()));
-            return self.observe(Owed::AfterCommand, ObservePurpose::Decide);
+        // What became of the command is not known. After a focusing tap the look at where
+        // the focus went tells it, as after one that was answered; anything else ends the
+        // step here, and the look after it is all there is to go by (`crate::evidence`).
+        // (A wait that was not answered is over all the same: it does nothing to the phone.)
+        let unanswered = result.is_unanswered() && !matches!(pending.action, Action::Wait { .. });
+        let answered = result.ok || result.is_unanswered();
+        let focusing = fresh
+            && queue
+                .front()
+                .is_some_and(|next| types_after_focus_tap(&pending.action, next));
+        if unanswered && !focusing {
+            let mut pending = pending;
+            pending.unanswered = true;
+            return self.observe(Owed::AfterCommand, ObservePurpose::Verify(pending));
         }
-        if result.ok {
+        if answered {
             return match queue.pop_front() {
                 // Fifteenth review (F5): the typing (or a clear's deletes) after a focusing
                 // tap waits for a look at where focus went (`Self::after_focus_tap`).
-                Some(next) if fresh && types_after_focus_tap(&pending.action, &next) => {
+                Some(next) if focusing => {
                     queue.push_front(next);
                     let check = FocusCheck {
                         queue,
@@ -1353,11 +1408,18 @@ impl Session {
             }
         }
         // A failed command aborts the rest of this action's commands.
-        let error = result
-            .error
-            .as_deref()
-            .unwrap_or("the runner could not do it");
-        let msg = format!("failed: {}", clean(error, 120));
+        let error = clean(
+            result
+                .error
+                .as_deref()
+                .unwrap_or("the runner could not do it"),
+            120,
+        );
+        let msg = if pending.stage == Stage::Return {
+            prompt::return_refused(&error)
+        } else {
+            format!("failed: {error}")
+        };
         self.record_failure(&pending, &msg);
         self.observe(Owed::AfterCommand, ObservePurpose::Decide)
     }
@@ -1384,6 +1446,11 @@ impl Session {
             None => Some(FlowContext::Tool(name.clone())),
         };
         self.exposed.extend(place);
+        if result.unanswered && !result.ok {
+            self.unknown_result(pending, prompt::RESULT_TOOL_UNANSWERED, Silence::Tool);
+            self.budget.record_failure();
+            return;
+        }
         // Whatever the tool says is data from it, an error's text included (it may quote the
         // owner's events): in quotes it cannot close, after the words the system prompt names.
         let said = |text: &str| {
@@ -1590,7 +1657,13 @@ impl Session {
         flow: Option<&FlowAsk>,
     ) {
         self.repeat = None;
-        self.declined_open = Some(format!("\"{}\"", clean(&request.summary, 120)));
+        let weight = match action {
+            _ if approves.is_some() => Weight::Reached,
+            Action::CallTool { .. } => Weight::Did,
+            _ => weight(action, &self.current.screen, true, RiskCategory::None),
+        };
+        self.evidence
+            .declined(format!("\"{}\"", clean(&request.summary, 120)), weight);
         let result = match approves {
             Some(first) => {
                 let result = match &first {
@@ -1648,6 +1721,7 @@ impl Session {
         self.history
             .push(described, format!("owner answered: {answer}"), false);
         self.budget.record_success();
+        self.evidence.answered(self.current.screen.clone());
         let question = Action::AskUser {
             question: String::new(),
         };
@@ -1686,16 +1760,24 @@ impl Session {
                 // The look before acting on an old plan: nothing was done and no step was
                 // counted; the plan is dropped and decided again after the unlock.
                 ObservePurpose::Replan(_) => (Resume::Decide, None),
-                // The focusing tap was sent, the typing was not: what the tap did is
-                // unknown to the model until it looks.
+                // The focusing tap was sent, the typing was not.
                 ObservePurpose::Focus(check) => {
-                    self.locked_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
+                    self.put_off(&check.pending, prompt::RESULT_LOCK_NOT_TYPED);
                     (Resume::Decide, None)
                 }
             },
             State::AwaitingModel { .. } => (Resume::Decide, by_event.then_some(Late::Model)),
             State::AwaitingAct { pending, fresh, .. } => {
-                if fresh && !by_event && pending.stage == Stage::Return {
+                // The text of a typing is its last command, after the focusing tap (a
+                // correction's Deletes are another matter: they took part of it away).
+                let text_refused = !fresh
+                    && !by_event
+                    && matches!(pending.action, Action::Type { .. })
+                    && pending.check.as_ref().is_some_and(|c| !c.retried);
+                if text_refused {
+                    self.put_off(&pending, prompt::RESULT_LOCK_NOT_TYPED);
+                    (Resume::Decide, None)
+                } else if fresh && !by_event && pending.stage == Stage::Return {
                     // Return was refused: the text is typed, Return was not pressed.
                     self.record_failure(&pending, prompt::RESULT_RETURN_LOCKED);
                     (Resume::Decide, None)
@@ -1723,7 +1805,7 @@ impl Session {
             // Run 147: the settle wait or repeated tap of a typing's focus check: as a lock
             // during the focus look (the focusing tap was sent, the typing was not).
             State::AwaitingFocusRetry { check } => {
-                self.locked_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
+                self.put_off(&check.pending, prompt::RESULT_LOCK_NOT_TYPED);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             // Run 146: the settle wait before the one more verify look: as a lock during the
@@ -2240,6 +2322,13 @@ impl Session {
     /// again) and the model, if it chose it, is told why.
     fn set_aside(&mut self, pending: &Pending, msg: &str) {
         self.budget.refund_step();
+        self.put_off(pending, msg);
+    }
+
+    /// As [`Self::set_aside`] for a typing that got no further than its focusing tap: the
+    /// step is spent, but nothing of the text is in the field, so it may be chosen (or
+    /// replayed) again like a new one.
+    fn put_off(&mut self, pending: &Pending, msg: &str) {
         if let Some(key) = self.last_repeat_key.take() {
             if let Some(count) = self.repeats.get_mut(&key) {
                 *count = count.saturating_sub(1);
@@ -2252,12 +2341,26 @@ impl Session {
 
     /// An action whose result the lock made unknown ([`Self::unknown_result`]).
     fn locked_result(&mut self, pending: &Pending, msg: &str) {
-        self.unknown_result(pending, msg, "the phone locked during a saved step");
+        self.unknown_result(pending, msg, Silence::Lock);
     }
 
-    /// An action whose result nobody knows (`msg` tells the model): not learned, not a failed
-    /// step; a flow step ends the replay (`why`).
-    fn unknown_result(&mut self, pending: &Pending, msg: &str, why: &str) {
+    /// An action whose result is not known (the phone locked while it ran, or it was not
+    /// answered and no screen shows what became of it): told, not learned, not sent again
+    /// blindly, and a `done` right after it is not a success; a flow step ends the replay
+    /// (`why`).
+    fn unknown_result(&mut self, pending: &Pending, msg: &str, why: Silence) {
+        self.repeat = None;
+        let shows = self.shows(pending, pending.expect_change);
+        if shows != Weight::Nothing {
+            let base = if pending.stage == Stage::Return {
+                &pending.bound
+            } else {
+                &pending.before
+            };
+            let step = self.tried_step(pending);
+            let what = clean(&pending.described, 120);
+            self.evidence.unknown(&what, why, base.clone(), step);
+        }
         self.history.push(
             pending.described.clone(),
             msg,
@@ -2266,7 +2369,69 @@ impl Session {
         self.log_step(&pending.action, false);
         self.result_unknown = true;
         if pending.source == Source::Replay {
-            self.diverge(why);
+            self.diverge(why.ends_replay());
+        }
+    }
+
+    /// How much `pending` shows once it went well (`crate::evidence`).
+    fn shows(&self, pending: &Pending, expect_change: bool) -> Weight {
+        let tool_risk = match &pending.action {
+            Action::CallTool { name, .. } => {
+                let tool = self.config.tools.iter().find(|t| t.name == *name);
+                tool.map_or(RiskCategory::None, |t| t.risk)
+            }
+            _ => RiskCategory::None,
+        };
+        weight(&pending.action, &pending.before, expect_change, tool_risk)
+    }
+
+    /// How `pending` is recognised when it is tried again (`crate::evidence`).
+    fn tried_step(&self, pending: &Pending) -> Tried {
+        let risk = pending.asked.unwrap_or_else(|| {
+            let tool = match &pending.gate {
+                Action::CallTool { name, .. } => self.config.tools.iter().find(|t| t.name == *name),
+                _ => None,
+            };
+            classify_from(&pending.gate, &pending.bound, tool, self.current.source)
+        });
+        tried(&pending.gate, pending.stage, risk, &pending.bound)
+    }
+
+    /// The look after a command that got no usable answer: `changed` says whether the
+    /// screen shows anything. A change is evidence (the step probably happened) but no proof
+    /// (something else may have moved), so it is told as such and nothing is learned; no
+    /// change leaves the result unknown.
+    fn record_unanswered(&mut self, pending: &Pending, changed: bool) {
+        // Either way it counts towards the failures in a row: a runner that answers every
+        // look and no command must end the task.
+        self.budget.record_failure();
+        if !changed {
+            let msg = if pending.stage == Stage::Return {
+                prompt::RESULT_RETURN_UNANSWERED
+            } else {
+                prompt::RESULT_UNANSWERED
+            };
+            self.unknown_result(pending, msg, Silence::Runner);
+            return;
+        }
+        let base = if pending.stage == Stage::Return {
+            &pending.bound_safe
+        } else {
+            &pending.before_safe
+        };
+        let change = describe_change(&pending.action, base, &self.current.safe);
+        self.replans = 0;
+        self.repeat = None;
+        self.evidence.worked(self.shows(pending, true));
+        self.history.push(
+            pending.described.clone(),
+            prompt::unanswered_but_changed(&change),
+            pending.source == Source::Replay,
+        );
+        self.log_step(&pending.action, true);
+        self.result_unknown = true;
+        if pending.source == Source::Replay {
+            self.diverge(Silence::Runner.ends_replay());
         }
     }
 
@@ -2351,7 +2516,8 @@ impl Session {
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
         self.repeat = None;
-        self.last_failed = Some(format!("{described} -> {}", clean(&result, 120)));
+        self.evidence
+            .failed(format!("{described} -> {}", clean(&result, 120)));
         self.history
             .push(described, result, source == Source::Replay);
         self.budget.record_failure();
@@ -2663,7 +2829,8 @@ impl Session {
             return self.runner_stale(&check.pending, false);
         }
         if check.retapped {
-            if !result.ok {
+            // An unanswered tap is judged by the look, like an answered one.
+            if !result.ok && !result.is_unanswered() {
                 let error = result
                     .error
                     .as_deref()
@@ -3011,6 +3178,17 @@ impl Session {
             Some(f) if f.only => RiskCategory::None,
             _ => category,
         };
+        // A step like this one was already sent and nobody knows what came of it: the owner
+        // decides knowing that.
+        if self.evidence.any_tried()
+            && self
+                .evidence
+                .tried_before(&tried(gate, stage, category, &self.current.screen))
+        {
+            notes.push(prompt::tried_note(
+                matches!(gate, Action::Type { .. }) && stage != Stage::Return,
+            ));
+        }
         if let Some(f) = flow {
             notes.push(f.note.clone());
         }
@@ -3144,6 +3322,7 @@ impl Session {
     /// taken (twenty-fourth review, F3: after a decline — the owner's answer is no reason to
     /// look).
     fn decide_with(&mut self, now: u64, vision: bool) -> Out {
+        self.evidence.seen(&self.current.screen);
         if let Some(stop) = self.budget_stop(now) {
             return stop;
         }
@@ -3279,20 +3458,31 @@ impl Session {
             vision,
             guidance: self.guidance.as_deref(),
         };
-        let (system, user) = prompt::build(&parts, &self.config.model);
+        let max_tokens = prompt::reply_tokens(&self.config.model, self.truncation_retried);
+        let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
+        let marks = if vision {
+            marks(&cur.screen)
+        } else {
+            Vec::new()
+        };
+        // What this prompt shows: the elements in its list or marked in its picture, and a
+        // tool when there was room for one.
+        let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
+        let offer = Offer {
+            elements: prompt::last_element(&user).max(marked),
+            tools: prompt::lists_tools(&user),
+            vision: self.config.model.supports_vision && !self.own_hidden,
+            picture: vision,
+        };
         let grammar = self.config.model.supports_grammar;
         ModelRequest {
             system,
             user,
-            marks: if vision {
-                marks(&cur.screen)
-            } else {
-                Vec::new()
-            },
+            marks,
             image: screenshot,
-            max_tokens: ACTION_MAX_TOKENS,
-            grammar: grammar.then(action_gbnf),
-            json_schema: grammar.then(action_json_schema),
+            max_tokens,
+            grammar: grammar.then(|| action_gbnf_for(offer)),
+            json_schema: grammar.then(|| action_json_schema_for(offer)),
             kind: if vision {
                 RequestKind::Vision
             } else {
@@ -3310,8 +3500,22 @@ impl Session {
         // The stuck count still keys on the action as asked (unchanged by this rule: waits
         // of different asked durations count apart, as before).
         let asked = serde_json::to_string(&action).unwrap_or_default();
+        // One over the longest is the longest: the model can wait again. A press too short to
+        // be a long one would act as a tap; routines recorded before keep such presses.
         let action = match action {
-            Action::Wait { ms } => Action::Wait { ms: wait_level(ms) },
+            Action::Wait { ms } => Action::Wait {
+                ms: wait_level(ms.min(MAX_WAIT_MS)),
+            },
+            Action::LongPress {
+                element,
+                duration_ms,
+            } => Action::LongPress {
+                element,
+                duration_ms: match duration_ms {
+                    ms if ms < MIN_LONG_PRESS_MS => DEFAULT_LONG_PRESS_MS,
+                    ms => ms.min(MAX_LONG_PRESS_MS),
+                },
+            },
             other => other,
         };
         self.action_allowed.clear();
@@ -3325,33 +3529,26 @@ impl Session {
                     summary
                 };
                 // The session does not judge whether a summary is true. It only refuses to
-                // call it a success when nothing has worked since the owner said no, or
-                // since the last step failed.
-                if let Some(what) = self.declined_open.clone() {
-                    let summary = format!(
-                        "Not done: the owner declined {what}, and nothing was done after that. (The agent said: {})",
-                        clean(s, 120)
-                    );
-                    return self.finish(now, OutcomeStatus::Blocked, &summary);
-                }
-                if let Some(failed) = self.last_failed.clone() {
-                    let summary = format!(
-                        "Not confirmed: the last step failed ({failed}), and nothing worked after it. (The agent said: {})",
-                        clean(s, 120)
-                    );
-                    return self.finish(now, OutcomeStatus::Failed, &summary);
-                }
-                if let Some((what, before)) = &self.unanswered {
-                    if !diff(before, &self.current.screen).changed {
-                        let summary = format!(
-                            "Not confirmed: the phone did not answer the last step ({}), and the screen is as it was before. (The agent said: {})",
-                            clean(what, 120),
-                            clean(s, 120)
-                        );
-                        return self.finish(now, OutcomeStatus::Failed, &summary);
-                    }
-                }
-                return self.finish(now, OutcomeStatus::Success, s);
+                // call it a success while something speaks against it (`crate::evidence`).
+                let said = clean(s, 120);
+                return match self.evidence.doubt() {
+                    None => self.finish(now, OutcomeStatus::Success, s),
+                    Some(Doubt::Declined(what)) => self.finish(
+                        now,
+                        OutcomeStatus::Blocked,
+                        &format!("Not done: the owner declined {what}, and nothing was done after that. (The agent said: {said})"),
+                    ),
+                    Some(Doubt::Failed(what)) => self.finish(
+                        now,
+                        OutcomeStatus::Failed,
+                        &format!("Not confirmed: the last step failed ({what}), and nothing worked after it. (The agent said: {said})"),
+                    ),
+                    Some(Doubt::Unknown(what)) => self.finish(
+                        now,
+                        OutcomeStatus::Failed,
+                        &format!("Not confirmed: {what}. (The agent said: {said})"),
+                    ),
+                };
             }
             Action::Fail { reason } => {
                 let s = if reason.trim().is_empty() {
@@ -3397,7 +3594,8 @@ impl Session {
                 }
                 self.stuck_hinted = true;
                 let described = describe(&action, &self.current.safe);
-                self.last_failed = Some(format!("{described} -> {}", prompt::RESULT_STUCK));
+                self.evidence
+                    .failed(format!("{described} -> {}", prompt::RESULT_STUCK));
                 self.history
                     .push(described, prompt::RESULT_STUCK, source == Source::Replay);
                 self.notes.push(
@@ -3654,7 +3852,8 @@ impl Session {
         let described = describe(action, &self.current.safe);
         let result = result.to_owned();
         self.repeat = None;
-        self.last_failed = Some(format!("{described} -> {}", clean(&result, 120)));
+        self.evidence
+            .failed(format!("{described} -> {}", clean(&result, 120)));
         self.history
             .push(described, result, source == Source::Replay);
         self.budget.record_failure();
@@ -4060,6 +4259,11 @@ impl Session {
             flow: None,
             places: Vec::new(),
             settle_looked: false,
+            asked: match &decision {
+                Decision::Confirm(request) => Some(request.category),
+                Decision::Allow | Decision::Deny(_) => None,
+            },
+            unanswered: false,
         };
         // Sixteenth review (Rule T): an input into this context while something read
         // elsewhere in this task is not allowed into it asks (merged into the action's own
@@ -4636,6 +4840,12 @@ impl Session {
 
     /// Sends the first command (or the tool call) of an approved action.
     fn execute(&mut self, now: u64, mut pending: Pending) -> Out {
+        // Sent again after a try nobody knows the result of: the owner said yes to that, or
+        // the screens since show that nothing came of it.
+        if self.evidence.any_tried() {
+            let step = self.tried_step(&pending);
+            self.evidence.sent_again(&step);
+        }
         // Sixteenth review (Rule P): Copy or Cut here puts this context on the clipboard; a
         // later Paste names it (and Rule T counts it as a source of the paste).
         // Nineteenth review: the selection may be in any place on the screen (a page's text
@@ -4744,6 +4954,12 @@ impl Session {
             };
         let field_fp = field.map(|e| e.fingerprint).or(check.field);
         let (kind, found) = match verdict {
+            // No answer came and the field does not say what it holds: nothing more is sent.
+            TypedVerdict::Unverifiable if pending.unanswered => {
+                let changed = diff(&pending.before, screen).changed;
+                self.record_unanswered(&pending, changed);
+                return self.decide(now);
+            }
             TypedVerdict::Unverifiable if pending.stage == Stage::Typing && !same_field => {
                 // The screen changed after typing: Return is not pressed on a screen that
                 // no longer shows the field the text went into.
@@ -4799,6 +5015,16 @@ impl Session {
             check.looks = check.looks.saturating_add(1);
             pending.check = Some(check);
             return self.type_look(pending);
+        }
+        // The runner may still be typing what it never answered: nothing is corrected.
+        if pending.unanswered {
+            self.budget.record_failure();
+            // Quoted only when the text was the model's own (see below).
+            let own = matches!(&pending.action, Action::Type { text, .. } if *text == check.typed);
+            let found = own.then(|| self.safe_text(&found, MAX_TYPED_QUOTE));
+            let msg = prompt::typing_unanswered(found.as_deref());
+            self.unknown_result(&pending, &msg, Silence::Runner);
+            return self.decide(now);
         }
         // Fifteenth review (F5): the correction's Deletes and retype go to the focused field,
         // so only while no other text input has focus.
@@ -5025,6 +5251,10 @@ impl Session {
                             typing.flow.as_ref(),
                         ) == *summary
                 });
+        let asked = match &decision {
+            Decision::Confirm(request) => Some(request.category),
+            Decision::Allow | Decision::Deny(_) => None,
+        };
         let decision = if covered { Decision::Allow } else { decision };
         let home = launcher_launch(&gate, screen, Some(&self.tree()), &self.apps);
         let mut pending = typing;
@@ -5040,6 +5270,9 @@ impl Session {
         }]));
         pending.check = None;
         pending.covers_return = None;
+        pending.asked = asked;
+        pending.unanswered = false;
+        pending.settle_looked = false;
         // Sixteenth review (Rule T): Return is an input here too. The typing passed the same
         // rule on the same read set (no prompt in between), so this asks only when the
         // typing did not (a replayed typing whose Return the model chose cannot happen: the
@@ -5260,21 +5493,41 @@ impl Session {
         if let Some(check) = pending.check.take() {
             return self.verify_typing(now, pending, check);
         }
-        let changed = diff(&pending.before, &self.current.screen).changed;
-        if pending.expect_change && !changed && !pending.settle_looked && settles(&pending.action) {
+        // Return is judged by what it changed since the typing (the screen it was gated on),
+        // not since the step was chosen: the typed text alone is no sign that it did anything.
+        let base = if pending.stage == Stage::Return {
+            &pending.bound
+        } else {
+            &pending.before
+        };
+        let changed = diff(base, &self.current.screen).changed;
+        let must_show = pending.expect_change || pending.unanswered;
+        if must_show && !changed && !pending.settle_looked && settles(&pending) {
             pending.settle_looked = true;
             if let Some(out) = self.verify_settle(&pending) {
                 return out;
             }
         }
-        if pending.expect_change && !changed {
+        // The text is typed and nothing risky hangs on its Return (no send, no purchase): a
+        // Return without a visible effect is told, but the step did what can be seen.
+        let idle_return = pending.stage == Stage::Return
+            && !changed
+            && self.tried_step(&pending).risk == RiskCategory::None;
+        if pending.unanswered {
+            self.record_unanswered(&pending, changed);
+        } else if pending.expect_change && !changed && !idle_return {
             let msg = match pending.action {
                 Action::Scroll { .. } | Action::Swipe { .. } => prompt::RESULT_SCROLL_END,
+                _ if pending.stage == Stage::Return => prompt::RESULT_RETURN_NO_EFFECT,
                 _ => prompt::RESULT_NO_CHANGE,
             };
             self.record_failure(&pending, msg);
         } else {
-            let change = describe_change(&pending.action, &pending.before_safe, &self.current.safe);
+            let mut change =
+                describe_change(&pending.action, &pending.before_safe, &self.current.safe);
+            if idle_return {
+                change.push_str(prompt::RETURN_IDLE);
+            }
             let note = self.count_repeat(&pending);
             let result = match note {
                 Some(times) => format!(
@@ -5427,15 +5680,18 @@ impl Session {
 
     fn record_success(&mut self, pending: &Pending, result: &str) {
         self.replans = 0;
-        self.declined_open = None;
-        self.last_failed = None;
-        self.unanswered = None;
+        // A step that had nothing to change shows nothing: it neither takes back a decline
+        // or a failure nor ends a row of failures (`crate::evidence`).
+        let weight = self.shows(pending, pending.expect_change);
+        self.evidence.worked(weight);
         self.history.push(
             pending.described.clone(),
             result,
             pending.source == Source::Replay,
         );
-        self.budget.record_success();
+        if weight != Weight::Nothing {
+            self.budget.record_success();
+        }
         self.log_step(&pending.action, true);
         let element = pending.action.element().and_then(|i| pending.before.get(i));
         let place = (!pending.places.is_empty()).then(|| place_key(&pending.places));
@@ -5459,7 +5715,8 @@ impl Session {
         self.repeat = None;
         // Reaching the end of a list is information, not a failed attempt.
         if result != prompt::RESULT_SCROLL_END {
-            self.last_failed = Some(format!("{} -> {}", pending.described, clean(result, 120)));
+            self.evidence
+                .failed(format!("{} -> {}", pending.described, clean(result, 120)));
         }
         self.history.push(
             pending.described.clone(),
@@ -5656,6 +5913,32 @@ fn types_after_focus_tap(action: &Action, next: &RunnerCommand) -> bool {
                 ..
             }
     )
+}
+
+/// How the step `gate` (the part `stage` of it, of risk `risk`, on `screen`) is recognised
+/// when it is tried again (`crate::evidence`). Return is recognised by its risk alone (the
+/// Send button does the same); typing by its field and text.
+fn tried(gate: &Action, stage: Stage, risk: RiskCategory, screen: &CompactScreen) -> Tried {
+    let key = match gate {
+        Action::Type { text, .. } if stage == Stage::Return || text.is_empty() => None,
+        Action::Type { element, text, .. } => step_key(
+            &Action::Type {
+                element: *element,
+                text: text.clone(),
+                submit: false,
+            },
+            screen,
+        ),
+        other => step_key(other, screen),
+    };
+    Tried {
+        key,
+        risk,
+        app: match gate {
+            Action::CallTool { name, .. } => format!("tool {name}"),
+            _ => screen.app_bundle_id.clone(),
+        },
+    }
 }
 
 /// Whether no text input of `screen` but the one with fingerprint `fp` has focus (none

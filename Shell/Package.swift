@@ -52,7 +52,17 @@ var targets: [Target] = []
 if generatedPresent {
     if linkXCFramework {
         targets.append(.binaryTarget(name: "JarvisCoreFFI", path: xcframeworkPath))
-        targets.append(.target(name: "JarvisCore", dependencies: ["JarvisCoreFFI"], path: "Sources/JarvisCore"))
+        targets.append(.target(
+            name: "JarvisCore",
+            dependencies: ["JarvisCoreFFI"],
+            path: "Sources/JarvisCore",
+            // The iOS slices hold llama.cpp (build-xcframework.sh, JARVIS_LLM): it is C++, and
+            // Apple's Accelerate does its matrix products.
+            linkerSettings: [
+                .linkedLibrary("c++"),
+                .linkedFramework("Accelerate", .when(platforms: [.iOS])),
+            ]
+        ))
     } else {
         targets.append(.systemLibrary(name: "JarvisCoreFFI", path: "Generated/JarvisCoreFFI"))
         targets.append(.target(

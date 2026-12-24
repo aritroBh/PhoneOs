@@ -1,0 +1,23 @@
+import Foundation
+import JarvisCore
+
+/// The apps Jarvis knows about with an index by bundle id. Made when the owner's trust list or
+/// the tools change, not when something is drawn: a list of skills asks for several names a row.
+public struct AppDirectory: Sendable, Equatable {
+    /// As `AppAccessCatalog` orders them.
+    public let apps: [AppAccess]
+    private let names: [String: String]
+
+    public init() {
+        apps = []
+        names = [:]
+    }
+
+    public init(settings: JarvisSettings, knownApps: [AppInfo], tools: [ToolSpec], coreDeniedApps: [String]) {
+        apps = AppAccessCatalog.make(settings: settings, knownApps: knownApps, tools: tools, coreDeniedApps: coreDeniedApps)
+        names = Dictionary(apps.map { ($0.bundleId, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The app's name, its bundle id when it is not known.
+    public func name(of bundleId: String) -> String { names[bundleId] ?? bundleId }
+}
