@@ -112,6 +112,9 @@ public struct RunActivityTracker: Sendable, Equatable {
             }
         case .workflowFinished(_, let outcome):
             ended = Self.phase(outcome.status)
+        case .sessionRefused, .workflowRefused:
+            // Something is missing and nothing of it ran: there is no run to show.
+            break
         }
     }
 

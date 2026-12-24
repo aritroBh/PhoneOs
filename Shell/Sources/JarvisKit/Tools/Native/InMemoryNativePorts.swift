@@ -148,10 +148,11 @@ public final class InMemoryNativePhone: PermissionPort, CalendarPort, RemindersP
 
     // MARK: Music
 
-    public func find(name: String, kind: MusicKind?) async throws -> [MusicItem] {
+    /// As strict as a library can be: case and accents matter.
+    public func items(_ kind: MusicKind, containing word: String?) async throws -> [MusicItem] {
         try with { s in
             s.library.filter { item in
-                (kind == nil || item.kind == kind) && PlainText.matches(name.replacingOccurrences(of: " by ", with: " "), [item.name, item.artist])
+                item.kind == kind && (word.map { item.name.contains($0) || item.artist?.contains($0) == true } ?? true)
             }
         }
     }

@@ -535,7 +535,7 @@ class Starting(Mac):
         old, both = [[60, JARVIS]], [[60, JARVIS], [70, RUNNER]]
         self.start(old, both)
         self.assertEqual(self.code, 0, self.said)
-        self.says("The runner is running.", "Apps > Connections")
+        self.says("The runner is running.", "Apps > Runner and model")
         self.assertEqual(self.calls("xcodebuild test-without-building"), [])
 
     def test_a_list_that_cannot_be_read_is_asked_again(self):

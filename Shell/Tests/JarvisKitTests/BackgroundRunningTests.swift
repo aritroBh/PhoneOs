@@ -24,9 +24,9 @@ final class BackgroundHarness {
 
     /// `delay`: every call to iOS takes this long.
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), delay: Duration = .zero,
-         settingsProblem: @escaping @MainActor () -> String? = { nil },
+         settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil) {
-        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, demoRunner: demoRunner)
+        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner)
         notices = SimulatedNotices(delay: delay)
         screen = SimulatedRunActivity(delay: delay)
         let app = app
