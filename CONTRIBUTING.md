@@ -38,7 +38,7 @@ From `Shell/`: `scripts/bootstrap.sh`, then `scripts/host-test.sh`. Three runs i
 
 ## Code that only a Mac can compile
 
-`Shell/App`, `Shell/project.yml` and the Mac scripts. Check the syntax with `swiftc -frontend -parse FILE`; that finds syntax errors only. A push starts two Mac workflows: `ios-build` (does it compile for a real iPhone) and `ios` (the UI tests on three simulators). Each runs one at a time and only the newest waiting push is kept, so your own commit may have no Mac run: then the next run that contains your commit answers for it. The Linux workflows (`core`, `shell`) run for every commit. Read a result with:
+`Shell/App`, `Shell/project.yml` and the Mac scripts. Check the syntax with `swiftc -frontend -parse FILE`; that finds syntax errors only. A push starts three Mac workflows: `ios-build` (does it compile for a real iPhone, with Xcode 27 and with Xcode 26), `ios` (the UI tests on iOS 26) and `ios27` (the same on iOS 27, the version the owner's phone runs); `probes` joins when the runner or the probe screens change. Each runs one at a time and only the newest waiting push is kept, so your own commit may have no Mac run: then the next run that contains your commit answers for it. GitHub drops a job that no Mac took within 15 minutes ("not acquired by Runner"): that says nothing about your code. The Linux workflows (`core`, `shell`) run for every commit. Read a result with:
 
 ```
 gh api "repos/aritrobh/phoneos/commits/$(git rev-parse HEAD)/check-runs" --jq '.check_runs[] | [.name,.status,.conclusion,.id] | @tsv'
@@ -63,6 +63,7 @@ The adversary is whatever is on the screen or in the room; the model is assumed 
 - Never weaken, skip, disable or delete a test to get green. When a rule changed, change the test and give the reason with before and after.
 - A fix comes with a test that failed before it.
 - Wait on conditions with a bounded timeout, never on a fixed sleep or a number of attempts. Assert on counted work or ratios, never on wall-clock time.
+- Rust: a time limit or a ratio of times uses `jarvis_testkit` (`CpuTimer`, `best_cpu_time`, `compare_cpu_time`): processor time, and two pieces of work that are compared run in turn. Swift: to show that something is not waited for, make it hang on a `Latch` (or a stub server's reply on a semaphore) that the test releases afterwards; then the call that returns is the proof, on a slow machine too.
 
 ## Style
 

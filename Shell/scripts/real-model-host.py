@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""The host's part of the real-model tests (real-model-qa.sh calls it; standard library only).
+
+  machine                     processors, memory and what uses it, now
+  measure URL KIND PID        what a step costs with the model at URL (KIND only names the line)
+  sample PID CSV              memory every 10 s until killed (PID: llama-server)
+  film UDID LOG DIR ROUND     one film per test, following xcodebuild's log
+  table DIR                   the results of every round under DIR as a table (Markdown)
+
+It talks to 127.0.0.1 only and reads nothing but the files it is given.
+"""
+import csv
+import json
+import os
+import re
+import signal
+import statistics
+import subprocess
+import sys
+import time
+import urllib.request
+
+MB = 1024 * 1024
+
+
+def run(*command):
+    """The command's output, empty when it fails or does not exist (Linux has no vm_stat)."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+# ------------------------------------------------------------------ memory
+
+
+def memory():
+    """Megabytes, from vm_stat and sysctl. `available` is what macOS can hand out at once:
+    free pages, pages read ahead, and file pages it can drop (the model file's among them)."""
+    text = run("vm_stat")
+    size = re.search(r"page size of (\d+) bytes", text)
+    page = int(size.group(1)) if size else 4096
+    pages = {k.strip().strip('"'): int(v) for k, v in re.findall(r"^(.+?):\s+(\d+)\.", text, re.M)}
+    mb = lambda name: pages.get(name, 0) * page // MB
+    swap = re.search(r"used = ([\d.]+)M", run("sysctl", "-n", "vm.swapusage"))
+    return {
+        "free": mb("Pages free") + mb("Pages speculative"),
+        "file_backed": mb("File-backed pages"),
+        "wired": mb("Pages wired down"),
+        "compressed": mb("Pages occupied by compressor"),
+        "swap_used": int(float(swap.group(1))) if swap else 0,
+        "swapped_out": pages.get("Swapouts", 0) * page // MB,
+        # 1 normal, 2 warning, 4 critical (kern.memorystatus_vm_pressure_level).
+        "pressure": int(run("sysctl", "-n", "kern.memorystatus_vm_pressure_level").strip() or 0),
+    }
+
+
+def processes():
+    """Resident megabytes by group: the model's server, the simulator, Xcode, the rest."""
+    groups = {"llama-server": 0, "simulator": 0, "xcode": 0, "other": 0}
+    biggest = []
+    for line in run("ps", "-axo", "rss=,command=").splitlines():
+        parts = line.split(None, 1)
+        if len(parts) != 2 or not parts[0].isdigit():
+            continue
+        rss, command = int(parts[0]) // 1024, parts[1]
+        if "llama-server" in command:
+            group = "llama-server"
+        elif "/RuntimeRoot/" in command or "/CoreSimulator/" in command or "launchd_sim" in command:
+            group = "simulator"
+        elif "Xcode" in command or "xcodebuild" in command:
+            group = "xcode"
+        else:
+            group = "other"
+        groups[group] += rss
+        biggest.append((rss, command.split(" -")[0][-70:]))
+    return groups, sorted(biggest, reverse=True)[:10]
+
+
+def machine():
+    for name in ("hw.model", "machdep.cpu.brand_string", "hw.ncpu", "hw.memsize"):
+        print("%s: %s" % (name, run("sysctl", "-n", name).strip() or "?"))
+    print("disk free: %s" % " ".join(run("df", "-h", "/").splitlines()[-1:]))
+    print("memory, MB: %s" % ", ".join("%s %s" % kv for kv in memory().items()))
+    groups, biggest = processes()
+    print("resident, MB: %s" % ", ".join("%s %d" % kv for kv in groups.items()))
+    for rss, command in biggest:
+        print("  %6d  %s" % (rss, command))
+
+
+def sample(pid, path):
+    with open(path, "w", newline="") as f:
+        out = None
+        while True:
+            row = {"time": time.strftime("%H:%M:%S")}
+            row.update(memory())
+            row.update({"rss_" + k: v for k, v in processes()[0].items()})
+            if out is None:
+                out = csv.DictWriter(f, row.keys())
+                out.writeheader()
+            out.writerow(row)
+            f.flush()
+            time.sleep(10)
+
+
+# ------------------------------------------------------------------ speed
+
+
+def ask(url, system, user, reply_tokens):
+    body = {
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "max_tokens": reply_tokens, "temperature": 0, "stream": False, "cache_prompt": True,
+        # A reply of a fixed length, whatever the model would like to say.
+        "ignore_eos": True,
+    }
+    request = urllib.request.Request(url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    start = time.monotonic()
+    with urllib.request.urlopen(request, timeout=600) as response:
+        answer = json.load(response)
+    return time.monotonic() - start, answer.get("timings", {})
+
+
+def measure(url, kind, pid):
+    """A step as the core asks for it: the same instructions every time (about 600 tokens; the
+    server keeps them evaluated), a screen of 40 lines that is new (about 900 tokens), and a
+    reply of 30 tokens (complete replies were 19 to 91, core/jarvis-agent/src/prompt.rs)."""
+    system = "You operate the owner's iPhone one action at a time to finish their task. " + " ".join(
+        "Rule %d: use only the numbers that are listed on the current screen, they change." % i for i in range(1, 29))
+
+    def screen(n):
+        lines = ['[%d] Button "Row %d of list %d, switched %s"' % (i, i * 7 + n, n, "on" if i % 2 else "off") for i in range(1, 41)]
+        return "Task: turn on the switch in row %d\nCurrent screen:\n%s\nYour JSON reply:" % (n, "\n".join(lines))
+
+    first, cold = ask(url, system, screen(1), 30)
+    steps = [ask(url, system, screen(n), 30) for n in (2, 3)]
+    typical = statistics.mean(seconds for seconds, _ in steps)
+    timings = steps[-1][1]
+    print("%s: typical step %.1f s (first %.1f s; %d of %d prompt tokens evaluated at %.0f per s, reply at %.1f per s)" % (
+        kind, typical, first, timings.get("prompt_n", 0), timings.get("prompt_n", 0) + timings.get("cache_n", 0),
+        timings.get("prompt_per_second", 0), timings.get("predicted_per_second", 0)))
+    print("  the first request: %d prompt tokens at %.0f per s" % (cold.get("prompt_n", 0), cold.get("prompt_per_second", 0)))
+    print("  memory with the model loaded, MB: %s" % ", ".join("%s %s" % kv for kv in memory().items()))
+    print("  resident, MB: %s" % ", ".join("%s %d" % kv for kv in processes()[0].items()))
+    footprint = re.search(r"Footprint: (.+?)(?:\s\(|$)", run("footprint", pid), re.M)
+    if footprint:
+        print("  llama-server footprint (without the model file's pages): %s" % footprint.group(1))
+
+
+# ------------------------------------------------------------------ film
+
+
+def film(udid, log, folder, round_number):
+    recorder, stop = [None], [False]
+
+    def end():
+        if recorder[0] and recorder[0].poll() is None:
+            # simctl writes the end of the file on SIGINT.
+            recorder[0].send_signal(signal.SIGINT)
+            try:
+                recorder[0].wait(20)
+            except subprocess.TimeoutExpired:
+                recorder[0].kill()
+        recorder[0] = None
+
+    def asked(*_):
+        stop[0] = True
+
+    signal.signal(signal.SIGINT, asked)
+    signal.signal(signal.SIGTERM, asked)
+    while not stop[0] and not os.path.exists(log):
+        time.sleep(0.5)
+    if stop[0]:
+        return
+    with open(log, errors="replace") as lines:
+        while not stop[0]:
+            line = lines.readline()
+            if not line:
+                time.sleep(0.2)
+                continue
+            started = re.search(r"Test Case '-\[\S+ (\w+)\]' started", line)
+            if started:
+                end()
+                path = os.path.join(folder, "%s.round-%s.mp4" % (started.group(1), round_number))
+                recorder[0] = subprocess.Popen(
+                    ["xcrun", "simctl", "io", udid, "recordVideo", "--codec", "h264", "--force", path],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            elif re.search(r"Test Case '-\[\S+ \w+\]' (passed|failed|skipped)", line):
+                end()
+    end()
+
+
+# ------------------------------------------------------------------ results
+
+
+def results(root):
+    """What RealModelAgentTests attached for every task, with the round it is from."""
+    found = []
+    for name in sorted(os.listdir(root)):
+        if not name.startswith("round-"):
+            continue
+        folder = os.path.join(root, name, "attachments")
+        manifest = os.path.join(folder, "manifest.json")
+        if not os.path.exists(manifest):
+            continue
+        with open(manifest) as f:
+            tests = json.load(f)
+        for test in tests:
+            for attachment in test.get("attachments", []):
+                # The export writes "real-add-contact.real-task_0_<id>.json" for the attachment
+                # "real-add-contact.real-task.json".
+                if ".real-task" not in (attachment.get("suggestedHumanReadableName") or ""):
+                    continue
+                with open(os.path.join(folder, attachment["exportedFileName"])) as f:
+                    result = json.load(f)
+                result["round"] = int(name.split("-")[1])
+                found.append(result)
+    return found
+
+
+def table(root):
+    rows = results(root)
+    if not rows:
+        print("No task left a result.")
+        return
+    with open(os.path.join(root, "real-tasks.json"), "w") as f:
+        json.dump(rows, f, indent=1, sort_keys=True)
+    passed = sum(r["passed"] for r in rows)
+    print("### Real tasks: %d of %d runs passed\n" % (passed, len(rows)))
+    print("| Task | Passed | Steps | Model calls | Seconds per step: model / runner / core | Whole run, s | Questions |")
+    print("|---|---|---|---|---|---|---|")
+    by_name = {}
+    for r in rows:
+        by_name.setdefault(r["name"], []).append(r)
+    for name, runs in by_name.items():
+        steps = [max(1, r["steps"]) for r in runs]
+        per = lambda key: sum(r["ms"][key] for r in runs) / sum(steps) / 1000
+        spread = lambda values: str(values[0]) if len(set(values)) == 1 else "%d to %d" % (min(values), max(values))
+        print("| %s | %d of %d | %s | %s | %.1f / %.1f / %.3f | %.0f | %s |" % (
+            name, sum(r["passed"] for r in runs), len(runs), spread([r["steps"] for r in runs]),
+            spread([r["model_calls"] for r in runs]), per("model"), per("runner"), per("core"),
+            statistics.mean(r["ms"]["whole"] for r in runs) / 1000, spread([len(r["questions"]) for r in runs])))
+    for r in rows:
+        print("\n**%s, round %d: %s.** %s" % (r["name"], r["round"], "passed" if r["passed"] else "FAILED", r["words"]))
+        print("- ended %s: %s" % (r["status"], r["summary"]))
+        print("- iOS afterwards: %s" % r["evidence"])
+        for q in r["questions"]:
+            print("- asked (%s, %s): %s" % (q["category"], "yes" if q["approved"] else "no", " ".join(q["summary"].split())))
+
+
+if __name__ == "__main__":
+    commands = {"machine": machine, "measure": measure, "sample": sample, "film": film, "table": table}
+    if len(sys.argv) < 2 or sys.argv[1] not in commands:
+        sys.exit(__doc__)
+    commands[sys.argv[1]](*sys.argv[2:])

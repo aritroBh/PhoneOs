@@ -86,6 +86,8 @@ struct QAOutcome {
     var memoryJSON: String?
     var requests: [ModelRequest]
     var replies: [String?]
+    /// Commands sent to the phone, in order, as the transcript writes them.
+    var commands: [String]
     var transcriptJSON: String
     /// Ordered model replies, script reasons, commands (with coordinates) and owner
     /// decisions, at most 40 lines.
@@ -100,6 +102,7 @@ struct QAOutcome {
     var explanation: String {
         var lines = [
             "status \(result.outcome.status), end \(result.endReason), steps \(result.outcome.steps), model calls \(result.modelCalls)",
+            "time: \(result.timing.summary)",
             "summary: \(result.outcome.summary)",
         ]
         if let last = replies.last, let reply = last { lines.append("last model reply: \(reply)") }
@@ -159,7 +162,9 @@ final class QARun {
         // Sixteenth review: these runs drive Jarvis's own app (the Playground screens), so
         // the core must show the model its screens and treat it as a place like any other
         // (Rule T). The app itself never sets this for real tasks.
-        driveOwnApp: Bool = true
+        driveOwnApp: Bool = true,
+        // The scripted model answers at once; a real one on this machine takes its time.
+        inferTimeout: Duration = .seconds(30)
     ) async throws -> QAOutcome {
         let transcript = transcript
         let runner = runner
@@ -177,7 +182,7 @@ final class QARun {
         let config = try SessionConfigBuilder.make(
             capabilities: model.capabilities,
             knownApps: knownApps,
-            agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"),
+            agentBundleIds: JarvisOwnBundles.ids(main: QATestCase.appBundleId),
             driveOwnApp: driveOwnApp,
             adjustPolicy: { policy in
                 policy.firstUseApproval = firstUseApproval
@@ -190,11 +195,12 @@ final class QARun {
             runner: runner, model: model, tools: ToolRegistry(), human: owner, memory: memory,
             screenshots: ScreenshotStore()
         )
-        // Every wait is bounded at 30 s or less; lock polls and the lock watch run every
-        // second or faster so a lock (or a wrong lock reading) shows up at once.
+        // Every wait is bounded at 30 s or less (a real model's reply excepted); lock polls and
+        // the lock watch run every second or faster so a lock (or a wrong lock reading) shows
+        // up at once.
         let configuration = DriverConfiguration(
             observeTimeout: .seconds(30), observeAttempts: 2, actTimeout: .seconds(30),
-            inferTimeout: .seconds(30), humanTimeout: .seconds(30),
+            inferTimeout: inferTimeout, humanTimeout: .seconds(30),
             unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1)
         )
         transcript.record("task", "run \(name)", task)
@@ -215,6 +221,7 @@ final class QARun {
         attach(XCTAttachment(data: transcript.jsonData(), uniformTypeIdentifier: "public.json"), "\(name).transcript.json")
         let outcome = QAOutcome(
             result: result, memoryJSON: memory.saves.last, requests: model.requests, replies: model.replies,
+            commands: transcript.entries.filter { $0.kind == "command" }.map(\.title),
             transcriptJSON: json, timeline: transcript.timeline(maxLines: 40)
         )
         attach(XCTAttachment(string: Transcript.describe(result) + "\n\n" + outcome.explanation), "\(name).result.txt")
@@ -291,7 +298,9 @@ final class InterruptionLog: Sendable {
 
 /// Shared set-up for the agent tests.
 class QATestCase: XCTestCase {
-    static let appBundleId = "dev.jarvis.app"
+    /// The app these tests were built with, under whatever bundle id. When the facts do not
+    /// name one, the words say so in the first failure.
+    static let appBundleId = JarvisUnderTest.ids?.app ?? "no app known for \(JarvisUnderTest.facts)"
     /// Interruption monitor notes go to the transcript of the latest `makeRun`.
     let interruptions = InterruptionLog()
 

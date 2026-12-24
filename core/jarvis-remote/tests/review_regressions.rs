@@ -12,8 +12,8 @@
 
 mod common;
 
+use jarvis_testkit::CpuTimer;
 use std::collections::BTreeMap;
-use std::time::Instant;
 
 use common::*;
 use jarvis_proto::{Action, OutcomeStatus, RiskCategory};
@@ -637,7 +637,7 @@ fn f08_many_small_frames_in_one_call_cost_linear_time() {
     let n = 2_000usize;
     let frames: Vec<Vec<u8>> = (0..n).map(|_| link.client.send_raw(b"").unwrap()).collect();
     let batch: Vec<u8> = frames.concat();
-    let t = Instant::now();
+    let t = CpuTimer::now();
     let fx = rig.hub.receive(link.conn, &batch, rig.now);
     let one_call = t.elapsed();
     assert!(closed(&fx, link.conn).is_none());
@@ -646,7 +646,7 @@ fn f08_many_small_frames_in_one_call_cost_linear_time() {
     let frames2: Vec<Vec<u8>> = (0..n)
         .map(|_| link2.client.send_raw(b"").unwrap())
         .collect();
-    let t = Instant::now();
+    let t = CpuTimer::now();
     for f in &frames2 {
         rig2.hub.receive(link2.conn, f, rig2.now);
     }

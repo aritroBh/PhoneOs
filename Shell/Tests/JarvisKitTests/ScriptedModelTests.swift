@@ -232,7 +232,10 @@ struct ScriptedModelTests {
         #expect(decoded["name"]?.stringValue == "demo")
         let entries = try #require(decoded["entries"]?.arrayValue)
         #expect(entries.first?["t_ms"]?.numberValue != nil)
-        #expect(entries.map { $0["seq"]?.numberValue ?? 0 } == (1...entries.count).map(Double.init))
+        // Two typed values instead of one expression: Swift 6.2 gives up type-checking it.
+        let numbers: [Double] = entries.map { $0["seq"]?.numberValue ?? 0 }
+        let counted: [Double] = (1...entries.count).map { Double($0) }
+        #expect(numbers == counted)
     }
 }
 

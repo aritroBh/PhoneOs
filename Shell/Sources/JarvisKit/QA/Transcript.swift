@@ -157,6 +157,7 @@ public final class Transcript: Sendable {
         memory: \(result.memory)
         effects: \(result.effectCount)
         model_calls: \(result.modelCalls)
+        time: \(result.timing.summary)
         """
     }
 

@@ -88,7 +88,7 @@ fn timed(s: &CompactScreen, policy: &Policy) -> (f64, Decision) {
         x: 196.0 / 393.0,
         y: 322.0 / 852.0,
     };
-    let t = std::time::Instant::now();
+    let t = jarvis_testkit::CpuTimer::now();
     let d = evaluate(policy, &at, s, None);
     (t.elapsed().as_secs_f64(), d)
 }

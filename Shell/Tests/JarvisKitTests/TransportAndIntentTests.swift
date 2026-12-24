@@ -15,33 +15,35 @@ struct TaskWaitTests {
 
     @Test("the limit passes first: nil in about the limit, the task keeps running and its result is not lost")
     func limitFirst() async {
+        // The task cannot end before the wait has: waiting for it would never return (the
+        // suite's time limit), however busy the machine is.
+        let ends = Latch()
         let task = Task<Int, Never> {
-            // Returns -1 if it was cancelled (the sleep then ends at once).
-            do { try await Task.sleep(for: .milliseconds(1_500)) } catch { return -1 }
-            return 7
+            await ends.hang()
+            return Task.isCancelled ? -1 : 7
         }
         let started = ContinuousClock.now
         let result = await value(of: task, within: .milliseconds(100))
-        let waited = ContinuousClock.now - started
         #expect(result == nil)
-        #expect(waited >= .milliseconds(90))
-        #expect(waited < .milliseconds(1_200), "it must not wait for the task (waited \(waited))")
+        #expect(ContinuousClock.now - started >= .milliseconds(90))
+        ends.release()
         #expect(await task.value == 7, "the task must not be cancelled and its result must still arrive")
     }
 
     @Test("the caller is cancelled: nil at once, the task is not cancelled")
     func callerCancelled() async throws {
+        // Neither the task nor the limit ends the wait inside the suite's time limit: only the
+        // cancellation does.
+        let ends = Latch()
         let task = Task<Int, Never> {
-            do { try await Task.sleep(for: .milliseconds(2_000)) } catch { return -1 }
-            return 9
+            await ends.hang()
+            return Task.isCancelled ? -1 : 9
         }
-        let started = ContinuousClock.now
-        let caller = Task { await value(of: task, within: .seconds(30)) }
-        try await Task.sleep(for: .milliseconds(50))
+        let caller = Task { await value(of: task, within: .seconds(600)) }
+        try await waitUntil { ends.entered == 1 }
         caller.cancel()
-        let result = await caller.value
-        #expect(result == nil)
-        #expect(ContinuousClock.now - started < .milliseconds(1_500), "a cancelled caller must return at once")
+        #expect(await caller.value == nil)
+        ends.release()
         #expect(await task.value == 9)
     }
 
