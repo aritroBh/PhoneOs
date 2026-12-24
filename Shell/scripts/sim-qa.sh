@@ -434,7 +434,7 @@ for entry in json.load(open(manifest)):
     for att in entry.get("attachments", []):
         src = os.path.join(root, att.get("exportedFileName", ""))
         # The screen gallery's files go to its contact sheet instead.
-        if not os.path.isfile(src) or (att.get("suggestedHumanReadableName") or "").startswith(("gallery--", "checks--")):
+        if not os.path.isfile(src) or (att.get("suggestedHumanReadableName") or "").startswith(("gallery--", "checks--", "reading--")):
             continue
         human = re.sub(r"[^A-Za-z0-9._-]+", "_", att.get("suggestedHumanReadableName") or att["exportedFileName"])
         dest_dir = os.path.join(root, "by-test", test)

@@ -151,7 +151,7 @@ final class JarvisAppUITests: QATestCase {
         XCTAssertEqual(status.label, "Done")
     }
 
-    /// Saving without a name shows the core's own message next to the name field.
+    /// Saving without a name shows why, next to the name field.
     @MainActor
     func testSkillFormShowsCoreValidationInline() {
         let app = launch(["-jarvis-reset"])
@@ -162,8 +162,30 @@ final class JarvisAppUITests: QATestCase {
         toolbarButton("skill.edit.save", label: "Save", in: app).tap()
         let error = app.descendants(matching: .any)["skill.edit.error.name"].firstMatch
         require(error, "the inline error next to the name", in: app)
-        XCTAssertTrue(error.label.contains("name: must not be empty"), "inline error: \(error.label)")
+        // Was "name: must not be empty", the core's own words (`FormProblem` says them plainly).
+        XCTAssertEqual(error.label, "The name is still empty.")
         XCTAssertTrue(app.textFields["skill.edit.name"].exists, "the form closed on an invalid skill")
+    }
+
+    /// The rules file was damaged, so nothing may start until the owner has looked at the rules.
+    /// A request sent anyway stays in the field: it used to be gone, and had to be typed again.
+    @MainActor
+    func testRefusedRequestStaysInTheComposer() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-damaged-rules"])
+        tab("Ask", in: app).tap()
+        let reviewed = app.buttons["ask.rulesReviewed"]
+        require(reviewed, "the card about the damaged rules", in: app)
+        let composer = app.textFields["ask.composer"]
+        composer.tap()
+        composer.typeText("Turn off Wi-Fi")
+        app.buttons["ask.send"].tap()
+        XCTAssertEqual(composer.value as? String, "Turn off Wi-Fi", "the refused request is gone")
+        XCTAssertFalse(app.descendants(matching: .any)["run.status"].firstMatch.exists, "a task ran without the owner's rules")
+
+        reviewed.tap()
+        XCTAssertTrue(reviewed.waitForNonExistence(timeout: 10), "the card stayed after the review")
+        app.buttons["ask.send"].tap()
+        require(app.buttons["confirm.approve"], "the task's first question after the review", timeout: 20, in: app)
     }
 
     /// Two skills share "network off": Ask offers both and "Just do what I said", which runs
@@ -204,7 +226,8 @@ final class JarvisAppUITests: QATestCase {
         tab("Skills", in: app).tap()
         require(app.descendants(matching: .any)["skills.issues"].firstMatch, "the load-issue banner", in: app)
         let title = app.staticTexts["skills.issues.title"]
-        XCTAssertEqual(title.label, "2 problems loading skills")
+        // Was "2 problems loading skills".
+        XCTAssertEqual(title.label, "2 problems reading your skills")
         let issues = [app.staticTexts["skills.issue.0"].label, app.staticTexts["skills.issue.1"].label]
         XCTAssertTrue(issues.contains { $0.contains("broken-entry") }, "issues shown: \(issues)")
         XCTAssertTrue(issues.contains { $0.contains("from_the_future") }, "issues shown: \(issues)")

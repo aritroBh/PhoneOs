@@ -1,0 +1,570 @@
+import Foundation
+import JarvisCore
+import Synchronization
+import Testing
+@testable import JarvisKit
+
+/// The library, the runtime and Apple's model together, as the app wires them.
+@MainActor
+private final class PhoneHarness {
+    let library: LibraryHarness
+    let engine: FakeEngine
+    let runtime: LocalModelRuntime
+    let apple: FakeApple
+    let models: PhoneModels
+    let clock = ManualClock()
+    var settings = JarvisSettings()
+
+    init(_ name: String, apple: AppleModelAvailability = .available, isBuiltIn: Bool = true, memoryLimit: Int64? = nil,
+         directory: URL? = nil, answer: @escaping FakeEngine.Answer = { _ in #"{"action":"look"}"# }) {
+        library = LibraryHarness(name, serving: true, memoryLimit: memoryLimit, directory: directory)
+        engine = FakeEngine(isBuiltIn: isBuiltIn, answer: answer)
+        runtime = LocalModelRuntime(engine: engine)
+        self.apple = FakeApple(apple)
+        models = PhoneModels(library: library.library, runtime: runtime, apple: self.apple, clock: clock)
+    }
+
+    var refusal: String? { models.refusal(for: settings) }
+
+    /// Downloads the model and chooses it.
+    func install() async throws {
+        await library.library.start()
+        guard await library.library.download("small") == .started else { throw WaitTimeout() }
+        try await library.waitFor("the model") { $0 == .installed }
+        settings.onDeviceModel = "small"
+    }
+
+    func cleanUp() { library.cleanUp() }
+}
+
+@Suite("Models on the phone: may a task start", .timeLimit(.minutes(1)))
+@MainActor
+struct PhoneModelsRefusalTests {
+    @Test("a fresh install has no model: one sentence that says where to get one, never another model instead")
+    func fresh() async throws {
+        let h = PhoneHarness("phone-fresh", apple: .available)
+        defer { h.cleanUp() }
+        await h.library.library.start()
+        #expect(h.settings.modelBackend == .onDevice)
+        #expect(h.refusal == "No model is installed yet. Choose one in Control, On-device model.")
+        await #expect(throws: ModelUnavailable("No model is installed yet. Choose one in Control, On-device model.")) {
+            _ = try await h.models.prepare(h.settings)
+        }
+        #expect(h.engine.opens == 0)
+        #expect(h.models.status(for: h.settings) == .unreachable("No model is installed yet. Choose one in Control, On-device model."))
+        #expect(h.models.name(for: h.settings) == "No model")
+    }
+
+    @Test("every state of the chosen model has its own words")
+    func states() async throws {
+        let h = PhoneHarness("phone-states")
+        defer { h.cleanUp() }
+        let transfer = FakeTransfer(files: h.library.files)
+        let library = ModelLibrary(files: h.library.files, catalog: [h.library.entry], transfer: transfer, storage: FakeStorage(),
+                                   network: FakeNetwork(), pieceBytes: 1_000)
+        let models = PhoneModels(library: library, runtime: h.runtime)
+        await library.start()
+        #expect(await library.download("small") == .started)
+        #expect(models.refusal(for: h.settings) == "The model is still being downloaded. Try again when it is installed: see Control, On-device model.")
+        h.settings.onDeviceModel = "small"
+        #expect(models.refusal(for: h.settings) == "Small is still being downloaded. Try again when it is installed: see Control, On-device model.")
+        library.pause("small")
+        #expect(models.refusal(for: h.settings) == "The download of Small is paused. Continue it in Control, On-device model.")
+        library.cancel("small")
+        #expect(models.refusal(for: h.settings) == "Small is not installed. Download it, or choose another model, in Control, On-device model.")
+        h.settings.onDeviceModel = "own-gone"
+        #expect(models.refusal(for: h.settings) == "No model is installed yet. Choose one in Control, On-device model.")
+    }
+
+    @Test("installed but not chosen, chosen and ready")
+    func installed() async throws {
+        let h = PhoneHarness("phone-installed")
+        defer { h.cleanUp() }
+        try await h.install()
+        #expect(h.refusal == nil)
+        #expect(h.models.status(for: h.settings) == .reachable("Small. Nothing leaves this phone."))
+        h.settings.onDeviceModel = nil
+        #expect(h.refusal == "No model is chosen. Choose one in Control, On-device model.")
+    }
+
+    @Test("an installed model that iOS no longer gives the memory for (Jarvis was signed anew) is refused, not tried")
+    func tooLarge() async throws {
+        let before = PhoneHarness("may-too-large")
+        defer { before.cleanUp() }
+        try await before.install()
+        let h = PhoneHarness("", memoryLimit: 999_999, directory: before.library.directory)
+        await h.library.library.start()
+        h.settings = before.settings
+        #expect(h.library.state() == .installed)
+        #expect(h.refusal == "Small cannot run on this iPhone. It needs 1 MB of memory, and iOS gives Jarvis 1 MB here. Choose a smaller model in Control, On-device model.")
+        await #expect(throws: ModelUnavailable.self) { _ = try await h.models.prepare(h.settings) }
+        #expect(h.engine.opens == 0)
+    }
+
+    @Test("Apple's model is refused with its reason, and a server is never refused here")
+    func appleAndServer() async throws {
+        let h = PhoneHarness("phone-apple")
+        defer { h.cleanUp() }
+        h.settings.modelBackend = .apple
+        #expect(h.refusal == nil)
+        #expect(h.models.status(for: h.settings) == .reachable("Apple's model. Nothing leaves this phone."))
+        #expect(try await h.models.prepare(h.settings).provider.capabilities.constrainedDecoding == .jsonSchema)
+        let words: [(AppleModelAvailability, String)] = [
+            (.notSupported, "This iPhone does not support Apple Intelligence."),
+            (.switchedOff, "Apple Intelligence is switched off. You can switch it on in iPhone Settings."),
+            (.notReady, "iOS is still downloading it. Try again later."),
+            (.other, "iOS does not offer it right now."),
+        ]
+        for (availability, why) in words {
+            h.apple.now.withLock { $0 = availability }
+            #expect(h.refusal == "Apple's model cannot be used. \(why) Or choose another model in Control, On-device model.")
+        }
+        h.settings.modelBackend = .openAICompatible
+        #expect(h.refusal == nil)
+        #expect(h.models.status(for: h.settings) == nil, "a server has to be asked over the network")
+    }
+
+    @Test("a build without the engine says so instead of offering what it cannot run")
+    func noEngine() async throws {
+        let h = PhoneHarness("phone-no-engine", isBuiltIn: false)
+        defer { h.cleanUp() }
+        try await h.install()
+        #expect(h.refusal == "This version of Jarvis cannot run models on the phone. Choose another way in Control, On-device model.")
+    }
+
+    @Test("the list cannot be read before the first unlock: tasks wait with those words")
+    func unreadable() async throws {
+        let h = PhoneHarness("phone-unreadable")
+        defer { h.cleanUp() }
+        try FileManager.default.createDirectory(at: h.library.files.index, withIntermediateDirectories: true)
+        await h.library.library.start()
+        #expect(h.refusal == ModelLibrary.unreadable)
+    }
+}
+
+@Suite("Models on the phone: getting one ready", .timeLimit(.minutes(1)))
+@MainActor
+struct PhoneModelsPrepareTests {
+    @Test("the chosen model is lent to one task; its file cannot be deleted meanwhile")
+    func prepare() async throws {
+        let h = PhoneHarness("prepare")
+        defer { h.cleanUp() }
+        try await h.install()
+        let prepared = try await h.models.prepare(h.settings)
+        #expect(prepared.provider is LocalModelProvider)
+        #expect(await h.library.library.delete("small") == "A task is using this model. Stop the task, or wait until it has ended.")
+        #expect(h.library.hasFinalFile)
+        prepared.finish()
+        #expect(h.engine.alive == 1)
+        #expect(await h.library.library.delete("small") == nil)
+        #expect(h.engine.alive == 0, "the file was deleted under a loaded model")
+        #expect(!h.library.hasFinalFile)
+        #expect(h.refusal == "Small is not installed. Download it, or choose another model, in Control, On-device model.")
+    }
+
+    @Test("a file that changed is deleted, never opened, and the task is refused")
+    func wrongFile() async throws {
+        let h = PhoneHarness("prepare-wrong")
+        defer { h.cleanUp() }
+        try await h.install()
+        try modelBytes(3_500, seed: 42).write(to: h.library.finalFile)
+        await #expect(throws: ModelUnavailable("The file of Small changed on this phone, so Jarvis deleted it. Get it again in Control, On-device model.")) {
+            _ = try await h.models.prepare(h.settings)
+        }
+        #expect(h.engine.opens == 0 && !h.library.hasFinalFile)
+        #expect(h.library.state()?.failure != nil)
+    }
+
+    @Test("another choice gives the loaded model back")
+    func settingsChanged() async throws {
+        let h = PhoneHarness("prepare-choice")
+        defer { h.cleanUp() }
+        try await h.install()
+        try await h.models.prepare(h.settings).finish()
+        h.models.settingsChanged(h.settings)
+        #expect(h.runtime.loadedID == "small")
+        h.settings.modelBackend = .apple
+        h.models.settingsChanged(h.settings)
+        try await eventually("the model to go") { h.engine.alive == 0 }
+    }
+}
+
+@Suite("Models on the phone: Try it", .timeLimit(.minutes(1)))
+@MainActor
+struct TryItTests {
+    @Test("the fixed prompt is the first step of a real task, built by the core")
+    func prompt() async throws {
+        let request = try await PhoneModels.trialRequest(for: ModelCapabilities(contextTokens: 4_096, supportsVision: false, constrainedDecoding: .gbnfGrammar))
+        #expect(request.system == (try systemPrompt()))
+        #expect(request.user.contains("Task: Turn off Wi-Fi") && request.user.contains("Cell \"Wi-Fi\""))
+        #expect(request.grammar == (try actionGbnf()) && request.image == nil)
+        let again = try await PhoneModels.trialRequest(for: ModelCapabilities(contextTokens: 4_096, supportsVision: false, constrainedDecoding: .gbnfGrammar))
+        #expect(again == request, "it is not fixed")
+    }
+
+    @Test("shows the reply and the time it took, and gives the model back")
+    func reply() async throws {
+        let clock = Mutex<ManualClock?>(nil)
+        let h = PhoneHarness("try-it") { _ in
+            clock.withLock { $0 }?.advance(by: .milliseconds(4_230))
+            return #"{"action":"tap","element":2}"#
+        }
+        defer { h.cleanUp() }
+        clock.withLock { $0 = h.clock }
+        try await h.install()
+        let trial = try await h.models.tryIt(h.settings, isBusy: false) { throw WaitTimeout() }.get()
+        #expect(trial.reply == #"{"action":"tap","element":2}"#)
+        #expect(trial.milliseconds == 4_230)
+        #expect(trial.summary == "Replied in 4.2 s \u{00B7} read 700 tokens, wrote 20")
+        #expect(!h.runtime.isInUse("small") && !h.models.isTrying)
+    }
+
+    @Test("not while a task runs; a failure is a sentence; a server is asked like any other")
+    func others() async throws {
+        let h = PhoneHarness("try-it-others")
+        defer { h.cleanUp() }
+        await h.library.library.start()
+        #expect(await h.models.tryIt(h.settings, isBusy: true) { throw WaitTimeout() }
+            == .failure(ModelUnavailable("Jarvis is busy. Try the model when no task is running.")))
+        #expect(await h.models.tryIt(h.settings, isBusy: false) { throw WaitTimeout() }
+            == .failure(ModelUnavailable("No model is installed yet. Choose one in Control, On-device model.")))
+        h.settings.modelBackend = .openAICompatible
+        let trial = try await h.models.tryIt(h.settings, isBusy: false) { FakeModel { _, _ in "from the server" } }.get()
+        #expect(trial.reply == "from the server" && trial.counts == nil && trial.summary == "Replied in 0.0 s")
+    }
+}
+
+@Suite("Settings: which model")
+struct ModelSettingsTests {
+    private func decode(_ json: String) throws -> JarvisSettings {
+        try JSONDecoder().decode(JarvisSettings.self, from: Data(json.utf8))
+    }
+
+    @Test("a fresh install runs on the phone, with nothing chosen; a stored choice stays")
+    func defaults() throws {
+        #expect(JarvisSettings().modelBackend == .onDevice)
+        #expect(JarvisSettings().onDeviceModel == nil)
+        #expect(try decode(#"{"model_backend":"openai_compatible"}"#).modelBackend == .openAICompatible)
+        #expect(try decode(#"{"model_backend":"apple"}"#).modelBackend == .apple)
+        #expect(try decode(#"{"model_backend":"on_device","on_device_model":"qwen"}"#).onDeviceModel == "qwen")
+    }
+
+    @Test("the choice survives a round trip")
+    func roundTrip() throws {
+        var s = JarvisSettings()
+        for (backend, id) in [(ModelBackendKind.apple, nil), (.onDevice, "own-0123"), (.openAICompatible, "x")] {
+            s.modelBackend = backend
+            s.onDeviceModel = id
+            #expect(try JSONDecoder().decode(JarvisSettings.self, from: JSONEncoder().encode(s)) == s)
+        }
+    }
+
+    @Test("a value that cannot be used keeps the text of the screens on the phone, and keeps the rules")
+    func tolerant() throws {
+        for json in [#"{"model_backend":"quantum"}"#, #"{"model_backend":7}"#, #"{"model_backend":null}"#] {
+            #expect(try decode(json).modelBackend == .onDevice, "\(json)")
+        }
+        let s = try decode(#"{"on_device_model":["a"],"deny_categories":["payment"]}"#)
+        #expect(s.onDeviceModel == nil && s.denyCategories == [.payment])
+    }
+}
+
+@Suite("Apple's model")
+struct AppleModelTests {
+    @Test("a prompt planned to fill the window fits the model, also when its tokens are short ones")
+    func window() throws {
+        // 4,096 tokens: what Apple documents for iOS 26. The numbers measured with other
+        // models: see `LocalModelCatalogTests.window`.
+        let planned = AppleModelProblem.plannedTokens(of: 4_096)
+        #expect((Double(planned) - 256 - 573) * 1.63 + 628 + 256 <= 4_096)
+        // The core works with that: its fixed prompt and the reply take a small part of it.
+        let request = ModelCapabilities(contextTokens: planned, supportsVision: false, constrainedDecoding: .jsonSchema)
+        #expect(try request.modelProfile().contextTokens == planned)
+        #expect(try systemPrompt().utf8.count / 4 + 256 < Int(planned) / 2)
+    }
+
+    @Test("every reason is one sentence for the owner")
+    func words() {
+        let all = AppleModelProblem.allCases.map(\.words)
+        #expect(Set(all).count == all.count)
+        #expect(all.allSatisfy { $0.contains("Apple") && $0.hasSuffix(".") })
+    }
+}
+
+@Suite("The core's schema for Apple's guided generation")
+struct GuidedSchemaTests {
+    @Test("every action of the core can be expressed; the thought comes first, then the action")
+    func coreSchema() throws {
+        guard case .anyOf(let actions) = try GuidedSchema(jsonSchema: try actionJsonSchema()) else {
+            Issue.record("not a choice of actions")
+            return
+        }
+        let names = actions.map { action -> String in
+            guard case .object(let properties) = action, properties.count >= 2, properties[0].name == "thought",
+                  case .constant(let name) = properties[1].schema else { return "?" }
+            // Both are required: a thought that may be left out is one a model need not think.
+            #expect(!properties[0].isOptional && !properties[1].isOptional && properties[1].name == "action")
+            return name
+        }
+        #expect(names.count == 16 && Set(names).count == 16 && !names.contains("?"))
+        let tap = try #require(actions.first { "\($0)".contains("constant(\"tap\")") })
+        #expect(tap == .object([
+            .init(name: "thought", schema: .text, isOptional: false),
+            .init(name: "action", schema: .constant("tap"), isOptional: false),
+            .init(name: "element", schema: .integer(minimum: 1, maximum: 99_999), isOptional: false),
+        ]))
+        // The field is named before the text that goes into it.
+        let type = try #require(actions.first { "\($0)".contains("constant(\"type\")") })
+        if case .object(let properties) = type {
+            #expect(properties.map(\.name) == ["thought", "action", "element", "text", "submit"])
+        }
+        // A tool's arguments have any shape: they are asked for as a text, which the core reads.
+        let tool = try #require(actions.first { "\($0)".contains("constant(\"call_tool\")") })
+        guard case .object(let properties) = tool else { return }
+        #expect(properties.first { $0.name == "args" }?.schema == .text)
+        #expect(properties.first { $0.name == "args" }?.note != nil)
+    }
+
+    @Test("arguments written as a text reach the tool as an object")
+    func argumentsAsText() async throws {
+        var h = Harness()
+        h.model = FakeModel { _, n in
+            n == 1 ? #"{"action":"call_tool","name":"echo","args":"{\"text\":\"hi\"}"}"# : #"{"action":"done","summary":"ok"}"#
+        }
+        SampleTools.registerEcho(in: h.tools)
+        let (_, updates) = try await h.run()
+        let results = updates.compactMap { update -> ToolResult? in
+            if case .effectCompleted(.callTool, event: .toolResult(let result)) = update { return result }
+            return nil
+        }
+        #expect(results.count == 1 && results.first?.ok == true && results.first?.output == "hi", "\(results)")
+    }
+
+    @Test("what has no counterpart is refused, not guessed")
+    func notExpressible() {
+        let refused = [
+            #"{"type":"array","items":{"type":"string"}}"#,
+            #"{"type":"string","pattern":"^a$"}"#,
+            #"{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}"#,
+            ##"{"type":"object","properties":{"a":{"$ref":"#/x"}},"additionalProperties":false}"##,
+            #"{"const":1}"#, #"{"enum":["a"]}"#, #"{"oneOf":[]}"#, #"{"type":"string","enum":["a",1]}"#, "[]", #"{"type":"object"}"#,
+        ]
+        for text in refused {
+            #expect(throws: GuidedSchema.NotExpressible.self, "\(text)") { _ = try GuidedSchema(jsonSchema: text) }
+        }
+        #expect(throws: ModelError.self) { _ = try GuidedSchema(jsonSchema: "{") }
+    }
+}
+
+@Suite("Tasks and the model on the phone", .timeLimit(.minutes(1)))
+@MainActor
+struct ModelTaskTests {
+    /// Reads the demo phone's screen like a model and turns Wi-Fi off.
+    private static let wifiOff: FakeEngine.Answer = { request in
+        let screen = PromptScreen(prompt: request.user)
+        if let sw = ElementQuery("Wi-Fi", match: .exact, roles: ["Switch"], isOn: true).find(in: screen) { return tapJSON(sw.index) }
+        if let cell = elementIndex(request.user, role: "Cell", label: "Wi-Fi") { return tapJSON(cell) }
+        return doneJSON
+    }
+
+    /// A live run whose runner is the demo phone and whose model is `h`'s.
+    /// Keep the owner: it answers only while it lives.
+    private func center(_ h: PhoneHarness, _ phone: DemoPhone) -> (TaskCenter, ScriptedOwner) {
+        let owner = ScriptedOwner(ScriptedOwner.Rules())
+        h.settings.runnerKind = .jarvis
+        let coordinator = JarvisCoordinator(
+            paths: JarvisPaths(directory: h.library.directory), selection: .live, jarvisRunner: { phone },
+            phoneModel: { [models = h.models] settings in try await models.prepare(settings) }
+        )
+        let center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { h.settings }, modelProblem: { h.refusal })
+        return (center, owner)
+    }
+
+    @Test("a whole task runs with a downloaded model, and the model is given back afterwards")
+    func wholeTask() async throws {
+        let h = PhoneHarness("task-whole", answer: Self.wifiOff)
+        defer { h.cleanUp() }
+        try await h.install()
+        let phone = DemoPhone()
+        let (center, owner) = center(h, phone)
+        let task = try center.start("Turn off Wi-Fi").get()
+        let outcome = try await value(of: task, "the task")
+        withExtendedLifetime(owner) {}
+        guard case .finished(_, let result) = outcome else {
+            Issue.record("not started: \(outcome)")
+            return
+        }
+        #expect(result.outcome.status == .success, "\(result.outcome.summary)")
+        #expect(phone.page == .wifi(on: false))
+        #expect(result.modelCalls >= 2 && h.engine.requests.count == result.modelCalls)
+        #expect(h.engine.requests.allSatisfy { $0.grammar != nil }, "a reply was not held to the grammar")
+        #expect(h.engine.opens == 1)
+        #expect(!h.runtime.isInUse("small"))
+        #expect(h.engine.alive == 1, "not kept for the next task")
+    }
+
+    @Test("without a model a task is refused before anything happens")
+    func refused() async throws {
+        let h = PhoneHarness("task-refused")
+        defer { h.cleanUp() }
+        await h.library.library.start()
+        let phone = DemoPhone()
+        let (center, _) = center(h, phone)
+        var events = 0
+        center.observe { _ in events += 1 }
+        for origin in [TaskOrigin.owner, .voice, .remote(taskId: 1, deviceId: "d", deviceName: nil)] {
+            guard case .failure(let refusal) = center.start("Turn off Wi-Fi", origin: origin) else {
+                Issue.record("started without a model")
+                return
+            }
+            #expect(refusal == .modelUnavailable("No model is installed yet. Choose one in Control, On-device model."))
+            #expect(refusal.description == "No model is installed yet. Choose one in Control, On-device model.")
+        }
+        #expect(events == 0 && !center.isBusy && phone.snapshotCount == 0)
+        #expect(TaskHistoryStore(fileURL: center.coordinator.paths.history).load().isEmpty)
+    }
+
+    @Test("a workflow that would need a model halfway is refused at its start; one without tasks runs")
+    func workflows() async throws {
+        let h = AppHarness("task-workflows", modelProblem: { "No model is installed yet." })
+        defer { h.cleanUp() }
+        let mixed = try h.library.save(WorkflowDraft(name: "Mixed", trigger: TriggerDraft(), steps: [
+            StepDraft(kind: .notify, text: "starting"), StepDraft(kind: .runTask, text: "Turn off Wi-Fi"),
+        ], onFailure: .stop))
+        guard case .failure(let refusal) = h.runner.start(id: mixed.id) else {
+            Issue.record("the workflow started")
+            return
+        }
+        #expect(refusal == .modelUnavailable("No model is installed yet."))
+        #expect(h.notifier.posted.withLock { $0 }.isEmpty && !h.center.isBusy)
+
+        let plain = try h.library.save(WorkflowDraft(name: "Plain", trigger: TriggerDraft(), steps: [StepDraft(kind: .notify, text: "hi")],
+                                                     onFailure: .stop))
+        let task = try h.runner.start(id: plain.id).get()
+        #expect(try await value(of: task, "the workflow").status == .succeeded)
+        #expect(h.notifier.posted.withLock { $0 } == ["hi"])
+    }
+
+    @Test("a schedule that needs a model waits for one inside its window, and holds up no other")
+    func scheduleWaits() async throws {
+        let model = Mutex<String?>("No model is installed yet.")
+        let h = AppHarness("task-schedule", libraryNow: { Date(timeIntervalSince1970: 0) }, modelProblem: { model.withLock { $0 } })
+        defer { h.cleanUp() }
+        let trigger = TriggerDraft(kind: .schedule, days: Set(WeekdayOption.allCases), hour: 7, minute: 30)
+        // Due in the order of their ids: the one that waits comes first.
+        let task = try h.library.save(WorkflowDraft(name: "A task", trigger: trigger, steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")],
+                                                    onFailure: .stop))
+        let plain = try h.library.save(WorkflowDraft(name: "Plain", trigger: trigger, steps: [StepDraft(kind: .notify, text: "hi")], onFailure: .stop))
+        #expect(task.id < plain.id)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let day = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 23, hour: 7, minute: 30)))
+        func at(_ minute: Int) -> LocalTime { LocalTime(date: day.addingTimeInterval(Double(minute) * 60), calendar: calendar) }
+        let scheduler = WorkflowScheduler(library: h.library, stateURL: h.coordinator.paths.workflowSchedule)
+
+        #expect(scheduler.tick(at: at(0), runner: h.runner) == plain.id)
+        try await eventually("the plain one") { !h.runner.isRunning }
+        #expect(scheduler.tick(at: at(1), runner: h.runner) == nil)
+        #expect(scheduler.due(at: at(1)).map(\.workflow.id) == [task.id], "it was counted as run without having run")
+
+        model.withLock { $0 = nil }
+        #expect(scheduler.tick(at: at(2), runner: h.runner) == task.id)
+        try await eventually("the task") { !h.runner.isRunning }
+        #expect(scheduler.due(at: at(3)).isEmpty)
+    }
+
+    @Test("a model that does not load is told once, and the phone was not touched")
+    func loadFailure() async throws {
+        let h = PhoneHarness("task-load-failure")
+        defer { h.cleanUp() }
+        try await h.install()
+        h.engine.state.withLock { $0.openError = .Unsupported(reason: "architecture x") }
+        let phone = DemoPhone()
+        let (center, _) = center(h, phone)
+        var notes = 0
+        center.observe { if case .session = $0 { notes += 1 } }
+        let outcome = try await value(of: try center.start("Turn off Wi-Fi").get(), "the task")
+        #expect(outcome == .notStarted("Jarvis cannot run Small: it is a kind of model it does not know. Choose another in Control, On-device model."))
+        #expect(h.engine.opens == 1, "it was loaded again and again")
+        #expect(notes == 0 && phone.snapshotCount == 0 && phone.commands.isEmpty)
+    }
+
+    @Test("Stop while the model is loading ends the task before it began")
+    func stopWhileLoading() async throws {
+        let h = PhoneHarness("task-stop-loading")
+        defer { h.cleanUp() }
+        try await h.install()
+        let latch = DispatchSemaphore(value: 0)
+        h.engine.state.withLock { $0.duringOpen = { latch.wait() } }
+        let phone = DemoPhone()
+        let (center, _) = center(h, phone)
+        let task = try center.start("Turn off Wi-Fi").get()
+        try await eventually("the model to load") { h.engine.opens == 1 }
+        center.cancelSession()
+        #expect(try await value(of: task, "the task") == .notStarted("Stopped before it began."))
+        #expect(phone.snapshotCount == 0)
+        latch.signal()
+    }
+
+    @Test("without the models wired in, a live task on the phone's model does not start; a server still does")
+    func notWired() async throws {
+        let directory = scratchDirectory("task-not-wired")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let coordinator = JarvisCoordinator(paths: JarvisPaths(directory: directory), selection: .live)
+        var settings = JarvisSettings()
+        for backend in [ModelBackendKind.onDevice, .apple] {
+            settings.modelBackend = backend
+            #expect(await coordinator.run(task: "x", settings: settings, human: HumanPromptBroker()) { _ in }
+                == .notStarted("This version of Jarvis cannot run models on the phone. Choose a server in Control, On-device model."))
+            #expect(throws: ModelBackendFactory.FactoryError.notAServer) {
+                _ = try ModelBackendFactory.make(settings: settings, screenshots: ScreenshotStore())
+            }
+        }
+        settings.modelBackend = .openAICompatible
+        #expect(try ModelBackendFactory.make(settings: settings, screenshots: ScreenshotStore()) is OpenAICompatibleModel)
+    }
+}
+
+@Suite("The scripted models of the QA Playground", .timeLimit(.minutes(1)))
+@MainActor
+struct ScriptedModelsTests {
+    private func state(_ models: PhoneModels, _ id: String) -> ModelState? { models.library.items.first { $0.id == id }?.state }
+
+    @Test("both install through the real library, one can be stopped and continued, and Try it answers")
+    func install() async throws {
+        let directory = scratchDirectory("scripted-models")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let models = ScriptedModels.phoneModels(directory: directory, step: .milliseconds(1))
+        await models.library.start()
+        #expect(models.library.items.map(\.state) == [.notInstalled, .notInstalled])
+        #expect(models.library.items.allSatisfy { ModelSize.words($0.entry.bytes) == "1 MB" })
+
+        #expect(await models.library.download("test-model-one") == .started)
+        try await eventually("some of it") { if case .downloading(let b, _)? = state(models, "test-model-one") { b > 0 } else { false } }
+        models.library.pause("test-model-one")
+        guard case .paused? = state(models, "test-model-one") else {
+            Issue.record("not paused: \(String(describing: state(models, "test-model-one")))")
+            return
+        }
+        #expect(await models.library.download("test-model-two") == .started)
+        try await eventually("the second model") { state(models, "test-model-two") == .installed }
+        #expect(await models.library.download("test-model-one") == .started)
+        try await eventually("the first model") { state(models, "test-model-one") == .installed }
+
+        var settings = JarvisSettings()
+        settings.onDeviceModel = "test-model-two"
+        let trial = try await models.tryIt(settings, isBusy: false) { throw WaitTimeout() }.get()
+        #expect(trial.reply.contains("\"action\":\"tap\""))
+        #expect(await models.library.delete("test-model-two") == nil)
+        #expect(state(models, "test-model-two") == .notInstalled)
+    }
+
+    @Test("on mobile data the owner is asked")
+    func mobileData() async {
+        let directory = scratchDirectory("scripted-mobile")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let models = ScriptedModels.phoneModels(directory: directory, network: .limited, step: .milliseconds(1))
+        await models.library.start()
+        #expect(await models.library.download("test-model-one") == .asksForMobileData(bytes: 1_000_000))
+    }
+}

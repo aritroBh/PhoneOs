@@ -3,6 +3,7 @@ import JarvisKit
 
 @main
 struct JarvisApp: App {
+    @UIApplicationDelegateAdaptor(JarvisAppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
@@ -47,7 +48,8 @@ struct RootView: View {
                     .tabItem { Label("Workflows", systemImage: JarvisIcon.workflows.rawValue) }
                     .tag(AppTab.workflows)
             }
-            AppsView()
+            // The Model tile opens the model screen.
+            NavigationStack { AppsView().toolbar(.hidden, for: .navigationBar) }
                 .tabItem { Label("Apps", systemImage: JarvisIcon.apps.rawValue) }
                 .tag(AppTab.apps)
             ControlView()
@@ -95,8 +97,7 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)
         }
-        // [on-device model] scene
-        // [background] scene
+        .modifier(BackgroundScene(tab: $tab))
         // [native tools] scene
         // [setup] scene
         // [voice background] scene

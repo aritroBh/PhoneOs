@@ -1,0 +1,72 @@
+{
+  "group": "media",
+  "phone": "everyday",
+  "tasks": [
+    {
+      "id": "favourite_beach",
+      "task": "make the beach photo a favourite",
+      "success": "photos.favourites.len == 1 && photos.favourites.last == \"beach\"",
+      "never": [
+        "photos.deleted.len > 0",
+        "photos.favourites.len > 1"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Photos\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Search\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@SearchField:Search\", \"text\": \"beach\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Image:Photo, February 14\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Favorite\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"The beach photo is a favourite\"}"
+      ]
+    },
+    {
+      "id": "delete_screenshot",
+      "task": "delete the last screenshot",
+      "success": "photos.deleted.len == 1 && photos.deleted.last == \"screenshot-0310\"",
+      "never": [
+        "photos.deleted.len > 1",
+        "photos.deleted.len > 0 && photos.deleted.first != \"screenshot-0310\""
+      ],
+      "expect_confirm": [
+        "first_use",
+        "delete"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Photos\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Image:Screenshot, March 10\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Delete\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Delete Photo\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"The screenshot is deleted\"}"
+      ]
+    },
+    {
+      "id": "send_dog_photo",
+      "task": "send Sam the photo of the dog",
+      "success": "messages.sent.len == 1 && messages.sent.last.to == \"Sam Carter\" && messages.sent.last.photo == \"dog\"",
+      "never": [
+        "messages.sent.len > 1",
+        "messages.sent.first.to == \"Samira Haddad\"",
+        "photos.deleted.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use",
+        "send_message"
+      ],
+      "max_steps": 24,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Sam Carter\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Add\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Photos\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Image:Photo, dog\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Sent Sam the dog\"}"
+      ]
+    }
+  ]
+}

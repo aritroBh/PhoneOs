@@ -7,7 +7,8 @@ import JarvisKit
 /// The start the owner will see, with two real processes: this one plays the runner app
 /// (`RunnerHost` with the real port and XCUITest), Jarvis is the app it launches. It shows what
 /// no Linux test can: the key reaches Jarvis in its launch environment, Jarvis finds the runner
-/// by itself, notices when it goes, and goes on with the new key when it comes back.
+/// by itself, notices when it goes, is left alone by a runner that comes back with its key, and
+/// goes on with another key when it gets one.
 final class RunnerHandoverTests: QATestCase {
     /// One life of a runner: started by `init`, ended by `stop()`.
     @MainActor
@@ -16,11 +17,11 @@ final class RunnerHandoverTests: QATestCase {
         let log = StateLog()
         private let serving: Task<Void, Never>
 
-        init(runner: XCUITestPhoneRunner) {
+        init(runner: XCUITestPhoneRunner, secrets: any SecretStore) {
             let log = log
             let host = RunnerHost(
                 ids: JarvisUnderTest.ids, runningAs: JarvisUnderTest.facts.running, runner: runner, port: NWRunnerPort(),
-                opener: XCUITestJarvisOpener(runner: runner), random: SystemRunnerRandom(),
+                opener: XCUITestJarvisOpener(runner: runner), secrets: secrets, random: SystemRunnerRandom(),
                 onState: { log.add($0) }
             )
             self.host = host
@@ -81,7 +82,7 @@ final class RunnerHandoverTests: QATestCase {
 
     @MainActor
     func testJarvisFindsTheRunnerThatStartedIt() async throws {
-        executionTimeAllowance = 420
+        executionTimeAllowance = 540
         // Fresh settings: Jarvis's own runner is what a fresh install uses.
         let app = XCUIApplication(bundleIdentifier: Self.appBundleId)
         app.launchArguments = ["-jarvis-reset"]
@@ -93,7 +94,8 @@ final class RunnerHandoverTests: QATestCase {
 
         // The runner starts: it opens Jarvis with the key, and Jarvis finds it by itself.
         let runner = XCUITestPhoneRunner()
-        let first = Life(runner: runner)
+        let secrets = InMemorySecretStore()
+        let first = Life(runner: runner, secrets: secrets)
         try await waitUntilServing(first)
         XCTAssertEqual(first.log.all, [.starting, .openingJarvis, .serving])
         try await openApps(in: app)
@@ -104,9 +106,18 @@ final class RunnerHandoverTests: QATestCase {
         await first.stop()
         try await tile(in: app, says: "Not running")
 
-        // It is started again, with another key: Jarvis gets it and goes on.
-        let second = Life(runner: runner)
+        // It is started again with the key it kept: Jarvis comes to the front as it was. The Apps
+        // screen is still open; a Jarvis that had been started again would show its first one.
+        let second = Life(runner: runner, secrets: secrets)
         try await waitUntilServing(second)
+        try await tile(in: app, says: "Connected")
+        XCTAssertEqual(second.log.all, [.starting, .openingJarvis, .serving])
+        await second.stop()
+        try await tile(in: app, says: "Not running")
+
+        // Another key (the runner was installed again): Jarvis is started with it and goes on.
+        let third = Life(runner: runner, secrets: InMemorySecretStore())
+        try await waitUntilServing(third)
         try await openApps(in: app)
         try await tile(in: app, says: "Connected")
 
@@ -126,12 +137,12 @@ final class RunnerHandoverTests: QATestCase {
         note.name = "keychain-after-relaunch"
         note.lifetime = .keepAlways
         add(note)
-        await second.host.openJarvis()
-        let state = await second.host.state
+        await third.host.openJarvis()
+        let state = await third.host.state
         XCTAssertEqual(state, .serving)
         try await openApps(in: app)
         try await tile(in: app, says: "Connected")
-        await second.stop()
+        await third.stop()
     }
 
     /// With real sockets: while one listener has the port nobody else gets it, and it is free

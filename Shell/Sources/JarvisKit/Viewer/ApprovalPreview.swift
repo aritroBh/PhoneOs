@@ -171,10 +171,12 @@ public struct ApprovalPreview: Sendable, Equatable {
         case layout
     }
 
-    /// The badges (preview review: they say what the picture is, never more).
+    /// The badges (preview review: they say what the picture is, never more). An outline made
+    /// from the runner's text can be forged by words on the screen, so it says that it is less
+    /// certain.
     public static let screenBadge = "Screen when Jarvis asked"
-    public static let layoutBadge = "Layout from the app's data"
-    public static let textLayoutBadge = "Layout from the runner's text"
+    public static let layoutBadge = "Outline of the screen"
+    public static let textLayoutBadge = "Outline, less certain"
     public static let noPictureBadge = "No picture of this screen"
 
     /// Largest relative difference between the frame's pixel aspect ratio and the screen's

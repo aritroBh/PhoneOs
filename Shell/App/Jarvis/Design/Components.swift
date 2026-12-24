@@ -71,9 +71,9 @@ struct StatusPill: View {
                 .foregroundStyle(Theme.textPrimary)
         }
         .padding(.horizontal, 10)
+        .padding(.vertical, 5)
         .frame(minHeight: 28)
-        .background(Capsule().fill(Theme.raised))
-        .overlay(Capsule().strokeBorder(Theme.bezel, lineWidth: Theme.bezelWidth))
+        .modifier(Bezeled(fill: Theme.raised, radius: Theme.radiusChip))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("status.pill")
     }
@@ -98,19 +98,11 @@ extension LiveRun.Status {
     }
 }
 
-/// White primary button (52 pt, radius 16).
+/// White primary button (52 pt or taller, radius 16). Grey while it cannot be used.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.rowTitle)
-            .foregroundStyle(Theme.primaryText)
-            .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.radiusButton, style: .continuous)
-                    .fill(Theme.primaryFill.opacity(configuration.isPressed ? 0.85 : 1))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusButton, style: .continuous))
-            .animation(Theme.fast, value: configuration.isPressed)
+        ButtonFace(configuration: configuration, text: Theme.primaryText, fill: Theme.primaryFill,
+                   pressedFill: Theme.primaryFill.opacity(0.85), stroke: .clear)
     }
 }
 
@@ -119,21 +111,144 @@ struct SecondaryButtonStyle: ButtonStyle {
     var foreground: Color = Theme.textPrimary
 
     func makeBody(configuration: Configuration) -> some View {
+        ButtonFace(configuration: configuration, text: foreground, fill: Theme.secondaryFill,
+                   pressedFill: Theme.secondaryFillPressed, stroke: Theme.controlBezel)
+    }
+}
+
+/// What both button styles draw. The words may take several lines; a button that cannot be
+/// used now is grey on grey, still readable.
+private struct ButtonFace: View {
+    var configuration: ButtonStyleConfiguration
+    var text: Color
+    var fill: Color
+    var pressedFill: Color
+    var stroke: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
         configuration.label
             .font(Theme.rowTitle)
-            .foregroundStyle(foreground)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(isEnabled ? text : Theme.textTertiary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight)
             .modifier(Bezeled(
-                fill: configuration.isPressed ? Theme.secondaryFillPressed : Theme.secondaryFill,
+                fill: !isEnabled ? Theme.raisedHigh : configuration.isPressed ? pressedFill : fill,
                 radius: Theme.radiusButton,
-                stroke: Theme.controlBezel
+                stroke: isEnabled ? stroke : Theme.bezel
             ))
             .contentShape(RoundedRectangle(cornerRadius: Theme.radiusButton, style: .continuous))
             .animation(Theme.fast, value: configuration.isPressed)
     }
 }
 
-/// A capsule chip: icon (optional) + text on a tinted fill.
+/// A round icon button that starts something ("Start task", "New skill"): white, 44 pt.
+/// Grey while it cannot be used. Its name comes from `accessibilityLabel`.
+struct RoundIconLabel: View {
+    var icon: JarvisIcon
+    var size: CGFloat = Theme.iconStandard
+    /// White; otherwise a quiet grey one (the microphone).
+    var filled = true
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Image.decorative(icon, size: size)
+            .foregroundStyle(!isEnabled ? Theme.textTertiary : filled ? Theme.primaryText : Theme.textSoft)
+            .frame(width: Theme.minTarget, height: Theme.minTarget)
+            .background(Circle().fill(isEnabled && filled ? Theme.primaryFill : Theme.raisedHigh))
+            .contentShape(Circle())
+    }
+}
+
+/// Side by side at ordinary text sizes; one under the other, from the left, at the
+/// accessibility sizes, where two texts no longer fit beside each other.
+struct AdaptiveStack<Content: View>: View {
+    var alignment: VerticalAlignment = .center
+    var spacing: CGFloat = Theme.gap
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: min(spacing, Theme.gapSmall)) { content }
+        } else {
+            HStack(alignment: alignment, spacing: spacing) { content }
+        }
+    }
+}
+
+/// A text and what belongs to it at the right edge (a value, a chip); under the text at the
+/// accessibility sizes.
+struct TextAndTrailing<Leading: View, Trailing: View>: View {
+    var alignment: VerticalAlignment = .center
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        AdaptiveStack(alignment: alignment, spacing: Theme.gapSmall) {
+            leading.frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+        }
+    }
+}
+
+/// A bottom sheet's page: the content scrolls when it does not fit, the buttons under it stay
+/// where they are. Half the screen high, all of it at the accessibility text sizes.
+struct SheetPage<Content: View, Buttons: View>: View {
+    var detents: Set<PresentationDetent> = [.medium, .large]
+    @ViewBuilder var content: Content
+    @ViewBuilder var buttons: Buttons
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        VStack(spacing: Theme.gap) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.gutter) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 28)
+                    .padding(.bottom, 4)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            buttons
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : detents)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Theme.sheet)
+        .presentationCornerRadius(Theme.radiusSheet)
+    }
+}
+
+/// The box of a text field. All of it takes the tap, not only the line of text, and its edge
+/// can be seen when the field is empty.
+struct FieldBox: ViewModifier {
+    var radius: CGFloat = Theme.radiusElement
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: Theme.minTarget)
+            .modifier(Bezeled(fill: Theme.well, radius: radius, stroke: Theme.fieldBezel))
+            .contentShape([.interaction, .accessibility], RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .onTapGesture { focused = true }
+    }
+}
+
+extension View {
+    /// A text field in its box (`FieldBox`).
+    func fieldBox(radius: CGFloat = Theme.radiusElement) -> some View {
+        modifier(FieldBox(radius: radius))
+    }
+}
+
+/// A chip: icon (optional) + text on a tinted fill.
 struct Chip: View {
     var text: String
     var icon: JarvisIcon?
@@ -147,9 +262,9 @@ struct Chip: View {
         }
         .foregroundStyle(foreground)
         .padding(.horizontal, 10)
+        .padding(.vertical, 4)
         .frame(minHeight: 26)
-        .background(Capsule().fill(fill))
-        .overlay(Capsule().strokeBorder(Theme.bezel, lineWidth: Theme.bezelWidth))
+        .modifier(Bezeled(fill: fill, radius: Theme.radiusChip))
         .accessibilityElement(children: .combine)
     }
 }

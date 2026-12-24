@@ -8,6 +8,7 @@ import XCTest
 ///   "Hit targets"), except the parts of standard iOS controls, whose size is the system's.
 /// - Nothing reaches past the left or right edge of the screen.
 /// - No two controls and no two texts lie on each other.
+/// - At the end of a page nothing is left behind the tab bar (`behindTabBar`).
 ///
 /// Each finding is one line. `accepted` lists the ones that are right as they are, with the
 /// reason.
@@ -36,6 +37,52 @@ enum ScreenChecks {
         guard let root = try? app.snapshot() else { return [] }
         var lines: [String] = []
         visit(root, inside: []) { node, _ in lines.append(describe(node)) }
+        return lines
+    }
+
+    /// What VoiceOver says on the screen in front, in its order, one line each. XCUITest does
+    /// not tell which elements VoiceOver stops at; this is everything with words that is not a
+    /// part of a control.
+    static func reading(of app: XCUIApplication) -> [String] {
+        guard let root = try? app.snapshot() else { return ["the screen could not be read"] }
+        var lines: [String] = []
+        visit(root, inside: []) { node, ancestors in
+            guard !ancestors.isEmpty, node.elementType != .window, node.frame.intersects(root.frame),
+                  !ancestors.contains(where: touchable.contains) else { return }
+            var parts = [spokenName(node)]
+            if let value = node.value as? String, !value.isEmpty, value != parts[0] { parts.append("value \"\(value)\"") }
+            guard !parts[0].isEmpty else { return }
+            if node.isSelected { parts.append("selected") }
+            if !node.isEnabled { parts.append("not available") }
+            lines.append("\(typeName(node.elementType)): \(parts.joined(separator: ", "))")
+        }
+        return lines
+    }
+
+    /// The identifiers that start with `prefix`, in the order VoiceOver meets them.
+    static func order(of app: XCUIApplication, identifiersStartingWith prefix: String) -> [String] {
+        guard let root = try? app.snapshot() else { return [] }
+        var found: [String] = []
+        visit(root, inside: []) { node, _ in
+            if node.identifier.hasPrefix(prefix), !found.contains(node.identifier) { found.append(node.identifier) }
+        }
+        return found
+    }
+
+    /// What the tab bar covers. Only a finding when the page cannot scroll any further: until
+    /// then content passes under the bar.
+    static func behindTabBar(on app: XCUIApplication) -> [String] {
+        guard let root = try? app.snapshot() else { return ["the screen could not be read"] }
+        var bar = CGRect.null
+        visit(root, inside: []) { node, _ in
+            if node.elementType == .tabBar { bar = node.frame }
+        }
+        var lines: [String] = []
+        visit(root, inside: []) { node, ancestors in
+            guard touchable.contains(node.elementType) || node.elementType == .staticText, !ancestors.contains(.tabBar),
+                  !node.frame.isEmpty, bar.contains(CGPoint(x: node.frame.midX, y: node.frame.midY)) else { return }
+            lines.append("behind the tab bar: \(describe(node))")
+        }
         return lines
     }
 
@@ -81,8 +128,9 @@ enum ScreenChecks {
     private static let touchable: Set<XCUIElement.ElementType> = [
         .button, .switch, .toggle, .slider, .textField, .secureTextField, .searchField, .textView, .link, .picker, .datePicker, .stepper,
     ]
-    /// Standard iOS parts that hold controls of the system's own size.
+    /// Standard iOS controls, and parts that hold them, whose size is the system's own.
     private static let system: Set<XCUIElement.ElementType> = [
+        .slider,
         .navigationBar, .tabBar, .toolbar, .keyboard, .statusBar, .stepper, .segmentedControl, .datePicker, .picker, .alert, .sheet,
     ]
 
@@ -97,7 +145,7 @@ enum ScreenChecks {
             guard frame.width > 0, frame.height > 0, frame.intersects(screen) else { return }
             let isControl = touchable.contains(node.elementType)
             guard isControl || node.elementType == .staticText else { return }
-            let standard = ancestors.contains { system.contains($0) }
+            let standard = system.contains(node.elementType) || ancestors.contains { system.contains($0) }
             if frame.minX < screen.minX - tolerance || frame.maxX > screen.maxX + tolerance {
                 lines.append("past the edge: \(describe(node))")
             }
@@ -105,12 +153,14 @@ enum ScreenChecks {
                 if !ancestors.contains(where: touchable.contains) { texts.append(node) }
                 return
             }
+            // A part of a control (the knob of a switch in its row): the control itself counts.
+            guard !ancestors.contains(where: touchable.contains) else { return }
             if spokenName(node).isEmpty { lines.append("no name: \(describe(node))") }
             guard !standard else { return }
             if frame.width < minTarget - tolerance || frame.height < minTarget - tolerance {
                 lines.append("small: \(describe(node))")
             }
-            if !ancestors.contains(where: touchable.contains) { controls.append(node) }
+            controls.append(node)
         }
         lines += overlaps(controls, "controls") + overlaps(texts, "texts")
         return lines

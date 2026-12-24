@@ -63,6 +63,7 @@ fn an_alert_over_the_target_during_model_latency_voids_the_tap() {
         during_infer: 0,
         alert: Some("delete_note".to_owned()),
         home: false,
+        ..ScreenChange::default()
     };
     let r = run(
         &with(change, 2_000),
@@ -104,6 +105,7 @@ fn the_app_going_to_the_background_during_model_latency_voids_the_tap() {
         during_infer: 0,
         alert: None,
         home: true,
+        ..ScreenChange::default()
     };
     let r = run(
         &with(change, 2_000),
@@ -142,6 +144,7 @@ fn under_the_age_limit_the_runner_refuses_a_tap_whose_app_left_the_front() {
         during_infer: 0,
         alert: None,
         home: true,
+        ..ScreenChange::default()
     };
     let r = run(
         &with(change, 500),

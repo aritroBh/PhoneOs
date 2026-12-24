@@ -20,6 +20,11 @@ for part, text in scenario.get("fail", {}).items():
     if part in said:
         print(text)
         sys.exit(1)
+# Builds that do not say this fail.
+for part, text in scenario.get("build_needs", {}).items():
+    if tool == "xcodebuild" and "-derivedDataPath" in args and part not in said:
+        print(text)
+        sys.exit(1)
 
 
 def option(name):
