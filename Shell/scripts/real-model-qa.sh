@@ -2,28 +2,34 @@
 # Real tasks in real iOS apps with a real local model, on the iPhone Simulator. Used by CI
 # (.github/workflows/real-model.yml) and on a Mac. The results are in docs/REAL-TASKS.md.
 #
-#   scripts/real-model-qa.sh [--only-testing ID]... [--rounds N] [--video] [--skip-bootstrap]
-#                            [--device NAME] [--out DIR] [--model NAME] [--backend cpu|metal|auto]
-#                            [--measure-only]
+#   scripts/real-model-qa.sh [prepare | run] [options]
 #
-#   --only-testing ID   run only this test (repeatable); default: the class RealModelAgentTests
-#   --rounds N          run the tests N times, each round with its own result (default 1)
+#   prepare   get llama-server and the model, build the tests once, time a step of the model on
+#             this machine beside the booted simulator, let the test process read what iOS holds
+#   run       start the model's server, run the tests, stop the server, print the results; as
+#             often as wanted after one `prepare`, each time with another --name
+#   (neither) both, one after the other
+#
+#   --only-testing ID   run only this test (repeatable), e.g. testReadAPage; default: all
+#   --rounds N          run the tests N times (default 1)
+#   --minutes N         start no further task after N minutes; what is left is skipped, and says so
+#   --name NAME         name of this run in the results (default: tasks)
 #   --video             record a film of every test (costs processor time the model then lacks)
+#   --model NAME        qwen3.5-4b (default) or qwen3.5-2b, see `model_facts`
+#   --backend B         where the model runs: cpu, metal, or auto (default): on Apple silicon
+#                       `prepare` times both and `run` takes the faster one; Intel has only cpu
+#   --measure-only      `prepare` without the build: only what the machine does with the model
 #   --skip-bootstrap    reuse the Rust core built before
 #   --device NAME       simulator device to use instead of sim-qa.sh's pick
 #   --out DIR           artifact directory (default: Shell/build/real-model)
-#   --model NAME        qwen3.5-4b (default) or qwen3.5-2b, see `model_facts`
-#   --backend B         where the model runs: cpu, metal, or auto (default): both are timed on
-#                       this machine beside the booted simulator, and the faster one is used
-#   --measure-only      stop after that measurement: no build, no tests
 #
-# Steps: llama-server (Homebrew), the model file (its SHA-256 checked every time, kept in
-# JARVIS_MODEL_CACHE), build once with sim-qa.sh, let the test process read contacts, calendars,
-# reminders and photos, start the server on 127.0.0.1 only and wait until it answers, then
-# sim-qa.sh once per round with TEST_RUNNER_JARVIS_MODEL_URL. The server never outlives the
-# script. The exit code is that of the last round that failed, or 0.
+# llama-server is the one in the PATH (brew install llama.cpp) when there is one. Otherwise it is
+# a pinned one: on Apple silicon the project's release file, checked by its SHA-256; on Intel,
+# where neither the project nor Homebrew has a ready one, built from the pinned commit. The model
+# file's SHA-256 is checked every time. Both are kept in JARVIS_MODEL_CACHE.
 #
-# Written for bash 3.2 (the macOS system bash), like sim-qa.sh.
+# The server listens on 127.0.0.1 only and never outlives the script. The exit code is that of
+# the last round that failed, or 0. Written for bash 3.2 (the macOS system bash).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,7 +41,11 @@ url="http://127.0.0.1:$port"
 # The app's own context size for a server (JarvisSettings.modelContextTokens' default, and the
 # client's): the core keeps every prompt under it.
 context=8192
+do_prepare=1
+do_run=1
 rounds=1
+minutes=0
+name=tasks
 video=0
 measure_only=0
 backend=auto
@@ -47,24 +57,32 @@ die() { echo "real-model-qa: $*" >&2; exit 2; }
 log() { echo "real-model-qa: $*" >&2; }
 group() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::group::$*"; else echo "== $* =="; fi; }
 endgroup() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::endgroup::"; fi; }
+whole() { case "$2" in ''|*[!0-9]*) die "$1 takes a whole number, not '$2'" ;; esac; }
 
+case "${1:-}" in
+  prepare) do_run=0; shift ;;
+  run) do_prepare=0; shift ;;
+esac
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --only-testing) [ "$#" -ge 2 ] || die "--only-testing needs a test identifier"; only+=(--only-testing "$2"); shift 2 ;;
-    --rounds) [ "$#" -ge 2 ] || die "--rounds needs a number"; rounds="$2"; shift 2 ;;
+    --only-testing) [ "$#" -ge 2 ] || die "--only-testing needs a test"
+                    only+=(--only-testing "JarvisUITests/RealModelAgentTests/${2##*/}"); shift 2 ;;
+    --rounds) [ "$#" -ge 2 ] || die "--rounds needs a number"; whole --rounds "$2"; rounds="$2"; shift 2 ;;
+    --minutes) [ "$#" -ge 2 ] || die "--minutes needs a number"; whole --minutes "$2"; minutes="$2"; shift 2 ;;
+    --name) [ "$#" -ge 2 ] || die "--name needs a name"; name="$2"; shift 2 ;;
     --video) video=1; shift ;;
     --skip-bootstrap) pass+=(--skip-bootstrap); shift ;;
     --device) [ "$#" -ge 2 ] || die "--device needs a name"; pass+=(--device "$2"); shift 2 ;;
     --out) [ "$#" -ge 2 ] || die "--out needs a directory"; out="$2"; shift 2 ;;
     --model) [ "$#" -ge 2 ] || die "--model needs a name"; model="$2"; shift 2 ;;
     --backend) [ "$#" -ge 2 ] || die "--backend needs cpu, metal or auto"; backend="$2"; shift 2 ;;
-    --measure-only) measure_only=1; shift ;;
-    -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --measure-only) measure_only=1; do_run=0; shift ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
-case "$rounds" in ''|*[!0-9]*|0) die "--rounds takes a whole number from 1, not '$rounds'" ;; esac
 case "$backend" in cpu|metal|auto) ;; *) die "--backend takes cpu, metal or auto, not '$backend'" ;; esac
+case "$name" in ''|*[!a-z0-9-]*) die "--name takes small letters, digits and hyphens, not '$name'" ;; esac
 [ "${#only[@]}" -gt 0 ] || only=(--only-testing JarvisUITests/RealModelAgentTests)
 
 # repository, revision, file, bytes, SHA-256. The revision pins the file, the hash proves it.
@@ -77,49 +95,92 @@ model_facts() {
 }
 facts="$(model_facts "$model")" || die "unknown model '$model' (see --help)"
 read -r repo revision file bytes sha <<<"$facts"
+model_path="$cache/$sha.gguf"
 
 [ "$(uname -s)" = "Darwin" ] || die "macOS only (needs Xcode and the iOS Simulator)"
 command -v python3 >/dev/null 2>&1 || die "python3 not found (xcode-select --install)"
 mkdir -p "$out" "$cache"
-
-# ---------------------------------------------------------------- 1. llama-server
-group "llama-server"
-if ! command -v llama-server >/dev/null 2>&1; then
-  command -v brew >/dev/null 2>&1 || die "neither llama-server nor Homebrew is installed (https://brew.sh)"
-  brew install llama.cpp
-fi
-llama-server --version 2>&1 | tee "$out/llama-version.txt"
-llama-server --list-devices 2>&1 | tee -a "$out/llama-version.txt" || true
-endgroup
-
-# ---------------------------------------------------------------- 2. the model
 sha_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
-fetch_model() {
-  model_path="$cache/$sha.gguf"
-  if [ -f "$model_path" ]; then
-    if [ "$(sha_of "$model_path")" = "$sha" ]; then log "model $file: kept from before, SHA-256 as expected"; return; fi
-    log "the kept model file is damaged; fetching it again"
-    rm -f "$model_path"
+
+# ---------------------------------------------------------------- llama-server
+# Apple silicon: the file and its hash as GitHub's release page gives them (24 December 2026).
+release=b13705
+release_sha=c22fa36c7808c080f6a859d7e4d532b1fa032f364b22249d04e04ff60c015d71
+# Intel: 1.2.0, the commit Homebrew's formula pins. A commit id proves its content.
+commit=7b923e60af99239b876f33c192b736623ab573cf
+
+pinned_server() {
+  if [ "$(uname -m)" = arm64 ]; then
+    find "$cache/llama-$release" -name llama-server -type f 2>/dev/null | head -n 1
+  elif [ -x "$cache/llama-server-$commit-x86_64" ]; then
+    echo "$cache/llama-server-$commit-x86_64"
   fi
+}
+
+get_server() {
+  local work="$out/llama-server-build"
+  if [ "$(uname -m)" = arm64 ]; then
+    local archive="llama-$release-bin-macos-arm64.tar.gz"
+    curl --fail --location --silent --show-error --retry 5 -o "$cache/$archive" \
+      "https://github.com/ggml-org/llama.cpp/releases/download/$release/$archive"
+    [ "$(sha_of "$cache/$archive")" = "$release_sha" ] || { rm -f "$cache/$archive"; die "$archive has another SHA-256 than expected: not used"; }
+    mkdir -p "$cache/llama-$release"
+    tar -xzf "$cache/$archive" -C "$cache/llama-$release"
+    rm -f "$cache/$archive"
+    return
+  fi
+  # Only the server, linked into one file, for the processors macOS 26 runs on (all have AVX2).
+  # Without BLAS: ggml's own code for quantized weights does the whole prompt.
+  log "building llama-server from commit $commit"
+  mkdir -p "$work/source"
+  git -C "$work/source" init -q
+  git -C "$work/source" fetch -q --depth 1 https://github.com/ggml-org/llama.cpp.git "$commit"
+  git -C "$work/source" -c advice.detachedHead=false checkout -q FETCH_HEAD
+  [ "$(git -C "$work/source" rev-parse HEAD)" = "$commit" ] || die "the source of llama.cpp is not commit $commit"
+  cmake -S "$work/source" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+    -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
+    -DGGML_METAL=OFF -DGGML_BLAS=OFF -DGGML_OPENMP=OFF -DLLAMA_OPENSSL=OFF \
+    -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_APP=OFF \
+    -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF > "$out/llama-server-configure.log"
+  cmake --build "$work/build" --target llama-server --parallel "$(sysctl -n hw.ncpu)" > "$out/llama-server-build.log" 2>&1 \
+    || { tail -n 40 "$out/llama-server-build.log" >&2; die "llama-server did not build"; }
+  cp "$work/build/bin/llama-server" "$cache/llama-server-$commit-x86_64"
+}
+
+server_program="$(command -v llama-server || true)"
+[ -n "$server_program" ] || server_program="$(pinned_server)"
+if [ -z "$server_program" ]; then
+  [ "$do_prepare" -eq 1 ] || die "there is no llama-server yet: start with prepare"
+  group "llama-server"
+  get_server
+  server_program="$(pinned_server)"
+  [ -n "$server_program" ] || die "llama-server was not where it was expected under $cache"
+  endgroup
+fi
+log "llama-server: $server_program"
+"$server_program" --version 2>&1 | tee "$out/llama-version.txt"
+
+# ---------------------------------------------------------------- the model
+if [ -f "$model_path" ] && [ "$(sha_of "$model_path")" != "$sha" ]; then
+  log "the kept model file is damaged; fetching it again"
+  rm -f "$model_path"
+fi
+if [ ! -f "$model_path" ]; then
+  [ "$do_prepare" -eq 1 ] || die "the model $file is not there yet: start with prepare"
   log "fetching $file ($bytes bytes) from huggingface.co"
   # -C - goes on where a cut transfer stopped. A name with .part is never loaded.
   curl --fail --location --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors -C - \
     -o "$model_path.part" "https://huggingface.co/$repo/resolve/$revision/$file"
-  local got
   got="$(sha_of "$model_path.part")"
   if [ "$got" != "$sha" ]; then
     rm -f "$model_path.part"
     die "$file has SHA-256 $got, expected $sha: not used"
   fi
   mv "$model_path.part" "$model_path"
-  log "model $file: SHA-256 as expected"
-}
-group "model"
-fetch_model
-ls -la "$cache"
-endgroup
+fi
+log "model: $file, SHA-256 as expected"
 
-# ---------------------------------------------------------------- 3. the server
+# ---------------------------------------------------------------- the server
 server_pid=""
 sampler_pid=""
 stop_server() {
@@ -140,11 +201,11 @@ trap finish EXIT
 # to 7.4 GB in five requests, without it to 3.3 GB (Linux, 1.2.0). The system prompt is still
 # reused: the slot's own checkpoints do that, and four are enough for one conversation.
 start_server() {
-  local where=(--device none --gpu-layers 0)
-  if [ "$1" = metal ]; then where=(--gpu-layers 999); fi
-  llama-server --model "$model_path" --alias "$model" --host 127.0.0.1 --port "$port" \
+  local where=()
+  if [ "$1" = metal ]; then where=(--gpu-layers 999); elif [ "$(uname -m)" = arm64 ]; then where=(--device none); fi
+  "$server_program" --model "$model_path" --alias "$model" --host 127.0.0.1 --port "$port" \
     --ctx-size "$context" --parallel 1 --cache-ram 0 --ctx-checkpoints 4 \
-    --reasoning off --no-ui --offline "${where[@]}" > "$2" 2>&1 &
+    --reasoning off --no-ui --offline ${where[@]+"${where[@]}"} > "$2" 2>&1 &
   server_pid=$!
   local waited=0
   # Reading 2.7 GB from a cold disk and the warm-up run take most of this; 180 s is generous.
@@ -167,97 +228,104 @@ start_server() {
   return 1
 }
 
-# ---------------------------------------------------------------- 4. build, boot
-if [ "$measure_only" -eq 0 ]; then
-  "$here/sim-qa.sh" --build-only --out "$out/build" ${pass[@]+"${pass[@]}"}
-  udid="$(cut -d'|' -f3 "$out/build/device.txt")"
-else
-  # Any iPhone does for the measurement: what counts is that one runs beside the model.
-  udid="$(xcrun simctl list devices available | sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | tail -n 1)"
-  [ -n "$udid" ] || die "no iPhone simulator is installed"
-  xcrun simctl bootstatus "$udid" -b
-fi
-
-# ---------------------------------------------------------------- 5. measure
-# What a step costs on this machine beside a booted simulator with an app open, and the memory
-# that leaves. The requests are as long as real ones (real-model-host.py).
-group "machine: simulator and model at once"
-xcrun simctl launch "$udid" com.apple.Preferences >/dev/null 2>&1 || true
-python3 -I "$here/real-model-host.py" machine | tee "$out/machine-before.txt"
-if [ "$backend" = auto ]; then kinds="cpu metal"; else kinds="$backend"; fi
-: > "$out/measure.txt"
-for kind in $kinds; do
-  if start_server "$kind" "$out/llama-measure-$kind.log"; then
-    python3 -I "$here/real-model-host.py" measure "$url" "$kind" "$server_pid" | tee -a "$out/measure.txt" || log "the measurement on $kind did not finish"
+# ---------------------------------------------------------------- prepare
+if [ "$do_prepare" -eq 1 ]; then
+  if [ "$measure_only" -eq 0 ]; then
+    "$here/sim-qa.sh" --build-only --out "$out/build" ${pass[@]+"${pass[@]}"}
+    udid="$(cut -d'|' -f3 "$out/build/device.txt")"
   else
-    echo "$kind: the server did not start" | tee -a "$out/measure.txt"
+    # Any iPhone does for the measurement: what counts is that one runs beside the model.
+    udid="$(xcrun simctl list devices available | sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | tail -n 1)"
+    [ -n "$udid" ] || die "no iPhone simulator is installed"
+    xcrun simctl bootstatus "$udid" -b
   fi
-  stop_server
-done
-if [ "$backend" = auto ]; then
+
+  # What a step costs on this machine beside a booted simulator with an app open, and the memory
+  # that leaves. The requests are as long as real ones (real-model-host.py).
+  group "machine: simulator and model at once"
+  xcrun simctl launch "$udid" com.apple.Preferences >/dev/null 2>&1 || true
+  python3 -I "$here/real-model-host.py" machine | tee "$out/machine.txt"
+  kinds="$backend"
+  if [ "$backend" = auto ]; then
+    if [ "$(uname -m)" = arm64 ]; then kinds="cpu metal"; else kinds=cpu; fi
+  fi
+  : > "$out/measure.txt"
+  for kind in $kinds; do
+    if start_server "$kind" "$out/llama-measure-$kind.log"; then
+      python3 -I "$here/real-model-host.py" measure "$url" "$kind" "$server_pid" | tee -a "$out/measure.txt" || log "the measurement on $kind did not finish"
+    else
+      echo "$kind: the server did not start" | tee -a "$out/measure.txt"
+    fi
+    stop_server
+  done
   backend="$(sed -n 's/^\([a-z]*\): typical step \([0-9.]*\) s.*/\2 \1/p' "$out/measure.txt" | sort -n | head -n 1 | cut -d' ' -f2)"
   [ -n "$backend" ] || die "the model could not be run on this machine, see $out/measure.txt and the llama-measure logs"
+  log "the model runs on: $backend"
+  echo "$backend" > "$out/backend.txt"
+  endgroup
+  if [ "$measure_only" -eq 1 ]; then exit 0; fi
+
+  # The tests judge a task by what iOS holds (contacts, calendars, reminders), read with Apple's
+  # own frameworks from the test process. Permission is given to that process only, never to
+  # Jarvis. A usage text must be in its Info.plist or iOS ends the process.
+  group "what the test process may read"
+  products="$shell/build/DerivedData/Build/Products"
+  runner_app="$(find "$products" -maxdepth 2 -name 'JarvisUITests-Runner.app' -type d | head -n 1)"
+  [ -n "$runner_app" ] || die "no JarvisUITests-Runner.app under $products"
+  runner_id="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$runner_app/Info.plist")"
+  for key in NSContactsUsageDescription NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription; do
+    /usr/libexec/PlistBuddy -c "Print :$key" "$runner_app/Info.plist" >/dev/null 2>&1 \
+      || /usr/libexec/PlistBuddy -c "Add :$key string The tests read what a task left behind." "$runner_app/Info.plist"
+  done
+  plutil -p "$runner_app/Info.plist" | tee "$out/runner-info.txt" | grep -E "Usage|Transport|Arbitrary|Identifier" || true
+  xcrun simctl install "$udid" "$runner_app"
+  for service in contacts calendar reminders; do
+    xcrun simctl privacy "$udid" grant "$service" "$runner_id" || log "WARNING: could not grant $service to $runner_id"
+  done
+  endgroup
 fi
-log "the model runs on: $backend"
-endgroup
-if [ "$measure_only" -eq 1 ]; then exit 0; fi
+[ "$do_run" -eq 1 ] || exit 0
 
-# ---------------------------------------------------------------- 6. let the tests read iOS
-# The tests judge a task by what iOS holds (contacts, calendars, reminders, photos), read with
-# Apple's own frameworks from the test process. Permission is given to that process only, never
-# to Jarvis. A usage text must be in its Info.plist or iOS ends the process.
-group "what the test process may read"
-products="$shell/build/DerivedData/Build/Products"
-runner_app="$(find "$products" -maxdepth 2 -name 'JarvisUITests-Runner.app' -type d | head -n 1)"
-[ -n "$runner_app" ] || die "no JarvisUITests-Runner.app under $products"
-runner_id="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$runner_app/Info.plist")"
-for key in NSContactsUsageDescription NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription NSPhotoLibraryUsageDescription; do
-  /usr/libexec/PlistBuddy -c "Print :$key" "$runner_app/Info.plist" >/dev/null 2>&1 \
-    || /usr/libexec/PlistBuddy -c "Add :$key string The tests read what a task left behind." "$runner_app/Info.plist"
-done
-plutil -p "$runner_app/Info.plist" | tee "$out/runner-info.txt" | grep -E "Usage|Transport|Arbitrary|Identifier" || true
-xcrun simctl install "$udid" "$runner_app"
-for service in contacts calendar reminders photos; do
-  xcrun simctl privacy "$udid" grant "$service" "$runner_id" || log "WARNING: could not grant $service to $runner_id"
-done
-endgroup
-
-# ---------------------------------------------------------------- 7. the rounds
-start_server "$backend" "$out/llama-server.log" || die "llama-server did not start, see $out/llama-server.log"
-python3 -I "$here/real-model-host.py" sample "$server_pid" "$out/memory.csv" &
+# ---------------------------------------------------------------- run
+[ -f "$out/build/device.txt" ] || die "nothing is built yet: start with prepare"
+udid="$(cut -d'|' -f3 "$out/build/device.txt")"
+if [ "$backend" = auto ]; then backend="$(cat "$out/backend.txt")"; fi
+start_server "$backend" "$out/llama-server-$name.log" || die "llama-server did not start, see $out/llama-server-$name.log"
+python3 -I "$here/real-model-host.py" sample "$server_pid" "$out/memory-$name.csv" &
 sampler_pid=$!
+until=0
+if [ "$minutes" -gt 0 ]; then until=$(( $(date +%s) + minutes * 60 )); fi
 
 result=0
 round=1
 while [ "$round" -le "$rounds" ]; do
-  dir="$out/round-$round"
-  mkdir -p "$out/video"
+  dir="$out/$name-$round"
   film_pid=""
   if [ "$video" -eq 1 ]; then
     # Follows the test log: one film per test, named after it.
-    python3 -I "$here/real-model-host.py" film "$udid" "$dir/xcodebuild-test.log" "$out/video" "$round" &
+    mkdir -p "$out/video"
+    python3 -I "$here/real-model-host.py" film "$udid" "$dir/xcodebuild-test.log" "$out/video" "$name-$round" &
     film_pid=$!
   fi
   rc=0
-  # A step of the 4B model takes from seconds to a minute, a task up to about 25 steps: the
-  # time limits are the class's own, not those of the scripted tests.
-  TEST_RUNNER_JARVIS_MODEL_URL="$url" TEST_RUNNER_JARVIS_MODEL_NAME="$model" \
-    TEST_RUNNER_JARVIS_MODEL_ROUND="$round" \
-    "$here/sim-qa.sh" --skip-build --time-limits 900 1800 --out "$dir" "${only[@]}" ${pass[@]+"${pass[@]}"} || rc=$?
+  # A step of the model takes from seconds to a minute, a task up to about 25 steps: the time
+  # limits are the class's own, not those of the scripted tests.
+  TEST_RUNNER_JARVIS_MODEL_URL="$url" TEST_RUNNER_JARVIS_MODEL_NAME="$model" TEST_RUNNER_JARVIS_MODEL_UNTIL="$until" \
+    "$here/sim-qa.sh" --skip-build --no-diagnostics --time-limits 900 1800 --out "$dir" "${only[@]}" ${pass[@]+"${pass[@]}"} || rc=$?
   if [ -n "$film_pid" ]; then kill -INT "$film_pid" 2>/dev/null || true; wait "$film_pid" 2>/dev/null || true; fi
   [ "$rc" -eq 0 ] || result="$rc"
   if ! kill -0 "$server_pid" 2>/dev/null; then
     log "llama-server ended during round $round; the end of its log:"
-    tail -n 40 "$out/llama-server.log" >&2
-    [ "$round" -eq "$rounds" ] || start_server "$backend" "$out/llama-server-$round.log" || break
+    tail -n 40 "$out/llama-server-$name.log" >&2
+    [ "$round" -eq "$rounds" ] || start_server "$backend" "$out/llama-server-$name-$round.log" || break
   fi
+  if [ "$until" -gt 0 ] && [ "$(date +%s)" -ge "$until" ]; then break; fi
   round=$((round + 1))
 done
 
-# ---------------------------------------------------------------- 8. the table
-group "real tasks"
-python3 -I "$here/real-model-host.py" machine | tee "$out/machine-after.txt"
-python3 -I "$here/real-model-host.py" table "$out" | tee "$out/real-tasks.md"
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$out/real-tasks.md" >> "$GITHUB_STEP_SUMMARY"; fi
+group "machine afterwards"
+python3 -I "$here/real-model-host.py" machine | tee "$out/machine-after-$name.txt"
 endgroup
+python3 -I "$here/real-model-host.py" table "$out" "$name" | tee "$out/$name.md"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$out/$name.md" >> "$GITHUB_STEP_SUMMARY"; fi
 exit "$result"

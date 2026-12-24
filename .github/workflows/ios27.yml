@@ -82,6 +82,14 @@ jobs:
         run: |
           grep -hE "error:|\*\* (BUILD|TEST BUILD) FAILED" Shell/build/device/*.log | sort -u | head -n 120 || true
 
+      # What Xcode 27 says about installing and starting apps on an iPhone, and what it made the
+      # runner of: Shell/scripts/install-on-iphone.sh relies on it. Never a reason to fail.
+      - name: Facts for the installation
+        if: always() && steps.device.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: Shell/scripts/device-facts.sh > Shell/build/device/device-facts.txt 2>&1
+
       - uses: actions/upload-artifact@v6
         if: always() && steps.device.outcome != 'skipped'
         with:
@@ -89,6 +97,7 @@ jobs:
           path: |
             Shell/build/device/*.ipa
             Shell/build/device/*.log
+            Shell/build/device/device-facts.txt
           if-no-files-found: warn
           retention-days: 30
 
