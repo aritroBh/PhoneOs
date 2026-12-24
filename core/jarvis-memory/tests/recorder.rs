@@ -26,10 +26,11 @@ fn secure_field_typing_becomes_hand_back_and_text_is_never_stored() {
             el(1, Role::TextField, "Email", 11),
             el(2, Role::SecureTextField, "Password", 12),
             el(3, Role::Button, "Sign in", 13),
+            el(4, Role::StaticText, "Acme", 14),
         ],
     );
     login.elements[1].secure = true;
-    let mut rec = Recorder::new("log in to acme");
+    let mut rec = Recorder::new("log in to acme as alex@example.com");
     rec_step(
         &mut rec,
         Action::Type {
@@ -56,7 +57,7 @@ fn secure_field_typing_becomes_hand_back_and_text_is_never_stored() {
     assert!(matches!(flow.steps[1].action, FlowAction::HandBack { .. }));
     assert!(!serde_json::to_string(&flow).unwrap().contains("hunter2"));
 
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow, Bindings::from([(1, "alex@example.com".to_owned())]));
     assert!(matches!(rp.next(&login), Next::Action(Action::Type { .. })));
     rp.advance();
     assert!(matches!(
@@ -71,7 +72,10 @@ fn secure_field_typing_becomes_hand_back_and_text_is_never_stored() {
 fn typing_into_focused_secure_field_without_element_is_also_hand_back() {
     let mut login = screen(
         "com.example.acme",
-        vec![el(1, Role::SecureTextField, "Password", 12)],
+        vec![
+            el(1, Role::SecureTextField, "Password", 12),
+            el(2, Role::StaticText, "Acme", 14),
+        ],
     );
     login.elements[0].secure = true;
     login.elements[0].focused = true;
@@ -259,7 +263,7 @@ fn replay_of_type_without_focus_diverges() {
     );
     let flow = rec.finish(true, 1).unwrap();
     assert!(flow.steps[0].fingerprint.is_none());
-    let rp = Replayer::new(flow, Bindings::new());
+    let rp = Replayer::new(flow, Bindings::from([(1, "hello".to_owned())]));
     assert!(matches!(
         rp.next(&s),
         Next::Diverged {
@@ -302,6 +306,7 @@ fn typing_after_tapping_a_secure_field_without_focus_is_never_stored() {
         vec![
             el(1, Role::TextField, "Email", 11),
             el(2, Role::SecureTextField, "Password", 12),
+            el(3, Role::StaticText, "Acme", 14),
         ],
     );
     login.elements[1].secure = true;

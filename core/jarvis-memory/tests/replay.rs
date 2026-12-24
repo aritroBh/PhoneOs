@@ -9,14 +9,26 @@ use common::*;
 use jarvis_memory::*;
 use jarvis_proto::{Action, Role};
 
+/// The request of these tests; its text is a slot. (Before, the tests typed "zzz", a text
+/// that was not in the request: such a step ends a flow now.)
+const TASK: &str = "text mom running late";
+
+fn flow() -> Flow {
+    record_text_flow(TASK, "running late").unwrap()
+}
+
+fn values() -> Bindings {
+    match_slotted(&flow().intent_key, TASK).unwrap()
+}
+
 #[test]
 fn record_four_steps_and_replay_on_same_screens_without_divergence() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
+    let flow = flow();
     assert_eq!(flow.steps.len(), 4);
     assert_eq!(flow.app_bundle_id, MSG);
     assert_eq!(flow.successes, 1);
     assert_eq!(flow.id, flow_id(&flow.intent_key, MSG));
-    let actions = replay_all(flow, Bindings::new());
+    let actions = replay_all(flow, values());
     assert_eq!(
         actions,
         vec![
@@ -26,7 +38,7 @@ fn record_four_steps_and_replay_on_same_screens_without_divergence() {
             Action::Tap { element: 2 },
             Action::Type {
                 element: Some(2),
-                text: "zzz".into(),
+                text: "running late".into(),
                 submit: false
             },
             Action::Tap { element: 3 },
@@ -36,8 +48,7 @@ fn record_four_steps_and_replay_on_same_screens_without_divergence() {
 
 #[test]
 fn replay_uses_current_indices_when_elements_shifted() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow(), values());
     rp.advance(); // skip OpenApp
                   // A banner pushes everything down by one: Mom is now index 3.
     let mut shifted = inbox();
@@ -52,8 +63,7 @@ fn replay_uses_current_indices_when_elements_shifted() {
 
 #[test]
 fn falls_back_to_unique_role_and_label_when_fingerprint_changed() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow(), values());
     rp.advance();
     let mut s = inbox();
     s.elements[1].fingerprint = 5555; // app update changed the hash
@@ -62,23 +72,23 @@ fn falls_back_to_unique_role_and_label_when_fingerprint_changed() {
 
 #[test]
 fn diverges_on_missing_control() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow(), values());
     rp.advance();
     let mut s = inbox();
     s.elements.remove(1); // Mom is gone
-    match rp.next(&s) {
+                          // (Before, the reason named the control: it goes into a later prompt, so it names
+                          // nothing of an earlier screen any more.)
+    assert_eq!(
+        rp.next(&s),
         Next::Diverged {
-            reason: Divergence::ControlMissing { label },
-        } => assert_eq!(label, "Mom"),
-        other => panic!("{other:?}"),
-    }
+            reason: Divergence::ControlMissing
+        }
+    );
 }
 
 #[test]
 fn diverges_on_wrong_app() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow(), values());
     rp.advance();
     let mut s = inbox();
     s.app_bundle_id = "com.whatsapp".into();
@@ -92,8 +102,7 @@ fn diverges_on_wrong_app() {
 
 #[test]
 fn open_app_step_runs_from_any_app() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let rp = Replayer::new(flow, Bindings::new());
+    let rp = Replayer::new(flow(), values());
     let mut elsewhere = inbox();
     elsewhere.app_bundle_id = "com.apple.notes".into();
     assert!(matches!(
@@ -104,8 +113,7 @@ fn open_app_step_runs_from_any_app() {
 
 #[test]
 fn ambiguous_fallback_diverges_instead_of_guessing() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow(), values());
     rp.advance();
     let mut s = inbox();
     s.elements[1].fingerprint = 5555;
@@ -113,15 +121,14 @@ fn ambiguous_fallback_diverges_instead_of_guessing() {
     assert!(matches!(
         rp.next(&s),
         Next::Diverged {
-            reason: Divergence::Ambiguous { matches: 2, .. }
+            reason: Divergence::Ambiguous { matches: 2 }
         }
     ));
 }
 
 #[test]
 fn duplicate_fingerprints_are_ambiguous() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow(), values());
     rp.advance();
     let mut s = inbox();
     s.elements.push(el(5, Role::Cell, "Mom (work)", 101));
@@ -135,8 +142,7 @@ fn duplicate_fingerprints_are_ambiguous() {
 
 #[test]
 fn fingerprint_with_different_role_is_not_trusted() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow(), values());
     rp.advance();
     let mut s = inbox();
     s.elements[1].role = Role::Image;
@@ -146,43 +152,50 @@ fn fingerprint_with_different_role_is_not_trusted() {
 
 #[test]
 fn disabled_control_diverges() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow(), values());
     rp.advance();
     let mut s = inbox();
     s.elements[1].enabled = false;
     assert!(matches!(
         rp.next(&s),
         Next::Diverged {
-            reason: Divergence::ControlDisabled { .. }
+            reason: Divergence::ControlDisabled
         }
     ));
 }
 
 #[test]
 fn next_is_pure_until_advance() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let rp = Replayer::new(flow, Bindings::new());
+    let rp = Replayer::new(flow(), values());
     let h = home();
     assert_eq!(rp.next(&h), rp.next(&h));
     assert_eq!(rp.position(), 0);
 }
 
+/// Complete only where the first run ended (before, on any screen), however often the replay
+/// is moved on after its last step.
 #[test]
 fn advance_past_end_stays_complete() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
-    for _ in 0..10 {
+    let mut rp = Replayer::new(flow(), values());
+    for s in [home(), inbox(), thread(), thread()] {
+        rp.done_on(&Look::plain(&s));
+    }
+    for _ in 0..6 {
         rp.advance();
     }
     assert_eq!(rp.position(), 4);
-    assert_eq!(rp.next(&home()), Next::Complete);
+    assert_eq!(rp.next(&thread()), Next::Complete);
+    assert_eq!(
+        rp.next(&home()),
+        Next::Diverged {
+            reason: Divergence::EndChanged
+        }
+    );
 }
 
 #[test]
 fn replay_refuses_to_type_into_secure_field_even_if_recorded_plain() {
-    let flow = record_text_flow("text mom running late", "zzz").unwrap();
-    let mut rp = Replayer::new(flow, Bindings::new());
+    let mut rp = Replayer::new(flow(), values());
     rp.advance();
     rp.advance();
     let mut t = thread();
@@ -235,16 +248,27 @@ fn swapped_same_fingerprint_buttons_never_tap_the_wrong_one() {
 
 #[test]
 fn fallback_refuses_generic_or_tiny_labels() {
+    // The page has a heading: a "Delete" on a page nothing tells from another one is not
+    // repeated at all.
+    let page = |label: &str, fingerprint: u64| {
+        screen(
+            "app",
+            vec![
+                el(1, Role::Button, label, fingerprint),
+                el(2, Role::StaticText, "Things", 9),
+            ],
+        )
+    };
     for label in ["OK", "Delete", "Send", "x"] {
-        let a = screen("app", vec![el(1, Role::Button, label, 1)]);
-        let mut rec = Recorder::new("do thing");
+        let a = page(label, 1);
+        let mut rec = Recorder::new(format!("press {label}"));
         rec.record(RecordedStep {
             action: Action::Tap { element: 1 },
             element: a.get(1),
             screen: &a,
         });
         let rp = Replayer::new(rec.finish(true, 1).unwrap(), Bindings::new());
-        let changed = screen("app", vec![el(1, Role::Button, label, 2)]);
+        let changed = page(label, 2);
         assert!(
             matches!(rp.next(&changed), Next::Diverged { .. }),
             "{label}"

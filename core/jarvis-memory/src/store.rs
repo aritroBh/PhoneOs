@@ -3,12 +3,16 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::flow::{flow_id, Bindings, Flow, MAX_STEPS};
 use std::collections::BTreeSet;
 
+use crate::flow::{flow_id_under, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS};
 use crate::intent::{intent_key, is_slotted, match_slotted, renormalize_key};
 use crate::log::{LogEntry, TaskLog};
+use crate::private::{holds_value, is_private};
 use crate::profile::{Profile, ProfileField};
+use crate::recorder::is_only_a_site;
+use crate::request::{runs_on_from_a_name, Request};
+use crate::words::{holds, tokens};
 
 /// Current schema version written by [`MemoryStore::to_json`].
 pub const SCHEMA_VERSION: u32 = 1;
@@ -108,67 +112,127 @@ impl FlowStore {
         self.flows.iter().find(|f| f.id == id)
     }
 
-    /// Finds the live flow for a task: an exact intent-key match, else a slotted match with
-    /// bindings. Retired flows are ignored. Several candidates (for example the same task
-    /// learned in two apps) are ambiguous and yield `None`; the model decides then.
+    /// Finds the live flow for a task (see [`FlowStore::find_for`]).
     pub fn find(&self, task_text: &str) -> Option<(Flow, Bindings)> {
-        let key = intent_key(task_text);
-        if key.is_empty() {
+        self.find_for(&Request::new(task_text))
+    }
+
+    /// Finds the live flow for a request: an exact intent-key match, else a slotted match
+    /// with bindings, learned under the same skill with the same values, or under none.
+    ///
+    /// Nothing is found, and the model decides, when:
+    /// * the flow is retired, or several match (the same task learned in two apps);
+    /// * a value holds more than the values the flow was taught with (a day, a number, a
+    ///   second request: "remind me to {1}" does not swallow "take my pills tomorrow at 9"),
+    ///   or goes on with a name in front of it ("text Anna {1}" and "Text Anna Smith ...");
+    /// * the request holds something private.
+    pub fn find_for(&self, request: &Request) -> Option<(Flow, Bindings)> {
+        let key = intent_key(request.text());
+        if key.is_empty() || request.owner_texts().any(is_private) {
             return None;
         }
-        let exact: Vec<&Flow> = self
-            .flows
-            .iter()
-            .filter(|f| !f.retired && f.intent_key == key)
-            .collect();
+        let live = || {
+            self.flows
+                .iter()
+                .filter(|f| !f.retired && f.context == request.context())
+        };
+        let exact: Vec<&Flow> = live().filter(|f| f.intent_key == key).collect();
         match exact.as_slice() {
             [one] => return Some(((*one).clone(), Bindings::new())),
             [] => {}
             _ => return None,
         }
         let mut found: Vec<(&Flow, Bindings)> = Vec::new();
-        for f in self
-            .flows
-            .iter()
-            .filter(|f| !f.retired && is_slotted(&f.intent_key))
-        {
-            if let Some(b) = match_slotted(&f.intent_key, task_text) {
-                found.push((f, b));
+        for f in live().filter(|f| is_slotted(&f.intent_key)) {
+            if let Some(values) = match_slotted(&f.intent_key, request.text()) {
+                found.push((f, values));
             }
         }
-        match found.pop() {
-            Some((f, b)) if found.is_empty() => Some((f.clone(), b)),
-            _ => None,
-        }
+        let (flow, values) = found.pop().filter(|_| found.is_empty())?;
+        let fits = values.iter().all(|(slot, value)| {
+            request.value_fits(value, flow.takes.get(slot).copied().unwrap_or(0))
+        });
+        (fits && !runs_on_from_a_name(request.text(), &values)).then(|| (flow.clone(), values))
     }
 
-    /// Adds or replaces a flow. With the same intent key and app, the new flow replaces the old
-    /// one only if it is not longer or the old one is retired. The id is recomputed. Over the
-    /// cap, the least recently used flow (never the one just stored) is evicted.
+    /// The stamp for a flow that is used or learned now (`Flow::last_used_ms`): later than
+    /// every stamp in the store.
+    pub fn next_stamp(&self) -> u64 {
+        self.flows
+            .iter()
+            .map(|f| f.last_used_ms)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1)
+    }
+
+    /// Adds a flow learned while no other was replayed. With the same intent key, app and
+    /// skill it replaces the old one only if it is better: the old one is retired or was
+    /// recorded before Jarvis kept what tells whether a step still fits, the new one goes
+    /// further without the model, or as far in no more steps. A flow that is not replaced
+    /// takes over what its values may hold from one that takes the same steps. The id is
+    /// recomputed. Over the cap, the least recently used flow (never the one just stored) is
+    /// evicted.
     pub fn upsert(&mut self, mut flow: Flow) -> UpsertOutcome {
-        flow.id = flow_id(&flow.intent_key, &flow.app_bundle_id);
-        let outcome = match self.flows.iter().position(|f| f.id == flow.id) {
-            Some(pos) => {
-                let better = self
-                    .flows
-                    .get(pos)
-                    .is_none_or(|old| old.retired || flow.steps.len() <= old.steps.len());
-                if !better {
-                    return UpsertOutcome::Kept;
-                }
-                if let Some(slot) = self.flows.get_mut(pos) {
-                    *slot = flow.clone();
-                }
-                UpsertOutcome::Replaced
-            }
-            None => {
-                self.flows.push(flow.clone());
-                UpsertOutcome::Inserted
-            }
+        flow.id = flow_id_under(&flow.intent_key, &flow.app_bundle_id, flow.context);
+        let Some(old) = self.flows.iter_mut().find(|f| f.id == flow.id) else {
+            return self.insert(flow, UpsertOutcome::Inserted);
         };
+        if !is_better(&flow, old) {
+            if old.same_way(&flow) {
+                for (slot, held) in &flow.takes {
+                    *old.takes.entry(*slot).or_insert(0) |= held;
+                }
+            }
+            return UpsertOutcome::Kept;
+        }
+        if old.same_way(&flow) {
+            for (slot, held) in &old.takes {
+                *flow.takes.entry(*slot).or_insert(0) |= held;
+            }
+        }
+        *old = flow.clone();
+        self.insert(flow, UpsertOutcome::Replaced)
+    }
+
+    /// Puts the way that worked today in the place of the flow `old_id`, which was replayed
+    /// for the same request and did not fit: whatever its length, and whatever app it ends
+    /// in. When only the end looked different, both looks are right ones from now on.
+    pub fn replace(&mut self, old_id: &str, mut flow: Flow) {
+        flow.id = flow_id_under(&flow.intent_key, &flow.app_bundle_id, flow.context);
+        if let Some(old) = self.get(old_id).filter(|o| o.same_way(&flow)) {
+            for (slot, held) in &old.takes {
+                *flow.takes.entry(*slot).or_insert(0) |= held;
+            }
+            if let (Some(a), Some(b)) = (old.end.clone(), flow.end.take()) {
+                flow.end = Some(a.joined_with(b));
+            }
+        }
+        self.flows.retain(|f| {
+            f.id != old_id && (f.intent_key != flow.intent_key || f.context != flow.context)
+        });
+        self.insert(flow, UpsertOutcome::Inserted);
+    }
+
+    fn insert(&mut self, flow: Flow, outcome: UpsertOutcome) -> UpsertOutcome {
+        self.flows.retain(|f| f.id != flow.id);
+        let id = flow.id.clone();
+        self.flows.push(flow);
         self.flows.sort_by(|a, b| a.id.cmp(&b.id));
-        self.evict(Some(&flow.id));
+        self.evict(Some(&id));
         outcome
+    }
+
+    /// Removes a flow: the owner does not want it any more. Whether it was there.
+    pub fn remove(&mut self, flow_id: &str) -> bool {
+        let before = self.flows.len();
+        self.flows.retain(|f| f.id != flow_id);
+        self.flows.len() < before
+    }
+
+    /// Removes every flow; how many there were.
+    pub fn clear(&mut self) -> usize {
+        std::mem::take(&mut self.flows).len()
     }
 
     fn evict(&mut self, protect: Option<&str>) {
@@ -195,16 +259,18 @@ impl FlowStore {
     }
 
     /// Records the result of a replay. Updates counters and `last_used_ms`, and retires the
-    /// flow when it has at least 3 uses and more failures than successes. Returns whether the
-    /// flow is now retired, or `None` for an unknown id.
-    pub fn record_result(&mut self, flow_id: &str, success: bool, now_ms: u64) -> Option<bool> {
+    /// flow when [`Flow::should_retire`] says so. Returns whether the flow is now retired, or
+    /// `None` for an unknown id.
+    pub fn record_result(&mut self, flow_id: &str, success: bool, stamp: u64) -> Option<bool> {
         let flow = self.flows.iter_mut().find(|f| f.id == flow_id)?;
         if success {
             flow.successes = flow.successes.saturating_add(1);
+            flow.misses = 0;
         } else {
             flow.failures = flow.failures.saturating_add(1);
+            flow.misses = flow.misses.saturating_add(1);
         }
-        flow.last_used_ms = now_ms;
+        flow.last_used_ms = stamp;
         if flow.should_retire() {
             flow.retired = true;
         }
@@ -212,22 +278,30 @@ impl FlowStore {
     }
 
     /// Validates loaded flows: keys re-normalised (spelling variants added since they were
-    /// stored), ids recomputed, retirement re-applied, invalid flows (no key, no steps, too
-    /// many steps) dropped, duplicates merged, the cap enforced.
-    fn from_flows(flows: Vec<Flow>) -> Self {
+    /// stored), private values removed ([`cleaned`]), ids recomputed, retirement re-applied,
+    /// invalid flows (no key, no steps, too many steps) dropped, duplicates merged, the cap
+    /// enforced.
+    fn from_flows(flows: Vec<Flow>, sensitive: &[String]) -> Self {
         let mut flows: Vec<Flow> = flows
             .into_iter()
-            .filter(|f| !f.steps.is_empty() && f.steps.len() <= MAX_STEPS)
+            // The hand-back at the end is no step of its own.
+            .filter(|f| {
+                !f.steps.is_empty() && f.reach().1 <= MAX_STEPS && f.steps.len() <= f.reach().1 + 1
+            })
             .map(|mut f| {
                 f.intent_key = renormalize_key(&f.intent_key);
-                f.id = flow_id(&f.intent_key, &f.app_bundle_id);
+                f
+            })
+            // Only now: a key of spaces is empty once it is normalised.
+            .filter(|f| !f.intent_key.is_empty())
+            .filter_map(|f| cleaned(f, sensitive))
+            .map(|mut f| {
+                f.id = flow_id_under(&f.intent_key, &f.app_bundle_id, f.context);
                 if f.should_retire() {
                     f.retired = true;
                 }
                 f
             })
-            // Only now: a key of spaces is empty once it is normalised.
-            .filter(|f| !f.intent_key.is_empty())
             .collect();
         flows.sort_by(|a, b| a.id.cmp(&b.id).then(b.last_used_ms.cmp(&a.last_used_ms)));
         flows.dedup_by(|b, a| a.id == b.id);
@@ -238,6 +312,71 @@ impl FlowStore {
         store.evict(None);
         store
     }
+}
+
+/// Whether `new` replaces `old` under the same key (see [`FlowStore::upsert`]).
+fn is_better(new: &Flow, old: &Flow) -> bool {
+    let cannot_run = old
+        .steps
+        .iter()
+        .any(|s| s.seen.is_none() && s.action.acts_on_screen());
+    if old.retired || cannot_run {
+        return true;
+    }
+    match (new.reach(), old.reach()) {
+        ((true, new), (true, old)) => new <= old,
+        ((false, new), (false, old)) => new >= old,
+        ((whole, _), _) => whole,
+    }
+}
+
+/// A stored flow without what a flow must not hold. Older versions kept typed codes and
+/// passwords, replies the model had written and labels from screens (the labels are not even
+/// read any more). A flow whose request is private is dropped. One that types a text or opens
+/// an address that is not in its request ends before that step.
+fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
+    let private = |text: &str| is_private(text) || holds_value(text, sensitive);
+    if private(&flow.intent_key) || private(&flow.request) {
+        return None;
+    }
+    let key = tokens(&flow.intent_key);
+    let in_request = |text: &str| holds(&key, &tokens(&intent_key(text)));
+    let foreign = |s: &FlowStep| match &s.action {
+        FlowAction::Type {
+            text: FlowText::Literal { text },
+            ..
+        } => private(text) || !in_request(text),
+        FlowAction::OpenUrl { url } => private(url) || !(is_only_a_site(url) || in_request(url)),
+        _ => false,
+    };
+    // A flow learned under a skill typed the skill's words, which are not in the key.
+    let foreign = |s: &FlowStep| {
+        foreign(s)
+            && !(flow.context.is_some()
+                && matches!(&s.action, FlowAction::Type { text: FlowText::Literal { text }, .. } if !private(text)))
+    };
+    if let Some(at) = flow.steps.iter().position(foreign) {
+        flow.steps.truncate(at);
+        flow.end = None;
+        flow.steps.push(FlowStep {
+            fingerprint: None,
+            role: None,
+            seen: None,
+            app_bundle_id: String::new(),
+            action: FlowAction::HandBack {
+                reason: "this text is not kept".to_owned(),
+            },
+            screen_hash_before: 0,
+            place: None,
+        });
+    }
+    let useful = flow.steps.iter().any(|s| {
+        !matches!(
+            s.action,
+            FlowAction::HandBack { .. } | FlowAction::Wait { .. }
+        )
+    });
+    useful.then_some(flow)
 }
 
 /// Everything the agent remembers, persisted by the shell as JSON bytes.
@@ -384,10 +523,6 @@ impl MemoryStore {
             }
         }
         let mut store = MemoryStore::default();
-        if let Some(section) = section(obj, "flows")? {
-            let flows = lenient_list::<Flow>(section.get("flows"), "flows.flows", false)?;
-            store.flows = FlowStore::from_flows(flows);
-        }
         if let Some(section) = section(obj, "profile")? {
             if let Some(fields) = section.get("fields") {
                 let map = fields.as_object().ok_or_else(|| {
@@ -399,6 +534,18 @@ impl MemoryStore {
                     }
                 }
             }
+        }
+        // After the profile: what the owner marked sensitive there is in no flow.
+        if let Some(section) = section(obj, "flows")? {
+            let flows = lenient_list::<Flow>(section.get("flows"), "flows.flows", false)?;
+            let sensitive: Vec<String> = store
+                .profile
+                .fields
+                .values()
+                .filter(|f| f.sensitive)
+                .map(|f| f.value.clone())
+                .collect();
+            store.flows = FlowStore::from_flows(flows, &sensitive);
         }
         if let Some(section) = section(obj, "log")? {
             let entries = lenient_list::<LogEntry>(section.get("entries"), "log.entries", true)?;

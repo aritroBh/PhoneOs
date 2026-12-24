@@ -1,19 +1,26 @@
 //! Replaying a learned flow with no model calls, one verified step at a time.
 //!
-//! Safety rules, in order, for every step: the expected app must be in front (for steps that
-//! act on app content); the target control must be found by fingerprint (with the same role),
-//! or, when no element carries that fingerprint, by exactly one role + label match; ambiguity,
-//! absence or a disabled control hand control back. Typing into a secure field is never
-//! replayed. Emitted actions use the indices of the screen passed to [`Replayer::next`].
+//! A step runs only on a screen that says it still means the same ([`Replayer::next_on`]):
+//! the app it was learned in is in front, on the same page and with the same alert or none;
+//! its control is there, the only one that could be meant, enabled and in the state it was
+//! in; and the page shows of the request what it showed then. After the last step the flow
+//! is complete only on a screen that looks like the end of the run that taught it. Whatever
+//! else is found hands control back to the model, which goes on from there.
+//!
+//! Emitted actions use the element numbers of the look they are given, and pass through the
+//! same gate as the model's.
 
 use std::fmt;
 
 use jarvis_proto::{Action, CompactScreen, Element};
 
 use crate::flow::{Bindings, Flow, FlowAction, FlowStep, FlowText};
+use crate::look::{Last, Look, Own, Seen, Unfound};
 use crate::profile::profile_placeholder;
 
-/// Why a replay stopped and handed control back to the model. Never an error.
+/// Why a replay stopped and handed control back to the model. Never an error. No variant
+/// carries text from a screen: the reason goes into the model's prompt, and what a screen of
+/// another day said is nobody's business there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Divergence {
     /// The foreground app is not the one the step was recorded in.
@@ -23,23 +30,23 @@ pub enum Divergence {
         /// App actually in front.
         found: String,
     },
+    /// Another page of the app, or an alert that was not (or is no longer) there.
+    PageChanged,
     /// No matching control on screen.
-    ControlMissing {
-        /// Label of the expected control.
-        label: String,
-    },
+    ControlMissing,
     /// More than one control matches, so the right one cannot be told.
     Ambiguous {
-        /// Label of the expected control.
-        label: String,
         /// How many controls matched.
         matches: usize,
     },
+    /// The control is there, but another one could be meant as well, or it has another place
+    /// in its list and nothing says what it was chosen for.
+    OtherChoice,
     /// The control exists but is disabled.
-    ControlDisabled {
-        /// Label of the control.
-        label: String,
-    },
+    ControlDisabled,
+    /// The control is in another state than when the step was learned: a switch that is
+    /// already on, a field that already holds text.
+    StateChanged,
     /// The step would type into a secure field.
     SecureField,
     /// The step types into the focused field, but nothing is focused.
@@ -49,13 +56,55 @@ pub enum Divergence {
         /// The slot number.
         slot: u32,
     },
-    /// The recording stopped here (secure or sensitive input); the model takes over.
+    /// The recording stopped here; the model takes over.
     HandBack {
         /// Reason recorded.
         reason: String,
     },
+    /// Every step is done, and the screen does not look like the end of the first run.
+    EndChanged,
+    /// Every step is done, and what the end looked like is not known.
+    EndUnknown,
+    /// Every step is done; the request wants an answer, which is on the screen.
+    Answer,
+    /// The step was recorded before Jarvis kept what tells whether it still fits.
+    NotKept,
     /// The stored step is inconsistent (for example a tap without a target).
     Malformed,
+}
+
+impl Divergence {
+    /// Whether the flow went as far as it was meant to: the rest was always the model's.
+    pub fn is_planned(&self) -> bool {
+        matches!(
+            self,
+            Divergence::HandBack { .. } | Divergence::Answer | Divergence::EndUnknown
+        )
+    }
+
+    /// Whether another look a moment later may show something else (a page still opening).
+    pub fn may_settle(&self) -> bool {
+        matches!(
+            self,
+            Divergence::AppMismatch { .. }
+                | Divergence::PageChanged
+                | Divergence::ControlMissing
+                | Divergence::Ambiguous { .. }
+                | Divergence::OtherChoice
+                | Divergence::ControlDisabled
+                | Divergence::StateChanged
+                | Divergence::NoFocusedField
+                | Divergence::EndChanged
+        )
+    }
+
+    /// Whether every step of the flow was done.
+    pub fn is_at_the_end(&self) -> bool {
+        matches!(
+            self,
+            Divergence::EndChanged | Divergence::EndUnknown | Divergence::Answer
+        )
+    }
 }
 
 impl fmt::Display for Divergence {
@@ -64,15 +113,29 @@ impl fmt::Display for Divergence {
             Divergence::AppMismatch { expected, found } => {
                 write!(f, "expected app {expected}, found {found}")
             }
-            Divergence::ControlMissing { label } => write!(f, "control \"{label}\" not on screen"),
-            Divergence::Ambiguous { label, matches } => {
-                write!(f, "{matches} controls match \"{label}\"")
+            Divergence::PageChanged => write!(f, "this is another page than the one it knows"),
+            Divergence::ControlMissing => write!(f, "the next control is not on this screen"),
+            Divergence::Ambiguous { matches } => write!(f, "{matches} controls match"),
+            Divergence::OtherChoice => write!(f, "more than one control could be meant here"),
+            Divergence::ControlDisabled => write!(f, "the next control is disabled"),
+            Divergence::StateChanged => {
+                write!(f, "the next control is already in another state than usual")
             }
-            Divergence::ControlDisabled { label } => write!(f, "control \"{label}\" is disabled"),
             Divergence::SecureField => write!(f, "step would type into a secure field"),
             Divergence::NoFocusedField => write!(f, "no focused field to type into"),
             Divergence::UnboundSlot { slot } => write!(f, "no value for slot {{{slot}}}"),
             Divergence::HandBack { reason } => write!(f, "hand back: {reason}"),
+            Divergence::EndChanged => {
+                write!(
+                    f,
+                    "all its steps are done, but the screen looks different than usual"
+                )
+            }
+            Divergence::EndUnknown => write!(f, "all its steps are done"),
+            Divergence::Answer => {
+                write!(f, "all its steps are done, the answer is on the screen")
+            }
+            Divergence::NotKept => write!(f, "it was saved by an older version"),
             Divergence::Malformed => write!(f, "stored step is malformed"),
         }
     }
@@ -88,30 +151,48 @@ pub enum Next {
         /// Why.
         reason: Divergence,
     },
-    /// Every step has been replayed.
+    /// Every step has been replayed, and the screen looks as it did at the end of the run
+    /// that taught them.
     Complete,
 }
 
-/// Walks a flow's steps. `next` is pure; call [`Replayer::advance`] once the step is confirmed.
-#[derive(Debug, Clone)]
+/// Walks a flow's steps. `next_on` is pure; call [`Replayer::done_on`] once the step is
+/// confirmed.
+#[derive(Clone)]
 pub struct Replayer {
     flow: Flow,
     bindings: Bindings,
+    own: Own,
     pos: usize,
+    /// The look the last step that did something was made on.
+    before: Option<Look>,
+}
+
+/// Never shows the owner's words.
+impl fmt::Debug for Replayer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Replayer")
+            .field("flow", &self.flow.id)
+            .field("pos", &self.pos)
+            .field("steps", &self.flow.steps.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Replayer {
     /// Starts at the first step.
     pub fn new(flow: Flow, bindings: Bindings) -> Self {
         Self {
+            own: Own::new(&flow.intent_key, &bindings),
             flow,
             bindings,
             pos: 0,
+            before: None,
         }
     }
 
-    /// The current step, if any (seventeenth review: the session compares the place it was
-    /// recorded in with the place it would run in).
+    /// The current step, if any (the session compares the place it was recorded in with the
+    /// place it would run in).
     pub fn current_step(&self) -> Option<&FlowStep> {
         self.flow.steps.get(self.pos)
     }
@@ -121,80 +202,170 @@ impl Replayer {
         self.pos
     }
 
-    /// Moves to the next step; call after the current step's action was confirmed.
+    /// Moves to the next step without a word on where the current one was made.
     pub fn advance(&mut self) {
         self.pos = self.pos.saturating_add(1).min(self.flow.steps.len());
     }
 
-    /// The action for the current step on `screen`, or why replay must stop.
-    pub fn next(&self, screen: &CompactScreen) -> Next {
-        let Some(step) = self.flow.steps.get(self.pos) else {
-            return Next::Complete;
-        };
-        match self.resolve_step(step, screen) {
-            Ok(action) => Next::Action(action),
-            Err(reason) => Next::Diverged { reason },
+    /// The current step's action, chosen on `look`, was carried out and confirmed: moves to
+    /// the next step.
+    pub fn done_on(&mut self, look: &Look) {
+        let waited = self
+            .current_step()
+            .is_none_or(|s| matches!(s.action, FlowAction::Wait { .. }));
+        if !waited {
+            self.before = Some(look.clone());
         }
+        self.advance();
     }
 
-    fn resolve_step(&self, step: &FlowStep, screen: &CompactScreen) -> Result<Action, Divergence> {
+    /// [`Replayer::next_on`] a screen of which nothing but the element list is known.
+    pub fn next(&self, screen: &CompactScreen) -> Next {
+        self.next_on(&Look::plain(screen))
+    }
+
+    /// The action for the current step on `look`, or why the replay must stop.
+    pub fn next_on(&self, look: &Look) -> Next {
+        let found = match self.current_step() {
+            Some(step) => self.resolve_step(step, look).map(Next::Action),
+            None => self.at_the_end(look).map(|()| Next::Complete),
+        };
+        found.unwrap_or_else(|reason| Next::Diverged { reason })
+    }
+
+    /// Whether nothing was done yet that needs the screen: opening an app may start from
+    /// anywhere.
+    fn is_start(&self) -> bool {
+        self.flow
+            .steps
+            .iter()
+            .take(self.pos)
+            .all(|s| !s.action.acts_on_screen())
+    }
+
+    fn at_the_end(&self, look: &Look) -> Result<(), Divergence> {
+        let end = self.flow.end.as_ref().ok_or(Divergence::EndUnknown)?;
+        let last = self
+            .flow
+            .steps
+            .iter()
+            .rev()
+            .find(|s| !matches!(s.action, FlowAction::Wait { .. }))
+            .ok_or(Divergence::Malformed)?;
+        let as_then = if matches!(
+            last.action,
+            FlowAction::OpenApp { .. } | FlowAction::PressHome
+        ) {
+            // The app is what was wanted, on whatever page it was left.
+            end.app() == look.screen.app_bundle_id && !look.around.front
+        } else if self.flow.asks {
+            end.is_the_page(look, &self.own)
+        } else {
+            let before = self.before.as_ref().ok_or(Divergence::EndChanged)?;
+            end.is(
+                look,
+                Last {
+                    before,
+                    mark: last.seen.as_ref().and_then(|s| s.mark.as_ref()),
+                    fingerprint: last.fingerprint,
+                    role: last.role.as_ref(),
+                    risky: false,
+                },
+                &self.own,
+            )
+        };
+        if !as_then {
+            return Err(Divergence::EndChanged);
+        }
+        if self.flow.asks {
+            return Err(Divergence::Answer);
+        }
+        Ok(())
+    }
+
+    /// The control of `step` on `look`, in the state and the place it was learned in.
+    fn target<'l>(
+        &self,
+        step: &FlowStep,
+        seen: &Seen,
+        look: &'l Look,
+    ) -> Result<Option<&'l Element>, Divergence> {
+        let Some(mark) = &seen.mark else {
+            let known = step.fingerprint.is_some() || step.action.needs_target();
+            return if known {
+                Err(Divergence::Malformed)
+            } else {
+                Ok(None)
+            };
+        };
+        let e = mark
+            .find(step.fingerprint, step.role.as_ref(), look, &self.own)
+            .map_err(|why| match why {
+                Unfound::Missing => Divergence::ControlMissing,
+                Unfound::Several(matches) => Divergence::Ambiguous { matches },
+            })?;
+        if e.secure && matches!(step.action, FlowAction::Type { .. }) {
+            return Err(Divergence::SecureField);
+        }
+        let drag = matches!(
+            step.action,
+            FlowAction::Scroll { .. } | FlowAction::Swipe { .. }
+        );
+        if !drag && !e.enabled {
+            return Err(Divergence::ControlDisabled);
+        }
+        if !drag && !mark.same_state(look, e, &self.own) {
+            return Err(Divergence::StateChanged);
+        }
+        if !mark.still_the_one(look, e, &self.own) {
+            return Err(Divergence::OtherChoice);
+        }
+        Ok(Some(e))
+    }
+
+    fn resolve_step(&self, step: &FlowStep, look: &Look) -> Result<Action, Divergence> {
         if let FlowAction::HandBack { reason } = &step.action {
             return Err(Divergence::HandBack {
                 reason: reason.clone(),
             });
         }
-        if step.action.acts_on_screen() && screen.app_bundle_id != step.app_bundle_id {
-            return Err(Divergence::AppMismatch {
-                expected: step.app_bundle_id.clone(),
-                found: screen.app_bundle_id.clone(),
-            });
-        }
-        let has_target = step.fingerprint.is_some() || step.role.is_some();
-        let target = if has_target {
-            Some(resolve_target(step, screen)?)
-        } else if step.action.needs_target() {
-            return Err(Divergence::Malformed);
-        } else {
-            None
-        };
-        if let Some(e) = target {
-            let interactive = !matches!(
-                step.action,
-                FlowAction::Scroll { .. } | FlowAction::Swipe { .. }
-            );
-            if interactive && !e.enabled {
-                return Err(Divergence::ControlDisabled {
-                    label: e.label.clone(),
+        let screen = &look.screen;
+        let free = matches!(step.action, FlowAction::Wait { .. })
+            || (!step.action.acts_on_screen() && self.is_start());
+        let mut target = None;
+        if !free {
+            if screen.app_bundle_id != step.app_bundle_id {
+                return Err(Divergence::AppMismatch {
+                    expected: step.app_bundle_id.clone(),
+                    found: screen.app_bundle_id.clone(),
                 });
+            }
+            let seen = step.seen.as_ref().ok_or(Divergence::NotKept)?;
+            if !seen.page.is_page(look, &self.own) {
+                return Err(Divergence::PageChanged);
+            }
+            target = self.target(step, seen, look)?;
+            if !seen.page.shows_the_same(look, &self.own) {
+                return Err(Divergence::PageChanged);
             }
         }
         let element = target.map(|e| e.index);
-        match &step.action {
-            FlowAction::Tap => element
-                .map(|element| Action::Tap { element })
-                .ok_or(Divergence::Malformed),
-            FlowAction::LongPress { duration_ms } => element
-                .map(|element| Action::LongPress {
-                    element,
-                    duration_ms: *duration_ms,
-                })
-                .ok_or(Divergence::Malformed),
-            FlowAction::Clear => element
-                .map(|element| Action::Clear { element })
-                .ok_or(Divergence::Malformed),
+        let on = element.ok_or(Divergence::Malformed);
+        Ok(match &step.action {
+            FlowAction::Tap => Action::Tap { element: on? },
+            FlowAction::LongPress { duration_ms } => Action::LongPress {
+                element: on?,
+                duration_ms: *duration_ms,
+            },
+            FlowAction::Clear => Action::Clear { element: on? },
             FlowAction::Type { text, submit } => {
-                let secure = match target {
-                    Some(e) => e.secure,
-                    None => screen.elements.iter().any(|e| e.focused && e.secure),
-                };
-                if secure {
-                    return Err(Divergence::SecureField);
-                }
-                if target.is_none()
-                    && !screen.keyboard_visible
-                    && !screen.elements.iter().any(|e| e.focused)
-                {
-                    return Err(Divergence::NoFocusedField);
+                if target.is_none() {
+                    if screen.elements.iter().any(|e| e.focused && e.secure) {
+                        return Err(Divergence::SecureField);
+                    }
+                    if !screen.keyboard_visible && !screen.elements.iter().any(|e| e.focused) {
+                        return Err(Divergence::NoFocusedField);
+                    }
                 }
                 let text = match text {
                     FlowText::Literal { text } => text.clone(),
@@ -205,105 +376,29 @@ impl Replayer {
                         .ok_or(Divergence::UnboundSlot { slot: *slot })?,
                     FlowText::Profile { key } => profile_placeholder(key),
                 };
-                Ok(Action::Type {
+                Action::Type {
                     element,
                     text,
                     submit: *submit,
-                })
-            }
-            FlowAction::Scroll { direction } => Ok(Action::Scroll {
-                direction: *direction,
-                element,
-            }),
-            FlowAction::Swipe { direction } => Ok(Action::Swipe {
-                direction: *direction,
-                element,
-            }),
-            FlowAction::PressHome => Ok(Action::PressHome),
-            FlowAction::OpenApp { app } => Ok(Action::OpenApp { app: app.clone() }),
-            FlowAction::OpenUrl { url } => Ok(Action::OpenUrl { url: url.clone() }),
-            FlowAction::Wait { ms } => Ok(Action::Wait { ms: *ms }),
-            FlowAction::HandBack { reason } => Err(Divergence::HandBack {
-                reason: reason.clone(),
-            }),
-        }
-    }
-}
-
-/// Normalised label for comparison: trimmed, lowercase, single spaces.
-fn norm_label(s: &str) -> String {
-    s.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-/// Labels too generic to identify a control without its fingerprint.
-const GENERIC_LABELS: &[&str] = &[
-    "ok", "done", "continue", "yes", "no", "allow", "delete", "send", "pay", "buy", "confirm",
-    "cancel", "next", "back", "close", "save", "submit", "remove", "accept", "agree",
-];
-
-/// Finds the step's control, preferring divergence over any guess.
-///
-/// A fingerprint hit must be unique on screen AND agree on role and normalised label. Without
-/// any fingerprint hit, a unique role + label match is used, but only for a specific label
-/// (at least 2 characters, not a generic word such as "OK" or "Delete").
-fn resolve_target<'s>(
-    step: &FlowStep,
-    screen: &'s CompactScreen,
-) -> Result<&'s Element, Divergence> {
-    let want_label = norm_label(&step.label);
-    if let Some(fp) = step.fingerprint {
-        let hits: Vec<&Element> = screen
-            .elements
-            .iter()
-            .filter(|e| e.fingerprint == fp)
-            .collect();
-        match hits.as_slice() {
-            [] => {}
-            [one] => {
-                let role_ok = step.role.as_ref().is_none_or(|r| *r == one.role);
-                if role_ok && norm_label(&one.label) == want_label {
-                    return Ok(one);
                 }
-                return Err(Divergence::ControlMissing {
-                    label: step.label.clone(),
-                });
             }
-            many => {
-                return Err(Divergence::Ambiguous {
-                    label: step.label.clone(),
-                    matches: many.len(),
+            FlowAction::Scroll { direction } => Action::Scroll {
+                direction: *direction,
+                element,
+            },
+            FlowAction::Swipe { direction } => Action::Swipe {
+                direction: *direction,
+                element,
+            },
+            FlowAction::PressHome => Action::PressHome,
+            FlowAction::OpenApp { app } => Action::OpenApp { app: app.clone() },
+            FlowAction::OpenUrl { url } => Action::OpenUrl { url: url.clone() },
+            FlowAction::Wait { ms } => Action::Wait { ms: *ms },
+            FlowAction::HandBack { reason } => {
+                return Err(Divergence::HandBack {
+                    reason: reason.clone(),
                 })
             }
-        }
-    }
-    let Some(role) = step.role.as_ref() else {
-        return Err(Divergence::ControlMissing {
-            label: step.label.clone(),
-        });
-    };
-    if want_label.chars().count() < 2 || GENERIC_LABELS.contains(&want_label.as_str()) {
-        return Err(Divergence::ControlMissing {
-            label: step.label.clone(),
-        });
-    }
-    let hits: Vec<&Element> = screen
-        .elements
-        .iter()
-        .filter(|e| e.role == *role && norm_label(&e.label) == want_label)
-        .collect();
-    match hits.as_slice() {
-        [one] => Ok(one),
-        [] => Err(Divergence::ControlMissing {
-            label: step.label.clone(),
-        }),
-        many => Err(Divergence::Ambiguous {
-            label: step.label.clone(),
-            matches: many.len(),
-        }),
+        })
     }
 }

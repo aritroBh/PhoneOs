@@ -592,6 +592,7 @@ name = "jarvis-memory"
 version = "0.1.0"
 dependencies = [
  "jarvis-proto",
+ "jarvis-safety",
  "jarvis-testkit",
  "serde",
  "serde_json",

@@ -805,6 +805,10 @@ pub struct TaskSpec {
     /// task is a remote one (equally strict).
     #[uniffi(default = false)]
     pub voice: bool,
+    /// The outcome's summary is read for something (a workflow step decides by it): it has
+    /// to come from the screen of this run, also when a learned routine did every step.
+    #[uniffi(default = false)]
+    pub wants_answer: bool,
 }
 
 /// An installed app the agent may open by name.

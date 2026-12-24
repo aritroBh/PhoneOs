@@ -1,26 +1,38 @@
-//! Recording a flow while a session runs.
+//! Recording a flow while a session runs, and deciding what of it is learned.
 //!
-//! A flow is recordable only if every step can be replayed without a human or a tool:
-//! * UI actions with a resolvable target element (the caller passes the element the action's
-//!   index points at), or element-less ones (`PressHome`, `OpenApp`, `OpenUrl`, `Wait`,
-//!   scroll/swipe without an element) are recorded;
-//! * `AskUser`, `CallTool` (side effects cannot be replayed) and `TapPoint` (pixel guess) make
-//!   the whole flow non-recordable, as does an action whose element is missing or has a
-//!   different index than the action names;
-//! * `Look`, `Done` and `Fail` are not UI steps and are ignored;
-//! * typing into a secure field (or typing a value registered as sensitive) is never stored:
-//!   the step becomes [`FlowAction::HandBack`] and the flow ends there;
-//! * typing exactly one `{{profile.KEY}}` placeholder is stored as
-//!   [`FlowText::Profile`] (the key, never the value), sensitive fields included, and
-//!   replays as the placeholder for the agent to substitute.
+//! The recorder keeps every step that worked, with the screen it was chosen on, in memory
+//! only. [`Recorder::finish`] is the one place that decides what a run teaches:
+//!
+//! * **Nothing**, when the run did not succeed, when the owner declined a step, when what a
+//!   step did is not known, when a person or a tool was needed (`AskUser`, `CallTool`), when
+//!   a point on a picture was tapped, or when the request holds something private.
+//! * **Its steps up to the first one that cannot be known to mean the same next time**
+//!   ([`Why`]). There the flow ends in [`FlowAction::HandBack`], and the model goes on from
+//!   that place: typing a secret, a text the model wrote itself, "the latest" or "tomorrow"
+//!   chosen from a list, one of several equal buttons, a counter pressed until it was right.
+//! * **What the end looked like**, so a replay says "done" only at such an end. Where a
+//!   step was refused on the way, or the end cannot be kept, the model looks at it.
+//!
+//! `Look`, `Done` and `Fail` are not steps and are ignored. Typing exactly one
+//! `{{profile.KEY}}` placeholder is kept as [`FlowText::Profile`] (the key, never the
+//! value), sensitive fields included; the agent puts the value in at execution time.
 
-use jarvis_proto::{Action, CompactScreen, Element};
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::flow::{flow_id, screen_signature, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS};
-use crate::intent::{
-    find_span, intent_key, is_slotted, literal_count, match_slotted, slotted_key, MAX_SLOTS,
+use jarvis_proto::{Action, CompactScreen, Element, RiskCategory, Role};
+use jarvis_safety::{classify, credential_like_field, owner_gave_url};
+
+use crate::flow::{
+    flow_id_under, screen_signature, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS,
 };
+use crate::intent::{find_span, intent_key, literal_count, match_slotted, slotted_key, MAX_SLOTS};
+use crate::look::{
+    named, number_appeared, texts_of, End, Last, Look, Mark, Named, Own, Seen, Sight,
+};
+use crate::private::{holds_value, is_private};
 use crate::profile::placeholder_key;
+use crate::request::{asks, moving, names_controls, tells_a_number, Request};
+use crate::words::{has_number, numbers, tokens};
 
 /// One successful step handed to the [`Recorder`].
 #[derive(Debug, Clone)]
@@ -33,34 +45,105 @@ pub struct RecordedStep<'a> {
     pub screen: &'a CompactScreen,
 }
 
-/// Collects steps of a running session and produces a [`Flow`] on success.
-#[derive(Debug, Clone)]
+/// Why a flow ends before the run did. The texts are stored and shown to the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    SecureField,
+    SensitiveValue,
+    Written,
+    Moving,
+    Twin,
+    Unnamed,
+    Counted,
+    Address,
+    NoPage,
+    NotShown,
+    Picture,
+    Failed,
+}
+
+impl Why {
+    fn text(self) -> &'static str {
+        match self {
+            Why::SecureField => "secure field",
+            Why::SensitiveValue => "sensitive value",
+            Why::Written => "this text is written anew each time",
+            Why::Moving => "what the request means here has to be looked up each time",
+            Why::Twin => "there are several equal controls",
+            Why::Unnamed => "nothing says which of these is meant",
+            Why::Counted => "how often to press depends on what is shown",
+            Why::Address => "the address was not in the request",
+            Why::NoPage => "nothing tells which page this is",
+            Why::NotShown => "the page does not show what was asked for",
+            Why::Picture => "chosen from a picture of the screen",
+            Why::Failed => "a step did not work here",
+        }
+    }
+}
+
+/// A step as it is kept while the session runs.
+#[derive(Clone)]
+struct Taken {
+    action: Action,
+    /// Its control on `look`, by index.
+    target: Option<u32>,
+    look: Look,
+    place: Option<String>,
+}
+
+/// Collects the steps of a running session and produces a [`Flow`] on success.
+#[derive(Clone)]
 pub struct Recorder {
-    task_text: String,
-    steps: Vec<FlowStep>,
-    non_recordable: Option<&'static str>,
-    handed_back: bool,
+    request: Request,
+    steps: Vec<Taken>,
+    /// Why this session teaches nothing, once it does not.
+    spoiled: Option<&'static str>,
+    /// The step from which on nothing is learned.
+    cut: Option<(usize, Why)>,
+    /// Whether a step was refused (see [`Recorder::step_refused`]).
+    refused: bool,
     sensitive_values: Vec<String>,
-    target_app: Option<String>,
-    last_target_secure: bool,
+    end: Option<(Look, String)>,
+}
+
+/// Never shows screens, typed text or the request.
+impl std::fmt::Debug for Recorder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Recorder")
+            .field("steps", &self.steps.len())
+            .field("spoiled", &self.spoiled)
+            .field("cut", &self.cut)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a typing step typed.
+enum Typed {
+    /// A profile value, by its key.
+    Profile(String),
+    /// The owner's words, as they stand in the request (their place, when they stand there
+    /// once).
+    Owners(Option<(usize, usize)>),
+    /// Something else.
+    Written,
 }
 
 impl Recorder {
-    /// Starts recording for a task.
-    pub fn new(task_text: impl Into<String>) -> Self {
+    /// Starts recording for a request.
+    pub fn new(request: impl Into<Request>) -> Self {
         Self {
-            task_text: task_text.into(),
+            request: request.into(),
             steps: Vec::new(),
-            non_recordable: None,
-            handed_back: false,
+            spoiled: None,
+            cut: None,
+            refused: false,
             sensitive_values: Vec::new(),
-            target_app: None,
-            last_target_secure: false,
+            end: None,
         }
     }
 
     /// Registers values (e.g. sensitive profile fields) that must never be stored: typing one
-    /// becomes a hand-back step.
+    /// becomes a hand-back step, a request that holds one teaches nothing.
     pub fn set_sensitive_values(&mut self, values: Vec<String>) {
         self.sensitive_values = values
             .into_iter()
@@ -71,244 +154,561 @@ impl Recorder {
 
     /// Why the session cannot become a flow, if it already cannot.
     pub fn non_recordable_reason(&self) -> Option<&'static str> {
-        self.non_recordable
+        self.spoiled
     }
 
-    fn is_sensitive(&self, typed: &str) -> bool {
-        let t = alnum(typed);
-        if t.is_empty() {
-            return false;
+    /// Nothing is learned from this session: the owner declined a step, or what a step did
+    /// is not known.
+    pub fn spoil(&mut self, why: &'static str) {
+        if self.spoiled.is_none() {
+            self.spoiled = Some(why);
+            self.steps.clear();
         }
-        self.sensitive_values.iter().any(|v| {
-            let v = alnum(v);
-            if v.len() >= 6 {
-                t.contains(&v) || (t.len() >= 6 && v.contains(&t))
-            } else {
-                !v.is_empty() && v == t
-            }
-        })
     }
 
-    /// Records one successful step (its place not known: see [`Recorder::record_at`]).
+    /// A step was carried out here and did not work, or not visibly: the steps so far may be
+    /// learned, what came after them not. The run may have ended well, but a flow without
+    /// this step would leave out something that was wanted, and perhaps happened.
+    pub fn step_failed(&mut self) {
+        self.cut_here(Why::Failed);
+    }
+
+    /// A step was refused before anything was sent (an element that is not there, an app the
+    /// owner has forbidden). The steps around it are as good as ever; but whether something
+    /// that was wanted is missing is not known, so the model looks at the end of the next
+    /// replay, and its "done" settles it.
+    pub fn step_refused(&mut self) {
+        self.refused = true;
+    }
+
+    /// The next step was chosen from a picture of the screen: nothing in the list of its
+    /// elements says why, so nothing can say later that it still means the same.
+    pub fn chosen_from_picture(&mut self) {
+        self.cut_here(Why::Picture);
+    }
+
+    fn cut_here(&mut self, why: Why) {
+        if self.cut.is_none() {
+            self.cut = Some((self.steps.len(), why));
+        }
+    }
+
+    /// Records one successful step of which nothing but the element list is known (see
+    /// [`Recorder::record_on`]).
     pub fn record(&mut self, step: RecordedStep<'_>) {
-        self.record_at(step, None);
-    }
-
-    /// Seventeenth review: [`Recorder::record`], with the place the step's input went to
-    /// (`FlowStep::place`), so a replay can tell whether it runs in the same place.
-    pub fn record_at(&mut self, step: RecordedStep<'_>, place: Option<String>) {
-        if self.non_recordable.is_some() || self.handed_back {
+        let known = step.action.element() == step.element.map(|e| e.index);
+        if step.action.element().is_some() && !known {
+            self.spoil("action target not resolvable");
             return;
         }
-        let RecordedStep {
-            action,
-            element,
-            screen,
-        } = step;
+        self.record_on(step.action, &Look::plain(step.screen), None);
+    }
+
+    /// Records one successful step: the action, the look it was chosen on, and the place its
+    /// input went to (`FlowStep::place`), so a replay can tell whether it runs in the same
+    /// place.
+    pub fn record_on(&mut self, action: Action, look: &Look, place: Option<String>) {
+        if self.spoiled.is_some() || self.cut.is_some() {
+            return;
+        }
         match &action {
             Action::Done { .. } | Action::Fail { .. } | Action::Look => return,
-            Action::CallTool { .. } => {
-                self.non_recordable = Some("tool call with side effects");
-                return;
-            }
-            Action::AskUser { .. } => {
-                self.non_recordable = Some("needed the user");
-                return;
-            }
-            Action::TapPoint { .. } => {
-                self.non_recordable = Some("coordinate tap");
-                return;
-            }
+            Action::CallTool { .. } => return self.spoil("tool call with side effects"),
+            Action::AskUser { .. } => return self.spoil("needed the user"),
+            Action::TapPoint { .. } => return self.spoil("coordinate tap"),
             _ => {}
         }
-        let mut target = match action.element() {
-            Some(index) => match element {
-                Some(e) if e.index == index => Some(e),
-                _ => {
-                    self.non_recordable = Some("action target not resolvable");
-                    return;
-                }
-            },
-            None => None,
-        };
+        let screen = &look.screen;
+        let mut target = action.element();
+        if target.is_some_and(|i| screen.get(i).is_none()) {
+            return self.spoil("action target not resolvable");
+        }
         // A `Type` without an element goes to the focused field; pin it to that field.
         if target.is_none() && matches!(action, Action::Type { .. }) {
-            target = screen.elements.iter().find(|e| e.focused);
+            target = screen.elements.iter().find(|e| e.focused).map(|e| e.index);
         }
-        // No resolvable target: the field is unknown. Treat as secure when the last control
-        // used was a secure field, or the screen has a secure field and nothing is focused.
-        let unknown_secure = target.is_none()
-            && matches!(action, Action::Type { .. })
-            && (self.last_target_secure
-                || (screen.elements.iter().any(|e| e.secure)
-                    && !screen.elements.iter().any(|e| e.focused)));
-        let flow_action = match action {
-            Action::Tap { .. } => FlowAction::Tap,
-            Action::LongPress { duration_ms, .. } => FlowAction::LongPress { duration_ms },
-            Action::Clear { .. } => FlowAction::Clear,
-            Action::Scroll { direction, .. } => FlowAction::Scroll { direction },
-            Action::Swipe { direction, .. } => FlowAction::Swipe { direction },
-            Action::PressHome => FlowAction::PressHome,
-            Action::OpenApp { app } => FlowAction::OpenApp { app },
-            Action::OpenUrl { url } => FlowAction::OpenUrl { url },
-            Action::Wait { ms } => FlowAction::Wait { ms },
-            Action::Type { text, submit, .. } => {
-                let secure = unknown_secure || target.is_some_and(|e| e.secure);
-                let profile_key = placeholder_key(&text);
-                let sensitive = profile_key.is_none() && self.is_sensitive(&text);
-                if secure || sensitive {
-                    self.handed_back = true;
-                    FlowAction::HandBack {
-                        reason: if secure {
-                            "secure field".to_owned()
-                        } else {
-                            "sensitive value".to_owned()
-                        },
-                    }
-                } else if let Some(key) = profile_key {
-                    FlowAction::Type {
-                        text: FlowText::Profile { key },
-                        submit,
-                    }
-                } else {
-                    FlowAction::Type {
-                        text: FlowText::Literal { text },
-                        submit,
-                    }
-                }
-            }
-            Action::CallTool { .. }
-            | Action::AskUser { .. }
-            | Action::TapPoint { .. }
-            | Action::Look
-            | Action::Done { .. }
-            | Action::Fail { .. } => return,
-        };
-        if let Some(e) = target {
-            self.last_target_secure = e.secure;
+        if self.steps.len() >= MAX_STEPS {
+            return self.spoil("too many steps");
         }
-        if target.is_some() {
-            self.target_app = Some(screen.app_bundle_id.clone());
-        }
-        self.steps.push(FlowStep {
-            fingerprint: target.map(|e| e.fingerprint),
-            role: target.map(|e| e.role.clone()),
-            label: target.map(|e| e.label.clone()).unwrap_or_default(),
-            app_bundle_id: screen.app_bundle_id.clone(),
-            action: flow_action,
-            screen_hash_before: screen_signature(screen),
+        self.steps.push(Taken {
+            action,
+            target,
+            look: look.clone(),
             place,
         });
     }
 
-    /// Ends recording. Returns a flow only when the session succeeded, stayed recordable and
-    /// holds at least one replayable step (a flow starting with a hand-back, or made only of
-    /// waits, is useless and dropped).
+    /// The screen the run ended on, and the last words of the model (they say whether the
+    /// request was a question). Without it the model looks at the end of every replay.
+    pub fn ended_on(&mut self, look: &Look, summary: &str) {
+        self.end = Some((look.clone(), summary.to_owned()));
+    }
+
+    /// Ends recording: the flow, or `None` when nothing is learned (see the module docs).
+    /// `stamp` is its place in the order of use (`FlowStore::next_stamp`).
     ///
-    /// The flow's app is the foreground app of the last step that had a target control, else of
-    /// the last step. Typed text that appears once, word-bounded and case-insensitively, in the
-    /// task text becomes a slot (`{1}`, `{2}`, ...) in both the steps and the intent key; if the
-    /// slotted key would not round-trip through [`match_slotted`] on the original task, or
-    /// would have no literal word, the flow is stored unslotted instead.
-    pub fn finish(self, success: bool, now_ms: u64) -> Option<Flow> {
-        if !success || self.non_recordable.is_some() {
+    /// The flow's app is the foreground app of the last step that had a target control, else
+    /// of the last step. Typed text that stands once in the request becomes a slot (`{1}`,
+    /// `{2}`, ...) in both the steps and the intent key; if the slotted key would not
+    /// round-trip through [`match_slotted`] on the original request, or would have no word
+    /// of its own, the flow is stored unslotted instead.
+    pub fn finish(self, success: bool, stamp: u64) -> Option<Flow> {
+        if !success || self.spoiled.is_some() || self.steps.is_empty() || self.is_private() {
             return None;
         }
-        let Self {
-            task_text,
-            mut steps,
-            target_app,
-            ..
-        } = self;
-        let first = steps.first()?;
-        if matches!(first.action, FlowAction::HandBack { .. })
-            || steps.len() > MAX_STEPS
-            || steps
-                .iter()
-                .all(|s| matches!(s.action, FlowAction::Wait { .. }))
-        {
-            return None;
-        }
-        let app = target_app.or_else(|| steps.last().map(|s| s.app_bundle_id.clone()))?;
-        let mut key = intent_key(&task_text);
-        if let Some((slot_key, slots)) = extract_slots(&task_text, &steps) {
-            key = slot_key;
-            for step in &mut steps {
-                if let FlowAction::Type { text, .. } = &mut step.action {
-                    if let FlowText::Literal { text: t } = text {
-                        if let Some((id, _)) = slots.iter().find(|(_, v)| v == t) {
-                            *text = FlowText::Slot { slot: *id };
-                        }
+        let typed: Vec<Option<Typed>> = self.steps.iter().map(|s| self.typed(s)).collect();
+        // Where the flow ends decides which typed texts are its slots, and the slots decide
+        // which names and pages follow a value: settled in rounds, each ending it earlier.
+        let mut cut = self.cut.unwrap_or((self.steps.len(), Why::Failed));
+        loop {
+            let kept = self.steps.get(..cut.0)?;
+            let (key, spans) = self.slots(kept, &typed);
+            let values = values_of(self.request.text(), &spans)?;
+            let own = Own::new(&key, &values);
+            let mut steps = Vec::with_capacity(kept.len() + 1);
+            let mut stopped = None;
+            for (i, step) in kept.iter().enumerate() {
+                let plan = Plan {
+                    recorder: &self,
+                    key: &key,
+                    own: &own,
+                    spans: &spans,
+                    at: i,
+                };
+                match plan.learn(step, typed.get(i).and_then(Option::as_ref)) {
+                    Ok(learned) => steps.push(learned),
+                    Err(why) => {
+                        stopped = Some((i, why));
+                        break;
                     }
                 }
             }
+            if let Some(earlier) = stopped {
+                cut = earlier;
+                continue;
+            }
+            return self.flow(stamp, key, &spans, &values, &own, steps, cut);
         }
-        if key.is_empty() {
+    }
+
+    /// Puts the learned steps together.
+    #[allow(clippy::too_many_arguments)] // one call; each is a finished part of the flow
+    fn flow(
+        &self,
+        stamp: u64,
+        key: String,
+        spans: &[(usize, usize, u32)],
+        values: &Bindings,
+        own: &Own,
+        mut steps: Vec<FlowStep>,
+        cut: (usize, Why),
+    ) -> Option<Flow> {
+        let whole = cut.0 >= self.steps.len() && self.cut.is_none();
+        let useless = steps
+            .iter()
+            .all(|s| matches!(s.action, FlowAction::Wait { .. }));
+        if key.is_empty() || useless {
             return None;
         }
+        let kept = self.steps.get(..cut.0)?;
+        let app = kept
+            .iter()
+            .rev()
+            .find(|s| s.target.is_some())
+            .or(kept.last())
+            .map(|s| s.look.screen.app_bundle_id.clone())?;
+        let trusted = whole && !self.refused;
+        let end = self.end.as_ref().filter(|_| trusted).and_then(|(end, _)| {
+            let last = self.last(&steps)?;
+            End::of(end, last, own)
+        });
+        let asks = asks(&key, &self.request)
+            || (whole
+                && self.end.as_ref().is_some_and(|(end, summary)| {
+                    let shown: Vec<Vec<String>> = end
+                        .screen
+                        .elements
+                        .iter()
+                        .flat_map(|e| [Some(e.label.as_str()), e.value.as_deref()])
+                        .flatten()
+                        .map(tokens)
+                        .collect();
+                    tells_a_number(summary, &self.request, &shown)
+                }));
+        if !whole {
+            steps.push(FlowStep {
+                fingerprint: None,
+                role: None,
+                seen: None,
+                app_bundle_id: String::new(),
+                action: FlowAction::HandBack {
+                    reason: cut.1.text().to_owned(),
+                },
+                screen_hash_before: 0,
+                place: None,
+            });
+        }
+        let takes: BTreeMap<u32, u8> = values
+            .iter()
+            .map(|(slot, v)| (*slot, self.request.value_holds(v)))
+            .filter(|(_, held)| *held != 0)
+            .collect();
+        let shown: Vec<(usize, usize)> = spans.iter().map(|(s, e, _)| (*s, *e)).collect();
+        let context = self.request.context();
         Some(Flow {
-            id: flow_id(&key, &app),
+            id: flow_id_under(&key, &app, context),
             app_bundle_id: app,
             intent_key: key,
+            request: self.request.shown(&shown),
+            context,
+            takes,
+            asks,
             steps,
+            end,
             successes: 1,
             failures: 0,
-            last_used_ms: now_ms,
+            misses: 0,
+            last_used_ms: stamp,
             retired: false,
         })
     }
-}
 
-/// Finds typed texts inside the task and returns the slotted key and `(slot, text)` pairs, or
-/// `None` when slotting is not possible or not safe.
-fn extract_slots(task_text: &str, steps: &[FlowStep]) -> Option<(String, Vec<(u32, String)>)> {
-    let mut slots: Vec<(u32, String)> = Vec::new();
-    let mut spans: Vec<(usize, usize, u32)> = Vec::new();
-    for step in steps {
-        let FlowAction::Type {
-            text: FlowText::Literal { text },
-            ..
-        } = &step.action
-        else {
-            continue;
-        };
-        if slots.iter().any(|(_, t)| t == text) || slots.len() >= MAX_SLOTS {
-            continue;
+    /// The last step that did something, as the end is read against it.
+    fn last<'a>(&'a self, steps: &'a [FlowStep]) -> Option<Last<'a>> {
+        let i = steps
+            .iter()
+            .rposition(|s| !matches!(s.action, FlowAction::Wait { .. }))?;
+        let (taken, step) = (self.steps.get(i)?, steps.get(i)?);
+        Some(Last {
+            before: &taken.look,
+            mark: step.seen.as_ref().and_then(|s| s.mark.as_ref()),
+            fingerprint: step.fingerprint,
+            role: step.role.as_ref(),
+            risky: taken.risk() != RiskCategory::None,
+        })
+    }
+
+    /// Whether the request, or what was typed for it, is private.
+    fn is_private(&self) -> bool {
+        self.request
+            .owner_texts()
+            .any(|t| is_private(t) || holds_value(t, &self.sensitive_values))
+            || self.steps.iter().any(|s| match &s.action {
+                // The request held what went into a password or code field.
+                Action::Type { text, .. } => {
+                    placeholder_key(text).is_none()
+                        && self.request.wrote(text)
+                        && self.private_field(s)
+                }
+                _ => false,
+            })
+    }
+
+    /// Whether what was typed in `step` went into a field for something private: a password
+    /// field, one named like a code or a card number, or one nobody can tell.
+    fn private_field(&self, step: &Taken) -> bool {
+        let screen = &step.look.screen;
+        match step.target.and_then(|i| screen.get(i)) {
+            Some(e) => e.secure || credential_like_field(e),
+            // No field known: taken for private when the last control used was a password
+            // field, or the screen has one and nothing is focused.
+            None => {
+                let last_secure = self
+                    .steps
+                    .iter()
+                    .take_while(|s| !std::ptr::eq(*s, step))
+                    .filter_map(|s| s.look.screen.get(s.target?))
+                    .last()
+                    .is_some_and(|e| e.secure);
+                last_secure || screen.elements.iter().any(|e| e.secure)
+            }
         }
-        let Some((start, end)) = find_span(task_text, text) else {
-            continue;
-        };
-        if spans.iter().any(|(s, e, _)| start < *e && *s < end) {
-            continue;
-        }
-        let id = u32::try_from(slots.len() + 1).ok()?;
-        slots.push((id, text.clone()));
-        spans.push((start, end, id));
     }
-    if slots.is_empty() {
-        return None;
-    }
-    let key = slotted_key(task_text, &spans)?;
-    if !is_slotted(&key) || literal_count(&key) == 0 {
-        return None;
-    }
-    let bound = match_slotted(&key, task_text)?;
-    let outer = |s: &str| s.trim_matches(|c: char| !c.is_alphanumeric()).to_owned();
-    for (id, text) in &slots {
-        if outer(bound.get(id)?) != outer(text) {
+
+    /// What `step` typed, if it typed.
+    fn typed(&self, step: &Taken) -> Option<Typed> {
+        let Action::Type { text, .. } = &step.action else {
             return None;
+        };
+        Some(if let Some(key) = placeholder_key(text) {
+            Typed::Profile(key)
+        } else if self.request.wrote(text) {
+            Typed::Owners(find_span(self.request.text(), text.trim()))
+        } else {
+            Typed::Written
+        })
+    }
+
+    /// The key of the request with the texts typed in `kept` as slots, and their places. Too
+    /// many, overlapping, or not read back as they were: no slots.
+    fn slots(&self, kept: &[Taken], typed: &[Option<Typed>]) -> (String, Vec<(usize, usize, u32)>) {
+        let text = self.request.text();
+        let mut spans: Vec<(usize, usize, u32)> = Vec::new();
+        for t in typed.iter().take(kept.len()).flatten() {
+            let Typed::Owners(Some((start, end))) = t else {
+                continue;
+            };
+            let known = spans.iter().any(|(s, e, _)| s == start && e == end);
+            let overlaps = spans.iter().any(|(s, e, _)| start < e && s < end);
+            if known || overlaps || spans.len() >= MAX_SLOTS {
+                continue;
+            }
+            let id = u32::try_from(spans.len() + 1).unwrap_or(u32::MAX);
+            spans.push((*start, *end, id));
+        }
+        let read_back = |key: &str| {
+            let values = values_of(text, &spans)?;
+            let bound = match_slotted(key, text)?;
+            let same = bound.len() == values.len()
+                && values
+                    .iter()
+                    .all(|(slot, v)| bound.get(slot).is_some_and(|b| tokens(b) == tokens(v)));
+            (same && literal_count(key) > 0).then_some(())
+        };
+        match slotted_key(text, &spans) {
+            Some(key) if !spans.is_empty() && read_back(&key).is_some() => (key, spans),
+            _ => (intent_key(text), Vec::new()),
         }
     }
-    if bound.len() != slots.len() {
-        return None;
-    }
-    Some((key, slots))
 }
 
-/// Lowercase alphanumerics only, for comparing sensitive values.
-fn alnum(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
+/// The pieces of `text` the spans cut out, by slot.
+fn values_of(text: &str, spans: &[(usize, usize, u32)]) -> Option<Bindings> {
+    spans
+        .iter()
+        .map(|(s, e, slot)| Some((*slot, text.get(*s..*e)?.to_owned())))
         .collect()
+}
+
+impl Taken {
+    fn element(&self) -> Option<&Element> {
+        self.look.screen.get(self.target?)
+    }
+
+    fn risk(&self) -> RiskCategory {
+        classify(&self.action, &self.look.screen, None)
+    }
+}
+
+/// One step of a run, with what is known of the whole request.
+struct Plan<'a> {
+    recorder: &'a Recorder,
+    key: &'a str,
+    own: &'a Own,
+    spans: &'a [(usize, usize, u32)],
+    at: usize,
+}
+
+impl Plan<'_> {
+    /// The step as it is stored, or why it is not repeated without the model.
+    fn learn(&self, step: &Taken, typed: Option<&Typed>) -> Result<FlowStep, Why> {
+        let action = self.action(step, typed)?;
+        let target = step.element();
+        let request = &self.recorder.request;
+        let after = self.after();
+        let is_owners = |text: &str| {
+            let words = tokens(text);
+            words.iter().any(|w| names_controls(w)) && request.knows_all(&words)
+        };
+        let named = target.map_or(Named::No, |e| named(e, is_owners));
+        if let Some(e) = target {
+            self.is_one_choice(step, e, named)?;
+        }
+        let mark = target.map(|e| Mark::of(&step.look, after, e, self.own, named));
+        if !mark.as_ref().is_some_and(Mark::starts_from_what_is_shown) {
+            self.is_no_counting(step, after)?;
+        }
+        let risk = step.risk();
+        let strict = matches!(step.action, Action::Type { .. }) || risk != RiskCategory::None;
+        let page = Sight::of(&step.look, self.own, strict);
+        if strict && action.acts_on_screen() && !page.tells_the_page(&step.look, self.own) {
+            return Err(Why::NoPage);
+        }
+        if matches!(
+            risk,
+            RiskCategory::Purchase | RiskCategory::Payment | RiskCategory::Delete
+        ) && !self.asked_for_is_shown()
+        {
+            return Err(Why::NotShown);
+        }
+        Ok(FlowStep {
+            fingerprint: target.map(|e| e.fingerprint),
+            role: target.map(|e| e.role.clone()),
+            app_bundle_id: step.look.screen.app_bundle_id.clone(),
+            action,
+            screen_hash_before: screen_signature(&step.look.screen),
+            place: step.place.clone(),
+            seen: Some(Seen { page, mark }),
+        })
+    }
+
+    /// The screen after this step: the one the next step was chosen on, or the last one.
+    fn after(&self) -> Option<&Look> {
+        self.recorder
+            .steps
+            .get(self.at + 1)
+            .map(|s| &s.look)
+            .or(self.recorder.end.as_ref().map(|(look, _)| look))
+    }
+
+    fn action(&self, step: &Taken, typed: Option<&Typed>) -> Result<FlowAction, Why> {
+        let request = &self.recorder.request;
+        Ok(match &step.action {
+            Action::Tap { .. } => FlowAction::Tap,
+            Action::LongPress { duration_ms, .. } => FlowAction::LongPress {
+                duration_ms: *duration_ms,
+            },
+            Action::Clear { .. } => FlowAction::Clear,
+            Action::Scroll { direction, .. } => FlowAction::Scroll {
+                direction: *direction,
+            },
+            Action::Swipe { direction, .. } => FlowAction::Swipe {
+                direction: *direction,
+            },
+            Action::PressHome => FlowAction::PressHome,
+            Action::OpenApp { app } => FlowAction::OpenApp { app: app.clone() },
+            Action::OpenUrl { url } => {
+                let owner: Vec<&str> = request.owner_texts().collect();
+                if !owner_gave_url(url, &owner) && !is_only_a_site(url) {
+                    return Err(Why::Address);
+                }
+                FlowAction::OpenUrl { url: url.clone() }
+            }
+            Action::Wait { ms } => FlowAction::Wait { ms: *ms },
+            Action::Type { text, submit, .. } => {
+                let text = match typed {
+                    Some(Typed::Profile(key)) => FlowText::Profile { key: key.clone() },
+                    _ if self.recorder.private_field(step) => return Err(Why::SecureField),
+                    _ if holds_value(text, &self.recorder.sensitive_values) || is_private(text) => {
+                        return Err(Why::SensitiveValue)
+                    }
+                    Some(Typed::Owners(place)) => {
+                        let slot = place.and_then(|(start, end)| {
+                            self.spans
+                                .iter()
+                                .find(|(s, e, _)| *s == start && *e == end)
+                                .map(|(_, _, slot)| *slot)
+                        });
+                        match slot {
+                            Some(slot) => FlowText::Slot { slot },
+                            None => FlowText::Literal { text: text.clone() },
+                        }
+                    }
+                    _ => return Err(Why::Written),
+                };
+                FlowAction::Type {
+                    text,
+                    submit: *submit,
+                }
+            }
+            Action::TapPoint { .. }
+            | Action::CallTool { .. }
+            | Action::AskUser { .. }
+            | Action::Look
+            | Action::Done { .. }
+            | Action::Fail { .. } => return Err(Why::Failed),
+        })
+    }
+
+    /// Whether the control can be told again from what is on the screen.
+    fn is_one_choice(&self, step: &Taken, e: &Element, named: Named) -> Result<(), Why> {
+        if step.look.is_twin(e) {
+            return Err(Why::Twin);
+        }
+        let texts = texts_of(&step.look, e);
+        // "The latest", "tomorrow", "the next one": what they stand for is another control
+        // tomorrow, unless the control itself is called so.
+        let moving = moving(self.key, &self.recorder.request);
+        if !moving.is_empty() {
+            let said_so = matches!(e.role, Role::Button | Role::Tab | Role::Switch)
+                && tokens(&texts[0]).iter().any(|w| moving.contains(w));
+            if !said_so {
+                return Err(Why::Moving);
+            }
+        }
+        if named != Named::No || e.role.is_text_input() {
+            return Ok(());
+        }
+        // Without a name only the place in the tree is left.
+        if texts[0].trim().is_empty() {
+            return Err(Why::Unnamed);
+        }
+        // A number the owner did not say ("Wednesday, December 23") was chosen for a reason
+        // that is not written anywhere.
+        let own_numbers: BTreeSet<String> = self
+            .recorder
+            .request
+            .owner_texts()
+            .flat_map(tokens)
+            .flat_map(|w| numbers(&w))
+            .collect();
+        let foreign = texts
+            .iter()
+            .flat_map(|t| tokens(t))
+            .filter(|w| has_number(w))
+            .any(|w| numbers(&w).iter().any(|n| !own_numbers.contains(n)));
+        if foreign {
+            return Err(Why::Unnamed);
+        }
+        Ok(())
+    }
+
+    /// Whether the step means the same from any start: not one of several presses of the same
+    /// control on one page, and not a press that happened to reach a number of the request.
+    /// (Where the value it starts from stands beside the control, that is compared instead.)
+    fn is_no_counting(&self, step: &Taken, after: Option<&Look>) -> Result<(), Why> {
+        let presses = matches!(step.action, Action::Tap { .. } | Action::LongPress { .. });
+        let drags = matches!(step.action, Action::Swipe { .. } | Action::Scroll { .. });
+        if !presses && !drags {
+            return Ok(());
+        }
+        let adjusts = step
+            .element()
+            .is_some_and(|e| matches!(e.role, Role::Slider | Role::Picker));
+        if drags && adjusts {
+            return Err(Why::Counted);
+        }
+        let next = self
+            .recorder
+            .steps
+            .iter()
+            .skip(self.at + 1)
+            .find(|s| !matches!(s.action, Action::Wait { .. }));
+        let again = presses
+            && next.is_some_and(|n| {
+                n.action.name() == step.action.name()
+                    && n.element().map(|e| e.fingerprint) == step.element().map(|e| e.fingerprint)
+                    && !step.look.left_for(&n.look)
+            });
+        let reached = presses
+            && after.is_some_and(|a| {
+                !step.look.left_for(a) && number_appeared(&step.look, a, self.own)
+            });
+        if again || reached {
+            return Err(Why::Counted);
+        }
+        Ok(())
+    }
+
+    /// Whether every word and number of the request was seen on the way so far.
+    /// What cannot be taken back is not repeated on a page that may show another thing.
+    fn asked_for_is_shown(&self) -> bool {
+        let seen: BTreeSet<u16> = self
+            .recorder
+            .steps
+            .iter()
+            .take(self.at + 1)
+            .flat_map(|s| Sight::said_on(&s.look, self.own))
+            .collect();
+        self.own.places().all(|w| seen.contains(&w))
+    }
+}
+
+/// Whether an address is only a site's start page: scheme and host, nothing the model chose
+/// behind them.
+pub(crate) fn is_only_a_site(url: &str) -> bool {
+    url.split_once("://").is_some_and(|(scheme, rest)| {
+        matches!(scheme.to_lowercase().as_str(), "https" | "http")
+            && !rest.trim_end_matches('/').contains(['/', '?', '#', '@'])
+    })
 }

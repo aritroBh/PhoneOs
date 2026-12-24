@@ -9,7 +9,7 @@ use common::*;
 use jarvis_memory::*;
 
 fn flow(task: &str, app: &str, steps: usize, last_used: u64) -> Flow {
-    let mut f = record_text_flow(task, "zzz").unwrap();
+    let mut f = record_tap_flow(task).unwrap();
     f.app_bundle_id = app.to_owned();
     while f.steps.len() > steps {
         f.steps.pop();

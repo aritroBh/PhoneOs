@@ -14,7 +14,7 @@ use common::*;
 use jarvis_memory::flow::{screen_signature, MAX_STEPS};
 use jarvis_memory::intent::{find_span, is_slotted, slotted_key, MAX_SLOTS};
 use jarvis_memory::*;
-use jarvis_proto::{Action, CompactScreen, OutcomeStatus, Role};
+use jarvis_proto::{Action, CompactScreen, Direction, OutcomeStatus, Role};
 
 /// Taps "Mom" and types each text into the message field.
 fn typed_in_order(rec: &mut Recorder, texts: &[&str]) {
@@ -62,26 +62,44 @@ fn typings(flow: &Flow) -> Vec<String> {
 // ---- what is never stored ---------------------------------------------------------------------
 
 /// The owner marked two values as sensitive: a door code and a passport number. Typing the
-/// code, or a long part of the passport number, is never stored: the replay hands back.
-/// Other text is stored as usual, a longer number that only contains the short code too.
+/// code, or a long part of the passport number, is never stored. When the request holds the
+/// value, nothing at all is learned (its words would be the flow's key); when the model had
+/// it from elsewhere, the flow ends there. Other text of the request is stored as usual, a
+/// longer number that only contains the short code too.
+///
+/// Before: the harmless texts were typed without being in the request, and stored as they
+/// were; such a text is written anew now, so the request holds them here.
 #[test]
 fn a_sensitive_value_is_never_stored_whether_it_is_short_or_typed_in_part() {
-    let hidden = ["handed back: sensitive value"];
-    for (typed, stored) in [
-        ("4821", &hidden[..]),
-        ("48-21", &hidden),
-        ("X1234567", &hidden),
-        ("my passport is x1234567.", &hidden),
-        ("123456", &hidden),
-        ("12345", &["\"12345\""]),
-        ("48219", &["\"48219\""]),
-        ("on my way", &["\"on my way\""]),
-        ("...", &["\"...\""]),
-    ] {
-        let mut rec = Recorder::new("answer mom");
+    let flow = |task: &str, typed: &str| {
+        let mut rec = Recorder::new(task);
         rec.set_sensitive_values(vec!["4821".into(), "X1234567".into()]);
         typed_in_order(&mut rec, &[typed]);
-        assert_eq!(typings(&rec.finish(true, 1).unwrap()), stored, "{typed:?}");
+        rec.finish(true, 1)
+    };
+    for (typed, sensitive) in [
+        ("4821", true),
+        ("48-21", true),
+        ("X1234567", true),
+        ("my passport is x1234567.", true),
+        ("123456", true),
+        ("12345", false),
+        ("48219", false),
+        ("on my way", false),
+    ] {
+        let held = flow(&format!("answer mom {typed}"), typed);
+        assert_eq!(
+            held.map(|f| typings(&f)),
+            (!sensitive).then(|| vec!["{1}".to_owned()]),
+            "{typed:?}"
+        );
+        let foreign = flow("answer mom", typed).unwrap();
+        let why = if sensitive {
+            "handed back: sensitive value"
+        } else {
+            "handed back: this text is written anew each time"
+        };
+        assert_eq!(typings(&foreign), [why], "{typed:?}");
     }
 }
 
@@ -100,12 +118,23 @@ fn a_session_says_why_it_cannot_be_learned() {
     assert_eq!(rec.non_recordable_reason(), Some("coordinate tap"));
 }
 
-/// The longest flow that is kept has 64 steps.
+/// The longest flow that is kept has 64 steps. (Scrolls: a text that is not in the request,
+/// as this test typed before, ends a flow.)
 #[test]
 fn a_flow_of_the_most_steps_is_learned_and_a_longer_one_is_not() {
+    let i = inbox();
     for (steps, kept) in [(MAX_STEPS, true), (MAX_STEPS + 1, false)] {
-        let mut rec = Recorder::new("answer mom");
-        typed_in_order(&mut rec, &vec!["x"; steps - 1]);
+        let mut rec = Recorder::new("scroll down to the end");
+        for _ in 0..steps {
+            rec.record(RecordedStep {
+                action: Action::Scroll {
+                    direction: Direction::Down,
+                    element: None,
+                },
+                element: None,
+                screen: &i,
+            });
+        }
         assert_eq!(rec.finish(true, 1).is_some(), kept, "{steps}");
     }
 }
@@ -169,8 +198,8 @@ fn a_loaded_log_and_store_go_on_keeping_entries() {
     assert!(!log.is_empty());
 
     let mut store: FlowStore = serde_json::from_str(r#"{"flows":[]}"#).unwrap();
-    store.upsert(record_text_flow("text mom hi", "zzz").unwrap());
-    store.upsert(record_text_flow("text mom bye", "zzz").unwrap());
+    store.upsert(record_tap_flow("text mom hi").unwrap());
+    store.upsert(record_tap_flow("text mom bye").unwrap());
     assert_eq!(store.len(), 2);
 }
 
@@ -205,17 +234,22 @@ fn the_replay_tells_the_step_it_is_at() {
 }
 
 /// A step stored without a fingerprint still finds its control by kind and label. A
-/// two-letter label is enough, one letter is not.
+/// two-letter label is enough, one letter is not. (The label is kept as a hash, so the step
+/// is recorded on the screen that shows it.)
 #[test]
 fn a_step_without_a_fingerprint_finds_its_control_by_kind_and_label() {
     for (label, found) in [("Compose", true), ("TV", true), ("+", false)] {
         let mut s = inbox();
         s.elements[3].label = label.to_owned();
+        let mut rec = Recorder::new("text mom hi");
+        rec.record(RecordedStep {
+            action: Action::Tap { element: 4 },
+            element: s.get(4),
+            screen: &s,
+        });
         let step = FlowStep {
             fingerprint: None,
-            label: label.to_owned(),
-            role: Some(Role::Button),
-            ..learned("text mom hi", &[]).steps[0].clone()
+            ..rec.finish(true, 1).unwrap().steps[0].clone()
         };
         let next = one_step(step).next(&s);
         assert_eq!(
@@ -236,19 +270,31 @@ fn typing_without_a_field_is_refused_only_when_the_focus_is_on_a_password() {
             vec![
                 el(1, Role::TextField, "Email", 301),
                 el(2, Role::SecureTextField, "Password", 302),
+                el(3, Role::StaticText, "Sign in", 303),
             ],
         );
         s.elements[1].secure = true;
         s.elements[focused].focused = true;
         s
     };
-    let step = FlowStep {
-        fingerprint: None,
-        role: None,
-        label: String::new(),
-        ..learned("text mom hi", &["hi there"]).steps[1].clone()
-    };
-    let replay = one_step(step);
+    // Learned on this page before it had a password field, with no field shown as focused.
+    let mut before = sign_in(0);
+    before.elements.remove(1);
+    before.elements[0].focused = false;
+    before.elements[1].index = 2;
+    let mut rec = Recorder::new("sign in as sam");
+    rec.record(RecordedStep {
+        action: Action::Type {
+            element: None,
+            text: "sam".into(),
+            submit: false,
+        },
+        element: None,
+        screen: &before,
+    });
+    let flow = rec.finish(true, 1).unwrap();
+    assert_eq!(flow.steps[0].fingerprint, None);
+    let replay = Replayer::new(flow, Bindings::from([(1, "sam".to_owned())]));
     assert!(matches!(
         replay.next(&sign_in(0)),
         Next::Action(Action::Type { element: None, .. })
@@ -266,10 +312,12 @@ fn typing_without_a_field_is_refused_only_when_the_focus_is_on_a_password() {
 fn a_tap_without_its_control_is_not_replayed() {
     assert!(FlowAction::Tap.needs_target() && FlowAction::Clear.needs_target());
     assert!(!FlowAction::PressHome.needs_target());
+    let mut step = serde_json::to_value(&learned("text mom hi", &[]).steps[0]).unwrap();
+    step["seen"].as_object_mut().unwrap().remove("mark");
     let step = FlowStep {
         fingerprint: None,
         role: None,
-        ..learned("text mom hi", &[]).steps[0].clone()
+        ..serde_json::from_value(step).unwrap()
     };
     assert_eq!(
         one_step(step).next(&inbox()),
@@ -318,25 +366,27 @@ fn typed_text_from_the_task_becomes_one_slot() {
 /// typed. Two separate ones can, in any order.
 #[test]
 fn slots_never_overlap() {
-    let task = "tell mom running late and dad all good";
+    // (Before: "dad all good"; "all" is a word whose meaning moves, so a run for such a
+    // request is not repeated from a list of chats.)
+    let task = "tell mom running late and dad good night";
     for (typed, key, stored) in [
         (
             ["running late", "late"],
-            "tell mom {1} and dad all good",
+            "tell mom {1} and dad good night",
             ["{1}", "\"late\""],
         ),
         (
             ["late", "running late"],
-            "tell mom running {1} and dad all good",
+            "tell mom running {1} and dad good night",
             ["{1}", "\"running late\""],
         ),
         (
-            ["running late", "all good"],
+            ["running late", "good night"],
             "tell mom {1} and dad {2}",
             ["{1}", "{2}"],
         ),
         (
-            ["all good", "running late"],
+            ["good night", "running late"],
             "tell mom {2} and dad {1}",
             ["{1}", "{2}"],
         ),
@@ -354,8 +404,10 @@ fn a_flow_has_at_most_eight_slots() {
         "milk", "eggs", "bread", "butter", "tea", "rice", "salt", "plums", "pears",
     ];
     // Other words between them each time: a slot ends at the next fixed word.
+    // (The last words are new: a list of short words alone looks like a wallet's recovery
+    // phrase, and nothing is learned from a request that holds one.)
     let task = "buy milk then eggs plus bread with butter also tea and rice besides salt \
-                after plums before pears";
+                after plums before pears for the party";
     let flow = learned(task, &names);
     let slots = typings(&flow).iter().filter(|t| t.starts_with('{')).count();
     assert_eq!(slots, MAX_SLOTS);

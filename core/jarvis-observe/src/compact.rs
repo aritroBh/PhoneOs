@@ -43,7 +43,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use jarvis_proto::{
     BarNode, CompactScreen, Element, RawInput, RawNode, Rect, Role, Screen, ScreenCues, UiNode,
@@ -79,6 +79,10 @@ struct Cand {
     group: usize,
     /// The raw node's index in the digest's node order (see [`CompactView::sources`]).
     source: u32,
+    /// The row or labelled container it sits in (see [`CompactView::rows`]).
+    row: Arc<str>,
+    /// Its identity without its place in the order (see [`CompactView::twins`]).
+    base: u64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -492,7 +496,7 @@ struct State {
     skip_text: bool,
     inherit: Option<String>,
     /// Nearest enclosing row/container label, folded into fingerprints.
-    context: Rc<str>,
+    context: Arc<str>,
 }
 
 struct Walker<'a> {
@@ -533,7 +537,7 @@ impl<'a> Walker<'a> {
                 let mut inner = st.clone();
                 if !matches!(node.role, Role::Application | Role::Window) {
                     if let Some(l) = non_empty(&node.label) {
-                        inner.context = Rc::from(l.as_str());
+                        inner.context = Arc::from(l.as_str());
                     }
                 }
                 self.descend(node, id, &inner);
@@ -608,11 +612,11 @@ impl<'a> Walker<'a> {
             sticky: true,
             group: id,
             context: if let Some(l) = non_empty(&node.label) {
-                Rc::from(l.as_str())
+                Arc::from(l.as_str())
             } else if merged.is_empty() {
                 st.context.clone()
             } else {
-                Rc::from(merged.as_str())
+                Arc::from(merged.as_str())
             },
             skip_text: st.skip_text || lend,
             inherit: if lend {
@@ -647,7 +651,7 @@ impl<'a> Walker<'a> {
             key.push_str("\u{1}c:");
             key.push_str(&st.context);
         }
-        let fingerprint = self.ordinals.assign(&node.role, &key, &self.path);
+        let (fingerprint, base) = self.ordinals.assign(&node.role, &key, &self.path);
         let secure = is_secure(node);
         let (frame, enabled, focused, selected) = match &target {
             Some(t) => (t.frame, t.enabled, t.focused, t.selected),
@@ -684,6 +688,8 @@ impl<'a> Walker<'a> {
                 .get(&addr(node))
                 .copied()
                 .unwrap_or(u32::MAX),
+            row: Arc::clone(&st.context),
+            base,
         });
     }
 }
@@ -879,6 +885,17 @@ pub struct CompactView {
     /// is a place of its own (`jarvis_safety::ScreenPlaces`); the place of an action is
     /// decided by whether its target's raw node lies inside one (`parents`/`ends`).
     pub webviews: Vec<u32>,
+    /// For each element of `screen` (by position), the text of the row or labelled container
+    /// around it, as its fingerprint holds it (empty: none). Learned routines read it to tell
+    /// whose button a button is.
+    pub rows: Vec<Arc<str>>,
+    /// The listed elements (by index, ascending) that share role, name, row and place in the
+    /// tree with another control, listed or not: only their order tells their fingerprints
+    /// apart, so on another order the same fingerprint is another control.
+    pub twins: Vec<u32>,
+    /// The raw node of the alert or sheet in front, while one is up (only its subtree is
+    /// listed then).
+    pub front: Option<u32>,
 }
 
 /// The mark of a text input's content in [`CompactView::input_marks`] (`None`: empty).
@@ -946,7 +963,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         sticky: false,
         skip_text: false,
         inherit: None,
-        context: Rc::from(""),
+        context: Arc::from(""),
     };
     walker.walk(&screen.root, &start);
     // Every reached node's fingerprint, listed or not (an input scrolled out of view keeps
@@ -1088,6 +1105,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             .iter()
             .filter_map(|k| k.kind)
             .any(|k| Some(k) != return_key.kind);
+    let ordinals = walker.ordinals;
     let mut kept: Vec<(Cand, Rect)> = walker
         .cands
         .into_iter()
@@ -1118,11 +1136,18 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut slots: Vec<Option<(Cand, Rect)>> = kept.into_iter().map(Some).collect();
     let mut elements = Vec::with_capacity(slots.len());
     let mut sources = Vec::with_capacity(slots.len());
+    let mut rows = Vec::with_capacity(slots.len());
+    let mut twins = Vec::new();
     for i in reading_order(&frames) {
         if let Some((c, frame)) = slots.get_mut(i).and_then(Option::take) {
+            let index = u32::try_from(elements.len() + 1).unwrap_or(u32::MAX);
             sources.push(c.source);
+            rows.push(c.row);
+            if ordinals.is_twin(c.base) {
+                twins.push(index);
+            }
             elements.push(Element {
-                index: u32::try_from(elements.len() + 1).unwrap_or(u32::MAX),
+                index,
                 role: c.role,
                 label: c.label,
                 value: c.value,
@@ -1209,6 +1234,9 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         inputs,
         input_marks,
         webviews,
+        rows,
+        twins,
+        front: alert.and_then(|a| index.by_addr.get(&addr(a)).copied()),
     }
 }
 /// Whether a raw node (not a web view) is content of its own for the structural-wrapper

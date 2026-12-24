@@ -1,9 +1,15 @@
 //! The learned-flow data model: a recorded sequence of UI steps keyed by intent and app.
+//!
+//! A flow holds the owner's own words (the request, and typed text that is part of it), app
+//! ids, and what the screens looked like as hashes and flags ([`crate::look`]). It never
+//! holds text from a screen or text the model wrote.
 
 use std::collections::BTreeMap;
 
 use jarvis_proto::{CompactScreen, Direction, Role};
 use serde::{Deserialize, Serialize};
+
+use crate::look::{End, Seen};
 
 /// Maximum number of steps in a recordable flow.
 pub const MAX_STEPS: usize = 64;
@@ -23,10 +29,19 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
 
 /// Deterministic flow id: FNV-1a 64 of intent key and app, as 16 hex digits.
 pub fn flow_id(intent_key: &str, app_bundle_id: &str) -> String {
-    let mut bytes = Vec::with_capacity(intent_key.len() + app_bundle_id.len() + 1);
+    flow_id_under(intent_key, app_bundle_id, None)
+}
+
+/// [`flow_id`] of a flow learned under a skill ([`Flow::context`]).
+pub(crate) fn flow_id_under(intent_key: &str, app_bundle_id: &str, context: Option<u64>) -> String {
+    let mut bytes = Vec::with_capacity(intent_key.len() + app_bundle_id.len() + 10);
     bytes.extend_from_slice(intent_key.as_bytes());
     bytes.push(0);
     bytes.extend_from_slice(app_bundle_id.as_bytes());
+    if let Some(c) = context {
+        bytes.push(0);
+        bytes.extend_from_slice(&c.to_le_bytes());
+    }
     format!("{:016x}", fnv1a64(&bytes))
 }
 
@@ -151,9 +166,11 @@ pub struct FlowStep {
     /// Role of the target control.
     #[serde(default)]
     pub role: Option<Role>,
-    /// Label of the target control (empty when none).
-    #[serde(default)]
-    pub label: String,
+    /// What the page and the target looked like. `None` for steps recorded before it was
+    /// kept: such a step is not replayed (nothing tells whether it still means the same),
+    /// unless it opens the app the flow starts in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<Seen>,
     /// Foreground app the step was recorded in.
     #[serde(default)]
     pub app_bundle_id: String,
@@ -170,6 +187,10 @@ pub struct FlowStep {
     pub place: Option<String>,
 }
 
+/// Runs in a row in which a flow did not fit, after which it is not replayed any more. It
+/// may have worked a hundred times before: an app that was redesigned does not go back.
+pub const MAX_MISSES: u32 = 3;
+
 /// A learned flow: the UI steps that completed a task once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Flow {
@@ -180,21 +201,50 @@ pub struct Flow {
     pub app_bundle_id: String,
     /// Normalised task text, possibly with `{n}` slot placeholders.
     pub intent_key: String,
+    /// The request as the owner wrote it, the values that change shown as an ellipsis: for
+    /// the owner's list of routines. Empty for flows recorded before it was kept.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub request: String,
+    /// The skill (its instructions and values, as a hash) the flow was learned under; it is
+    /// found for a run under exactly the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<u64>,
+    /// Per slot, what its values held beyond a plain phrase (a time, a number, a second
+    /// request...): another value holding more goes to the model.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub takes: BTreeMap<u32, u8>,
+    /// The request wants to be told something: the flow goes the way there and the model
+    /// reads the answer from the screen of the moment.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks: bool,
     /// Recorded steps.
     #[serde(default)]
     pub steps: Vec<FlowStep>,
+    /// What the last screen looked like. `None`: not known, so the model looks at the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<End>,
     /// Runs that completed the task (the recording run counts as one).
     #[serde(default)]
     pub successes: u32,
-    /// Runs that failed or diverged into failure.
+    /// Runs that failed or in which the flow did not fit.
     #[serde(default)]
     pub failures: u32,
-    /// Last time the flow was recorded or used, in the shell's milliseconds.
+    /// Failures since the last success (see [`MAX_MISSES`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub misses: u32,
+    /// When the flow was last recorded or used, as an order (higher is later): stamps come
+    /// from `FlowStore::next_stamp`. A run's own clock starts near zero, so its time would
+    /// say nothing beside another run's. (The name is older than that.)
     #[serde(default)]
     pub last_used_ms: u64,
     /// Set once the flow has been retired; retired flows are never replayed.
     #[serde(default)]
     pub retired: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // the signature serde asks for
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Flow {
@@ -203,8 +253,33 @@ impl Flow {
         self.successes.saturating_add(self.failures)
     }
 
-    /// True when the retirement rule applies: at least 3 uses and more failures than successes.
+    /// True when the retirement rule applies: at least 3 uses and more failures than
+    /// successes, or [`MAX_MISSES`] failures in a row.
     pub fn should_retire(&self) -> bool {
-        self.uses() >= 3 && self.failures > self.successes
+        (self.uses() >= 3 && self.failures > self.successes) || self.misses >= MAX_MISSES
+    }
+
+    /// How far the flow goes on its own: its steps before control is handed back, and
+    /// whether that is all of them. A longer way without the model compares as greater.
+    pub fn reach(&self) -> (bool, usize) {
+        let own = self
+            .steps
+            .iter()
+            .position(|s| matches!(s.action, FlowAction::HandBack { .. }))
+            .unwrap_or(self.steps.len());
+        (own == self.steps.len(), own)
+    }
+
+    /// Whether `other` takes the same steps on the same controls (what the screens looked
+    /// like beside them may differ).
+    pub(crate) fn same_way(&self, other: &Flow) -> bool {
+        self.steps.len() == other.steps.len()
+            && self.steps.iter().zip(&other.steps).all(|(a, b)| {
+                let control = |s: &FlowStep| s.seen.as_ref().and_then(Seen::control);
+                a.action == b.action
+                    && a.role == b.role
+                    && a.app_bundle_id == b.app_bundle_id
+                    && control(a) == control(b)
+            })
     }
 }
