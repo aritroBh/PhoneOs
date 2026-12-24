@@ -160,7 +160,10 @@ final class AppModel: ObservableObject {
             }
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
             modelSettingsChanged(from: oldValue)
-            if settings.connections != oldValue.connections { Task { await readToolSpecs() } }
+            if settings.connections != oldValue.connections {
+                native.ownerChanged(settings.connections)
+                Task { await readToolSpecs() }
+            }
             // The tiles speak of who was asked; nobody has asked the new runner or server yet.
             if settings.runnerKind != oldValue.runnerKind || settings.runnerBaseURL != oldValue.runnerBaseURL { runnerStatus = .unknown }
             if settings.modelBaseURL != oldValue.modelBaseURL, !modelIsOnThisPhone { modelStatus = .unknown }
@@ -751,9 +754,14 @@ final class AppModel: ObservableObject {
     }
 
     /// "Run now" on a skill's page: asks for its parameters first when it has any. Returns why
-    /// it cannot start (the owner's rules cannot be read, something else runs, no model).
+    /// it cannot start (the owner's rules cannot be read, something else runs). What a task
+    /// lacks is said on Ask, with the button for it, before anybody fills in a value.
     func runNow(_ skill: Skill) -> String? {
-        if let refusal = center.workflowRefusal ?? center.modelRefusal { return refusal.description }
+        if let refusal = center.workflowRefusal { return refusal.description }
+        guard setup.report.knownBlock(for: .task) == nil else {
+            setup.startWasBlocked(for: .task)
+            return nil
+        }
         if !skill.params.isEmpty {
             skillChoice = .arguments(task: nil, candidate: nil, skill: skill, params: skill.params)
             return nil
@@ -1836,8 +1844,8 @@ final class AppModel: ObservableObject {
     }
 
     /// While Jarvis is in front it keeps looking for its own runner, so a runner that comes up
-    /// is found without a touch and one that went is noticed. While a task runs it looks once,
-    /// when Jarvis comes to the front; the task talks to the runner itself.
+    /// is found without a touch and one that went is noticed. While a task runs it looks until
+    /// it has found the runner once; the task talks to the runner itself.
     private func watchRunner(_ on: Bool) {
         runnerWatch?.cancel()
         runnerWatch = nil
@@ -1861,7 +1869,7 @@ final class AppModel: ObservableObject {
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)
-        case .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
+        case .neverStarted, .notRunning, .silent, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
         }
         update(\.runnerStatus, to: status)
     }

@@ -54,7 +54,7 @@ public enum JarvisRunnerTiming {
     public static var serverCommand: Duration { clientCommand - margin }
 
     /// The server closes an authenticated connection that sends no request for this long,
-    /// so a connection its app abandoned does not hold the only slot. Two minutes: an
+    /// so a connection its app abandoned does not stay for good. Two minutes: an
     /// active run talks to the runner every few seconds (the lock watch polls every 3 s,
     /// unlock polls every 2 s), and the client retires its own connection after
     /// `clientIdleRetire`, before the server would, so this never cuts a connection the app
