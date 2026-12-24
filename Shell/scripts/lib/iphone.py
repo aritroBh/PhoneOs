@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """What install-on-iphone.sh has to read on a Mac: the JSON `devicectl` writes, the teams Xcode
-knows, and provisioning profiles. Everything here only reads and prints; `config` is the one
-command that writes, and it writes one file.
+knows, and provisioning profiles. Everything here only reads and prints, except `config` and
+`without`, which write the one file they name.
 
 Output is one item per line with tab-separated fields; a field with nothing in it is "-".
 
   iphone.py phones DEVICES_JSON            state  udid  name  iOS version  developer mode
   iphone.py processes PROCESSES_JSON       pid  executable path
+  iphone.py layout JSON                    the fields in a file of `devicectl`, without what they hold
   iphone.py teams                          team id  name  where it was found
   iphone.py expiry APP                     days left (one decimal)  local date and time
   iphone.py profiles APP_ID...             the profile files on this Mac made for exactly these ids
   iphone.py config FILE BUNDLE_ID TEAM     keeps the two settings in FILE (Config/Local.xcconfig)
   iphone.py setting FILE NAME              the value of NAME in FILE
+  iphone.py without PLIST KEY NEW_FILE     writes PLIST to NEW_FILE, without KEY
 
 Written for the Python that comes with the Xcode command line tools (3.9).
 """
@@ -69,6 +71,35 @@ def processes(path):
     for process in found if isinstance(found, list) else []:
         if isinstance(process, dict) and process.get("processIdentifier") and process.get("executable"):
             line(process["processIdentifier"], process["executable"])
+
+
+# Fields that hold one of a few words, or a version: their values say nothing about whose iPhone
+# it is. Everything else (names, serial numbers, addresses) stays out of `layout`.
+PLAIN = ("platform", "deviceType", "productFamily", "productType", "reality", "fidelity", "pairingState", "tunnelState", "state",
+         "transportType", "developerModeStatus", "bootState", "osVersionNumber", "jsonVersion", "outcome")
+
+
+def layout(path):
+    """Which fields Xcode writes on this Mac. It replaces some of them (Xcode 27: `properties` for
+    the three `...Properties`), and this shows by which."""
+    fields = {}
+
+    def visit(value, place):
+        if isinstance(value, dict):
+            for key, part in value.items():
+                visit(part, place + "." + key if place else key)
+        elif isinstance(value, list):
+            for part in value:
+                visit(part, place + "[]")
+        else:
+            seen = fields.setdefault(place, set())
+            if place.rsplit(".", 1)[-1] in PLAIN:
+                seen.add(str(value))
+
+    with open(path, encoding="utf-8") as f:
+        visit(json.load(f), "")
+    for place in sorted(fields):
+        line(place, ", ".join(sorted(fields[place])) or None)
 
 
 def output(*command):
@@ -180,9 +211,17 @@ def setting(path, name):
         print(values[-1])
 
 
+def without(path, key, new_file):
+    with open(path, "rb") as f:
+        content = plistlib.load(f)
+    content.pop(key, None)
+    with open(new_file, "wb") as f:
+        plistlib.dump(content, f)
+
+
 def main(arguments):
-    commands = {"phones": (phones, 1), "processes": (processes, 1), "teams": (teams, 0), "expiry": (expiry, 1),
-                "config": (config, 3), "setting": (setting, 2)}
+    commands = {"phones": (phones, 1), "processes": (processes, 1), "layout": (layout, 1), "teams": (teams, 0), "expiry": (expiry, 1),
+                "config": (config, 3), "setting": (setting, 2), "without": (without, 3)}
     if arguments and arguments[0] == "profiles" and len(arguments) > 1:
         return profiles(arguments[1:])
     if not arguments or arguments[0] not in commands or len(arguments) - 1 != commands[arguments[0]][1]:

@@ -9,8 +9,10 @@
 #                       can compile has been compiled
 #   --out DIR           where the .ipa files and logs go (default: Shell/build/device)
 #
-# Result: DIR/Jarvis-unsigned.ipa and DIR/JarvisRunner-unsigned.ipa. An unsigned .ipa does not
-# install as it is: a sideloading tool signs it with your own Apple ID (docs/INSTALL.md).
+# Result: DIR/Jarvis-unsigned.ipa and DIR/JarvisRunner-unsigned.ipa. "Unsigned" means: by
+# nobody. They do not install as they are; a sideloading tool signs them with your own Apple ID
+# (docs/INSTALL.md). They do have an ad hoc signature, one without a certificate, because such a
+# tool gives an app only the entitlements that the program asks for in its signature.
 # The runner is packed in the form that starts without Xcode: without its own copy of Apple's
 # test libraries, so that it uses the iPhone's. Both packages are checked (check-packages.py).
 #
@@ -75,21 +77,55 @@ remove_signatures() {
   done
 }
 
+# sign CODE [TARGET]: ad hoc, with what the target asks for, if anything
+# (App/TARGET/TARGET.entitlements). The build settings in that file are filled in here, because
+# Xcode did not sign: ten A's stand for the team until the signing tool puts in the real one.
+sign() {
+  local code="$1" wanted="$shell/App/${2:-}/${2:-}.entitlements" filled
+  if [ -f "$wanted" ]; then
+    filled="$(mktemp)"
+    sed -e "s/\\\$(JARVIS_BUNDLE_ID)/$bundle_id/g" -e "s/\\\$(AppIdentifierPrefix)/AAAAAAAAAA./g" "$wanted" > "$filled"
+    codesign --force --sign - --entitlements "$filled" "$code"
+    rm -f "$filled"
+  else
+    codesign --force --sign - "$code"
+  fi
+}
+
 # pack APP IPA: the layout every sideloading tool expects (Payload/<name>.app).
 pack() {
-  local app="$1" ipa="$2" stage
-  [ -d "$app" ] || die "$app was not built"
+  local built="$1" ipa="$2" stage app inner
+  [ -d "$built" ] || die "$built was not built"
   stage="$(mktemp -d)"
   mkdir -p "$stage/Payload"
-  cp -R "$app" "$stage/Payload/"
-  # project.yml keeps the test libraries out of the runner; a newer Xcode may add one it does
-  # not name. The app itself has no libraries of Xcode's.
-  if [ "$(basename "$app")" = JarvisRunner-Runner.app ]; then rm -rf "$stage/Payload/$(basename "$app")/Frameworks"; fi
-  remove_signatures "$stage/Payload/$(basename "$app")"
+  cp -R "$built" "$stage/Payload/"
+  app="$stage/Payload/$(basename "$built")"
+  remove_signatures "$app"
+  # Signed from the inside out: the signature of the app covers what is in it.
+  if [ "$(basename "$app")" = JarvisRunner-Runner.app ]; then
+    # project.yml keeps the test libraries out of the runner; a newer Xcode may add one it does
+    # not name. The app itself has no libraries of Xcode's.
+    rm -rf "$app/Frameworks"
+    # AltStore looks up a signing profile by the id of everything in PlugIns, and it has one for
+    # the runner's own id only.
+    inner="$app/PlugIns/JarvisRunner.xctest"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id.runner.xctrunner" "$inner/Info.plist"
+    sign "$inner"
+    sign "$app" JarvisRunner
+  else
+    for inner in "$app"/Frameworks/* "$app"/PlugIns/*.appex; do
+      if [ -e "$inner" ]; then sign "$inner" "$(basename "$inner" .appex)"; fi
+    done
+    sign "$app" Jarvis
+  fi
   (cd "$stage" && /usr/bin/zip -qry "$ipa" Payload)
   rm -rf "$stage"
   log "$(basename "$ipa"): $(du -h "$ipa" | cut -f1 | tr -d ' ')"
 }
+
+# The id they are built with: the owner's own when this Mac has one, else the default.
+bundle_id="$(python3 -I "$here/lib/iphone.py" setting "$shell/Config/Local.xcconfig" JARVIS_BUNDLE_ID)"
+[ -n "$bundle_id" ] || bundle_id="$(python3 -I "$here/lib/iphone.py" setting "$shell/Config/Jarvis.xcconfig" JARVIS_BUNDLE_ID)"
 
 build jarvis -scheme Jarvis -configuration Release build
 pack "$derived/Build/Products/Release-iphoneos/Jarvis.app" "$out/Jarvis-unsigned.ipa"
@@ -102,9 +138,6 @@ if [ "$with_ui_tests" -eq 1 ]; then
   build ui-tests -scheme Jarvis -configuration Debug build-for-testing
 fi
 
-# The id they were built with: the owner's own when this Mac has one, else the default.
-bundle_id="$(python3 -I "$here/lib/iphone.py" setting "$shell/Config/Local.xcconfig" JARVIS_BUNDLE_ID)"
-[ -n "$bundle_id" ] || bundle_id="$(python3 -I "$here/lib/iphone.py" setting "$shell/Config/Jarvis.xcconfig" JARVIS_BUNDLE_ID)"
 python3 -I "$here/check-packages.py" --id "$bundle_id" --project "$shell/project.yml" \
   "$out/Jarvis-unsigned.ipa" "$out/JarvisRunner-unsigned.ipa" >&2 \
   || die "the packages are not in order (list above)"
