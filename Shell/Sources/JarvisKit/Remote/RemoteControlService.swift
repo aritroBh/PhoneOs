@@ -258,8 +258,16 @@ public final class RemoteControlService {
 
     public var isOn: Bool { hub != nil }
 
-    /// The hub's clock now (what `expiresAtMs` and lockouts are measured on).
-    public func nowMs() -> UInt64 { clock() }
+    /// The hub's clock now (what `expiresAtMs` and lockouts are measured on). It counts the
+    /// time that passed and never steps back, so once the phone's clock was set back the two
+    /// differ: five minutes left would read as a day and five minutes.
+    public func nowMs() -> UInt64 { (try? hub?.clockMs()) ?? clock() }
+
+    /// A time on the hub's clock as the phone's clock shows it now.
+    private func phoneTime(_ hubMs: UInt64) -> Date {
+        let ahead = Double(nowMs()) - Double(clock())
+        return Date(timeIntervalSince1970: (Double(hubMs) - ahead) / 1_000)
+    }
 
     // MARK: - On / off
 
@@ -1022,8 +1030,8 @@ public final class RemoteControlService {
             connected[conn] = device
         }
         if case .closed = entry.event, let conn = entry.connId { connected[conn] = nil }
-        let (text, warning) = RemoteAuditText.describe(entry.event)
-        audit.append(RemoteAuditRecord(at: Date(timeIntervalSince1970: Double(entry.atMs) / 1_000),
+        let (text, warning) = RemoteAuditText.describe(entry.event, phoneTime: phoneTime)
+        audit.append(RemoteAuditRecord(at: phoneTime(entry.atMs),
                                        device: entry.deviceId.map { deviceName($0) ?? Self.shortId($0) },
                                        text: text, isWarning: warning))
     }

@@ -44,7 +44,8 @@ public struct BackupPreview: Sendable, Equatable {
     public var pastTasks: Int
     /// Past tasks in the file, those the phone has already and those without room included.
     public var pastTasksInFile: Int
-    /// What of the file is not used, one line each.
+    /// What of the file is not used, and what of it takes the place of something this phone
+    /// cannot read, one line each.
     public var notes: [String]
 
     /// Whether restoring could change anything on this phone.
@@ -227,7 +228,7 @@ public final class BackupService {
             skills: plan.skills, workflows: plan.workflows, routines: plan.routines,
             pastTasks: backup.history?.merged(into: pastTasks, capacity: historyStore.capacity).added ?? 0,
             pastTasksInFile: backup.history?.records.count ?? 0,
-            notes: BackupText.notes(backup)
+            notes: BackupText.notes(backup) + BackupText.replaced(plan)
         )
     }
 

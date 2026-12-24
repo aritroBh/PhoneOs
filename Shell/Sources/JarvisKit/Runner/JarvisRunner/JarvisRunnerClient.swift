@@ -170,8 +170,7 @@ public final class JarvisRunnerClient: PhoneRunner {
     public func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
         switch try await call(.snapshot(includeScreenshot: includeScreenshot), configuration.readTimeout) {
         case .snapshot(let snapshot): return snapshot.observation
-        case .error(let message): throw JarvisRunnerError.runnerFailed(message)
-        default: throw JarvisRunnerError.protocolError("not a snapshot")
+        case let other: throw Self.failure(other, not: "a snapshot")
         }
     }
 
@@ -183,40 +182,51 @@ public final class JarvisRunnerClient: PhoneRunner {
     /// another app is in front, or none can be read, at the moment of the gesture.
     ///
     /// Throws `CommandNotSent` when no byte of the command left this process (no key, no
-    /// connection, a program that could not prove the key). After any other error the runner
+    /// connection, a program that could not prove the key), or when the runner says that an
+    /// earlier call kept it from the phone. After any other error the runner
     /// may have carried it out: it goes on with what it began when the answer comes too late.
     public func perform(_ command: RunnerCommand, expect: CommandExpect?) async throws -> RunnerResult {
         var limit = configuration.commandTimeout
         if case .wait(let ms) = command { limit += .milliseconds(Int64(clamping: ms)) }
         switch try await call(.perform(command: command, expect: expect), limit) {
         case .performed(let result): return result
-        case .error(let message): throw JarvisRunnerError.runnerFailed(message)
-        default: throw JarvisRunnerError.protocolError("not a command result")
+        case .busy(let operation, let app, let ms): throw CommandNotSent(Self.busy(operation, app, ms))
+        case let other: throw Self.failure(other, not: "a command result")
         }
     }
 
     public func lockState() async throws -> DeviceLockState {
         switch try await call(.lockState, configuration.readTimeout) {
         case .lockState(let state): return state.deviceLockState
-        case .error(let message): throw JarvisRunnerError.runnerFailed(message)
-        default: throw JarvisRunnerError.protocolError("not a lock state")
+        case let other: throw Self.failure(other, not: "a lock state")
         }
     }
 
     public func viewerScreenshot() async throws -> CapturedScreenshot? {
         switch try await call(.viewerScreenshot, configuration.readTimeout) {
         case .viewerScreenshot(let shot): return shot?.captured
-        case .error(let message): throw JarvisRunnerError.runnerFailed(message)
-        default: throw JarvisRunnerError.protocolError("not a screenshot")
+        case let other: throw Self.failure(other, not: "a screenshot")
         }
     }
 
     public func frontBundleId() async throws -> String? {
         switch try await call(.frontBundleId, configuration.readTimeout) {
         case .frontBundleId(let id): return id
-        case .error(let message): throw JarvisRunnerError.runnerFailed(message)
-        default: throw JarvisRunnerError.protocolError("not a front app")
+        case let other: throw Self.failure(other, not: "a front app")
         }
+    }
+
+    /// What a reply means that is not the `expected` one.
+    private static func failure(_ reply: RunnerWireReply, not expected: String) -> JarvisRunnerError {
+        switch reply {
+        case .error(let message): .runnerFailed(message)
+        case .busy(let operation, let app, let ms): busy(operation, app, ms)
+        default: .protocolError("not \(expected)")
+        }
+    }
+
+    private static func busy(_ operation: String, _ app: String?, _ ms: UInt64) -> JarvisRunnerError {
+        .busy(operation: operation, app: app, since: .milliseconds(Int64(clamping: ms)))
     }
 
     /// Whether a connection is up now (for status displays; no I/O).

@@ -71,7 +71,12 @@ jobs:
       run:
         shell: bash
     steps:
+      # The branch as it is when the Mac starts, not when the run was asked for: a run can wait an
+      # hour for its Mac, and by then what it would trip over may be fixed. Which commit it was is
+      # in tested.txt, in every artifact.
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
 
       - name: Environment
         run: |
@@ -158,7 +163,7 @@ jobs:
 
       - name: Prepare the measurement (a step of the model beside the simulator)
         id: prepare
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: Shell/scripts/real-model-qa.sh prepare --part measure --model "$MODEL"
 
       # Uploaded before the first task: whatever happens later, these are safe.
