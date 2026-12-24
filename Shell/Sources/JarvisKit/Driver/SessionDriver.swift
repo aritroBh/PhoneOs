@@ -221,6 +221,9 @@ public actor SessionDriver {
         emit(.started(task))
         var event = Event.start
         var effectCount = 0
+        /// Without the polls of an unlock wait. How long that lasts is the owner's setting, and
+        /// the core keeps to it; the limit here is for a core that never comes to an end.
+        var countedEffects = 0
         var modelCalls = 0
         var outcome: Outcome?
         var timing = RunTiming()
@@ -238,6 +241,7 @@ public actor SessionDriver {
             let effect = namingTheSuspension(session.step(nowMs: coreNowMs(), event: event))
             let stepTook = wallClock.now - stepStart
             effectCount += 1
+            if case .awaitUnlock = effect {} else { countedEffects += 1 }
             currentEffectNumber = effectCount
             keepOrDropViewerFrame(answeredWith: effect)
             if parsedRunnerText { reportObservationIssue() }
@@ -261,7 +265,7 @@ public actor SessionDriver {
                 )
                 break
             }
-            if effectCount >= configuration.maxEffects {
+            if countedEffects >= configuration.maxEffects {
                 stopReason = .effectLimitReached(effectCount)
                 continue
             }

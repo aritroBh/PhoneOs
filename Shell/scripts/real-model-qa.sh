@@ -216,7 +216,7 @@ start_server() {
       tail -n 30 "$2" >&2
       return 1
     fi
-    if curl --silent --max-time 2 "$url/health" 2>/dev/null | grep -q '"ok"'; then
+    if grep -q '"ok"' <<<"$(curl --silent --max-time 2 "$url/health" 2>/dev/null)"; then
       log "llama-server ($1) answers at $url after ${waited} s"
       return 0
     fi
