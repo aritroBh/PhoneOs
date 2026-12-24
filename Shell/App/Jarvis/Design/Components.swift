@@ -144,6 +144,26 @@ private struct ButtonFace: View {
     }
 }
 
+/// For a control that starts or approves something and comes up where a finger may be on its way
+/// to another one, or tapping it for the second time (Stop, above all): it can be used only a
+/// moment after it appeared.
+private struct StrayTapGuard: ViewModifier {
+    @State private var ready = false
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(!ready)
+            .task {
+                try? await Task.sleep(for: .seconds(LaunchOptions.current.gallery.strayTapWait))
+                withMotion(Theme.fast) { ready = true }
+            }
+    }
+}
+
+extension View {
+    func strayTapGuard() -> some View { modifier(StrayTapGuard()) }
+}
+
 /// A round icon button that starts something ("Start task", "New skill"): white, 44 pt.
 /// Grey while it cannot be used. Its name comes from `accessibilityLabel`.
 struct RoundIconLabel: View {
@@ -211,6 +231,7 @@ struct SheetPage<Content: View, Buttons: View>: View {
                     .padding(.bottom, 4)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.immediately)
             buttons
         }
         .padding(.horizontal, 20)

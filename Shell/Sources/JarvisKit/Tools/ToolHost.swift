@@ -72,12 +72,15 @@ public enum ToolError: Error, Equatable, Sendable, CustomStringConvertible {
     case invalidArguments(String)
     /// The handler failed.
     case failed(String)
+    /// The tool was started, no answer came in time, and nobody knows whether it did its work or
+    /// still goes on. The core does not call it again without asking the owner.
+    case unanswered(String)
 
     public var description: String {
         switch self {
         case .unknownTool(let name): "unknown tool '\(name)'"
         case .invalidArguments(let why): "invalid arguments: \(why)"
-        case .failed(let why): why
+        case .failed(let why), .unanswered(let why): why
         }
     }
 }

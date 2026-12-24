@@ -27,6 +27,10 @@
 #                               LocalModel.open then throws NotBuiltIn. The macOS slice never
 #                               has it: `swift test` runs no model, and it would be one more
 #                               llama.cpp build of several minutes.
+#   JARVIS_DEVICE_ONLY=1        only the iPhone: one Rust build instead of up to five, and one
+#                               Rust target to install. For whoever only wants Jarvis on a phone
+#                               (Shell/scripts/install-on-iphone.sh, device-build.sh). The result
+#                               serves neither a simulator nor `swift test` on the Mac.
 #   JARVIS_SIMULATOR_ONLY=1     only the simulator of this Mac's own processor: one Rust build
 #                               instead of up to five, for a run that does nothing but simulator
 #                               tests (about 3 minutes each on a 4-core Intel Mac). The result
@@ -56,7 +60,12 @@ need_target() {
   grep -qx "$1" <<<"$installed" || die "Rust target $1 missing; run: rustup target add $1"
 }
 slices=(ios-arm64 ios-sim macos)
-if [ "${JARVIS_SIMULATOR_ONLY:-0}" = 1 ]; then
+if [ "${JARVIS_DEVICE_ONLY:-0}" = 1 ]; then
+  [ "${JARVIS_SIMULATOR_ONLY:-0}" != 1 ] || die "JARVIS_DEVICE_ONLY and JARVIS_SIMULATOR_ONLY leave nothing to build"
+  slices=(ios-arm64)
+  need_target aarch64-apple-ios
+  log "JARVIS_DEVICE_ONLY=1: only aarch64-apple-ios"
+elif [ "${JARVIS_SIMULATOR_ONLY:-0}" = 1 ]; then
   slices=(ios-sim)
   if [ "$(uname -m)" = x86_64 ]; then sim_targets=(x86_64-apple-ios); else sim_targets=(aarch64-apple-ios-sim); fi
   need_target "${sim_targets[0]}"
@@ -162,6 +171,7 @@ build_lib() {
     cargo rustc -p jarvis-ffi --lib --release --no-default-features ${features[@]+"${features[@]}"} \
     --target "$1" --crate-type staticlib >&2
   [ -f "$(lib_path "$1")" ] || die "$(lib_path "$1") was not built"
+  if [ ${#features[@]} -gt 0 ]; then log_options "$1"; fi
   log "$1: $(du -h "$(lib_path "$1")" | cut -f1 | tr -d ' ')"
 }
 
@@ -180,22 +190,40 @@ make_slice() {
     cp "${libs[0]}" "$dir/libjarvis_core_ffi.a"
   fi
 }
+# Writes what `nm` lists into $work/symbols.txt. Its exit status says nothing: some members of
+# Rust's own library hold bitcode of a newer LLVM than Xcode's, and for them it ends with an error
+# after it has listed all the others.
+symbols() {
+  xcrun nm "$@" > "$work/symbols.txt" 2> "$work/nm-errors.txt" || true
+  [ -s "$work/symbols.txt" ] || die "nm lists no symbols: $(tail -n 1 "$work/nm-errors.txt")"
+}
 # Fails when the phone's library lacks the fast instructions or Accelerate: it would work,
 # only slowly, so nothing else would notice.
 check_speed() {
   local found
-  found="$(xcrun llvm-objdump --macho -d --mattr=+dotprod,+i8mm --no-show-raw-insn "$1" \
+  # Not with --macho: that took nine minutes for this library on an Intel Mac instead of seconds.
+  found="$(xcrun llvm-objdump -d --mattr=+dotprod,+i8mm --no-show-raw-insn "$1" \
     | awk '$2 ~ /^sdot/ { sdot++ } $2 ~ /^smmla/ { smmla++ } END { print sdot + 0, smmla + 0 }')"
   log "sdot and smmla instructions in the phone's library: $found"
   case "$found" in
     0\ * | *\ 0) die "the phone's library was built without them (wanted: $phone_arch)" ;;
   esac
   # Accelerate's name for it carries a suffix (new interface, 64-bit sizes).
-  xcrun nm -u "$1" 2>/dev/null | awk '/cblas_sgemm/ { found = 1 } END { exit !found }' \
-    || die "the phone's library does not call Accelerate (cblas_sgemm)"
-  if xcrun nm "$1" 2>/dev/null | awk '/ggml_backend_metal/ { found = 1 } END { exit !found }'; then
+  symbols -u "$1"
+  grep -q cblas_sgemm "$work/symbols.txt" || die "the phone's library does not call Accelerate (cblas_sgemm)"
+  symbols "$1"
+  if grep -q ggml_backend_metal "$work/symbols.txt"; then
     die "the phone's library has llama.cpp's Metal code: iOS refuses GPU work in the background"
   fi
+}
+# Logs what CMake decided for target $1: the first thing to look at when a check fails.
+log_options() {
+  local cache
+  for cache in "$target_dir/$1"/release/build/llama-cpp-sys-2*/out/build/CMakeCache.txt \
+    "$target_dir/$1"/release/build/llama-cpp-sys-2*/*/out/build/CMakeCache.txt; do
+    [ -f "$cache" ] || continue
+    log "$1: $(grep -E '^(GGML_(BLAS|BLAS_VENDOR|ACCELERATE|METAL|CPU_KLEIDIAI|CPU_ARM_ARCH)|CMAKE_PROJECT_INCLUDE|BLAS_Accelerate_LIBRARY):' "$cache" | sed 's/:[A-Z]*=/=/' | tr '\n' ' ')"
+  done
 }
 for slice in "${slices[@]}"; do
   case "$slice" in

@@ -81,9 +81,9 @@ public final class FileMemoryStore: MemoryPersisting {
         switch readSync() {
         case .loaded(let text): return text
         case .missing: return ""
-        case .unreadable(let reason): throw MemoryStoreError.io("cannot read \(fileURL.path): \(reason)")
+        case .unreadable(let reason): throw MemoryStoreError.io("cannot read \(fileURL.lastPathComponent): \(reason)")
         case .damaged(let reason, let setAside):
-            if setAside == nil { throw MemoryStoreError.io("cannot quarantine \(fileURL.path): \(reason)") }
+            if setAside == nil { throw MemoryStoreError.io("cannot quarantine \(fileURL.lastPathComponent): \(reason)") }
             return ""
         }
     }
@@ -111,7 +111,7 @@ public final class FileMemoryStore: MemoryPersisting {
         do {
             try StoredFile.write(Data(memoryJSON.utf8), to: fileURL, files: files)
         } catch {
-            throw MemoryStoreError.io("cannot write \(fileURL.path): \(error)")
+            throw MemoryStoreError.io("cannot write \(fileURL.lastPathComponent): \(StoredFile.describe(error))")
         }
     }
 
@@ -120,7 +120,7 @@ public final class FileMemoryStore: MemoryPersisting {
         do {
             return try StoredFile.setAside(fileURL, files: files, now: now)
         } catch {
-            throw MemoryStoreError.io("cannot quarantine \(fileURL.path): \(error)")
+            throw MemoryStoreError.io("cannot quarantine \(fileURL.lastPathComponent): \(StoredFile.describe(error))")
         }
     }
 

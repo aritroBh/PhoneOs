@@ -302,12 +302,18 @@ public final class SkillLibrary: Sendable {
             for trigger in triggers {
                 for slot in SkillDraft.slots(in: trigger) where !slotNames.contains(slot) { slotNames.append(slot) }
             }
-            // Slots in the triggers become parameters; ones the owner declared before keep
-            // their description and requiredness, and declared parameters without a slot stay.
-            var params = slotNames.map { name in
-                existing?.params.first { $0.name == name } ?? SkillParam(name: name, description: "", required: true)
+            // Slots in the triggers become parameters; ones declared before keep their
+            // description and requiredness. A parameter that no slot fills any more goes with its
+            // slot: the skill would ask for it at every use, and no screen could remove it.
+            // Earlier versions kept such ones, so one that looks as it is made here (written
+            // skill, no description, required) goes too. Others were declared on purpose.
+            let made = { (name: String) in SkillParam(name: name, description: "", required: true) }
+            let oldSlots = Set((existing?.triggers ?? []).flatMap(SkillDraft.slots(in:)))
+            var params = slotNames.map { name in existing?.params.first { $0.name == name } ?? made(name) }
+            for p in existing?.params ?? [] where !slotNames.contains(p.name) && !oldSlots.contains(p.name) {
+                if existing?.kind == .written && p == made(p.name) { continue }
+                params.append(p)
             }
-            for p in existing?.params ?? [] where !params.contains(where: { $0.name == p.name }) { params.append(p) }
             let skill = Skill(
                 id: id, name: draft.name, summary: draft.summary, kind: existing?.kind ?? .written,
                 triggers: triggers, instructions: draft.instructions,
@@ -484,7 +490,7 @@ public final class SkillLibrary: Sendable {
         do {
             try StoredFile.write(Data(json.utf8), to: fileURL, files: files)
         } catch {
-            throw SkillLibraryError.io("cannot write \(fileURL.lastPathComponent): \(error)")
+            throw SkillLibraryError.io("cannot write \(fileURL.lastPathComponent): \(StoredFile.describe(error))")
         }
     }
 

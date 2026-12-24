@@ -63,6 +63,8 @@ public struct LiveRun: Sendable, Equatable {
     /// owner's words): the run view says so wherever it offers "Run again" (which starts the
     /// same words as the owner's own, on that touch).
     public var heardByVoice: Bool = false
+    /// The paired device that asked for the task (not the owner's words either).
+    public var requestedBy: String?
     public var status: Status = .standingBy
     /// The core's step counter.
     public var stepNumber: Int = 0
@@ -93,16 +95,21 @@ public struct LiveRun: Sendable, Equatable {
     private var modelChoseSinceLastAct = false
     private var lastReplyAction: String?
 
-    public init(task: String = "", maxSteps: Int = 0, skillName: String? = nil, heardByVoice: Bool = false) {
+    public init(task: String = "", maxSteps: Int = 0, skillName: String? = nil, heardByVoice: Bool = false,
+                requestedBy: String? = nil) {
         self.task = task
         self.maxSteps = maxSteps
         self.skillName = skillName
         self.heardByVoice = heardByVoice
+        self.requestedBy = requestedBy
     }
 
-    /// The mark shown beside "Run again" for a voice-started run.
-    public var voiceMark: String? {
-        heardByVoice ? "Started by voice. If you tap Run again, Jarvis takes the words as yours." : nil
+    /// Beside "Run again" when the words were not the owner's own: that touch makes them so,
+    /// and Jarvis then asks less before it types them.
+    public var runAgainMark: String? {
+        if heardByVoice { return "Started by voice. If you tap Run again, Jarvis takes the words as yours." }
+        if let requestedBy { return "Asked for by \(requestedBy). If you tap Run again, Jarvis takes the words as yours." }
+        return nil
     }
 
     public var isRunning: Bool {
@@ -164,7 +171,8 @@ public struct LiveRun: Sendable, Equatable {
         case .started(let spec):
             let budget = maxSteps
             let skill = skillName
-            self = LiveRun(task: spec.text, maxSteps: budget, skillName: skill, heardByVoice: spec.voice)
+            let device = spec.remote ? requestedBy ?? "a paired device" : nil
+            self = LiveRun(task: spec.text, maxSteps: budget, skillName: skill, heardByVoice: spec.voice, requestedBy: device)
             status = .driving
         case .effect(let effect, _):
             switch effect {

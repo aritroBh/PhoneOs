@@ -11,6 +11,7 @@
 enum GalleryScreens {
     private static let slow = "-jarvis-demo-slow"
     private static let examples = "-jarvis-seed-examples"
+    private static let longTexts = "-jarvis-seed-long-texts"
     /// What the setup finds (`SetupFixture`), and the first run on top.
     private static func setup(_ fixture: String) -> [String] { ["-jarvis-setup", fixture] }
     private static let firstRunFlag = "-jarvis-first-run"
@@ -26,7 +27,7 @@ enum GalleryScreens {
     ]
 
     static let run: [GalleryScreen] = [
-        .start("approval-first-use", with: [slow], .tap("ask.suggestion.0"), .wait("confirm.approve")),
+        .start("approval-first-use", with: [slow], .tap("ask.suggestion.0"), .ready("confirm.approve")),
         .then("run-working", .tap("confirm.approve"), .wait("run.step.1")),
         .then("run-done", pages: true, .wait("run.status")),
         .then("run-done-elements", .tap("run.view.elements"), .wait("run.sight")),
@@ -39,7 +40,7 @@ enum GalleryScreens {
     ]
 
     static let questions: [GalleryScreen] = [
-        .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete")),
+        .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete"), .ready("confirm.approve")),
         .then("approval-full-screen", .tap("confirm.preview"), .wait("confirm.preview.close")),
         .then("run-declined", .tap("confirm.preview.close"), .tap("confirm.decline"), .wait("run.status")),
         .start("question", .type("Ask me which network to turn off", into: "ask.composer"), .tap("ask.send"), .wait("question.text")),
@@ -54,6 +55,9 @@ enum GalleryScreens {
         .then("skill-delete", .tap("skill.detail.delete"), .waitName("Delete this skill?")),
         .start("skill-values", with: [examples], .tab("Skills"), .tap("skills.row.send-the-shopping-list"), .tap("skill.detail.run"), .wait("skill.args.title")),
         .start("skill-editor", pages: true, .tab("Skills"), .tap("skills.new"), .wait("skill.edit.name")),
+        .start("skill-editor-question", with: ["-jarvis-seed-remote-device", "-jarvis-remote-starts", slow], .tab("Skills"), .tap("skills.new"),
+               .tap("qa.remoteStarts"), .ready("confirm.approve")),
+        .then("skill-editor-while-running", .tap("confirm.approve"), .wait("run.bar.stop")),
         .start("skill-editor-error", .tab("Skills"), .tap("skills.new"), .bar("Save"), .wait("skill.edit.error.name")),
     ]
 
@@ -61,9 +65,11 @@ enum GalleryScreens {
         .start("workflows-none", .tab("Workflows"), .wait("workflows.empty")),
         .start("workflows", with: [examples], pages: true, .tab("Workflows"), .wait("workflows.row.goodnight")),
         .then("workflow-details", pages: true, .tap("workflows.row.goodnight"), .wait("workflow.detail.name")),
-        .then("workflow-question", .tap("workflow.detail.run"), .wait("yesno.yes")),
-        .then("workflow-approval", .tap("yesno.yes"), .wait("confirm.approve")),
+        .then("workflow-question", .tap("workflow.detail.run"), .ready("yesno.yes")),
+        .then("workflow-approval", .tap("yesno.yes"), .ready("confirm.approve")),
         .then("workflow-done", pages: true, .tap("confirm.approve"), .wait("workflow.run.status")),
+        .start("workflow-long-question", with: [longTexts], .tab("Workflows"), .tapFirst("workflows.row."), .tap("workflow.detail.run"), .ready("yesno.yes")),
+        .then("workflow-long-notification", pages: true, .tap("yesno.yes"), .wait("workflow.run.status")),
         .start("workflow-warning", with: [examples], pages: true, .tab("Workflows"), .tap("workflows.row.weekly-review"), .wait("workflow.detail.warnings")),
     ]
 
@@ -83,8 +89,18 @@ enum GalleryScreens {
 
     static let control: [GalleryScreen] = [
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
+        .start("control-voice-on", with: ["-jarvis-voice-scripted-long"], .tab("Control"), .turnOn("voice.wakeWord"), .show("voice.listenInBackground")),
+        .start("control-not-saved", with: ["-jarvis-seed-unreadable-rules"], .tab("Control"), .tapSwitch("rules.firstUse"), .show("rules.unsaved")),
         .start("about", .tab("Control"), .tap("control.about"), .wait("about.title")),
         .then("about-licence", .tap("about.part.aead"), .wait("about.licence.text")),
+    ]
+
+    /// Playground: the short test over simulated parts, and there is no runner.
+    static let phoneTest: [GalleryScreen] = [
+        .start("phone-test", pages: true, .tab("Control"), .tap("control.phoneTest"), .wait("phoneTest.title")),
+        .then("phone-test-runner", pages: true, .tap("phoneTest.start"), .waitText("phoneTest.instruction.title", contains: "runner")),
+        .then("phone-test-home-screen", .tap("phoneTest.leaveOut"), .waitText("phoneTest.instruction.title", contains: "Home Screen")),
+        .then("phone-test-done", pages: true, .tap("phoneTest.leaveOut"), .wait("phoneTest.done.title")),
     ]
 
     static let connections: [GalleryScreen] = [
@@ -187,5 +203,5 @@ enum GalleryScreens {
 
     /// Every list, in the order of the contact sheet.
     static let all: [GalleryScreen] = firstRun + setupNotices + setupPages + ask + run + questions + skills + workflows + workflowEditor + apps + control
-        + connections + models + backup + remote + controller + activityAndAway
+        + phoneTest + connections + models + backup + remote + controller + activityAndAway
 }

@@ -66,6 +66,8 @@ public actor RunnerServer {
     private let configuration: Configuration
     private let onEvent: @Sendable (Event) -> Void
     private let clock: @Sendable () -> UInt64
+    /// What this runner says about itself in every snapshot.
+    private let facts: (@Sendable () -> RunnerFacts)?
     private var active: (any RunnerByteStream)?
     /// Which accepted connection `active` is (each gets the next number), so a serving task
     /// that ends after its connection was already let go never clears a newer one.
@@ -76,16 +78,18 @@ public actor RunnerServer {
     private var stopped = false
 
     /// `clock`: milliseconds of the uptime clock the app reads too (`RunnerUptimeClock.nowMs`;
-    /// tests pass their own).
+    /// tests pass their own). `facts`: added to the notes of every snapshot.
     public init(
         runner: any PhoneRunner,
         key: Redacted<Data>,
         random: any RandomSource,
         configuration: Configuration = Configuration(),
         onEvent: @escaping @Sendable (Event) -> Void = { _ in },
-        clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs
+        clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
+        facts: (@Sendable () -> RunnerFacts)? = nil
     ) {
         self.runner = runner
+        self.facts = facts
         self.key = key
         self.random = random
         self.configuration = configuration
@@ -164,7 +168,17 @@ public actor RunnerServer {
         var idleWatchdog: Task<Void, Never>?
         defer { idleWatchdog?.cancel() }
         do {
-            while let bytes = try await connection.read() {
+            // The read that was open while the last request was carried out.
+            var ahead: Task<Data?, any Error>?
+            serving: while true {
+                let next: Data?
+                if let reading = ahead {
+                    ahead = nil
+                    next = try await reading.value
+                } else {
+                    next = try await connection.read()
+                }
+                guard let bytes = next else { break }
                 for event in try channel.receive(bytes: bytes, nowMs: clock()) {
                     switch event {
                     case .send(let out):
@@ -178,7 +192,16 @@ public actor RunnerServer {
                     case .request(let id, _, let request): // not_after: checked by the core channel on receipt
                         idle.busy(true, nowMs: clock())
                         onEvent(.request(request.operationName))
-                        let reply = await answer(request)
+                        // One read stays open meanwhile: on the phone a stream learns only from
+                        // a read that its peer is gone (the owner pressed Stop, the app was
+                        // closed). Then nobody waits for this call: it is given up and the next
+                        // client gets the slot, not "busy" until a wait of ten seconds is over.
+                        let reading = ahead ?? Task { try await connection.read() }
+                        ahead = reading
+                        let answering = Task { await self.answer(request) }
+                        Task { if (try? await reading.value) == nil { answering.cancel() } }
+                        let reply = await answering.value
+                        if answering.isCancelled { break serving }
                         try await connection.write(try channel.reply(requestId: id, reply: reply))
                         idle.busy(false, nowMs: clock())
                     }
@@ -260,14 +283,15 @@ public actor RunnerServer {
 
     /// Carries out one request against the runner, within its deadline.
     private func answer(_ request: RunnerWireRequest) async -> RunnerWireReply {
-        let runner = runner
+        let (runner, facts) = (runner, facts)
         let name = configuration.runnerName
         switch request {
         case .hello:
             return .hello(protocolVersion: runnerProtocolVersion(), runner: name)
         case .snapshot(let includeScreenshot):
             return await deadlined(.observe, configuration.readDeadline) {
-                let observation = try await runner.snapshot(includeScreenshot: includeScreenshot)
+                var observation = try await runner.snapshot(includeScreenshot: includeScreenshot)
+                if let facts { observation.notes.append(facts().note) }
                 guard let wire = RunnerWireSnapshot(observation) else {
                     return .error(message: "the runner read a text tree; Jarvis's runner serves typed trees only")
                 }

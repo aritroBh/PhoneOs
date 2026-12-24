@@ -66,6 +66,7 @@ struct WorkflowsView: View {
             set: { editing = $0?.draft }
         )) { item in
             WorkflowEditorView(initial: item.draft)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -93,7 +94,7 @@ struct WorkflowsView: View {
 struct ScheduleNote: View {
     var body: some View {
         Label {
-            Text("Times only work while Jarvis is open. For one that always works, make an automation in the Shortcuts app that runs “Run Jarvis workflow”.")
+            Text("Times only work while Jarvis is open. For one that always works, make an automation in the Shortcuts app that runs “Run Jarvis workflow”. With both, it still runs only once.")
                 .font(Theme.meta)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -118,8 +119,20 @@ private struct EditingWorkflow: Identifiable {
 private struct WorkflowCard: View {
     @EnvironmentObject private var model: AppModel
     var workflow: Workflow
+    /// Why the switch went back.
+    @State private var error: String?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Theme.gapSmall) {
+            row
+            if let error { InlineError(text: error, identifier: "workflows.error.\(workflow.id)") }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private var row: some View {
         HStack(alignment: .center, spacing: Theme.gap) {
             NavigationLink {
                 WorkflowDetailView(workflowID: workflow.id)
@@ -141,7 +154,7 @@ private struct WorkflowCard: View {
             .accessibilityIdentifier("workflows.row.\(workflow.id)")
             Toggle(isOn: Binding(
                 get: { workflow.enabled },
-                set: { on in _ = model.setWorkflowEnabled(on, id: workflow.id) }
+                set: { on in error = model.setWorkflowEnabled(on, id: workflow.id) }
             )) {
                 Text(workflow.name)
             }
@@ -150,9 +163,6 @@ private struct WorkflowCard: View {
             .accessibilityLabel(workflow.name)
             .accessibilityIdentifier("workflows.toggle.\(workflow.id)")
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
     }
 }
 
@@ -174,17 +184,6 @@ private struct NextRunLabel: View {
                 }
             }
         }
-    }
-}
-
-/// "today 5:30 PM", "tomorrow 7:00 AM", "Friday 8:00 AM".
-enum NextRunText {
-    static func format(minutes: UInt32, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let date = now.addingTimeInterval(Double(minutes) * 60)
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDate(date, inSameDayAs: now) { return "today \(time)" }
-        if calendar.isDateInTomorrow(date) { return "tomorrow \(time)" }
-        return "\(date.formatted(.dateTime.weekday(.wide))) \(time)"
     }
 }
 
@@ -397,7 +396,7 @@ struct WorkflowDetailView: View {
         .toolbar {
             if let workflow {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit") { editing = WorkflowDraft(workflow: workflow) }
+                    Button("Edit") { editing = WorkflowDraft(workflow: workflow, skills: model.skillList) }
                         .accessibilityIdentifier("workflow.detail.edit")
                 }
             }
@@ -407,6 +406,7 @@ struct WorkflowDetailView: View {
             set: { editing = $0?.draft }
         )) { item in
             WorkflowEditorView(initial: item.draft)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -554,12 +554,17 @@ struct WorkflowEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: WorkflowDraft
+    /// What the form opened with: as long as nothing was changed, a swipe closes it.
+    @State private var initial: WorkflowDraft
     @State private var error: WorkflowLibraryError?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
+    /// Saved, and on its way out: a second tap on Save would make a second workflow.
+    @State private var isSaved = false
 
     init(initial: WorkflowDraft) {
         _draft = State(initialValue: initial)
+        _initial = State(initialValue: initial)
     }
 
     private func message(for field: WorkflowField) -> String? {
@@ -620,9 +625,6 @@ struct WorkflowEditorView: View {
                     WarningList(warnings: warnings, identifier: "workflow.edit.warnings")
                 }
             }
-            // A step added while the keyboard is up can appear under it: dragging the form
-            // down puts the keyboard away.
-            .scrollDismissesKeyboard(.interactively)
             .screenBackground()
             .navigationTitle(draft.id == nil ? "New workflow" : "Edit workflow")
             .navigationBarTitleDisplayMode(.inline)
@@ -638,6 +640,7 @@ struct WorkflowEditorView: View {
             }
         }
         .presentationBackground(Theme.ground)
+        .interactiveDismissDisabled(draft != initial)
     }
 
     @ViewBuilder private var triggerEditor: some View {
@@ -696,8 +699,10 @@ struct WorkflowEditorView: View {
     }
 
     private func save() {
+        guard !isSaved else { return }
         switch model.saveWorkflow(draft) {
         case .success:
+            isSaved = true
             error = nil
             dismiss()
         case .failure(let failure):
@@ -746,7 +751,7 @@ private struct SkillChoices: View, Equatable {
     let skills: [Skill]
     let selected: String
     let prefix: String
-    let choose: (String) -> Void
+    let choose: (Skill) -> Void
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.selected == b.selected && a.prefix == b.prefix && a.skills == b.skills
@@ -755,7 +760,7 @@ private struct SkillChoices: View, Equatable {
     var body: some View {
         FlowLayout(spacing: 6) {
             ForEach(skills, id: \.id) { skill in
-                ChoiceChip(title: skill.name, selected: selected == skill.id, identifier: "\(prefix).\(skill.id)") { choose(skill.id) }
+                ChoiceChip(title: skill.name, selected: selected == skill.id, identifier: "\(prefix).\(skill.id)") { choose(skill) }
             }
         }
     }
@@ -863,7 +868,7 @@ private struct StepEditor: View {
                 Text("There are no skills yet. Make one in Skills.").font(Theme.meta).foregroundStyle(Theme.textTertiary)
             }
             SkillChoices(skills: model.skillList, selected: step.wrappedValue.skillId, prefix: id(index, "skill")) {
-                step.wrappedValue.skillId = $0
+                step.wrappedValue.choose($0)
             }
             .equatable()
             if let skill = model.skillList.first(where: { $0.id == step.wrappedValue.skillId }) {
@@ -916,7 +921,7 @@ struct WorkflowRunView: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         .screenBackground()
-        .ownerPrompts(active: model.showingWorkflowRun && !model.showingRun)
+        .ownerPrompts(active: model.covers.shown == .workflow)
     }
 
     @ViewBuilder private func content(_ progress: WorkflowRunner.Progress) -> some View {

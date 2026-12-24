@@ -119,6 +119,7 @@ struct RestorePresenter: ViewModifier {
         content
             .sheet(item: $shown) { restore in
                 RestoreSheet(restore: restore)
+                    .runBehindSheet()
                     .environmentObject(model)
                     .preferredColorScheme(.dark)
             }
