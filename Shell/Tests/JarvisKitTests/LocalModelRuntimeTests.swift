@@ -12,10 +12,11 @@ private final class RuntimeHarness: Sendable {
     let sleep = ManualSleep()
     let runtime: LocalModelRuntime
 
-    init(_ name: String, memory: Int64? = nil, isBuiltIn: Bool = true, answer: @escaping FakeEngine.Answer = { _ in "reply" }) throws {
+    init(_ name: String, memory: Int64? = nil, isBuiltIn: Bool = true, answer: @escaping FakeEngine.Answer = { _ in "reply" },
+         endless: @escaping @Sendable (LocalRequest) -> Bool = { _ in false }) throws {
         directory = scratchDirectory(name)
         model = try Self.file("small", in: directory)
-        engine = FakeEngine(isBuiltIn: isBuiltIn, answer: answer)
+        engine = FakeEngine(isBuiltIn: isBuiltIn, answer: answer, endless: endless)
         runtime = LocalModelRuntime(engine: engine, memory: FakeMemory(available: memory), idle: .seconds(300),
                                     sleep: { [sleep] in try await sleep.sleep($0) })
     }
@@ -407,10 +408,10 @@ struct LocalModelStressTests {
     @Test("one model at a time, every reply to its own request, no call stopped for another, and nothing stays loaded")
     func anythingAtOnce() async throws {
         // Up to 0.3 ms for a reply, on the model's own thread: long enough to be stopped in it.
-        let h = try RuntimeHarness("stress") { request in
+        let h = try RuntimeHarness("stress", answer: { request in
             usleep(UInt32(request.user.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF } % 300))
             return "reply to \(request.user)"
-        }
+        }, endless: { $0.user.hasSuffix("endless") })
         defer { h.cleanUp() }
         let models = [h.model, try RuntimeHarness.file("other", in: h.directory)]
         for round in 0..<20 {
@@ -464,16 +465,24 @@ struct LocalModelStressTests {
         }
         #expect(h.runtime.isInUse(model.entry.id))
         for step in 0..<Int.random(in: 0..<4, using: &luck) {
-            let words = "\(name)/\(step)"
+            let kind = Int.random(in: 0..<6, using: &luck)
+            let words = "\(name)/\(step)" + (kind == 0 ? "/endless" : "")
             let call = Task { try await provider.generate(request(words)) }
-            guard Int.random(in: 0..<3, using: &luck) == 0 else {
+            if kind > 1 {
                 #expect(try await call.value == "reply to \(words)")
                 continue
             }
-            for _ in 0..<Int.random(in: 0..<20, using: &luck) { await Task.yield() }
+            if kind == 0 {
+                // Surely stopped halfway: this reply never comes by itself.
+                try await waitUntil { h.engine.requests.contains { $0.user == words } }
+            } else {
+                // At any moment: before it begins, in the middle, after its end.
+                for _ in 0..<Int.random(in: 0..<20, using: &luck) { await Task.yield() }
+            }
             call.cancel()
             do {
                 #expect(try await call.value == "reply to \(words)", "it was quicker than the stop")
+                #expect(kind == 1, "an endless reply ended")
             } catch {
                 #expect(error is CancellationError, "\(words): \(error)")
             }

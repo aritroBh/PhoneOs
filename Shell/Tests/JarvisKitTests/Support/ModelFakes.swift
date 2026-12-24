@@ -316,8 +316,12 @@ final class FakeEngine: LocalModelEngine {
     private let answer: Answer
     /// While closed, every reply is held (it ends when opened or stopped).
     let gate = Gate()
+    /// Replies that never come: such a call ends only by being stopped.
+    fileprivate let isEndless: @Sendable (LocalRequest) -> Bool
 
-    init(isBuiltIn: Bool = true, suitsProcessor: Bool = true, answer: @escaping Answer = { _ in #"{"action":"look"}"# }) {
+    init(isBuiltIn: Bool = true, suitsProcessor: Bool = true, answer: @escaping Answer = { _ in #"{"action":"look"}"# },
+         endless: @escaping @Sendable (LocalRequest) -> Bool = { _ in false }) {
+        isEndless = endless
         self.isBuiltIn = isBuiltIn
         self.suitsProcessor = suitsProcessor
         self.answer = answer
@@ -363,11 +367,11 @@ final class FakeEngine: LocalModelEngine {
             condition.unlock()
         }
 
-        /// Waits while the gate is closed; false when `stopped` said to end first.
-        fileprivate func pass(unless stopped: () -> Bool) -> Bool {
+        /// Waits while the gate is closed, or for ever; false when `stopped` said to end first.
+        fileprivate func pass(never: Bool, unless stopped: () -> Bool) -> Bool {
             condition.lock()
             defer { condition.unlock() }
-            while closed.withLock({ $0 }) {
+            while never || closed.withLock({ $0 }) {
                 if stopped() { return false }
                 _ = condition.wait(until: Date(timeIntervalSinceNow: 0.01))
             }
@@ -396,7 +400,7 @@ private final class FakeLoadedModel: LoadedModel {
         engine.state.withLock { $0.alive -= 1 }
     }
 
-    private func running<T>(_ body: () throws -> T) throws -> T {
+    private func running<T>(endless: Bool = false, _ body: () throws -> T) throws -> T {
         engine.noteThread()
         engine.state.withLock { $0.began += 1 }
         call.withLock { $0 = false }
@@ -404,7 +408,7 @@ private final class FakeLoadedModel: LoadedModel {
             call.withLock { $0 = nil }
             engine.state.withLock { $0.ended += 1 }
         }
-        guard engine.gate.pass(unless: { call.withLock { $0 == true } }) else { throw LocalModelError.Cancelled }
+        guard engine.gate.pass(never: endless, unless: { call.withLock { $0 == true } }) else { throw LocalModelError.Cancelled }
         return try body()
     }
 
@@ -415,7 +419,7 @@ private final class FakeLoadedModel: LoadedModel {
 
     func generate(request: LocalRequest) throws -> LocalReply {
         engine.state.withLock { $0.requests.append(request) }
-        return try running {
+        return try running(endless: engine.isEndless(request)) {
             LocalReply(text: try engine.reply(to: request), promptTokens: 700, reusedTokens: 600, replyTokens: 20,
                        promptMs: 1_000, replyMs: 2_000, stop: .endOfReply)
         }
