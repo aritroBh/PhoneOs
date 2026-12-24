@@ -8,6 +8,7 @@ struct AskView: View {
     @State private var text = ""
     @FocusState private var composerFocused: Bool
     @State private var showingActivity = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     /// Tasks to offer: the demo tasks in playground mode, else recent distinct tasks.
     private var suggestions: [String] {
@@ -43,13 +44,19 @@ struct AskView: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
+                    // Large text: a long transcript is taller than what is left above the
+                    // composer, so it scrolls with the page.
+                    if let transcript = model.voiceTranscript, textSize.isAccessibilitySize {
+                        VoiceTranscriptRow(transcript: transcript)
+                    }
                     VStack(alignment: .leading, spacing: Theme.gap) {
-                        Text("What should I take off your hands?")
+                        Text("What should Jarvis do?")
                             .font(Theme.largeTitle)
                             .tracking(Theme.largeTitleTracking)
                             .foregroundStyle(Theme.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("ask.prompt")
-                        Text("Jarvis reads the screen as text, taps and types for you, and stops to ask before anything risky.")
+                        Text("Jarvis taps and types in your apps for you. Before anything risky it stops and asks.")
                             .font(Theme.body)
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -62,9 +69,8 @@ struct AskView: View {
                             }
                             .foregroundStyle(Theme.textPrimary)
                             if model.settingsNeedReview {
-                                Button("I have reviewed my rules") { model.acknowledgeRulesReview() }
-                                    .font(Theme.rowTitle)
-                                    .foregroundStyle(Theme.textPrimary)
+                                Button("I have checked my rules") { model.acknowledgeRulesReview() }
+                                    .buttonStyle(SecondaryButtonStyle())
                                     .accessibilityIdentifier("ask.rulesReviewed")
                             }
                         }
@@ -99,7 +105,7 @@ struct AskView: View {
                 .padding(.top, 32)
                 .padding(.bottom, 24)
             }
-            if let transcript = model.voiceTranscript {
+            if let transcript = model.voiceTranscript, !textSize.isAccessibilitySize {
                 VoiceTranscriptRow(transcript: transcript)
                     .padding(.horizontal, Theme.gutter)
                     .padding(.bottom, Theme.gapSmall)
@@ -110,14 +116,18 @@ struct AskView: View {
     }
 
     private var header: some View {
-        HStack {
-            Text("Jarvis")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-            Spacer()
-            StatusPill(status: model.live.status)
-            HeaderButton(icon: .away, label: "Away mode", identifier: "ask.away") { model.requestAway() }
-            HeaderButton(icon: .history, label: "Activity", identifier: "ask.history") { showingActivity = true }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Jarvis")
+                    .font(.system(.headline, weight: .bold))
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer()
+                if !textSize.isAccessibilitySize { StatusPill(status: model.live.status) }
+                HeaderButton(icon: .away, label: "Away mode", identifier: "ask.away") { model.requestAway() }
+                HeaderButton(icon: .history, label: "Activity", identifier: "ask.history") { showingActivity = true }
+            }
+            // Large text: the status needs the whole width.
+            if textSize.isAccessibilitySize { StatusPill(status: model.live.status) }
         }
         .padding(.leading, 20)
         .padding(.trailing, 10)
@@ -129,14 +139,15 @@ struct AskView: View {
         return Button {
             model.start(task)
         } label: {
-            HStack(spacing: Theme.gap) {
+            TextAndTrailing {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(task).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                    Text(learned ? "Runs without the model" : "Jarvis works it out on screen")
+                    Text(learned ? "Jarvis has done this before: it goes faster" : "Jarvis finds the way by itself")
                         .font(Theme.meta)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                Spacer(minLength: 8)
+                .multilineTextAlignment(.leading)
+            } trailing: {
                 Chip(text: learned ? "Learned" : "New",
                      foreground: learned ? Theme.primaryText : Theme.textSoft,
                      fill: learned ? Theme.primaryFill : Theme.raisedHigh)
@@ -152,48 +163,58 @@ struct AskView: View {
     }
 
     private var composer: some View {
-        HStack(spacing: Theme.gapSmall) {
-            TextField("", text: $text, prompt: Text("Ask Jarvis to do something").foregroundColor(Theme.textTertiary))
-                .font(.system(size: 16))
+        // Large text: the words get the whole width, the buttons a line of their own.
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4)) : AnyLayout(HStackLayout(spacing: Theme.gapSmall))
+        return layout {
+            TextField("", text: $text, prompt: Text("Type a task").foregroundColor(Theme.textTertiary))
+                .font(Theme.field)
                 .foregroundStyle(Theme.textPrimary)
                 .focused($composerFocused)
                 .submitLabel(.go)
                 .onSubmit(send)
                 .padding(.leading, 14)
-                .frame(minHeight: Theme.minTarget)
+                .frame(maxWidth: .infinity, minHeight: Theme.minTarget)
+                .contentShape([.interaction, .accessibility], Rectangle())
+                .onTapGesture { composerFocused = true }
                 .accessibilityLabel("Task for Jarvis")
                 .accessibilityIdentifier("ask.composer")
-            if model.voiceAvailable {
-                // Push to talk: tap to listen, tap again to end the request. The transcript
-                // then waits on the row above for Start.
-                let listening = model.voicePhase == .listening
-                Button { model.toggleTalk() } label: {
-                    Image.decorative(listening ? .stop : .microphone, size: Theme.iconStandard)
-                        .foregroundStyle(listening ? Theme.primaryText : Theme.textSoft)
-                        .frame(width: Theme.minTarget, height: Theme.minTarget)
-                        .background(Circle().fill(listening ? Theme.primaryFill : Theme.raisedHigh))
+            HStack(spacing: Theme.gapSmall) {
+                if model.voiceAvailable {
+                    // Push to talk: tap to listen, tap again to end the request. The transcript
+                    // then waits on the row above for Start.
+                    let listening = model.voicePhase == .listening
+                    Button { model.toggleTalk() } label: {
+                        RoundIconLabel(icon: listening ? .stop : .microphone, filled: listening)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isRunning)
+                    .accessibilityLabel(listening ? "Stop listening" : "Speak a task")
+                    .accessibilityIdentifier("ask.mic")
                 }
-                .buttonStyle(.plain)
-                .disabled(model.isRunning)
-                .accessibilityLabel(listening ? "Stop listening" : "Speak a task")
-                .accessibilityIdentifier("ask.mic")
+                Button(action: send) { RoundIconLabel(icon: .send) }
+                    .buttonStyle(.plain)
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || model.isRunning)
+                    .accessibilityLabel("Start task")
+                    .accessibilityIdentifier("ask.send")
             }
-            Button(action: send) {
-                Image.decorative(.send, size: Theme.iconStandard)
-                    .foregroundStyle(Theme.primaryText)
-                    .frame(width: Theme.minTarget, height: Theme.minTarget)
-                    .background(Circle().fill(Theme.primaryFill))
-            }
-            .buttonStyle(.plain)
-            .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || model.isRunning)
-            .accessibilityLabel("Start task")
-            .accessibilityIdentifier("ask.send")
         }
-        .padding(.horizontal, 6)
-        .frame(height: Theme.composerHeight)
-        .modifier(Bezeled(fill: Theme.surface, radius: Theme.radiusComposer, stroke: Theme.controlBezel))
+        .padding(6)
+        .frame(minHeight: Theme.composerHeight)
+        .modifier(Bezeled(fill: Theme.surface, radius: Theme.radiusComposer, stroke: Theme.fieldBezel))
         .padding(.horizontal, Theme.gutter)
         .padding(.bottom, 14)
+        // Opened from a control or the Lock Screen widget: ready to type. Right after the app
+        // or a cover came up the field does not take the focus yet, so it is asked again.
+        .task(id: model.askWantsKeyboard) {
+            guard model.askWantsKeyboard else { return }
+            showingActivity = false
+            for _ in 0..<20 where !composerFocused {
+                composerFocused = true
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            model.askWantsKeyboard = false
+        }
     }
 
     private func send() {
@@ -233,55 +254,35 @@ struct SkillChoiceSheet: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.gutter) {
-            switch choice {
-            case .choose(let task, let candidates, let workflows):
-                chooser(task: task, candidates: candidates, workflows: workflows)
-            case .arguments(let task, _, let skill, let params):
-                arguments(task: task, skill: skill, params: params)
-            }
+        switch choice {
+        case .choose(let task, let candidates, let workflows):
+            chooser(task: task, candidates: candidates, workflows: workflows)
+        case .arguments(let task, _, let skill, let params):
+            arguments(task: task, skill: skill, params: params)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 28)
-        .padding(.bottom, 12)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.sheet)
-        .presentationCornerRadius(Theme.radiusSheet)
     }
 
-    @ViewBuilder
     private func chooser(task: String, candidates: [SkillCandidate], workflows: [Workflow]) -> some View {
-        Chip(text: workflows.isEmpty ? "Which skill?" : "Which one?", icon: .skills, foreground: Theme.textSoft, fill: Theme.raisedHigh)
-        Text(workflows.isEmpty && candidates.count > 1 ? "“\(task)” fits more than one skill." : "“\(task)” could mean more than one thing.")
-            .font(Theme.question)
-            .foregroundStyle(Theme.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("skill.choice.title")
-        ScrollView {
+        SheetPage {
+            Chip(text: workflows.isEmpty ? "Which skill?" : "Which one?", icon: .skills, foreground: Theme.textSoft, fill: Theme.raisedHigh)
+            Text(workflows.isEmpty && candidates.count > 1 ? "“\(task)” fits more than one skill." : "“\(task)” could mean more than one thing.")
+                .font(Theme.question)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("skill.choice.title")
             VStack(spacing: Theme.gapSmall) {
                 ForEach(workflows, id: \.id) { workflow in
                     Button {
                         model.choose(workflow: workflow)
                     } label: {
-                        HStack(spacing: Theme.gap) {
+                        ChoiceRow(title: workflow.name,
+                                  detail: "Workflow · \(workflow.steps.count) \(workflow.steps.count == 1 ? "step" : "steps")") {
                             Image.decorative(.workflows, size: Theme.iconProminent)
                                 .foregroundStyle(Theme.textSoft)
                                 .frame(width: Theme.rowTile, height: Theme.rowTile)
                                 .modifier(Bezeled(fill: Theme.raisedHigh, radius: Theme.radiusElement + 2))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(workflow.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                                Text("Workflow · \(workflow.steps.count) \(workflow.steps.count == 1 ? "step" : "steps")")
-                                    .font(Theme.meta)
-                                    .foregroundStyle(Theme.textSecondary)
-                            }
-                            Spacer(minLength: 8)
-                            Image.decorative(.chevronRight, size: Theme.iconCompact).foregroundStyle(Theme.textTertiary)
                         }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 60)
-                        .card()
-                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("skill.choice.workflow.\(workflow.id)")
@@ -290,55 +291,42 @@ struct SkillChoiceSheet: View {
                     Button {
                         model.choose(candidate, for: task)
                     } label: {
-                        HStack(spacing: Theme.gap) {
+                        ChoiceRow(title: candidate.skill.name, detail: "“\(candidate.match.matchedTrigger)”") {
                             SkillKindTile(kind: candidate.skill.kind, size: Theme.rowTile)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(candidate.skill.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                                Text("“\(candidate.match.matchedTrigger)”")
-                                    .font(Theme.mono)
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 8)
-                            Image.decorative(.chevronRight, size: Theme.iconCompact).foregroundStyle(Theme.textTertiary)
                         }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 60)
-                        .card()
-                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("skill.choice.\(candidate.id)")
                 }
             }
+        } buttons: {
+            Button("Just do what I said") { model.runWithoutSkill(task) }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("skill.choice.plain")
         }
-        Button("Just do what I said") { model.runWithoutSkill(task) }
-            .buttonStyle(SecondaryButtonStyle())
-            .accessibilityIdentifier("skill.choice.plain")
     }
 
-    @ViewBuilder
     private func arguments(task: String?, skill: Skill, params: [SkillParam]) -> some View {
-        Chip(text: skill.name, icon: .skills, foreground: Theme.textSoft, fill: Theme.raisedHigh)
-        Text(params.count == 1 ? "One more thing" : "A few more things")
-            .font(Theme.question)
-            .foregroundStyle(Theme.textPrimary)
-            .accessibilityIdentifier("skill.args.title")
-        ScrollView {
+        SheetPage {
+            Chip(text: skill.name, icon: .skills, foreground: Theme.textSoft, fill: Theme.raisedHigh)
+            Text(params.count == 1 ? "Jarvis needs one more detail" : "Jarvis needs a few more details")
+                .font(Theme.question)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("skill.args.title")
             VStack(alignment: .leading, spacing: Theme.gap) {
                 ForEach(params, id: \.name) { param in
+                    let name = param.description.isEmpty ? param.name.capitalized : param.description
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(param.description.isEmpty ? param.name : param.description)
+                        Text(name)
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textSecondary)
-                        TextField("", text: Binding(get: { values[param.name] ?? "" }, set: { values[param.name] = $0 }),
-                                  prompt: Text(param.name).foregroundColor(Theme.textTertiary))
-                            .font(.system(size: 16))
-                            .foregroundStyle(Theme.textPrimary)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: Theme.composerHeight)
-                            .modifier(Bezeled(fill: Theme.surface, radius: Theme.radiusButton, stroke: Theme.controlBezel))
-                            .accessibilityLabel(param.description.isEmpty ? param.name : param.description)
+                            .accessibilityHidden(true)
+                        TextField("", text: Binding(get: { values[param.name] ?? "" }, set: { values[param.name] = $0 }))
+                            .font(Theme.field)
+                            .fieldBox(radius: Theme.radiusField)
+                            .accessibilityLabel(name)
                             .accessibilityIdentifier("skill.arg.\(param.name)")
                     }
                 }
@@ -346,15 +334,41 @@ struct SkillChoiceSheet: View {
                     InlineError(text: error, identifier: "skill.args.error")
                 }
             }
+        } buttons: {
+            AdaptiveStack {
+                Button("Cancel") { model.skillChoice = nil }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("skill.args.cancel")
+                Button("Run") { error = model.submitArguments(choice, values: values) }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("skill.args.run")
+            }
         }
+    }
+}
+
+/// One thing to choose in Ask's sheet: a tile, its name, a line on what it is.
+private struct ChoiceRow<Tile: View>: View {
+    var title: String
+    var detail: String
+    @ViewBuilder var tile: Tile
+
+    var body: some View {
         HStack(spacing: Theme.gap) {
-            Button("Cancel") { model.skillChoice = nil }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityIdentifier("skill.args.cancel")
-            Button("Run") { error = model.submitArguments(choice, values: values) }
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("skill.args.run")
+            tile
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                Text(detail).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 8)
+            Image.decorative(.chevronRight, size: Theme.iconCompact).foregroundStyle(Theme.textTertiary)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 60)
+        .card()
+        .contentShape(Rectangle())
     }
 }
 
@@ -389,12 +403,8 @@ private struct VoiceTranscriptRow: View {
                 // phone) and scrolls past that.
                 TextField("", text: $text, axis: .vertical)
                     .lineLimit(1...Self.maxLines)
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.textPrimary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: Theme.minTarget)
-                    .modifier(Bezeled(fill: Theme.surface, radius: Theme.radiusButton, stroke: Theme.controlBezel))
+                    .font(Theme.field)
+                    .fieldBox(radius: Theme.radiusField)
                     .accessibilityLabel("What Jarvis heard")
                     .accessibilityIdentifier("voice.transcript.text")
                 if text.count > Self.countFrom {
@@ -403,7 +413,7 @@ private struct VoiceTranscriptRow: View {
                         .foregroundStyle(text.count > Self.maxChars ? Theme.textPrimary : Theme.textTertiary)
                         .accessibilityIdentifier("voice.transcript.count")
                 }
-                HStack(spacing: Theme.gap) {
+                AdaptiveStack {
                     Button("Discard") { model.discardVoiceTranscript() }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("voice.transcript.discard")

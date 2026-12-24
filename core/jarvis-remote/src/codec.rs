@@ -402,4 +402,20 @@ mod tests {
         r.push(&1u32.to_be_bytes()).unwrap();
         assert_eq!(r.next_record(), Err(RecordError::Malformed));
     }
+
+    /// A peer whose every packet ends in the middle of a record keeps bytes in the buffer for
+    /// ever; what was read is still given back, so the buffer stays small.
+    #[test]
+    fn a_stream_that_always_ends_mid_record_does_not_grow_the_buffer() {
+        let rec = encode_record(Kind::Data, &[7; 100]);
+        let (head, tail) = rec.split_at(50);
+        let mut r = RecordReader::new();
+        r.push(head).unwrap();
+        for _ in 0..1_000 {
+            r.push(tail).unwrap();
+            r.push(head).unwrap();
+            assert_eq!(r.next_record().unwrap().unwrap().payload, [7; 100]);
+            assert!(r.buf.len() <= 2 * rec.len(), "{}", r.buf.len());
+        }
+    }
 }

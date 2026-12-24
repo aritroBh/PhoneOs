@@ -59,7 +59,7 @@ private struct AwayExplanation: View {
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionLabel(text: "What it costs")
+                        SectionLabel(text: "Before you turn it on")
                         VStack(spacing: 0) {
                             ForEach(Array(AwayModeCopy.costs.enumerated()), id: \.offset) { index, cost in
                                 if index > 0 { Divider().overlay(Theme.bezel).padding(.leading, Theme.gutter) }
@@ -81,14 +81,14 @@ private struct AwayExplanation: View {
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionLabel(text: "Option")
+                        SectionLabel(text: "If you like")
                         ProximityRow()
                             .card()
                     }
 
-                    Text("To leave Away mode, touch and hold the black screen for 2 seconds. Jarvis does not listen for a wake word yet.")
-                        .font(Theme.meta)
-                        .foregroundStyle(Theme.textTertiary)
+                    Text("To leave Away mode, touch and hold the black screen for 2 seconds.")
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.textSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 20)
@@ -144,13 +144,13 @@ private struct AwayBlackScreen: View {
                 HStack(spacing: 6) {
                     StatusDot(color: model.isRunning ? Theme.tally : Theme.textTertiary, pulsing: false)
                     Text(model.isRunning ? "Away mode · Jarvis is working" : "Away mode · Standing by")
-                        .font(Theme.awayStatus)
-                        .foregroundStyle(Theme.textTertiary)
+                        .font(Theme.meta.weight(.medium))
                 }
-                Text(AwayModeCopy.exitHint)
-                    .font(Theme.meta)
-                    .foregroundStyle(Theme.textTertiary.opacity(0.7))
+                Text(AwayModeCopy.exitHint).font(Theme.meta)
             }
+            .foregroundStyle(Theme.textSecondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 20)
             .padding(.bottom, 40)
             .opacity(statusVisible ? 1 : 0)
             .accessibilityHidden(true)
