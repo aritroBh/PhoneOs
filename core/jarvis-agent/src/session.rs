@@ -206,6 +206,9 @@ const REPEAT_FINAL: u32 = 5;
 const SAME_LAYOUT: f64 = 0.75;
 /// App deny-list hits after which the session is blocked.
 const MAX_APP_DENIALS: u32 = 2;
+/// Commands in a row that may be refused by a lock and count as "nothing happened" (decided
+/// again after the unlock, at no cost). One: the phone locks by itself when nobody touches it.
+const MAX_LOCK_REFUSALS: u32 = 1;
 /// Approved actions not carried out because the screen changed after the approval, after
 /// which the session ends `Failed`: a screen that keeps changing must not keep the owner
 /// answering prompts until the step budget runs out (a harmless step between prompts
@@ -627,6 +630,9 @@ pub struct Session {
     locked_total_ms: u64,
     /// Waits for an unlock in this session.
     lock_waits: u32,
+    /// Commands in a row that the runner refused because the phone was locked, with none
+    /// carried out between them (see [`MAX_LOCK_REFUSALS`]).
+    lock_refusals: u32,
     /// A lock, or a runner that never answered, left some action's result unknown: the
     /// recording is not trustworthy, so no learned flow is saved from this session.
     result_unknown: bool,
@@ -901,6 +907,7 @@ impl Session {
             locked_total_ms: 0,
             lock_waits: 0,
             result_unknown: false,
+            lock_refusals: 0,
             stale_approvals: 0,
             incoming_source: ScreenSource::Typed,
             act: TypedState::default(),
@@ -1465,6 +1472,9 @@ impl Session {
             };
             return self.interrupt(now, state, LockSignal::Reply, false);
         }
+        if result.ok && !matches!(pending.action, Action::Wait { .. }) {
+            self.lock_refusals = 0;
+        }
         if result.is_stale() {
             return self.runner_stale(&pending, fresh);
         }
@@ -1916,8 +1926,15 @@ impl Session {
                     self.record_failure(&pending, prompt::RESULT_RETURN_LOCKED);
                     (Resume::Decide, None)
                 } else if fresh && !by_event {
-                    // The runner refused the action's first command: nothing happened.
-                    self.set_aside(&pending, prompt::RESULT_LOCK_NOT_DONE);
+                    self.lock_refusals = self.lock_refusals.saturating_add(1);
+                    if self.lock_refusals > MAX_LOCK_REFUSALS {
+                        // Every unlock is followed by a lock. It may be what the action does
+                        // (a "Lock Screen" tile), and then it happened each time.
+                        self.locked_result(&pending, prompt::RESULT_LOCK_UNKNOWN);
+                    } else {
+                        // The runner refused the action's first command: nothing happened.
+                        self.set_aside(&pending, prompt::RESULT_LOCK_NOT_DONE);
+                    }
                     (Resume::Decide, None)
                 } else {
                     self.locked_result(&pending, prompt::RESULT_LOCK_UNKNOWN);
