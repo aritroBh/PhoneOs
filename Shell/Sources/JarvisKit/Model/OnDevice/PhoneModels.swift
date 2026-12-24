@@ -155,7 +155,10 @@ public final class PhoneModels {
             return "Apple's model cannot be used. \(availability.words) Or choose another model in \(Self.place)."
         case .onDevice:
             if let problem = engineProblem ?? library.problem { return problem }
-            if let id = settings.onDeviceModel, library.usable(id) != nil { return nil }
+            if let id = settings.onDeviceModel, library.usable(id) != nil {
+                guard let item = library.items.first(where: { $0.id == id }), let obstacle = item.obstacle else { return nil }
+                return "\(item.entry.name) cannot run on this iPhone. \(obstacle) Choose a smaller model in \(Self.place)."
+            }
             return notUsable(settings.onDeviceModel)
         }
     }

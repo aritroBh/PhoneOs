@@ -223,7 +223,7 @@ struct ModelView: View {
                     .foregroundStyle(Theme.textSoft)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("model.apple.state")
-                Text("It also runs on this iPhone. Jarvis has not been tested with it, and iOS limits how often an app may ask it while another app is in front.")
+                Text("It also runs on this iPhone. Jarvis has not been tested with it, and iOS lets an app that is not in front ask it only a few times: a longer task can stop halfway.")
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -365,6 +365,16 @@ private struct ModelCard: View {
                         .accessibilityLabel("Download of \(item.entry.name)")
                 }
             }
+            if let obstacle = item.obstacle {
+                Label {
+                    Text("Cannot run on this iPhone. \(obstacle)").font(Theme.meta).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image.decorative(.warningOutline, size: Theme.iconCompact)
+                }
+                .foregroundStyle(Theme.warning)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("model.obstacle.\(id)")
+            }
             if case .failed(let why) = item.state { InlineError(text: why, identifier: "model.failure.\(id)") }
             if let message { InlineError(text: message, identifier: "model.message.\(id)") }
             buttons
@@ -386,8 +396,13 @@ private struct ModelCard: View {
         .accessibilityIdentifier("model.row.\(id)")
     }
 
+    /// (A model that cannot run here can only be got rid of.)
     @ViewBuilder private var buttons: some View {
         switch item.state {
+        case .notInstalled where item.obstacle != nil:
+            EmptyView()
+        case .failed where item.obstacle != nil, .paused where item.obstacle != nil:
+            if item.arrivedBytes > 0 { cancel }
         case .notInstalled:
             download("Download")
         case .failed:
@@ -420,7 +435,7 @@ private struct ModelCard: View {
                     .buttonStyle(SecondaryButtonStyle(foreground: Theme.errorText))
                     .accessibilityLabel("Delete \(item.entry.name)")
                     .accessibilityIdentifier("model.delete.\(id)")
-                if !isChosen {
+                if !isChosen, item.obstacle == nil {
                     Button("Use") { model.chooseModel(id) }
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityLabel("Use \(item.entry.name)")

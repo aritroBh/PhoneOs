@@ -117,6 +117,17 @@ final class ModelUITests: QATestCase {
         waitForState("Installed", of: first, in: app)
     }
 
+    /// A model that iOS can never give the memory for is shown with that reason, not offered.
+    @MainActor
+    func testAModelThatDoesNotFitIsNotOffered() {
+        let app = launch(["-jarvis-model-little-memory"])
+        openModels(in: app)
+        let why = element("model.obstacle.\(first)", in: app)
+        require(why, "why it cannot run", in: app)
+        XCTAssertTrue(why.label.contains("It needs 5 MB of memory, and iOS gives Jarvis 4 MB here."), why.label)
+        XCTAssertFalse(app.buttons["model.download.\(first)"].exists, "a model that cannot run is offered")
+    }
+
     /// Without a model a task is refused before anything happens, with what to do; with one it
     /// starts.
     @MainActor

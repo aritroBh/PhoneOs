@@ -256,6 +256,26 @@ struct ModelDownloadRulesTests {
         #expect(why.contains("could not find out how much space is free"))
     }
 
+    @Test("a model that needs more memory than iOS ever gives Jarvis is shown with that reason and not fetched")
+    func tooLarge() async throws {
+        // `modelEntry` needs 1,000,000 bytes.
+        let h = LibraryHarness("too-large", memoryLimit: 999_999)
+        defer { h.cleanUp() }
+        await h.library.start()
+        #expect(h.item()?.obstacle == "It needs 1 MB of memory, and iOS gives Jarvis 1 MB here.")
+        #expect(await h.library.download(h.entry.id)
+            == .refused("Small cannot run on this iPhone. It needs 1 MB of memory, and iOS gives Jarvis 1 MB here."))
+        #expect(h.transfer.started.isEmpty && h.state() == .notInstalled)
+
+        for limit in [1_000_000, nil] as [Int64?] {
+            let fits = LibraryHarness("fits", memoryLimit: limit)
+            defer { fits.cleanUp() }
+            await fits.library.start()
+            #expect(fits.item()?.obstacle == nil)
+            #expect(await fits.library.download(fits.entry.id) == .started)
+        }
+    }
+
     @Test("mobile data: nothing starts, the size is named, and the consent goes into every request")
     func mobileData() async throws {
         let h = LibraryHarness("mobile-data", network: .limited)

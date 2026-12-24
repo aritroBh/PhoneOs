@@ -92,6 +92,7 @@ enum GalleryScreens {
         .then("model-tried", .tap("model.try"), .show("model.try.result")),
         .then("model-delete", .tap("model.delete.\(model)"), .waitName("Delete Test model one?")),
         .start("model-mobile-data", with: ["-jarvis-model-mobile-data"], .tab("Control"), .tap("control.model"), .tap("model.download.\(model)"), .waitName("Use mobile data?")),
+        .start("model-too-large", with: ["-jarvis-model-little-memory"], .tab("Control"), .tap("control.model"), .show("model.obstacle.\(model)")),
         .start("ask-no-model", with: ["-jarvis-model-needed"], .tap("ask.suggestion.0"), .wait("ask.setupError")),
     ]
 

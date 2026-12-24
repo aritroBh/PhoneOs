@@ -34,15 +34,20 @@ public struct ModelItem: Sendable, Equatable, Identifiable {
     public let arrivedBytes: Int64
     /// The download goes on by itself when this comes.
     public let waitsFor: ModelWait?
+    /// Why it cannot run on this phone at all, in the owner's words: then it is not offered
+    /// for download, and no task starts on it.
+    public let obstacle: String?
 
     public var id: String { entry.id }
 
-    public init(entry: LocalModelEntry, isOwnFile: Bool, state: ModelState, arrivedBytes: Int64 = 0, waitsFor: ModelWait? = nil) {
+    public init(entry: LocalModelEntry, isOwnFile: Bool, state: ModelState, arrivedBytes: Int64 = 0, waitsFor: ModelWait? = nil,
+                obstacle: String? = nil) {
         self.entry = entry
         self.isOwnFile = isOwnFile
         self.state = state
         self.arrivedBytes = arrivedBytes
         self.waitsFor = waitsFor
+        self.obstacle = obstacle
     }
 }
 
@@ -88,6 +93,8 @@ struct WrongModelFile: Error, Equatable {}
 /// - **Nothing starts without a touch.** `download` is called by a button only. What the
 ///   library does by itself is go on with a download the owner started: after the
 ///   connection dropped, and after Jarvis was closed and opened again.
+/// - **What cannot run is not fetched.** A model that needs more memory than iOS ever gives
+///   Jarvis on this phone is shown with that reason and refused.
 /// - **Mobile data is asked for.** On a limited network `download` starts nothing and names
 ///   the size; every request without the owner's consent also forbids the system to use such
 ///   a network, so a phone that leaves the Wi-Fi waits.
@@ -132,6 +139,8 @@ public final class ModelLibrary {
     private let transfer: any ModelTransferring
     private let storage: any ModelStorage
     private let network: any ModelNetworkReading
+    /// The most memory iOS lets Jarvis have (the same for as long as it runs); nil: unknown.
+    private let memoryLimit: Int64?
     private let pieceBytes: Int64
     /// An injected pause (tests); nil sleeps on the continuous clock.
     private let sleep: (@Sendable (Duration) async throws -> Void)?
@@ -192,19 +201,21 @@ public final class ModelLibrary {
 
     public convenience init(files: ModelFiles, catalog: [LocalModelEntry] = LocalModelCatalog.standard,
                             transfer: any ModelTransferring, storage: any ModelStorage = VolumeStorage(),
-                            network: any ModelNetworkReading) {
-        self.init(files: files, catalog: catalog, transfer: transfer, storage: storage, network: network,
+                            network: any ModelNetworkReading, memory: any ModelMemoryReading = UnknownMemory()) {
+        self.init(files: files, catalog: catalog, transfer: transfer, storage: storage, network: network, memory: memory,
                   pieceBytes: ModelPiecePlan.pieceBytes, sleep: nil)
     }
 
     /// `pieceBytes` and `sleep` are seams for tests.
     init(files: ModelFiles, catalog: [LocalModelEntry], transfer: any ModelTransferring, storage: any ModelStorage,
-         network: any ModelNetworkReading, pieceBytes: Int64, sleep: (@Sendable (Duration) async throws -> Void)? = nil) {
+         network: any ModelNetworkReading, memory: any ModelMemoryReading = UnknownMemory(), pieceBytes: Int64,
+         sleep: (@Sendable (Duration) async throws -> Void)? = nil) {
         self.files = files
         self.catalog = catalog
         self.transfer = transfer
         self.storage = storage
         self.network = network
+        memoryLimit = memory.limitBytes()
         self.pieceBytes = pieceBytes
         self.sleep = sleep
         (orders, orderSink) = AsyncStream.makeStream(of: Order.self)
@@ -359,6 +370,7 @@ public final class ModelLibrary {
         }
         if checking.contains(id) { return .started }
         if index.installed[id] != nil { return .refused("\(entry.name) is already installed.") }
+        if let obstacle = obstacle(to: entry) { return .refused("\(entry.name) cannot run on this iPhone. \(obstacle)") }
         if let other = index.downloads.first(where: { $0.key != id && !$0.value.paused }) {
             return .refused("\(other.value.entry.name) is being downloaded. Pause it first: one model downloads at a time.")
         }
@@ -784,6 +796,12 @@ public final class ModelLibrary {
         return "There is not enough free space. \(name) needs \(ModelSize.words(need)), and \(ModelSize.words(free)) is free."
     }
 
+    /// Why `entry` can never run here; nil when it may.
+    private func obstacle(to entry: LocalModelEntry) -> String? {
+        guard let memoryLimit, memoryLimit < entry.memoryBytes else { return nil }
+        return "It needs \(ModelSize.words(entry.memoryBytes)) of memory, and iOS gives Jarvis \(ModelSize.words(memoryLimit)) here."
+    }
+
     private func writeIndex() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -813,11 +831,12 @@ public final class ModelLibrary {
             let download = index.downloads[entry.id]
             let waits = download?.paused == false && !checking.contains(entry.id) ? download.flatMap(wait(of:)) : nil
             // An installed file keeps its own record, also when the catalog moved on.
-            return ModelItem(entry: index.installed[entry.id]?.entry ?? entry, isOwnFile: false, state: state(of: entry.id),
-                             arrivedBytes: download == nil ? 0 : arrived[entry.id] ?? 0, waitsFor: waits)
+            let shown = index.installed[entry.id]?.entry ?? entry
+            return ModelItem(entry: shown, isOwnFile: false, state: state(of: entry.id),
+                             arrivedBytes: download == nil ? 0 : arrived[entry.id] ?? 0, waitsFor: waits, obstacle: obstacle(to: shown))
         }
         for (id, installed) in index.installed.sorted(by: { $0.key < $1.key }) where !catalog.contains(where: { $0.id == id }) {
-            rows.append(ModelItem(entry: installed.entry, isOwnFile: installed.isOwnFile, state: .installed))
+            rows.append(ModelItem(entry: installed.entry, isOwnFile: installed.isOwnFile, state: .installed, obstacle: obstacle(to: installed.entry)))
         }
         let now = Published(items: rows, problem: problem, notice: notice, isImporting: isImporting)
         guard now != published else { return }

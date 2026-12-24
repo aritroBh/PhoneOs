@@ -40,15 +40,17 @@ public enum ScriptedModels {
     }
 
     /// The whole feature over scripted ends, with its files in `directory`. `network`: what
-    /// the phone says it has. `step`: the pause between two parts of a download.
+    /// the phone says it has. `littleMemory`: iOS gives Jarvis less than the files need (5 MB
+    /// each). `step`: the pause between two parts of a download.
     @MainActor
-    public static func phoneModels(directory: URL, network: ModelNetwork = .open, step: Duration = .milliseconds(250),
-                                   apple: (any AppleModelSource)? = nil) -> PhoneModels {
+    public static func phoneModels(directory: URL, network: ModelNetwork = .open, littleMemory: Bool = false,
+                                   step: Duration = .milliseconds(250), apple: (any AppleModelSource)? = nil) -> PhoneModels {
         let files = ModelFiles(directory: directory)
         let library = ModelLibrary(
             files: files, catalog: [first.entry, second.entry],
             transfer: ScriptedTransfer(files: files, contents: [first, second], step: step),
-            storage: VolumeStorage(), network: FixedNetwork(network), pieceBytes: 400_000
+            storage: VolumeStorage(), network: FixedNetwork(network), memory: FixedMemory(limit: littleMemory ? 4_000_000 : nil),
+            pieceBytes: 400_000
         )
         return PhoneModels(library: library, runtime: LocalModelRuntime(engine: ScriptedEngine()),
                            apple: apple ?? SwitchedOffAppleModel())
@@ -135,6 +137,13 @@ struct FixedNetwork: ModelNetworkReading {
     init(_ network: ModelNetwork) { self.network = network }
     func current() async -> ModelNetwork { network }
     func changes() -> AsyncStream<ModelNetwork> { AsyncStream { _ in } }
+}
+
+/// A limit that never changes.
+struct FixedMemory: ModelMemoryReading {
+    let limit: Int64?
+    func availableBytes() -> Int64? { limit }
+    func limitBytes() -> Int64? { limit }
 }
 
 /// Opens any file and gives every request the same answer after a moment.

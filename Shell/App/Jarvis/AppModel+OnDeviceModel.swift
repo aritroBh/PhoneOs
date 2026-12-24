@@ -44,12 +44,14 @@ extension AppModel {
             // No network and no model: two small files, made in this process. A download takes
             // about 2 s, with the slow demo phone about 30 s (to look at it, and to stop it).
             return ScriptedModels.phoneModels(directory: paths.models, network: launch.modelOnMobileData ? .limited : .open,
+                                              littleMemory: launch.modelLittleMemory,
                                               step: launch.gallery.demoSlow ? .seconds(3) : .milliseconds(250))
         }
         let files = ModelFiles(directory: paths.models)
+        let memory = ProcessMemory()
         return PhoneModels(
-            library: ModelLibrary(files: files, transfer: ModelDownloader.session(files: files), network: PhoneNetwork()),
-            runtime: LocalModelRuntime(engine: CoreLocalEngine(), memory: ProcessMemory()),
+            library: ModelLibrary(files: files, transfer: ModelDownloader.session(files: files), network: PhoneNetwork(), memory: memory),
+            runtime: LocalModelRuntime(engine: CoreLocalEngine(), memory: memory),
             apple: AppleModel()
         )
     }

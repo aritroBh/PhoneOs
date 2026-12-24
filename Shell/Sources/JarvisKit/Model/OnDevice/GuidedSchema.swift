@@ -123,11 +123,11 @@ public indirect enum GuidedSchema: Sendable, Equatable {
         return fields.filter { !passedOver.contains($0.key) } == ["type": "object"]
     }
 
-    /// The order the model writes them in: the thought first (it is worth nothing after the
-    /// decision), then the action's name, then its fields. A JSON object has no order of its
-    /// own.
+    /// The order the model writes them in, which is the order it decides in: the thought (it is
+    /// worth nothing after the decision), the action's name, the element, and the text only
+    /// when its field is settled. A JSON object has no order of its own; the rest is by name.
     private static func inWritingOrder(_ names: some Sequence<String>) -> [String] {
-        let first = ["thought", "action"]
+        let first = ["thought", "action", "element", "text"]
         return names.sorted {
             (first.firstIndex(of: $0) ?? first.count, $0) < (first.firstIndex(of: $1) ?? first.count, $1)
         }

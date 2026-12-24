@@ -40,6 +40,9 @@ struct LaunchOptions {
     /// `-jarvis-model-mobile-data` (with `-jarvis-playground`): the model screen finds the
     /// phone on mobile data.
     var modelOnMobileData: Bool
+    /// `-jarvis-model-little-memory` (with `-jarvis-playground`): iOS gives Jarvis less memory
+    /// than the models need.
+    var modelLittleMemory: Bool
     /// The screen gallery's states (playground mode only).
     var gallery: GalleryStates
 
@@ -60,6 +63,7 @@ struct LaunchOptions {
         voiceScriptedLong = arguments.contains("-jarvis-voice-scripted-long")
         modelNeeded = arguments.contains("-jarvis-model-needed")
         modelOnMobileData = arguments.contains("-jarvis-model-mobile-data")
+        modelLittleMemory = arguments.contains("-jarvis-model-little-memory")
         gallery = GalleryStates(arguments: arguments)
     }
 }

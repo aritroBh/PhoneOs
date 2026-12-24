@@ -46,10 +46,10 @@ final class AppleModelProvider: ModelProvider, PromptWarming {
     private let state = Mutex(State())
 
     init() {
-        capabilities = ModelCapabilities(
-            contextTokens: AppleModelProblem.plannedTokens(of: SystemLanguageModel.default.contextSize),
-            supportsVision: false, constrainedDecoding: .jsonSchema
-        )
+        // 4,096 is the smallest there is (iOS 26); a system that is not ready says 0.
+        let window = max(SystemLanguageModel.default.contextSize, 4_096)
+        capabilities = ModelCapabilities(contextTokens: AppleModelProblem.plannedTokens(of: window),
+                                         supportsVision: false, constrainedDecoding: .jsonSchema)
     }
 
     func warmUp(system: String, force: Bool) async {

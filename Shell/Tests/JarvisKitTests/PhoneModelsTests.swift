@@ -15,9 +15,9 @@ private final class PhoneHarness {
     let clock = ManualClock()
     var settings = JarvisSettings()
 
-    init(_ name: String, apple: AppleModelAvailability = .available, isBuiltIn: Bool = true,
-         answer: @escaping FakeEngine.Answer = { _ in #"{"action":"look"}"# }) {
-        library = LibraryHarness(name, serving: true)
+    init(_ name: String, apple: AppleModelAvailability = .available, isBuiltIn: Bool = true, memoryLimit: Int64? = nil,
+         directory: URL? = nil, answer: @escaping FakeEngine.Answer = { _ in #"{"action":"look"}"# }) {
+        library = LibraryHarness(name, serving: true, memoryLimit: memoryLimit, directory: directory)
         engine = FakeEngine(isBuiltIn: isBuiltIn, answer: answer)
         runtime = LocalModelRuntime(engine: engine)
         self.apple = FakeApple(apple)
@@ -85,6 +85,20 @@ struct PhoneModelsRefusalTests {
         #expect(h.models.status(for: h.settings) == .reachable("Small. Nothing leaves this phone."))
         h.settings.onDeviceModel = nil
         #expect(h.refusal == "No model is chosen. Choose one in Control, On-device model.")
+    }
+
+    @Test("an installed model that iOS no longer gives the memory for (Jarvis was signed anew) is refused, not tried")
+    func tooLarge() async throws {
+        let before = PhoneHarness("may-too-large")
+        defer { before.cleanUp() }
+        try await before.install()
+        let h = PhoneHarness("", memoryLimit: 999_999, directory: before.library.directory)
+        await h.library.library.start()
+        h.settings = before.settings
+        #expect(h.library.state() == .installed)
+        #expect(h.refusal == "Small cannot run on this iPhone. It needs 1 MB of memory, and iOS gives Jarvis 1 MB here. Choose a smaller model in Control, On-device model.")
+        await #expect(throws: ModelUnavailable.self) { _ = try await h.models.prepare(h.settings) }
+        #expect(h.engine.opens == 0)
     }
 
     @Test("Apple's model is refused with its reason, and a server is never refused here")
@@ -298,6 +312,11 @@ struct GuidedSchemaTests {
             .init(name: "action", schema: .constant("tap"), isOptional: false),
             .init(name: "element", schema: .integer(minimum: 1, maximum: nil), isOptional: false),
         ]))
+        // The field is named before the text that goes into it.
+        let type = try #require(actions.first { "\($0)".contains("constant(\"type\")") })
+        if case .object(let properties) = type {
+            #expect(properties.map(\.name) == ["thought", "action", "element", "text", "submit"])
+        }
         // A tool's arguments have any shape: they are asked for as a text, which the core reads.
         let tool = try #require(actions.first { "\($0)".contains("constant(\"call_tool\")") })
         guard case .object(let properties) = tool else { return }

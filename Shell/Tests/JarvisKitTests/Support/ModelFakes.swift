@@ -199,7 +199,7 @@ final class LibraryHarness {
     static let pieceBytes: Int64 = 1_000
 
     init(_ name: String, content: Data = modelBytes(3_500), catalog: [LocalModelEntry]? = nil, serving: Bool = false,
-         free: Int64? = 1 << 50, network: ModelNetwork = .open, directory: URL? = nil) {
+         free: Int64? = 1 << 50, network: ModelNetwork = .open, memoryLimit: Int64? = nil, directory: URL? = nil) {
         self.directory = directory ?? scratchDirectory(name)
         files = ModelFiles(directory: self.directory.appendingPathComponent("Models", isDirectory: true))
         self.content = content
@@ -208,7 +208,8 @@ final class LibraryHarness {
         storage = FakeStorage(free)
         self.network = FakeNetwork(network)
         library = ModelLibrary(files: files, catalog: catalog ?? [entry], transfer: transfer, storage: storage, network: self.network,
-                               pieceBytes: Self.pieceBytes, sleep: { [sleep] in try await sleep.sleep($0) })
+                               memory: FakeMemory(limit: memoryLimit), pieceBytes: Self.pieceBytes,
+                               sleep: { [sleep] in try await sleep.sleep($0) })
         library.onInstalled = { [weak self] in self?.installedCalls.append($0) }
     }
 
@@ -410,7 +411,9 @@ private final class FakeLoadedModel: LoadedModel {
 
 struct FakeMemory: ModelMemoryReading {
     var available: Int64?
+    var limit: Int64?
     func availableBytes() -> Int64? { available }
+    func limitBytes() -> Int64? { limit }
 }
 
 final class FakeApple: AppleModelSource {

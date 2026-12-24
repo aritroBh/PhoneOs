@@ -185,14 +185,20 @@ public protocol ModelNetworkReading: Sendable {
     func changes() -> AsyncStream<ModelNetwork>
 }
 
-/// How much memory the system lets Jarvis use now.
+/// How much memory the system lets Jarvis have. Both are `nil` when it does not say (the
+/// simulator, a Mac, Linux).
 public protocol ModelMemoryReading: Sendable {
-    /// `nil` when the system does not say (the simulator, a Mac, Linux).
+    /// What Jarvis may take now in addition to what it has.
     func availableBytes() -> Int64?
+    /// The most it may ever have on this phone, with what it has now. It depends on the phone
+    /// and on how Jarvis was signed (docs/research/iphone/cpu-speed.md: about 3.3 GB without
+    /// Apple's memory entitlement), not on what else runs.
+    func limitBytes() -> Int64?
 }
 
 /// No word about memory: nothing is refused for it.
 public struct UnknownMemory: ModelMemoryReading {
     public init() {}
     public func availableBytes() -> Int64? { nil }
+    public func limitBytes() -> Int64? { nil }
 }
