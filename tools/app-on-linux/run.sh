@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Compiles the app's model on Linux and counts how often its screens would be drawn (README.md).
+#
+#   tools/app-on-linux/run.sh [PAST_TASKS]      default 200
+#
+# Exit code 0: it compiles and every count is within its limit.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+app="$here/../../Shell/App/Jarvis"
+[ "$(uname -s)" = Linux ] || { echo "app-on-linux: on a Mac build the app itself (Shell/README.md)" >&2; exit 2; }
+command -v swift >/dev/null || { echo "app-on-linux: swift is not in PATH (CONTRIBUTING.md, Set up)" >&2; exit 2; }
+
+# The model as it is now, without the few views at the end of two of its files.
+copied="$here/Sources/app/Copied"
+rm -rf "$copied"
+mkdir -p "$copied"
+for file in "$app"/AppModel*.swift; do
+  sed '/^\/\/\/ What RootView passes on/,$d' "$file" > "$copied/$(basename "$file")"
+done
+
+cd "$here"
+swift build -c release --product app
+data="$(mktemp -d)"
+trap 'rm -rf "$data"' EXIT
+HOME="$data" XDG_DATA_HOME="$data" .build/release/app "${1:-200}"
