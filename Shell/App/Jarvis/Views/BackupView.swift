@@ -27,6 +27,8 @@ struct BackupView: View {
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { look() }
+        // A backup was restored from here: there is more to back up now.
+        .onChange(of: [model.skillList.count, model.workflowList.count, model.history.count]) { _, _ in look() }
         // The passphrase and the file go with the page.
         .onDisappear { startOver() }
         // An alert, not a dialog: iOS leaves the second button of a dialog out.

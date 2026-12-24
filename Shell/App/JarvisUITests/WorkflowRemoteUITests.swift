@@ -165,7 +165,7 @@ final class WorkflowRemoteUITests: QATestCase {
         XCTAssertTrue(app.descendants(matching: .any)["workflow.run.step.0"].exists, "the first step is not shown")
         XCTAssertTrue(app.descendants(matching: .any)["workflow.run.step.1"].exists, "the second step is not shown")
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use confirmation inside the workflow", timeout: 20, in: app)
+        requireEnabled(approve, "the first-use confirmation inside the workflow", timeout: 20, in: app)
         approve.tap()
 
         let status = app.staticTexts["workflow.run.status"]
@@ -209,7 +209,7 @@ final class WorkflowRemoteUITests: QATestCase {
         type("Turn off Wi-Fi", into: "ask.composer", in: app)
         app.buttons["ask.send"].tap()
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use confirmation", timeout: 20, in: app)
+        requireEnabled(approve, "the first-use confirmation", timeout: 20, in: app)
         approve.tap()
 
         let done = app.buttons["workflow.run.done"]

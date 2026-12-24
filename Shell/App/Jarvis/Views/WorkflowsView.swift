@@ -393,7 +393,7 @@ struct WorkflowDetailView: View {
         .toolbar {
             if let workflow {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit") { editing = WorkflowDraft(workflow: workflow) }
+                    Button("Edit") { editing = WorkflowDraft(workflow: workflow, skills: model.skillList) }
                         .accessibilityIdentifier("workflow.detail.edit")
                 }
             }
@@ -550,12 +550,15 @@ struct WorkflowEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: WorkflowDraft
+    /// What the form opened with: as long as nothing was changed, a swipe closes it.
+    @State private var initial: WorkflowDraft
     @State private var error: WorkflowLibraryError?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
 
     init(initial: WorkflowDraft) {
         _draft = State(initialValue: initial)
+        _initial = State(initialValue: initial)
     }
 
     private func message(for field: WorkflowField) -> String? {
@@ -634,6 +637,7 @@ struct WorkflowEditorView: View {
             }
         }
         .presentationBackground(Theme.ground)
+        .interactiveDismissDisabled(draft != initial)
     }
 
     @ViewBuilder private var triggerEditor: some View {
@@ -742,7 +746,7 @@ private struct SkillChoices: View, Equatable {
     let skills: [Skill]
     let selected: String
     let prefix: String
-    let choose: (String) -> Void
+    let choose: (Skill) -> Void
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.selected == b.selected && a.prefix == b.prefix && a.skills == b.skills
@@ -751,7 +755,7 @@ private struct SkillChoices: View, Equatable {
     var body: some View {
         FlowLayout(spacing: 6) {
             ForEach(skills, id: \.id) { skill in
-                ChoiceChip(title: skill.name, selected: selected == skill.id, identifier: "\(prefix).\(skill.id)") { choose(skill.id) }
+                ChoiceChip(title: skill.name, selected: selected == skill.id, identifier: "\(prefix).\(skill.id)") { choose(skill) }
             }
         }
     }
@@ -859,7 +863,7 @@ private struct StepEditor: View {
                 Text("There are no skills yet. Make one in Skills.").font(Theme.meta).foregroundStyle(Theme.textTertiary)
             }
             SkillChoices(skills: model.skillList, selected: step.wrappedValue.skillId, prefix: id(index, "skill")) {
-                step.wrappedValue.skillId = $0
+                step.wrappedValue.choose($0)
             }
             .equatable()
             if let skill = model.skillList.first(where: { $0.id == step.wrappedValue.skillId }) {

@@ -6,7 +6,7 @@ import JarvisCore
 public enum BackupText {
     /// Why a backup is worth making.
     public static let purpose: SetupText =
-        "One file with what is yours in Jarvis. Make one before you sign Jarvis with another Apple ID: iOS then starts it empty. It also helps when the phone breaks."
+        "One file with what is yours in Jarvis. Make one now and then, and always before you sign Jarvis with another Apple ID: it then starts empty. From a Jarvis that no longer opens, or a broken phone, nothing can be taken out."
 
     /// For the installation screen (docs/INSTALL.md says the same).
     public static let beforeNewAccount: SetupText =
