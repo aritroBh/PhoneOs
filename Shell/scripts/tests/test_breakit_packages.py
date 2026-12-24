@@ -13,7 +13,7 @@ import unittest
 
 sys.dont_write_bytecode = True  # no __pycache__ next to the tests
 import test_check_packages as base
-from test_check_packages import ARM64, ID, IOS, PHONE, app_files, fat, info, program, runner_files
+from test_check_packages import ARM64, ID, IOS, PHONE, app_files, fat, info, program, runner_files, signature
 
 APP = "Payload/Jarvis.app/"
 RUNNER = "Payload/JarvisRunner-Runner.app/"
@@ -69,7 +69,8 @@ class DamagedPrograms(Packages):
     def test_every_damaged_program_ends_in_an_answer(self):
         """Lengths, counts and offsets that point anywhere: a line per problem or "ok", never a
         Python error, never an endless loop."""
-        good = [program(libraries=[XCTEST], rpaths=PHONE), fat((ARM64, program())), program(signed=True)]
+        good = [program(libraries=[XCTEST], rpaths=PHONE), fat((ARM64, program())), program(signed=signature({"a": [True, "b"]})),
+                program(signed=signature(ad_hoc=False))]
         chance = random.Random(4711)
         files = {}
         for n in range(400):

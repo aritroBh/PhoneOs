@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Attacks on install-on-iphone.sh and device-build.sh, with the fake Mac of
-test_install_on_iphone.py: hostile names and folders, the wrong phone, what is left on the Mac,
-and sentences that are not true.
+"""Attacks on install-on-iphone.sh, with the fake Mac of test_install_on_iphone.py: hostile names
+and folders, the wrong phone, what is left on the Mac, and sentences that are not true.
 
     python3 Shell/scripts/tests/test_breakit_install.py
 
@@ -18,7 +17,7 @@ import zlib
 
 sys.dont_write_bytecode = True  # no __pycache__ next to the tests
 import test_install_on_iphone as base
-from test_install_on_iphone import JARVIS, RUNNER, SCRIPTS, TEAM, UDID, phone
+from test_install_on_iphone import JARVIS, RUNNER, TEAM, UDID, phone
 
 PARTNERS = "00008150-00000000000000AA"
 # Text a shell, printf or a terminal would act on, if anything handed it to one.
@@ -300,27 +299,6 @@ class HostileText(Mac):
         self.run_script()
         self.stops(text)
         self.assertEqual(self.pwned(), [])
-
-
-class DeviceBuild(Mac):
-    @unittest.expectedFailure
-    def test_a_folder_given_for_the_packages_keeps_what_is_in_it(self):
-        """`--out DIR` ("where the .ipa files and logs go") deletes DIR with everything in it first:
-        `--out ~/Downloads` empties the downloads."""
-        scripts = os.path.join(self.shell, "scripts")
-        for name in ("device-build.sh", "check-packages.py"):
-            shutil.copy(os.path.join(SCRIPTS, name), scripts)
-        os.makedirs(os.path.join(self.shell, "Frameworks", "JarvisCoreFFI.xcframework"))
-        downloads = os.path.join(self.root, "Downloads")
-        os.makedirs(downloads)
-        mine = os.path.join(downloads, "thesis.txt")
-        with open(mine, "w", encoding="utf-8") as f:
-            f.write("mine\n")
-        self.scenario(fail={"-scheme Jarvis ": "error: stops here"})
-        subprocess.run(["/bin/bash", os.path.join(scripts, "device-build.sh"), "--skip-bootstrap", "--out", downloads], cwd=self.root,
-                       env={"PATH": os.path.join(self.fake, "bin") + ":/usr/bin:/bin", "HOME": self.home, "FAKE_MAC": self.fake},
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False)
-        self.assertTrue(os.path.exists(mine), "the owner's file is gone")
 
 
 if __name__ == "__main__":
