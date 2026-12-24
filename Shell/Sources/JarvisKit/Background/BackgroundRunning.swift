@@ -100,6 +100,18 @@ public final class BackgroundRunning {
         return true
     }
 
+    /// `stop(run:)`, then waits until that run has ended and iOS has been told, at most `limit`
+    /// (iOS gives a button's action about 30 seconds). iOS may have started Jarvis only for this
+    /// button, after it had closed it: it suspends Jarvis again as soon as the action returns,
+    /// and the activity left behind would stay up.
+    public func stopAndSettle(run: String, within limit: Duration = .seconds(5)) async {
+        let stopped = stop(run: run)
+        let deadline = ContinuousClock.now + limit
+        while (stopped && currentRun == run) || !activity.isSettled, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     /// The run that Stop on the Live Activity would stop now.
     public var currentRun: String? { tracker.ended == nil ? tracker.run : nil }
 

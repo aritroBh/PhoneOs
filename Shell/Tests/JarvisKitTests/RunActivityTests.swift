@@ -4,14 +4,35 @@ import Synchronization
 import Testing
 @testable import JarvisKit
 
+/// The demo phone, whose looks wait for the latch.
+private final class PhoneBehindLatch: PhoneRunner {
+    private let phone = DemoPhone()
+    private let latch: Latch
+    init(_ latch: Latch) { self.latch = latch }
+
+    func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+        await latch.hang()
+        return try await phone.snapshot(includeScreenshot: includeScreenshot)
+    }
+
+    func perform(_ command: RunnerCommand) async throws -> RunnerResult { try await phone.perform(command) }
+}
+
 @Suite("Live Activity: what it shows", .timeLimit(.minutes(1)))
 @MainActor
 struct RunActivityContentTests {
     @Test("a task from start to end: steps, the question, the result, which goes away by itself")
     func wholeTask() async throws {
-        let h = BackgroundHarness("activity-task", rules: .init(approve: []))
+        let latch = Latch()
+        defer { latch.release() }
+        let h = BackgroundHarness("activity-task", rules: .init(approve: []), demoRunner: { _, _ in PhoneBehindLatch(latch) })
         defer { h.cleanUp() }
         let task = try h.app.center.start("Turn off Wi-Fi").get()
+        // Up from the first moment, before Jarvis has seen anything. (Without the latch the
+        // question could be there before iOS had been asked for an activity.)
+        try await eventually("the activity") { h.screen.now.up != nil }
+        #expect(h.screen.now.history == ["working"])
+        latch.release()
         try await eventually("the question") { h.app.owner.broker.pending != nil }
         h.pumpQuestions()
         try await h.beat(2)
@@ -21,7 +42,6 @@ struct RunActivityContentTests {
         _ = try await value(of: task, "the run")
         try await h.settle()
         #expect(h.screen.now.up == nil)
-        #expect(h.screen.now.history.first == "working")
         // Two taps, and saying that it is done: the core counts that as a step too.
         #expect(h.screen.now.history.last == "done 3/40", "\(h.screen.now.history)")
         #expect(h.screen.now.dismissAfter == RunActivityController.dismissAfter)

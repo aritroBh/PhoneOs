@@ -339,6 +339,29 @@ struct StopFromActivityTests {
         try await h.expectReleased("stop")
     }
 
+    @Test("the button's action returns only when the run has ended and iOS has been told")
+    func settles() async throws {
+        let h = BackgroundHarness("stop-settles", rules: .init(approve: []), delay: .milliseconds(20))
+        defer { h.cleanUp() }
+        // iOS started Jarvis for the button of a run that died with the Jarvis before.
+        await h.running.stopAndSettle(run: "a run of a closed Jarvis")
+        #expect(h.screen.now.removals == 1, "what was left behind is gone")
+
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        let run = try #require(h.running.currentRun)
+        try await eventually("the question") { h.app.owner.broker.pending != nil }
+        // Another run's button neither stops this one nor waits for its end.
+        await h.running.stopAndSettle(run: "a run of a closed Jarvis")
+        #expect(h.app.center.isBusy)
+        h.leave()
+        await h.running.stopAndSettle(run: run)
+        #expect(!h.app.center.isBusy)
+        #expect(h.screen.now.up == nil)
+        #expect(h.screen.now.history.last?.hasPrefix("stopped") == true)
+        #expect(try await value(of: task, "the run").outcome.status == .cancelled)
+        try await h.expectReleased("a stop from the lock screen")
+    }
+
     @Test("stops a workflow with the task in it")
     func stopWorkflow() async throws {
         let h = BackgroundHarness("stop-workflow", rules: .init(approve: []))

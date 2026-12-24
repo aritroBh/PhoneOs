@@ -212,7 +212,8 @@ public final class SimulatedNotices: NoticePort {
     }
 }
 
-/// The lock screen's Live Activity.
+/// The lock screen's Live Activity. With `real` it passes every call on, and is the record of
+/// what iOS was told (a UI test of the real one cannot read the lock screen).
 public final class SimulatedRunActivity: RunActivityPort {
     public struct State: Sendable {
         /// What is up now, and for which run.
@@ -232,8 +233,12 @@ public final class SimulatedRunActivity: RunActivityPort {
 
     private let state = Mutex(State())
     private let delay: Duration
+    private let real: (any RunActivityPort)?
 
-    public init(delay: Duration = .zero) { self.delay = delay }
+    public init(delay: Duration = .zero, passingOnTo real: (any RunActivityPort)? = nil) {
+        self.delay = delay
+        self.real = real
+    }
 
     public var now: State { state.withLock { $0 } }
     public func set(_ change: (inout State) -> Void) { state.withLock { change(&$0) } }
@@ -250,6 +255,7 @@ public final class SimulatedRunActivity: RunActivityPort {
 
     public func removeAll() async {
         await pause()
+        await real?.removeAll()
         state.withLock { s in
             s.removals += 1
             s.up = nil
@@ -258,6 +264,7 @@ public final class SimulatedRunActivity: RunActivityPort {
 
     public func start(run: String, _ new: RunActivityState, staleAfter: Duration) async throws {
         await pause()
+        try await real?.start(run: run, new, staleAfter: staleAfter)
         try state.withLock { s in
             if s.refuses { throw Refused() }
             s.starts += 1
@@ -268,6 +275,7 @@ public final class SimulatedRunActivity: RunActivityPort {
 
     public func update(_ new: RunActivityState, staleAfter: Duration) async {
         await pause()
+        await real?.update(new, staleAfter: staleAfter)
         state.withLock { s in
             guard let run = s.up?.run else { return }
             s.updates += 1
@@ -278,6 +286,7 @@ public final class SimulatedRunActivity: RunActivityPort {
 
     public func end(_ last: RunActivityState, dismissAfter: Duration) async {
         await pause()
+        await real?.end(last, dismissAfter: dismissAfter)
         state.withLock { s in
             guard s.up != nil else { return }
             s.up = nil
