@@ -131,6 +131,17 @@ public struct RunnerWatch: Sendable {
         }
     }
 
+    /// For a Jarvis whose tasks use the other runner: nothing to report, but its own runner may
+    /// have brought it to the front and starts it again when it does not show that it has the key
+    /// (`RunnerHost`). So it looks until it has found the runner, for as long as that waits.
+    public func showItself() async {
+        var waited = Duration.zero
+        while !Task.isCancelled, await !look().isReady, waited < RunnerHost.answerWait {
+            await sleep(Self.whileMissing)
+            waited += Self.whileMissing
+        }
+    }
+
     /// Looks, reports and waits, until the task is cancelled. `skip` is asked before a look that
     /// follows one that found the runner: while a task runs it uses the runner itself, and more
     /// looks would only get in its way. Without such a look nothing is skipped. A runner that
