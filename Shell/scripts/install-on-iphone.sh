@@ -29,7 +29,7 @@ logs="$out/logs"
 derived="$out/DerivedData"
 local_config="$shell/Config/Local.xcconfig"
 app="$derived/Build/Products/Release-iphoneos/Jarvis.app"
-runner="$derived/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app"
+runner="$derived/Build/Products/Release-iphoneos/JarvisRunner-Runner.app"
 
 tab=$'\t'
 
@@ -349,9 +349,8 @@ xcode_build() { # xcode_build NAME ARGS...
 }
 
 # The iPhone has its own copy of Apple's test libraries. A runner that carries another one can
-# only be started by Xcode, so they must not be inside (project.yml leaves them out; a newer
-# Xcode may add one it does not know). Taking them out breaks the signature: it is made again,
-# by the same certificate and with the same rights.
+# only be started by Xcode, and Xcode 26 puts one in. Taking it out breaks the signature, so it is
+# made again, by the same certificate and with the same rights.
 strip_runner() {
   local certificates identity
   if [ "$dry_run" -eq 1 ]; then return 0; fi
@@ -396,7 +395,8 @@ build() {
   quietly bootstrap "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
   quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
   xcode_build Jarvis -scheme Jarvis -configuration Release build
-  xcode_build JarvisRunner -scheme JarvisRunner -configuration Debug build-for-testing
+  # Release as well: the runner reads whole screens for days, and the app in it is built already.
+  xcode_build JarvisRunner -scheme JarvisRunner -configuration Release build-for-testing
   strip_runner
   if [ "$dry_run" -eq 0 ]; then printf '%s\n' "$wanted" > "$out/built"; fi
 }
@@ -431,7 +431,7 @@ pid() {
 
 start_through_xcode() {
   say "Starting the runner as a test run by Xcode. Leave this window open and the iPhone connected for as long as you use Jarvis. Control-C stops the runner."
-  local command=(xcodebuild test-without-building -project "$shell/Jarvis.xcodeproj" -scheme JarvisRunner
+  local command=(xcodebuild test-without-building -project "$shell/Jarvis.xcodeproj" -scheme JarvisRunner -configuration Release
     -destination "platform=iOS,id=$udid" -derivedDataPath "$derived")
   if [ "$dry_run" -eq 1 ]; then show "${command[@]}"; return 0; fi
   [ -d "$runner" ] || stop "there is no build of the runner on this Mac." "Run $me without --start: it builds, installs and starts."
@@ -478,7 +478,7 @@ start_runner() {
     fi
   done
   if [ -n "$before" ] && [ "$alive" -eq 1 ]; then
-    say "The runner is running. In Jarvis, Apps > Connections says whether the two have found each other."
+    say "The runner is running. In Jarvis, Apps > Runner and model says whether the two have found each other."
     return 0
   fi
   stop "the runner is open on the iPhone but has not opened Jarvis." \

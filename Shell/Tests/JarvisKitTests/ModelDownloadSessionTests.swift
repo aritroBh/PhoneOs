@@ -14,6 +14,9 @@ struct ModelDownloadSessionTests {
         let server: StubHTTPServer
         let session: ModelDownloadSession
         static let content = modelBytes(3_300_000)
+        /// A tenth of it, for the tests that also hash the file: that takes most of their time
+        /// on Linux, where a debug build of Jarvis's own SHA-256 does it.
+        static let small = modelBytes(330_000)
 
         init(_ name: String, answer: @escaping StubHTTPServer.Handler = Setup.withRanges) throws {
             directory = scratchDirectory(name)
@@ -28,11 +31,15 @@ struct ModelDownloadSessionTests {
         }
 
         /// Sends the part that is asked for, like a storage server.
-        static let withRanges: StubHTTPServer.Handler = { request in
-            guard let range = request.headers["range"] else { return .init(status: 200, body: content, contentType: "binary/octet-stream") }
-            let ends = range.dropFirst("bytes=".count).split(separator: "-").compactMap { Int($0) }
-            guard ends.count == 2, ends[0] <= ends[1], ends[1] < content.count else { return .text("no such range", status: 416) }
-            return .init(status: 206, body: content.subdata(in: ends[0]..<ends[1] + 1), contentType: "binary/octet-stream")
+        static let withRanges = ranges(of: content)
+
+        static func ranges(of content: Data) -> StubHTTPServer.Handler {
+            { request in
+                guard let range = request.headers["range"] else { return .init(status: 200, body: content, contentType: "binary/octet-stream") }
+                let ends = range.dropFirst("bytes=".count).split(separator: "-").compactMap { Int($0) }
+                guard ends.count == 2, ends[0] <= ends[1], ends[1] < content.count else { return .text("no such range", status: 416) }
+                return .init(status: 206, body: content.subdata(in: ends[0]..<ends[1] + 1), contentType: "binary/octet-stream")
+            }
         }
 
         func request(_ index: Int, _ range: Range<Int64>, whole: Bool = false, run: String = "run1") -> ModelPieceRequest {
@@ -75,6 +82,24 @@ struct ModelDownloadSessionTests {
         let progress = events.compactMap { if case .received(let id, let bytes) = $0, id.index == 0 { bytes } else { nil } }
         #expect((1...2).contains(progress.count) && progress == progress.sorted() && progress.allSatisfy { $0 <= 2_500_000 })
     }
+
+    #if canImport(Darwin)
+    // On the Mac only, with the networking the iPhone has. (On Linux any redirect ends the
+    // process inside FoundationNetworking of Swift 6.2: EasyHandle.swift, line 293.)
+    @Test("the catalog's address sends the phone on to a storage server: the range goes along")
+    func redirect() async throws {
+        let s = try Setup("download-redirect") { request in
+            guard request.path.hasPrefix("/storage/") else {
+                return .init(status: 302, body: Data(), headers: ["Location": "/storage/small.gguf"])
+            }
+            return Setup.withRanges(request)
+        }
+        await s.session.start([s.request(0, 0..<1_000_000)])
+        #expect(try await s.events(untilEnded: 1).last == .finished(s.request(0, 0..<1).id, status: 206))
+        #expect(s.stored(0) == Setup.content.prefix(1_000_000))
+        #expect(s.server.requests.map(\.path) == ["/small.gguf", "/storage/small.gguf"])
+    }
+    #endif
 
     @Test("a server that sends the whole file instead of a part is cut off, and nothing of it is kept")
     func rangeIgnored() async throws {
@@ -148,22 +173,22 @@ struct ModelDownloadSessionTests {
     @MainActor
     private func install(_ s: Setup) async throws -> ModelLibrary {
         let entry = LocalModelEntry(
-            id: "small", name: "Small", note: "", url: s.server.baseURL.appendingPathComponent("small.gguf"), bytes: Int64(Setup.content.count),
-            sha256: SHA256Stream.hex(of: Setup.content), licence: nil, licenceURL: nil, template: .chatML, contextTokens: 4_096, memoryBytes: 1
+            id: "small", name: "Small", note: "", url: s.server.baseURL.appendingPathComponent("small.gguf"), bytes: Int64(Setup.small.count),
+            sha256: SHA256Stream.hex(of: Setup.small), licence: nil, licenceURL: nil, template: .chatML, contextTokens: 4_096, memoryBytes: 1
         )
         let library = ModelLibrary(files: s.files, catalog: [entry], transfer: s.session, storage: FakeStorage(), network: FakeNetwork(),
-                                   pieceBytes: 1_000_000)
+                                   pieceBytes: 100_000)
         await library.start()
         #expect(await library.download("small") == .started)
         try await eventually("the model to be installed") { library.items.first?.state == .installed }
-        #expect(try Data(contentsOf: s.files.model("small")) == Setup.content)
+        #expect(try Data(contentsOf: s.files.model("small")) == Setup.small)
         return library
     }
 
     @Test("a whole model over the network, in parts")
     @MainActor
     func wholeModel() async throws {
-        let s = try Setup("download-model")
+        let s = try Setup("download-model", answer: Setup.ranges(of: Setup.small))
         _ = try await install(s)
         #expect(s.server.requests.count == 4)
     }
@@ -171,7 +196,7 @@ struct ModelDownloadSessionTests {
     @Test("a whole model from a server that knows no parts")
     @MainActor
     func wholeModelAtOnce() async throws {
-        let s = try Setup("download-model-whole") { _ in .init(status: 200, body: Setup.content) }
+        let s = try Setup("download-model-whole") { _ in .init(status: 200, body: Setup.small) }
         _ = try await install(s)
         #expect(s.server.requests.last?.headers["range"] == nil)
     }

@@ -28,6 +28,15 @@ final class StubHTTPServer: Sendable {
         var contentType: String = "application/json"
         /// Wait this long before answering (for client timeout tests).
         var delay: TimeInterval = 0
+        /// Send `body` again and again (every millisecond, so a slow test does not pile up
+        /// gigabytes), with no announced length, until the client goes away.
+        var endless = false
+        /// Announce the whole body, send only this many bytes of it, then close.
+        var sendOnly: Int?
+        /// Send exactly these bytes instead of an HTTP response.
+        var raw: Data?
+        /// Sent besides the type and the length (a redirect's `Location`).
+        var headers: [String: String] = [:]
 
         static func json(_ value: JSONValue, status: Int = 200, delay: TimeInterval = 0) -> Response {
             Response(status: status, body: (try? value.encoded()) ?? Data(), delay: delay)
@@ -51,6 +60,10 @@ final class StubHTTPServer: Sendable {
 
     /// Every complete request received so far, in arrival order.
     var requests: [Request] { core.recorded.withLock { $0 } }
+    /// Bytes of responses the clients took so far.
+    var bytesSent: Int { core.sent.withLock { $0 } }
+    /// Connections being answered now.
+    var openConnections: Int { core.open.withLock { $0 } }
 
     init(handler: @escaping Handler) throws {
         let (fd, port) = try bindLoopback()
@@ -77,6 +90,8 @@ final class StubHTTPServer: Sendable {
         let listenFD: Int32
         let handler: Handler
         let recorded = Mutex<[Request]>([])
+        let sent = Mutex(0)
+        let open = Mutex(0)
         private let stopped = Mutex(false)
 
         init(listenFD: Int32, handler: @escaping Handler) {
@@ -118,19 +133,37 @@ final class StubHTTPServer: Sendable {
         }
 
         private func serve(_ fd: Int32) {
+            open.withLock { $0 += 1 }
             defer {
                 shutdown(fd, Int32(SHUT_RDWR))
                 close(fd)
+                open.withLock { $0 -= 1 }
             }
             guard let request = StubHTTPServer.readRequest(fd) else { return }
             recorded.withLock { $0.append(request) }
             let response = handler(request)
             if response.delay > 0 { Thread.sleep(forTimeInterval: response.delay) }
+            if let raw = response.raw {
+                _ = write(fd, raw)
+                return
+            }
             var head = "HTTP/1.1 \(response.status) \(response.status < 400 ? "OK" : "Error")\r\n"
             head += "Content-Type: \(response.contentType)\r\n"
-            head += "Content-Length: \(response.body.count)\r\n"
+            if !response.endless { head += "Content-Length: \(response.body.count)\r\n" }
+            for (name, value) in response.headers { head += "\(name): \(value)\r\n" }
             head += "Connection: close\r\n\r\n"
-            StubHTTPServer.writeAll(fd, Data(head.utf8) + response.body)
+            guard write(fd, Data(head.utf8) + response.body.prefix(response.sendOnly ?? response.body.count)) else { return }
+            while response.endless, !response.body.isEmpty, !stopped.withLock({ $0 }) {
+                usleep(1_000)
+                guard write(fd, response.body) else { return }
+            }
+        }
+
+        /// `false` when the client is gone.
+        private func write(_ fd: Int32, _ data: Data) -> Bool {
+            let count = StubHTTPServer.writeAll(fd, data)
+            sent.withLock { $0 += count }
+            return count == data.count
         }
     }
 
@@ -169,20 +202,22 @@ final class StubHTTPServer: Sendable {
         return Request(method: String(requestLine[0]), path: String(requestLine[1]), headers: headers, body: body)
     }
 
-    fileprivate static func writeAll(_ fd: Int32, _ data: Data) {
+    /// Writes `data`; returns how many bytes the client's side took.
+    fileprivate static func writeAll(_ fd: Int32, _ data: Data) -> Int {
         #if canImport(Glibc)
         let flags = Int32(MSG_NOSIGNAL)
         #else
         let flags: Int32 = 0
         #endif
-        data.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return }
+        return data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return 0 }
             var sent = 0
             while sent < raw.count {
                 let n = send(fd, base + sent, raw.count - sent, flags)
-                if n <= 0 { return }
+                if n <= 0 { return sent }
                 sent += n
             }
+            return sent
         }
     }
 }

@@ -246,6 +246,17 @@ struct JarvisOwnBundlesTests {
         }
     }
 
+    /// XCTest makes the runner's first code by its Objective-C name. Under another name it makes
+    /// nothing and says nothing, and the runner stays in front until XCTest ends it.
+    @Test("the runner's first code is the class its Info.plist names")
+    func principalClass() throws {
+        let project = try String(contentsOf: Self.shell.appendingPathComponent("project.yml"), encoding: .utf8)
+        let named = project.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.hasPrefix("NSPrincipalClass:") }
+        #expect(named == ["NSPrincipalClass: JarvisRunnerStart"])
+        let code = try String(contentsOf: Self.shell.appendingPathComponent("App/JarvisRunner/JarvisRunnerStart.swift"), encoding: .utf8)
+        #expect(code.contains("@objc(JarvisRunnerStart)\nfinal class JarvisRunnerStart: NSObject {"))
+    }
+
     /// No Swift file of the app, the runner or JarvisKit names the default id: under another id
     /// it would look for an app that is not there. (Comments may name it as an example.)
     @Test("no source file names the default id")

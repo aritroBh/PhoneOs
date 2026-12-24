@@ -90,10 +90,12 @@ jobs:
         run: Shell/scripts/device-build.sh --skip-bootstrap ${{ matrix.options }}
 
       # The same tests as on Linux, here for the Mac's own bash 3.2 and Python.
-      - name: Installation script on this Mac
+      - name: Installation and build scripts on this Mac
         if: always()
         timeout-minutes: 5
-        run: /usr/bin/python3 Shell/scripts/tests/test_install_on_iphone.py
+        run: |
+          /usr/bin/python3 Shell/scripts/tests/test_install_on_iphone.py
+          /usr/bin/python3 Shell/scripts/tests/test_build_scripts.py
 
       # What Xcode on this machine says about installing and starting apps on an iPhone:
       # Shell/scripts/install-on-iphone.sh relies on it. Printed, never a reason to fail.

@@ -3,111 +3,152 @@
 //! The decision is `jarvis_safety::tap_spot`'s (the one every tap, long press, `type` and
 //! `clear` is planned with): a control is covered exactly when `tap_spot` finds no free spot
 //! for it (`Err`), with the default preference and the screen as the session holds it (the
-//! typed tree: its bars count). Nothing here approximates it; this module only makes the
-//! call cheap enough to make for every control once per observation.
+//! typed tree: its bars count). Nothing here approximates it: `jarvis_safety::cover_near` is
+//! the same search, and this module only makes it cheap enough to ask for every control once
+//! per observation.
 //!
-//! **Cost.** `tap_spot` reads every drawn node once for its first candidate point, so a
-//! call per control would be quadratic (the "sweep" of the architecture notes). The result
-//! does not depend on a drawn node whose frame does not reach the target's frame (every
-//! candidate point is inside it, and a node contests only a point it contains), so each
-//! call is given the drawn nodes that reach the control's frame, found through a uniform
-//! grid over the screen, in node order, plus the nodes too large to index (they reach
-//! nearly every frame anyway). Two things read a drawn node by something other than its
-//! frame: the ancestors of the target's node, when it sits inside a system bar (bar
-//! precedence looks the scroll views above a contesting node up), so a control inside a
-//! bar is judged against all drawn nodes; and an empty drawn list, which `tap_spot` takes as
-//! "no tree", so a lone far-away node stands in when no node reaches the frame.
+//! **Cost.** The search reads every drawn node once for its first candidate point, so a call
+//! per control would be quadratic (the "sweep" of the architecture notes). The result does
+//! not depend on a drawn node whose frame does not reach the target's frame (every candidate
+//! point is inside it, and a node contests only a point it contains), so each call is given
+//! the drawn nodes that reach the control's frame, found through an index over the screen
+//! ([`Index`]), in node order.
+//!
+//! An app or a page chooses the frames, so no choice of cells is good for all of them. What
+//! a control's neighbours cost to find is bounded by the number of nodes, and it is counted
+//! as work like the comparisons themselves.
 
-use jarvis_proto::{BarNode, CompactScreen, CoverKind, CoveredControl, Element, RawNode, Rect};
-use jarvis_safety::{takes_taps, tap_spot, Bar, CoveredBy, ScreenTree};
+use jarvis_proto::{BarNode, CompactScreen, CoveredControl, RawNode, Rect};
+use jarvis_safety::{cover_near, takes_taps, ScreenTree};
 
 /// Grid columns and rows over the screen.
 const COLS: usize = 16;
 const ROWS: usize = 32;
-/// A node reaching more cells than this is kept out of the grid and offered to every query.
-const MAX_CELLS: usize = 128;
+/// Places of one grid row: its cells, and one for the nodes that are wide.
+const ROW_PLACES: usize = COLS + 1;
+/// A node reaching more columns than this is wide: kept once per row it reaches, not once
+/// per cell. A list is full-width rows; by cell, each would be read once per column.
+const NARROW_COLS: usize = COLS / 2;
+/// A node with more places than this is not indexed but offered to every query.
+const MAX_PLACES: usize = 16;
 /// Candidate points a refused control is tried at (the default point and the 5 x 5 grid).
 const TAP_CANDIDATES: usize = 26;
-/// Most node comparisons one screen's cover pass may spend (a few milliseconds in a release
-/// build; real screens use a few percent of it, a page of 20,000 clear rows about 10 %).
+/// Most node comparisons one screen's cover pass may spend (some tens of milliseconds in a
+/// release build; real screens use a few percent of it, a page of 20,000 clear rows about
+/// 10 %).
 const WORK_BUDGET: usize = 1_000_000;
+/// Reading one entry of the index (two frames compared) costs about this part of a
+/// comparison (the rule of what contests a point, for one node and one point).
+const READS_PER_COMPARISON: usize = 16;
+/// A node over a control in a system bar costs about this many comparisons: the rule looks
+/// for a page and for modal containers among its ancestors.
+const BAR_COMPARISONS: usize = 8;
 
 /// Inclusive grid columns and rows a frame reaches.
 type Span = ((usize, usize), (usize, usize));
 
-/// A uniform grid of drawn-node positions by cell (compressed: `starts[c]..starts[c + 1]`
-/// of `items` are cell `c`'s). Only nodes that can contest a point are indexed ([`evidence`]).
-struct Grid {
+/// A drawn node that can contest a point at all: it is a control, part of the keyboard or
+/// shows text (`jarvis_safety`'s `hit` module docs: nothing else ever contests).
+struct Entry {
+    /// Its position among the drawn nodes.
+    at: u32,
+    /// Its raw node.
+    node: u32,
+    frame: Rect,
+    control: bool,
+    keyboard: bool,
+}
+
+/// The entries by the part of the screen they reach, compressed (`starts[p]..starts[p + 1]`
+/// of `items` are the entries at place `p`).
+struct Index {
     w: f64,
     h: f64,
+    /// In node order.
+    entries: Vec<Entry>,
     starts: Vec<u32>,
     items: Vec<u32>,
+    /// Entries with too many places.
     big: Vec<u32>,
 }
 
-/// Whether a drawn node can contest a point at all: it is a control, part of the keyboard
-/// or shows text (`jarvis_safety`'s `hit` module docs: nothing else ever contests).
-fn evidence(n: &RawNode) -> bool {
-    takes_taps(&n.role) || n.keyboard || n.text
+/// The places a frame reaching `span` is kept at (`None`: too many).
+fn places(span: Span) -> Option<impl Iterator<Item = usize>> {
+    let ((c0, c1), (r0, r1)) = span;
+    let (from, to) = if c1 - c0 + 1 > NARROW_COLS {
+        (COLS, COLS)
+    } else {
+        (c0, c1)
+    };
+    ((to - from + 1) * (r1 - r0 + 1) <= MAX_PLACES)
+        .then(|| (r0..=r1).flat_map(move |r| (from..=to).map(move |c| r * ROW_PLACES + c)))
 }
 
-impl Grid {
-    fn build(nodes: &[RawNode], w: f64, h: f64) -> Grid {
-        let mut g = Grid {
+/// The answer to one query, and what the queries share.
+#[derive(Default)]
+struct Neighbours {
+    /// The query an entry was last read for: one kept at several places is taken once.
+    seen: Vec<u32>,
+    query: u32,
+    /// The entries whose frame reaches the one asked about, ascending.
+    found: Vec<u32>,
+}
+
+impl Index {
+    fn build(nodes: &[RawNode], w: f64, h: f64) -> Index {
+        let entries: Vec<Entry> = nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, n)| {
+                let control = takes_taps(&n.role);
+                (control || n.keyboard || n.text).then(|| Entry {
+                    at: u32::try_from(i).unwrap_or(u32::MAX),
+                    node: n.node,
+                    frame: n.frame,
+                    control,
+                    keyboard: n.keyboard,
+                })
+            })
+            .collect();
+        let mut x = Index {
             w,
             h,
-            starts: vec![0; COLS * ROWS + 1],
+            entries: Vec::new(),
+            starts: vec![0; ROW_PLACES * ROWS + 1],
             items: Vec::new(),
             big: Vec::new(),
         };
-        // Pass 1 counts per cell, pass 2 fills.
-        let mut spans: Vec<Option<Span>> = Vec::with_capacity(nodes.len());
-        for (i, n) in nodes.iter().enumerate() {
-            if !evidence(n) {
-                spans.push(None);
-                continue;
-            }
-            let at = u32::try_from(i).unwrap_or(u32::MAX);
-            let sp @ ((c0, c1), (r0, r1)) = g.span(n.frame);
-            if (c1 - c0 + 1) * (r1 - r0 + 1) > MAX_CELLS {
-                g.big.push(at);
-                spans.push(None);
-                continue;
-            }
-            for r in r0..=r1 {
-                for c in c0..=c1 {
-                    if let Some(k) = g.starts.get_mut(r * COLS + c + 1) {
-                        *k += 1;
-                    }
-                }
-            }
-            spans.push(Some(sp));
-        }
-        for c in 0..COLS * ROWS {
-            let before = g.starts.get(c).copied().unwrap_or(0);
-            if let Some(k) = g.starts.get_mut(c + 1) {
-                *k += before;
-            }
-        }
-        let total = g.starts.last().copied().unwrap_or(0) as usize;
-        g.items = vec![0; total];
-        let mut fill: Vec<u32> = g.starts.iter().take(COLS * ROWS).copied().collect();
-        for (i, sp) in spans.iter().enumerate() {
-            let Some(((c0, c1), (r0, r1))) = sp else {
+        // Pass 1 counts per place, pass 2 fills.
+        for (i, e) in (0u32..).zip(&entries) {
+            let Some(places) = places(x.span(e.frame)) else {
+                x.big.push(i);
                 continue;
             };
-            for r in *r0..=*r1 {
-                for c in *c0..=*c1 {
-                    if let Some(k) = fill.get_mut(r * COLS + c) {
-                        if let Some(slot) = g.items.get_mut(*k as usize) {
-                            *slot = u32::try_from(i).unwrap_or(u32::MAX);
-                        }
-                        *k += 1;
-                    }
+            for p in places {
+                if let Some(n) = x.starts.get_mut(p + 1) {
+                    *n += 1;
                 }
             }
         }
-        g
+        let mut total = 0u32;
+        for n in &mut x.starts {
+            total += *n;
+            *n = total;
+        }
+        x.items = vec![0; total as usize];
+        let mut fill = x.starts.clone();
+        for (i, e) in (0u32..).zip(&entries) {
+            for p in places(x.span(e.frame)).into_iter().flatten() {
+                if let Some(k) = fill.get_mut(p) {
+                    if let Some(slot) = x.items.get_mut(*k as usize) {
+                        *slot = i;
+                    }
+                    *k += 1;
+                }
+            }
+        }
+        x.entries = entries;
+        x
     }
 
     /// Cell columns and rows (inclusive, clamped) a frame reaches.
@@ -129,42 +170,54 @@ impl Grid {
         )
     }
 
-    /// Positions (ascending, unique) of the nodes that could reach `f`.
-    fn near(&self, f: Rect, out: &mut Vec<u32>) {
-        out.clear();
-        out.extend_from_slice(&self.big);
+    /// The items at the places `from` to `to`.
+    fn items(&self, from: usize, to: usize) -> &[u32] {
+        let start = |p: usize| self.starts.get(p).copied().unwrap_or(0) as usize;
+        self.items.get(start(from)..start(to + 1)).unwrap_or(&[])
+    }
+
+    /// Fills `out.found` with the entries that reach `f` and returns how many were read:
+    /// never more than there are.
+    fn near(&self, f: Rect, out: &mut Neighbours) -> usize {
+        out.found.clear();
         let ((c0, c1), (r0, r1)) = self.span(f);
-        for r in r0..=r1 {
-            for c in c0..=c1 {
-                let at = r * COLS + c;
-                let (from, to) = (
-                    self.starts.get(at).copied().unwrap_or(0) as usize,
-                    self.starts.get(at + 1).copied().unwrap_or(0) as usize,
-                );
-                if let Some(cell) = self.items.get(from..to) {
-                    out.extend_from_slice(cell);
-                }
-            }
+        let parts = || {
+            (r0..=r1).flat_map(move |r| {
+                let row = r * ROW_PLACES;
+                [
+                    self.items(row + c0, row + c1),
+                    self.items(row + COLS, row + COLS),
+                ]
+            })
+        };
+        let reads = self.big.len() + parts().map(<[u32]>::len).sum::<usize>();
+        let sized = self.w > 0.0 && self.h > 0.0;
+        if reads >= self.entries.len() || !sized {
+            // As cheap without the index (and right without a screen size to divide by).
+            let all = (0u32..).zip(&self.entries);
+            let hits = all.filter(|(_, e)| reaches(&e.frame, &f));
+            out.found.extend(hits.map(|(i, _)| i));
+            return self.entries.len();
         }
-        out.sort_unstable();
-        out.dedup();
+        out.query += 1;
+        out.seen.resize(self.entries.len(), 0);
+        for i in self.big.iter().chain(parts().flatten()).copied() {
+            let at = i as usize;
+            let (Some(seen), Some(e)) = (out.seen.get_mut(at), self.entries.get(at)) else {
+                continue;
+            };
+            if *seen != out.query && reaches(&e.frame, &f) {
+                out.found.push(i);
+            }
+            *seen = out.query;
+        }
+        out.found.sort_unstable();
+        reads
     }
 }
 
-fn reaches(n: &RawNode, f: &Rect) -> bool {
-    let a = n.frame;
+fn reaches(a: &Rect, f: &Rect) -> bool {
     !(a.x >= f.max_x() || a.max_x() <= f.x || a.y >= f.max_y() || a.max_y() <= f.y)
-}
-
-/// The kind a refusal's cover is shown as.
-fn kind_of(by: CoveredBy) -> CoverKind {
-    match by {
-        CoveredBy::Bar(Bar::Navigation) => CoverKind::NavigationBar,
-        CoveredBy::Bar(Bar::Tab) => CoverKind::TabBar,
-        CoveredBy::Bar(Bar::Tool) => CoverKind::Toolbar,
-        CoveredBy::Keyboard => CoverKind::Keyboard,
-        CoveredBy::Control(_) | CoveredBy::Node(_) | CoveredBy::Inner(_) => CoverKind::Other,
-    }
 }
 
 /// The raw tree's shape of a compact screen (the parts of `CompactView` a tap is planned
@@ -180,7 +233,7 @@ pub(crate) struct Shape<'a> {
 /// The listed controls ([`takes_taps`]) of `screen` a tap would be refused for, by
 /// ascending index, with what covers each.
 pub(crate) fn covered_controls(screen: &CompactScreen, shape: &Shape<'_>) -> Vec<CoveredControl> {
-    let full = ScreenTree {
+    let tree = ScreenTree {
         sources: shape.sources,
         parents: shape.parents,
         ends: shape.ends,
@@ -188,62 +241,84 @@ pub(crate) fn covered_controls(screen: &CompactScreen, shape: &Shape<'_>) -> Vec
         nodes: shape.nodes,
         inputs: &[],
     };
-    let grid = Grid::build(shape.nodes, screen.size.width, screen.size.height);
-    let indexed = screen.size.width > 0.0 && screen.size.height > 0.0;
+    let index = Index::build(shape.nodes, screen.size.width, screen.size.height);
+    let bars = subtrees(shape);
     let mut out = Vec::new();
     let mut work = 0usize;
-    let mut near: Vec<u32> = Vec::new();
-    let mut subset: Vec<RawNode> = Vec::new();
+    let mut near = Neighbours::default();
+    let mut rivals: Vec<u32> = Vec::new();
     for (pos, e) in screen.elements.iter().enumerate() {
         // Probe run 134: an element with no known position is refused as such, never as
         // covered (one marker, `cues.unplaced`).
         if !takes_taps(&e.role) || screen.cues.is_unplaced(e.index) {
             continue;
         }
-        let own = shape.sources.get(pos).copied();
-        let in_bar = own.is_some_and(|s| {
-            shape
-                .bars
-                .iter()
-                .any(|b| s >= b.node && s < end_of(shape, b.node))
-        });
         if work >= WORK_BUDGET {
             // A pathological screen (thousands of controls stacked on each other): the
             // rest are left unmarked, which only means the model may try the tap once.
             break;
         }
-        let mut seen = shape.nodes.len();
-        let spot = if in_bar || !indexed || shape.nodes.is_empty() {
-            tap_spot(e, screen, Some(&full), None)
+        let own = shape.sources.get(pos).copied();
+        work += index.near(e.frame, &mut near) / READS_PER_COMPARISON;
+        rivals.clear();
+        rivals.extend(
+            near.found
+                .iter()
+                .filter_map(|i| index.entries.get(*i as usize))
+                .filter(|n| own.is_none_or(|own| may_contest(n, own, shape)))
+                .map(|n| n.at),
+        );
+        let by = cover_near(e, screen, &tree, &rivals);
+        // Every point is held against the bars first.
+        let seen = rivals.len() + shape.bars.len() + 1;
+        let each = if own.is_some_and(|own| in_any(&bars, own)) {
+            BAR_COMPARISONS
         } else {
-            near_nodes(&grid, shape, e, own, &mut near, &mut subset);
-            let tree = ScreenTree {
-                sources: shape.sources,
-                parents: shape.parents,
-                ends: shape.ends,
-                bars: shape.bars,
-                nodes: &subset,
-                inputs: &[],
-            };
-            seen = subset.len() + 1;
-            tap_spot(e, screen, Some(&tree), None)
+            1
         };
-        // A refusal tried every candidate point against every node seen.
-        work += if spot.is_err() {
-            seen * TAP_CANDIDATES
-        } else {
-            seen
-        };
-        if let Err(c) = spot {
-            out.push(CoveredControl {
-                index: e.index,
-                by: kind_of(c.by),
-            });
-        }
+        // A refusal tried every candidate point.
+        let points = if by.is_some() { TAP_CANDIDATES } else { 1 };
+        work += seen * each * points;
+        out.extend(by.map(|by| CoveredControl { index: e.index, by }));
     }
     out.sort_by_key(|c| c.index);
     out.dedup_by_key(|c| c.index);
     out
+}
+
+/// Whether `n` can contest a point of the control listed from raw node `own` at all
+/// (`jarvis_safety`'s `hit`, rule v3): not the control's own node nor an ancestor of it,
+/// inside it only a control, and content that is no control only when it is drawn later.
+/// Most of a crowded page is none of these, and a deeply nested one would hand every control
+/// its whole chain of wrappers.
+fn may_contest(n: &Entry, own: u32, shape: &Shape<'_>) -> bool {
+    let holds = n.node <= own && own < end_of(shape, n.node);
+    !holds && (n.control || n.keyboard || n.node >= end_of(shape, own))
+}
+
+/// The bars' subtrees as ascending ranges of raw nodes, a bar inside another one left out.
+fn subtrees(shape: &Shape<'_>) -> Vec<(u32, u32)> {
+    let mut all: Vec<(u32, u32)> = shape
+        .bars
+        .iter()
+        .map(|b| (b.node, end_of(shape, b.node)))
+        .collect();
+    all.sort_unstable();
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for (from, end) in all {
+        // Subtrees are nested or apart: one that starts before the last one's end is in it.
+        if out.last().is_none_or(|(_, e)| from >= *e) {
+            out.push((from, end));
+        }
+    }
+    out
+}
+
+/// Whether raw node `n` is in one of `ranges` ([`subtrees`]).
+fn in_any(ranges: &[(u32, u32)], n: u32) -> bool {
+    let after = ranges.partition_point(|(from, _)| *from <= n);
+    let last = after.checked_sub(1).and_then(|i| ranges.get(i));
+    last.is_some_and(|(_, end)| n < *end)
 }
 
 fn end_of(shape: &Shape<'_>, node: u32) -> u32 {
@@ -252,45 +327,4 @@ fn end_of(shape: &Shape<'_>, node: u32) -> u32 {
         .and_then(|i| shape.ends.get(i))
         .copied()
         .unwrap_or(0)
-}
-
-/// Fills `subset` with the drawn nodes that reach `e`'s frame, in node order, leaving out
-/// the target's own node and its ancestors (they never contest a point of the target, so a
-/// deeply nested page does not hand every control its whole chain of wrappers); the first
-/// drawn node alone when none is left (an empty list would read as "no tree").
-fn near_nodes(
-    grid: &Grid,
-    shape: &Shape<'_>,
-    e: &Element,
-    own: Option<u32>,
-    near: &mut Vec<u32>,
-    subset: &mut Vec<RawNode>,
-) {
-    grid.near(e.frame, near);
-    subset.clear();
-    for &i in near.iter() {
-        let Some(n) = usize::try_from(i).ok().and_then(|i| shape.nodes.get(i)) else {
-            continue;
-        };
-        if !reaches(n, &e.frame) {
-            continue;
-        }
-        // Nodes that cannot contest a point of the target (module docs of
-        // `jarvis_safety`'s `hit`: only controls, the keyboard and labelled content do; the
-        // target's own node, its ancestors and the non-control content inside it never do),
-        // are not copied: most of a crowded page is such nodes.
-        let (inside, holds) = own.map_or((false, false), |t| {
-            (
-                n.node > t && n.node < end_of(shape, t),
-                n.node <= t && t < end_of(shape, n.node),
-            )
-        });
-        if holds || (inside && !takes_taps(&n.role)) {
-            continue;
-        }
-        subset.push(n.clone());
-    }
-    if subset.is_empty() {
-        subset.extend(shape.nodes.first().cloned());
-    }
 }

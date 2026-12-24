@@ -105,13 +105,12 @@ pack() {
   remove_signatures "$app"
   # Signed from the inside out: the signature of the app covers what is in it.
   if [ "$(basename "$app")" = JarvisRunner-Runner.app ]; then
-    # project.yml keeps the test libraries out of the runner; a newer Xcode may add one it does
-    # not name. The app itself has no libraries of Xcode's.
+    # Xcode's copy of the test libraries (project.yml says why). The runner has no others.
     rm -rf "$app/Frameworks"
-    # AltStore looks up a signing profile by the id of everything in PlugIns, and it has one for
-    # the runner's own id only.
+    # Signing tools treat the test bundle as an extension of the runner, whose id has to continue
+    # the runner's. iloader insists on it; Xcode and SideStore's Nightly take any id.
     inner="$app/PlugIns/JarvisRunner.xctest"
-    python3 -I "$here/lib/iphone.py" rename "$inner/Info.plist" "$bundle_id.runner.xctrunner"
+    python3 -I "$here/lib/iphone.py" rename "$inner/Info.plist" "$bundle_id.runner.xctrunner.tests"
     sign "$inner"
     sign "$app" JarvisRunner
   else
@@ -132,9 +131,10 @@ bundle_id="$(python3 -I "$here/lib/iphone.py" setting "$shell/Config/Local.xccon
 build jarvis -scheme Jarvis -configuration Release build
 pack "$derived/Build/Products/Release-iphoneos/Jarvis.app" "$out/Jarvis-unsigned.ipa"
 
-# The runner is a UI-test bundle: Xcode wraps it in an app of its own ("-Runner.app").
-build runner -scheme JarvisRunner -configuration Debug build-for-testing
-pack "$derived/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app" "$out/JarvisRunner-unsigned.ipa"
+# The runner is a UI-test bundle: Xcode wraps it in an app of its own ("-Runner.app"). Release,
+# not Debug as usual for tests: it reads whole screens for days, and the app is built already.
+build runner -scheme JarvisRunner -configuration Release build-for-testing
+pack "$derived/Build/Products/Release-iphoneos/JarvisRunner-Runner.app" "$out/JarvisRunner-unsigned.ipa"
 
 if [ "$with_ui_tests" -eq 1 ]; then
   build ui-tests -scheme Jarvis -configuration Debug build-for-testing
