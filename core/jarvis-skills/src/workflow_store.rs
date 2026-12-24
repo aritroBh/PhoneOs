@@ -7,6 +7,7 @@
 use serde_json::Value;
 
 use crate::error::SkillError;
+use crate::run::RunLimits;
 use crate::schedule::{is_due, minutes_until_next};
 use crate::store::{
     check_version, entry_label, keep_damaged, snapshot_json, unknown_keys, Damaged, SkillStore,
@@ -166,15 +167,29 @@ impl WorkflowStore {
 
     /// Problems that do not stop a workflow from being saved but will fail a step when it
     /// runs: `RunSkill` steps naming a skill that does not exist or is disabled, arguments
-    /// the skill does not declare, required parameters left empty, values too long. One
-    /// line each.
+    /// the skill does not declare, required parameters left empty, values too long, and the
+    /// first wait with which the waits alone take all the time a run has
+    /// ([`RunLimits::max_total_ms`]). One line each.
     pub fn warnings(workflow: &Workflow, skills: &SkillStore) -> Vec<String> {
         let mut out = Vec::new();
+        let most_ms = RunLimits::default().max_total_ms;
+        let mut waited_ms = 0u64;
         for (i, step) in workflow.steps.iter().enumerate() {
+            let n = i + 1;
+            if let Step::Wait { ms } = step {
+                let kept = waited_ms < most_ms;
+                waited_ms = waited_ms.saturating_add(*ms);
+                if kept && waited_ms >= most_ms {
+                    let minutes = most_ms / 60_000;
+                    out.push(format!(
+                        "step {n}: with this wait the waits take {minutes} minutes or more, \
+                         and a workflow ends after {minutes} minutes"
+                    ));
+                }
+            }
             let Step::RunSkill { skill_id, args } = step else {
                 continue;
             };
-            let n = i + 1;
             let Some(skill) = skills.get(skill_id) else {
                 out.push(format!("step {n}: there is no skill \"{skill_id}\""));
                 continue;

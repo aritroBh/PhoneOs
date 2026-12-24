@@ -229,10 +229,7 @@ impl JarvisSkills {
         now_ms: u64,
     ) -> Result<String, JarvisError> {
         self.with("promote_flow", |i| {
-            let memory =
-                MemoryStore::from_json(&memory_json).map_err(|e| JarvisError::InvalidMemory {
-                    message: e.to_string(),
-                })?;
+            let memory = load_memory(&memory_json)?;
             let flow = memory.flows.get(&flow_id).ok_or_else(|| {
                 skill_error(SkillError::Flow(format!("no learned flow {flow_id:?}")))
             })?;
@@ -241,4 +238,49 @@ impl JarvisSkills {
                 .map_err(skill_error)
         })
     }
+}
+
+/// Which finished `tasks` can become a skill: for each task text the id of the learned flow,
+/// among `flowIds`, that the same words would replay. A task without one is left out, and so
+/// are ids the memory does not hold and flows that cannot become a skill.
+///
+/// One call for all texts on purpose: the memory is parsed once and every flow is prepared
+/// once, however many tasks there are (`promoteFlow` parses the whole memory in every call).
+#[uniffi::export]
+pub fn learned_flows(
+    memory_json: String,
+    flow_ids: Vec<String>,
+    tasks: Vec<String>,
+) -> Result<HashMap<String, String>, JarvisError> {
+    guarded("learned_flows", || {
+        let memory = load_memory(&memory_json)?;
+        // Every flow as the skill it would become: the matcher then decides about the words.
+        let mut scratch = SkillStore::new();
+        let mut flow_of: BTreeMap<String, &String> = BTreeMap::new();
+        for id in &flow_ids {
+            let Some(flow) = memory.flows.get(id) else {
+                continue;
+            };
+            if let Ok(skill) = scratch.promote_flow(flow, "flow", 0) {
+                flow_of.insert(skill, id);
+            }
+        }
+        let mut found = HashMap::new();
+        for task in tasks {
+            let best = scratch.match_task(&task).into_iter().next();
+            let flow = best
+                .filter(|m| m.exact)
+                .and_then(|m| flow_of.get(&m.skill_id).copied());
+            if let Some(flow) = flow {
+                found.insert(task, flow.clone());
+            }
+        }
+        Ok(found)
+    })
+}
+
+fn load_memory(json: &str) -> Result<MemoryStore, JarvisError> {
+    MemoryStore::from_json(json).map_err(|e| JarvisError::InvalidMemory {
+        message: e.to_string(),
+    })
 }

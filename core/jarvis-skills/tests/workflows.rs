@@ -815,3 +815,105 @@ fn out_of_range_schedules_and_times_are_errors() {
     // A window of 0 is never due.
     assert!(!is_due(&schedules()[0], Weekday::Mon, 0, 0).unwrap());
 }
+
+/// WF-9: waits that use up the hour a run may take were saved without a word, and the run
+/// failed at the wait every time.
+#[test]
+fn waits_that_use_up_the_time_of_a_run_are_warned_about() {
+    let skills = store_with(vec![]);
+    let half_hour = Step::Wait { ms: 1_800_000 };
+    let note = |text: &str| Step::Notify { text: text.into() };
+    let with = |steps: Vec<Step>, on_failure: OnFailure| Workflow {
+        id: "waits".into(),
+        name: "Waits".into(),
+        steps,
+        on_failure,
+        ..Workflow::default()
+    };
+    let w = with(
+        vec![
+            half_hour.clone(),
+            note("half time"),
+            half_hour.clone(),
+            note("done"),
+        ],
+        OnFailure::Stop,
+    );
+    assert_eq!(w.validate(), Ok(()));
+    let found = WorkflowStore::warnings(&w, &skills);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("step 3:") && found[0].contains("60 minutes"),
+        "{found:?}"
+    );
+
+    // The run agrees: a moment passes before the second wait, and that wait is refused.
+    let mut run = R::new(w, &skills, RunLimits::default());
+    ok(&mut run, 0, WorkflowEvent::Start);
+    ok(&mut run, 1_800_000, WorkflowEvent::WaitElapsed);
+    let end = ok(&mut run, 1_800_050, WorkflowEvent::Notified);
+    assert_eq!(finished(&end).failed_step, Some(2), "{end:?}");
+
+    // One line, at the first wait that cannot be kept, also when later ones fail too.
+    let w = with(
+        vec![half_hour.clone(), half_hour.clone(), half_hour.clone()],
+        OnFailure::Continue,
+    );
+    let found = WorkflowStore::warnings(&w, &skills);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("step 2:"), "{found:?}");
+
+    // Just under the hour there is nothing to say.
+    let w = with(
+        vec![half_hour.clone(), Step::Wait { ms: 1_799_000 }],
+        OnFailure::Stop,
+    );
+    assert_eq!(WorkflowStore::warnings(&w, &skills), Vec::<String>::new());
+}
+
+/// WF-6: a question nobody answered counts as no, and the outcome says that nobody answered:
+/// the owner never said no.
+#[test]
+fn a_question_without_an_answer_stops_at_the_condition_and_says_so() {
+    let steps = vec![
+        Step::AskOwner {
+            question: "Lock the front door?".into(),
+        },
+        Step::StopUnless {
+            condition: Condition::OwnerSaidYes,
+        },
+        Step::RunTask {
+            text: "Lock the front door".into(),
+        },
+    ];
+    let w = Workflow {
+        id: "door".into(),
+        name: "Door".into(),
+        steps,
+        ..Workflow::default()
+    };
+    let answered = |text: &str| {
+        let mut run = R::new(w.clone(), &store_with(vec![]), RunLimits::default());
+        ok(&mut run, 0, WorkflowEvent::Start);
+        let end = ok(
+            &mut run,
+            10,
+            WorkflowEvent::OwnerAnswered {
+                yes: false,
+                text: text.into(),
+            },
+        );
+        finished(&end).clone()
+    };
+    let silent = answered("");
+    assert_eq!(silent.status, WorkflowStatus::Stopped);
+    assert_eq!(silent.steps_run, 2);
+    assert_eq!(
+        silent.summary,
+        "Stopped at step 2: the question was not answered."
+    );
+    assert_eq!(
+        answered("no").summary,
+        "Stopped at step 2: \"the owner said yes\" did not hold."
+    );
+}

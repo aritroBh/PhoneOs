@@ -98,11 +98,12 @@ pub enum WorkflowEvent {
         /// Its summary.
         summary: String,
     },
-    /// The owner answered `AskOwner`.
+    /// The owner answered `AskOwner`, or nobody did (`yes: false` with an empty `text`: the
+    /// question timed out or was withdrawn), which counts as no.
     OwnerAnswered {
         /// Yes or no.
         yes: bool,
-        /// What they said, if anything.
+        /// What they said; empty when nobody answered.
         #[serde(default)]
         text: String,
     },
@@ -216,6 +217,15 @@ enum State {
     Finished(WorkflowOutcome),
 }
 
+/// How the last `AskOwner` ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Yes,
+    No,
+    /// Nobody answered: no yes, and the outcome does not say that the owner said no.
+    Missing,
+}
+
 /// One run of a workflow. See the module docs.
 #[derive(Debug, Clone)]
 pub struct WorkflowRun {
@@ -230,7 +240,7 @@ pub struct WorkflowRun {
     failures: u32,
     /// The last result (see `Condition`): success and summary.
     last_result: Option<(bool, String)>,
-    last_answer: Option<bool>,
+    last_answer: Option<Answer>,
     last_effect: Option<WorkflowEffect>,
 }
 
@@ -350,8 +360,12 @@ impl WorkflowRun {
                 let summary = truncate_chars(summary.trim(), MAX_SUMMARY_CHARS).to_owned();
                 Ok(self.session_finished(now, step, status, summary, skills))
             }
-            (State::Answer { step }, WorkflowEvent::OwnerAnswered { yes, .. }) => {
-                self.last_answer = Some(yes);
+            (State::Answer { step }, WorkflowEvent::OwnerAnswered { yes, text }) => {
+                self.last_answer = Some(match (yes, text.trim().is_empty()) {
+                    (true, _) => Answer::Yes,
+                    (false, false) => Answer::No,
+                    (false, true) => Answer::Missing,
+                });
                 Ok(self.advance(now, step + 1, skills))
             }
             (State::Notified { step }, WorkflowEvent::Notified) => {
@@ -480,11 +494,13 @@ impl WorkflowRun {
                         index += 1;
                         continue;
                     }
-                    let summary = format!(
-                        "Stopped at step {}: {} did not hold.",
-                        index + 1,
-                        describe_condition(&condition)
-                    );
+                    let why = match (&condition, self.last_answer) {
+                        (Condition::OwnerSaidYes, Some(Answer::Missing)) => {
+                            "the question was not answered".to_owned()
+                        }
+                        _ => format!("{} did not hold", describe_condition(&condition)),
+                    };
+                    let summary = format!("Stopped at step {}: {why}.", index + 1);
                     return self.finish(WorkflowStatus::Stopped, &summary);
                 }
             };
@@ -541,7 +557,7 @@ impl WorkflowRun {
                         .as_ref()
                         .is_some_and(|(_, s)| s.to_lowercase().contains(&needle))
             }
-            Condition::OwnerSaidYes => self.last_answer == Some(true),
+            Condition::OwnerSaidYes => self.last_answer == Some(Answer::Yes),
         }
     }
 
