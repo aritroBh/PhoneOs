@@ -240,8 +240,10 @@ public struct LiveRun: Sendable, Equatable {
         }
     }
 
-    /// `clock_now` → `Clock now`. The step also carries "app action" (`Source.title`).
+    /// The native tools in the owner's words; any other tool by its name, `clock_now` →
+    /// `Clock now`. The step also carries "app action" (`Source.title`).
     static func toolTitle(_ name: String) -> String {
+        if let step = ToolWording.step(name) { return step }
         let words = name.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
         return words.isEmpty ? "App action" : words.prefix(1).uppercased() + words.dropFirst()
     }

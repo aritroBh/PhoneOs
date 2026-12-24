@@ -109,6 +109,11 @@ public enum ScriptStep: Sendable, Equatable, CustomStringConvertible {
     case fail(reason: String)
     /// `ask_user`: asks the owner in words, once, then goes on with the next step.
     case ask(question: String)
+    /// `call_tool`.
+    case callTool(String, arguments: [String: JSONValue])
+    /// Ends the task with what the last step's tool said, read from the prompt like a model
+    /// would: `done` with its answer, `fail` with its error or the core's refusal.
+    case reportToolResult
 
     // Builders that read like the step they are.
 
@@ -141,6 +146,8 @@ public enum ScriptStep: Sendable, Equatable, CustomStringConvertible {
             expecting.isEmpty ? "done \"\(summary)\"" : "done \"\(summary)\" when any of \(expecting.map(\.description).joined(separator: ", "))"
         case .fail(let reason): "fail \"\(reason)\""
         case .ask(let question): "ask_user \"\(question)\""
+        case .callTool(let name, _): "call_tool \(name)"
+        case .reportToolResult: "report the tool's result"
         }
     }
 }
@@ -521,6 +528,13 @@ public final class ScriptedModel: ModelProvider {
         case .done(let summary, _): (Self.json(["action": "done", "summary": .string(summary)], thought: thought), true)
         case .fail(let reason): (Self.json(["action": "fail", "reason": .string(reason)], thought: thought), true)
         case .ask(let question): (Self.json(["action": "ask_user", "question": .string(question)], thought: thought), true)
+        case .callTool(let name, let arguments):
+            (Self.json(["action": "call_tool", "name": .string(name), "args": .object(arguments)], thought: thought), true)
+        case .reportToolResult:
+            switch screen.lastToolResult {
+            case (true, let said): (Self.json(["action": "done", "summary": .string(said)], thought: thought), true)
+            case (false, let why): (Self.json(["action": "fail", "reason": .string(why)], thought: thought), true)
+            }
         case .tap, .type, .scrollTo: (failJSON("internal: \(step) needs an element", screen), false)
         }
     }
