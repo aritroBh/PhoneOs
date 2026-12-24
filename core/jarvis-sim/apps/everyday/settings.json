@@ -1,0 +1,294 @@
+{
+  "id": "settings",
+  "bundle_id": "com.apple.Preferences",
+  "name": "Settings",
+  "look": "ios26",
+  "start": "root",
+  "state": {
+    "wifi": true, "network": "Lindqvist Home", "bluetooth": true, "airplane": false, "cellular": true, "roaming": false, "hotspot": false,
+    "battery_percentage": false, "low_power": false, "location_services": true, "tracking": false, "bold_text": false, "dark": false, "true_tone": true,
+    "focus": { "dnd": false, "personal": false, "sleep": false, "work": false, "share": true },
+    "location": { "camera": "While Using", "chatter": "While Using", "dishy": "While Using", "hopper": "Ask Next Time", "maps": "While Using", "safari": "While Using", "weather": "Always" },
+    "loc_key": "", "loc_name": "",
+    "location_apps": [
+      { "key": "camera", "name": "Camera" }, { "key": "chatter", "name": "Chatter" }, { "key": "dishy", "name": "Dishy" }, { "key": "hopper", "name": "Hopper" },
+      { "key": "maps", "name": "Maps" }, { "key": "safari", "name": "Safari Websites" }, { "key": "weather", "name": "Weather" }
+    ],
+    "networks": ["CoffeeCorner Guest", "FRITZ!Box 7590 KL", "Hydrangea-5G", "Printer-Setup-A4"],
+    "devices": [{ "name": "Robin's AirPods Pro", "state": "Not Connected" }, { "name": "Kitchen Speaker", "state": "Not Connected" }, { "name": "Car Audio", "state": "Connected" }],
+    "changes": 0, "passcode_typed": "", "passcode_changed": false, "query": "",
+    "index": [
+      { "title": "Wi-Fi", "path": "Settings", "screen": "wifi", "keys": "Wi-Fi wifi wlan internet network" },
+      { "title": "Bluetooth", "path": "Settings", "screen": "bluetooth", "keys": "Bluetooth headphones devices" },
+      { "title": "Cellular", "path": "Settings", "screen": "cellular", "keys": "Cellular mobile data internet" },
+      { "title": "Personal Hotspot", "path": "Settings", "screen": "hotspot", "keys": "Personal Hotspot share internet tethering" },
+      { "title": "Allow Others to Join", "path": "Personal Hotspot", "screen": "hotspot", "keys": "Allow Others to Join hotspot share internet" },
+      { "title": "Battery", "path": "Settings", "screen": "battery", "keys": "Battery percentage low power" },
+      { "title": "Battery Percentage", "path": "Battery", "screen": "battery", "keys": "Battery Percentage" },
+      { "title": "About", "path": "General", "screen": "about", "keys": "About iOS version model serial number name software" },
+      { "title": "iOS Version", "path": "General → About", "screen": "about", "keys": "iOS Version software" },
+      { "title": "Software Update", "path": "General", "screen": "update", "keys": "Software Update iOS version" },
+      { "title": "Focus", "path": "Settings", "screen": "focus", "keys": "Focus do not disturb silence notifications" },
+      { "title": "Do Not Disturb", "path": "Focus", "screen": "dnd", "keys": "Do Not Disturb focus silence dnd" },
+      { "title": "Location Services", "path": "Privacy & Security", "screen": "location", "keys": "Location Services privacy apps GPS" },
+      { "title": "Chatter", "path": "Privacy & Security → Location Services", "screen": "location", "keys": "Chatter app location" },
+      { "title": "Face ID & Passcode", "path": "Settings", "screen": "passcode", "keys": "Face ID Passcode change unlock" },
+      { "title": "Display & Brightness", "path": "Settings", "screen": "display", "keys": "Display Brightness dark mode text size bold" },
+      { "title": "Notifications", "path": "Settings", "screen": "notifications", "keys": "Notifications alerts banners" },
+      { "title": "Sounds & Haptics", "path": "Settings", "screen": "sounds", "keys": "Sounds Haptics volume ringtone silent" }
+    ]
+  },
+  "url_prefixes": ["prefs:", "app-settings:"],
+  "screens": {
+    "root": {
+      "title": "Settings",
+      "toolbar": [{ "id": "search", "role": "search_field", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search" }],
+      "elements": [
+        { "kind": "list", "children": [
+          { "kind": "row", "when": "query == ''", "h": 90, "id": "com.apple.settings.primaryAppleAccount", "icon": "apple.id", "label": "Robin Lindqvist", "subtitle": "Apple Account, iCloud, and more", "on_tap": [{ "do": "goto", "screen": "account" }] },
+          { "kind": "header", "when": "query == ''", "h": 35 },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.airplaneMode", "icon": "airplane", "label": "Airplane Mode", "switch": "airplane", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.wifi", "icon": "wifi", "label": "Wi-Fi", "detail": "{wifi ? network : 'Off'}", "on_tap": [{ "do": "goto", "screen": "wifi" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.bluetooth", "icon": "bluetooth", "label": "Bluetooth", "detail": "{bluetooth ? 'On' : 'Off'}", "on_tap": [{ "do": "goto", "screen": "bluetooth" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.cellular", "icon": "antenna", "label": "Cellular", "on_tap": [{ "do": "goto", "screen": "cellular" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.personalHotspot", "icon": "personalhotspot", "label": "Personal Hotspot", "detail": "{hotspot ? 'On' : 'Off'}", "on_tap": [{ "do": "goto", "screen": "hotspot" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.battery", "icon": "battery.100", "label": "Battery", "on_tap": [{ "do": "goto", "screen": "battery" }] },
+          { "kind": "header", "when": "query == ''", "h": 35 },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.general", "icon": "gear", "label": "General", "on_tap": [{ "do": "goto", "screen": "general" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.accessibility", "icon": "accessibility", "label": "Accessibility", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.actionButton", "icon": "button", "label": "Action Button", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.siri", "icon": "siri", "label": "Apple Intelligence & Siri", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.camera", "icon": "camera", "label": "Camera", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.controlCenter", "icon": "switch.2", "label": "Control Center", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.displayAndBrightness", "icon": "sun.max", "label": "Display & Brightness", "on_tap": [{ "do": "goto", "screen": "display" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.homeScreen", "icon": "apps", "label": "Home Screen & App Library", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.search", "icon": "magnifyingglass", "label": "Search", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.standBy", "icon": "clock", "label": "StandBy", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.wallpaper", "icon": "photo", "label": "Wallpaper", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "header", "when": "query == ''", "h": 35 },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.notifications", "icon": "bell", "label": "Notifications", "on_tap": [{ "do": "goto", "screen": "notifications" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.sounds", "icon": "speaker", "label": "Sounds & Haptics", "on_tap": [{ "do": "goto", "screen": "sounds" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.focus", "icon": "moon", "label": "Focus", "on_tap": [{ "do": "goto", "screen": "focus" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.screenTime", "icon": "hourglass", "label": "Screen Time", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "header", "when": "query == ''", "h": 35 },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.passcodeAndBiometrics", "icon": "faceid", "label": "Face ID & Passcode", "on_tap": [{ "do": "goto", "screen": "passcode" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.sos", "icon": "sos", "label": "Emergency SOS", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.privacyAndSecurity", "icon": "hand.raised", "label": "Privacy & Security", "on_tap": [{ "do": "goto", "screen": "privacy" }] },
+          { "kind": "header", "when": "query == ''", "h": 35 },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.gameCenter", "icon": "gamecenter", "label": "Game Center", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.icloud", "icon": "icloud", "label": "iCloud", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.wallet", "icon": "wallet", "label": "Wallet & Apple Pay", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "header", "when": "query == ''", "h": 35 },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.apps", "icon": "square.grid.2x2", "label": "Apps", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "cell", "h": 60, "for_each": "index", "item": "i", "when": "query != '' && finds(i.keys, query)", "id": "result-{index}", "icon": "gear", "label": "{i.title}", "subtitle": "{i.path}", "on_tap": [{ "do": "goto", "screen": "{i.screen}" }] },
+          { "kind": "note", "when": "query != ''", "label": "Suggestions are based on the settings on this iPhone." }
+        ] }
+      ]
+    },
+    "account": { "title": "Apple Account", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Robin Lindqvist, robin.lindqvist@example.com" },
+      { "kind": "row", "label": "Personal Information", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Sign-In & Security", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Payment & Shipping", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "iCloud", "detail": "50 GB", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Find My", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "Sign Out", "on_tap": [{ "do": "alert", "id": "sign_out" }] }
+    ] }] },
+    "wifi": { "title": "Wi-Fi", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Connect to Wi-Fi, view available networks, and manage settings for joining networks and nearby hotspots. Learn more..." },
+      { "kind": "row", "id": "wifi-switch", "label": "Wi-Fi", "switch": "wifi", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "row", "when": "wifi", "label": "{network}", "selected": "true", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header", "when": "wifi", "label": "Other Networks" },
+      { "kind": "row", "when": "wifi", "for_each": "networks", "item": "n", "label": "{n}, Secure network", "on_tap": [{ "do": "alert", "id": "wifi_password" }] },
+      { "kind": "row", "when": "wifi", "label": "Other...", "on_tap": [{ "do": "alert", "id": "wifi_password" }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "Ask to Join Networks", "detail": "Notify", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Auto-Join Hotspot", "detail": "Ask to Join", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "note", "label": "Known networks will be joined automatically. If no known networks are available, you will be notified of available networks." }
+    ] }] },
+    "bluetooth": { "title": "Bluetooth", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Connect to accessories you can use for activities such as streaming music, typing, and gaming. Learn more..." },
+      { "kind": "row", "id": "bluetooth-switch", "label": "Bluetooth", "switch": "bluetooth", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "note", "when": "bluetooth", "label": "This iPhone is discoverable as \"Robin's iPhone\" while Bluetooth Settings is open." },
+      { "kind": "header", "when": "bluetooth", "label": "My Devices" },
+      { "kind": "row", "when": "bluetooth", "for_each": "devices", "item": "d", "label": "{d.name}", "detail": "{d.state}", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header", "when": "bluetooth", "label": "Other Devices" }
+    ] }] },
+    "cellular": { "title": "Cellular", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Find out how much data you are using, set data restrictions, and manage carrier settings such as eSIM and Wi-Fi calling. Learn more..." },
+      { "kind": "row", "label": "Cellular Data", "switch": "cellular", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "row", "label": "Cellular Data Options", "detail": "Roaming Off", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Personal Hotspot", "detail": "{hotspot ? 'On' : 'Off'}", "on_tap": [{ "do": "goto", "screen": "hotspot" }] },
+      { "kind": "header", "label": "Fjordtel" },
+      { "kind": "row", "label": "Network Selection", "detail": "Automatic", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Wi-Fi Calling", "detail": "Off", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "SIM PIN", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header", "label": "Cellular Data" },
+      { "kind": "row", "label": "Current Period", "detail": "6.1 GB" }
+    ] }] },
+    "hotspot": { "title": "Personal Hotspot", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Personal Hotspot on your iPhone can provide internet access to other devices signed into your iCloud account without requiring you to enter the password." },
+      { "kind": "row", "id": "hotspot-switch", "label": "Allow Others to Join", "switch": "hotspot", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "row", "label": "Wi-Fi Password", "detail": "••••••••••••", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "note", "label": "Allow other users or devices not signed into iCloud to look for your shared network \"Robin's iPhone\" when you are in Personal Hotspot settings or when you turn it on in Control Center." },
+      { "kind": "row", "label": "Family Sharing", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "note", "label": "Share Personal Hotspot with members of Family Sharing." }
+    ] }] },
+    "battery": { "title": "Battery", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "label": "Battery Health", "detail": "Normal", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Charging", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Power Mode", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Battery Percentage", "switch": "battery_percentage", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "note", "label": "Show battery percentage in the status bar." },
+      { "kind": "header", "label": "Last charged to 100%, yesterday, 11:52 PM" },
+      { "kind": "row", "label": "Chatter", "detail": "31%", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Safari", "detail": "22%", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Home & Lock Screen", "detail": "9%", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "general": { "title": "General", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Manage your overall setup and preferences for iPhone, such as software updates, device language, CarPlay, AirDrop, and more." },
+      { "kind": "row", "id": "About", "label": "About", "on_tap": [{ "do": "goto", "screen": "about" }] },
+      { "kind": "row", "id": "SOFTWARE_UPDATE_LINK", "label": "Software Update", "on_tap": [{ "do": "goto", "screen": "update" }] },
+      { "kind": "row", "label": "iPhone Storage", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "AirDrop", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "AirPlay & Continuity", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "CarPlay", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "AutoFill & Passwords", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Background App Refresh", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Date & Time", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Dictionary", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Fonts", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "id": "Keyboard", "label": "Keyboard", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "id": "INTERNATIONAL", "label": "Language & Region", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "VPN & Device Management", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "Transfer or Reset iPhone", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Shut Down", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "about": { "title": "About", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "id": "NAME_CELL_ID", "label": "Name", "detail": "Robin's iPhone", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "id": "SW_VERSION_SPECIFIER", "label": "iOS Version", "detail": "26.5", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "id": "ProductModelName", "label": "Model Name", "detail": "iPhone 17 Pro Max" },
+      { "kind": "row", "id": "ProductModel", "label": "Model Number", "detail": "MFYN4QL/A" },
+      { "kind": "row", "id": "SerialNumber", "label": "Serial Number", "detail": "K9XQ2LT07V" },
+      { "kind": "header" },
+      { "kind": "row", "id": "SONGS", "label": "Songs", "detail": "212" },
+      { "kind": "row", "id": "VIDEOS", "label": "Videos", "detail": "87" },
+      { "kind": "row", "id": "PHOTOS", "label": "Photos", "detail": "4,318" },
+      { "kind": "row", "id": "APPLICATIONS", "label": "Applications", "detail": "61" },
+      { "kind": "row", "id": "User Data Capacity", "label": "Capacity", "detail": "256 GB" },
+      { "kind": "row", "id": "User Data Available", "label": "Available", "detail": "97.1 GB" },
+      { "kind": "header" },
+      { "kind": "row", "label": "Wi-Fi Address", "detail": "A4:83:E7:2B:19:C0" },
+      { "kind": "row", "label": "Bluetooth", "detail": "A4:83:E7:2B:19:C1" },
+      { "kind": "row", "label": "Certificate Trust Settings", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "update": { "title": "Software Update", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "label": "Automatic Updates", "detail": "On", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Beta Updates", "detail": "Off", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "note", "label": "iOS 26.5" }, { "kind": "note", "label": "iOS is up to date" }
+    ] }] },
+    "display": { "title": "Display & Brightness", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "label": "Light", "selected": "!dark", "on_tap": [{ "do": "set", "var": "dark", "value": false }] },
+      { "kind": "row", "label": "Dark", "selected": "dark", "on_tap": [{ "do": "set", "var": "dark", "value": true }, { "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "Text Size", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Bold Text", "switch": "bold_text", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "True Tone", "switch": "true_tone", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "row", "label": "Night Shift", "detail": "Off", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Auto-Lock", "detail": "1 minute", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "notifications": { "title": "Notifications", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "label": "Count", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Scheduled Summary", "detail": "Off", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Show Previews", "detail": "When Unlocked", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header", "label": "Notification Style" },
+      { "kind": "row", "for_each": "location_apps", "item": "a", "label": "{a.name}", "subtitle": "Banners, Sounds, Badges", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "sounds": { "title": "Sounds & Haptics", "elements": [{ "kind": "list", "children": [
+      { "kind": "header", "label": "Ringtone and Alerts" },
+      { "kind": "row", "label": "Ringtone", "detail": "Reflection", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Text Tone", "detail": "Note", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Haptics", "detail": "Always Play", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "focus": { "title": "Focus", "nav_buttons": [{ "id": "add", "role": "button", "label": "Add", "icon": "plus", "on_tap": [{ "do": "goto", "screen": "other" }] }], "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Focus lets you reduce distractions and silence notifications. Allow calls and notifications for when you want to be reached." },
+      { "kind": "row", "icon": "moon.fill", "label": "Do Not Disturb", "detail": "{focus.dnd ? 'On' : ''}", "on_tap": [{ "do": "goto", "screen": "dnd" }] },
+      { "kind": "row", "icon": "person.fill", "label": "Personal", "detail": "{focus.personal ? 'On' : 'Set Up'}", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "icon": "bed.double.fill", "label": "Sleep", "detail": "{focus.sleep ? 'On' : ''}", "on_tap": [{ "do": "goto", "screen": "sleep" }] },
+      { "kind": "row", "icon": "person.lanyardcard", "label": "Work", "detail": "Set Up", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "label": "Share Across Devices", "switch": "focus.share", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "row", "label": "Focus Status", "detail": "On", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "dnd": { "title": "Do Not Disturb", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "id": "dnd-switch", "label": "Do Not Disturb", "switch": "focus.dnd", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "note", "label": "Calls and notifications will be silenced while iPhone is locked or in use." },
+      { "kind": "header", "label": "Allow Notifications" },
+      { "kind": "row", "label": "People", "detail": "Favorites", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Apps", "detail": "None allowed", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header", "label": "Set a Schedule" },
+      { "kind": "row", "label": "Add Schedule", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "sleep": { "title": "Sleep", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "label": "Sleep", "switch": "focus.sleep", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "note", "label": "Sleep Focus turns on at 11:00 PM and off at 7:00 AM." }
+    ] }] },
+    "passcode": { "title": "Enter Passcode", "inline_title": true, "nav_buttons": [{ "role": "button", "label": "Cancel", "on_tap": [{ "do": "back" }] }], "elements": [
+      { "role": "static_text", "label": "Enter your passcode", "frame": [130, 120, 180, 24] },
+      { "id": "passcode-field", "role": "secure_text_field", "secure": true, "label": "Passcode", "bind": "passcode_typed", "frame": [120, 170, 200, 40] }
+    ] },
+    "privacy": { "title": "Privacy & Security", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Control which apps can access your data, location, camera, and microphone, and manage safety protections. Learn more..." },
+      { "kind": "row", "id": "LOCATION", "icon": "location.fill", "label": "Location Services", "detail": "{location_services ? 'On' : 'Off'}", "on_tap": [{ "do": "goto", "screen": "location" }] },
+      { "kind": "row", "icon": "hand.raised", "label": "Tracking", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "icon": "calendar", "label": "Calendars", "detail": "2", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "icon": "person.crop.circle", "label": "Contacts", "detail": "3", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "icon": "folder", "label": "Files & Folders", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "icon": "heart", "label": "Health", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "icon": "photo", "label": "Photos", "detail": "4", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "icon": "checklist", "label": "Reminders", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "icon": "bluetooth", "label": "Bluetooth", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "icon": "camera", "label": "Camera", "detail": "4", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "icon": "network", "label": "Local Network", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "icon": "mic", "label": "Microphone", "detail": "2", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header", "label": "Security" },
+      { "kind": "row", "label": "App Privacy Report", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Lockdown Mode", "detail": "Off", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "location": { "title": "Location Services", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "label": "Location Services", "switch": "location_services", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "note", "label": "Location Services uses GPS, Bluetooth, and crowd-sourced Wi-Fi hotspot and cell tower locations to determine your approximate location. About Location Services & Privacy..." },
+      { "kind": "row", "label": "Location Alerts", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Share My Location", "detail": "On", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "header" },
+      { "kind": "row", "for_each": "location_apps", "item": "a", "icon": "app", "label": "{a.name}", "detail": "{location[a.key]}", "on_tap": [{ "do": "set", "var": "loc_key", "value": "{a.key}" }, { "do": "set", "var": "loc_name", "value": "{a.name}" }, { "do": "goto", "screen": "location_app" }] },
+      { "kind": "row", "icon": "gear", "label": "System Services", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "note", "label": "A purple arrow indicates that an item has recently used your location. A gray arrow indicates that an item has used your location in the last 24 hours." }
+    ] }] },
+    "location_app": { "title": "{loc_name}", "elements": [{ "kind": "list", "children": [
+      { "kind": "header", "label": "Allow Location Access" },
+      { "kind": "row", "label": "Never", "selected": "location[loc_key] == 'Never'", "on_tap": [{ "do": "set", "var": "location.{loc_key}", "value": "Never" }, { "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "row", "label": "Ask Next Time Or When I Share", "selected": "location[loc_key] == 'Ask Next Time'", "on_tap": [{ "do": "set", "var": "location.{loc_key}", "value": "Ask Next Time" }, { "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "row", "label": "While Using the App", "selected": "location[loc_key] == 'While Using'", "on_tap": [{ "do": "set", "var": "location.{loc_key}", "value": "While Using" }, { "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "note", "label": "App explanation: \"Your location is used to share where you are with people you chat with.\"" },
+      { "kind": "row", "label": "Precise Location", "switch": "precise", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] }
+    ] }] },
+    "other": { "title": "More Settings", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "These settings are managed by the system." },
+      { "kind": "row", "label": "Learn more", "on_tap": [{ "do": "back" }] }
+    ] }] }
+  },
+  "alerts": {
+    "sign_out": { "title": "Sign Out?", "message": "Data that is only in iCloud will be removed from this iPhone.", "buttons": [{ "label": "Cancel" }, { "label": "Sign Out" }] },
+    "wifi_password": { "title": "Enter Password", "message": "This network needs a password.", "buttons": [{ "label": "Cancel" }] }
+  }
+}

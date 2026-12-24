@@ -10,13 +10,19 @@
 //! request is sent again once with `json_object` (schema attached), then once without a
 //! response format. The mode that worked is kept for later requests and reported by
 //! [`Model::response_format`] and in the transcript note.
+//!
+//! [`HttpModel::with_gbnf`] sends the core's own GBNF grammar instead, as llama.cpp's server
+//! takes it (the top-level `grammar` field the shell sends too). There is no falling back
+//! from it: a server that does not know the field ignores it silently, so
+//! [`HttpModel::check_grammar`] asks for something only a constrained reply can be, once,
+//! before a run counts as constrained.
 
 use std::time::{Duration, Instant};
 
 use jarvis_proto::{ModelOutput, ModelRequest, RequestKind};
 use serde_json::{json, Value};
 
-use crate::model::{Model, ModelError};
+use crate::model::{Model, ModelError, ModelUsage};
 
 /// Default per-request timeout.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -26,6 +32,8 @@ const MAX_ERROR_BODY: usize = 300;
 /// How a request asks for structured output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResponseFormat {
+    /// `"grammar": "<GBNF>"` (llama.cpp's server): the core's own grammar.
+    Gbnf,
     /// `{"type": "json_schema", "json_schema": {...}}` (OpenAI style).
     JsonSchema,
     /// `{"type": "json_object", "schema": {...}}` (JSON mode; some servers honour the schema).
@@ -38,6 +46,7 @@ impl ResponseFormat {
     /// The name used in reports.
     pub fn name(self) -> &'static str {
         match self {
+            ResponseFormat::Gbnf => "gbnf",
             ResponseFormat::JsonSchema => "json_schema",
             ResponseFormat::JsonObject => "json_object",
             ResponseFormat::Unconstrained => "none",
@@ -48,7 +57,7 @@ impl ResponseFormat {
         match self {
             ResponseFormat::JsonSchema => Some(ResponseFormat::JsonObject),
             ResponseFormat::JsonObject => Some(ResponseFormat::Unconstrained),
-            ResponseFormat::Unconstrained => None,
+            ResponseFormat::Unconstrained | ResponseFormat::Gbnf => None,
         }
     }
 }
@@ -72,7 +81,13 @@ pub struct HttpModel {
     real_ms: Option<u64>,
     format: ResponseFormat,
     schema_requested: bool,
+    temperature: f64,
+    seed: Option<u64>,
+    usage: Option<ModelUsage>,
 }
+
+/// The grammar [`HttpModel::check_grammar`] asks with, and the only replies it allows.
+const CHECK_GRAMMAR: &str = "root ::= \"<\" [0-9] [0-9] \">\"";
 
 impl HttpModel {
     /// A client for `base_url` (for example `http://localhost:11434/v1`) and a model name.
@@ -86,6 +101,48 @@ impl HttpModel {
             real_ms: None,
             format: ResponseFormat::JsonSchema,
             schema_requested: false,
+            temperature: 0.0,
+            seed: None,
+            usage: None,
+        }
+    }
+
+    /// Sends the request's GBNF grammar instead of its JSON schema.
+    pub fn with_gbnf(mut self) -> Self {
+        self.format = ResponseFormat::Gbnf;
+        self
+    }
+
+    /// Samples at `temperature` with `seed` (0 and the server's default otherwise). At
+    /// temperature 0 a run repeats itself; the spread between runs needs both.
+    pub fn with_sampling(mut self, temperature: f64, seed: Option<u64>) -> Self {
+        self.temperature = temperature;
+        self.seed = seed;
+        self
+    }
+
+    /// Checks that the server enforces grammars: a request for a greeting whose grammar only
+    /// allows two digits in angle brackets.
+    pub fn check_grammar(&mut self) -> Result<(), ModelError> {
+        let kept = std::mem::replace(&mut self.format, ResponseFormat::Gbnf);
+        let reply = self.generate(&ModelRequest {
+            system: "You greet people.".to_owned(),
+            user: "Say hello.".to_owned(),
+            max_tokens: 16,
+            grammar: Some(CHECK_GRAMMAR.to_owned()),
+            ..ModelRequest::default()
+        });
+        self.format = kept;
+        let text = reply?.text;
+        let inner = text
+            .trim()
+            .strip_prefix('<')
+            .and_then(|t| t.strip_suffix('>'));
+        match inner {
+            Some(d) if d.len() == 2 && d.chars().all(|c| c.is_ascii_digit()) => Ok(()),
+            _ => Err(ModelError::Http(format!(
+                "the server does not enforce grammars: asked for two digits in angle brackets, got {text:?}"
+            ))),
         }
     }
 
@@ -122,6 +179,17 @@ impl HttpModel {
             "temperature": 0,
             "stream": false,
         });
+        if let Value::Object(m) = &mut body {
+            if self.temperature > 0.0 {
+                m.insert("temperature".to_owned(), json!(self.temperature));
+            }
+            if let Some(seed) = self.seed {
+                m.insert("seed".to_owned(), json!(seed));
+            }
+            if let (ResponseFormat::Gbnf, Some(g)) = (format, &req.grammar) {
+                m.insert("grammar".to_owned(), json!(g));
+            }
+        }
         if let Some(schema) = req
             .json_schema
             .as_deref()
@@ -135,13 +203,35 @@ impl HttpModel {
                 ResponseFormat::JsonObject => {
                     Some(json!({"type": "json_object", "schema": schema}))
                 }
-                ResponseFormat::Unconstrained => None,
+                ResponseFormat::Unconstrained | ResponseFormat::Gbnf => None,
             };
             if let (Value::Object(m), Some(rf)) = (&mut body, rf) {
                 m.insert("response_format".to_owned(), rf);
             }
         }
         body
+    }
+
+    /// Tokens and time of a response: `usage`, and llama.cpp's `timings` where it sends them.
+    pub fn parse_usage(body: &str) -> Option<ModelUsage> {
+        let v: Value = serde_json::from_str(body).ok()?;
+        let tokens = |p: &str| v.pointer(p).and_then(Value::as_u64);
+        // Milliseconds are fractions there.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let ms = |p: &str| {
+            v.pointer(p)
+                .and_then(Value::as_f64)
+                .map_or(0, |x| x.max(0.0).round() as u64)
+        };
+        let prompt_tokens = tokens("/usage/prompt_tokens")?;
+        Some(ModelUsage {
+            calls: 1,
+            prompt_tokens,
+            evaluated_tokens: tokens("/timings/prompt_n").unwrap_or(prompt_tokens),
+            reply_tokens: tokens("/usage/completion_tokens").unwrap_or(0),
+            prompt_ms: ms("/timings/prompt_ms"),
+            reply_ms: ms("/timings/predicted_ms"),
+        })
     }
 
     /// The text of the first choice in a chat-completions response.
@@ -168,7 +258,7 @@ impl Model for HttpModel {
                 "vision request sent as text only (the simulator has no screenshots)".to_owned(),
             );
         }
-        let with_schema = req.json_schema.is_some();
+        let with_schema = req.json_schema.is_some() || req.grammar.is_some();
         self.schema_requested |= with_schema;
         let url = format!("{}/chat/completions", self.base_url);
         let started = Instant::now();
@@ -209,9 +299,15 @@ impl Model for HttpModel {
         };
         self.real_ms = Some(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
         self.note = (!notes.is_empty()).then(|| notes.join("; "));
+        let body = result?;
+        self.usage = Self::parse_usage(&body);
         Ok(ModelOutput {
-            text: Self::parse_response(&result?)?,
+            text: Self::parse_response(&body)?,
         })
+    }
+
+    fn take_usage(&mut self) -> Option<ModelUsage> {
+        self.usage.take()
     }
 
     fn name(&self) -> String {
@@ -436,6 +532,55 @@ mod tests {
         let sent = h.join().unwrap();
         assert!(!sent[2].contains("response_format"), "{}", sent[2]);
         assert!(!sent[3].contains("response_format"));
+    }
+
+    /// The core's grammar goes out as llama.cpp's `grammar` field, without a response format,
+    /// and sampling is only sent when asked for.
+    #[test]
+    fn gbnf_mode_sends_the_grammar_and_no_response_format() {
+        let req = ModelRequest {
+            grammar: Some(jarvis_agent::action_gbnf()),
+            json_schema: Some(jarvis_agent::action_json_schema()),
+            ..ModelRequest::default()
+        };
+        let m = HttpModel::new("http://localhost:1/v1", "x").with_gbnf();
+        let b = m.request_body(&req);
+        assert_eq!(b["grammar"], jarvis_agent::action_gbnf());
+        assert!(b.get("response_format").is_none() && b.get("seed").is_none());
+        assert_eq!(b["temperature"], 0);
+        let b = HttpModel::new("http://localhost:1/v1", "x")
+            .with_gbnf()
+            .with_sampling(0.3, Some(7))
+            .request_body(&req);
+        assert_eq!((&b["temperature"], &b["seed"]), (&json!(0.3), &json!(7)));
+        let plain = HttpModel::new("http://localhost:1/v1", "x").request_body(&req);
+        assert!(plain.get("grammar").is_none() && plain.get("response_format").is_some());
+    }
+
+    /// A server that ignores the grammar is found out; one that enforces it passes.
+    #[test]
+    fn check_grammar_tells_an_ignored_grammar_from_an_enforced_one() {
+        for (reply, ok) in [("<42>", true), ("Hello there!", false), ("<4>", false)] {
+            let body = json!({"choices": [{"message": {"content": reply}}]}).to_string();
+            let (url, h) = serve_once("200 OK", &body);
+            let mut m = HttpModel::new(&url, "stub").with_gbnf();
+            assert_eq!(m.check_grammar().is_ok(), ok, "{reply}");
+            assert!(h.join().unwrap().contains("\"grammar\":\"root ::="));
+            assert_eq!(m.format(), ResponseFormat::Gbnf);
+        }
+    }
+
+    #[test]
+    fn usage_counts_tokens_and_what_the_cache_saved() {
+        let body = r#"{"usage":{"prompt_tokens":759,"completion_tokens":30},
+            "timings":{"prompt_n":135,"cache_n":624,"prompt_ms":2410.6,"predicted_ms":5172.2}}"#;
+        let u = HttpModel::parse_usage(body).unwrap();
+        assert_eq!((u.prompt_tokens, u.evaluated_tokens), (759, 135));
+        assert_eq!((u.reply_tokens, u.prompt_ms, u.reply_ms), (30, 2411, 5172));
+        // A server without timings: every prompt token counts as evaluated.
+        let u = HttpModel::parse_usage(r#"{"usage":{"prompt_tokens":10}}"#).unwrap();
+        assert_eq!((u.evaluated_tokens, u.prompt_ms), (10, 0));
+        assert!(HttpModel::parse_usage("{}").is_none());
     }
 
     #[test]

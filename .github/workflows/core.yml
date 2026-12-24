@@ -7,11 +7,12 @@ on:
   pull_request:
     paths: ["core/**", ".github/workflows/core.yml"]
 
-# One group per commit: every pushed commit gets its own answer, so a failure points at the
-# push that caused it.
+# A run in flight is finished; of the waiting ones only the newest stays. The account runs 20 jobs
+# at a time in all: one run per commit, with many people pushing, took every place, and the Macs
+# waited behind outdated Linux runs. A commit's answer is the first finished run at or after it.
 concurrency:
-  group: core-${{ github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: true
+  group: core-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read

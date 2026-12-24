@@ -57,14 +57,38 @@
 //! | `dismiss` | | close the alert |
 //! | `launch` | `app` | bring another app to the front |
 //! | `if` | `cond`, `then`, `else` | conditional effects |
+//! | `after` | `ms`, `then` | effects after a delay |
+//! | `banner` | `ms` | a notification banner over the app |
 //!
 //! Effect values are templates evaluated when the tap happens, against the state and the
 //! element's `for_each` scope.
+//!
+//! # The iOS 26 look
+//!
+//! `"look": "ios26"` draws the app's screens as the trees real iOS 26 apps report (nesting,
+//! wrappers, identifiers, decorations, a real keyboard) on a 440 x 956 point phone; see
+//! [`crate::ios26`] for the layout and the element kinds it adds. Everything else in this
+//! file means the same in both looks. The fields only that look reads say so.
+//!
+//! Effects that take time: `after` runs its `then` once `ms` of simulated time passed (a
+//! slow page, a list that loads more), `banner` shows a notification banner over the app for
+//! `ms`.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// How an app's screens are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Look {
+    /// One node per element on a 393 x 852 point screen (the first ten apps).
+    #[default]
+    Plain,
+    /// The trees iOS 26 apps report, on a 440 x 956 point screen ([`crate::ios26`]).
+    Ios26,
+}
 
 /// One simulated app.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,6 +100,9 @@ pub struct AppDef {
     pub bundle_id: String,
     /// Display name.
     pub name: String,
+    /// How the screens are drawn.
+    #[serde(default)]
+    pub look: Look,
     /// Screen shown first.
     pub start: String,
     /// Initial state variables (a JSON object).
@@ -84,6 +111,13 @@ pub struct AppDef {
     /// URL prefixes that `open_url` routes to this app.
     #[serde(default)]
     pub url_prefixes: Vec<String>,
+    /// iOS 26 look: the tab bar's items (`label`, `icon`, `selected`, `on_tap`), shown on
+    /// every screen with `tab_bar`.
+    #[serde(default)]
+    pub tabs: Vec<ElementDef>,
+    /// Effects the first time the app comes to the front (a permission alert, a dialog).
+    #[serde(default)]
+    pub on_launch: Vec<Effect>,
     /// Screens by name.
     pub screens: BTreeMap<String, ScreenDef>,
     /// Alerts by name.
@@ -104,6 +138,26 @@ pub struct ScreenDef {
     /// Content, top to bottom in paint order.
     #[serde(default)]
     pub elements: Vec<ElementDef>,
+    /// iOS 26 look: a small title in the bar instead of a large one under it.
+    #[serde(default)]
+    pub inline_title: bool,
+    /// iOS 26 look: the app's tab bar is on this screen.
+    #[serde(default)]
+    pub tab_bar: bool,
+    /// iOS 26 look: the floating toolbar at the bottom (a search field, buttons).
+    #[serde(default)]
+    pub toolbar: Vec<ElementDef>,
+    /// iOS 26 look: drawn over the content and not scrolled with it (a composer, a floating
+    /// button, a cookie banner).
+    #[serde(default)]
+    pub overlays: Vec<ElementDef>,
+    /// iOS 26 look: this screen is a web page in the browser; the template is the address
+    /// the address bar shows. `title` is the page's title.
+    #[serde(default)]
+    pub web: Option<String>,
+    /// Effects each time the screen is opened with `goto` (not on the way back).
+    #[serde(default)]
+    pub on_enter: Vec<Effect>,
 }
 
 /// One element of a screen.
@@ -172,6 +226,25 @@ pub struct ElementDef {
     /// Row with `reveal` only: the effects of a full swipe (the row's state variable is
     /// reset first).
     pub on_full_swipe: Vec<Effect>,
+    /// iOS 26 look: the name of an image drawn in the element (template).
+    pub icon: Option<String>,
+    /// iOS 26 look, rows and cells: a second line under the label (template).
+    pub subtitle: Option<String>,
+    /// iOS 26 look, text inputs: what the Return key reads (`send`, `search`, `go`).
+    pub return_key: Option<String>,
+    /// iOS 26 look, scrolling containers: effects when a scroll reaches the end (a list that
+    /// loads more).
+    pub on_end: Vec<Effect>,
+    /// iOS 26 look, `list`: opened at its end (a chat).
+    pub from_end: bool,
+    /// iOS 26 look, containers: lay the children out in this many equal columns.
+    pub columns: Option<usize>,
+    /// iOS 26 look, `wheel`: the expression that gives the list of values the wheel turns
+    /// through; `bind` holds the chosen one.
+    pub options: Option<String>,
+    /// iOS 26 look, overlays: `y` counts from the bottom edge of the free area (above the
+    /// keyboard while it is up) instead of the top of the screen.
+    pub from_bottom: bool,
     /// Child elements.
     pub children: Vec<ElementDef>,
 }
@@ -187,6 +260,13 @@ pub struct AlertDef {
     pub message: String,
     /// Buttons, top to bottom.
     pub buttons: Vec<AlertButton>,
+    /// iOS 26 look: the system shows it (a permission prompt): while it is up the screen is
+    /// SpringBoard's tree, as on a real phone.
+    #[serde(default)]
+    pub system: bool,
+    /// iOS 26 look: an action sheet instead of an alert.
+    #[serde(default)]
+    pub sheet: bool,
 }
 
 /// One alert button; tapping it closes the alert, then runs `then`.
@@ -261,6 +341,18 @@ pub enum Effect {
     Launch {
         /// App id.
         app: String,
+    },
+    /// Effects once this much simulated time has passed.
+    After {
+        /// Milliseconds from now.
+        ms: u64,
+        /// The effects.
+        then: Vec<Effect>,
+    },
+    /// A notification banner over the app for a while.
+    Banner {
+        /// How long it stays, in milliseconds.
+        ms: u64,
     },
     /// Conditional effects.
     If {
