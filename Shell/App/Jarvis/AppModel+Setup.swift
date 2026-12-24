@@ -96,9 +96,9 @@ extension AppModel {
                                ask: { [weak self] in await self?.askForNotifications() }),
             BackgroundCheck(read: { PhoneReadings.background() }),
             VoiceCheck(read: { VoiceAdapters.readiness() }, ask: { _ = await VoiceAdapters.authorize() }),
+            ConnectionsCheck(read: { [weak self] in await self?.connectionPermissions() ?? [:] }),
             LocalNetworkCheck(read: { [weak self] in await self?.localNetwork() ?? .notUsed }),
             AwayCheck(explained: { [weak self] in await self?.settings.awayAcknowledged ?? false }),
-            // [native tools] checks
         ]
     }
 
@@ -145,6 +145,15 @@ extension AppModel {
     func setupModelsChanged() {
         guard !launch.playground || launch.modelNeeded, let readiness = phoneModels.readiness(for: settings) else { return }
         setup.list.note(ModelCheck.state(readiness), for: .model)
+    }
+
+    /// iOS's permission for every connection the owner switched on.
+    private func connectionPermissions() async -> [ConnectionGroup: ConnectionPermission] {
+        var found: [ConnectionGroup: ConnectionPermission] = [:]
+        for group in ConnectionGroup.allCases where settings.connections.isOn(group) {
+            found[group] = await native.ports.permissions.state(of: group)
+        }
+        return found
     }
 
     private func localNetwork() -> LocalNetworkReadiness {

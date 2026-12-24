@@ -881,6 +881,7 @@ The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (
 | Notifications | helps a task | the permission |
 | Working in the background | helps a task | whether this build has the audio background mode |
 | Microphone and speech | voice | both permissions, and whether speech is recognised on the phone |
+| Connections | the tools behind it | iOS's permission for each group the owner switched on; one line for all of them, and a tool that is called says itself what it lacks |
 | Local network | Remote control | what the listener met (iOS tells no app whether it may use the network) |
 | Away mode | nothing | whether the owner has read what it means |
 
@@ -898,7 +899,7 @@ The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (
 
 **The end of the installation** (`Installation`). An app signed with a free Apple ID stops after seven days. The date is read from `embedded.mobileprovision`. From two days before it stands on Ask with what to do, and two notifications are planned whenever Jarvis comes to the front: two days before and on the last day at 10:00, or the evening before when it ends in the morning. A renewal plans them anew. They need the permission for notifications and never ask for it.
 
-**What the pages say** (`SetupGuide`, `FirstRunCopy`). The steps are those of `docs/INSTALL.md`, one action per line. No line asks for a passcode or a password; where iOS asks for the passcode the line says that it is iOS. Developer Mode, which lowers the phone's protection, is explained with what it means and how to switch it off. `SetupTextsTests` holds all of this.
+**What the pages say** (`SetupGuide`, `FirstRunCopy`). The steps are those of `docs/INSTALL.md`, one action per line, and a page begins with what helps in the state that led to it: a runner that is still open is closed first, because opening an app that runs only shows it. No line asks for a passcode or a password; where iOS asks for the passcode the line says that it is iOS. Developer Mode and Enable UI Automation, which lower the phone's protection, are explained with what they mean and how to switch them off. `SetupTextsTests` holds all of this, and that every command of a page stands in `docs/INSTALL.md`.
 
 **Trying it without a phone.** `-jarvis-setup <name>` with `-jarvis-playground` puts the checks into fixed states (`SetupFixture`): `fresh`, `runner-started`, `downloading`, `ending`, `ready`, and `states-0`, `states-1`, …, which together show every state of every check. `-jarvis-first-run` opens the first run, which test starts otherwise skip. `SetupUITests` uses them.
 
