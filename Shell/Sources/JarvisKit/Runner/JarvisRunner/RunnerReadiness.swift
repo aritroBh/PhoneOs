@@ -20,6 +20,9 @@ public enum RunnerReadiness: Sendable, Equatable {
     case wrongKey
     /// It proved the key and then the protocol broke: the two apps are from different builds.
     case otherBuild
+    /// The runner is there, but iOS no longer lets it see the screen and tap
+    /// (`AutomationPermission`): the owner held both volume buttons, for example.
+    case notAllowed
     /// The runner is there and proved the key, but could not do what it was asked.
     case failing(String)
 
@@ -35,6 +38,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .silent: "Not answering"
         case .wrongKey: "Not recognised"
         case .otherBuild: "Another version"
+        case .notAllowed: "Stopped by iOS"
         case .failing: "Has a problem"
         }
     }
@@ -52,17 +56,21 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .silent:
             "\(Self.open) on your Home Screen once to wake it, then come back to Jarvis."
         case .wrongKey:
-            "\(Self.open) on your Home Screen so that Jarvis gets its new key; if this stays, install both apps again from the same build."
+            "\(Self.open) on your Home Screen and tap Open Jarvis there, so that Jarvis gets its new key; if this comes back, install both apps again from the same build."
         case .otherBuild:
             "The runner is from another version of Jarvis: install both apps again from the same build."
+        case .notAllowed:
+            "iOS has ended the runner's automation, as it does when you hold both volume buttons: \(Self.restart); if this comes back at once, switch on Enable UI Automation in Settings > Developer."
         case .failing(let why):
-            "\(Self.open) on your Home Screen again (\(why))."
+            "Something is wrong with the runner (\(why)): \(Self.restart)."
         }
     }
 
     /// The runner's app as the owner sees it on the Home Screen.
     public static let appName = "JarvisRunner-Runner"
     private static let open = "Open the app \(appName)"
+    /// Opening the icon of an app that still runs only shows it.
+    private static let restart = "close \(appName) in the app switcher, then open it again"
 
     /// The status for the outcome of one cheap authenticated request (`nil`: it was answered).
     public init(_ error: (any Error)?) {
@@ -76,7 +84,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .timedOut: self = .silent
         case .unauthenticated: self = .wrongKey
         case .protocolError: self = .otherBuild
-        case .runnerFailed(let why): self = .failing(why)
+        case .runnerFailed(let why): self = why == AutomationPermission.Missing().description ? .notAllowed : .failing(why)
         }
     }
 }

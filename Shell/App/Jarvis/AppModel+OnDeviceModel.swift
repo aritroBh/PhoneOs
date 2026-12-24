@@ -79,8 +79,8 @@ extension AppModel {
             case .sessionStarted, .session, .workflowStarted: break
             }
         }
-        refreshAppleModel()
-        mirrorModels()
+        // What the screens show of the models comes with the library's first report and, for
+        // Apple's model, when Jarvis is in front: Ask is drawn without either.
         Task { await library.start() }
     }
 
@@ -111,7 +111,10 @@ extension AppModel {
         if apple != modelScreen.apple { modelScreen.apple = apple }
     }
 
-    private func mirrorModels() {
+    /// Not while Jarvis is in the background (a download goes on there and reports every
+    /// megabyte): `sceneIsVisible` calls it when Jarvis can be seen again.
+    func mirrorModels() {
+        guard isVisible else { return }
         let library = phoneModels.library
         var screen = modelScreen
         screen.items = library.items
@@ -120,8 +123,10 @@ extension AppModel {
         screen.isImporting = library.isImporting
         screen.chosenName = phoneModels.name(for: settings)
         screen.refusal = phoneModels.refusal(for: settings)
-        // Only a change redraws the screens (a download reports many times a second).
+        // Only a change redraws the screens (a download reports many times a second), and the
+        // name of the model only those that show no more than that.
         if screen != modelScreen { modelScreen = screen }
+        if screen.chosenName != chosenModelName { chosenModelName = screen.chosenName }
         setupModelsChanged()
         if !launch.playground, let status = phoneModels.status(for: settings), status != modelStatus { modelStatus = status }
     }

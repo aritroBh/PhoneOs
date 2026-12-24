@@ -39,14 +39,20 @@ extension AppModel {
         var permissions: [ConnectionGroup: ConnectionPermission] = [:]
         for group in ConnectionGroup.allCases { permissions[group] = await native.ports.permissions.state(of: group) }
         if permissions != connections.permissions { connections.permissions = permissions }
-        connections.alarms = await native.alarmsSet()
+        await readAlarms()
+    }
+
+    private func readAlarms() async {
+        let alarms = await native.alarmsSet()
+        if alarms != connections.alarms { connections.alarms = alarms }
     }
 
     /// The owner cancels an alarm Jarvis set.
     func cancelAlarm(_ id: UUID) {
         Task {
-            connections.alarmProblem = await native.cancelAlarm(id)
-            connections.alarms = await native.alarmsSet()
+            let problem = await native.cancelAlarm(id)
+            if problem != connections.alarmProblem { connections.alarmProblem = problem }
+            await readAlarms()
         }
     }
 

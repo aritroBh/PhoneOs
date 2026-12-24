@@ -29,7 +29,12 @@ public enum NativeToolsDemo {
         let open = openLink ?? { returns.receive($0) }
         var state = phone().now
         if used {
-            state.permissions = [.calendar: .allowed, .reminders: .denied, .contacts: .partly, .location: .notAsked, .device: .notNeeded, .shortcuts: .notNeeded]
+            state.permissions = [.calendar: .allowed, .reminders: .denied, .contacts: .partly, .alarms: .allowed, .location: .notAsked,
+                                 .device: .notNeeded, .shortcuts: .notNeeded]
+            let weekdays = [1, 2, 3, 4, 5]
+            let gym = AlarmRecord(id: UUID(), title: "Gym", kind: .alarm, at: Date(), hour: 6, minute: 30, weekdays: weekdays)
+            state.alarms[gym.id] = .weekly(hour: 6, minute: 30, weekdays: Set(weekdays))
+            try? AlarmBook(fileURL: alarms).change { $0 = [gym] }
         }
         let phone = InMemoryNativePhone(state, onOpen: { if let link = answer(to: $0, "250 ml") { open(link) } })
         return NativeToolkit(ports: phone.ports, alarms: alarms, returns: returns)
@@ -38,7 +43,7 @@ public enum NativeToolsDemo {
     /// Settings of an owner who uses the tools: one permission was taken away in Settings since,
     /// one was given for a while only.
     public static let connections = ConnectionSettings(
-        on: [.calendar, .reminders, .contacts, .location, .shortcuts],
+        on: [.calendar, .reminders, .contacts, .alarms, .location, .shortcuts],
         shortcuts: [listed, ListedShortcut(name: "Note", purpose: "Adds a line to my notes.", takesText: true, asksEveryTime: false)]
     )
 

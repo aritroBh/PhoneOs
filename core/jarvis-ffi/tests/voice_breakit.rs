@@ -115,7 +115,7 @@ fn event(rng: &mut Rng) -> VoiceEvent {
         },
         7 => VoiceEvent::Tick,
         8 => VoiceEvent::Task {
-            event: match rng.below(7) {
+            event: match rng.below(8) {
                 0 => VoiceTaskEvent::Started,
                 1 => VoiceTaskEvent::StartRefused {
                     busy: rng.below(2) == 0,
@@ -126,6 +126,7 @@ fn event(rng: &mut Rng) -> VoiceEvent {
                     answer: Some(text(rng)),
                 },
                 5 => VoiceTaskEvent::Failed,
+                6 => VoiceTaskEvent::NotReady,
                 _ => VoiceTaskEvent::Stopped,
             },
         },

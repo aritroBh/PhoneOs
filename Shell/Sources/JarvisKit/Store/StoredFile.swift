@@ -167,18 +167,26 @@ enum StoredFile {
     static func exclusively<T>(_ url: URL, _ body: () throws -> T) rethrows -> T {
         let key = url.standardizedFileURL.path
         let lock = locks.withLock { all -> NSRecursiveLock in
-            if let existing = all[key] { return existing }
-            let lock = NSRecursiveLock()
-            all[key] = lock
-            return lock
+            all[key, default: (NSRecursiveLock(), 0)].users += 1
+            return all[key]!.lock
         }
         lock.lock()
-        defer { lock.unlock() }
+        defer {
+            lock.unlock()
+            locks.withLock { all in
+                all[key]!.users -= 1
+                if all[key]!.users == 0 { all[key] = nil }
+            }
+        }
         return try body()
     }
 
-    /// One lock per file (a handful in the app).
-    private static let locks = Mutex<[String: NSRecursiveLock]>([:])
+    /// One lock per file that somebody uses or waits for now. Not kept longer: every run has a
+    /// file of its own (`TaskLedger`).
+    private static let locks = Mutex<[String: (lock: NSRecursiveLock, users: Int)]>([:])
+
+    /// Whether somebody uses `url` or waits for it now.
+    static func isInUse(_ url: URL) -> Bool { locks.withLock { $0[url.standardizedFileURL.path] != nil } }
 
     /// Owner-facing one-line text of a read or decode error.
     static func describe(_ error: any Error) -> String {

@@ -11,15 +11,19 @@ import FoundationNetworking
 /// one and a server on the same computer. What has to be known about a task is written on the
 /// task itself (`TaskLabel`): a background task outlives the Jarvis that started it.
 public final class ModelDownloadSession: ModelTransferring {
-    private let session: URLSession
+    /// Made at once, but beside the caller: this is a part of Jarvis's launch, and a background
+    /// session is set up together with another process.
+    private let loaded: Loaded<URLSession>
+    private var session: URLSession { loaded.value }
     private let reports: Reports
     private let files: ModelFiles
 
     public init(files: ModelFiles, configuration: URLSessionConfiguration) {
         self.files = files
-        reports = Reports(files: files)
+        let reports = Reports(files: files)
+        self.reports = reports
         // No queue given: the session makes one that calls the delegate in order.
-        session = URLSession(configuration: configuration, delegate: reports, delegateQueue: nil)
+        loaded = Loaded { URLSession(configuration: configuration, delegate: reports, delegateQueue: nil) }
     }
 
     /// (The session keeps its delegate until it is told that nothing more is coming.)

@@ -76,7 +76,7 @@ struct ControlView: View {
                         NavigationLink {
                             ModelView()
                         } label: {
-                            NavRow(icon: .onDeviceModel, title: "On-device model", detail: model.modelScreen.chosenName)
+                            NavRow(icon: .onDeviceModel, title: "On-device model", detail: model.chosenModelName)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.model")
@@ -263,6 +263,15 @@ struct ControlView: View {
                         }
                         .card()
                     }
+
+                    NavigationLink {
+                        AboutView()
+                    } label: {
+                        NavRow(icon: .info, title: "About", detail: "Version, licences")
+                    }
+                    .buttonStyle(.plain)
+                    .card()
+                    .accessibilityIdentifier("control.about")
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 24)

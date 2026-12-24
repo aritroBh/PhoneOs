@@ -18,6 +18,8 @@
 #   library is not built in this mode: it would recompile the whole Rust tree for nothing.
 # Each mode takes away the library the other one left: it would no longer match the bindings.
 #
+# Both modes: Config/Build.xcconfig, the commit the app shows in Control > About.
+#
 # All outputs are .gitignored. Environment:
 #   JARVIS_CORE_DIR   Rust workspace (overridden by the first argument)
 #   JARVIS_LINK       host | xcframework   (macOS only; default xcframework)
@@ -128,6 +130,14 @@ else
   # The xcframework of an earlier run belongs to other bindings: nothing may link it now.
   rm -rf "$shell/Frameworks/JarvisCoreFFI.xcframework"
 fi
+
+# Which commit this is, for Control > About: "e7bf508", with a "+" when files were changed since.
+commit="$(git -C "$repo" rev-parse --short=7 HEAD 2>/dev/null || true)"
+if [ -n "$commit" ] && [ -n "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+  commit="$commit+"
+fi
+mkdir -p "$shell/Config"
+echo "JARVIS_COMMIT = $commit" > "$shell/Config/Build.xcconfig"
 
 echo "bootstrap: core $(sed -n 's/^version *= *"\(.*\)"/\1/p' "$core/Cargo.toml" | head -n 1) from $core ($mode mode)" >&2
 echo "bootstrap: done; now run: swift build && swift test" >&2
