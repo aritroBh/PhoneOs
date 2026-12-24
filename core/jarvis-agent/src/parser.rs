@@ -1,34 +1,50 @@
 //! Tolerant parsing of small-model output into one [`Action`].
 //!
-//! Accepted, besides the canonical form of `schema`:
-//! * prose before/after, code fences, several copies of the same action;
+//! A reply is read as the action the model wrote, or refused with what was wrong. Accepted,
+//! besides the canonical form of `schema`:
+//! * sentences before and after the answer, code fences, thinking in its own marks, several
+//!   copies of the same action. An action only counts when it stands by itself: one inside a
+//!   sentence, a quote or a thought is talked about, not given (see `reply`);
 //! * single quotes, unquoted keys/words, trailing commas, `True`/`None`, `=` for `:`;
 //! * numbers as strings (`"17"`, `"[17]"`, `"#17"`, `17.0`);
-//! * alternate keys: `index`/`id`/`target` for `element`, `action_type`/`type`/`command`/
-//!   `function` (and `name` when it is an action name) for `action`, `input`/`value` for
-//!   `text`, and the other aliases in `schema::ACTIONS`;
+//! * alternate keys: `index`/`id`/`target`/`field` for `element`, `action_type`/`type`/
+//!   `command`/`function` (and `name` when it is an action name) for `action`,
+//!   `input`/`value` for `text`, and the other aliases in `schema::ACTIONS`;
 //! * alternate action spellings (`click`, `longPress`, `TYPE_TEXT`, `finish` ...);
 //! * nested forms `{"action":{"type":"tap","element":3}}`, `{"function":"tap","arguments":{...}}`,
 //!   and `{"actions":[...]}` holding one action;
 //! * call syntax: `tap(17)`, `type(4, "hi", submit=true)`, `scroll("down")`, `done("sent")`.
 //!
-//! Two *different* actions anywhere in the output are rejected as ambiguous; the parser never
-//! picks one. Input is capped at [`MAX_INPUT_CHARS`]; nothing here can panic.
+//! Never guessed: two *different* actions anywhere in the output are ambiguous; a reply that
+//! was cut off is refused, whatever it holds; a key that may say where the action goes is not
+//! dropped; a placeholder copied from the prompt is no value. A reply over
+//! [`MAX_INPUT_CHARS`] that does not only repeat itself counts as cut off; nothing here can
+//! panic.
 
 use jarvis_proto::{Action, Direction};
 use thiserror::Error;
 
-use crate::lenient::{parse_prefix, parse_value, scan_objects, LVal, Span};
-use crate::schema::{ActionSpec, FieldKind, FieldSpec, Need, ACTIONS, THOUGHT_KEYS};
+use crate::history::clean;
+use crate::lenient::{open_key, parse_value, LVal};
+use crate::reply::{take_apart, Arg, Part};
+use crate::schema::{
+    ActionSpec, FieldKind, FieldSpec, Need, ACTIONS, ELEMENT_ALIASES, THOUGHT_KEYS,
+};
 
-/// Characters of model output looked at; the rest is ignored.
+/// Longest reply read. A reply has a few hundred tokens; a longer one is refused, but for one
+/// that is the same short text over and over.
 pub const MAX_INPUT_CHARS: usize = 16_384;
 /// Longest thought kept, in characters.
 const MAX_THOUGHT_KEEP: usize = 500;
+/// Longest unknown action name repeated to the model.
+const MAX_NAME_SHOWN: usize = 40;
 /// Default `long_press` duration when the model gives none.
 pub(crate) const DEFAULT_LONG_PRESS_MS: u64 = 800;
 /// Default `wait` duration when the model gives none.
 pub(crate) const DEFAULT_WAIT_MS: u64 = 1_000;
+/// A duration without a unit (`"duration":2`) below this is in seconds: nobody asks for a
+/// press or a wait of less than a tenth of a second.
+const SECONDS_BELOW: f64 = 100.0;
 
 /// A successfully parsed model reply.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +70,10 @@ pub enum ParseError {
     /// A `{...}` was found but is not readable JSON.
     #[error("the JSON object is malformed")]
     Malformed,
+    /// An action was named, but inside a sentence, a quote or a copied text: it is not known
+    /// to be the answer.
+    #[error("the action stood inside other text")]
+    InSentence,
     /// The object has no action name.
     #[error("the object has no \"action\" key")]
     MissingAction,
@@ -78,6 +98,22 @@ pub enum ParseError {
         /// What is wrong, e.g. `must be an element number`.
         problem: &'static str,
     },
+    /// A field still holds the placeholder of the prompt's example.
+    #[error("{action}: \"{field}\" still says {placeholder}")]
+    Placeholder {
+        /// Canonical action name.
+        action: &'static str,
+        /// Canonical field name.
+        field: &'static str,
+        /// The placeholder, e.g. `<text>`.
+        placeholder: &'static str,
+    },
+    /// An action that works on no element was given one.
+    #[error("{action} takes no element")]
+    NoTarget {
+        /// Canonical action name.
+        action: &'static str,
+    },
     /// The same field was given twice with different values.
     #[error("{action}: \"{field}\" is given twice with different values")]
     ConflictingField {
@@ -98,57 +134,130 @@ pub enum ParseError {
 
 /// Parses model output into one action, tolerating the usual small-model deviations.
 pub fn parse_model_output(text: &str) -> Result<Parsed, ParseError> {
-    let chars: Vec<char> = text.chars().take(MAX_INPUT_CHARS).collect();
-    if chars.iter().all(|c| c.is_whitespace()) {
+    let chars: Vec<char> = text
+        .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .chars()
+        .take(MAX_INPUT_CHARS + 1)
+        .collect();
+    if chars.is_empty() {
         return Err(ParseError::Empty);
     }
-    let scan = scan_objects(&chars);
-    let mut found: Vec<Parsed> = Vec::new();
-    let mut first_err: Option<ParseError> = None;
-    let mut note = |r: Result<Vec<Parsed>, ParseError>, found: &mut Vec<Parsed>| match r {
-        Ok(mut v) => found.append(&mut v),
-        Err(e) => {
-            if first_err.is_none() {
-                first_err = Some(e);
-            }
-        }
-    };
-    let mut readable: Vec<Span> = Vec::new();
-    for span in &scan.objects {
-        let slice = chars.get(span.start..span.end).unwrap_or_default();
-        let r = match parse_value(slice) {
-            Some(v) => {
-                readable.push(*span);
-                interpret_top(&v)
-            }
-            None => Err(ParseError::Malformed),
+    if chars.len() > MAX_INPUT_CHARS {
+        return match one_copy(text.trim_start()) {
+            Some(copy) => parse_model_output(copy),
+            None => Err(ParseError::Truncated),
         };
-        note(r, &mut found);
     }
-    // Calls are looked for outside readable objects only: `type(4, "{{profile.email}}")`
-    // holds a brace pair that is not JSON.
-    for r in calls_outside(&chars, &readable) {
-        note(r.map(|p| vec![p]), &mut found);
+    // One object and nothing else: all that a server which enforces the format can send.
+    // Nothing in it has to be weighed, whatever its texts hold.
+    if let Some(v @ LVal::Obj(_)) = parse_value(&chars) {
+        return only_one(interpret_top(&v)?);
     }
-    let mut iter = found.into_iter();
-    match iter.next() {
-        Some(first) => {
-            for other in iter {
-                if other.action != first.action {
-                    return Err(ParseError::Ambiguous {
-                        first: canonical_name(&first.action),
-                        second: canonical_name(&other.action),
-                    });
-                }
+    let reply = take_apart(&chars).ok_or(ParseError::Truncated)?;
+    if reply.empty {
+        return Err(ParseError::Empty);
+    }
+    let mut found: Vec<Parsed> = Vec::new();
+    let mut answered = false;
+    let mut nothing = ParseError::NoAction;
+    for piece in &reply.pieces {
+        let read = match &piece.part {
+            Part::Object(v) => interpret_top(v),
+            Part::Call(spec, args) => call_to_action(spec, args).map(|p| vec![p]),
+            Part::Unreadable => Err(ParseError::Malformed),
+            Part::Unfinished => Err(ParseError::Truncated),
+        };
+        match (read, &piece.part) {
+            (Ok(mut v), _) => {
+                found.append(&mut v);
+                answered |= piece.alone;
             }
-            Ok(first)
+            // A thought in an object of its own; the action may follow in the next one.
+            (Err(ParseError::MissingAction), Part::Object(v)) if is_only_thought(v) => {
+                nothing = ParseError::MissingAction;
+            }
+            // A word with brackets in a sentence, and no action after all.
+            (Err(_), Part::Call(..)) if !piece.alone => {}
+            (Err(e), _) => return Err(e),
         }
-        None => Err(first_err.unwrap_or(if scan.truncated {
-            ParseError::Truncated
-        } else {
-            ParseError::NoAction
-        })),
     }
+    if found.is_empty() {
+        return Err(nothing);
+    }
+    let answer = only_one(found)?;
+    if reply.breaks_off {
+        return Err(ParseError::Truncated);
+    }
+    if !answered {
+        return Err(ParseError::InSentence);
+    }
+    Ok(answer)
+}
+
+/// The first copy in a reply that says the same thing again and again to its end: a model that
+/// does not find its end, on a server that does not stop it. The last copy may be cut off.
+fn one_copy(text: &str) -> Option<&str> {
+    let start: usize = text.chars().take(16).map(char::len_utf8).sum();
+    let again = text.get(start..)?.find(text.get(..start)?)? + start;
+    let (rest, bytes) = (text.get(again..)?.as_bytes(), text.as_bytes());
+    let copies = again <= MAX_INPUT_CHARS && bytes.starts_with(rest);
+    copies.then(|| text.get(..again)).flatten()
+}
+
+/// The one action in `found`; several copies of it are one.
+fn only_one(found: Vec<Parsed>) -> Result<Parsed, ParseError> {
+    let mut iter = found.into_iter();
+    let first = iter.next().ok_or(ParseError::MissingAction)?;
+    for other in iter {
+        if other.action != first.action {
+            return Err(ParseError::Ambiguous {
+                first: canonical_name(&first.action),
+                second: canonical_name(&other.action),
+            });
+        }
+    }
+    Ok(first)
+}
+
+/// An object that holds nothing but what the model thought.
+fn is_only_thought(v: &LVal) -> bool {
+    matches!(v, LVal::Obj(pairs) if pairs.iter().all(|(k, _)| is_thought_key(&normalize_name(k))))
+}
+
+fn is_thought_key(normal: &str) -> bool {
+    THOUGHT_KEYS.contains(&normal)
+}
+
+/// What a cut-off reply was in the middle of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenText {
+    /// The text to type.
+    Typed,
+    /// A text for the owner: this field.
+    Said(&'static str),
+    /// The thought, or anything else.
+    Other,
+}
+
+/// What `text`, a reply that was cut off, was in the middle of.
+pub(crate) fn open_text(text: &str) -> OpenText {
+    let chars: Vec<char> = text.chars().take(MAX_INPUT_CHARS).collect();
+    let Some(key) = open_key(&chars).map(|k| normalize_name(&k)) else {
+        return OpenText::Other;
+    };
+    let is = |f: &FieldSpec| f.name == key || f.aliases.contains(&key.as_str());
+    let field = |action: &str| {
+        let spec = ACTIONS.iter().find(|a| a.name == action)?;
+        spec.fields.iter().find(|f| is(f)).map(|f| f.name)
+    };
+    // `text` is what `type` types; in the others it is an alias.
+    if field("type") == Some("text") {
+        return OpenText::Typed;
+    }
+    ["done", "ask_user", "fail"]
+        .iter()
+        .find_map(|a| field(a))
+        .map_or(OpenText::Other, OpenText::Said)
 }
 
 fn canonical_name(a: &Action) -> &'static str {
@@ -182,7 +291,7 @@ fn normalize_name(s: &str) -> String {
 }
 
 /// The action spec for a name in any accepted spelling.
-fn resolve_action(name: &str) -> Option<&'static ActionSpec> {
+pub(crate) fn resolve_action(name: &str) -> Option<&'static ActionSpec> {
     let n = normalize_name(name);
     if n.is_empty() {
         return None;
@@ -226,6 +335,8 @@ fn interpret_top(v: &LVal) -> Result<Vec<Parsed>, ParseError> {
         for item in items {
             out.push(interpret_object(item)?);
         }
+        // An action beside the list is one more.
+        out.extend(interpret_object(v));
         if out.is_empty() {
             return Err(ParseError::MissingAction);
         }
@@ -267,8 +378,9 @@ fn interpret_object(v: &LVal) -> Result<Parsed, ParseError> {
         return Err(ParseError::Malformed);
     };
     let mut pairs = flatten(raw);
-    let (spec, name_pair) = find_action(&pairs)?;
-    if let Some(i) = name_pair {
+    let named = find_action(&pairs)?;
+    let spec = named.spec;
+    if let Some(i) = named.by_name_key {
         if i < pairs.len() {
             pairs.remove(i);
         }
@@ -287,16 +399,95 @@ fn interpret_object(v: &LVal) -> Result<Parsed, ParseError> {
     }
     let thought = thought_of(&pairs);
     let action = build_action(spec, &pairs)?;
+    nothing_lost(&named, &action, &pairs)?;
     Ok(Parsed { thought, action })
 }
 
-/// Finds the action name; conflicting names are ambiguous. Returns the spec and the index
-/// of the pair that named it when that was a `name` key (so it is not read as a field).
-fn find_action(
+/// How a reply named its action.
+struct Named {
+    spec: &'static ActionSpec,
+    /// Index of the pair, when it was a `name` key (so it is not read as a field).
+    by_name_key: Option<usize>,
+    /// By another word than the action's own (`complete` for `done`).
+    by_alias: bool,
+}
+
+/// Refuses a reply whose action leaves out something that says where it goes or what it does.
+///
+/// Keys nobody knows are common and mostly harmless ("confidence", "reason", the element's
+/// label beside its number), so they are only looked at where dropping them changes what
+/// happens:
+/// * `type`, `scroll` and `swipe` work without an element (the focused field, the whole
+///   screen). For `type`, any unread key with a value may be the field: the text would go into
+///   another one. Where a scroll goes shows, and its extra keys are amounts.
+/// * An action that works on no element was given one: "complete element 5" does not mean that
+///   the task is complete. Under its own name, with a summary, `done` is clear enough.
+/// * A tool's parameters beside its name, instead of in `args`.
+fn nothing_lost(
+    named: &Named,
+    action: &Action,
     pairs: &[(String, LVal)],
-) -> Result<(&'static ActionSpec, Option<usize>), ParseError> {
-    let mut chosen: Option<&'static ActionSpec> = None;
+) -> Result<(), ParseError> {
+    let spec = named.spec;
+    let unread = || {
+        pairs.iter().any(|(k, v)| {
+            let k = normalize_name(k);
+            let known = ACTION_KEYS.contains(&k.as_str())
+                || NESTED_FIELD_KEYS.contains(&k.as_str())
+                || is_thought_key(&k)
+                || k == "reason"
+                || spec
+                    .fields
+                    .iter()
+                    .any(|f| f.name == k || f.aliases.contains(&k.as_str()));
+            !known && !matches!(v, LVal::Null | LVal::Bool(_))
+        })
+    };
+    let given_an_element = || {
+        pairs.iter().any(|(k, v)| {
+            let k = normalize_name(k);
+            (k == "element" || ELEMENT_ALIASES.contains(&k.as_str()))
+                && to_element(v).is_some_and(|n| n > 0)
+        })
+    };
+    match action {
+        Action::Type { element: None, .. } if unread() => Err(ParseError::InvalidField {
+            action: spec.name,
+            field: "element",
+            problem: ELEMENT_PROBLEM,
+        }),
+        Action::CallTool { args, .. }
+            if args.as_object().is_some_and(serde_json::Map::is_empty) && unread() =>
+        {
+            Err(ParseError::InvalidField {
+                action: spec.name,
+                field: "args",
+                problem: "must hold the tool's parameters",
+            })
+        }
+        Action::Done { summary: said } | Action::Fail { reason: said }
+            if (named.by_alias || said.is_empty()) && given_an_element() =>
+        {
+            Err(ParseError::NoTarget { action: spec.name })
+        }
+        Action::PressHome | Action::Look | Action::Wait { .. }
+            if named.by_alias && given_an_element() =>
+        {
+            Err(ParseError::NoTarget { action: spec.name })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Finds the action name; conflicting names are ambiguous.
+fn find_action(pairs: &[(String, LVal)]) -> Result<Named, ParseError> {
+    let mut chosen: Option<Named> = None;
     let mut unknown: Option<String> = None;
+    let named = |spec: &'static ActionSpec, written: &str, by_name_key| Named {
+        spec,
+        by_name_key,
+        by_alias: normalize_name(written).replace('_', "") != spec.name.replace('_', ""),
+    };
     for key in ACTION_KEYS {
         for (_, v) in pairs.iter().filter(|(k, _)| key_is(k, key)) {
             // Only the primary keys report unknown names; `type`/`function` often hold
@@ -309,28 +500,30 @@ fn find_action(
                 continue;
             };
             match resolve_action(name) {
-                Some(s) => match chosen {
-                    Some(c) if c.name != s.name => {
+                Some(s) => match &chosen {
+                    Some(c) if c.spec.name != s.name => {
                         return Err(ParseError::Ambiguous {
-                            first: c.name,
+                            first: c.spec.name,
                             second: s.name,
                         })
                     }
-                    _ => chosen = Some(s),
+                    _ => chosen = Some(named(s, name, None)),
                 },
+                // The model may have the word from the screen, and it goes into the next
+                // prompt: cleaned like screen text.
                 None if primary && unknown.is_none() => {
-                    unknown = Some(name.chars().take(40).collect());
+                    unknown = Some(clean(name, MAX_NAME_SHOWN));
                 }
                 None => {}
             }
         }
     }
-    if let Some(s) = chosen {
-        return Ok((s, None));
+    if let Some(found) = chosen {
+        return Ok(found);
     }
     // `{"name":"tap","element":3}`: `name` names the action only when it is one.
     let by_name = pairs.iter().enumerate().find_map(|(i, (k, v))| match v {
-        LVal::Str(s) if key_is(k, "name") => resolve_action(s).map(|a| (a, Some(i))),
+        LVal::Str(s) if key_is(k, "name") => resolve_action(s).map(|a| named(a, s, Some(i))),
         _ => None,
     });
     if let Some(found) = by_name {
@@ -453,7 +646,7 @@ fn to_bool(v: &LVal) -> Option<bool> {
     }
 }
 
-fn to_direction(v: &LVal) -> Option<Direction> {
+pub(crate) fn to_direction(v: &LVal) -> Option<Direction> {
     let LVal::Str(s) = v else { return None };
     match s.trim().to_lowercase().as_str() {
         "up" | "upward" | "upwards" => Some(Direction::Up),
@@ -473,8 +666,14 @@ fn to_number(v: &LVal) -> Option<f64> {
 }
 
 fn to_millis(v: &LVal) -> Option<u64> {
-    let n = to_number(v)?;
-    (0.0..=86_400_000.0).contains(&n).then(|| n.round() as u64)
+    to_number(v).and_then(in_range)
+}
+
+/// Whole milliseconds, up to a day.
+fn in_range(ms: f64) -> Option<u64> {
+    (0.0..=86_400_000.0)
+        .contains(&ms)
+        .then(|| ms.round() as u64)
 }
 
 fn to_object(v: &LVal) -> Option<serde_json::Value> {
@@ -539,7 +738,70 @@ fn text(
     name: &'static str,
     pairs: &[(String, LVal)],
 ) -> Result<Option<String>, ParseError> {
-    get(spec, name, pairs, to_text, TEXT_PROBLEM)
+    let value = get(spec, name, pairs, to_text, TEXT_PROBLEM)?;
+    if let Some(placeholder) = value.as_deref().and_then(|v| placeholder_in(spec, v)) {
+        return Err(ParseError::Placeholder {
+            action: spec.name,
+            field: name,
+            placeholder,
+        });
+    }
+    Ok(value)
+}
+
+/// The placeholder of the action's example in the prompt (`<text>`) that `value` is a copy of.
+fn placeholder_in(spec: &'static ActionSpec, value: &str) -> Option<&'static str> {
+    let value = value.trim();
+    if !(value.starts_with('<') && value.ends_with('>')) {
+        return None;
+    }
+    let at = spec.example.find(&format!("\"{value}\""))? + 1;
+    spec.example.get(at..at + value.len())
+}
+
+/// The text to type on one line. A line break in it would press Return, which has a key of
+/// its own (`submit`) and its own question; a model that writes one means the text.
+fn on_one_line(text: String) -> String {
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    if !text.contains(breaks) {
+        return text;
+    }
+    let parts: Vec<&str> = text
+        .split(breaks)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    parts.join(" ")
+}
+
+/// A duration: `ms` (or its other names), else `seconds`, else `duration`/`time`, whose name
+/// says no unit (see [`SECONDS_BELOW`]).
+fn millis(
+    spec: &'static ActionSpec,
+    name: &'static str,
+    pairs: &[(String, LVal)],
+) -> Result<Option<u64>, ParseError> {
+    let read = |aliases: &'static [&'static str], convert: fn(&LVal) -> Option<u64>| {
+        let field = FieldSpec {
+            name,
+            kind: FieldKind::Millis(0, u64::MAX),
+            need: Need::Optional,
+            aliases,
+        };
+        take(spec.name, &field, pairs, convert, "must be milliseconds")
+    };
+    let seconds = |v: &LVal| to_number(v).and_then(|n| in_range(n * 1_000.0));
+    let unsaid = |v: &LVal| {
+        let n = to_number(v)?;
+        in_range(if n < SECONDS_BELOW { n * 1_000.0 } else { n })
+    };
+    if let Some(ms) = read(&["ms", "milliseconds", "millis", "duration_ms"], to_millis)? {
+        return Ok(Some(ms));
+    }
+    if let Some(ms) = read(&["seconds", "secs", "sec", "s"], seconds)? {
+        return Ok(Some(ms));
+    }
+    read(&["duration", "time"], unsaid)
 }
 
 fn build_action(spec: &'static ActionSpec, pairs: &[(String, LVal)]) -> Result<Action, ParseError> {
@@ -549,18 +811,11 @@ fn build_action(spec: &'static ActionSpec, pairs: &[(String, LVal)]) -> Result<A
         },
         "long_press" => Action::LongPress {
             element: required(spec, "element", element(spec, pairs)?)?,
-            duration_ms: get(
-                spec,
-                "duration_ms",
-                pairs,
-                to_millis,
-                "must be milliseconds",
-            )?
-            .unwrap_or(DEFAULT_LONG_PRESS_MS),
+            duration_ms: millis(spec, "duration_ms", pairs)?.unwrap_or(DEFAULT_LONG_PRESS_MS),
         },
         "type" => Action::Type {
             element: element(spec, pairs)?,
-            text: required(spec, "text", text(spec, "text", pairs)?)?,
+            text: on_one_line(required(spec, "text", text(spec, "text", pairs)?)?),
             submit: get(spec, "submit", pairs, to_bool, "must be true or false")?.unwrap_or(false),
         },
         "clear" => Action::Clear {
@@ -601,12 +856,11 @@ fn build_action(spec: &'static ActionSpec, pairs: &[(String, LVal)]) -> Result<A
             url: required(spec, "url", text(spec, "url", pairs)?)?,
         },
         "wait" => Action::Wait {
-            ms: wait_ms(spec, pairs)?,
+            ms: millis(spec, "ms", pairs)?.unwrap_or(DEFAULT_WAIT_MS),
         },
         "call_tool" => Action::CallTool {
             name: required(spec, "name", text(spec, "name", pairs)?)?,
-            args: get(spec, "args", pairs, to_object, "must be a JSON object")?
-                .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new())),
+            args: tool_args(spec, pairs)?,
         },
         "ask_user" => Action::AskUser {
             question: required(spec, "question", text(spec, "question", pairs)?)?,
@@ -623,130 +877,49 @@ fn build_action(spec: &'static ActionSpec, pairs: &[(String, LVal)]) -> Result<A
     Ok(action)
 }
 
-/// `ms` (or its aliases), else `seconds`/`s` × 1000, else the default.
-fn wait_ms(spec: &'static ActionSpec, pairs: &[(String, LVal)]) -> Result<u64, ParseError> {
-    if let Some(ms) = get(spec, "ms", pairs, to_millis, "must be milliseconds")? {
-        return Ok(ms);
+/// The arguments of a tool call; none given is an empty object.
+fn tool_args(
+    spec: &'static ActionSpec,
+    pairs: &[(String, LVal)],
+) -> Result<serde_json::Value, ParseError> {
+    // JSON has no rule for which of two values counts.
+    if pairs.iter().any(|(_, v)| gives_two_values(v)) {
+        return Err(ParseError::ConflictingField {
+            action: spec.name,
+            field: "args",
+        });
     }
-    let secs = FieldSpec {
-        name: "ms",
-        kind: FieldKind::Millis,
-        need: Need::Optional,
-        aliases: &["seconds", "secs", "s", "sec"],
-    };
-    let secs = take(spec.name, &secs, pairs, to_number, "must be milliseconds")?;
-    Ok(match secs {
-        Some(s) if (0.0..=86_400.0).contains(&s) => (s * 1000.0).round() as u64,
-        Some(_) => {
-            return Err(ParseError::InvalidField {
-                action: spec.name,
-                field: "ms",
-                problem: "must be milliseconds",
-            })
-        }
-        None => DEFAULT_WAIT_MS,
-    })
+    let args = get(spec, "args", pairs, to_object, "must be a JSON object")?
+        .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
+    let copied = args.as_object().into_iter().flatten().find_map(|(k, v)| {
+        placeholder_in(spec, k).or_else(|| placeholder_in(spec, v.as_str().unwrap_or_default()))
+    });
+    match copied {
+        Some(placeholder) => Err(ParseError::Placeholder {
+            action: spec.name,
+            field: "args",
+            placeholder,
+        }),
+        None => Ok(args),
+    }
 }
 
 // ---------------------------------------------------------------------------------------
 // Call syntax: `tap(17)`, `type(4, "hi")`, `done("sent")`.
 // ---------------------------------------------------------------------------------------
 
-/// Parses every `name(...)` call whose name is an action, outside the given object spans.
-fn calls_outside(chars: &[char], objects: &[Span]) -> Vec<Result<Parsed, ParseError>> {
-    let inside = |i: usize| objects.iter().any(|s| i >= s.start && i < s.end);
-    let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < chars.len() {
-        let c = chars.get(i).copied().unwrap_or(' ');
-        let boundary = i == 0
-            || chars
-                .get(i.wrapping_sub(1))
-                .is_none_or(|p| !(p.is_alphanumeric() || *p == '_'));
-        if !(c.is_alphabetic() && boundary) || inside(i) {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while chars
-            .get(i)
-            .is_some_and(|c| c.is_alphanumeric() || *c == '_')
-        {
-            i += 1;
-        }
-        if chars.get(i) != Some(&'(') {
-            continue;
-        }
-        let name: String = chars.get(start..i).unwrap_or_default().iter().collect();
-        let Some(spec) = resolve_action(&name) else {
-            continue;
-        };
-        match call_args(chars, i) {
-            Some((args, end)) => {
-                if !(start..end).any(inside) {
-                    out.push(call_to_action(spec, &args));
-                }
-                i = end;
-            }
-            None => i += 1,
-        }
-    }
-    out
-}
-
-/// One call argument: positional or `key=value`.
-enum Arg {
-    Pos(LVal),
-    Kw(String, LVal),
-}
-
-/// Parses `( arg, arg, ... )` starting at the `(` at `open`; returns args and the index after `)`.
-fn call_args(chars: &[char], open: usize) -> Option<(Vec<Arg>, usize)> {
-    let mut i = open + 1;
-    let mut args = Vec::new();
-    loop {
-        while chars.get(i).is_some_and(|c| c.is_whitespace()) {
-            i += 1;
-        }
-        match chars.get(i)? {
-            ')' => return Some((args, i + 1)),
-            ',' => {
-                i += 1;
-                continue;
-            }
-            _ => {}
-        }
-        // `key=value` / `key: value`.
-        let mut j = i;
-        while chars
-            .get(j)
-            .is_some_and(|c| c.is_alphanumeric() || *c == '_')
-        {
-            j += 1;
-        }
-        let mut k = j;
-        while chars.get(k).is_some_and(|c| *c == ' ') {
-            k += 1;
-        }
-        let kw = j > i && matches!(chars.get(k), Some('=' | ':'));
-        let key: Option<String> = kw.then(|| chars.get(i..j).unwrap_or_default().iter().collect());
-        if kw {
-            i = k + 1;
-        }
-        let (v, used) = parse_prefix(chars.get(i..)?)?;
-        i += used;
-        args.push(match key {
-            Some(k) => Arg::Kw(k, v),
-            None => Arg::Pos(v),
-        });
-        while chars.get(i).is_some_and(|c| c.is_whitespace()) {
-            i += 1;
-        }
-        match chars.get(i)? {
-            ',' => i += 1,
-            ')' => return Some((args, i + 1)),
-            _ => return None,
-        }
+/// One key twice in one object, with different values.
+fn gives_two_values(v: &LVal) -> bool {
+    match v {
+        LVal::Obj(pairs) => pairs.iter().enumerate().any(|(i, (k, v))| {
+            gives_two_values(v)
+                || pairs
+                    .iter()
+                    .skip(i + 1)
+                    .any(|(other, with)| other == k && with != v)
+        }),
+        LVal::Arr(items) => items.iter().any(gives_two_values),
+        _ => false,
     }
 }
 
