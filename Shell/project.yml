@@ -156,6 +156,7 @@ targets:
       - path: App/JarvisActivity
       - path: App/JarvisShared
       # The app's colours and icons.
+      - path: Sources/JarvisKit/Design/Palette.swift
       - path: App/Jarvis/Design/Theme.swift
       - path: App/Jarvis/Design/JarvisIcon.swift
     info:
