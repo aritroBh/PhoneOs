@@ -572,6 +572,7 @@ dependencies = [
  "jarvis-runner",
  "jarvis-safety",
  "jarvis-skills",
+ "jarvis-testkit",
  "jarvis-viewer",
  "jarvis-voice",
  "serde_json",

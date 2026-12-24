@@ -12,7 +12,6 @@ Shell/
 │                                JarvisUITests, runner JarvisRunner; schemes Jarvis, JarvisRunner
 ├─ scripts/bootstrap.sh          builds the Rust library, generates the bindings
 ├─ Sources/
-│  ├─ JarvisCoreMissing/         stand-in whose #error says "run bootstrap.sh"
 │  ├─ JarvisCore/                generated JarvisCore.swift          (gitignored)
 │  └─ JarvisKit/
 │     ├─ Driver/                 SessionDriver, IORace, DriverUpdate, DriverConfiguration,
@@ -87,9 +86,8 @@ target links `Generated/lib/libjarvis_core_ffi.a` with `-L<abs path>` (an `unsaf
 setting) plus `linkedLibrary("jarvis_core_ffi")`. The `-L` flag is unsafe, so this path is for
 development and testing only. Only the `.a` file is in that directory, so the link is static.
 
-If the generated files are missing, the manifest compiles `Sources/JarvisCoreMissing`
-instead. `swift build` then fails with:
-`error: JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh …`.
+If the generated files are missing, the manifest itself stops, and `swift build` and Xcode say:
+`JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh, then build again.`
 
 ### On CI
 
@@ -108,16 +106,17 @@ with the code before the crashing call. It also refuses one source pattern befor
   (`freed pointer was not the last allocation`). Linux (Swift 6.4) does not show it. Take an
   optional and do the default in the body, as `WorkflowRunner`'s `sleep` does.
 
-## Bootstrap and test on a Mac (untested: written on Linux)
+## Bootstrap and test on a Mac
 
 ```sh
 cd Shell
-scripts/bootstrap.sh                 # host static lib + core/jarvis-ffi/scripts/build-xcframework.sh
-JARVIS_LINK=host swift test          # tests on macOS link the host static library
+scripts/bootstrap.sh                 # runs core/jarvis-ffi/scripts/build-xcframework.sh
+swift test                           # or scripts/host-test.sh, what CI runs
 ```
 
-- `bootstrap.sh` on macOS also runs `core/jarvis-ffi/scripts/build-xcframework.sh`. That
-  script needs Xcode and the Rust targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+- `bootstrap.sh` on macOS runs `core/jarvis-ffi/scripts/build-xcframework.sh`. That script
+  needs Xcode and the Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim` and
+  `aarch64-apple-darwin`.
   Bootstrap installs the result as **`Shell/Frameworks/JarvisCoreFFI.xcframework`**. It is
   renamed from `JarvisCore.xcframework` so the binary target is named after the C module it
   provides and does not clash with the Swift target `JarvisCore`. The Swift bindings are
@@ -125,8 +124,10 @@ JARVIS_LINK=host swift test          # tests on macOS link the host static libra
 - On Apple hosts, `Package.swift` uses `.binaryTarget(name: "JarvisCoreFFI", path:
   "Frameworks/JarvisCoreFFI.xcframework")` by default, with no unsafe flags. An app target
   that adds `Shell` as a local package gets the iOS device and simulator slices from it.
-- The xcframework has iOS slices only. `swift build` / `swift test` for macOS therefore
-  need `JARVIS_LINK=host`, which selects the Linux-style host static library path.
+- The xcframework has a macOS slice too, so `swift build` and `swift test` need nothing else.
+  `JARVIS_LINK=host`, set for `bootstrap.sh` and for `swift test` alike, takes the way Linux
+  takes: one host library, built in less time. Each of the two ways takes away the library the
+  other one left, so tests never answer for an older core.
 - Platforms: iOS 26, macOS 15. `Synchronization.Mutex` needs iOS 18 / macOS 15.
 
 ## Protocols (the injection points)
@@ -401,12 +402,12 @@ start and the memory file stays as it is (`JarvisCoordinator.startDriver`). `run
 
 | Effect | IO | Event on success | Event on error / timeout |
 |---|---|---|---|
-| `observe` | `runner.snapshot` | `observedRunnerText` for runner text, `observed` for a typed tree (screenshot put in `ScreenshotStore`, handle passed; `deviceLocked` passed through) | retried `observeAttempts` times, then `observeFailed(reason:)`; the core finishes Failed after `max_consecutive_failures` |
+| `observe` | `runner.snapshot` | `observedRunnerText` for runner text, `observed` for a typed tree (screenshot put in `ScreenshotStore`, handle passed; `deviceLocked` passed through) | retried `observeAttempts` times (once the attempt took a quarter of its deadline: not at all), then `observeFailed(reason:)`; the core finishes Failed after `max_consecutive_failures` |
 | `awaitUnlock` | `OwnerAttention.awaitUnlock` once per wait, then every `unlockPollInterval` `runner.lockState()` | `tick` (locked), `deviceUnlocked`, or a fresh observation when the runner cannot tell | a failed poll is an `ioFailed` update and the observation answers |
 | `infer`, `callTool`, `confirm`, `askUser` while the runner reports a lock (`lockWatchInterval`) | the wait is abandoned | `deviceLocked` (`.lockDetected` update) | (none) |
 | `infer` | `model.generate` | `modelOutput` | `modelFailed(error:)` |
-| `act` | `runner.perform` | `actResult` | `actResult(ok: false, error:)` |
-| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …)` (timeout) |
+| `act` | `runner.perform` | `actResult` | `actResult(.unanswered(…))`: it may have happened, so the core neither calls it a failed step nor learns from the session |
+| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …)` (timeout; the text says that it may have happened) |
 | `confirm` | `human.decide` (review pass 35: `confirm` plus where it was answered; a gate that only implements `confirm` is not the phone) | `userDecision(approved:byPhone:)` | `userDecision(approved: false, byPhone: false)` |
 | `askUser` | `human.answer` | `userAnswer(text:)` | `cancel`, `endReason = .noAnswer` |
 | any, on `cancel()` / task cancellation | the IO in flight is abandoned at once | `cancel` | (none) |

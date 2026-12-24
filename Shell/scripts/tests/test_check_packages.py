@@ -77,7 +77,7 @@ def runner_files():
     root = "Payload/JarvisRunner-Runner.app/"
     tests = root + "PlugIns/JarvisRunner.xctest/"
     return {root + "Info.plist": info(ID + ".runner.xctrunner", "JarvisRunner-Runner"), root + "JarvisRunner-Runner": program(),
-            tests + "Info.plist": info(ID + ".runner.xctrunner", "JarvisRunner", JarvisBuiltBundleId=ID), tests + "JarvisRunner": program(**TESTS)}
+            tests + "Info.plist": info(ID + ".runner.xctrunner.tests", "JarvisRunner", JarvisBuiltBundleId=ID), tests + "JarvisRunner": program(**TESTS)}
 
 
 class Packages(unittest.TestCase):
@@ -174,6 +174,9 @@ class Packages(unittest.TestCase):
         self.assertEqual(self.check(app=both), 0, self.said)
         self.refuses("JarvisActivity.appex asks for nothing", app={**both, appex + "JarvisActivity": program()})
 
+    def test_a_folder_that_signing_tools_refuse(self):
+        self.refuses("Extensions folder", app={**app_files(), "Payload/Jarvis.app/Extensions/X.appex/Info.plist": b"x"})
+
     def test_debug_symbols(self):
         symbols = "Payload/JarvisRunner-Runner.app/PlugIns/JarvisRunner.xctest.dSYM/Contents/Info.plist"
         self.refuses("debug symbols were left", runner={**runner_files(), symbols: b"x"})
@@ -213,8 +216,8 @@ class Packages(unittest.TestCase):
         self.refuses("does not look for libraries in /System/Developer/usr/lib",
                      runner={**runner_files(), tests + "JarvisRunner": program(libraries=["@rpath/libXCTestSwiftSupport.dylib"], rpaths=PHONE[:2])})
         self.refuses("must hold one test bundle, found 0", runner={k: v for k, v in runner_files().items() if ".xctest/" not in k})
-        self.refuses("would not find each other", runner={**runner_files(), tests + "Info.plist": info(ID + ".runner.xctrunner", "JarvisRunner")})
-        self.refuses("JarvisRunner.xctest has the id dev.jarvis.app.runner, expected dev.jarvis.app.runner.xctrunner",
+        self.refuses("would not find each other", runner={**runner_files(), tests + "Info.plist": info(ID + ".runner.xctrunner.tests", "JarvisRunner")})
+        self.refuses("JarvisRunner.xctest has the id dev.jarvis.app.runner, expected dev.jarvis.app.runner.xctrunner.tests",
                      runner={**runner_files(), tests + "Info.plist": info(ID + ".runner", "JarvisRunner", JarvisBuiltBundleId=ID)})
 
     def test_not_a_package(self):

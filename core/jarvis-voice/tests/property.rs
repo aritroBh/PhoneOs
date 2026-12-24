@@ -20,12 +20,18 @@
 //! - A `Started` without the core's id (none, or one it never issued) never makes the core
 //!   speak, start the recogniser for it, or take it for the voice task.
 //! - No `StartTask` and no answer read while Jarvis is not active (covered or in the
-//!   background).
+//!   background), except that with the owner's setting "listen while I use other apps" a
+//!   `Voice` request may start in the background.
+//! - Nothing is armed and no recognition starts while the phone is locked, while the audio
+//!   session is interrupted, or in the background without that setting; and nothing goes on
+//!   listening then.
 //! - In a stop context (the voice task starts or runs, or another task runs), a transcript
 //!   whose words hold a wake phrase right before a stop phrase ends in `StopTask` at once (a
 //!   final; a partial with other words around it), and a transcript with neither that nor
 //!   only stop and wake words (a bare stop inside other speech) never stops. Checked on
-//!   streams whose every transcript was heard in the stop context.
+//!   streams whose every transcript was heard in the stop context. Right after the wake-word
+//!   engine heard the wake phrase there (the recogniser runs in Idle), a stop phrase at the
+//!   start of the transcript is one with the wake phrase before it.
 //! - One stop acts once: after a stop, the same words again on that stream stop nothing.
 //!
 //! Task events travel as the shell sends them: most with the latest request's id (the task
@@ -36,9 +42,9 @@ use std::collections::HashSet;
 
 use jarvis_voice::phrases::ON_IT;
 use jarvis_voice::{
-    contains_wake_word, only_stop_words, parse_utterance, wake_then_stop, AppScene, SpeakAnswers,
-    TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase, VoiceSession, VoiceSettings,
-    ECHO_WINDOW_MS, MAX_SPEAKING_MS, START_TIMEOUT_MS,
+    contains_wake_word, only_stop_words, parse_utterance, stop_follows, wake_then_stop, AppScene,
+    SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase, VoiceSession,
+    VoiceSettings, ECHO_WINDOW_MS, MAX_SPEAKING_MS, START_TIMEOUT_MS,
 };
 
 struct Rng(u64);
@@ -134,6 +140,7 @@ fn settings(rng: &mut Rng) -> VoiceSettings {
             SpeakAnswers::WhenUnlocked
         },
         confirm_push_to_talk: rng.below(3) > 0,
+        listen_in_background: rng.below(2) == 0,
     }
 }
 
@@ -249,8 +256,10 @@ struct Model {
     answer_window_until: u64,
     /// Requests a stop was acted on for while they were starting.
     stopped_while_starting: HashSet<u64>,
-    /// Jarvis is not active (covered or in the background).
-    not_active: bool,
+    scene: AppScene,
+    /// The settings let the wake phrase work in the background.
+    background: bool,
+    interrupted: bool,
     /// The current listening stream heard a transcript outside a stop context.
     stream_dirty: bool,
     /// The words that made the current stream's latest stop, once one acted.
@@ -260,6 +269,16 @@ struct Model {
 }
 
 impl Model {
+    /// Jarvis is not active (covered or in the background).
+    fn not_active(&self) -> bool {
+        self.scene != AppScene::Active
+    }
+
+    /// Something may listen at all.
+    fn may_listen(&self) -> bool {
+        !self.locked && !self.interrupted && (self.scene != AppScene::Background || self.background)
+    }
+
     fn answer_ended(&mut self, now: u64) {
         self.answer_window_until = self.answer_window_until.max(now + ECHO_WINDOW_MS);
     }
@@ -276,11 +295,14 @@ fn random_sequences_keep_every_safety_property() {
     let mut bare_inside = 0usize;
     let mut repeats = 0usize;
     let mut not_active_heard = 0usize;
+    let mut background_starts = 0usize;
+    let mut window_stops = 0usize;
     for seq in 0..4_000 {
         let initial = settings(&mut rng);
         let mut session = VoiceSession::new(initial);
         let mut model = Model {
             speak_answers: initial.speak_answers == SpeakAnswers::WhenUnlocked,
+            background: initial.wake_word && initial.listen_in_background,
             ..Model::default()
         };
         let mut now = 0u64;
@@ -311,15 +333,49 @@ fn random_sequences_keep_every_safety_property() {
                     model.answer_ended(now);
                 }
             }
+            match &e {
+                VoiceEvent::ForegroundChanged { active } => {
+                    model.scene = if *active {
+                        AppScene::Active
+                    } else {
+                        AppScene::Background
+                    }
+                }
+                VoiceEvent::SceneChanged { scene } => model.scene = *scene,
+                VoiceEvent::LockChanged { locked } => model.locked = *locked,
+                VoiceEvent::AudioInterrupted { began, .. } => model.interrupted = *began,
+                VoiceEvent::SettingsChanged(s) => {
+                    model.speak_answers = s.speak_answers == SpeakAnswers::WhenUnlocked;
+                    model.background = s.wake_word && s.listen_in_background;
+                }
+                _ => {}
+            }
             let ctx = format!("seq {seq} step {step}: {e:?}");
             let status = session.status();
             let before = status.phase.clone();
             let out = session.step(now, e.clone());
+            if !model.may_listen() {
+                let now = session.status();
+                assert!(
+                    !now.wake_armed && !now.recognizing,
+                    "{ctx}: listens while locked, interrupted or in the background: {out:?}"
+                );
+                assert!(
+                    !out.iter().any(|x| matches!(
+                        x,
+                        VoiceEffect::StartRecognizer | VoiceEffect::ArmWakeWord
+                    )),
+                    "{ctx}: {out:?}"
+                );
+            }
+            // The wake-word engine heard the phrase while something could be stopped.
+            let window = before == VoicePhase::Idle && status.recognizing;
             // The stop grammar in a stop context, on a stream heard only in it.
             let stop_context = matches!(
                 before,
                 VoicePhase::Starting | VoicePhase::TaskRunning { .. }
-            ) || (before == VoicePhase::Idle && status.other_task_running);
+            ) || (before == VoicePhase::Idle
+                && (status.other_task_running || window));
             let mic_on = status.wake_armed || status.recognizing;
             // Only a transcript that reaches a listening stream is read (and parsed).
             let heard = match &e {
@@ -333,12 +389,13 @@ fn random_sequences_keep_every_safety_property() {
             };
             let stopped = out.contains(&VoiceEffect::StopTask);
             if let Some((u, is_final)) = &heard {
-                if model.not_active {
+                if model.not_active() {
                     not_active_heard += 1;
                 }
                 if stop_context && !model.stream_dirty {
                     let words = &u.words;
-                    let wake_stop = wake_then_stop(words).is_some();
+                    let wake_stop =
+                        wake_then_stop(words).is_some() || (window && stop_follows(words));
                     let only = only_stop_words(words);
                     let repeated = model
                         .stream_stop_words
@@ -350,7 +407,14 @@ fn random_sequences_keep_every_safety_property() {
                     } else if model.stream_stop_words.is_none() && wake_stop && (*is_final || !only)
                     {
                         wake_stops += 1;
-                        assert!(stopped, "{ctx}: wake + stop did not stop: {out:?}");
+                        window_stops += usize::from(window);
+                        assert!(
+                            stopped || !status.other_task_running && window,
+                            "{ctx}: wake + stop did not stop: {out:?}"
+                        );
+                        if window && status.speaking {
+                            assert!(out.contains(&VoiceEffect::StopSpeaking), "{ctx}: {out:?}");
+                        }
                     }
                     if model.stream_stop_words.is_none() && !wake_stop && !only {
                         bare_inside += 1;
@@ -378,7 +442,7 @@ fn random_sequences_keep_every_safety_property() {
                 after.phase,
                 VoicePhase::Starting | VoicePhase::TaskRunning { .. }
             ) || (after.phase == VoicePhase::Idle
-                && after.other_task_running);
+                && (after.other_task_running || after.recognizing));
             if stop_context_after != stop_context && !model.stream_partial.is_empty() {
                 model.stream_dirty = true;
             }
@@ -400,8 +464,12 @@ fn random_sequences_keep_every_safety_property() {
                         origin, request, ..
                     } => {
                         starts += 1;
+                        let background = model.scene == AppScene::Background
+                            && model.background
+                            && *origin == TaskOrigin::Voice;
+                        background_starts += usize::from(background);
                         assert!(
-                            !model.not_active,
+                            !model.not_active() || background,
                             "{ctx}: StartTask while Jarvis is not active"
                         );
                         let allowed = match &e {
@@ -446,7 +514,7 @@ fn random_sequences_keep_every_safety_property() {
                             answers_read += 1;
                             assert_eq!(*kind, UtteranceKind::Answer, "{ctx}: {text:?}");
                             assert!(
-                                !model.locked && model.speak_answers && !model.not_active,
+                                !model.locked && model.speak_answers && !model.not_active(),
                                 "{ctx}: answer read aloud (locked {}, setting {})",
                                 model.locked,
                                 model.speak_answers
@@ -531,15 +599,8 @@ fn random_sequences_keep_every_safety_property() {
                 VoiceEvent::RequestTask { request, event } => (Some(*request), Some(event)),
                 _ => (None, None),
             };
-            match &e {
-                VoiceEvent::ForegroundChanged { active } => model.not_active = !*active,
-                VoiceEvent::SceneChanged { scene } => model.not_active = *scene != AppScene::Active,
-                VoiceEvent::LockChanged { locked } => model.locked = *locked,
-                VoiceEvent::SettingsChanged(s) => {
-                    model.speak_answers = s.speak_answers == SpeakAnswers::WhenUnlocked;
-                }
-                VoiceEvent::PartialTranscript { .. } => model.partial_since_start = true,
-                _ => {}
+            if matches!(e, VoiceEvent::PartialTranscript { .. }) {
+                model.partial_since_start = true;
             }
             if let Some(t) = t {
                 match t {
@@ -586,6 +647,14 @@ fn random_sequences_keep_every_safety_property() {
     assert!(
         not_active_heard > 100,
         "only {not_active_heard} transcripts while not active"
+    );
+    assert!(
+        background_starts > 50,
+        "only {background_starts} starts in the background"
+    );
+    assert!(
+        window_stops > 20,
+        "only {window_stops} stops right after the wake-word engine"
     );
 }
 

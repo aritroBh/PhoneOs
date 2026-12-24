@@ -242,3 +242,49 @@ impl JarvisSkills {
         })
     }
 }
+
+/// For each of `tasks` that a learned flow of `memory_json` would replay: that flow's id.
+/// `flow_ids`: the flows to consider (unknown, retired or unusable ones are left out).
+///
+/// Each flow is promoted into a scratch store and the task is matched against it, so the same
+/// folding applies as when the task runs ("turn off wi-fi" → "disable wifi"). The memory is
+/// read once, however many tasks and flows there are: the app asks this about its whole task
+/// history at every launch.
+#[uniffi::export]
+pub fn learned_flows(
+    memory_json: String,
+    flow_ids: Vec<String>,
+    tasks: Vec<String>,
+) -> Result<HashMap<String, String>, JarvisError> {
+    guarded("learned_flows", || {
+        let memory =
+            MemoryStore::from_json(&memory_json).map_err(|e| JarvisError::InvalidMemory {
+                message: e.to_string(),
+            })?;
+        let mut scratch = SkillStore::new();
+        let mut flow_of_skill: HashMap<String, String> = HashMap::new();
+        for id in flow_ids {
+            let skill = memory
+                .flows
+                .get(&id)
+                .and_then(|flow| scratch.promote_flow(flow, "flow", 0).ok());
+            if let Some(skill) = skill {
+                flow_of_skill.insert(skill, id);
+            }
+        }
+        let mut found = HashMap::new();
+        for task in tasks {
+            if found.contains_key(&task) {
+                continue;
+            }
+            let best = scratch.match_task(&task).into_iter().next();
+            if let Some(flow) = best
+                .filter(|m| m.exact)
+                .and_then(|m| flow_of_skill.get(&m.skill_id))
+            {
+                found.insert(task, flow.clone());
+            }
+        }
+        Ok(found)
+    })
+}

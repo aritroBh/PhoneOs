@@ -2,13 +2,13 @@
 
 Jarvis is two apps. **Jarvis** is the one you use. **JarvisRunner-Runner** ("the runner") reads the screen and taps for it; it has to run in the background while Jarvis works. You sign both yourself with an Apple ID; a free one is enough.
 
-> **Nothing here has been tried on an iPhone yet**: not that the runner starts by its icon or by the script, that it stays open with a free Apple ID and survives the lock screen, that Jarvis connects to it, that SideStore signs it so that it runs, or that `--refresh` gives 7 new days. The steps come from Apple's documentation, the tools' source code and other projects' reports. What to try in which order: [S6](spikes/S6-build.md), then [S1](spikes/S1-runner.md).
+> **Nothing here has been tried on an iPhone yet**: not that the runner starts by its icon or by the script, that it stays open with a free Apple ID and survives the lock screen, that Jarvis connects to it, that iloader signs it so that it runs, or that `--refresh` gives 7 new days. The steps come from Apple's documentation, the tools' source code and other projects' reports. What to try in which order: [S6](spikes/S6-build.md), then [S1](spikes/S1-runner.md).
 
 ## What you need
 
 - An iPhone with iOS 26 or newer, and its passcode.
 - **An Apple ID made only for signing**: since July 2026 Apple blocks some free ones for it. A free one signs for **7 days** at a time and allows **three** self-signed apps on the iPhone; Jarvis needs two. Use it with one tool on one computer; a second one makes the apps of the first stop opening. Under another Apple ID, Jarvis is a new app with empty settings.
-- Way A: a Mac with Xcode, and a cable. For iOS 27: Xcode 27, on a Mac with Apple silicon and macOS 26.6. Way B: any computer, once, and SideStore.
+- Way A: a Mac with Xcode, and a cable. For iOS 27: Xcode 27, on a Mac with Apple silicon and macOS 26.6. Way B: any computer, and a cable.
 
 ## Way A: one command on a Mac
 
@@ -25,15 +25,15 @@ It says exactly what is missing, then builds, signs, installs both apps and star
 - **Developer Mode.** On the iPhone: Settings > Privacy & Security > Developer Mode (at the very end; it appears once the iPhone has been connected to Xcode). Switch it on and restart. After the restart unlock, tap **Enable**, enter your passcode.
 - **Trust.** Settings > General > VPN & Device Management > the Apple ID > **Trust**.
 
-## Way B: the `.ipa` files
+## Way B: the `.ipa` files and iloader
 
 1. On GitHub: Actions > ios27 > the newest run that has the artifact `jarvis-iphone` (if there is none: Actions > ios-build > the newest green run > `jarvis-iphone-xcode26`). Unzip it: two `.ipa` files.
-2. Install [SideStore](https://docs.sidestore.io) as its own guide says (a computer once). It is itself one of the three apps, so nothing else fits. The VPN app it names, LocalDevVPN, left the App Store in December 2026: download it again from your purchases if you ever had it, or take the free WireGuard app: SideStore > Settings > User Customizations > **Export WireGuard Config**, open the file in WireGuard, switch on **EMProxy (WireGuard) Server** (steps from SideStore's users).
-3. Install `Jarvis-unsigned.ipa`, then `JarvisRunner-unsigned.ipa`. Keep the extensions if it asks, and leave the bundle ids as it suggests: the two apps find each other by them.
+2. On any computer (Windows, Linux or Mac) install iloader, from [iloader.app](https://iloader.app) and nowhere else; Windows needs iTunes for it. Connect the iPhone with a cable, unlock it, tap **Trust**. In iloader, sign in with the Apple ID.
+3. With iloader install `Jarvis-unsigned.ipa`, then `JarvisRunner-unsigned.ipa`. Leave its settings as they are: the two apps find each other by their bundle ids.
 4. Developer Mode and Trust, as in way A. If Developer Mode is not in the list, `pymobiledevice3 amfi reveal-developer-mode` makes it appear (the tool from "After a restart").
 5. Do "After a restart", way B, once: the runner needs it the first time too.
 
-With a free Apple ID SideStore drops Jarvis's right to more memory: only small models then run. AltStore: untried.
+Other tools: SideStore 0.7.0 and AltStore refuse the runner. SideStore's Nightly build takes it and renews on the iPhone itself, but it is the third of the three apps and needs a VPN app (WireGuard; LocalDevVPN, which its guide names, left the App Store in December 2026).
 
 ## First start
 
@@ -50,7 +50,7 @@ Leave the runner open in the background; closing it in the app switcher stops it
 Then the signature runs out and neither app opens. Your settings stay.
 
 - **Way A:** connect the iPhone and run `Shell/scripts/install-on-iphone.sh --refresh`. The script says until when it is signed.
-- **Way B:** with the VPN switched on, refresh all apps in SideStore.
+- **Way B:** connect the iPhone and install both files again with iloader.
 
 ## After a restart of the iPhone
 

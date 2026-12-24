@@ -74,7 +74,7 @@ public enum AppAccessCatalog {
         }
         for trust in settings.appTrust { add(trust.bundleIdPrefix, trust.name) }
         for app in knownApps { add(app.bundleId, app.name) }
-        for tool in tools { if let app = tool.app { add(app, nil) } }
+        for tool in tools { if let app = tool.app { add(app, KnownApps.name(of: app)) } }
 
         func matches(_ bundleId: String, _ prefix: String) -> Bool {
             bundleId == prefix || bundleId.hasPrefix(prefix + ".")

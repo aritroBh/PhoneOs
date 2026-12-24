@@ -91,7 +91,7 @@ nonce = direction (0x43 c→s, 0x53 s→c) || 0 0 0 || counter     aad = "JRUN" 
   - **Traffic analysis.** Frame sizes are visible to nothing on loopback but the two processes and the kernel.
 - **Accepted design limits.**
   - There is no forward secrecy beyond the per-connection keys (no DH): a leaked key decrypts recorded loopback traffic. Recording loopback traffic needs privileges another app does not have.
-  - The key lives in the app's Keychain (this device only, after first unlock) and in the runner's memory. It is never logged and never put in a URL, a file, an error or `Debug` output.
+  - The key lives in the Keychain of both apps (this device only, after first unlock) and does not change by itself. It is never logged and never put in a URL, a file, an error or `Debug` output.
 
 ## 4a. Twenty-first review (adversarial, 2026-11-24)
 
@@ -179,7 +179,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
   - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, and does it get to the background? Its log says when: "leaving the front", then "the test has begun".
   - How long does it live?
   - What survives a restart (the disk image may have to be mounted again)?
-  - Measure each. Record whether the 3-app free-ID limit holds with Jarvis, `JarvisRunner-Runner` and SideStore.
+  - Measure each, and how many of a free Apple ID's three app slots are used.
 - **R2: key provisioning.** What is built:
   - The runner makes a key once, keeps it in its own Keychain, and launches Jarvis with `JARVIS_RUNNER_KEY` (base64) in the launch environment when Jarvis does not have it.
   - The app adopts the key into its Keychain at launch (`ProvisionedRunnerKeySource`).
