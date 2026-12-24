@@ -3,6 +3,7 @@
 //! the same step again, which apps the owner's rules name.
 
 use super::*;
+use crate::rounds::same_layout;
 use jarvis_proto::{AppRule, ModelProfile, Policy, Rect, Role, TrustLevel};
 
 /// A change made to a screen, and its name.
@@ -184,7 +185,8 @@ fn a_plan_touches_first_where_its_first_gesture_starts() {
 }
 
 /// Pressing the same button again counts as the same step again; "next page" and a volume
-/// slider are pressed again on purpose.
+/// slider are pressed again on purpose. (The rule moved to `crate::rounds`: such a control
+/// counts too now, but goes on as long as it leads to a new screen.)
 #[test]
 fn a_step_repeats_when_the_same_control_is_used_the_same_way() {
     let screen = |label: &str, role: Role| {
@@ -195,15 +197,19 @@ fn a_step_repeats_when_the_same_control_is_used_the_same_way() {
         Arc::make_mut(&mut c.screen).clone()
     };
     let tap = Action::Tap { element: 1 };
-    let key = |label: &str, role: Role| repeat_key(&tap, &screen(label, role), &[]);
-    assert_eq!(key("Buy", Role::Button).as_deref(), Some("tap#7"));
-    assert_eq!(key("Volume  Up", Role::Button), None);
-    assert_eq!(key("Brightness", Role::Slider), None);
-    assert_eq!(key("Year", Role::Picker), None);
+    let again = |label: &str, role: Role| {
+        let on = screen(label, role);
+        assert_eq!(step_key(&tap, &on).as_deref(), Some("tap#7"));
+        Step::of(&tap, &on, &[]).unwrap().again
+    };
+    assert!(!again("Buy", Role::Button));
+    assert!(again("Volume  Up", Role::Button));
+    assert!(again("Brightness", Role::Slider));
+    assert!(again("Year", Role::Picker));
 
     let at = |x: f64| {
         let a = Action::TapPoint { x, y: 0.5 };
-        repeat_key(&a, &screen("Buy", Role::Button), &[])
+        step_key(&a, &screen("Buy", Role::Button))
     };
     assert_eq!(at(0.25), at(0.25));
     assert!(at(0.25).is_some());
