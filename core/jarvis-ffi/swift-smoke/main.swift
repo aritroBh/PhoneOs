@@ -1284,6 +1284,10 @@ do {
 } catch {
     check("local model: open throws NotBuiltIn", false, "\(error)")
 }
+let strictLimit = localModelStrictLimit()
+check(
+    "local model: at most 30 seconds of processor time a minute in the background",
+    strictLimit == LocalCpuLimit(scope: .app, cpuMs: 30_000, windowMs: 60_000), "\(strictLimit)")
 
 // MARK: - Backup file
 

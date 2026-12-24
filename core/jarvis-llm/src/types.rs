@@ -31,6 +31,11 @@ pub struct ModelOptions {
     pub threads: u32,
     /// The prompt template.
     pub template: Template,
+    /// Keep a copy of the weights in memory, rearranged for speed (llama.cpp's "repacking").
+    /// It counts against the app's memory limit, unlike the mapped file: up to the size of
+    /// the file. On an iPhone llama.cpp's own code then reads the prompt instead of
+    /// Accelerate, which is slower by published figures; replies gain up to a tenth.
+    pub repack_weights: bool,
 }
 
 /// How the part of the prompt that did not change since the last call is reused.
@@ -59,6 +64,97 @@ pub struct ModelInfo {
     pub template: Template,
     /// How the unchanged start of the prompt is reused.
     pub prefix_reuse: PrefixReuse,
+    /// The threads it is evaluated with.
+    pub threads: u32,
+    /// What the built-in llama.cpp was compiled to use of the processor, in its own words, and
+    /// the devices it found (`CPU : NEON = 1 | DOTPROD = 1 | MATMUL_INT8 = 1 | ... | devices:
+    /// BLAS, CPU`). On an iPhone the last two features and `BLAS`, which is Accelerate, must
+    /// be there: without them it is several times slower.
+    pub system_info: String,
+}
+
+/// What a model takes of the memory, in bytes. Known before it is opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MemoryNeed {
+    /// Weights used where they are in the mapped file. iOS does not count them against the
+    /// app and may drop and reread them.
+    pub mapped_bytes: u64,
+    /// Weights copied into memory ([`ModelOptions::repack_weights`]).
+    pub repacked_bytes: u64,
+    /// The context: attention cache, recurrent state, and the state saved after the system
+    /// prompt.
+    pub context_bytes: u64,
+    /// Room for the results in between and for the vocabulary (this part is an estimate).
+    pub working_bytes: u64,
+}
+
+impl MemoryNeed {
+    /// What counts against the app's memory limit: everything but the mapped weights.
+    pub fn counted_bytes(&self) -> u64 {
+        self.repacked_bytes + self.context_bytes + self.working_bytes
+    }
+}
+
+/// Whose processor time a [`CpuLimit`] counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpuScope {
+    /// The whole app's, all threads together, whatever they do.
+    App,
+    /// Only that of the thread that computes, over all calls; the others work beside it and
+    /// are never busier.
+    Thread,
+}
+
+/// A limit on the use of the processor while Jarvis is not in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CpuLimit {
+    /// Whose use counts.
+    pub scope: CpuScope,
+    /// The most milliseconds of processor time ...
+    pub cpu_ms: u32,
+    /// ... in any window of this many milliseconds, at most 600 000.
+    pub window_ms: u32,
+}
+
+impl CpuLimit {
+    /// What holds unless the app says otherwise: 30 seconds of the whole app in any 60. iOS
+    /// ends an app in the background at 48. It most likely counts each thread by itself;
+    /// until that is shown on the phone, all of them count together
+    /// (`docs/research/iphone/cpu-limit.md`).
+    pub const STRICT: Self = Self {
+        scope: CpuScope::App,
+        cpu_ms: 30_000,
+        window_ms: 60_000,
+    };
+}
+
+/// What a model is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Phase {
+    /// Nothing.
+    #[default]
+    Idle,
+    /// Evaluating a prompt.
+    Prompt,
+    /// Writing a reply.
+    Reply,
+}
+
+/// How far the running call is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Progress {
+    /// What it is doing.
+    pub phase: Phase,
+    /// Tokens in the whole prompt.
+    pub prompt_tokens: u32,
+    /// How many of them are done, the reused ones included.
+    pub prompt_tokens_done: u32,
+    /// Tokens of the reply so far.
+    pub reply_tokens: u32,
+    /// Milliseconds this call has waited for the processor limit so far.
+    pub waited_ms: u64,
+    /// When it is waiting now: the milliseconds that is expected to take still.
+    pub waiting_ms: Option<u64>,
 }
 
 /// One model call.
@@ -99,10 +195,12 @@ pub struct Reply {
     pub reused_tokens: u32,
     /// Tokens in the reply.
     pub reply_tokens: u32,
-    /// Milliseconds spent on the prompt.
+    /// Milliseconds spent on the prompt, without waiting.
     pub prompt_ms: u64,
-    /// Milliseconds spent on the reply.
+    /// Milliseconds spent on the reply, without waiting.
     pub reply_ms: u64,
+    /// Milliseconds waited in both because of a [`CpuLimit`].
+    pub waited_ms: u64,
     /// Why the reply ended.
     pub stop: Stop,
 }

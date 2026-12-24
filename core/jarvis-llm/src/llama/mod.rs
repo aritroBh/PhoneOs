@@ -22,20 +22,30 @@ mod shim;
 #[cfg(test)]
 mod tests;
 
-use std::ffi::c_void;
+use std::ffi::{c_void, CStr};
 use std::ptr;
+use std::sync::OnceLock;
 
 use llama_cpp_sys_2 as sys;
 
 use crate::backend::{Backend, EvalError, Token, Vocabulary};
-use crate::types::LlmError;
-pub(crate) use file::ModelFile;
+use crate::types::{LlmError, MemoryNeed, PrefixReuse};
+pub(crate) use file::{Facts, ModelFile, Purpose};
 use grammar::LlamaGrammar;
 use shim::Message;
 
-/// Tokens evaluated in one go. Larger pieces are faster up to a point; a call that is
-/// cancelled waits for the matrix product it is in, which takes longer the larger the piece.
+/// Tokens evaluated in one go with llama.cpp's own matrix code. Larger pieces were no faster
+/// (Qwen3.5-2B, 32 to 512 tokens), and a call that is cancelled waits for the matrix product it
+/// is in, which takes longer the larger the piece.
 const BATCH_TOKENS: u32 = 128;
+/// The same with Accelerate. It is given all weights as 32-bit numbers, converted anew for
+/// each piece, so few large pieces are faster.
+const ACCELERATED_BATCH_TOKENS: u32 = 512;
+
+/// What llama.cpp and this engine keep in memory for each token of the vocabulary, for every
+/// model. 310 to 440 bytes were measured on Linux: vocabularies of 151 000 to 262 000 tokens
+/// took 48 to 115 MB.
+const VOCABULARY_TOKEN_BYTES: u64 = 420;
 
 /// Whether this llama.cpp was compiled to use the 8-bit matrix product.
 pub(crate) fn needs_matrix_product() -> bool {
@@ -43,11 +53,40 @@ pub(crate) fn needs_matrix_product() -> bool {
     unsafe { sys::ggml_cpu_has_matmul_int8() != 0 }
 }
 
+/// What this llama.cpp was compiled to use of the processor, in its own words, and the
+/// devices it found: `BLAS` stands for Accelerate.
+pub(crate) fn system_info() -> &'static str {
+    static INFO: OnceLock<String> = OnceLock::new();
+    INFO.get_or_init(|| {
+        // SAFETY: returns a zero-ended string in a static of llama.cpp, which the next call
+        // would write again; there is only this one.
+        let info = unsafe { CStr::from_ptr(sys::llama_print_system_info()) };
+        // SAFETY: every index is below the count, and a device's name is a zero-ended string
+        // that lives as long as the process.
+        let devices = unsafe {
+            (0..sys::ggml_backend_dev_count())
+                .map(|i| CStr::from_ptr(sys::ggml_backend_dev_name(sys::ggml_backend_dev_get(i))))
+                .map(CStr::to_string_lossy)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let info = info.to_string_lossy();
+        format!("{} | devices: {devices}", info.trim_end_matches([' ', '|']))
+    })
+}
+
+/// Whether a library for matrix products is built in (Accelerate on an iPhone).
+fn accelerated() -> bool {
+    // SAFETY: looks through llama.cpp's list of devices; null when none is of this kind.
+    unsafe { !sys::ggml_backend_dev_by_type(sys::GGML_BACKEND_DEVICE_TYPE_ACCEL).is_null() }
+}
+
 /// A model with one context.
 pub(crate) struct Llama {
     context: Context,
-    /// Room for `BATCH_TOKENS` tokens.
+    /// Room for `batch_tokens` tokens.
     batch: Batch,
+    batch_tokens: usize,
     context_tokens: usize,
     // Last: fields are dropped in order, and the context uses the model.
     file: ModelFile,
@@ -81,11 +120,16 @@ impl Llama {
     /// A context of `context_tokens` tokens over `file`, evaluated by `threads` threads.
     pub fn new(file: ModelFile, context_tokens: u32, threads: u32) -> Result<Self, LlmError> {
         let threads = i32::try_from(threads).unwrap_or(i32::MAX);
+        let batch_tokens = if accelerated() {
+            ACCELERATED_BATCH_TOKENS
+        } else {
+            BATCH_TOKENS
+        };
         // SAFETY: returns a plain struct.
         let mut params = unsafe { sys::llama_context_default_params() };
         params.n_ctx = context_tokens;
-        params.n_batch = BATCH_TOKENS;
-        params.n_ubatch = BATCH_TOKENS;
+        params.n_batch = batch_tokens;
+        params.n_ubatch = batch_tokens;
         params.n_seq_max = 1;
         // Only the last token's scores are ever asked for. One row of them is a megabyte for
         // a large vocabulary, and room is made for as many as are announced here.
@@ -108,9 +152,54 @@ impl Llama {
         Ok(Self {
             context: Context(context),
             // SAFETY: allocates arrays for that many tokens with one sequence id each.
-            batch: Batch(unsafe { sys::llama_batch_init(BATCH_TOKENS as i32, 0, 1) }),
+            batch: Batch(unsafe { sys::llama_batch_init(batch_tokens as i32, 0, 1) }),
+            batch_tokens: batch_tokens as usize,
             context_tokens: context_tokens as usize,
             file,
+        })
+    }
+
+    /// What a model would take with a context of `context_tokens`. `file` was opened to be
+    /// measured: nothing is read or reserved.
+    pub fn need(
+        file: ModelFile,
+        context_tokens: u32,
+        threads: u32,
+        reuse: PrefixReuse,
+    ) -> Result<MemoryNeed, LlmError> {
+        let vocabulary = file.token_count() as u64 * VOCABULARY_TOKEN_BYTES;
+        let model = Self::new(file, context_tokens, threads)?;
+        let mut need = model.memory()?;
+        need.working_bytes += vocabulary;
+        if reuse == PrefixReuse::SavedState {
+            // What is saved is the part of the context that cannot be cut back: a recurrent
+            // state, a window. It is as large in a longer context, so twice the length shows
+            // how large the part is that does grow.
+            let double = context_tokens.saturating_mul(2);
+            let double = Self::new(model.file, double, threads)?.memory()?;
+            let growing = double.context_bytes.saturating_sub(need.context_bytes);
+            need.context_bytes += need.context_bytes.saturating_sub(growing);
+        }
+        Ok(need)
+    }
+
+    /// What the model and its context take of the memory.
+    fn memory(&self) -> Result<MemoryNeed, LlmError> {
+        let mut memory = shim::Memory::default();
+        let mut message = Message::new();
+        let (error, size) = message.parts();
+        // SAFETY: the context is live, `memory` has the layout of the struct in `shim.cpp`
+        // and `error` room for `size` bytes.
+        if !unsafe { shim::jarvis_llm_memory_of(self.context.0, &mut memory, error, size) } {
+            return Err(LlmError::Failed {
+                reason: message.thrown().unwrap_or_else(log::last),
+            });
+        }
+        Ok(MemoryNeed {
+            mapped_bytes: memory.plain,
+            repacked_bytes: memory.repacked,
+            context_bytes: memory.context,
+            working_bytes: memory.compute + memory.converted,
         })
     }
 
@@ -161,7 +250,7 @@ impl Backend for Llama {
     type Grammar = LlamaGrammar;
 
     fn batch_tokens(&self) -> usize {
-        BATCH_TOKENS as usize
+        self.batch_tokens
     }
 
     fn evaluate(
@@ -176,7 +265,7 @@ impl Backend for Llama {
         }
         // Each of these is an assertion in llama.cpp, or writes past the batch.
         let known = |t: &Token| usize::try_from(*t).is_ok_and(|t| t < self.file.token_count());
-        if tokens.len() > BATCH_TOKENS as usize
+        if tokens.len() > self.batch_tokens
             || at + tokens.len() > self.context_tokens
             || !tokens.iter().all(known)
         {
@@ -185,7 +274,7 @@ impl Backend for Llama {
         for (i, token) in tokens.iter().enumerate() {
             let position = i32::try_from(at + i).unwrap_or(i32::MAX);
             let last = i + 1 == tokens.len();
-            // SAFETY: the arrays were made for `BATCH_TOKENS` tokens with one sequence id
+            // SAFETY: the arrays were made for `batch_tokens` tokens with one sequence id
             // each, and `i` is below that.
             unsafe {
                 *self.batch.0.token.add(i) = *token;
