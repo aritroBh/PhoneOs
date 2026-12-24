@@ -1,21 +1,27 @@
 import JarvisCore
 
 /// A skill, a workflow or a learned routine of a file, as the preview lists it. Its texts are
-/// the file's: they are cleaned here (`BackupText.oneLine`) and shown as data.
+/// the file's: they are cleaned here (`BackupText.oneLine`) and shown as data. Only when they
+/// are drawn: a file may hold thousands of long ones, and a touch on a switch draws the list
+/// anew.
 public struct BackupItem: Sendable, Equatable, Identifiable {
     /// Its place in the list. (Ids of a file are nothing to rely on.)
     public let id: Int
-    public let name: String
-    /// How it starts, where it works and what it does.
-    public let lines: [String]
     public let fate: BackupFate
+    private let rawName: String
+    private let rawLines: [String]
 
     init(id: Int, name: String, lines: [String], fate: BackupFate) {
         self.id = id
-        self.name = BackupText.oneLine(name, most: 120)
-        self.lines = lines.map { BackupText.paragraphs($0, most: 8_000) }.filter { !$0.isEmpty }
         self.fate = fate
+        rawName = name
+        rawLines = lines
     }
+
+    public var name: String { BackupText.oneLine(rawName, most: 120) }
+
+    /// How it starts, where it works and what it does.
+    public var lines: [String] { rawLines.map { BackupText.paragraphs($0, most: 8_000) }.filter { !$0.isEmpty } }
 }
 
 /// `appName` gives the name this phone knows an app by, else its bundle id.

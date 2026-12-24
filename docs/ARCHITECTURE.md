@@ -884,7 +884,7 @@ The format, the encryption, every check and the merge are the crate `jarvis-back
 | Addresses of a model or a runner, the chosen model, the runner's kind | They belong to one phone and one network. At another place another computer has the address, and everything on the screen would go there. |
 | Which connections (Calendar, Contacts, …) are on | iOS asks for each when it is switched on, on this phone. |
 | Away mode's acknowledgement, the place in the first run | Answers and states of one phone. |
-| The profile, the core's own task log, when schedules ran last, the remote control log, runs that were going on, statistics | Private or of no use on another phone. |
+| The profile, the core's own task log, when schedules ran last, the remote control log, runs that were going on, statistics, the alarms Jarvis set | Private, of no use on another phone, or (alarms) held by iOS on the phone they were set on. |
 | The model file, pictures | Too large and to be had again; never stored. |
 | A skill, workflow or routine that holds what looks like a password, a code, a card number or a key | It is named on the screen, and in the file neither it nor its name. |
 
@@ -906,7 +906,7 @@ All numbers are big endian. Fixed for every later version: the first ten bytes, 
 The content is the length of a JSON list (4 bytes), the list, and the parts one after the other. The list names each part's kind, its own version, its length and its SHA-256, and when and by which version of Jarvis the file was made. There is no compression, so no small file becomes a large one.
 
 - **Versions.** A part in a later version than this Jarvis reads is left out and named; so is a kind it does not know. A file of a later format is refused with "made by a newer version". `core/jarvis-backup/tests/files` holds a file of every version, with and without a passphrase; they are never rewritten, and the tests of the core and of the shell open them.
-- **Encryption.** The key comes from the passphrase with Argon2id (64 MiB, 3 passes, 1 lane; stored in the file, so a later Jarvis can ask for more), the content is encrypted with ChaCha20-Poly1305, and the header is authenticated with it. Salt and nonce come from 32 fresh bytes of iOS mixed with the content. One key took 257 ms on a 2.1 GHz Xeon; not measured on an iPhone. The passphrase has at least 10 characters and is not only digits, is typed twice, is overwritten after use and kept nowhere. Without one a file is made only after a warning that says what it means.
+- **Encryption.** The key comes from the passphrase with Argon2id (64 MiB, 3 passes, 1 lane; stored in the file, so a later Jarvis can ask for more), the content is encrypted with ChaCha20-Poly1305, and the header is authenticated with it. Salt and nonce come from 32 fresh bytes of iOS mixed with the content. One key took 257 ms on a 2.1 GHz Xeon; not measured on an iPhone. The passphrase has at least 10 characters and is not only digits, is typed twice and kept nowhere (the core overwrites its copy after use). Without one a file is made only after a warning that says what it means.
 - **Checked from outside.** A separate reader in another language, written from this description, opened both files of version 1.
 
 ### A file is somebody else's until the owner says otherwise

@@ -9,7 +9,7 @@ private let writtenFiles = URL(fileURLWithPath: #filePath).deletingLastPathCompo
     .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("core/jarvis-backup/tests/files")
 
 @MainActor
-@Suite("Backup: files of every version stay readable", .timeLimit(.minutes(1)))
+@Suite("Backup: files of every version stay readable", .timeLimit(.minutes(1)), .serialized)
 struct BackupVersionTests {
     /// The phone the files were made on.
     private func writer() throws -> BackupPhone {

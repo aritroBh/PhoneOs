@@ -227,7 +227,7 @@ final class AppModel: ObservableObject {
     // Backups (AppModel+Backup.swift)
     private(set) lazy var backups = BackupService(
         coordinator: coordinator, settings: settingsGate, skills: skills, workflows: workflows, random: SecureRandomSource(),
-        appVersion: AppModel.version, isBusy: { [weak self] in self?.center.isBusy ?? true }
+        appVersion: JarvisBuild(info: Bundle.main.infoDictionary).version, isBusy: { [weak self] in self?.center.isBusy ?? true }
     )
     /// A backup another app handed over, until a screen shows it.
     @Published var openedBackup: BackupRestore?

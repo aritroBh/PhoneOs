@@ -31,8 +31,6 @@ extension AppModel {
         if BackupQA.opensOne || BackupQA.opensADamagedOne { Task { await openExampleBackup() } }
     }
 
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-
     func makeBackup(_ protection: BackupProtection, pastTasks: Bool) async throws(BackupProblem) -> MadeBackup {
         let data = try await backups.make(protection: protection, pastTasks: pastTasks)
         let file = try BackupFile.share(data, name: BackupFile.name(for: Date()))

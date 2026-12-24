@@ -3,8 +3,10 @@ import JarvisCore
 import Testing
 @testable import JarvisKit
 
+/// One after the other: each of them holds the main actor for some milliseconds at a time, and
+/// dozens of them in its queue at once made tests of other suites miss their deadlines.
 @MainActor
-@Suite("Backup and restore, over real stores and the real core", .timeLimit(.minutes(1)))
+@Suite("Backup and restore, over real stores and the real core", .timeLimit(.minutes(1)), .serialized)
 struct BackupServiceTests {
     @Test("a new phone gets what the old one had: everything that travels, switched off, and nothing else", arguments: 1...12)
     func roundTrip(seed: Int) async throws {
