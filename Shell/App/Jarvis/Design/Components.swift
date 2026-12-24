@@ -49,7 +49,8 @@ struct StatusDot: View {
     }
 
     private func startPulse() {
-        guard pulsing, !reduceMotion else {
+        // A picture of the gallery needs it at rest.
+        guard pulsing, !reduceMotion, !LaunchOptions.current.gallery.isPictured else {
             dim = false
             return
         }
