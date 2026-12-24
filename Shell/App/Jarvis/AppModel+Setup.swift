@@ -44,15 +44,26 @@ extension AppModel {
             self.setup.taskEvent(event)
             switch event {
             case .sessionStarted, .workflowStarted: self.askedText = nil
-            case .sessionRefused, .workflowRefused:
-                if let words = self.askedText { self.unstartedText = words }
-                self.askedText = nil
+            case .sessionRefused(let session, _): self.didNotStart(session.origin)
+            case .workflowRefused(let slot, _): self.didNotStart(slot.origin)
             default: break
             }
         }
         // Rules that cannot be read say nothing about the first run either.
         if settingsProblem == nil { setup.openAtLaunch() }
         setupBecameActive()
+    }
+
+    /// Something is missing, and the card on Ask says what. Nothing may lie over it: the result
+    /// of the run before goes ("Run again"), and typed words are back in the field. (A paired
+    /// device's start changes nothing on this screen. A step of a workflow that runs is told on
+    /// the workflow's own screen.)
+    private func didNotStart(_ origin: TaskOrigin) {
+        guard !origin.isRemote, origin.workflow == nil else { return }
+        if let words = askedText { unstartedText = words }
+        askedText = nil
+        if showingRun { dismissRun() }
+        if showingWorkflowRun { dismissWorkflowRun() }
     }
 
     /// Jarvis is in front (again): the owner may have changed something in the Settings app.

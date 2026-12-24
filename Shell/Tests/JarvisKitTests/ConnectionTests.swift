@@ -126,6 +126,9 @@ struct ConnectionTests {
         for group in ConnectionGroup.allCases {
             #expect(!group.title.isEmpty && !group.abilities.isEmpty)
         }
+        for permission in ConnectionPermission.allCases {
+            #expect(permission.words.contains("does not allow") == !(permission.allows || permission == .notAsked), "\(permission)")
+        }
         #expect(ConnectionGroup.location.note?.contains("Apple") == true)
         #expect(ConnectionGroup.alarms.note?.contains("lock screen") == true)
     }

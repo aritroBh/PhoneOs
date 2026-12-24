@@ -47,10 +47,16 @@ pub struct VoiceSettings {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum VoiceTaskEvent {
     Started,
-    StartRefused { busy: bool },
+    StartRefused {
+        busy: bool,
+    },
+    /// Something the task needs is missing; nothing of it ran, and the phone shows what.
+    NotReady,
     WaitingForApproval,
     ApprovalAnswered,
-    FinishedOk { answer: Option<String> },
+    FinishedOk {
+        answer: Option<String>,
+    },
     Failed,
     Stopped,
 }
@@ -237,6 +243,7 @@ impl From<VoiceTaskEvent> for v::TaskEvent {
         match e {
             VoiceTaskEvent::Started => v::TaskEvent::Started,
             VoiceTaskEvent::StartRefused { busy } => v::TaskEvent::StartRefused { busy },
+            VoiceTaskEvent::NotReady => v::TaskEvent::NotReady,
             VoiceTaskEvent::WaitingForApproval => v::TaskEvent::WaitingForApproval,
             VoiceTaskEvent::ApprovalAnswered => v::TaskEvent::ApprovalAnswered,
             VoiceTaskEvent::FinishedOk { answer } => v::TaskEvent::FinishedOk { answer },
