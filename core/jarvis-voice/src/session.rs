@@ -114,9 +114,12 @@ struct Listen {
     heard_ms: u64,
     /// Push to talk: when the button was released.
     released_ms: Option<u64>,
-    /// Opened after a report of the wake-word engine: the cue was played, and the transcript
-    /// holds the wake phrase too, in whatever spelling.
+    /// Opened after a report of the wake-word engine: the cue was played, and the recogniser
+    /// has run since.
     after_report: bool,
+    /// The transcript holds the wake phrase too, in whatever spelling (the engine was not sure,
+    /// and the recogniser had to find it).
+    holds_phrase: bool,
     /// The words it had until a pause that came before any request.
     phrase: Vec<String>,
 }
@@ -141,6 +144,7 @@ impl Listen {
             heard_ms: now,
             released_ms: None,
             after_report: false,
+            holds_phrase: false,
             phrase: Vec::new(),
         }
     }
@@ -406,7 +410,7 @@ impl VoiceSession {
         }
         self.swap_to_recognizer(out);
         if sure && !stops_only {
-            self.open_after_report(out);
+            self.open_after_report(out, false);
         } else {
             // It can be wrong: nothing is said or shown before the recogniser agrees.
             self.check = Some(Check {
@@ -417,20 +421,22 @@ impl VoiceSession {
     }
 
     /// A report of the wake-word engine opens the exchange, on the recogniser that runs.
-    fn open_after_report(&mut self, out: &mut Out) {
+    /// `holds_phrase`: its sound begins before the wake phrase, not after it.
+    fn open_after_report(&mut self, out: &mut Out, holds_phrase: bool) {
         self.check = None;
         out.push(VoiceEffect::PlayCue(CueKind::Listening));
         self.phase = Phase::Listening(Listen {
             after_report: true,
+            holds_phrase,
             ..Listen::new(false, self.now)
         });
     }
 
-    /// A transcript, read. The one that follows a report of the wake-word engine holds the wake
-    /// phrase, and may begin with words said before it.
+    /// A transcript, read. The one the wake-word engine wanted as a second witness holds the
+    /// wake phrase, and may begin with words said before it.
     fn read(&self, text: &str) -> Utterance {
         match &self.phase {
-            Phase::Listening(l) if l.after_report => parse_reported(text, &l.phrase),
+            Phase::Listening(l) if l.holds_phrase => parse_reported(text, &l.phrase),
             Phase::Idle if self.check.is_some() => parse_after_report(text),
             _ => parse_utterance(text),
         }
@@ -507,7 +513,7 @@ impl VoiceSession {
         let opens = self.hands_free() && self.stop_from == 0;
         if self.check.is_some() && heard.wake && !answer_window && opens {
             // The recogniser agrees with the wake-word engine.
-            self.open_after_report(out);
+            self.open_after_report(out, true);
         }
         match &mut self.phase {
             Phase::Idle => {

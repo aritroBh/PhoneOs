@@ -572,17 +572,18 @@ fn hey_jarvis_stop_with_nothing_to_stop_starts_nothing() {
     assert!(v.session.status().wake_armed);
 }
 
-// The engine is sure: the exchange opens at once.
+// The engine is sure: the exchange opens at once, and the recogniser hears what follows the
+// phrase.
 
 #[test]
-fn a_sure_report_opens_at_once_and_the_request_is_what_follows_the_phrase() {
+fn a_sure_report_opens_at_once_and_all_that_follows_is_the_request() {
     for (heard, request) in [
-        ("Hey Jarvis, open Mail", "open Mail"),
-        ("so there hey javis open Mail", "open Mail"),
-        // The phrase misheard beyond recognition: the words are taken whole.
-        ("age office set a timer", "age office set a timer"),
-        // Left out by the recogniser.
         ("set a timer for ten minutes", "set a timer for ten minutes"),
+        ("help", "help"),
+        // Said twice.
+        ("Hey Jarvis, open Mail", "open Mail"),
+        // The name in the request is the request's.
+        ("call Jarvis Cocker", "call Jarvis Cocker"),
     ] {
         let mut v = Voice::new(wake_on());
         assert_eq!(
@@ -603,6 +604,7 @@ fn a_sure_report_opens_at_once_and_the_request_is_what_follows_the_phrase() {
     }
 }
 
+/// The recogniser confirmed the phrase and then wrote it differently.
 #[test]
 fn the_misheard_phrase_alone_is_no_request() {
     for phrase in ["Hey Jarvis", "hay jogeth", "havas"] {
@@ -613,7 +615,8 @@ fn the_misheard_phrase_alone_is_no_request() {
             ("call Jarvis Cocker".to_owned(), "call Jarvis Cocker"),
         ] {
             let mut v = Voice::new(wake_on());
-            v.send(SURE);
+            v.send(UNSURE);
+            v.partial("Hey Jarvis");
             v.partial(phrase);
             let before = v.log.len();
             v.wait(ENDPOINT_SILENCE_MS * 2);
@@ -629,6 +632,22 @@ fn the_misheard_phrase_alone_is_no_request() {
             );
         }
     }
+}
+
+/// "Hey Jarvis" and a pause: the recogniser that was started goes on, and a second "Hey Jarvis"
+/// changes nothing.
+#[test]
+fn after_a_sure_report_there_is_time_and_no_gap() {
+    let mut v = Voice::new(wake_on());
+    v.send(SURE);
+    let before = v.log.len();
+    v.wait(ENDPOINT_SILENCE_MS * 2);
+    v.partial("Hey Jarvis");
+    v.wait(ENDPOINT_SILENCE_MS);
+    assert_eq!(&v.log[before..], [], "a new recognition would miss words");
+    v.partial("Hey Jarvis open Mail");
+    v.wait(ENDPOINT_SILENCE_MS);
+    assert_eq!(v.starts(), [("open Mail".to_owned(), TaskOrigin::Voice)]);
 }
 
 #[test]

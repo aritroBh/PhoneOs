@@ -135,7 +135,7 @@ struct KeywordWakeWordTests {
         await wake.disarm(id: 7)
         let stop = try #require(microphone.stopped.first)
         #expect(stop.id == 7)
-        #expect(abs((stop.hearFrom ?? 0) - (2.0 - KeywordWakeWord.lead)) < 0.001)
+        #expect(abs((stop.hearFrom ?? 0) - 2.0) < 0.001)
         #expect(microphone.stopped.count == 1)
     }
 
@@ -176,7 +176,7 @@ struct KeywordWakeWordTests {
         await wake.disarm(id: 1)
         #expect(microphone.stopped.count == 1)
         await wake.disarm(id: 2)
-        #expect(abs((microphone.stopped.last?.hearFrom ?? 9) - max(0, 0.2 - KeywordWakeWord.lead)) < 0.001)
+        #expect(abs((microphone.stopped.last?.hearFrom ?? 9) - 0.2) < 0.001)
     }
 
     /// Its network is three megabytes: Jarvis's first screen does not wait for it.
@@ -273,11 +273,17 @@ struct KeywordWakeWordTests {
         try await eventually("and hears on") { engine.pieces == KeywordWakeWord.maxPieces + 1 }
     }
 
-    @Test func itSaysWhenTheEngineIsNotSure() async throws {
+    @Test func whenTheEngineIsNotSureTheRecogniserHearsThePhraseToo() async throws {
         let wake = KeywordWakeWord(engine: engine, microphone: microphone)
         let reports = WakeReports(wake)
-        await wake.arm(id: 1)
-        microphone.play(3)
-        try await eventually("reported") { reports.all == [.detected(id: 1, sure: false)] }
+        // Said two seconds after listening began, and half a second after.
+        for (id, before, from) in [(1, 19, 2.0 - KeywordWakeWord.lead), (2, 4, 0)] as [(UInt64, Int, Double)] {
+            await wake.arm(id: id)
+            for _ in 0..<before { microphone.play() }
+            microphone.play(3)
+            try await eventually("reported") { reports.all.last == .detected(id: id, sure: false) }
+            await wake.disarm(id: id)
+            #expect(abs((microphone.stopped.last?.hearFrom ?? 9) - from) < 0.001, "\(id)")
+        }
     }
 }

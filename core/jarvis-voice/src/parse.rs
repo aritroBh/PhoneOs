@@ -199,8 +199,8 @@ pub fn parse_utterance(text: &str) -> Utterance {
 }
 
 /// Words that may come before the name in [`parse_after_report`]: "hey", and before it the end
-/// of what was said until then. The shell gives the recogniser the sound from about a second and
-/// a half before the report on; the phrase itself takes more than half a second of it, and
+/// of what was said until then. The shell gives the recogniser the sound from 1.6 s before the
+/// report on; the phrase itself takes more than half a second of it, and
 /// people say three to four words a second.
 const BEFORE_NAME: usize = 5;
 
