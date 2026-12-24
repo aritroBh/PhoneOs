@@ -108,6 +108,12 @@ public protocol PhoneTestExits: AnyObject {
 public protocol PhoneTestLoad: Sendable {
     /// `model` or `fixed_load`.
     var kind: PhoneTestWord { get }
+    /// Behind another app it stays under iOS's limit by itself, as during a task: the engine does.
+    var restsByItself: Bool { get }
+    /// Where Jarvis is, at every change and before the first work.
+    func setInFront(_ inFront: Bool)
+    /// What the engine says about itself once it is open.
+    func facts() -> [PhoneTestReading]
     /// Gets ready to work on `threads` threads (a model is opened for each number of them).
     func prepare(threads: Int) async throws
     /// Works without a pause on `threads` threads for about `duration`.
@@ -117,6 +123,9 @@ public protocol PhoneTestLoad: Sendable {
 }
 
 extension PhoneTestLoad {
+    public var restsByItself: Bool { false }
+    public func setInFront(_ inFront: Bool) {}
+    public func facts() -> [PhoneTestReading] { [] }
     public func prepare(threads: Int) async throws {}
     public func finish() async {}
 }
@@ -126,13 +135,16 @@ public struct PhoneTestWork: Sendable, Equatable {
     public var units: Double
     /// While it was done, pauses not counted.
     public var seconds: Double
+    /// The seconds it rested in between by itself.
+    public var rested: Double
     /// Tokens of the prompt and of the reply per second, when a model did it.
     public var promptRate: Double?
     public var replyRate: Double?
 
-    public init(units: Double, seconds: Double, promptRate: Double? = nil, replyRate: Double? = nil) {
+    public init(units: Double, seconds: Double, rested: Double = 0, promptRate: Double? = nil, replyRate: Double? = nil) {
         self.units = units
         self.seconds = seconds
+        self.rested = rested
         self.promptRate = promptRate
         self.replyRate = replyRate
     }
