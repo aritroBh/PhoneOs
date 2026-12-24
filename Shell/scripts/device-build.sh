@@ -105,8 +105,7 @@ pack() {
   remove_signatures "$app"
   # Signed from the inside out: the signature of the app covers what is in it.
   if [ "$(basename "$app")" = JarvisRunner-Runner.app ]; then
-    # project.yml keeps the test libraries out of the runner; a newer Xcode may add one it does
-    # not name. The app itself has no libraries of Xcode's.
+    # Xcode's copy of the test libraries (project.yml says why). The runner has no others.
     rm -rf "$app/Frameworks"
     # AltStore looks up a signing profile by the id of everything in PlugIns, and it has one for
     # the runner's own id only.

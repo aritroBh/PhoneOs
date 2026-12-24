@@ -70,6 +70,11 @@ class Mac(unittest.TestCase):
             f.write("Shell/build/\nShell/Config/Local.xcconfig\n")
         for tool in TOOLS:
             self.add_tool(tool)
+        # By a way of its own: next to a Mac's git from Homebrew there may be a real cargo.
+        git = os.path.join(self.fake, "bin", "git")
+        with open(git, "w", encoding="utf-8") as f:
+            f.write('#!/bin/sh\nexec "%s" "$@"\n' % shutil.which("git"))
+        os.chmod(git, 0o755)
         self.local = os.path.join(self.shell, "Config", "Local.xcconfig")
         self.git("init", "-q")
         self.commit()
@@ -100,7 +105,7 @@ class Mac(unittest.TestCase):
 
     def run_script(self, *arguments):
         # Only what every Mac has besides the fakes.
-        path = os.path.join(self.fake, "bin") + ":" + os.path.dirname(shutil.which("git")) + ":/usr/bin:/bin"
+        path = os.path.join(self.fake, "bin") + ":/usr/bin:/bin"
         done = subprocess.run(
             ["/bin/bash", os.path.join(self.shell, "scripts", "install-on-iphone.sh"), *arguments], cwd=self.root,
             env={"PATH": path, "HOME": self.home, "FAKE_MAC": self.fake, "LANG": "C.UTF-8", "TZ": "UTC"},
@@ -560,5 +565,19 @@ class Starting(Mac):
         self.assertEqual(self.calls("xcrun devicectl device process"), [])
 
 
+def side_by_side():
+    """Every class in a process of its own: a test mostly waits for the script it runs."""
+    classes = [n for n, c in sorted(globals().items()) if isinstance(c, type) and unittest.defaultTestLoader.getTestCaseNames(c)]
+    running = [(n, subprocess.Popen([sys.executable, os.path.abspath(__file__), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n in classes]
+    failed = False
+    for name, process in running:
+        said = process.communicate()[0].decode("utf-8", "replace")
+        failed = failed or process.returncode != 0
+        print("%s: %s" % (name, said if process.returncode else said.strip().splitlines()[-3]))
+    return 1 if failed else 0
+
+
 if __name__ == "__main__":
-    unittest.main(verbosity=1 if "-v" not in sys.argv else 2)
+    if len(sys.argv) > 1:
+        unittest.main()
+    sys.exit(side_by_side())

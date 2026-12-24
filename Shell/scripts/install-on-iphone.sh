@@ -349,9 +349,8 @@ xcode_build() { # xcode_build NAME ARGS...
 }
 
 # The iPhone has its own copy of Apple's test libraries. A runner that carries another one can
-# only be started by Xcode, so they must not be inside (project.yml leaves them out; a newer
-# Xcode may add one it does not know). Taking them out breaks the signature: it is made again,
-# by the same certificate and with the same rights.
+# only be started by Xcode, and Xcode 26 puts one in. Taking it out breaks the signature, so it is
+# made again, by the same certificate and with the same rights.
 strip_runner() {
   local certificates identity
   if [ "$dry_run" -eq 1 ]; then return 0; fi
