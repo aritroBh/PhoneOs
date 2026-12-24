@@ -11,7 +11,7 @@ use crate::{
     clock,
     engine::Engine,
     llama::{self, Facts, Llama, ModelFile, Purpose},
-    pace::Pacer,
+    pace::{Call, Pacer},
     processor,
     template::{self, Frame, Template},
 };
@@ -34,6 +34,9 @@ pub struct LocalModel {
     calls: Calls<Engine<Llama>>,
     #[cfg(feature = "llama")]
     pacer: Pacer<clock::System>,
+    /// [`ModelOptions::accelerate_spreads`].
+    #[cfg(feature = "llama")]
+    accelerate_spreads: bool,
     /// Without llama.cpp there is no model to hold: this type has no values.
     #[cfg(not(feature = "llama"))]
     calls: std::convert::Infallible,
@@ -109,7 +112,10 @@ impl LocalModel {
         let repack = options.repack_weights;
         let (engine, info) = in_thread(|| {
             let opened = Opened::new(path, options, Purpose::Run { repack })?;
-            let info = opened.info();
+            let mut info = opened.info();
+            if !options.accelerate_spreads && llama::accelerate_spreads(false) {
+                info.system_info.push_str(" | Accelerate on one thread");
+            }
             let (frame, reuse) = (opened.frame, opened.facts.prefix_reuse);
             let backend = Llama::new(opened.file, options.context_tokens, opened.threads)?;
             let engine = Engine::new(backend, frame, options.context_tokens, reuse);
@@ -120,6 +126,7 @@ impl LocalModel {
             info,
             calls: Calls::new(engine),
             pacer,
+            accelerate_spreads: options.accelerate_spreads,
         })
     }
 
@@ -142,18 +149,28 @@ impl LocalModel {
     /// Evaluates the system prompt ahead of the first request and returns how many tokens
     /// that took: 0 when it was already evaluated.
     pub fn warm_up(&self, system: &str) -> Result<u32, LlmError> {
-        self.calls.run(Engine::reset, |engine, cancelled| {
-            engine.warm_up(system, &self.pacer.call(cancelled))
-        })
+        self.call(|engine, call| engine.warm_up(system, call))
     }
 
     /// Answers one request.
     pub fn generate(&self, request: &Request) -> Result<Reply, LlmError> {
-        self.calls.run(Engine::reset, |engine, cancelled| {
+        self.call(|engine, call| {
             let before = clock::page_reads();
-            let mut reply = engine.generate(request, &self.pacer.call(cancelled))?;
+            let mut reply = engine.generate(request, call)?;
             reply.page_reads = clock::page_reads().saturating_sub(before);
             Ok(reply)
+        })
+    }
+
+    /// Runs `work` when the calls before it are done, on a thread of its own.
+    fn call<T: Send>(
+        &self,
+        work: impl FnOnce(&mut Engine<Llama>, &Call<'_, clock::System>) -> Result<T, LlmError> + Send,
+    ) -> Result<T, LlmError> {
+        self.calls.run(Engine::reset, |engine, cancelled| {
+            // The setting belongs to the thread that makes it.
+            llama::accelerate_spreads(self.accelerate_spreads);
+            work(engine, &self.pacer.call(cancelled))
         })
     }
 
@@ -281,6 +298,7 @@ mod tests {
             threads: 0,
             template: Template::FromFile,
             repack_weights: false,
+            accelerate_spreads: false,
         };
         let path = Path::new("/nonexistent.gguf");
         let opened = LocalModel::open(path, &options);

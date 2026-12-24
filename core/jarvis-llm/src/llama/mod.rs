@@ -81,6 +81,14 @@ fn accelerated() -> bool {
     unsafe { !sys::ggml_backend_dev_by_type(sys::GGML_BACKEND_DEVICE_TYPE_ACCEL).is_null() }
 }
 
+/// Lets Accelerate use other threads for the matrix products asked for on this thread, or keeps
+/// them on it. llama.cpp calls it on the thread that evaluates, and tells other such libraries
+/// how many threads they may use, but not this one. Returns whether there was something to set.
+pub(crate) fn accelerate_spreads(spreads: bool) -> bool {
+    // SAFETY: changes a setting of this thread and nothing else.
+    unsafe { shim::jarvis_llm_accelerate_spreads(spreads) }
+}
+
 /// A model with one context.
 pub(crate) struct Llama {
     context: Context,
