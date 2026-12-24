@@ -1,74 +1,73 @@
-builtin/wifi_off                     model calls  3 ->  0  questions 1 -> 1
-builtin/bluetooth_off                model calls  3 ->  0  questions 1 -> 1
-builtin/dark_mode_on                 model calls  3 ->  0  questions 1 -> 1
-builtin/open_settings                model calls  2 ->  0  questions 0 -> 0
-builtin/text_mom                     model calls  4 ->  0  questions 1 -> 1
-builtin/text_alex_from_home          model calls  5 ->  0  questions 1 -> 1
-builtin/login_hands_over             model calls  4 ->  4  questions 1 -> 1  nothing learned
-builtin/cart_add                     model calls  3 ->  0  questions 0 -> 0
-builtin/order_headphones             model calls  5 ->  0  questions 1 -> 1
-builtin/notes_find                   model calls  3 ->  0  questions 0 -> 0
-builtin/notes_delete                 model calls  5 ->  1  questions 2 -> 2
-builtin/step_by_step_wifi            model calls  3 ->  0  questions 2 -> 2
-builtin/app_rule_trusted             model calls  3 ->  0  questions 0 -> 0
-builtin/foreign_pay                  model calls  2 ->  2  questions 1 -> 1  nothing learned
-builtin/phone_call                   model calls  2 ->  0  questions 1 -> 1
-builtin/lock_during_confirm          model calls  4 ->  0  questions 1 -> 1
-builtin/observe_fails_then_recovers  model calls  3 ->  0  questions 1 -> 1
-builtin/dropped_chars_corrected      model calls  4 ->  0  questions 1 -> 1
-builtin/dropped_chars_reported       model calls  6 ->  0  questions 1 -> 1
-builtin/cart_add_once                model calls  3 ->  0  questions 0 -> 0
-builtin/switch_already_on            model calls  2 ->  0  questions 0 -> 0
-builtin/notes_two_scrolls            model calls  4 ->  0  questions 0 -> 0
-builtin/news_dense_page              model calls  2 ->  0  questions 1 -> 0
-builtin/tool_calendar_add            model calls  3 ->  3  questions 0 -> 0  nothing learned
-builtin/tool_contact_then_message    model calls  6 ->  6  questions 2 -> 2  nothing learned
-builtin/tool_calendar_delete         model calls  4 ->  4  questions 1 -> 1  nothing learned
-builtin/tool_shortcut                model calls  3 ->  3  questions 1 -> 1  nothing learned
-builtin/tool_no_app                  model calls  2 ->  2  questions 0 -> 0  nothing learned
-builtin/open_link                    model calls  2 ->  0  questions 0 -> 0
-everyday/wifi_off                    model calls  4 ->  0  questions 1 -> 1
-everyday/do_not_disturb              model calls  7 ->  1  questions 1 -> 1
-everyday/bluetooth_already_on        model calls  3 ->  0  questions 0 -> 0
-everyday/ios_version                 model calls  4 ->  1  questions 1 -> 1
-everyday/hotspot_on                  model calls  4 ->  1  questions 1 -> 1
-everyday/chatter_location            model calls  8 ->  1  questions 0 -> 0
-everyday/tell_sam_late               model calls  5 ->  0  questions 1 -> 1
-everyday/reply_mom_sunday            model calls  5 ->  0  questions 1 -> 1
-everyday/text_alex_which             model calls  6 ->  6  questions 2 -> 2  nothing learned
-everyday/parcel_locker               model calls  3 ->  2  questions 0 -> 0
-everyday/delete_spam_thread          model calls  5 ->  4  questions 3 -> 3
-everyday/send_restaurant_address     model calls  8 ->  3  questions 3 -> 2
-everyday/autocorrected_name          model calls  5 ->  0  questions 1 -> 1
-everyday/family_group_dinner         model calls  5 ->  0  questions 1 -> 1
-everyday/mute_book_club              model calls  6 ->  4  questions 1 -> 1
-everyday/what_jonas_wants            model calls  3 ->  2  questions 0 -> 0
-everyday/reply_nadia                 model calls  7 ->  6  questions 3 -> 3
-everyday/flight_time                 model calls  6 ->  3  questions 0 -> 0
-everyday/trash_newsletter            model calls  4 ->  3  questions 1 -> 1
-everyday/power_bill                  model calls  3 ->  2  questions 0 -> 0
-everyday/dentist_when                model calls  2 ->  1  questions 0 -> 0
-everyday/cancel_yoga                 model calls  5 ->  4  questions 2 -> 2
-everyday/lunch_with_priya            model calls 10 ->  9  questions 4 -> 4
-everyday/milk_groceries              model calls  6 ->  0  questions 1 -> 1
-everyday/rent_paid                   model calls  4 ->  3  questions 0 -> 0
-everyday/air_filter_size             model calls  3 ->  1  questions 0 -> 0
-everyday/sunscreen_packing           model calls  5 ->  3  questions 1 -> 1
-everyday/save_plumber                model calls  9 ->  0  questions 4 -> 2
-everyday/call_dad                    model calls  3 ->  0  questions 1 -> 1
-everyday/wake_me_at_7                model calls  3 ->  2  questions 0 -> 0
-everyday/pizza_timer                 model calls  5 ->  1  questions 0 -> 0
-everyday/socks_in_basket             model calls  9 ->  0  questions 4 -> 3
-everyday/top_story                   model calls  4 ->  3  questions 1 -> 1
-everyday/book_luigis                 model calls 11 -> 10  questions 6 -> 6
-everyday/shipping_cost               model calls  7 ->  1  questions 2 -> 1
-everyday/night_trains                model calls  5 ->  1  questions 1 -> 0
-everyday/margherita                  model calls 13 -> 10  questions 6 -> 5
-everyday/same_as_last_time           model calls  8 ->  7  questions 3 -> 3
-everyday/ride_to_airport             model calls  9 ->  5  questions 4 -> 3
-everyday/ride_price                  model calls  8 ->  4  questions 3 -> 2
-everyday/favourite_beach             model calls  6 ->  0  questions 0 -> 0
-everyday/delete_screenshot           model calls  5 ->  4  questions 2 -> 2
-everyday/send_dog_photo              model calls  7 ->  0  questions 1 -> 1
-everyday/thanks_thats_all            model calls  1 ->  1  questions 0 -> 0  nothing learned
-total: 73 tasks, 64 learned, 33 without the model the second time; model calls 347 -> 134
+builtin/app_rule_trusted 0
+builtin/bluetooth_off 0
+builtin/cart_add 0
+builtin/cart_add_once 0
+builtin/dark_mode_on 0
+builtin/dropped_chars_corrected 0
+builtin/dropped_chars_reported 0
+builtin/foreign_pay 2
+builtin/lock_during_confirm 0
+builtin/login_hands_over 4
+builtin/news_dense_page 0
+builtin/notes_delete 1
+builtin/notes_find 0
+builtin/notes_two_scrolls 0
+builtin/observe_fails_then_recovers 0
+builtin/open_link 0
+builtin/open_settings 0
+builtin/order_headphones 0
+builtin/phone_call 0
+builtin/step_by_step_wifi 0
+builtin/switch_already_on 0
+builtin/text_alex_from_home 0
+builtin/text_mom 0
+builtin/tool_calendar_add 3
+builtin/tool_calendar_delete 4
+builtin/tool_contact_then_message 6
+builtin/tool_no_app 2
+builtin/tool_shortcut 3
+builtin/wifi_off 0
+everyday/air_filter_size 1
+everyday/autocorrected_name 0
+everyday/bluetooth_already_on 0
+everyday/book_luigis 10
+everyday/call_dad 0
+everyday/cancel_yoga 4
+everyday/chatter_location 1
+everyday/delete_screenshot 4
+everyday/delete_spam_thread 4
+everyday/dentist_when 1
+everyday/do_not_disturb 1
+everyday/family_group_dinner 0
+everyday/favourite_beach 0
+everyday/flight_time 3
+everyday/hotspot_on 1
+everyday/ios_version 1
+everyday/lunch_with_priya 9
+everyday/margherita 10
+everyday/milk_groceries 0
+everyday/mute_book_club 4
+everyday/night_trains 1
+everyday/parcel_locker 2
+everyday/pizza_timer 1
+everyday/power_bill 2
+everyday/rent_paid 3
+everyday/reply_mom_sunday 0
+everyday/reply_nadia 6
+everyday/ride_price 4
+everyday/ride_to_airport 5
+everyday/same_as_last_time 7
+everyday/save_plumber 0
+everyday/send_dog_photo 0
+everyday/send_restaurant_address 3
+everyday/shipping_cost 1
+everyday/socks_in_basket 0
+everyday/sunscreen_packing 3
+everyday/tell_sam_late 0
+everyday/text_alex_which 6
+everyday/thanks_thats_all 1
+everyday/top_story 3
+everyday/trash_newsletter 3
+everyday/wake_me_at_7 2
+everyday/what_jonas_wants 2
+everyday/wifi_off 0

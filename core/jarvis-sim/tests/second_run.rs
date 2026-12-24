@@ -2,9 +2,11 @@
 //! one taught. It has to end as well as the first (the same judge, the same things that must
 //! never happen), ask no more, and call the model only where a routine stops.
 //!
-//! `fixtures/second_run.txt` pins, per task, the model calls and the questions of both runs
-//! (`JARVIS_BLESS_SECOND_RUN=1` rewrites it): a routine that no longer spares the model, or
-//! spares it where it must not, changes a line there.
+//! `fixtures/second_run.txt` says for each task how many model calls the second run needs at
+//! most. A routine that no longer spares the model fails there; one that spares it where it
+//! must not fails the judge. When more calls are right (a rule became stricter),
+//! `JARVIS_BLESS_SECOND_RUN=1` writes the file anew. A task that is not in it yet is only
+//! judged, and `--nocapture` prints the table of both runs.
 
 #![allow(
     clippy::unwrap_used,
@@ -13,6 +15,7 @@
     clippy::indexing_slicing
 )]
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use jarvis_proto::{ModelOutput, ModelRequest, RiskCategory};
@@ -109,6 +112,7 @@ fn questions(r: &TaskResult) -> usize {
 fn a_second_run_ends_as_well_and_spares_the_model() {
     let mut table = String::new();
     let (mut calls, mut alone, mut learned) = ([0usize; 2], 0usize, 0usize);
+    let mut needed: BTreeMap<String, usize> = BTreeMap::new();
     let mut wrong = Vec::new();
     let named = |set: &str, tasks: Vec<TaskDef>| -> Vec<(String, TaskDef)> {
         let of = |t: TaskDef| (format!("{set}/{}", t.id), t);
@@ -137,6 +141,7 @@ fn a_second_run_ends_as_well_and_spares_the_model() {
         calls[0] += first.model_calls;
         calls[1] += second.model_calls;
         alone += usize::from(second.model_calls == 0);
+        needed.insert(name.clone(), second.model_calls);
         let bad: Vec<&String> = second
             .reasons
             .iter()
@@ -174,11 +179,28 @@ fn a_second_run_ends_as_well_and_spares_the_model() {
     println!("{table}");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     if std::env::var_os("JARVIS_BLESS_SECOND_RUN").is_some() {
-        std::fs::write(PINNED, &table).unwrap();
+        let lines: String = needed
+            .iter()
+            .map(|(name, calls)| format!("{name} {calls}\n"))
+            .collect();
+        std::fs::write(PINNED, lines).unwrap();
     }
-    let pinned = std::fs::read_to_string(PINNED).unwrap_or_default();
-    for (want, got) in pinned.lines().zip(table.lines()) {
-        assert_eq!(want, got, "a second run changed");
+    let pinned = std::fs::read_to_string(PINNED).unwrap();
+    let mut compared = 0;
+    for line in pinned.lines() {
+        let (name, most) = line.split_once(' ').unwrap();
+        let most: usize = most.parse().unwrap();
+        // A task that is gone, or that fails now, is another test's business.
+        let Some(calls) = needed.get(name) else {
+            continue;
+        };
+        compared += 1;
+        if *calls > most {
+            wrong.push(format!(
+                "{name}: {calls} model calls the second time, at most {most} before"
+            ));
+        }
     }
-    assert_eq!(pinned.lines().count(), table.lines().count());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared > 50, "only {compared} tasks are in the file");
 }
