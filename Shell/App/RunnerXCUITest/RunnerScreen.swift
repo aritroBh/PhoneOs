@@ -88,7 +88,11 @@ private final class RunnerScreenController: UIViewController {
         view.addSubview(scroll)
         let content = scroll.contentLayoutGuide
         let frame = scroll.frameLayoutGuide
+        // As high as the screen when the text fits, higher only when it does not.
+        let height = content.heightAnchor.constraint(equalTo: frame.heightAnchor)
+        height.priority = .defaultLow
         NSLayoutConstraint.activate([
+            height,
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),

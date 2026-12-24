@@ -29,10 +29,10 @@ It checks everything first and tells you exactly what is missing. Then it builds
 
 ## Way B: the `.ipa` files
 
-1. On GitHub: Actions > ios-build > the newest green run > Artifacts > `jarvis-iphone`. Unzip it: two `.ipa` files.
+1. On GitHub: Actions > ios-build > the newest green run > Artifacts > `jarvis-iphone` (if it is missing: `jarvis-iphone-xcode26`). Unzip it: two `.ipa` files.
 2. Install [SideStore](https://docs.sidestore.io) as its own guide says (a computer once, and the free LocalDevVPN app). AltStore works the same way. SideStore is itself one of the three apps, so nothing else fits.
 3. Install `Jarvis-unsigned.ipa`, then `JarvisRunner-unsigned.ipa`, with the **same** tool and Apple ID. Leave the bundle ids as the tool suggests: the two apps find each other by them.
-4. Developer Mode and Trust, as in way A.
+4. Developer Mode and Trust, as in way A. If Developer Mode is not in the list, `pymobiledevice3 amfi reveal-developer-mode` makes it appear (the tool from "After a restart").
 5. Do "After a restart", way B, once: the runner needs it the first time too.
 
 ## First start
@@ -57,7 +57,7 @@ The signature runs out, and then neither app opens. Your settings stay.
 A restart removes the developer files (the "developer disk image") that the runner needs.
 
 - **Way A:** connect the iPhone and run `Shell/scripts/install-on-iphone.sh --start`.
-- **Way B:** @@MOUNT@@ Then open the runner as in "First start".
+- **Way B:** connect it to any computer (Windows, Linux or Mac, online) that has [pymobiledevice3](https://doronz88.github.io/pymobiledevice3/latest/installation/) and run `pymobiledevice3 mounter auto-mount`. Then open the runner as in "First start".
 
 ## What the messages mean
 
