@@ -27,7 +27,8 @@ final class XCUITestJarvisOpener: JarvisOpener {
 
     private func open(_ bundleId: String, _ start: @MainActor @Sendable (XCUIApplication) -> Void) -> Bool {
         let app = XCUIApplication(bundleIdentifier: bundleId)
-        start(app)
+        XCTestHabits.leaveAlertsAlone(app)
+        XCTestHabits.withoutIdleWait { start(app) }
         guard app.wait(for: .runningForeground, timeout: Self.launchWait) else { return false }
         runner.noteActivated(bundleId)
         return true

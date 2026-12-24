@@ -202,6 +202,12 @@ enum GalleryScreens {
         .start("setup-runner-again", with: setup("states-3"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
     ]
 
+    /// What the smallest iPhone pictures too (`ScreenGallerySmallUITests`), by name.
+    static let onSmallPhone: Set<String> = [
+        "ask", "ask-heard", "run-done", "approval-delete", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
+        "apps-details", "control", "connections-used", "controller-pair", "activity", "away-explained",
+    ]
+
     /// Every list, in the order of the contact sheet.
     static let all: [GalleryScreen] = firstRun + setupNotices + setupPages + ask + run + questions + skills + workflows + workflowEditor + apps + control
         + phoneTest + connections + models + backup + remote + controller + activityAndAway
