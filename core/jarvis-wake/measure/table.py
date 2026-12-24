@@ -108,6 +108,9 @@ def main():
         n = places[d["category"]] = places[d["category"]] + 1
         if (n % 2 == 1) == (a.half == "test"):
             jobs.append(("without", d["category"], a.streams / d["audio"], None))
+    for i, path in enumerate(sorted((a.set / "streams").glob("music-*.wav"))):
+        if (i % 2 == 1) == (a.half == "test"):
+            jobs.append(("without", "music it was never trained on", path, None))
 
     paths = sorted({j[2] for j in jobs})
     with cf.ThreadPoolExecutor(a.jobs) as pool:

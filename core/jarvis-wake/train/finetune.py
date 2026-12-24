@@ -144,7 +144,9 @@ class Batches:
         for _ in range(n_near):
             c = stretch(self.near[int(rng.integers(len(self.near)))], rng)
             end = WINDOW - int(rng.uniform(-0.3, 1.0) * RATE)
-            a, b = max(0, end - len(c)), min(WINDOW, end)
+            # A short one may begin only after the window: then the row is the room alone.
+            a = max(0, end - len(c))
+            b = max(a, min(WINDOW, end))
             x[r, a:b] = c[a - (end - len(c)) : b - (end - len(c))]
             r += 1
         for i in range(n_talk):

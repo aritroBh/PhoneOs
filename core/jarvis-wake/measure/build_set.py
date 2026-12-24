@@ -9,6 +9,7 @@ write the same scenes. What is written:
 
     DIR/streams/<split>-<distance>-<snr>.wav   one long 16 kHz recording per condition
     DIR/streams/<split>-hard.wav               the near-miss phrases, near, in quiet
+    DIR/streams/music-<nn>.wav                 three and a half hours of music without the phrase
     DIR/scenes.jsonl                           one line per phrase: which recording, when it
                                                starts and ends, the words, the voice
 
@@ -44,6 +45,8 @@ ROOMS_REPO = "davidscripka/MIT_environmental_impulse_responses"
 DEMAND_REPO = "philgzl/demand"
 MUSAN_REPO = "corypaik/musan"
 LIBRI_REPO = "openslr/librispeech_asr"
+# The model was never trained on this part (`../train/make_background.py` takes others).
+MUSIC_PART = "music/train-00008-of-00010.parquet"
 REVISIONS = {
     VOICES_REPO: "6f75de497640247e030d7607ac2a5fe335b6f8e9",
     ROOMS_REPO: "b824a1ef2821f112fda0b9cb26e4278c62b425bb",
@@ -320,7 +323,7 @@ def load_noise(cache, quick):
     for name, places in DEMAND_FILES.items():
         f = fetch(DEMAND_REPO, name, cache)
         beds["household"] += parquet_audio(f, rows=demand_rows(f, places, 4 if quick else 16))
-    beds["music"] = list(parquet_audio(fetch(MUSAN_REPO, "music/train-00008-of-00010.parquet", cache), 6 if quick else 30))
+    beds["music"] = list(parquet_audio(fetch(MUSAN_REPO, MUSIC_PART, cache), 6 if quick else 30))
     talk = list(parquet_audio(fetch(LIBRI_REPO, "all/validation.clean/0000.parquet", cache), 60 if quick else 300))
     beds["talking"] = [np.concatenate(talk[i : i + 10]) for i in range(0, len(talk), 10)]
     return beds
@@ -388,6 +391,14 @@ def build_stream(split, distance, snr_name, jobs, clips, rooms, beds, out):
     return scenes
 
 
+def write_music(cache, out, quick):
+    """Half-hour recordings of music as it is, for false alarms."""
+    x = np.concatenate(list(parquet_audio(fetch(MUSAN_REPO, MUSIC_PART, cache), 6 if quick else None)))
+    half_hour = 30 * 60 * RATE
+    for i, at in enumerate(range(0, len(x), half_hour)):
+        write_stream(out / "streams" / f"music-{i:02}.wav", x[at : at + half_hour])
+
+
 def write_stream(path, x):
     x = np.clip(np.rint(x * 32767.0), -32768, 32767).astype("<i2")
     with wave.open(str(path), "wb") as w:
@@ -439,6 +450,7 @@ def main():
             s["stream"] = f"{split}-hard"
         (a.out / "hard" / "streams" / f"{split}-near-quiet.wav").rename(a.out / "streams" / f"{split}-hard.wav")
         scenes += got
+    write_music(cache, a.out, a.quick)
     with open(a.out / "scenes.jsonl", "w") as f:
         for s in scenes:
             f.write(json.dumps(s) + "\n")

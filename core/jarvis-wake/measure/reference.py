@@ -6,10 +6,13 @@
 Exports the trained network with LiveKit WakeWord's streaming exporter, runs it with
 onnxruntime in steps of 80 ms after 2 s of silence (as that project's runtimes do), and writes
 one score per line and step to DIR/<name>.txt. `Spotter::feed_scored` with the gate off gives the
-same steps.
+same steps: with `--engine ../../target/release/examples/measure` the crate runs over the same
+sound, and the largest and the mean difference are printed.
 """
 
 import argparse
+import json
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -49,6 +52,15 @@ def scores(s, x):
     return np.array(out[len(warm) :], np.float32)
 
 
+def engine(program, model, x):
+    """The crate's scores over the same samples."""
+    with tempfile.TemporaryDirectory() as d:
+        wav = Path(d) / "x.wav"
+        sf.write(wav, x, 16_000, subtype="PCM_16")
+        out = subprocess.run([program, model, "--scores", "--no-gate", wav], check=True, capture_output=True, text=True)
+    return np.array(json.loads(out.stdout)["heard"], np.float32).reshape(-1, 2)[:, 1]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--base", type=Path, required=True)
@@ -57,16 +69,26 @@ def main():
     p.add_argument("--scale", type=float, default=1.0)
     p.add_argument("--seconds", type=float, help="only this much of every file")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--engine", type=Path)
+    p.add_argument("--model", type=Path, default=Path(__file__).resolve().parent.parent / "model/hey-jarvis.wake")
     p.add_argument("files", type=Path, nargs="+")
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     s = session(a.base, a.weights, a.bias, a.scale)
+    all_apart = []
     for f in a.files:
         x, rate = sf.read(f, dtype="int16", frames=int(a.seconds * 16_000) if a.seconds else -1)
         assert rate == 16_000
         y = scores(s, x.astype(np.float32) / 32768.0)
         (a.out / f"{f.stem}.txt").write_text("".join(f"{v:.6f}\n" for v in y))
-        print(f.stem, len(y), "steps, highest", round(float(y.max()), 4))
+        print(f.stem, len(y), "steps, highest", round(float(y.max()), 4), flush=True)
+        if a.engine:
+            apart = np.abs(engine(a.engine, a.model, x)[: len(y)] - y)
+            all_apart.append(apart)
+            print(f"  engine: largest difference {apart.max():.5f}, mean {apart.mean():.6f}", flush=True)
+    if all_apart:
+        d = np.concatenate(all_apart)
+        print(f"all: {len(d)} steps ({len(d) * 0.08 / 3600:.2f} h), largest difference {d.max():.5f}, mean {d.mean():.6f}")
 
 
 if __name__ == "__main__":
