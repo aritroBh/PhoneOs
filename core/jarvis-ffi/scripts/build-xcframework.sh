@@ -200,7 +200,8 @@ symbols() {
 # only slowly, so nothing else would notice.
 check_speed() {
   local found
-  found="$(xcrun llvm-objdump --macho -d --mattr=+dotprod,+i8mm --no-show-raw-insn "$1" \
+  # Not with --macho: that took nine minutes for this library on an Intel Mac instead of seconds.
+  found="$(xcrun llvm-objdump -d --mattr=+dotprod,+i8mm --no-show-raw-insn "$1" \
     | awk '$2 ~ /^sdot/ { sdot++ } $2 ~ /^smmla/ { smmla++ } END { print sdot + 0, smmla + 0 }')"
   log "sdot and smmla instructions in the phone's library: $found"
   case "$found" in
