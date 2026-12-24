@@ -34,14 +34,15 @@ public enum ScriptedModels {
         let entry = LocalModelEntry(
             id: id, name: name, note: note, url: URL(string: "https://models.invalid/\(id).gguf"), bytes: Int64(content.count),
             sha256: SHA256Stream.hex(of: content), licence: "Apache 2.0", licenceURL: URL(string: "https://www.apache.org/licenses/LICENSE-2.0"),
-            template: .chatML, contextTokens: 4_096, memoryBytes: 5_000_000
+            // (No memory is taken: a number like a real model's.)
+            template: .chatML, contextTokens: 4_096, memoryBytes: 700_000_000
         )
         return File(entry: entry, content: content)
     }
 
     /// The whole feature over scripted ends, with its files in `directory`. `network`: what
-    /// the phone says it has. `littleMemory`: iOS gives Jarvis less than the files need (5 MB
-    /// each). `step`: the pause between two parts of a download.
+    /// the phone says it has. `littleMemory`: iOS gives Jarvis less than the models need.
+    /// `step`: the pause between two parts of a download.
     @MainActor
     public static func phoneModels(directory: URL, network: ModelNetwork = .open, littleMemory: Bool = false,
                                    step: Duration = .milliseconds(250), apple: (any AppleModelSource)? = nil) -> PhoneModels {
@@ -49,7 +50,7 @@ public enum ScriptedModels {
         let library = ModelLibrary(
             files: files, catalog: [first.entry, second.entry],
             transfer: ScriptedTransfer(files: files, contents: [first, second], step: step),
-            storage: VolumeStorage(), network: FixedNetwork(network), memory: FixedMemory(limit: littleMemory ? 4_000_000 : nil),
+            storage: VolumeStorage(), network: FixedNetwork(network), memory: FixedMemory(limit: littleMemory ? 1_000_000_000 : nil),
             pieceBytes: 400_000
         )
         return PhoneModels(library: library, runtime: LocalModelRuntime(engine: ScriptedEngine()),
