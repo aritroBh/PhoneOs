@@ -655,10 +655,11 @@ public struct ConnectionProbe: Sendable {
     }
 
     /// OpenAI-compatible servers list models at `/v1/models`, beside the endpoint the model
-    /// calls use. 404 there means that a server answers but not one that a task can use, so
-    /// it counts as not reachable; any other status counts.
+    /// calls use. 404 there means that a server answers but not one that a task can use, and
+    /// 401 and 403 that it wants a key, which the settings have no place for: every task would
+    /// fail, so they count as not reachable. Any other status counts.
     public func model(_ baseURL: String) async -> ConnectionStatus {
-        await probe(baseURL, what: "model", refused: [404]) { ModelEndpoint.url($0, "/v1/models") }
+        await probe(baseURL, what: "model", refused: [401, 403, 404]) { ModelEndpoint.url($0, "/v1/models") }
     }
 
     private func probe(
@@ -673,7 +674,9 @@ public struct ConnectionProbe: Sendable {
         do {
             let (_, response) = try await transport.send(request)
             guard !refused.contains(response.statusCode) else {
-                return .unreachable("Something answers at \(base), but there is no \(what) at \(url.absoluteString).")
+                return .unreachable(response.statusCode == 404
+                    ? "Something answers at \(base), but there is no \(what) at \(url.absoluteString)."
+                    : "The server at \(base) wants a key, and Jarvis has none to give.")
             }
             return .reachable("The \(what) answers.")
         } catch {

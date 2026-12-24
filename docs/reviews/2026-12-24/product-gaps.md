@@ -17,10 +17,10 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-11 | medium | Filling in forms with the owner's data: the core has it, no screen and no bridge | open, backup |
 | GAP-12 | medium | Nothing can be forgotten or taken back: history, task log, apps once allowed | open, backup, routines |
 | GAP-13 | medium | "Show real screen in Live view" does nothing with Jarvis's own runner | open, live view |
-| GAP-14 | low | Nothing to start from: no built-in skill, no example workflow | open, setup |
+| GAP-14 | low | Nothing to start from: no built-in skill, no example workflow | Ask offers three examples since `25a81c8`; open: built-in skills and workflow templates, workflows |
 | GAP-15 | medium | Nothing says whether "Hey Jarvis" is being heard | open, wake word |
 | GAP-16 | low | Small promises: a queue for tasks, Face ID, battery and heat, export of the log, what to do before an iOS update | open, recovery |
-| GAP-17 | low | Nobody says whether the owner may touch the phone while Jarvis works | open, setup |
+| GAP-17 | low | Nobody says whether the owner may touch the phone while Jarvis works | fixed in `25a81c8` |
 | GAP-18 | medium | Swiping a question down to look something up ends the whole task | open, recovery |
 | GAP-19 | medium | After an answer Jarvis stays in front and the model spends a step on going back (after an approval it returns by itself) | open, typing and run |
 | GAP-20 | low | After a failed task the owner types everything again: "Change the words" is missing | open, screens |
