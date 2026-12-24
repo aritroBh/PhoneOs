@@ -56,6 +56,10 @@ pub enum TaskEvent {
         /// Something else runs.
         busy: bool,
     },
+    /// The shell looked before the start of [`VoiceEffect::StartTask`]'s task and found that
+    /// something it needs is missing (the runner, a model). Nothing of it ran, and the phone
+    /// shows what is missing. Like [`Self::StartRefused`], with words of its own.
+    NotReady,
     /// The task waits for the owner's approval or answer on the phone.
     WaitingForApproval,
     /// That question was answered or withdrawn (on the phone; never by voice).

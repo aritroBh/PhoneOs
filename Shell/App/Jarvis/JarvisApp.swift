@@ -105,6 +105,8 @@ struct RootView: View {
         }
         .modifier(BackgroundScene(tab: $tab))
         .setupScreens(tab: $tab)
+        .modifier(OpenedBackupScene(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
+            && !model.setup.isFirstRunOpen))
         .task {
             await model.refresh()
             model.startSchedulerLoop()

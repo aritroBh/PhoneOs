@@ -216,7 +216,7 @@ fn free_functions_return_the_contract() {
     assert!(serde_json::from_str::<serde_json::Value>(&schema).is_ok());
     assert_eq!(schema, jarvis_agent::action_json_schema());
     assert!(api::action_gbnf().unwrap().contains("root ::="));
-    assert!(api::system_prompt().unwrap().contains("Jarvis"));
+    assert!(api::system_prompt(false).unwrap().contains("Jarvis"));
     assert_eq!(api::core_version(), env!("CARGO_PKG_VERSION"));
     assert_eq!(
         api::default_policy().unwrap(),

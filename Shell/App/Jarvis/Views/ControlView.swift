@@ -97,6 +97,14 @@ struct ControlView: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.setup")
                         RowDivider()
+                        NavigationLink {
+                            BackupView()
+                        } label: {
+                            NavRow(icon: .backup, title: "Backup", detail: "Make one, restore one")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.backup")
+                        RowDivider()
                         Button {
                             model.requestAway()
                         } label: {

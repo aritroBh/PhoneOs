@@ -12,6 +12,7 @@ members = [
     "jarvis-viewer",
     "jarvis-voice",
     "jarvis-wake",
+    "jarvis-backup",
     "jarvis-sim",
     "jarvis-ffi",
     "jarvis-testkit",
@@ -42,6 +43,9 @@ zeroize = { version = "1.8.1", default-features = false, features = ["alloc", "s
 # Ephemeral Diffie-Hellman for jarvis-remote's forward secrecy. `static_secrets` gives
 # `StaticSecret::from(bytes)`, so secrets come from shell entropy; no OS RNG feature.
 x25519-dalek = { version = "2.0.1", default-features = false, features = ["static_secrets", "zeroize"] }
+# The slow step from a passphrase to a key, for jarvis-backup (RustCrypto, pure Rust; the salt
+# comes from shell entropy, so no OS RNG feature).
+argon2 = { version = "0.5.3", default-features = false, features = ["zeroize"] }
 
 jarvis-proto = { path = "jarvis-proto" }
 jarvis-observe = { path = "jarvis-observe" }
@@ -53,6 +57,7 @@ jarvis-remote = { path = "jarvis-remote" }
 jarvis-runner = { path = "jarvis-runner" }
 jarvis-viewer = { path = "jarvis-viewer" }
 jarvis-voice = { path = "jarvis-voice" }
+jarvis-backup = { path = "jarvis-backup" }
 jarvis-testkit = { path = "jarvis-testkit" }
 jarvis-wake = { path = "jarvis-wake" }
 
@@ -89,6 +94,13 @@ opt-level = 1
 opt-level = 3
 
 [profile.dev.package.x25519-dalek]
+opt-level = 3
+
+# Argon2 is meant to be slow; unoptimised it takes half a minute for one backup file.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
 opt-level = 3
 
 # jarvis-wake computes all day while the wake word is on: speed over size, and in dev builds too

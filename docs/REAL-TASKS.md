@@ -8,7 +8,7 @@ A task is a sentence a person would say. A local language model does it on the i
 
 | Part | What |
 |---|---|
-| Tests | `Shell/App/JarvisUITests/RealModelAgentTests.swift`: 20 tasks; what iOS holds is read in `RealModelPhone.swift` |
+| Tests | `Shell/App/JarvisUITests/RealModelAgentTests.swift`: 21 tasks; what iOS holds is read in `RealModelPhone.swift` |
 | The whole product | `Shell/App/JarvisUITests/RealModelProductTests.swift`: from just installed to the first task that worked, and two tasks typed into Ask |
 | Script | `Shell/scripts/real-model-qa.sh` (the same command in CI and on a Mac) |
 | Workflow | `.github/workflows/real-model.yml`: by hand, and on a push that changes these files; one Mac at a time |

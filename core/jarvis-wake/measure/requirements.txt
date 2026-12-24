@@ -10,6 +10,7 @@ onnx==1.24.0
 onnxruntime==1.32.0
 piper-tts==1.9.2
 espeakng-loader==0.2.4
+sherpa-onnx==2.0.4
 # Training and the reference.
 torch==2.16.0
 librosa==1.1.0

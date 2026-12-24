@@ -854,7 +854,7 @@ do {
     }.first
     check("a remote startTask becomes a startTask effect", try taskId != nil && (try hub.isBusy()), "\(log)")
     check("sessionStarted reaches the remote",
-          try local(.sessionStarted(taskId: taskId)) == [.taskStarted])
+          try local(.sessionStarted(taskId: taskId, deviceId: nil)) == [.taskStarted])
     let finished = try local(.sessionFinished(taskId: taskId,
         outcome: Outcome(status: .success, summary: "Wi-Fi is off", steps: 3, durationMs: 900)))
     if case let .finished(status, _)? = finished.first {
@@ -908,7 +908,7 @@ do {
 // 12. Live view: one feed per driver update, one scene per frame, screens on demand, bytes.
 do {
     let viewer = try JarvisViewer(config: CoreViewerConfig(
-        maxSteps: 200, framesEnabled: true, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")]))
+        maxSteps: 200, framesEnabled: true, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: []))
     func feed(_ u: CoreViewerUpdate) throws -> CoreViewerChange { try viewer.feed(update: u) }
     let progress = { (step: UInt32, action: Action?) in
         SessionProgress(step: step, phase: .acting, lastAction: action, app: settingsBundle, modelCalls: 1,
@@ -939,8 +939,10 @@ do {
     _ = try feed(.effectCompleted(effect: .act(command: type), event: .actResult(result: RunnerResult(ok: true, error: nil))))
     _ = try feed(.finished(status: .success))
     let timeline = try viewer.timeline()
+    // The row that was tapped, by its words as the core lists it (before, VIEW-1: the text
+    // under the point).
     check("viewer: two steps with captions",
-          timeline.steps.map(\.caption) == ["Tap \u{201C}Wi-Fi\u{201D}", "Type text"], "\(timeline.steps.map(\.caption))")
+          timeline.steps.map(\.caption) == ["Tap \u{201C}Wi-Fi, HomeNet\u{201D}", "Type text"], "\(timeline.steps.map(\.caption))")
     check("viewer: the activity is finished",
           timeline.activity == .finished(outcome: .success) && timeline.activityCaption == "Done")
     let firstScreen = timeline.steps.first?.screenId ?? 0
@@ -952,10 +954,10 @@ do {
     let text = String(decoding: bytes, as: UTF8.self)
     check("viewer: the encoding is versioned and holds no secret",
           text.contains("\"version\":\(viewerWireVersion())") && !text.contains("482913") && !text.contains("hunter2"))
-    let remote = try JarvisViewer.decoded(bytes: bytes, config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: []))
+    let remote = try JarvisViewer.decoded(bytes: bytes, config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: []))
     check("viewer: decoded bytes re-encode identically", try remote.encode() == bytes)
     do {
-        _ = try JarvisViewer.decoded(bytes: Data("{\"version\":99}".utf8), config: CoreViewerConfig(maxSteps: 1, framesEnabled: false, knownApps: []))
+        _ = try JarvisViewer.decoded(bytes: Data("{\"version\":99}".utf8), config: CoreViewerConfig(maxSteps: 1, framesEnabled: false, knownApps: [], ownApps: []))
         check("viewer: bad bytes throw InvalidJson", false, "accepted")
     } catch JarvisError.InvalidJson {
         check("viewer: bad bytes throw InvalidJson", true)
@@ -970,7 +972,7 @@ do {
     let replayed = try viewer.scene(query: query(80_000))
     check("viewer: replay shows step 1 with its position",
           status.positionText == "Step 1 of 2" && replayed.stepNumber == 1 && replayed.positionIndex == 1
-              && replayed.accessibilityValue == "Tap \u{201C}Wi-Fi\u{201D}, Step 1 of 2" && replayed.targetInView != nil,
+              && replayed.accessibilityValue == "Tap \u{201C}Wi-Fi, HomeNet\u{201D}, Step 1 of 2" && replayed.targetInView != nil,
           "\(status) \(replayed)")
 } catch {
     check("viewer checks", false, "\(error)")
@@ -1001,7 +1003,7 @@ do {
         }
         return out
     }
-    let controllerView = try JarvisViewer(config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: []))
+    let controllerView = try JarvisViewer(config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: []))
     var viewerEvents: [RemoteViewerEvent] = []
     var streamText = ""
     var resyncs = 0
@@ -1063,7 +1065,7 @@ do {
 
     // The phone's view, fed once per update; every update also streams.
     let phoneView = try JarvisViewer(config: CoreViewerConfig(
-        maxSteps: 200, framesEnabled: false, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")]))
+        maxSteps: 200, framesEnabled: false, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: []))
     func update(_ u: CoreViewerUpdate) throws {
         now += 300
         let fed = try phoneView.feedAndStream(update: u, hub: hub, nowMs: now)
@@ -1281,6 +1283,33 @@ do {
     check("local model: open throws NotBuiltIn", true)
 } catch {
     check("local model: open throws NotBuiltIn", false, "\(error)")
+}
+
+// MARK: - Backup file
+
+do {
+    let stores = BackupStores(
+        skillsJson: #"{"skills":[{"id":"garden","name":"Garden","triggers":["water it"],"enabled":true}]}"#,
+        workflowsJson: "", memoryJson: "")
+    let empty = BackupStores(skillsJson: "", workflowsJson: "", memoryJson: "")
+    let entropy = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })
+    let file = try makeBackup(stores: stores, settingsJson: "{}", historyJson: nil, appVersion: "0.1.0", nowMs: 1,
+                              passphrase: "four plain words here", entropy: entropy)
+    check("backup: an encrypted file asks for its passphrase", try backupNeedsPassphrase(file: file))
+    do {
+        _ = try JarvisBackup.open(file: file, passphrase: "another passphrase")
+        check("backup: a wrong passphrase is refused", false, "it opened")
+    } catch BackupFileError.WrongPassphrase {
+        check("backup: a wrong passphrase is refused", true)
+    }
+    let backup = try JarvisBackup.open(file: file, passphrase: "four plain words here")
+    let plan = try backup.plan(stores: empty, nowMs: 2)
+    check("backup: a skill arrives switched off", plan.skills.map(\.skill.enabled) == [false] && plan.skills.map(\.wasOn) == [true])
+    let merged = try backup.merge(stores: empty, take: BackupTake(skills: true, workflows: true, routines: true), nowMs: 2)
+    check("backup: only what is in the file changes a store",
+          merged.skillsJson != nil && merged.workflowsJson == nil && merged.memoryJson == nil)
+} catch {
+    check("backup checks", false, "\(error)")
 }
 
 print("\(failures == 0 ? "PASS" : "FAIL") swift smoke: \(passes) passed, \(failures) failed")
