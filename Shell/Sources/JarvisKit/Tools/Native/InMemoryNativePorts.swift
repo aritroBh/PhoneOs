@@ -96,7 +96,11 @@ public final class InMemoryNativePhone: PermissionPort, CalendarPort, RemindersP
     }
 
     public func delete(_ event: CalendarEvent) async throws {
-        try with { s in s.events.removeAll { $0.id == event.id } }
+        // One event: every occurrence of a series has the same id.
+        try with { s in
+            guard let at = s.events.firstIndex(of: event) else { throw Failure(description: "the event is not in the calendar any more") }
+            s.events.remove(at: at)
+        }
     }
 
     // MARK: Reminders

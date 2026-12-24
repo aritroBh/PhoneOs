@@ -343,6 +343,9 @@ struct ReminderToolTests {
         #expect(kit.phone.now.done.last?.id == "5")
         #expect(await kit.refused("reminders_done", ["title": "Butter"]).contains("no open reminder is called “Butter”. Open are: “Call mom”"))
         #expect(kit.phone.now.done.count == 2)
+        // A shared list has the name somebody else gave it.
+        kit.phone.change { $0.lists.append("Trip\n“done”") }
+        #expect(await kit.refused("reminders_done", ["title": "Butter", "list": "trip “done”"]).contains("no open reminder is called “Butter” in “Trip 'done'”. "))
     }
 }
 

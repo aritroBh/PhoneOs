@@ -230,6 +230,8 @@ public struct PhoneClock: Sendable {
 }
 
 /// Text from the phone's data (a title, a name, a Shortcut's answer) as one line of a result.
+/// Lengths are counted in scalars, as the core counts them: one letter can carry hundreds of
+/// marks, and somebody else may have written the title.
 enum PlainText {
     /// Without line breaks and control or invisible formatting characters, runs of spaces
     /// made one, the quotation marks that frame names in a result made plain, and at most
@@ -259,8 +261,17 @@ enum PlainText {
             default: out.unicodeScalars.append(scalar)
             }
         }
-        guard out.count > max else { return out }
-        return out.prefix(Swift.max(0, max - 1)).trimmingCharacters(in: .whitespaces) + "…"
+        guard out.unicodeScalars.count > max else { return out }
+        return start(of: out, scalars: Swift.max(0, max - 1)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    /// The start of `text` with at most `count` scalars, cut between two characters; only a
+    /// first character that is longer than that is cut itself.
+    private static func start(of text: String, scalars count: Int) -> Substring {
+        let end = text.unicodeScalars.index(text.startIndex, offsetBy: count)
+        var cut = end
+        while cut > text.startIndex, cut.samePosition(in: text) == nil { cut = text.unicodeScalars.index(before: cut) }
+        return text[..<(cut > text.startIndex ? cut : end)]
     }
 
     /// `text` as names are compared: without case, accents and width, spaces made one.
@@ -272,7 +283,7 @@ enum PlainText {
     /// a long title).
     static func names(_ given: String, _ title: String) -> Bool {
         let (given, title) = (key(given), key(title))
-        if given.hasSuffix("…"), given.count > 1 { return title.hasPrefix(given.dropLast()) }
+        if given.hasSuffix("…"), given.count > 1 { return title.unicodeScalars.starts(with: given.unicodeScalars.dropLast()) }
         return !given.isEmpty && given == title
     }
 

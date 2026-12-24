@@ -21,7 +21,7 @@ struct NativeArguments {
     func text(_ name: String, max: Int = maxText) throws(ToolError) -> String? {
         guard let text = try string(name) else { return nil }
         let line = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        guard line.count <= max else { throw .invalidArguments("\(name) is longer than \(max) characters") }
+        guard line.unicodeScalars.count <= max else { throw .invalidArguments("\(name) is longer than \(max) characters") }
         return line.isEmpty ? nil : line
     }
 
@@ -34,7 +34,7 @@ struct NativeArguments {
     /// Text that keeps its line breaks.
     func notes(_ name: String) throws(ToolError) -> String? {
         guard let text = try string(name)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-        guard text.count <= Self.maxNotes else { throw .invalidArguments("\(name) is longer than \(Self.maxNotes) characters") }
+        guard text.unicodeScalars.count <= Self.maxNotes else { throw .invalidArguments("\(name) is longer than \(Self.maxNotes) characters") }
         return text
     }
 
@@ -87,7 +87,7 @@ enum ResultList {
         var kept: [String] = []
         var length = 0
         for entry in entries.prefix(maxEntries) {
-            length += entry.count + 2
+            length += entry.unicodeScalars.count + 2
             if !kept.isEmpty, length > maxCharacters { break }
             kept.append(entry)
         }

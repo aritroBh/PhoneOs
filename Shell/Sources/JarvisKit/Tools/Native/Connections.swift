@@ -177,19 +177,19 @@ public struct ListedShortcut: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
-    /// The core shows a tool's name up to this length in its questions; longer names could not
-    /// be told apart there.
+    /// The core shows a tool's name up to this length (in scalars) in its questions; longer
+    /// names could not be told apart there.
     public static let maxName = 60
     /// One line of a prompt.
     public static let maxPurpose = 140
 
     public var problem: Problem? {
         if name.isEmpty { return .noName }
-        if name.count > Self.maxName { return .nameTooLong }
+        if name.unicodeScalars.count > Self.maxName { return .nameTooLong }
         // What the question shows must be what runs: a name with characters that are not drawn
         // is not listed.
         if name.unicodeScalars.contains(where: Self.isNotDrawn) { return .nameUnusable }
-        if purpose.count > Self.maxPurpose { return .purposeTooLong }
+        if purpose.unicodeScalars.count > Self.maxPurpose { return .purposeTooLong }
         return nil
     }
 

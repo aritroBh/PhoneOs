@@ -43,6 +43,8 @@ struct ConnectionTests {
 
     @Test("an entry that cannot be told apart in a question is not listed", arguments: [
         ("", ListedShortcut.Problem.noName), ("  \n", .noName), (String(repeating: "x", count: 61), .nameTooLong),
+        // Ten pictures, 70 scalars: the core's question would show only the first 60.
+        (String(repeating: "👩‍👩‍👧‍👦", count: 10), .nameTooLong),
         ("Log\nwater", .nameUnusable), ("Log\u{202E}water", .nameUnusable), ("Log\u{00A0}water", .nameUnusable), ("Log water", .listedAlready),
     ])
     func problems(_ name: String, _ problem: ListedShortcut.Problem) {

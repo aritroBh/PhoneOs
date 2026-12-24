@@ -63,7 +63,7 @@ struct ReminderTools {
         let open = sorted(try await port.open())
         let named = open.filter { PlainText.names(title, $0.title) && (list == nil || $0.list == list) }
         guard let reminder = named.first else {
-            let start = "Nothing was changed: no open reminder is called “\(PlainText.line(title, max: 60))”\(list.map { " in “\($0)”" } ?? "")."
+            let start = "Nothing was changed: no open reminder is called “\(PlainText.line(title, max: 60))”\(list.map { " in “\(PlainText.line($0, max: 60))”" } ?? "")."
             guard !open.isEmpty else { return try failed("\(start) There are no open reminders.") }
             let entries = ResultList.fitting(open.map(entry))
             let cut = entries.count < open.count ? " (the first \(entries.count) of \(open.count))" : ""

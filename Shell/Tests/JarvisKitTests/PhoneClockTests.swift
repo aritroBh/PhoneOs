@@ -153,6 +153,22 @@ struct PhoneClockTests {
         #expect(!PlainText.matches("", ["Dinner"]))
     }
 
+    /// The core counts scalars. A title from somebody else's invitation could carry hundreds of
+    /// marks on one letter, and what stood behind it in a list was cut off unseen.
+    @Test("a letter with hundreds of marks is as long as it is written")
+    func marks() {
+        let marked = "Z" + String(repeating: "\u{0301}", count: 400)
+        #expect(PlainText.line(marked + " party", max: 60).unicodeScalars.count == 60)
+        #expect(PlainText.line("Party " + marked, max: 60) == "Party…")
+        // Several pictures joined into one: cut before it, not within it.
+        #expect(PlainText.line("At 👩‍👩‍👧‍👦", max: 9) == "At…")
+        // What was cut in a list still names the title.
+        for title in [marked + " party", "Party " + marked, "At " + String(repeating: "👩‍👩‍👧‍👦", count: 20)] {
+            #expect(PlainText.names(PlainText.line(title, max: 60), title), "\(title)")
+        }
+        #expect(ResultList.fitting(Array(repeating: PlainText.line(marked, max: 300), count: 5)).count == 2)
+    }
+
     @Test("clock_now gives the weekday and the next seven days")
     func clockNow() async {
         let registry = ToolRegistry()
