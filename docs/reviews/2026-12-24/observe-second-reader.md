@@ -11,7 +11,7 @@ Somebody who did not write `observe.md` ran or traced each of its findings and l
 | OBS-16 | medium | A tap that only moves the focus to another field is reported as failed | reported |
 | OBS-17 | medium | Rows scrolled out of their list still cover what lies beside the list | reported |
 | OBS-18 | medium | A row that holds a horizontal list becomes one element, and its tap always opens the middle card | reported |
-| OBS-19 | low | A labelled row that holds a button loses its own words: "Buy again", but of which order? | reported |
+| OBS-19 | low | A labelled row that holds a button loses its own words: "Buy again", but of which order? | fixed in `76e0f58` |
 | OBS-20 | low | The address field of Safari in landscape is refused as covered by its own inner field | reported |
 | OBS-21 | low | Controls inside an image or a sentence are never listed | reported |
 | OBS-22 | low | The words of a labelled group are lost when nothing below repeats them ("Total $49.99") | reported |

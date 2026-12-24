@@ -804,6 +804,9 @@ struct EditorPage<Content: View>: View {
                     .padding(.horizontal, Theme.gutter)
                     .padding(.vertical, 20)
             }
+            // What was just added can be under the keyboard: dragging the form down puts it away,
+            // while scrolling to another field keeps it.
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: refusals) { _, _ in
                 withMotion(Theme.fast) { page.scrollTo(InlineError.scrollID, anchor: .center) }
                 if let problem { announce(problem) }

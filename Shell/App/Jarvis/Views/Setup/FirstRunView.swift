@@ -34,7 +34,7 @@ struct FirstRunView: View {
         .screenBackground()
         .task { await model.setup.watch() }
         .setupPages(active: model.covers.shown == nil)
-        .runCover(active: model.setup.isFirstRunOpen)
+        .runCover(active: model.setup.isFirstRunOpen, above: 1)
         .ownerPrompts(active: model.covers.shown == nil)
         .modifier(OpenedBackupScene(active: model.covers.shown == nil))
     }
@@ -237,7 +237,6 @@ private struct SetupPages: ViewModifier {
             set: { page in if active, model.prompt == nil { model.setupPage = page } }
         )) { page in
             SetupPageSheet(page: page)
-                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }

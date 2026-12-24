@@ -121,6 +121,42 @@ struct ConnectionTests {
         #expect(kit.phone.now.asked.isEmpty)
     }
 
+    /// Before, a task kept until its end what was on at its start, whatever the switches said.
+    @Test("what the owner takes away ends at once, also for a task that is running; what is added waits for the next task")
+    func takenAway() async {
+        let water = ListedShortcut(name: "Log water", asksEveryTime: false), lights = ListedShortcut(name: "Lights off")
+        let kit = NativeKit(settings: ConnectionSettings(on: [.calendar, .device, .shortcuts], shortcuts: [water, lights]), shortcutLimit: .milliseconds(5))
+        let host = kit.host()
+        func error(_ name: String, _ arguments: String = "{}") async -> String? { await host.execute(ToolCall(name: name, argsJson: arguments)).error }
+        let look = #"{"from":"2026-12-24"}"#
+        #expect(await error("calendar_find", look) == nil)
+
+        var now = kit.settings
+        now.set(.calendar, on: false)
+        now.set(.music, on: true)
+        kit.toolkit.ownerChanged(now)
+        #expect(await error("calendar_find", look) == "Calendar is switched off in Jarvis's Connections.")
+        #expect(await error("device_status") == nil)
+        #expect(await error("music_control", #"{"action":"pause"}"#) == "Music is switched off in Jarvis's Connections.")
+
+        // A Shortcut is the one the task was given, or it does not run: here the owner wants to
+        // be asked from now on, which this task's question rules do not know.
+        var stricter = water
+        stricter.asksEveryTime = true
+        try? now.save(stricter)
+        now.removeShortcut(id: lights.id)
+        kit.toolkit.ownerChanged(now)
+        for name in ["Log water", "Lights off"] {
+            #expect(await error("shortcut_run:\(name)") == "The owner changed the list of Shortcuts while this task ran; “\(name)” is not for it any more.")
+        }
+        #expect(kit.phone.now.opened.isEmpty)
+        // The next task gets what is on now.
+        #expect(await kit.toolkit.host(base: ToolRegistry(), settings: now, runner: nil).execute(ToolCall(name: "shortcut_run:Log water", argsJson: "{}")).unanswered)
+        now.set(.shortcuts, on: false)
+        kit.toolkit.ownerChanged(now)
+        #expect(await error("shortcut_run:Log water") == "Shortcuts is switched off in Jarvis's Connections.")
+    }
+
     @Test("every group says what it does; the two that send or show something say so")
     func words() {
         for group in ConnectionGroup.allCases {

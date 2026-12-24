@@ -130,7 +130,7 @@ final class BackupUITests: QATestCase {
         let done = element("restore.done", in: app)
         require(done, "what was done", timeout: 20, in: app)
         XCTAssertTrue(done.label.contains("3 settings were changed.") && done.label.contains("4 skills were added, switched off."), done.label)
-        XCTAssertFalse(done.label.contains("routine"), done.label)
+        XCTAssertFalse(done.label.contains("learned"), done.label)
         assertSwitch("restore.on.leaving-work", is: "0", in: app)
 
         app.buttons["restore.close"].firstMatch.tap()

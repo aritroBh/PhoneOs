@@ -39,19 +39,19 @@ public protocol SpeechRecognizing: Sendable {
 
 /// What the wake word reports.
 public enum WakeWordEvent: Sendable, Equatable {
-    /// A dedicated keyword engine heard the phrase (no text).
-    case detected(id: UInt64)
-    /// The foreground implementation: the recogniser's transcript stream while armed. The
-    /// core reads the wake phrase from it.
+    /// The keyword engine heard the phrase (no text). `sure`: it can be believed alone;
+    /// otherwise the core waits until the recogniser finds the phrase in the same sound.
+    case detected(id: UInt64, sure: Bool)
+    /// The fallback: the recogniser's transcript stream while armed. The core reads the wake
+    /// phrase from it.
     case partial(id: UInt64, text: String)
     case final(id: UInt64, text: String)
     /// Listening failed; it is no longer armed.
     case failed(id: UInt64, reason: String)
 }
 
-/// The wake word. First implementation (the app): the foreground recogniser's own
-/// transcripts while Jarvis is in front and the setting is on. A dedicated keyword-spotting
-/// engine and background listening are a later device spike.
+/// The wake word. In the app it is the core's keyword engine (`KeywordWakeWord`), with the
+/// recogniser's own transcripts as the fallback.
 public protocol WakeWordDetecting: Sendable {
     func events() -> AsyncStream<WakeWordEvent>
     /// Starts listening as arming `id` (continuous: it keeps listening across utterances).
@@ -87,10 +87,19 @@ public enum AudioSessionEvent: Sendable, Equatable {
     case routeChanged
 }
 
+extension VoiceSettings {
+    /// The wake word goes on behind other apps: it is on, and so is the owner's setting for it.
+    public var listensBehindOtherApps: Bool { wakeWord && listenInBackground }
+}
+
 /// What voice needs the audio session for.
 public enum VoiceAudioUse: Sendable, Equatable {
     /// The microphone (and speech with it).
     case listening
+    /// The same with other apps' sound going on: the owner lets Jarvis listen while other apps
+    /// are used. iOS lets the microphone go on behind another app only when it was started in
+    /// front, so with that setting this is the use in front already.
+    case listeningBesideOthers
     /// Speech only: allowed also while another app is in front, where iOS refuses a session
     /// that would stop other apps' sound.
     case speaking

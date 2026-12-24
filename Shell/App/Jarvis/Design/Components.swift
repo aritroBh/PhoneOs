@@ -231,6 +231,7 @@ struct SheetPage<Content: View, Buttons: View>: View {
                     .padding(.bottom, 4)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.immediately)
             buttons
         }
         .padding(.horizontal, 20)
