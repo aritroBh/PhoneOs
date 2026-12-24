@@ -10,7 +10,8 @@
 //! rel     := unary (('<' | '<=' | '>' | '>=') unary)*
 //! unary   := '!' unary | primary
 //! primary := number | 'string' | "string" | true | false | null
-//!          | len '(' expr ')' | has '(' expr ',' expr ')' | '(' expr ')' | path
+//!          | len '(' expr ')' | has '(' expr ',' expr ')' | finds '(' expr ',' expr ')'
+//!          | '(' expr ')' | path
 //! path    := ident ('.' ident | '[' expr ']')*
 //! ```
 //!
@@ -23,6 +24,9 @@
 //! and apostrophes dropped, other punctuation turned into spaces, whitespace collapsed), so
 //! `has(messages.thread["Mom"].last, "running late")` accepts "I'm running late!". A
 //! missing or non-string `text` is false; an empty `part` is true for any string.
+//!
+//! `finds(text, query)` is what a search field does: like `has`, but the last word of
+//! `query` may be only the beginning of a word (`finds("Wi-Fi", "wi")`).
 
 use serde_json::{Map, Value};
 use thiserror::Error;
@@ -92,6 +96,7 @@ enum Expr {
     Not(Box<Expr>),
     Len(Box<Expr>),
     Has(Box<Expr>, Box<Expr>),
+    Finds(Box<Expr>, Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
 }
@@ -292,6 +297,17 @@ impl Parser {
                         }
                         return Ok(Expr::Len(Box::new(e)));
                     }
+                    "finds" if self.eat("(") => {
+                        let text = self.expr()?;
+                        if !self.eat(",") {
+                            return self.err("expected `,` in finds(text, query)");
+                        }
+                        let query = self.expr()?;
+                        if !self.eat(")") {
+                            return self.err("expected `)` after finds(");
+                        }
+                        return Ok(Expr::Finds(Box::new(text), Box::new(query)));
+                    }
                     "has" if self.eat("(") => {
                         let text = self.expr()?;
                         if !self.eat(",") {
@@ -446,6 +462,12 @@ fn eval_expr(e: &Expr, env: &Env<'_>) -> Value {
             }
             _ => Value::Bool(false),
         },
+        Expr::Finds(text, query) => match (eval_expr(text, env), eval_expr(query, env)) {
+            (Value::String(t), Value::String(q)) => {
+                Value::Bool(normalize_text(&t).contains(normalize_text(&q).trim_end()))
+            }
+            _ => Value::Bool(false),
+        },
         Expr::Ternary(c, a, b) => {
             if truthy(&eval_expr(c, env)) {
                 eval_expr(a, env)
@@ -562,12 +584,13 @@ fn placeholder(inner: &str, env: &Env<'_>) -> Option<Value> {
     Some(match filter {
         "" => v,
         "money" => Value::String(money(&v)),
+        "euro" => Value::String(format!("\u{20ac}{:.2}", v.as_f64().unwrap_or(0.0))),
         "upper" => Value::String(display(&v).to_uppercase()),
         _ => return None,
     })
 }
 
-/// Expands `{expr}` and `{expr|money}` placeholders in `template`.
+/// Expands `{expr}`, `{expr|money}` (`$9.50`) and `{expr|euro}` placeholders in `template`.
 ///
 /// A template that is exactly one placeholder yields the typed value (so `"{price}"` is a
 /// number); anything else yields a string. `{{` and `}}` are literal braces. A `{...}` that

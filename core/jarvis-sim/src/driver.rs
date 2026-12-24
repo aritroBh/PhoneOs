@@ -10,7 +10,7 @@ use jarvis_proto::{
 };
 
 use crate::human::Human;
-use crate::model::Model;
+use crate::model::{Model, ModelUsage};
 use crate::phone::{ObserveMode, SimObservation, SimPhone, SimSnapshot};
 
 /// Limits and fault injection for one run.
@@ -129,6 +129,8 @@ pub struct RunReport {
     pub memory: MemoryStore,
     /// Real milliseconds spent in model calls, when the model reports them.
     pub model_real_ms: u64,
+    /// Tokens and time of every model call, when the model reports them.
+    pub usage: Option<ModelUsage>,
 }
 
 impl RunReport {
@@ -238,6 +240,7 @@ pub fn run_with(
         final_state: phone.snapshot(),
         memory: MemoryStore::new(),
         model_real_ms: 0,
+        usage: None,
     };
     let mut event = Event::Start;
     let mut finished = false;
@@ -357,6 +360,9 @@ pub fn run_with(
                 let answer = model.generate(&req);
                 if let Some(ms) = model.take_real_ms() {
                     report.model_real_ms = report.model_real_ms.saturating_add(ms);
+                }
+                if let Some(u) = model.take_usage() {
+                    report.usage.get_or_insert_with(ModelUsage::default).add(&u);
                 }
                 let note = model
                     .take_note()
