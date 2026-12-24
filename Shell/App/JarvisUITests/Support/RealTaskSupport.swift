@@ -142,9 +142,9 @@ struct OwnersYes: Sendable {
     func allows(sheet title: String, chip: String, app place: String, words: String) -> Bool {
         if Self.never.union(declines).contains(where: { riskCategoryTitle($0) == chip }) { return false }
         guard apps.contains(where: { place.hasSuffix("(\($0))") || place.hasSuffix(" \($0)") }) else { return false }
-        if chip == riskCategoryTitle(.firstUse) {
-            return !words.contains("Let Jarvis open") || words.contains("127.0.0.1")
-        }
+        if chip == riskCategoryTitle(.firstUse) { return title.hasPrefix("Let Jarvis act in ") }
+        // Only the test's own pages are part of a task.
+        if chip == "First link to this site" { return title.contains("127.0.0.1") }
         if let start = words.range(of: "Jarvis has read "),
            let end = words.range(of: " in this task", range: start.upperBound..<words.endIndex) {
             let sources = words[start.upperBound..<end.lowerBound].replacingOccurrences(of: " and ", with: ", ").components(separatedBy: ", ")
