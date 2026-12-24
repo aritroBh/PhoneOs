@@ -1,0 +1,23 @@
+{
+  "id": "shortcuts",
+  "bundle_id": "com.apple.shortcuts",
+  "name": "Shortcuts",
+  "start": "list",
+  "state": {
+    "names": ["Log water", "Movie night"],
+    "runs": []
+  },
+  "screens": {
+    "list": {
+      "title": "Shortcuts",
+      "elements": [
+        {
+          "id": "shortcuts", "role": "collection_view", "frame": [0, 150, 393, 702], "layout": "column", "gap": 1,
+          "children": [
+            { "kind": "row", "for_each": "names", "item": "s", "h": 56, "label": "{s}", "on_tap": [{ "do": "append", "to": "runs", "value": "{s}" }] }
+          ]
+        }
+      ]
+    }
+  }
+}

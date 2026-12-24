@@ -213,9 +213,9 @@ struct ModelView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(text: "Apple's model")
             VStack(alignment: .leading, spacing: Theme.gap) {
-                HStack(spacing: Theme.gapSmall) {
+                TextAndTrailing {
                     Text("Built into iOS").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                    Spacer(minLength: 0)
+                } trailing: {
                     if model.settings.modelBackend == .apple { InUseChip() }
                 }
                 Text(screen.apple.words)
@@ -244,10 +244,13 @@ struct ModelView: View {
     private var server: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
             Button {
-                withAnimation(Theme.medium) { showServer.toggle() }
+                withMotion(Theme.medium) { showServer.toggle() }
             } label: {
                 HStack {
-                    Text("Advanced: a server on your network").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    Text("Advanced: a server on your network")
+                        .font(Theme.rowTitle)
+                        .foregroundStyle(Theme.textPrimary)
+                        .multilineTextAlignment(.leading)
                     Spacer()
                     Image.decorative(showServer ? .chevronDown : .chevronRight, size: Theme.iconStandard)
                         .foregroundStyle(Theme.textTertiary)
@@ -256,15 +259,16 @@ struct ModelView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(showServer ? "open" : "closed")
             .accessibilityIdentifier("model.server.toggle")
             if showServer {
-                Text("With a server, the text of every screen Jarvis works on leaves this iPhone and goes there. Use only a server that is yours. Any that speaks the OpenAI protocol works.")
+                Text("With a server, the text of every screen Jarvis works on leaves this iPhone and goes there. Use only a server that is yours. Any that is compatible with OpenAI's works.")
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("model.server.note")
-                LabeledField(label: "Address", text: $model.settings.modelBaseURL, identifier: "model.server.url")
-                LabeledField(label: "Model name", text: $model.settings.modelName, identifier: "model.server.name")
+                LabeledField(label: "Address of the model", text: $model.settings.modelBaseURL, identifier: "model.server.url")
+                LabeledField(label: "Name of the model", text: $model.settings.modelName, identifier: "model.server.name")
                 if model.settings.modelBackend == .openAICompatible {
                     InUseChip().padding(.bottom, Theme.gapSmall)
                 } else {
@@ -338,10 +342,10 @@ private struct ModelCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: Theme.gapSmall) {
+                TextAndTrailing {
                     Text(item.entry.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                         .accessibilityIdentifier("model.name.\(id)")
-                    Spacer(minLength: 0)
+                } trailing: {
                     if isChosen, item.state == .installed { InUseChip().accessibilityIdentifier("model.chosen.\(id)") }
                 }
                 Text(item.entry.note)
@@ -406,13 +410,13 @@ private struct ModelCard: View {
         case .notInstalled:
             download("Download")
         case .failed:
-            HStack(spacing: Theme.gap) {
+            AdaptiveStack {
                 // What arrived is kept: it can go on, or go.
                 if item.arrivedBytes > 0 { cancel }
                 download(item.arrivedBytes > 0 ? "Continue" : "Try again")
             }
         case .downloading:
-            HStack(spacing: Theme.gap) {
+            AdaptiveStack {
                 cancel
                 if item.waitsFor == .wifi {
                     download("Use mobile data")
@@ -423,14 +427,14 @@ private struct ModelCard: View {
                 }
             }
         case .paused:
-            HStack(spacing: Theme.gap) {
+            AdaptiveStack {
                 cancel
                 download("Continue")
             }
         case .checking:
             EmptyView()
         case .installed:
-            HStack(spacing: Theme.gap) {
+            AdaptiveStack {
                 Button("Delete", action: askToDelete)
                     .buttonStyle(SecondaryButtonStyle(foreground: Theme.errorText))
                     .accessibilityLabel("Delete \(item.entry.name)")
@@ -449,7 +453,6 @@ private struct ModelCard: View {
         Button(title) { model.downloadModel(id) }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(!mayDownload)
-            .opacity(mayDownload ? 1 : 0.5)
             .accessibilityIdentifier("model.download.\(id)")
     }
 

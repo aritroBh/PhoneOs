@@ -35,6 +35,13 @@ pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
+/// What the name of a Shortcut's tool starts with; the Shortcut's own name follows. The
+/// core's questions read the name from it (`Run the Shortcut "Log water"`).
+#[uniffi::export]
+pub fn shortcut_tool_prefix() -> String {
+    jarvis_proto::SHORTCUT_TOOL_PREFIX.to_owned()
+}
+
 /// Parses a runner snapshot into a typed `Screen` (what `Event.observedRunnerText` does
 /// inside the session), e.g. to show or log the tree. Throws when no line is a node.
 #[uniffi::export]

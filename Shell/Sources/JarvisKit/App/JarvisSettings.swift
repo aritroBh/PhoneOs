@@ -48,8 +48,8 @@ public enum RiskCategoryOption: String, Codable, CaseIterable, Sendable, Identif
         case .publicPost: "Posting publicly"
         case .accountChange: "Changing an account"
         case .systemSetting: "Changing a system setting"
-        case .credential: "Entering credentials"
-        case .unverified: "Unreadable controls"
+        case .credential: "Using a password or code"
+        case .unverified: "Tapping something it cannot read"
         case .call: "Placing a call"
         }
     }
@@ -66,8 +66,8 @@ public func riskCategoryTitle(_ category: RiskCategory) -> String {
     case .publicPost: "Public post"
     case .accountChange: "Account change"
     case .systemSetting: "System setting"
-    case .credential: "Credentials"
-    case .unverified: "Unreadable control"
+    case .credential: "Password or code"
+    case .unverified: "Control it cannot read"
     case .call: "Phone call"
     case .firstUse: "First time in this app"
     }
@@ -267,7 +267,13 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// `.onDevice`; nil until one was chosen. Whether it is still installed is the model
     /// library's to say.
     public var onDeviceModel: String?
-    // [background] fields
+    /// The Live Activity shows a run on the lock screen and in the Dynamic Island. On by
+    /// default; a value that cannot be decoded reads as on (the activity never says what the
+    /// task is about, and it carries Stop).
+    public var liveActivity: Bool
+    /// The Live Activity names the app Jarvis works in. Off by default: the lock screen is
+    /// read by others. A value that cannot be decoded reads as off.
+    public var liveActivityAppName: Bool
     // [native tools] fields
     // [setup] fields
     // [voice background] fields
@@ -308,7 +314,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         liveViewScreenshots: Bool = false,
         approvalScreenshots: Bool = true,
         onDeviceModel: String? = nil,
-        // [background] parameters
+        liveActivity: Bool = true,
+        liveActivityAppName: Bool = false,
         // [native tools] parameters
         // [setup] parameters
         // [voice background] parameters
@@ -316,7 +323,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         voiceSpeakAnswers: SpeakAnswersOption = .never
     ) {
         self.onDeviceModel = onDeviceModel
-        // [background] values
+        self.liveActivity = liveActivity
+        self.liveActivityAppName = liveActivityAppName
         // [native tools] values
         // [setup] values
         // [voice background] values
@@ -366,7 +374,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case liveViewScreenshots = "live_view_screenshots"
         case approvalScreenshots = "approval_screenshots"
         case onDeviceModel = "on_device_model"
-        // [background] keys
+        case liveActivity = "live_activity"
+        case liveActivityAppName = "live_activity_app_name"
         // [native tools] keys
         // [setup] keys
         // [voice background] keys
@@ -419,7 +428,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         approvalScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .approvalScreenshots)) ?? d.approvalScreenshots
         // A value that cannot be used reads as none chosen: tasks wait until the owner chooses.
         onDeviceModel = (try? c.decodeIfPresent(String.self, forKey: .onDeviceModel)) ?? d.onDeviceModel
-        // [background] decoding
+        liveActivity = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivity)) ?? d.liveActivity
+        liveActivityAppName = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivityAppName)) ?? d.liveActivityAppName
         // [native tools] decoding
         // [setup] decoding
         // [voice background] decoding

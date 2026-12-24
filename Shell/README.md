@@ -8,14 +8,17 @@ depends on it for the runner client, the model client, the stores and the tools.
 ```
 Shell/
 ├─ Package.swift
-├─ project.yml                   XcodeGen: app Jarvis + UI tests JarvisUITests, scheme Jarvis
+├─ project.yml                   XcodeGen: app Jarvis with its extension JarvisActivity, UI tests
+│                                JarvisUITests, runner JarvisRunner; schemes Jarvis, JarvisRunner
 ├─ scripts/bootstrap.sh          builds the Rust library, generates the bindings
 ├─ Sources/
 │  ├─ JarvisCoreMissing/         stand-in whose #error says "run bootstrap.sh"
 │  ├─ JarvisCore/                generated JarvisCore.swift          (gitignored)
 │  └─ JarvisKit/
 │     ├─ Driver/                 SessionDriver, IORace, DriverUpdate, DriverConfiguration,
-│     │                          HumanGate, MonotonicClock
+│     │                          HumanGate, MonotonicClock, SuspensionWatch
+│     ├─ Background/             AudioSessionCoordinator, KeepAlive, OwnerNotices, RunActivity,
+│     │                          AskEntry, BackgroundRunning (the four together, for the app)
 │     ├─ Runner/                 PhoneRunner (+ ObservedUI), LoopCtrlRunner, LoopCtrlAPI,
 │     │                          LoopCtrlRPCClient, LoopCtrlError, RequestSealer
 │     │  └─ UITree/              RawElement, XCUIElementTypeCode, UiTreeBuilder (snapshot → UiNode),
@@ -47,6 +50,8 @@ Shell/
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
 │  │                             (Keychain, SecRandomCopyBytes, NWListener, notifications,
 │  │                             background downloads, FoundationModels)
+│  ├─ JarvisActivity/            the extension: Live Activity, controls, Lock Screen widget
+│  ├─ JarvisShared/              what the app and the extension both compile
 │  └─ JarvisUITests/             Runner/ (XCUITestPhoneRunner), Support/ (QA harness), tests
 ├─ Tests/JarvisKitTests/         swift-testing; drives the real Rust core
 ├─ Generated/                    C module + host static library      (gitignored)
@@ -381,7 +386,7 @@ and removes it as soon as the question is resolved or the phone locks.
 `ApprovalPreview.make(prompt:target:frames:appActive:)` binds the picture to the pending
 confirmation and the open question, and shows the screenshot ("Screen when Jarvis asked") only
 under exactly the evaluated key, with the screen's aspect ratio (±2%) and the app active; else
-the wireframe ("Layout from the app's data" / "Layout from the runner's text") or "No picture
+the wireframe ("Outline of the screen" / "Outline, less certain") or "No picture
 of this screen". Nothing of it reaches the encoded timeline, the history or a paired device
 (tested in `ApprovalPreviewTests`).
 
@@ -544,6 +549,22 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   and page cue lines, and `ScreenContractTests` pins all of it against the real core's prompt.
   A confirmation for an icon the core cannot name (`FirstUse`, app `com.apple.springboard`)
   is worded by `ConfirmationWording` ("Open "Weather" from the Home Screen?").
+- Pictures of every screen: `ScreenGalleryUITests` walks through the lists in
+  `ScreenGalleryScreens.swift` (one line per screen, sheet or state; `GalleryStep` explains the
+  steps) three times, at the normal text size, at the largest one, and with Bold Text and
+  Increase Contrast, and checks what is on each: Xcode's accessibility audit and the rules in
+  `ScreenChecks` (a name, 44 points, nothing past the edge or on top of something else).
+  Launch arguments put the app into states that are hard to reach (`GalleryStates`). The
+  `gallery` workflow runs it on a large iPhone with iOS 27 and on an iPhone SE with iOS 26
+  whenever something on the screens can have changed. Its artifact `gallery-<run>-large` or
+  `-small` holds `contact-sheet.html` (all pictures on one page, opens anywhere),
+  `gallery/<screen>.<page>.<look>.png` and `gallery-checks.txt`.
+- Colours, their contrast and the text sizes: `Palette` (JarvisKit; `PaletteTests` computes
+  4.5:1 for text and 3:1 for icons and edges) and `Theme` (text styles only, so all text
+  follows the phone's setting). The app icon is drawn by `design/icon.py`.
+- Texts for the owner: `OwnerText` (counts, durations, how a run ended), `FormProblem` (why a
+  form was refused) and `RemoteAuditText`. The core and the libraries keep their own words for
+  logs and paired devices; these turn them into sentences for the person holding the phone.
 - Time limits in the UI tests: the harness sets `maxLockedWaitMs` 20 s (3 s in the lock
   probe), unlock polls 0.5 s, lock watch 1 s, every driver deadline ≤ 30 s and a run budget of
   150 s (under the CI per-test limit); playground mode in the app does the same

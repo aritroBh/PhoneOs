@@ -60,6 +60,9 @@ fn note_tool() -> ToolSpec {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }
 }
 
@@ -496,7 +499,12 @@ fn a_tool_result_while_locked_is_recorded_a_missing_one_is_unknown() {
     )));
     s.step(ev(60, Event::DeviceUnlocked));
     let r = expect_infer(s.step(ev(70, observed(settings_screen()))));
-    assert!(r.user.contains("ok: saved"), "{}", r.user);
+    // Rule changed: a tool's result is quoted and names its source (was `ok: saved`).
+    assert!(
+        r.user.contains("ok; data from note: \"saved\""),
+        "{}",
+        r.user
+    );
 
     let mut s = session();
     thinking(&mut s);

@@ -97,7 +97,7 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)
         }
-        // [background] scene
+        .modifier(BackgroundScene(tab: $tab))
         // [native tools] scene
         // [setup] scene
         // [voice background] scene

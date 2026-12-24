@@ -14,7 +14,7 @@ struct AppsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                ScreenTitle(title: "Apps", subtitle: "Jarvis can work in any app through its screen. Some apps also offer faster ways in.",
+                ScreenTitle(title: "Apps", subtitle: "Jarvis works in an app through its screen, as you do. Some apps also offer quicker ways.",
                             identifier: "apps.title")
 
                 VStack(alignment: .leading, spacing: Theme.gap) {
@@ -30,12 +30,12 @@ struct AppsView: View {
                                     set: { model.setTrust($0, for: app.bundleId, name: app.name) }
                                 )
                             ) {
-                                withAnimation(Theme.medium) { expanded = expanded == app.id ? nil : app.id }
+                                withMotion(Theme.medium) { expanded = expanded == app.id ? nil : app.id }
                             }
                         }
                     }
                     .card()
-                    Text("New apps start as Guarded, and Jarvis asks the first time it opens one. Denied apps are never opened, whatever the task says. App actions and Direct appear when this build has a tool for that app.")
+                    Text("A new app starts as Guarded, and Jarvis asks the first time it works in one. It never opens a denied app, whatever the task says. A sign that is lit is a way Jarvis can use in that app.")
                         .font(Theme.meta)
                         .foregroundStyle(Theme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -46,7 +46,11 @@ struct AppsView: View {
                 // [native tools] section
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     SectionLabel(text: "Connections")
-                    HStack(spacing: Theme.gap) {
+                    Text("Jarvis needs two helpers: the runner reads and taps the screen, the model decides what to do.")
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    AdaptiveStack(alignment: .top) {
                         ConnectionTile(title: "Runner", detail: "Reads and taps the screen", status: model.runnerStatus)
                             .accessibilityIdentifier("apps.runnerStatus")
                         NavigationLink {
@@ -90,10 +94,10 @@ struct AppsView: View {
     private var endpoints: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
             Button {
-                withAnimation(Theme.medium) { showEndpoints.toggle() }
+                withMotion(Theme.medium) { showEndpoints.toggle() }
             } label: {
                 HStack {
-                    Text("Endpoints").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    Text("Addresses").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                     Spacer()
                     Image.decorative(showEndpoints ? .chevronDown : .chevronRight, size: Theme.iconStandard)
                         .foregroundStyle(Theme.textTertiary)
@@ -102,6 +106,7 @@ struct AppsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(showEndpoints ? "open" : "closed")
             .accessibilityIdentifier("apps.endpointsToggle")
             if showEndpoints {
                 // Jarvis runner: the typed tree from Jarvis's own runner (docs/JARVIS-RUNNER.md).
@@ -112,7 +117,7 @@ struct AppsView: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("apps.runnerKind")
-                LabeledField(label: "Runner URL", text: $model.settings.runnerBaseURL, identifier: "apps.runnerURL")
+                LabeledField(label: "Address of the runner", text: $model.settings.runnerBaseURL, identifier: "apps.runnerURL")
             }
         }
         .padding(.horizontal, Theme.gutter)
@@ -123,7 +128,7 @@ struct AppsView: View {
     private var addApp: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
             Text("Add an app").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-            LabeledField(label: "Bundle id", text: $newBundleId, identifier: "apps.newBundleId")
+            LabeledField(label: "App ID, for example com.apple.Maps", text: $newBundleId, identifier: "apps.newBundleId")
             LabeledField(label: "Name", text: $newName, identifier: "apps.newName")
             Button("Add as Guarded") {
                 model.addApp(bundleId: newBundleId, name: newName)
@@ -152,7 +157,7 @@ extension AppAccess.Way {
 /// The key above the list: Screen · App actions · Direct.
 private struct WaysLegend: View {
     var body: some View {
-        HStack(spacing: Theme.gutter) {
+        FlowLayout(spacing: Theme.gutter) {
             ForEach(AppAccess.Way.allCases, id: \.self) { way in
                 HStack(spacing: 6) {
                     Image.decorative(way.icon, size: Theme.iconCompact)
@@ -164,20 +169,20 @@ private struct WaysLegend: View {
         }
         .padding(.horizontal, 6)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Ways in: screen, app actions, direct")
+        .accessibilityLabel("Ways into an app: screen, app actions, direct")
         .accessibilityIdentifier("apps.legend")
     }
 }
 
-/// The three way icons of one app, lit when the way exists.
+/// The three way icons of one app, lit when the way exists. One that does not is dim and
+/// struck through, so the two differ by more than brightness.
 private struct WaysIcons: View {
     var app: AppAccess
 
     var body: some View {
         HStack(spacing: 6) {
             ForEach(AppAccess.Way.allCases, id: \.self) { way in
-                Image.decorative(way.icon, size: Theme.iconCompact)
-                    .foregroundStyle(app.has(way) ? Theme.textPrimary : Theme.textUnavailable)
+                WayIcon(way: way, open: app.has(way))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -185,6 +190,25 @@ private struct WaysIcons: View {
         .accessibilityIdentifier("apps.ways.\(app.bundleId)")
     }
 }
+
+private struct WayIcon: View {
+    var way: AppAccess.Way
+    var open: Bool
+
+    var body: some View {
+        Image.decorative(way.icon, size: Theme.iconCompact)
+            .foregroundStyle(open ? Theme.textPrimary : Theme.textUnavailable)
+            .overlay {
+                if !open {
+                    Rectangle()
+                        .fill(Theme.textUnavailable)
+                        .frame(height: 1.5)
+                        .rotationEffect(.degrees(-45))
+                }
+            }
+    }
+}
+
 /// A single-line text field with a label above it.
 struct LabeledField: View {
     var label: String
@@ -193,15 +217,12 @@ struct LabeledField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+            Text(label).font(Theme.meta).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
             TextField("", text: $text)
                 .font(Theme.mono)
-                .foregroundStyle(Theme.textPrimary)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
-                .padding(.horizontal, 12)
-                .frame(minHeight: Theme.minTarget)
-                .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusElement, stroke: Theme.controlBezel))
+                .fieldBox()
                 .accessibilityLabel(label)
                 .accessibilityIdentifier(identifier)
         }
@@ -255,7 +276,7 @@ private struct ConnectionTile: View {
             Text(explanation)
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
-                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
@@ -280,46 +301,63 @@ private struct AppAccessRow: View {
                     Text(String(app.name.prefix(1)).uppercased())
                         .font(Theme.rowTitle)
                         .foregroundStyle(Theme.textSoft)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                         .frame(width: Theme.rowTile, height: Theme.rowTile)
                         .modifier(Bezeled(fill: Theme.raisedHigh, radius: Theme.radiusElement))
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                        Text(app.bundleId).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                    TextAndTrailing {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                            Text(app.bundleId)
+                                .font(Theme.monoSmall)
+                                .foregroundStyle(Theme.textTertiary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    } trailing: {
+                        HStack(spacing: Theme.gap) {
+                            WaysIcons(app: app)
+                            TrustPill(level: app.deniedByCore ? .denied : (app.trust ?? .guarded))
+                        }
                     }
-                    Spacer(minLength: 8)
-                    WaysIcons(app: app)
-                    TrustPill(level: app.deniedByCore ? .denied : (app.trust ?? .guarded))
                 }
+                .padding(.vertical, 6)
                 .frame(minHeight: 58)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "open" : "closed")
             .accessibilityIdentifier("apps.row.\(app.bundleId)")
             if expanded {
                 if app.deniedByCore {
-                    Text("Jarvis never opens \(app.name): it is on the core's own deny list, whatever the level here says.")
+                    // No levels to choose from: none would change anything.
+                    Text("Jarvis never opens \(app.name). This is built in and cannot be changed here.")
                         .font(Theme.meta)
                         .foregroundStyle(Theme.errorText)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                Picker("Trust level for \(app.name)", selection: $level) {
-                    ForEach(TrustLevelOption.allCases) { level in
-                        Text(level.title).tag(level)
+                } else {
+                    // Chips on as many lines as they need: a segmented control cuts "Step by
+                    // step" off on a small phone, and does not follow the text size.
+                    FlowLayout(spacing: 6) {
+                        ForEach(TrustLevelOption.allCases) { option in
+                            ChoiceChip(title: option.title, selected: level == option,
+                                       identifier: "apps.trust.\(app.bundleId).\(option.rawValue)") { level = option }
+                        }
                     }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Trust level for \(app.name)")
+                    .accessibilityIdentifier("apps.trust.\(app.bundleId)")
+                    Text(app.trust == nil
+                         ? "Guarded for now, and Jarvis asks the first time it works in \(app.name)."
+                         : level.explanation(app: app.name))
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("apps.trust.\(app.bundleId)")
-                Text(app.trust == nil
-                     ? "No level set yet: Guarded, and Jarvis asks the first time it acts in \(app.name)."
-                     : level.explanation(app: app.name))
-                    .font(Theme.meta)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 6) {
-                    wayLine(.screen, app.screen ? "Reads and taps the screen through the runner." : "Closed: the app is denied.")
-                    wayLine(.appActions, app.appActions.isEmpty ? "None in this build." : app.appActions.joined(separator: ", "))
-                    wayLine(.direct, app.directTools.isEmpty ? "None in this build." : app.directTools.joined(separator: ", "))
+                    wayLine(.screen, app.screen ? "Reads and taps the screen." : "Closed: the app is denied.")
+                    wayLine(.appActions, app.appActions.isEmpty ? "None for this app." : app.appActions.joined(separator: ", "))
+                    wayLine(.direct, app.directTools.isEmpty ? "None for this app." : app.directTools.joined(separator: ", "))
                 }
                 .padding(Theme.gap)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -335,10 +373,11 @@ private struct AppAccessRow: View {
 
     private func wayLine(_ way: AppAccess.Way, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.gapSmall) {
-            Image.decorative(way.icon, size: Theme.iconCompact)
-                .foregroundStyle(app.has(way) ? Theme.textPrimary : Theme.textUnavailable)
-            Text(way.title).font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSoft)
-            Text(text).font(Theme.meta).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            WayIcon(way: way, open: app.has(way))
+            AdaptiveStack(alignment: .firstTextBaseline, spacing: Theme.gapSmall) {
+                Text(way.title).font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSoft)
+                Text(text).font(Theme.meta).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .accessibilityElement(children: .combine)
     }

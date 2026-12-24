@@ -2013,6 +2013,9 @@ pub fn cfg(vision: bool, confirm_nothing: bool) -> SessionConfig {
                 risk: RiskCategory::None,
                 app: None,
                 self_contained: false,
+                public_fact: false,
+                always_ask: false,
+                keywords: Vec::new(),
             },
             ToolSpec {
                 name: "clock".into(),
@@ -2022,6 +2025,9 @@ pub fn cfg(vision: bool, confirm_nothing: bool) -> SessionConfig {
                 risk: RiskCategory::None,
                 app: None,
                 self_contained: true,
+                public_fact: false,
+                always_ask: false,
+                keywords: Vec::new(),
             },
         ],
         model: ModelProfile {
