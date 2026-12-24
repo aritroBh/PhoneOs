@@ -23,7 +23,7 @@ pub mod recorder;
 pub mod replayer;
 pub mod store;
 
-pub use flow::{flow_id, fnv1a64, Bindings, Flow, FlowAction, FlowStep, FlowText};
+pub use flow::{flow_id, fnv1a64, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_FLOW_TEXT};
 pub use intent::{intent_key, match_slotted, renormalize_key, EQUIVALENT_PHRASES, FILLER_PHRASES};
 pub use log::{LogEntry, LogStep, TaskLog};
 pub use profile::{

@@ -158,7 +158,11 @@ public struct URLSessionTransport: HTTPTransport {
         }
 
         func complete(_ response: URLResponse?) {
-            guard let http = response as? HTTPURLResponse else { return finish(.failure(HTTPTransportError.notHTTP)) }
+            // Apple's URLSession takes any bytes for an HTTP/0.9 answer: status 200 and not one
+            // header field. Every runner and model server sends some.
+            guard let http = response as? HTTPURLResponse, !http.allHeaderFields.isEmpty else {
+                return finish(.failure(HTTPTransportError.notHTTP))
+            }
             finish(.success((state.withLock { $0.body }, http)))
         }
     }
