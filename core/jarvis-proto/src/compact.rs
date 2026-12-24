@@ -343,9 +343,13 @@ impl std::fmt::Debug for RawInput {
 }
 
 impl CompactScreen {
-    /// The element with this index, if present.
+    /// The element with this index, if present. A compacted screen numbers its elements 1, 2, 3
+    /// in order, so the element stands where its number says; any other screen is searched.
     pub fn get(&self, index: u32) -> Option<&Element> {
-        self.elements.iter().find(|e| e.index == index)
+        let at = usize::try_from(index).ok().and_then(|i| i.checked_sub(1));
+        at.and_then(|i| self.elements.get(i))
+            .filter(|e| e.index == index)
+            .or_else(|| self.elements.iter().find(|e| e.index == index))
     }
 
     /// The first element with this fingerprint, if present.
