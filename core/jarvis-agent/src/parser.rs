@@ -19,7 +19,7 @@ use jarvis_proto::{Action, Direction};
 use thiserror::Error;
 
 use crate::lenient::{parse_prefix, parse_value, scan_objects, LVal, Span};
-use crate::schema::{ActionSpec, FieldKind, FieldSpec, ACTIONS, THOUGHT_KEYS};
+use crate::schema::{ActionSpec, FieldKind, FieldSpec, Need, ACTIONS, THOUGHT_KEYS};
 
 /// Characters of model output looked at; the rest is ignored.
 pub const MAX_INPUT_CHARS: usize = 16_384;
@@ -507,7 +507,7 @@ fn get<T: PartialEq>(
         return Ok(None);
     };
     let v = take(spec.name, f, pairs, convert, problem)?;
-    if v.is_none() && f.required {
+    if v.is_none() && f.need == Need::Always {
         return Err(ParseError::MissingField {
             action: spec.name,
             field: f.name,
@@ -631,7 +631,7 @@ fn wait_ms(spec: &'static ActionSpec, pairs: &[(String, LVal)]) -> Result<u64, P
     let secs = FieldSpec {
         name: "ms",
         kind: FieldKind::Millis,
-        required: false,
+        need: Need::Optional,
         aliases: &["seconds", "secs", "s", "sec"],
     };
     let secs = take(spec.name, &secs, pairs, to_number, "must be milliseconds")?;

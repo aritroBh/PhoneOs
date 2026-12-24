@@ -107,11 +107,15 @@ impl HttpModel {
     }
 
     /// The JSON body for a request, with the current [`ResponseFormat`].
-    pub fn request_body(&self, req: &ModelRequest) -> Value {
+    ///
+    /// Text, not a JSON map: the schema goes in exactly as the core wrote it. A map would
+    /// sort its keys, and llama.cpp makes the model write its reply in the order in which
+    /// the schema's keys stand.
+    pub fn request_body(&self, req: &ModelRequest) -> String {
         self.body_with(req, self.format)
     }
 
-    fn body_with(&self, req: &ModelRequest, format: ResponseFormat) -> Value {
+    fn body_with(&self, req: &ModelRequest, format: ResponseFormat) -> String {
         let mut body = json!({
             "model": self.model,
             "messages": [
@@ -121,25 +125,24 @@ impl HttpModel {
             "max_tokens": req.max_tokens,
             "temperature": 0,
             "stream": false,
-        });
-        if let Some(schema) = req
+        })
+        .to_string();
+        let schema = req
             .json_schema
             .as_deref()
-            .and_then(|s| serde_json::from_str::<Value>(s).ok())
-        {
-            let rf = match format {
-                ResponseFormat::JsonSchema => Some(json!({
-                    "type": "json_schema",
-                    "json_schema": {"name": "jarvis_action", "strict": true, "schema": schema},
-                })),
-                ResponseFormat::JsonObject => {
-                    Some(json!({"type": "json_object", "schema": schema}))
-                }
-                ResponseFormat::Unconstrained => None,
-            };
-            if let (Value::Object(m), Some(rf)) = (&mut body, rf) {
-                m.insert("response_format".to_owned(), rf);
+            .filter(|s| serde_json::from_str::<serde::de::IgnoredAny>(s).is_ok());
+        let response_format = schema.and_then(|schema| match format {
+            ResponseFormat::JsonSchema => Some(format!(
+                r#"{{"type":"json_schema","json_schema":{{"name":"jarvis_action","strict":true,"schema":{schema}}}}}"#
+            )),
+            ResponseFormat::JsonObject => {
+                Some(format!(r#"{{"type":"json_object","schema":{schema}}}"#))
             }
+            ResponseFormat::Unconstrained => None,
+        });
+        if let Some(rf) = response_format {
+            // Behind the object's opening brace; the fields above follow.
+            body.insert_str(1, &format!(r#""response_format":{rf},"#));
         }
         body
     }
@@ -180,7 +183,7 @@ impl Model for HttpModel {
             if let Some(k) = &self.api_key {
                 call = call.set("Authorization", &format!("Bearer {k}"));
             }
-            match call.send_string(&self.body_with(req, self.format).to_string()) {
+            match call.send_string(&self.body_with(req, self.format)) {
                 Ok(resp) => {
                     break resp.into_string().map_err(|e| {
                         ModelError::Http(format!("reading the response failed: {e}"))
@@ -247,7 +250,7 @@ mod tests {
             json_schema: Some("{\"type\":\"object\"}".into()),
             ..ModelRequest::default()
         };
-        let b = m.request_body(&req);
+        let b: Value = serde_json::from_str(&m.request_body(&req)).unwrap();
         assert_eq!(b["messages"][0]["role"], "system");
         assert_eq!(b["messages"][1]["content"], "U");
         assert_eq!(b["temperature"], 0);
@@ -256,8 +259,26 @@ mod tests {
             b["response_format"]["json_schema"]["schema"]["type"],
             "object"
         );
-        let plain = m.request_body(&ModelRequest::default());
+        let plain: Value = serde_json::from_str(&m.request_body(&ModelRequest::default())).unwrap();
         assert!(plain.get("response_format").is_none());
+    }
+
+    /// llama.cpp makes the model write its reply in the order of the schema's keys, so the
+    /// server has to get the core's text and not a copy with sorted keys.
+    #[test]
+    fn the_schema_is_sent_exactly_as_the_core_wrote_it() {
+        let schema = jarvis_agent::action_json_schema();
+        let req = ModelRequest {
+            json_schema: Some(schema.clone()),
+            ..ModelRequest::default()
+        };
+        let mut m = HttpModel::new("http://localhost:11434/v1", "qwen");
+        for format in [ResponseFormat::JsonSchema, ResponseFormat::JsonObject] {
+            m.format = format;
+            let body = m.request_body(&req);
+            assert!(body.contains(&schema), "{}: {body}", format.name());
+            assert!(serde_json::from_str::<Value>(&body).is_ok());
+        }
     }
 
     #[test]
