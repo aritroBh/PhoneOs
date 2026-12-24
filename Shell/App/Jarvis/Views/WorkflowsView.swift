@@ -916,9 +916,10 @@ struct WorkflowRunView: View {
             if let progress = model.workflowProgress {
                 content(progress)
             } else {
-                Text("Starting…").font(Theme.body).foregroundStyle(Theme.textSecondary)
+                Text(model.isRunning ? "Starting…" : "Nothing runs.").font(Theme.body).foregroundStyle(Theme.textSecondary)
                 Spacer()
             }
+            controls
         }
         .padding(.horizontal, Theme.gutter)
         .padding(.top, 20)
@@ -982,7 +983,11 @@ struct WorkflowRunView: View {
                 }
             }
         }
-        if progress.isRunning {
+    }
+
+    /// Stop while something runs, else the way out: this view has no other.
+    @ViewBuilder private var controls: some View {
+        if model.workflowProgress?.isRunning ?? model.isRunning {
             Button {
                 model.stop()
             } label: {

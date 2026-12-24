@@ -532,7 +532,10 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   row in Control. Also: the run view (what Jarvis sees, step timeline, Stop, "Using skill"),
   confirmation and question sheets (`HumanPromptBroker`; the confirmation sheet shows the
   approval preview above the question), Away mode (explanation, then a black
-  full-screen cover; leave by a 2 s touch and hold; `UIKitAwayDisplay` is the thin adapter),
+  full-screen cover; leave by a 2 s touch and hold; `UIKitAwayDisplay` is the thin adapter).
+  The two run views and the Away screen are one cover (`RunCovers`, `runCover`): iOS brings up no
+  second one while the first leaves. It drops one that is asked for while a sheet, a question or
+  a picker is up; `runCover` asks for it again once nothing is. Also the
   App Intent `AskJarvisIntent` + `JarvisShortcuts`. Tokens in
   `App/Jarvis/Design/Theme.swift`, icons in `JarvisIcon`. Launch arguments:
   `-jarvis-playground` (Playground fixture tab + demo backend: `DemoPhone` and a scripted
@@ -540,6 +543,9 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-damaged-skills` / `-jarvis-seed-ambiguous-skills` (write `SkillSeeds.damaged`
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
+  `-jarvis-workflow-when <moment>` (playground, with a seeded workflow: it starts by itself a second
+  after a task ended, Away mode came on, a field was filled in or a "Delete?" question opened, as a
+  schedule may at any time),
   `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process),
   `-jarvis-seed-connections` (playground: Connections as after some use,
   `NativeToolsDemo.connections`), `-jarvis-real-connections` (playground: the native tools reach
