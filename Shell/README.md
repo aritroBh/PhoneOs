@@ -230,7 +230,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   rejected memory cannot be set aside, because the run's save would replace the learned
   flows and first-use approvals. Only the core's `InvalidMemory` error sets the memory aside;
   any other driver init error ends the run as not started and leaves the file alone. Stores
-  of the same path share one serial queue, so saves land in the order they were asked for.
+  of the same path share one serial queue, so saves land in the order they were asked for. A
+  file with more than 500,000 values (a full memory has about 170,000) counts as damaged
+  before it is read: reading millions of them takes gigabytes and ended the app at every task.
 - **`ModelLibrary`** (`Models/models.json`): while unreadable no task starts on a model file
   and nothing is downloaded; `reloadIfBlocked()` reads it again. A damaged list is set aside
   and the model files are recognised by reading them (`docs/ARCHITECTURE.md`, On-device model).
