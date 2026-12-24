@@ -24,9 +24,9 @@ final class BackgroundHarness {
 
     /// `delay`: every call to iOS takes this long.
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), delay: Duration = .zero,
-         settingsProblem: @escaping @MainActor () -> String? = { nil },
+         settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil) {
-        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, demoRunner: demoRunner)
+        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner)
         notices = SimulatedNotices(delay: delay)
         screen = SimulatedRunActivity(delay: delay)
         let app = app
@@ -112,7 +112,7 @@ struct BackgroundLaunchTests {
         let (notices, screen) = (SimulatedNotices(), SimulatedRunActivity())
         await notices.post(.needsYourOK, after: .zero)
         await notices.post(.interrupted, after: .zero)
-        try await screen.start(run: "before", RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
+        try await screen.start(run: "before", since: Date(), RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
         let running = BackgroundRunning(
             center: app.center,
             ports: BackgroundPorts(audio: AudioSessionCoordinator(port: SimulatedAudioSession()), time: SimulatedBackgroundTime(),

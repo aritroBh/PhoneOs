@@ -12,7 +12,6 @@ public struct ScreenNews: Sendable {
     public let memory: MemorySnapshot
     /// The text `memory` was read from.
     public let memoryJSON: String
-    public let tools: [ToolSpec]
 
     /// `shown`: the history on the screen, `nil` when `activity` is wanted in any case.
     /// `offers`: tasks for Ask instead of the newest past ones.
@@ -27,6 +26,5 @@ public struct ScreenNews: Sendable {
             ?? AskSuggestion.recent(history, routines: saved.snapshot.flows)
         // Listed here once, so that the main thread finds the lists made (`SkillLibrary.skills`).
         _ = (skills.skills, workflows.workflows)
-        tools = await coordinator.toolSpecs()
     }
 }

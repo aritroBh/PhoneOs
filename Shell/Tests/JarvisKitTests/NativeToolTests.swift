@@ -393,10 +393,14 @@ struct LookupToolTests {
         #expect(kit.phone.now.shuffled)
         #expect(await kit.said("music_play", ["name": "So What by Miles Davis"]) == "Playing in Music: the song “So What” by Miles Davis.")
         #expect(await kit.said("music_play", ["name": "Miles Davis", "kind": "artist"]) == "Playing in Music: the artist “Miles Davis”.")
+        // Words in any order, and a name with "by" in it.
+        #expect(await kit.said("music_play", ["name": "blue kind"]).contains("“Kind of Blue”"))
+        kit.phone.change { $0.library.append(MusicItem(id: "9", kind: .song, name: "Stand by Me", artist: "Ben E. King")) }
+        #expect(await kit.said("music_play", ["name": "Stand by Me"]) == "Playing in Music: the song “Stand by Me” by Ben E. King.")
         let before = kit.phone.now.playing
         let songs = await kit.refused("music_play", ["name": "So What"])
         #expect(songs.contains("2 match “So What”: the song “So What” by Miles Davis; the song “So What” by P!nk."), "\(songs)")
-        #expect(await kit.refused("music_play", ["name": "Miles Davis"]).contains("the artist “Miles Davis”; the album “Miles Davis” by Miles Davis"))
+        #expect(await kit.refused("music_play", ["name": "Miles Davis"]).contains("the album “Miles Davis” by Miles Davis; the artist “Miles Davis”."))
         #expect(await kit.refused("music_play", ["name": "Hello"]).contains("Nothing in the music library is called “Hello”."))
         #expect(await kit.refused("music_play", ["name": "Focus", "kind": "radio"]).contains("kind must be one of: song, album, artist, playlist"))
         #expect(await kit.refused("music_play", ["name": "Focus", "shuffle": "yes"]).contains("shuffle must be true or false"))

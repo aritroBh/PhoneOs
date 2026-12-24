@@ -272,6 +272,7 @@ struct AppModelSourceTests {
                 guard !code.hasPrefix("//") else { continue }
                 #expect(!code.contains("@Published"),
                         "\(name):\(n + 1): a plain `var` is observed (the class is @Observable); @Published does not compile there")
+                #expect(!code.contains("objectWillChange"), "\(name):\(n + 1): this draws every view of the app; make what changed @Observable")
                 if code.contains(" lazy var ") {
                     #expect(code.hasPrefix("@ObservationIgnored"), "\(name):\(n + 1): a lazy var needs @ObservationIgnored to compile")
                 }
