@@ -514,7 +514,8 @@ fn a_question_answered_while_locked_is_kept_an_unanswered_one_is_dropped() {
     )));
     s.step(ev(60, Event::DeviceUnlocked));
     let r = expect_infer(s.step(ev(70, observed(settings_screen()))));
-    assert!(r.user.contains("owner answered: HomeNet"), "{}", r.user);
+    let line = "The owner answered \"Which network?\": HomeNet\n";
+    assert!(r.user.contains(line), "{}", r.user);
     // Not answered before the unlock.
     let mut s = session();
     thinking(&mut s);

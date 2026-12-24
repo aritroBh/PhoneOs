@@ -533,3 +533,35 @@ fn a_repair_keeps_what_is_right_and_what_was_there() {
     // Nothing is missing: nothing to do.
     assert_eq!(fix("milk", None, "milk "), None);
 }
+
+/// iOS gives back the first 512 UTF-16 units of a value and does not say that there is more.
+#[test]
+fn a_reading_that_ends_at_the_limit_is_the_beginning_of_the_text() {
+    let long: String = (0..200).map(|i| format!("word{i} ")).collect();
+    let read = |s: &str| String::from_utf16_lossy(&s.encode_utf16().take(512).collect::<Vec<_>>());
+    let check = |typed: &str, before: Option<&str>, after: &str| {
+        check_typed(typed, before, Some(after), None)
+    };
+    assert_eq!(check(&long, None, &read(&long)), TypedVerdict::Match);
+    // Behind a text that was there; the reading ends inside the new one.
+    let (prior, typed) = long.split_at(500);
+    assert_eq!(check(typed, Some(prior), &read(&long)), TypedVerdict::Match);
+    // Half an emoji at the limit.
+    let emoji = format!("{}😀 and more", "x".repeat(511));
+    assert_eq!(check(&emoji, None, &read(&emoji)), TypedVerdict::Match);
+    // All of it is behind the limit: nothing can be said.
+    let full = read(&long);
+    assert_eq!(
+        check("the end", Some(&full), &full),
+        TypedVerdict::Unverifiable
+    );
+    // Lost characters before the limit are still seen, and so is a text that ends earlier.
+    let lossy = read(&long.replacen("word7 ", "wod7 ", 1));
+    for after in [lossy.as_str(), &full[..400]] {
+        let verdict = check(&long, None, after);
+        assert!(
+            matches!(verdict, TypedVerdict::Mismatch { .. }),
+            "{verdict:?}"
+        );
+    }
+}
