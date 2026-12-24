@@ -12,7 +12,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N2 | UI tests green on iOS 26 | pass on `ca78109` (39 app tests, 0 failed; the probes run apart since then); newer commits running |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | running (first time ever tried; everything so far was iOS 26.5) |
 | N2c | Tree probes on iOS 27: what the screens look like there | running |
-| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | running (first time ever tried) |
+| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | Xcode 26: pass on `57861f9` (Jarvis 4.8 MB, runner 15 MB, UI tests compile for the phone too). Xcode 27: running (no Mac took the first job) |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: time limits in the core count processor time; Swift tests hold back the thing that must not be waited for |
