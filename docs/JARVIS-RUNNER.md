@@ -150,6 +150,11 @@ Nothing starts the runner again but the owner: neither app has code for it, and 
 
 **What is on the screen is not kept.** XCTest films UI tests by default. The runner turns that off before the first test, and its own log holds kinds of events only.
 
+**What XCTest does by itself.** Two things that Jarvis cannot use (`docs/research/iphone/what-it-means.md`, 1.4 and 1.5). The runner switches both off for its own calls (`XCTestHabits`: private methods, each looked up by name and compared with the form it is written for; one that is missing changes nothing and is named in the notes of a look).
+
+- It answers an alert that is in the way of a touch, with the alert's cancel or default button. An alert that came up between the runner's last check and the touch would be answered without the owner. Now it stays, and the next look finds it.
+- It waits for the app to be idle before and after every touch and before every question, up to a minute. A tap with the keyboard up took 26 s that way, and one that still waited there when Jarvis gave up landed later. The runner waits itself, before the look that follows a command (`StillScreen`): until pictures of the screen, taken every 150 ms and made as small as 32 × 64 fields of brightness, have shown no movement for 0.6 s, at most 2 s. They are compared and forgotten.
+
 **Left as it is:** a third app can take the port, or crowd it. Then Jarvis has no runner and says so (section 4, denial of service).
 
 The fixed port is also what keeps a relay out today: an app that bound the runner's port could only forward bytes it cannot read, and no other port carries Jarvis's traffic. A port chosen by the runner (and passed with the key) would let a stranger sit between the two processes and hold requests back; that must not land without the request expiry, which now exists.

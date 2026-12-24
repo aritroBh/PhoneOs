@@ -690,6 +690,12 @@ fn a_routine_of_another_shape_is_refused() {
         f.steps[1].called = "x".repeat(201);
     });
     change("an endless request", &|f| f.request = "x".repeat(201));
+    change("more text than a routine may hold in all", &|f| {
+        let mut step = f.steps[1].clone();
+        step.called = "x".repeat(200);
+        step.app_bundle_id = "x".repeat(256);
+        f.steps = vec![step; 40];
+    });
     change("an endless app of a step", &|f| {
         f.steps[1].app_bundle_id = "x".repeat(257);
     });
@@ -726,8 +732,10 @@ fn a_routine_of_another_shape_is_refused() {
         assert_eq!(backup.refused, [(PartKind::Routines, 1)], "{what}");
     }
 
-    // At its limits it still comes over. (What is typed or opened has to stand in the words, so
-    // it is no longer than they are; and nothing comes after a hand-back.)
+    // At its limits it still comes over: every text as long as it may be, and as many steps.
+    // (Not all of it at once: that was one routine of 285 KB, and `jarvis_memory::MAX_FLOW_TEXT`
+    // allows 16 KB, because the memory is read whole before every task. What is typed or opened
+    // has to stand in the words, so it is no longer than they are.)
     let longest = [
         literal("x".repeat(500)),
         field("x".repeat(200)),
@@ -738,22 +746,27 @@ fn a_routine_of_another_shape_is_refused() {
     let mut full = good;
     full.intent_key = "x".repeat(500);
     full.app_bundle_id = "x".repeat(256);
-    full.steps = (0..64)
-        .map(|i| FlowStep {
-            called: "x".repeat(200),
-            app_bundle_id: "x".repeat(256),
-            role: Some(Role::Other("x".repeat(200))),
-            action: longest[i % longest.len()].clone(),
-            ..full.steps[1].clone()
-        })
-        .collect();
     full.request = "x".repeat(200);
-    full.steps.pop();
-    full.steps.push(FlowStep::new("", back("x".repeat(200))));
-    let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
-    let backup = open_forged(&[("routines", 1, json)]).unwrap();
-    assert_eq!(backup.refused, []);
-    assert_eq!(backup.plan(&empty_phone(), NOW).routines[0].steps.len(), 64);
+    let step = full.steps[1].clone();
+    let longest_step = |action| FlowStep {
+        called: "x".repeat(200),
+        app_bundle_id: "x".repeat(256),
+        role: Some(Role::Other("x".repeat(200))),
+        action,
+        ..step.clone()
+    };
+    let mut at_a_limit = vec![vec![step.clone(); 64]];
+    at_a_limit.extend(longest.map(|action| vec![longest_step(action)]));
+    // Nothing comes after a hand-back, and something has to come before it.
+    at_a_limit.push(vec![step.clone(), FlowStep::new("", back("x".repeat(200)))]);
+    for steps in at_a_limit {
+        full.steps = steps;
+        let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
+        let backup = open_forged(&[("routines", 1, json)]).unwrap();
+        assert_eq!(backup.refused, []);
+        let plan = backup.plan(&empty_phone(), NOW);
+        assert_eq!(plan.routines[0].steps.len(), full.steps.len());
+    }
 }
 
 /// A memory keeps no typed text and no address that is not in the request, whoever wrote it:
