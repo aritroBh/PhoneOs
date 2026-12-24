@@ -12,6 +12,9 @@ import Synchronization
 /// - A program without the key keeps nobody out. Connections that have not proved it are open
 ///   beside the client, each for at most `handshakeDeadline`, `maxUnproven` of them at a time.
 ///   One more closes the oldest: Jarvis proves the key within milliseconds, a stranger never.
+/// - Two keys can open a connection: the lasting one, and the key of Jarvis's latest launch
+///   (`expect(launchKey:)`), which the first proof uses up. Out of a proof with a launch key
+///   comes the next lasting key.
 /// - An authenticated connection that sends no request for `idleTimeout` is closed (the client
 ///   replaces idle connections itself before that).
 /// - A request received after its `not_after_ms` (the client's deadline, in the uptime
@@ -61,10 +64,19 @@ public actor RunnerServer {
         case closed(reason: String)
     }
 
+    /// What a client can prove itself with now.
+    private struct Keys {
+        /// `nil` until a client has proved a launch key.
+        var lasting: Redacted<Data>?
+        /// `nil` once a client has proved a key.
+        var launch: LaunchKey?
+    }
+
     private let runner: any PhoneRunner
-    private let key: Redacted<Data>
+    private var keys: Keys
     private let random: any RandomSource
     private let configuration: Configuration
+    private let onNewKey: @Sendable (Redacted<Data>) -> Void
     private let onEvent: @Sendable (Event) -> Void
     private let clock: @Sendable () -> UInt64
     /// What this runner says about itself in every snapshot.
@@ -91,24 +103,35 @@ public actor RunnerServer {
     /// uptime clock. From then on it is not known whether Jarvis was among them.
     private(set) var crowdedOutMs: UInt64?
 
-    /// `clock`: milliseconds of the uptime clock the app reads too (`RunnerUptimeClock.nowMs`;
-    /// tests pass their own). `facts`: added to the notes of every snapshot.
+    /// `key`: the lasting key, when there is one yet. `onNewKey`: a client proved a launch key,
+    /// and this is the lasting key from now on; called before that client gets an answer, so it
+    /// must be stored when this returns. `clock`: milliseconds of the uptime clock the app reads
+    /// too (`RunnerUptimeClock.nowMs`; tests pass their own). `facts`: added to the notes of every
+    /// snapshot.
     public init(
         runner: any PhoneRunner,
-        key: Redacted<Data>,
+        key: Redacted<Data>?,
         random: any RandomSource,
         configuration: Configuration = Configuration(),
+        onNewKey: @escaping @Sendable (Redacted<Data>) -> Void = { _ in },
         onEvent: @escaping @Sendable (Event) -> Void = { _ in },
         clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
         facts: (@Sendable () -> RunnerFacts)? = nil
     ) {
         self.runner = runner
         self.facts = facts
-        self.key = key
+        keys = Keys(lasting: key)
         self.random = random
         self.configuration = configuration
+        self.onNewKey = onNewKey
         self.onEvent = onEvent
         self.clock = clock
+    }
+
+    /// Jarvis is about to be started with `key` in its environment. The lasting key goes on
+    /// working beside it: that Jarvis may have it after all. An earlier launch key does not.
+    public func expect(launchKey key: Redacted<Data>) {
+        keys.launch = LaunchKey(key, nowMs: clock())
     }
 
     /// Whether a connection is open, with or without the key.
@@ -162,10 +185,23 @@ public actor RunnerServer {
         await connection.stream.close()
     }
 
-    /// `connection` proved the key: it is the client now, and the one before is closed. `false`
-    /// when it was let go in the meantime.
-    private func proved(_ connection: Open, _ idle: IdleWatch) async -> Bool {
+    /// `connection` proved one of `keys`, what the runner had when the connection was set up:
+    /// the launch key, out of which came the lasting key `new`, or without `new` the lasting one.
+    /// It is the client now, and the one before is closed. `false` when it was let go in the
+    /// meantime, or when that key no longer counts.
+    private func proved(_ connection: Open, _ idle: IdleWatch, _ keys: Keys, new: Redacted<Data>?) async -> Bool {
         guard let i = unproven.firstIndex(where: { $0.number == connection.number }) else { return false }
+        // Another connection may have used the launch key up first, or changed the lasting key.
+        guard new == nil ? self.keys.lasting == keys.lasting : self.keys.launch == keys.launch else {
+            await finished(connection, reason: "the key it proved no longer counts")
+            return false
+        }
+        if let new {
+            self.keys.lasting = new
+            onNewKey(new)
+        }
+        // One that was made since then belongs to a later start of Jarvis.
+        if self.keys.launch == keys.launch { self.keys.launch = nil }
         unproven.remove(at: i)
         let before = client
         client = connection
@@ -181,8 +217,15 @@ public actor RunnerServer {
     private func serve(_ connection: Open) async {
         let stream = connection.stream
         let channel: JarvisRunnerServerChannel
+        let keys = keys
+        var new: Redacted<Data>?
         do {
-            channel = try JarvisRunnerServerChannel(key: key.reveal(), entropy: random.bytes(count: 32))
+            // Without a lasting key there is one here that nobody knows. So a client always gets
+            // the same kind of answer, and Jarvis learns that this runner does not know it.
+            channel = try .withKeys(
+                lasting: (keys.lasting ?? RunnerKey.generate(random)).reveal(),
+                launch: keys.launch?.value(nowMs: clock())?.reveal(), entropy: random.bytes(count: 32)
+            )
         } catch {
             await finished(connection, reason: "could not open a channel: \(CoreErrorMessage(error).message)")
             return
@@ -212,12 +255,14 @@ public actor RunnerServer {
                 guard let bytes = next else { break }
                 for event in try channel.receive(bytes: bytes, nowMs: clock()) {
                     switch event {
+                    case .keepKey(let key):
+                        new = Redacted(key)
                     case .send(let out):
                         try await stream.write(out)
                     case .authenticated:
                         watchdog.cancel()
                         idle.busy(false, nowMs: clock())
-                        guard await proved(connection, idle) else { return }
+                        guard await proved(connection, idle, keys, new: new) else { return }
                         idleWatchdog = watchIdle(idle)
                     case .request(let id, _, let request): // not_after: checked by the core channel on receipt
                         idle.busy(true, nowMs: clock())

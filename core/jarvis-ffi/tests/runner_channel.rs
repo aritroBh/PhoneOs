@@ -198,8 +198,66 @@ fn requests_and_typed_replies_cross_intact() {
         RunnerWireReply::FrontBundleId { bundle_id: None },
     );
     assert_eq!(got, RunnerWireReply::FrontBundleId { bundle_id: None });
-    // Review pass 31 (L1): version 3 carries `tree_cut`.
-    assert_eq!(runner_protocol_version(), 3);
+    // Version 4 names the keys in the client's hello and knows launch keys (3 before: `tree_cut`).
+    assert_eq!(runner_protocol_version(), 4);
+}
+
+/// The key of a launch comes in on both sides, and one new lasting key comes out on both; it is
+/// not printed. The next connection is made with it and gives nothing more to keep.
+#[test]
+fn a_launch_key_becomes_a_lasting_key_on_both_sides() {
+    let launch = vec![0x33u8; 32];
+    let meet = |lasting: Option<Vec<u8>>, launch: Option<Vec<u8>>, seed: u8| {
+        let client =
+            JarvisRunnerClientChannel::with_keys(lasting.clone(), launch.clone(), entropy(seed))
+                .unwrap();
+        let server =
+            JarvisRunnerServerChannel::with_keys(lasting, launch, entropy(seed + 1)).unwrap();
+        let hello = sends_s(&server.receive(client.start().unwrap(), NOW).unwrap());
+        let told = client.receive(hello).unwrap();
+        let answered = server.receive(sends_c(&told), NOW).unwrap();
+        assert!(client.is_open().unwrap() && server.is_open().unwrap());
+        (told, answered)
+    };
+    let (told, answered) = meet(None, Some(launch.clone()), 10);
+    let [RunnerClientEvent::KeepKey { key }, RunnerClientEvent::Send { .. }, RunnerClientEvent::Authenticated] =
+        told.as_slice()
+    else {
+        panic!("{told:?}")
+    };
+    assert_eq!(
+        answered,
+        vec![
+            RunnerServerEvent::KeepKey { key: key.clone() },
+            RunnerServerEvent::Authenticated
+        ]
+    );
+    assert!(key.len() == 32 && *key != launch);
+    let printed = format!("{told:?} {answered:?}");
+    assert!(
+        !printed.contains(&format!("{}, {}", key[0], key[1])),
+        "{printed}"
+    );
+
+    let (told, answered) = meet(Some(key.clone()), None, 20);
+    assert!(matches!(
+        told.as_slice(),
+        [
+            RunnerClientEvent::Send { .. },
+            RunnerClientEvent::Authenticated
+        ]
+    ));
+    assert_eq!(answered, vec![RunnerServerEvent::Authenticated]);
+    let none = JarvisRunnerClientChannel::with_keys(None, None, entropy(5))
+        .err()
+        .unwrap();
+    assert!(matches!(
+        none,
+        JarvisError::RunnerChannel {
+            problem: RunnerChannelProblem::Key,
+            ..
+        }
+    ));
 }
 
 #[test]
