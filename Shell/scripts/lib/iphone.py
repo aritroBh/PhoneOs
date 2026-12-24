@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What install-on-iphone.sh has to read on a Mac: the JSON `devicectl` writes, the teams Xcode
-knows, and provisioning profiles. Everything here only reads and prints, except `config` and
-`without`, which write the one file they name.
+knows, and provisioning profiles. Everything here only reads and prints, except `config`,
+`without` and `rename`, which write the one file they name.
 
 Output is one item per line with tab-separated fields; a field with nothing in it is "-".
 
@@ -14,6 +14,7 @@ Output is one item per line with tab-separated fields; a field with nothing in i
   iphone.py config FILE BUNDLE_ID TEAM     keeps the two settings in FILE (Config/Local.xcconfig)
   iphone.py setting FILE NAME              the value of NAME in FILE
   iphone.py without PLIST KEY NEW_FILE     writes PLIST to NEW_FILE, without KEY
+  iphone.py rename INFO_PLIST BUNDLE_ID    puts another bundle id into INFO_PLIST
 
 Written for the Python that comes with the Xcode command line tools (3.9).
 """
@@ -219,9 +220,18 @@ def without(path, key, new_file):
         plistlib.dump(content, f)
 
 
+def rename(path, bundle_id):
+    with open(path, "rb") as f:
+        data = f.read()
+    info = plistlib.loads(data)
+    info["CFBundleIdentifier"] = bundle_id
+    with open(path, "wb") as f:
+        plistlib.dump(info, f, fmt=plistlib.FMT_BINARY if data.startswith(b"bplist") else plistlib.FMT_XML)
+
+
 def main(arguments):
     commands = {"phones": (phones, 1), "processes": (processes, 1), "layout": (layout, 1), "teams": (teams, 0), "expiry": (expiry, 1),
-                "config": (config, 3), "setting": (setting, 2), "without": (without, 3)}
+                "config": (config, 3), "setting": (setting, 2), "without": (without, 3), "rename": (rename, 2)}
     if arguments and arguments[0] == "profiles" and len(arguments) > 1:
         return profiles(arguments[1:])
     if not arguments or arguments[0] not in commands or len(arguments) - 1 != commands[arguments[0]][1]:

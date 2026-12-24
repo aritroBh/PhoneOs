@@ -7,7 +7,8 @@
 #   --skip-bootstrap    do not rebuild the Rust core / xcframework (reuse Frameworks/)
 #   --with-ui-tests     also compile the UI tests (not packed): then every line that only a Mac
 #                       can compile has been compiled
-#   --out DIR           where the .ipa files and logs go (default: Shell/build/device)
+#   --out DIR           where the .ipa files and logs go (default: Shell/build/device);
+#                       other files in DIR stay as they are
 #
 # Result: DIR/Jarvis-unsigned.ipa and DIR/JarvisRunner-unsigned.ipa. "Unsigned" means: by
 # nobody. They do not install as they are; a sideloading tool signs them with your own Apple ID
@@ -47,9 +48,10 @@ if [ "$skip_bootstrap" -eq 0 ]; then "$here/bootstrap.sh"; fi
 [ -d "$shell/Frameworks/JarvisCoreFFI.xcframework" ] \
   || die "Shell/Frameworks/JarvisCoreFFI.xcframework is missing; run without --skip-bootstrap"
 (cd "$shell" && xcodegen generate)
-rm -rf "$out"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
+# Only what an earlier run left: DIR can be any folder of yours.
+rm -f "$out"/Jarvis-unsigned.ipa "$out"/JarvisRunner-unsigned.ipa "$out"/jarvis.log "$out"/runner.log "$out"/ui-tests.log
 
 # build LOG_NAME ARGS...: xcodebuild for a generic iPhone, unsigned; the full log is kept and
 # the errors are repeated at the end, where they are read first.
@@ -109,7 +111,7 @@ pack() {
     # AltStore looks up a signing profile by the id of everything in PlugIns, and it has one for
     # the runner's own id only.
     inner="$app/PlugIns/JarvisRunner.xctest"
-    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id.runner.xctrunner" "$inner/Info.plist"
+    python3 -I "$here/lib/iphone.py" rename "$inner/Info.plist" "$bundle_id.runner.xctrunner"
     sign "$inner"
     sign "$app" JarvisRunner
   else
