@@ -43,14 +43,14 @@ struct VoiceBreakIt2Tests {
             h.wake.armed != nil && h.wake.arms.withLock { $0.count } == 2 && h.service.isSettled
         }
         h.wake.hear("Hey Jarvis, turn off Wi-Fi")
-        let heard = await waitUntil(seconds: 3) { !h.specs.isEmpty || h.service.transcript != nil }
+        let heard = await turnsTrue(within: 3) { !h.specs.isEmpty || h.service.transcript != nil }
         #expect(heard, "the request heard after the restart never reached the core")
         // Changed after the Mac host run of 60b7845: the last line read the phase at the
         // instant the row appeared and wanted "idle or already started"; on the Mac the row
         // is seen while the start is still on its way (phase starting, no spec yet) and the
         // line failed although the request had reached the core. It now waits for what it
         // meant, and asks for more: the request heard after the restart starts its task.
-        let started = await waitUntil(seconds: 3) { !h.specs.isEmpty }
+        let started = await turnsTrue(within: 3) { !h.specs.isEmpty }
         #expect(started, "the request heard after the restart never started (phase \(h.service.status.phase))")
     }
 

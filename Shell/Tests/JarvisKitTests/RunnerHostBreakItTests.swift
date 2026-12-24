@@ -426,8 +426,13 @@ struct RunnerKeyBreakItTests {
         await phone.app.launch([:])
         #expect(await phone.app.look() == .ready, "the new key was not kept")
 
-        // Jarvis is opened with the environment of the runner that is gone. The runner that is
-        // there serves nothing for it, and a touch on "Open Jarvis" puts it right.
+        // Jarvis is opened with the environment of the runner that is gone. It goes on with the key
+        // it has (that environment took it away while a launch key was the lasting one). Without
+        // one, the runner that is there serves nothing for it, and a touch on "Open Jarvis" puts
+        // it right.
+        await phone.app.launch(phone.springboard.launches.withLock { $0[0] })
+        #expect(await phone.app.look() == .ready)
+        try phone.app.keychain.delete(ProvisionedRunnerKeySource.secretKey)
         await phone.app.launch(phone.springboard.launches.withLock { $0[0] })
         let served = again.runner.count
         #expect(await phone.app.look() == .wrongKey)
@@ -438,7 +443,8 @@ struct RunnerKeyBreakItTests {
         await stop(second)
     }
 
-    @Test("a run by Xcode in between: the runner with its kept key gives it to Jarvis again, and the key of that run opens nothing")
+    /// A new launch key each time (before: the kept key itself was handed over again).
+    @Test("a run in between by a runner without a Keychain: the one with a kept key starts Jarvis again with a new launch key, and the key of that run opens nothing")
     func runByXcodeInBetween() async throws {
         let phone = Phone()
         await stop(try await phone.start())
@@ -448,7 +454,8 @@ struct RunnerKeyBreakItTests {
 
         let again = Phone(after: phone)
         let life = try await again.start()
-        #expect(again.springboard.launches.withLock { $0 } == phone.springboard.launches.withLock { $0 })
+        #expect(again.launches == 1)
+        #expect(Set((phone.springboard.launches.withLock { $0 } + again.springboard.launches.withLock { $0 } + [recorded]).flatMap(\.values)).count == 3)
         #expect(await phone.app.look() == .ready)
         await phone.app.client?.disconnect()
         try await soon { await phone.port.server?.isServing == false }
@@ -478,6 +485,7 @@ struct RunnerKeyBreakItTests {
         let phone = Phone()
         let life = try await phone.start()
         let key = try #require(Data(base64Encoded: phone.springboard.launches.withLock { $0[0].values.first! }))
+        let lasting = try #require(try phone.app.keychain.read(ProvisionedRunnerKeySource.secretKey).flatMap { Data(base64Encoded: $0) })
         var said: [String] = []
         func note(_ status: RunnerReadiness) { said.append("\(status) \(status.title) \(status.explanation)") }
         note(await phone.app.look())
@@ -496,11 +504,13 @@ struct RunnerKeyBreakItTests {
         said += phone.said.lines.withLock { $0 }
         said.append(String(reflecting: ProvisionedRunnerKeySource(store: InMemorySecretStore())))
 
-        let hex = key.map { String(format: "%02x", $0) }.joined()
         #expect(said.count > 10)
-        for line in said {
-            for form in [key.base64EncodedString().prefix(8), hex.prefix(8), hex.uppercased().prefix(8)] {
-                #expect(!line.contains(form), "\(line)")
+        for key in [key, lasting] {
+            let hex = key.map { String(format: "%02x", $0) }.joined()
+            for line in said {
+                for form in [key.base64EncodedString().prefix(8), hex.prefix(8), hex.uppercased().prefix(8)] {
+                    #expect(!line.contains(form), "\(line)")
+                }
             }
         }
     }
@@ -526,13 +536,11 @@ struct RunnerKeyBreakItTests {
         await phone.app.client?.disconnect()
         try await soon { await phone.port.server?.isServing == false }
         let reader = try client(phone.port, phone.time, launchedWith: recorded)
-        await withKnownIssue("the key in a launch environment is the lasting one: whoever finds that launch in a record can read the screen and tap until one side loses its key") {
-            await #expect(throws: JarvisRunnerError.self) { try await reader.snapshot(includeScreenshot: true) }
-        }
+        await #expect(throws: JarvisRunnerError.unauthenticated) { try await reader.snapshot(includeScreenshot: true) }
+        #expect(await phone.app.look() == .ready)
         await stop(life)
     }
 
-    /// docs/JARVIS-RUNNER.md, 4b: "a key for that one run is worth nothing afterwards".
     @Test("whoever reads the launch of a run by Xcode cannot play the runner to Jarvis afterwards")
     func recordedLaunchFoolsNobody() async throws {
         let phone = Phone(byXcode: true)
@@ -541,12 +549,15 @@ struct RunnerKeyBreakItTests {
         let recorded = try #require(phone.springboard.launches.withLock { $0.first?.values.first })
         await stop(life)
 
+        // Played as the lasting key and as what it was.
         let forged = DemoRunner()
-        let server = RunnerServer(runner: forged, key: Redacted(try #require(Data(base64Encoded: recorded))), random: GeneratorRandomSource(),
-                                  clock: phone.time.clock)
+        let key = Redacted(try #require(Data(base64Encoded: recorded)))
+        let server = RunnerServer(runner: forged, key: key, random: GeneratorRandomSource(), clock: phone.time.clock)
+        await server.expect(launchKey: key)
         phone.port.lose(to: server)
-        await withKnownIssue("Jarvis goes on trusting the key of a run that is over, for whoever knows it, until a runner gives it another one") {
-            await #expect(throws: JarvisRunnerError.self) { try await phone.app.client?.snapshot(includeScreenshot: false) }
+        for byItsIcon in [false, true] {
+            if byItsIcon { await phone.app.launch([:]) }
+            await #expect(throws: JarvisRunnerError.unauthenticated) { try await phone.app.client?.snapshot(includeScreenshot: false) }
             #expect(forged.count == 0)
         }
     }
@@ -828,10 +839,11 @@ struct BundleIdBreakItTests {
         let config = try String(contentsOf: shell.appendingPathComponent("Config/Jarvis.xcconfig"), encoding: .utf8)
         let line = try #require(config.split(separator: "\n").first { $0.hasPrefix("JARVIS_BUNDLE_ID = ") })
         let everybodys = String(line.dropFirst("JARVIS_BUNDLE_ID = ".count))
-        let runner = JarvisBundleIds(facts(everybodys + ".runner.xctrunner", built: everybodys), runningAs: .runner)
-        withKnownIssue("nothing says that the app under the id in the source belongs to whoever signed the runner, and it gets the key") {
-            #expect(runner == nil)
-        }
+        #expect(JarvisBundleIds(facts(everybodys + ".runner.xctrunner", built: everybodys), runningAs: .runner) == nil)
+        // The two ways of the guide, and the simulator, whose packages nobody signed.
+        #expect(JarvisBundleIds(facts(everybodys + ".runner.xctrunner." + team, built: everybodys), runningAs: .runner)?.app == everybodys + "." + team)
+        #expect(JarvisBundleIds(facts("dev.jarvis.a1b2c3d4e5.runner.xctrunner", built: "dev.jarvis.a1b2c3d4e5"), runningAs: .runner)?.app == "dev.jarvis.a1b2c3d4e5")
+        #expect(JarvisBundleIds(facts(everybodys + ".runner.xctrunner", built: everybodys, team: nil), runningAs: .runner)?.app == everybodys)
     }
 
     @Test("the guide has a line for every title that asks the owner for something")
@@ -840,11 +852,9 @@ struct BundleIdBreakItTests {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let guide = try String(contentsOf: repo.appendingPathComponent("docs/INSTALL.md"), encoding: .utf8)
         let runner: [RunnerHost.State] = [.unknownInstallation(runningAs: "a.b"), .noPort("x"), .jarvisDidNotOpen(id: "a.b"), .jarvisCrowdedOut, .failed("x")]
-        let app: [RunnerReadiness] = [.neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .failing("x")]
+        let app: [RunnerReadiness] = [.neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")]
         let titles = runner.map { $0.title.replacingOccurrences(of: "This runner ", with: "") } + app.map(\.title)
         let missing = titles.filter { guide.range(of: $0, options: .caseInsensitive) == nil }
-        withKnownIssue("docs/INSTALL.md, \"What the messages mean\", leaves out what the runner says when the two apps were signed by different tools, and more") {
-            #expect(missing.isEmpty, "\(missing)")
-        }
+        #expect(missing.isEmpty, "\(missing)")
     }
 }

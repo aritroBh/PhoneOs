@@ -9,6 +9,10 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     case needsYourOK = "jarvis.needs-your-ok"
     /// iOS suspended Jarvis in the middle of a run.
     case interrupted = "jarvis.interrupted"
+    /// A run began while another app was in front or the phone was locked (an automation, a
+    /// paired device): Jarvis is about to use the phone, and iOS lets it start no Live Activity
+    /// from there.
+    case started = "jarvis.started"
     /// How a run ended while another app was in front or the phone was locked: iOS may drop what
     /// the Live Activity is told from there, its end included.
     case done = "jarvis.done"
@@ -17,6 +21,8 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
 
     /// The ones that tell of an end.
     static let ends: [OwnerNotice] = [.done, .stopped, .failed]
+    /// The ones that tell of a run itself. Only the newest of them is true.
+    static let ofARun: [OwnerNotice] = [.started] + ends
 
     /// `nil` for a run that goes on.
     static func end(_ phase: RunActivityState.Phase) -> OwnerNotice? {
@@ -35,6 +41,7 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
         switch self {
         case .needsYourOK: "Jarvis needs your OK."
         case .interrupted: "Jarvis was interrupted. Open it to go on."
+        case .started: "Jarvis started a task. Open it to stop it."
         case .done: "Jarvis is done."
         case .stopped: "Jarvis stopped."
         case .failed: "Jarvis could not finish."

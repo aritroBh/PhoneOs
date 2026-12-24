@@ -43,8 +43,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
         /// (`FrontProcess`, private API). Off: the public readings and the fail-closed rule
         /// only (the tests of part 1).
         var identifyFrontApp: Bool
-        /// Pause after a command before the next snapshot (animations, keyboard).
-        var settleAfterAction: Duration
+        /// How the next snapshot after a command waits for the screen to stand still.
+        var still: StillScreen
         /// Longest wait for the software keyboard before typing.
         var keyboardWait: TimeInterval
         /// Longest wait for a launched app to reach the foreground.
@@ -61,7 +61,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         init(
             knownBundleIds: [String] = XCUITestPhoneRunner.defaultKnownApps,
             identifyFrontApp: Bool = true,
-            settleAfterAction: Duration = .milliseconds(700),
+            still: StillScreen = StillScreen(),
             keyboardWait: TimeInterval = 3,
             launchWait: TimeInterval = 15,
             noteLockSignalsEveryObservation: Bool = false,
@@ -69,7 +69,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         ) {
             self.knownBundleIds = knownBundleIds
             self.identifyFrontApp = identifyFrontApp
-            self.settleAfterAction = settleAfterAction
+            self.still = still
             self.keyboardWait = keyboardWait
             self.launchWait = launchWait
             self.noteLockSignalsEveryObservation = noteLockSignalsEveryObservation
@@ -131,6 +131,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private(set) var frontAppPath = "not read yet"
     /// The `frontAppPath` last put in an observation's notes (each change is noted once).
     private var notedFrontAppPath: String?
+    /// How many of `XCTestHabits.missing` are noted.
+    private var habitsNoted = 0
     /// The screen's size from the last tree read (for an observation that reads no tree).
     private var lastScreenSize: Size?
     /// The app XCTest is asking something now. Written on the main thread before it hangs with
@@ -153,7 +155,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     nonisolated func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
         permission.working()
         if await takeSettle() {
-            try await Task.sleep(for: configuration.settleAfterAction)
+            try await standStill()
         }
         let first = try await observe(includeScreenshot: includeScreenshot)
         // An app Jarvis cannot identify may be one that is opening or closing: watch the app in
@@ -164,7 +166,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let named = try await OpeningWatch.watch(for: patience) { await self.frontHasName() }
         await openingEnded(named: named)
         // The app has just come to the front: the same pause its launch gets.
-        if named, patience > OpeningWatch.secondLook { try await Task.sleep(for: configuration.settleAfterAction) }
+        if named, patience > OpeningWatch.secondLook { try await standStill() }
         return try await observe(includeScreenshot: includeScreenshot)
     }
 
@@ -201,7 +203,9 @@ final class XCUITestPhoneRunner: PhoneRunner {
     }
 
     private func proveSight() throws {
-        try permission.prove { _ = try application(Self.springboard).snapshot() }
+        try XCTestHabits.withoutIdleWait {
+            try permission.prove { _ = try application(Self.springboard).snapshot() }
+        }
     }
 
     /// The runner checks a command's `expect` itself, in the same main-actor step as the
@@ -273,15 +277,17 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// (`SystemLayers`: one existence query on SpringBoard, its snapshot only when it says
     /// yes): the case the banner gate waits for.
     private func bannerOnlyIsUp() -> Bool {
-        let layers = systemLayers().layers
+        let layers = XCTestHabits.withoutIdleWait { systemLayers().layers }
         return layers.surface == nil && !layers.alert && !layers.banners.isEmpty
     }
 
     /// Whether SpringBoard shows a notification banner now (`.exists` on the banner's
     /// identifier query on SpringBoard; no snapshot): the poll while the gate waits.
     private func bannerIsUp() -> Bool {
-        application(Self.springboard).descendants(matching: .any)
-            .matching(identifier: BannerCover.identifier).firstMatch.exists
+        XCTestHabits.withoutIdleWait {
+            application(Self.springboard).descendants(matching: .any)
+                .matching(identifier: BannerCover.identifier).firstMatch.exists
+        }
     }
 
     private func noteCommand(_ command: RunnerCommand, _ result: RunnerResult) {
@@ -313,10 +319,36 @@ final class XCUITestPhoneRunner: PhoneRunner {
         return settlePending
     }
 
+    /// Off the main actor but for the pictures.
+    private nonisolated func standStill() async throws {
+        _ = try await configuration.still.wait(picture: { await self.thumbnail() })
+    }
+
+    /// The screen as `StillScreen` compares it: 32 × 64 fields of brightness, compared with the
+    /// next ones and forgotten.
+    private func thumbnail() -> ScreenThumbnail? {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+        let (columns, rows) = (ScreenThumbnail.columns, ScreenThumbnail.rows)
+        var fields = [UInt8](repeating: 0, count: columns * rows)
+        let drawn = fields.withUnsafeMutableBytes { bytes -> Bool in
+            guard let small = CGContext(data: bytes.baseAddress, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns,
+                                        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            small.interpolationQuality = .medium
+            small.draw(image, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+            return true
+        }
+        return drawn ? ScreenThumbnail(fields: fields) : nil
+    }
+
     private func observe(includeScreenshot: Bool) throws -> RunnerObservation {
+        try XCTestHabits.withoutIdleWait { try look(includeScreenshot: includeScreenshot) }
+    }
+
+    private func look(includeScreenshot: Bool) throws -> RunnerObservation {
         var notes: [String] = []
         let foreground = foregroundBundleId(notes: &notes)
         noteFrontAppPath(&notes)
+        noteHabits(&notes)
         // SpringBoard's tree (the OS's process, not a look at any app), taken at most once per
         // observation: the observation itself when SpringBoard is the top layer, the lock
         // screen check, what SpringBoard draws over the app (`SystemLayers`: an alert, a
@@ -548,6 +580,12 @@ final class XCUITestPhoneRunner: PhoneRunner {
         notes.append("front app: \(frontAppPath)")
     }
 
+    /// Puts each thing that XCTest still does by itself in the notes, once.
+    private func noteHabits(_ notes: inout [String]) {
+        notes += XCTestHabits.missing.dropFirst(habitsNoted)
+        habitsNoted = XCTestHabits.missing.count
+    }
+
     /// The app in front: the last activated one while it is in front; else the private path
     /// (`FrontProcess`, when `identifyFrontApp`); else the first known app in front; else
     /// SpringBoard (which counts as "in front" under every app, so it is checked last — and
@@ -598,7 +636,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// only while it draws something over the app): what `frontBundleId()` reports and what
     /// the check next to a gesture compares `expect` with.
     private func frontOnMain() -> String {
-        topNow().top.bundleId
+        XCTestHabits.withoutIdleWait { topNow().top.bundleId }
     }
 
     /// The top layer now, with the reading of what SpringBoard draws over the app it was
@@ -690,6 +728,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private func application(_ bundleId: String) -> XCUIApplication {
         if let app = applications[bundleId] { return app }
         let app = XCUIApplication(bundleIdentifier: bundleId)
+        XCTestHabits.leaveAlertsAlone(app)
         applications[bundleId] = app
         return app
     }
@@ -707,7 +746,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let top = frontOnMain()
         // An app Jarvis cannot identify has no application to ask (typing there is refused).
         if FrontApp.isUnidentified(top) { return false }
-        return asking(top) { application(top).keyboards.count > 0 }
+        return asking(top) { XCTestHabits.withoutIdleWait { application(top).keyboards.count > 0 } }
     }
 
     // MARK: - Lock state (main actor)
@@ -743,7 +782,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
 
     /// Reads both signals now and judges them.
     private func judgedLockState() -> DeviceLockState {
-        let signals = lockSignals()
+        let signals = XCTestHabits.withoutIdleWait { lockSignals() }
         let verdict = lockJudge.judge(signals, at: lockClockNow())
         record(signals, verdict, everyTime: false)
         return verdict.state
@@ -814,6 +853,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
     // MARK: - Commands (main actor)
 
     private func act(_ command: RunnerCommand, expect: CommandExpect?) -> RunnerResult {
+        XCTestHabits.withoutIdleWait { checkAndSend(command, expect: expect) }
+    }
+
+    private func checkAndSend(_ command: RunnerCommand, expect: CommandExpect?) -> RunnerResult {
         // The checks before this one can have waited for a hung app until the caller gave up.
         guard GesturePermit.isOpen else {
             onCommand?(command, tooLate)
