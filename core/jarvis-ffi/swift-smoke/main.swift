@@ -1245,6 +1245,10 @@ do {
 } catch {
     check("local model: open throws NotBuiltIn", false, "\(error)")
 }
+let strictLimit = localModelStrictLimit()
+check(
+    "local model: at most 30 seconds of processor time a minute in the background",
+    strictLimit == LocalCpuLimit(scope: .app, cpuMs: 30_000, windowMs: 60_000), "\(strictLimit)")
 
 print("\(failures == 0 ? "PASS" : "FAIL") swift smoke: \(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

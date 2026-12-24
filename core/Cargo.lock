@@ -687,6 +687,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "llama-cpp-sys-2",
+ "rustix",
  "thiserror",
 ]
 
