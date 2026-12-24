@@ -125,6 +125,20 @@ struct PhoneModelsRefusalTests {
         #expect(h.models.status(for: h.settings) == nil, "a server has to be asked over the network")
     }
 
+    @Test("the model screen's look at Apple's model does not hold up the main thread; before a task it is asked anew")
+    func appleForTheScreen() async throws {
+        let h = PhoneHarness("phone-apple-screen", apple: .notReady)
+        defer { h.cleanUp() }
+        #expect(await h.models.appleAvailabilityForScreen() == .notReady)
+        #expect(h.apple.askedOnMain.withLock { $0 } == [false])
+        h.apple.now.withLock { $0 = .available }
+        h.settings.modelBackend = .apple
+        #expect(h.refusal == nil)
+        #expect(h.apple.askedOnMain.withLock { $0 } == [false, true])
+        let without = PhoneModels(library: h.library.library, runtime: h.runtime)
+        #expect(await without.appleAvailabilityForScreen() == .notSupported)
+    }
+
     @Test("a build without the engine says so instead of offering what it cannot run")
     func noEngine() async throws {
         let h = PhoneHarness("phone-no-engine", isBuiltIn: false)

@@ -138,7 +138,15 @@ public final class PhoneModels {
     /// A live run without this part wired in.
     nonisolated static let notSetUp = ModelUnavailable("This version of Jarvis cannot run models on the phone. Choose a server in \(place).")
 
+    /// Whether Apple's model can be used, asked now and here: for the moment before a task.
     public var appleAvailability: AppleModelAvailability { apple?.availability() ?? .notSupported }
+
+    /// The same for a screen, asked away from the main thread: the first question loads a part
+    /// of iOS and waits for its answer, right when Jarvis comes to the front.
+    public func appleAvailabilityForScreen() async -> AppleModelAvailability {
+        guard let apple else { return .notSupported }
+        return await Task.detached(priority: .userInitiated) { apple.availability() }.value
+    }
 
     /// Why no model file can run in this build or on this phone, whichever it is; nil when
     /// they can.
