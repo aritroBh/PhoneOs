@@ -4,8 +4,10 @@
 //!
 //! - **A restore only adds.** What is on the phone stays: an item whose id (or, for a learned
 //!   routine, whose words) the phone knows already is left as it is there, whether the file's
-//!   version is the same or another one. Nothing on the phone is replaced or deleted, and the
-//!   same file twice changes nothing the second time.
+//!   version is the same or another one. Nothing on the phone is replaced or deleted, but for
+//!   an entry the phone cannot read any more: a readable one with its id takes its place, as
+//!   the stores do it for one the owner makes anew, and the plan says so. The same file twice
+//!   changes nothing the second time.
 //! - **Skills and workflows pass the checks a typed one passes** (`Skill::validate`,
 //!   `Workflow::validate`) and **arrive switched off**, all of them. Most start by a phrase, a
 //!   time or an automation. One that does not can still be named by a workflow or an
@@ -50,6 +52,8 @@ pub struct SkillLine {
     pub was_on: bool,
     /// What happens to it.
     pub fate: Fate,
+    /// It is added in the place of an entry with this id that the phone cannot read.
+    pub replaces_unreadable: bool,
 }
 
 /// A workflow in the file.
@@ -61,6 +65,8 @@ pub struct WorkflowLine {
     pub was_on: bool,
     /// What happens to it.
     pub fate: Fate,
+    /// It is added in the place of an entry with this id that the phone cannot read.
+    pub replaces_unreadable: bool,
 }
 
 /// A learned routine in the file.
@@ -276,10 +282,13 @@ impl Backup {
                 enabled: false,
                 ..skill.clone()
             };
+            let unreadable = holds(&phone.skills.damaged_ids(), &arriving.id);
+            let fate = add_skill(&mut phone.skills, &arriving, now_ms);
             plan.skills.push(SkillLine {
-                fate: add_skill(&mut phone.skills, &arriving, now_ms),
+                fate,
                 skill: arriving,
                 was_on: skill.enabled,
+                replaces_unreadable: unreadable && fate == Fate::Added,
             });
         }
         for workflow in self.workflows.iter().filter(|_| take.workflows) {
@@ -287,10 +296,13 @@ impl Backup {
                 enabled: false,
                 ..workflow.clone()
             };
+            let unreadable = holds(&phone.workflows.damaged_ids(), &arriving.id);
+            let fate = add_workflow(&mut phone.workflows, &arriving, now_ms);
             plan.workflows.push(WorkflowLine {
-                fate: add_workflow(&mut phone.workflows, &arriving, now_ms),
+                fate,
                 workflow: arriving,
                 was_on: workflow.enabled,
+                replaces_unreadable: unreadable && fate == Fate::Added,
             });
         }
         for flow in self.routines.iter().filter(|_| take.routines) {
@@ -304,6 +316,11 @@ impl Backup {
         }
         plan
     }
+}
+
+/// Whether `id` is one of the entries a store cannot read.
+fn holds(unreadable: &[Option<String>], id: &str) -> bool {
+    unreadable.iter().any(|u| u.as_deref() == Some(id))
 }
 
 /// Whether two skills are the same but for being switched on, where they came from and their
