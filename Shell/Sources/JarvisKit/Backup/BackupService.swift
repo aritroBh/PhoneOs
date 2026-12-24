@@ -238,7 +238,7 @@ public final class BackupService {
     /// task can start in the middle.
     public func restore(_ backup: OpenedBackup, shown: BackupPreview, choice: BackupChoice) throws(BackupProblem) -> BackupResult {
         guard !isBusy() else { throw .busy }
-        if let refusal = settings.refusal { throw .storage(refusal) }
+        try problems { try rulesAreSaved() }
         // Finished tasks that are not in the history file yet go there first.
         _ = ledger.records()
         defer { settings.reload() }
@@ -308,10 +308,17 @@ public final class BackupService {
     /// The core's stores as they are now. Throws when one cannot be read: a backup of a phone
     /// Jarvis cannot read would be an empty one that looks like a good one.
     private func stores() throws -> BackupStores {
-        if let refusal = settings.refusal { throw BackupProblem.storage(refusal) }
+        try rulesAreSaved()
         guard !skills.isWriteBlocked, !workflows.isWriteBlocked else { throw BackupProblem.storage(BackupText.unreadable) }
         let memory = try FileMemoryStore.queue(for: memoryURL).sync { try readMemory() }
         return BackupStores(skillsJson: try skills.snapshotJSON(), workflowsJson: try workflows.snapshotJSON(), memoryJson: memory)
+    }
+
+    /// Throws while the rules cannot be read, or while the owner's last change of them is not on
+    /// the disk: a backup would hold other rules than the screen shows, and a restore would drop
+    /// the change without a word.
+    private func rulesAreSaved() throws {
+        if let why = settings.refusal ?? settings.unsavedMessage { throw BackupProblem.storage(why) }
     }
 
     /// The memory's bytes, on its queue. A damaged one is left to the next run, which sets it

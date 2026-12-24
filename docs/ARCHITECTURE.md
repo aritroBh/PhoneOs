@@ -956,7 +956,7 @@ The content is the length of a JSON list (4 bytes), the list, and the parts one 
 
 **All or nothing** (`FileSwap`). The new settings, skills, workflows, memory and history are written into a folder beside the old ones and synced; then a marker makes them count; then each is renamed into place. A kill or a power cut before the marker leaves all of the old, one after it all of the new: the next launch finishes the renames before anything reads a store, and it needs no file's content for that, so it also works before the first unlock. `BackupServiceTests` ends a restore at every call to the disk in six ways and starts Jarvis again.
 
-A restore is refused while a task or a workflow runs, and while one of the phone's own files cannot be read: an empty backup must not look like a good one.
+A restore is refused while a task or a workflow runs. A backup and a restore are refused while one of the phone's own files cannot be read (an empty backup must not look like a good one) or the owner's last change of the rules is not on the disk (it would be missing in the backup, and gone after the restore).
 
 **Screens.** Control, Backup: what a backup made now holds, what is never in it, a switch for the past tasks, the passphrase twice, then the share sheet. The copy for the share sheet is unreadable while the phone is locked and goes with the page. Restoring begins at the row there, on the first page of the first run, or in another app: iOS knows the file type (`app.jarvis-phone-agent.backup`, `.jarvisbackup`) and offers "Open in Jarvis". A file only opens the sheet; the link rule of `LinkEntryTests` holds for it too. Tests and pictures: `BackupUITests`, `-jarvis-open-backup`, `-jarvis-open-damaged-backup` with `-jarvis-playground`.
 
