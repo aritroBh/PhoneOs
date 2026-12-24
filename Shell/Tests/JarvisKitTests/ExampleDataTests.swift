@@ -58,6 +58,22 @@ struct ExampleDataTests {
         #expect(run.sessionIds?.allSatisfy { id in history.contains { $0.id == id && $0.isWorkflowSession } } == true)
     }
 
+    @Test("the longest texts are as long as the core allows")
+    func longTexts() throws {
+        let paths = JarvisPaths(directory: tempDirectory())
+        defer { try? FileManager.default.removeItem(at: paths.directory) }
+        try ExampleData.writeLongTexts(to: paths)
+        let library = WorkflowLibrary(fileURL: paths.workflows, skills: SkillLibrary(fileURL: paths.skills))
+        #expect(library.workflows.map(\.name) == [ExampleData.longTexts.name])
+        // One character more in the question or the name and the core refuses it.
+        var longer = ExampleData.longTexts
+        longer.steps[0].text += "!"
+        #expect(throws: WorkflowLibraryError.self) { try library.save(longer) }
+        longer = ExampleData.longTexts
+        longer.name += "!"
+        #expect(throws: WorkflowLibraryError.self) { try library.save(longer) }
+    }
+
     @Test("a demo task that starts with \"Ask me\" asks its question in words, then goes on")
     func askOwner() async throws {
         let dir = tempDirectory()
