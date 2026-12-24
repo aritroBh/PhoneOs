@@ -2,14 +2,18 @@
 //!
 //! An approval is given on a screen; before the approved action runs, the agent looks again
 //! and acts only if the fresh tree's digest **equals** the one taken when the question was
-//! asked. The digest is taken from the raw tree as the runner reported it, *before*
-//! compaction cuts or drops anything (merged-label caps, unlabeled images, placeholders,
-//! identifiers, hidden or off-screen nodes, depth cuts), so nothing the compact screen
-//! leaves out can change under a standing approval. It is one of four parts of the record
+//! asked. The digest is taken from the raw tree as the runner reported it (on the Home Screen
+//! from what a yes there is bound to, *The Home Screen* below), *before* compaction cuts or
+//! drops anything (merged-label caps, unlabeled images, placeholders, identifiers, hidden or
+//! off-screen nodes, depth cuts), so nothing the compact screen leaves out can change under a
+//! standing approval. It is one of four parts of the record
 //! (see `jarvis-agent`): the digest (A1), the compact screen's content (A2), the target's
 //! raw node (A3, see [`crate::CompactView::sources`]) and the summary (A4).
 //!
 //! # Input
+//!
+//! On the Home Screen (SpringBoard) the tree is first reduced to what a yes there is bound
+//! to (v7, below). The rest of this text is about the tree after that.
 //!
 //! The foreground app's bundle id and the screen's size, then every node that is not
 //! excluded (see [`crate::layout`]), in depth-first pre-order: its depth, role, **frame**
@@ -59,6 +63,20 @@
 //!   `Horizontal scroll bar, N page`: an `Other` node with a whole percentage as value).
 //!   Their label, page count included, stays in;
 //! * the **order** within a run of consecutive **order-free** sibling subtrees (v6, below).
+//!
+//! # The Home Screen (v7)
+//!
+//! The Home Screen changes all the time without anybody touching it. In the first UI test on
+//! iOS 27 (run 51668506539, `testSpringboardUnknownIconAsksOnce`) two looks 0.6 s apart held
+//! 278 and 328 nodes with the same icons in the same places, and the owner was asked the same
+//! question twice. On SpringBoard the digest is therefore taken from
+//! [`jarvis_safety::home_bound`], which lists what is left out and why: the inside of a
+//! widget, subtrees that are hidden *and* off the screen, plain containers that say and hold
+//! nothing, the Dynamic Island while it is small, and an icon's badge. Whatever else the
+//! screen shows is hashed as in any app, words nobody classified included, and an alert,
+//! sheet, banner or notification with everything in it. The session shows the model a tree
+//! without the same nodes ([`jarvis_safety::home_view`]), so a control keeps its raw index
+//! (A3) as well.
 //!
 //! # Order (v6)
 //!
@@ -129,15 +147,17 @@ use std::collections::HashMap;
 use std::fmt;
 
 use jarvis_proto::{Rect, Role, Screen, UiNode, SPRINGBOARD_BUNDLE_ID};
+use jarvis_safety::home_bound;
 use sha2::{Digest, Sha256};
 
 use crate::compact::return_key;
 use crate::layout::{addr, Layout, Quiet};
 
-/// The version tag the digest input starts with. v6 (CI run of df4a416): order-free runs of
+/// The version tag the digest input starts with. v7 (first UI tests on iOS 27): SpringBoard's
+/// tree is reduced first (module docs, *The Home Screen*). v6 (CI run of df4a416): order-free runs of
 /// hidden, area-less sibling subtrees are hashed as a sorted multiset (module docs,
 /// *Order*). v5: the prediction bar's inner nodes left out (eighth review).
-const DIGEST_VERSION: &[u8] = b"jarvis-screen-digest-v6";
+const DIGEST_VERSION: &[u8] = b"jarvis-screen-digest-v7";
 
 /// The exact digest of a raw screen (see the module docs). `Debug` shows a short hex prefix.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -208,7 +228,7 @@ fn is_icon(role: &Role) -> bool {
 }
 
 /// Whether `node` is one of iOS's scroll indicators, whose value (the position) is left out.
-fn is_scroll_indicator(node: &UiNode) -> bool {
+pub(crate) fn is_scroll_indicator(node: &UiNode) -> bool {
     if !matches!(node.role, Role::Other(_)) {
         return false;
     }
@@ -418,6 +438,8 @@ fn order_free_runs(
 
 /// Writes the digest input of `screen` (see the module docs) to `sink`.
 fn feed(screen: &Screen, sink: &mut impl Sink) {
+    let home = home_bound(screen);
+    let screen = home.as_ref().unwrap_or(screen);
     sink.put(DIGEST_VERSION);
     put_str(sink, screen.app_bundle_id.trim());
     put_frame(sink, Some(screen.bounds()));

@@ -323,6 +323,26 @@ fn every_message_round_trips_through_the_channels() {
                 message: "the runner could not read the lock state".into(),
             },
         ),
+        (
+            Request::Snapshot {
+                include_screenshot: false,
+            },
+            Reply::Busy {
+                operation: "snapshot".into(),
+                app: Some("com.example.feed".into()),
+                for_ms: 16_004,
+            },
+        ),
+        (
+            Request::Perform {
+                command: RunnerCommand::Wait { ms: 1 },
+            },
+            Reply::Busy {
+                operation: "tap".into(),
+                app: None,
+                for_ms: u64::MAX,
+            },
+        ),
     ];
     let results = [
         RunnerResult {

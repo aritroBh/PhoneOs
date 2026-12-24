@@ -78,6 +78,16 @@ struct ListsForScreensTests {
         let history = ["a", "a", "b", "a", "c", "d"].enumerated().map { record("\($0.offset)", task: $0.element) }
         #expect(AskSuggestion.recent(history, routines: [], memoryJSON: "").map(\.task) == ["a", "b", "c"])
         #expect(AskSuggestion.recent([], routines: memory.flows, memoryJSON: json).isEmpty)
+
+        // A new owner sees examples; each task of their own takes the place of one.
+        func offered(_ tasks: [String]) -> [String] {
+            AskSuggestion.offered(tasks.enumerated().map { record("\($0.offset)", task: $0.element) }, routines: [], memoryJSON: "").map(\.task)
+        }
+        let examples = AskSuggestion.examples
+        #expect(offered([]) == examples && examples.count == 3)
+        #expect(offered(["a"]) == ["a", examples[0], examples[1]])
+        #expect(offered([examples[0], "a"]) == [examples[0], "a", examples[1]])
+        #expect(offered(["a", "b", "c", "d"]) == ["a", "b", "c"])
     }
 
     @Test("Activity calls a learned task by the owner's words, not by the core's key")

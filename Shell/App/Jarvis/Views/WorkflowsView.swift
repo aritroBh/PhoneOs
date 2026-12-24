@@ -523,7 +523,7 @@ struct WorkflowDetailView: View {
     }
 }
 
-/// What will make a step fail when the workflow runs.
+/// What will make a step fail when the workflow runs, or run against the owner's answer.
 struct WarningList: View {
     var warnings: [String]
     var identifier: String
@@ -532,7 +532,7 @@ struct WarningList: View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {
             HStack(spacing: Theme.gapSmall) {
                 Image.decorative(.warning, size: Theme.iconStandard).foregroundStyle(Theme.warning)
-                Text("This will not work yet").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                Text("Check these steps").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
             }
             ForEach(Array(warnings.enumerated()), id: \.offset) { _, line in
                 Text(line).font(Theme.meta).foregroundStyle(Theme.textSoft).fixedSize(horizontal: false, vertical: true)
@@ -625,9 +625,6 @@ struct WorkflowEditorView: View {
                     WarningList(warnings: warnings, identifier: "workflow.edit.warnings")
                 }
             }
-            // A step added while the keyboard is up can appear under it: dragging the form
-            // down puts the keyboard away.
-            .scrollDismissesKeyboard(.interactively)
             .screenBackground()
             .navigationTitle(draft.id == nil ? "New workflow" : "Edit workflow")
             .navigationBarTitleDisplayMode(.inline)
@@ -853,13 +850,13 @@ private struct StepEditor: View {
         case .stopUnless:
             FlowLayout(spacing: 6) {
                 ForEach(StepDraft.ConditionKind.allCases) { condition in
-                    ChoiceChip(title: condition.title, selected: step.wrappedValue.condition == condition,
+                    ChoiceChip(title: condition.title, selected: draft.condition(ofStep: index) == condition,
                                identifier: id(index, "condition.\(condition.rawValue)")) {
                         step.wrappedValue.condition = condition
                     }
                 }
             }
-            if step.wrappedValue.condition == .lastSummaryContains {
+            if draft.condition(ofStep: index) == .lastSummaryContains {
                 EditorField(placeholder: "Words in the last result", text: step.conditionText, identifier: id(index, "conditionText"))
                 Text("Jarvis writes the result itself. Use this to save time, not to be safe.")
                     .font(Theme.meta)
@@ -916,14 +913,15 @@ struct WorkflowRunView: View {
             if let progress = model.workflowProgress {
                 content(progress)
             } else {
-                Text("Starting…").font(Theme.body).foregroundStyle(Theme.textSecondary)
+                Text(model.isRunning ? "Starting…" : "Nothing runs.").font(Theme.body).foregroundStyle(Theme.textSecondary)
                 Spacer()
             }
+            controls
         }
         .padding(.horizontal, Theme.gutter)
         .padding(.top, 20)
         .padding(.bottom, 12)
-        .screenBackground()
+        .screenBackground(underBars: false)
         .ownerPrompts(active: model.covers.shown == .workflow)
     }
 
@@ -931,7 +929,7 @@ struct WorkflowRunView: View {
         AdaptiveStack {
             Chip(text: progress.isRunning ? "Running workflow" : "Workflow", icon: .workflows,
                  foreground: progress.isRunning ? Theme.tally : Theme.textSoft, fill: Theme.raised)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if case .remote(_, _, let name) = progress.origin, let name {
                 Text("From \(name)").font(Theme.meta).foregroundStyle(Theme.textSecondary)
             }
@@ -982,7 +980,11 @@ struct WorkflowRunView: View {
                 }
             }
         }
-        if progress.isRunning {
+    }
+
+    /// Stop while something runs, else the way out: this view has no other.
+    @ViewBuilder private var controls: some View {
+        if model.workflowProgress?.isRunning ?? model.isRunning {
             Button {
                 model.stop()
             } label: {

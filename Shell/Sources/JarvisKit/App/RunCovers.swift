@@ -1,21 +1,26 @@
 import Foundation
 
-/// Which run view covers the tabs, from what `TaskCenter` reports: a task's (it stays with the
-/// result until the owner leaves it) or a workflow's (the same). The newest run is in front.
+/// Which view covers the tabs, from what `TaskCenter` reports: a task's run view (it stays with
+/// the result until the owner leaves it), a workflow's (the same), or the Away screen. The newest
+/// run is in front, and any run is in front of the Away screen.
 public struct RunCovers: Sendable, Equatable {
     public enum Cover: Sendable, Equatable {
         case task, workflow
+        /// The black screen of Away mode, or its explanation.
+        case away
     }
 
     /// A task runs, or its result has not been left.
     public private(set) var task = false
     /// A workflow runs, or its outcome has not been left.
     public private(set) var workflow = false
+    /// Away mode is on, or explained.
+    public private(set) var away = false
 
     public init() {}
 
     /// The view in front, if any.
-    public var shown: Cover? { task ? .task : workflow ? .workflow : nil }
+    public var shown: Cover? { task ? .task : workflow ? .workflow : away ? .away : nil }
     /// The view in front, or the one that was last: what a cover on its way out still shows.
     public private(set) var last: Cover = .task
 
@@ -34,7 +39,7 @@ public struct RunCovers: Sendable, Equatable {
     }
 
     /// Brings the view of what runs to the front (it started, or the owner tapped a
-    /// notification about it).
+    /// notification about it), or the Away screen, which stays behind a run.
     public mutating func show(_ cover: Cover) {
         defer { last = cover }
         switch cover {
@@ -46,6 +51,8 @@ public struct RunCovers: Sendable, Equatable {
             // while the workflow uses the live run the result is gone from it anyway (it is in
             // Activity). No task can be running here: a workflow does not start beside one.
             task = false
+        case .away:
+            away = true
         }
     }
 
@@ -55,6 +62,7 @@ public struct RunCovers: Sendable, Equatable {
         switch cover {
         case .task: task = false
         case .workflow: workflow = false
+        case .away: away = false
         }
     }
 }

@@ -197,26 +197,35 @@ impl ApprovalContext {
     }
 
     /// Whether `a` (asked) and `b` (fresh) are the same element: exactly, but on the home
-    /// screen an icon other than the target keeps only its name (before the first comma).
+    /// screen a badge that came, went or changed on an icon other than the target makes no
+    /// difference: the part of an `Icon`'s label after the first comma, the value of a
+    /// `Button` ("7 new items", how iOS 26 and 27 report it; the digest leaves it out too,
+    /// `crate::home_bound`).
     fn same_fact(&self, a: &Fact, b: &Fact) -> bool {
         if a == b {
             return true;
         }
+        let icon = is_icon(&a.role);
         let badge_only = self.springboard
-            && is_icon(&a.role)
+            && (icon || a.role == Role::Button)
             && Some(a.index) != self.target
             && a.index == b.index;
         if !badge_only {
             return false;
         }
-        let name = |l: &str| l.split_once(',').map_or(l, |(n, _)| n).to_owned();
-        Fact {
-            label: name(&a.label),
-            ..a.clone()
-        } == Fact {
-            label: name(&b.label),
-            ..b.clone()
-        }
+        let without_badge = |f: &Fact| {
+            let mut f = f.clone();
+            if icon {
+                f.label = f
+                    .label
+                    .split_once(',')
+                    .map_or(f.label.clone(), |(n, _)| n.to_owned());
+            } else {
+                f.value = None;
+            }
+            f
+        };
+        without_badge(a) == without_badge(b)
     }
 }
 

@@ -103,6 +103,17 @@ final class ScreenBehaviourUITests: QATestCase {
         }
     }
 
+    /// The same for the form of a Shortcut, two pages further down.
+    @MainActor
+    func testASwipeKeepsAShortcutThatIsBeingTyped() throws {
+        let app = try GalleryWalk(test: self).open("shortcut-tried")
+        let name = app.textFields["shortcut.edit.name"]
+        pullDown(app.navigationBars["New Shortcut"], in: app)
+        XCTAssertFalse(name.waitForNonExistence(timeout: 3), "the swipe closed a form with changes")
+        app.navigationBars.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10), "Cancel did not close the form")
+    }
+
     /// UI-4: iOS shows no run view while a sheet is open. A task that a paired device started then
     /// ran unseen, its question waited unseen, and there was no Stop.
     @MainActor
@@ -211,11 +222,29 @@ final class ScreenBehaviourUITests: QATestCase {
         let corrected = field.value as? String
         XCTAssertFalse(start.isEnabled, "Start takes more than Jarvis can use")
 
-        open("Skills", in: app)
-        require(app.staticTexts["skills.title"], "Skills", in: app)
-        open("Ask", in: app)
+        // To Activity and back: its button is in reach although the keyboard is up.
+        app.buttons["ask.history"].tap()
+        require(app.staticTexts["activity.title"], "Activity", in: app)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         require(field, "the request, back on Ask", in: app)
         XCTAssertEqual(field.value as? String, corrected, "the correction is gone")
+    }
+
+    /// The keyboard covers the tab bar, and Return starts the task: without a way to put it away
+    /// the owner was held on Ask.
+    @MainActor
+    func testADragOnAskPutsTheKeyboardAway() {
+        let app = launch()
+        let composer = app.textFields["ask.composer"]
+        require(composer, "the composer", in: app)
+        composer.tap()
+        let keyboard = app.keyboards.firstMatch
+        require(keyboard, "the keyboard", in: app)
+        let top = app.staticTexts["ask.prompt"]
+        top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 4)))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "the keyboard stayed")
+        XCTAssertTrue(app.tabBars.buttons["Skills"].isHittable, "the tabs are still covered")
     }
 
     /// UI-16: with rules that cannot be used Run now did nothing and said nothing.

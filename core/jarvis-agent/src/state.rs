@@ -80,6 +80,15 @@ pub(crate) struct Pending {
     pub exec: Exec,
     /// For `type`: the check that the text arrived, run on the next observation.
     pub check: Option<TypeCheck>,
+    /// For `clear`: the check that nothing is left, run on the next observation.
+    pub clear: Option<ClearCheck>,
+    /// Of a `type … submit` only the Return is left: the text is empty, or it is in the field
+    /// already. The step is a focusing tap (when the field is not focused) and Return.
+    pub only_return: bool,
+    /// What the history says behind a result that went well.
+    pub note: Option<&'static str>,
+    /// For the Return part: its field, and what that held when Return was decided.
+    pub sends: Option<(u64, String)>,
     /// Fifteenth review (R1): the typing part of a `type … submit` was asked as one question
     /// that also said what its Return does — that question's category and whether it was
     /// phone only. Its approval covers the Return of the same plan, unless the Return asks
@@ -172,18 +181,69 @@ pub(crate) struct TypeCheck {
     pub typed: String,
     /// Fingerprint of the target field on the screen the action was chosen on.
     pub field: Option<u64>,
-    /// The field's value before typing.
+    /// The field's text before typing, character for character.
     pub prior: Option<String>,
     /// The field's placeholder.
     pub placeholder: Option<String>,
-    /// Whether the one corrective attempt (delete, type again) has been made.
-    pub retried: bool,
+    /// The field is known to show what it holds, so one without a value is empty.
+    pub shows: bool,
+    /// The screen the text was typed on (after the focusing tap).
+    pub on: Arc<CompactScreen>,
+    /// Repairs made so far (at most `crate::session::MAX_REPAIRS`).
+    pub repairs: u32,
+    /// How many of them typed (the others only deleted).
+    pub retyped: u32,
+    /// How far the text had come at the last repair: the next one needs it to be further, so
+    /// a field that takes no more, or changes the text each time, ends it.
+    pub came: Option<Came>,
+    /// The last repair only deleted: what the whole field is to show now, before the rest
+    /// is typed.
+    pub keeps: Option<String>,
     /// The field's value at the previous mismatching reading of this verification (`None`
     /// before the first): a correction is sent only when two readings in a row are equal.
     pub last: Option<String>,
     /// Extra looks taken so far for this verification (at most
     /// [`crate::session::MAX_TYPING_LOOKS`]); they are not steps.
     pub looks: u32,
+}
+
+/// How far typed text has come: how many characters of it are right from the start, then how
+/// few wrong ones stand behind them.
+pub(crate) type Came = (usize, std::cmp::Reverse<usize>);
+
+/// What a `clear` action must do to its field, checked after the Deletes.
+#[derive(Clone, PartialEq)]
+pub(crate) struct ClearCheck {
+    /// Fingerprint of the field.
+    pub field: u64,
+    /// The field is known to show what it holds.
+    pub shows: bool,
+    /// What it held before the Deletes just sent, character for character.
+    pub held: String,
+    /// How many Deletes were just sent.
+    pub sent: usize,
+    /// Rounds of Deletes so far (at most `crate::session::MAX_CLEAR_ROUNDS`).
+    pub rounds: u32,
+    /// As [`TypeCheck::last`].
+    pub last: Option<String>,
+    /// As [`TypeCheck::looks`].
+    pub looks: u32,
+}
+
+/// Text Jarvis typed and read back, while it is the last thing it typed: when the same step
+/// comes again, the text is not typed a second time.
+#[derive(Clone, PartialEq)]
+pub(crate) struct InField {
+    /// The app in front.
+    pub app: String,
+    /// The field's fingerprint.
+    pub field: u64,
+    /// The text of the action (placeholders kept).
+    pub text: String,
+    /// All the field held then, character for character.
+    pub value: String,
+    /// Its Return was asked for and not carried out.
+    pub unsent: bool,
 }
 
 impl std::fmt::Debug for Pending {
@@ -211,7 +271,7 @@ impl std::fmt::Debug for TypeCheck {
         f.debug_struct("TypeCheck")
             .field("typed_chars", &self.typed.chars().count())
             .field("field", &self.field)
-            .field("retried", &self.retried)
+            .field("repairs", &self.repairs)
             .field("looks", &self.looks)
             .finish_non_exhaustive()
     }
@@ -256,6 +316,8 @@ pub(crate) enum Late {
     },
     /// `AskUser`: an answer that arrives is recorded.
     Answer {
+        /// The question as the owner saw it.
+        question: String,
         /// History description of the question.
         described: String,
     },
@@ -492,6 +554,8 @@ pub(crate) enum State {
     },
     /// `Effect::AskUser` is outstanding.
     AwaitingAnswer {
+        /// The question as the owner sees it.
+        question: String,
         /// History description of the question.
         described: String,
     },

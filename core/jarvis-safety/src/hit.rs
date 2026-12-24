@@ -43,6 +43,11 @@
 //! Nothing else contests: unlabelled `Other` nodes, windows, scroll/table/collection/web
 //! views, unlabelled cells and bars never cover a point by themselves.
 //!
+//! * **What gives way** (review of 2026-12-24, OBS-1, OBS-2, OBS-4). A node never contests
+//!   a target that is, or is inside, the raw node it yields to ([`RawNode::yields_to`]): the
+//!   full-screen control that closes a popover lies behind that popover, a scroll indicator
+//!   takes no tap from what its scroll view shows. For every other target it contests by the
+//!   rule above: what the popover hides stays covered.
 //! * **Bar precedence** (ninth review). iOS draws navigation, tab and bottom tool bars
 //!   above the page content that scrolls under them, and that is the one thing a bar's
 //!   precedence is for. A *system bar* is a raw `NavigationBar`, `TabBar` or `Toolbar` node
@@ -66,6 +71,10 @@
 //!   give way, so a menu's "Delete" over the toolbar's "Compose" took the tap). For any
 //!   target outside a system bar, every point inside the bar is unusable (the bar would
 //!   take the touch).
+//! * **Bars that float** (iOS 27). A bottom `Toolbar` is a container the size of the screen
+//!   or of its sheet there; the bar is the strip its items take ([`floating_bar`]). It also
+//!   takes what the page under it gets up to [`FLOATING_BAR_REACH`] points above it, so such
+//!   a point is unusable for page content scrolled under the bar, and only for that.
 //! * The default point (the centre, or the action's own preferred point) is tried first,
 //!   then a fixed 5 × 5 grid of inset points of the target's frame ([`GRID`]: fractions
 //!   1/6 … 5/6 in each axis, nearest the centre first); the first usable one is used.
@@ -146,6 +155,13 @@ pub const SYSTEM_BAR_MAX_TOP_HEIGHT: f64 = 0.2;
 pub const SYSTEM_BAR_MAX_BOTTOM_HEIGHT: f64 = 0.15;
 /// The height cap is never below this many points (a landscape phone is 440 pt high).
 pub const SYSTEM_BAR_MIN_CAP: f64 = 100.0;
+/// How far above a bar that floats at the bottom edge ([`floating_bar`]) a touch on the page
+/// still goes to the bar, in points. Measured on an iPhone 17 Pro with iOS 27.3 (Settings,
+/// touches sent by XCTest): lost up to 19 points above the bar's container, through from 20;
+/// a touch sent by the hardware interface up to 29. The same project keeps 32 points clear
+/// (<https://github.com/callstack/agent-device/issues/5829>). A tab bar takes nothing above
+/// its frame.
+pub const FLOATING_BAR_REACH: f64 = 32.0;
 /// Page content under a bar sits in a scrollable container at least this share of the
 /// screen's width wide...
 pub const PAGE_MIN_WIDTH: f64 = 0.9;
@@ -330,8 +346,9 @@ fn related(a: &Element, b: &Element, tree: Option<&ScreenTree<'_>>) -> bool {
 /// `size` (ninth review): full width ([`SYSTEM_BAR_MIN_WIDTH`]), anchored to the top or the
 /// bottom edge region ([`SYSTEM_BAR_TOP_REGION`], [`SYSTEM_BAR_BOTTOM_REGION`]) and of
 /// bounded height ([`SYSTEM_BAR_MAX_TOP_HEIGHT`], [`SYSTEM_BAR_MAX_BOTTOM_HEIGHT`], never
-/// below [`SYSTEM_BAR_MIN_CAP`]). A full-screen `Toolbar` is no bar. (Bars inside page
-/// content are never in [`ScreenTree::bars`].)
+/// below [`SYSTEM_BAR_MIN_CAP`]). A full-screen `Toolbar` is no bar by its own frame; what
+/// iOS 27 draws in one is ([`floating_bar`]). (Bars inside page content are never in
+/// [`ScreenTree::bars`].)
 pub fn system_bar(b: &BarNode, size: jarvis_proto::Size) -> Option<(Bar, Edge)> {
     let kind = match b.role {
         Role::NavigationBar => Bar::Navigation,
@@ -346,8 +363,8 @@ pub fn system_bar(b: &BarNode, size: jarvis_proto::Size) -> Option<(Bar, Edge)> 
     let f = b.frame;
     let top = f.y <= SYSTEM_BAR_TOP_REGION * h
         && f.height <= (SYSTEM_BAR_MAX_TOP_HEIGHT * h).max(SYSTEM_BAR_MIN_CAP);
-    let bottom = f.max_y() >= (1.0 - SYSTEM_BAR_BOTTOM_REGION) * h
-        && f.height <= (SYSTEM_BAR_MAX_BOTTOM_HEIGHT * h).max(SYSTEM_BAR_MIN_CAP);
+    let bottom =
+        f.max_y() >= (1.0 - SYSTEM_BAR_BOTTOM_REGION) * h && f.height <= tallest_bottom_bar(h);
     match (top, bottom) {
         (true, false) => Some((kind, Edge::Top)),
         (false, true) => Some((kind, Edge::Bottom)),
@@ -355,6 +372,38 @@ pub fn system_bar(b: &BarNode, size: jarvis_proto::Size) -> Option<(Bar, Edge)> 
         (true, true) => Some((kind, Edge::Bottom)),
         (false, false) => None,
     }
+}
+
+/// Tallest bottom bar on a screen `height` points high.
+pub fn tallest_bottom_bar(height: f64) -> f64 {
+    (SYSTEM_BAR_MAX_BOTTOM_HEIGHT * height).max(SYSTEM_BAR_MIN_CAP)
+}
+
+/// The bar iOS 27 draws in a `Toolbar` that is itself no bar ([`system_bar`]). iOS 26 gave a
+/// bottom tool bar its own frame (Settings: `{{0, 870}, {440, 86}}`); iOS 27 makes the node a
+/// container the size of the screen, or of its sheet, whose `content` floats at the bottom
+/// edge (`{{0, 0}, {440, 956}}` around `{{28, 880}, {384, 48}}`), above the list that scrolls
+/// under it. The bar is the strip from the top of the content to the bottom of the container:
+/// without it every search field at the bottom of a list counted as covered by the row behind
+/// it. `None` when that strip is no bottom bar (content elsewhere, or too tall).
+pub fn floating_bar(
+    toolbar: jarvis_proto::Rect,
+    content: jarvis_proto::Rect,
+    size: jarvis_proto::Size,
+) -> Option<jarvis_proto::Rect> {
+    let strip = jarvis_proto::Rect::new(
+        toolbar.x,
+        content.y,
+        toolbar.width,
+        toolbar.max_y() - content.y,
+    );
+    let bar = BarNode {
+        node: 0,
+        role: Role::Toolbar,
+        frame: strip,
+    };
+    let bottom = matches!(system_bar(&bar, size), Some((_, Edge::Bottom)));
+    (bottom && content.max_y() <= toolbar.max_y()).then_some(strip)
 }
 
 /// The system bars of `screen` (none without a tree), with their kinds and edges.
@@ -396,6 +445,35 @@ pub(crate) fn in_bar_with_back(
             && t.inside(e, b.node)
             && crate::text::tokens(&e.label).iter().any(|w| w == "back")
     })
+}
+
+/// Whether bar `b` is one that floats in a container of its own ([`floating_bar`]): its
+/// drawn node reaches higher than the bar.
+fn floats(b: &BarNode, tree: &ScreenTree<'_>) -> bool {
+    b.role == Role::Toolbar && raw_node(tree, b.node).is_some_and(|n| n.frame.y < b.frame.y)
+}
+
+/// Whether a touch at `p`, just above floating bar `b`, is lost to the bar
+/// ([`FLOATING_BAR_REACH`]): only one meant for page content that scrolls under the bar. A
+/// menu or a sheet the bar opened lies above the bar and takes its own touches.
+fn in_reach(
+    p: Point,
+    b: &BarNode,
+    edge: Edge,
+    target: &Element,
+    screen: &CompactScreen,
+    tree: Option<&ScreenTree<'_>>,
+) -> bool {
+    let f = b.frame;
+    edge == Edge::Bottom
+        && p.y < f.y
+        && p.y >= f.y - FLOATING_BAR_REACH
+        && (f.x..f.max_x()).contains(&p.x)
+        && tree.is_some_and(|t| {
+            floats(b, t)
+                && t.source(target)
+                    .is_some_and(|n| scrolled_under(n, b, edge, screen, t))
+        })
 }
 
 /// The drawn raw node with index `i`, if it is drawn (nodes are in node order).
@@ -579,6 +657,11 @@ fn contests(
             // target's own refined inner control.
             return rule == OccluderRule::LabelledNested && control && !refined_inner(n, target);
         }
+        if n.yields_to
+            .is_some_and(|y| t == y || tree.node_inside(t, y))
+        {
+            return false;
+        }
     }
     // 2. The keyboard: its subtree and the prediction bar's, either order.
     if control || n.keyboard {
@@ -721,9 +804,11 @@ fn blocker_among<'n>(
     let home = bar_of(target, screen, tree).filter(|(h, _)| h.frame.contains(p));
     // A system bar the target is not in takes the point, also where it overlaps the
     // target's own bar (tenth review: two overlapping bars let the tap through).
-    if let Some((_, kind, _)) = system_bars(screen, tree)
-        .find(|(b, _, _)| b.frame.contains(p) && !tree.is_some_and(|t| t.inside(target, b.node)))
-    {
+    // One that floats also takes the points just above it (iOS 27, [`FLOATING_BAR_REACH`]).
+    if let Some((_, kind, _)) = system_bars(screen, tree).find(|(b, _, edge)| {
+        (b.frame.contains(p) || in_reach(p, b, *edge, target, screen, tree))
+            && !tree.is_some_and(|t| t.inside(target, b.node))
+    }) {
         return Some(Blocker::Cover(CoveredBy::Bar(kind)));
     }
     // Inside its bar, a target gives way to everything but page content scrolled under the
@@ -969,8 +1054,9 @@ pub mod reference {
         rule: OccluderRule,
     ) -> Option<CoveredBy> {
         let home = bar_of(target, screen, tree).filter(|(h, _)| h.frame.contains(p));
-        if let Some((_, kind, _)) = system_bars(screen, tree).find(|(b, _, _)| {
-            b.frame.contains(p) && !tree.is_some_and(|t| t.inside(target, b.node))
+        if let Some((_, kind, _)) = system_bars(screen, tree).find(|(b, _, edge)| {
+            (b.frame.contains(p) || in_reach(p, b, *edge, target, screen, tree))
+                && !tree.is_some_and(|t| t.inside(target, b.node))
         }) {
             return Some(CoveredBy::Bar(kind));
         }

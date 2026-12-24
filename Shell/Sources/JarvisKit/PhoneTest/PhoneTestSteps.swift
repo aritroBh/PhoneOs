@@ -12,6 +12,9 @@ extension PhoneTest {
     /// Processor seconds of all threads in any 60 that are safe behind another app, whichever way
     /// iOS counts (it ends an app at 48; docs/research/iphone/cpu-limit.md).
     static let safeProcessorSeconds = 30.0
+    /// The engine's own limit is the same 30. A piece it had begun and the rest of Jarvis come on
+    /// top; more than this means that its rests do not work on this iPhone.
+    static let engineMayUse = 36.0
 
     func body(of id: PhoneTestStepID) async throws {
         switch id {
@@ -78,6 +81,8 @@ extension PhoneTest {
     /// load.
     private func load(threads: Int) async throws -> any PhoneTestLoad {
         if !modelFailed, let model = await ports.model() {
+            load = model
+            model.setInFront(scene != .background)
             do {
                 try await model.prepare(threads: threads)
                 return model
@@ -88,6 +93,7 @@ extension PhoneTest {
                 keep(PhoneTestReading("model", error as? PhoneTestProblem == .tooLittleMemory ? "too_little_memory" : "not_opened"))
             }
         }
+        load = ports.fixedLoad
         try await ports.fixedLoad.prepare(threads: threads)
         return ports.fixedLoad
     }
@@ -112,7 +118,7 @@ extension PhoneTest {
             // Opening a model is work too, and not part of what is measured.
             if behind { try await calmDown(before: 10) }
             let load = try await load(threads: speed.threads)
-            keep(PhoneTestReading("works_with", load.kind))
+            keep([PhoneTestReading("works_with", load.kind)] + load.facts())
             if behind { try await calmDown(before: cost) }
             let before = ports.meters.processorSeconds()
             let done = try await load.work(threads: speed.threads, for: times.speedPiece)
@@ -564,7 +570,10 @@ extension PhoneTest {
         }
     }
 
-    /// Two threads, a quarter of the time: 30 processor seconds in every 60.
+    /// Two threads, a quarter of the time: 30 processor seconds in every 60. The engine rests by
+    /// itself as well. In the last fifth nobody else tells it to, as during a task: does it stay
+    /// under the limit alone? (After minutes at an even pace each of its rests is short, so the
+    /// page is still touched in time.)
     private func work() async throws {
         try await goBehind()
         let threads = 2
@@ -579,9 +588,14 @@ extension PhoneTest {
         var speeds: [Double] = [], heats: [Double] = [], reads: [Double] = []
         var units = 0.0, busy = 0.0, serious: Double?, missedTouches = 0
         var cost = piece.inSeconds * Double(threads)
+        let aloneFrom = load.restsByItself ? times.work.wholeMilliseconds / 5 * 4 : .max
+        var alone = 0.0, rested = 0.0, most = 0.0
         while now() &- began < times.work.wholeMilliseconds {
             let turnBegan = now()
-            try await calmDown(before: cost)
+            // Too much is an answer too: from then on the test holds it back again, before iOS
+            // ends Jarvis.
+            let isAlone = turnBegan &- began >= aloneFrom && most <= Self.engineMayUse
+            if !isAlone { try await calmDown(before: cost) }
             let before = ports.meters.processorSeconds()
             let done = try await load.work(threads: threads, for: piece)
             cost = ports.meters.processorSeconds() - before
@@ -601,7 +615,16 @@ extension PhoneTest {
             case nil: break
             }
             let spent = Duration.milliseconds(Int64(clamping: now() &- turnBegan))
-            if spent < turn { try await stay(turn - spent) }
+            if isAlone {
+                alone += spent.inSeconds
+                rested += done.rested
+                most = max(most, pulse.processor60)
+                keep(PhoneTestReading("engine_60", most), PhoneTestReading("engine_rested_s", rested), PhoneTestReading("engine_alone_s", alone))
+                // Room for the pulse, which counts, and for a touch on "Stop the test".
+                try await pause(.milliseconds(50))
+            } else if spent < turn {
+                try await stay(turn - spent)
+            }
         }
         if busy > 0, speeds.count < 10 {
             speeds.append(units / busy)

@@ -548,6 +548,7 @@ dependencies = [
  "jarvis-skills",
  "jarvis-viewer",
  "jarvis-voice",
+ "jarvis-wake",
  "serde_json",
  "thiserror",
  "uniffi",
@@ -559,6 +560,7 @@ name = "jarvis-fuzz"
 version = "0.0.0"
 dependencies = [
  "jarvis-agent",
+ "jarvis-backup",
  "jarvis-ffi",
  "jarvis-memory",
  "jarvis-observe",
@@ -571,9 +573,11 @@ dependencies = [
  "jarvis-testkit",
  "jarvis-viewer",
  "jarvis-voice",
+ "jarvis-wake",
  "libfuzzer-sys",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -581,6 +585,7 @@ name = "jarvis-llm"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "libc",
  "llama-cpp-sys-2",
  "rustix",
  "thiserror",
@@ -708,6 +713,13 @@ version = "0.1.0"
 dependencies = [
  "jarvis-proto",
  "jarvis-safety",
+]
+
+[[package]]
+name = "jarvis-wake"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]

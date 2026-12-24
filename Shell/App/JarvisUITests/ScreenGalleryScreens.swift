@@ -199,6 +199,13 @@ enum GalleryScreens {
         .then("setup-room", pages: true, .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.room"), .wait("setup.guide.title")),
         .then("setup-model", .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.model"), .wait("model.title")),
         .then("setup-away", pages: true, .tap("setup.page.done"), .gone("model.title"), .tap("setup.fix.away"), .wait("setup.away.title")),
+        .start("setup-runner-again", with: setup("states-3"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
+    ]
+
+    /// What the smallest iPhone pictures too (`ScreenGallerySmallUITests`), by name.
+    static let onSmallPhone: Set<String> = [
+        "ask", "ask-heard", "run-done", "approval-delete", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
+        "apps-details", "control", "connections-used", "controller-pair", "activity", "away-explained",
     ]
 
     /// Every list, in the order of the contact sheet.

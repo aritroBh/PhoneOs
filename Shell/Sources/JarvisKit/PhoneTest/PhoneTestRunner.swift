@@ -374,8 +374,8 @@ public final class PhoneTestRunner: Sendable {
         if error is CancellationError { return .stopped }
         // A command that never left Jarvis says so around the reason.
         return switch ((error as? CommandNotSent)?.underlying ?? error) as? JarvisRunnerError {
-        case .notProvisioned, .unreachable, .unauthenticated: .noRunner
-        case .timedOut: .tookTooLong
+        case .notProvisioned, .unreachable, .turnedAway, .unauthenticated: .noRunner
+        case .timedOut, .busy: .tookTooLong
         case .runnerFailed(let why): why == gone ? .permissionGone : .refused
         case .protocolError, nil: .failed
         }

@@ -67,6 +67,8 @@ struct PhoneTraits: Sendable {
     var soundComesBack = true
     /// There is less free memory than the model needs.
     var model = Model.none
+    /// The engine stays under the limit by itself behind another app.
+    var engineRests = true
     /// Calls of Apple's model behind another app before iOS says no.
     var appleCalls = 7
     /// The silent sound keeps Jarvis running.
@@ -233,6 +235,12 @@ final class TestPhone {
         gauges.state.withLock { $0.processor += threads * seconds }
         stretches.append((gauges.nowMs, seconds, threads, made))
         judgeProcessorTime()
+    }
+
+    /// Processor seconds of all threads in the last 60.
+    var used60: Double {
+        let from = gauges.nowMs - min(gauges.nowMs, 60_000)
+        return stretches.reduce(0) { $1.atMs <= from ? $0 : $0 + $1.perThread * $1.threads }
     }
 
     private func judgeProcessorTime() {
@@ -592,6 +600,14 @@ private final class LifeLoad: PhoneTestLoad, Sendable {
         made = Mutex(kind == "model" ? 1_000_000 : 0)
     }
 
+    /// The model's engine does, as far as it knows where Jarvis is.
+    var restsByItself: Bool { kind == "model" }
+    private let inFront = Mutex(false)
+    func setInFront(_ new: Bool) { inFront.withLock { $0 = new } }
+    func facts() -> [PhoneTestReading] {
+        restsByItself ? [PhoneTestReading("engine_dotprod", true), PhoneTestReading("engine_i8mm", true), PhoneTestReading("engine_accelerate", true)] : []
+    }
+
     func prepare(threads: Int) async throws { if !fits { throw PhoneTestProblem.tooLittleMemory } }
     func finish() async { made.withLock { $0 += 1 } }
 
@@ -600,17 +616,22 @@ private final class LifeLoad: PhoneTestLoad, Sendable {
             guard let life = life(), !life.isDead else { throw CancellationError() }
             let phone = life.phone
             let made = made.withLock { $0 }
-            var left = duration.wholeMilliseconds
+            var left = duration.wholeMilliseconds, rested: UInt64 = 0
+            let rests = restsByItself && phone.traits.engineRests && !inFront.withLock { $0 }
             // In short pieces, so that iOS can end it in the middle.
             while left > 0, !life.isDead {
                 let part = min(left, 200)
+                while rests, !life.isDead, phone.used60 + Double(threads) * Double(part) / 1_000 > 30 {
+                    phone.pass(200)
+                    rested += 200
+                }
                 phone.pass(part)
                 if !life.isDead { phone.computed(threads: Double(threads), seconds: Double(part) / 1_000, made: made) }
                 left -= part
             }
             if life.isDead { throw CancellationError() }
             let speed = 100 * (Double(min(threads, 2)) + 0.3 * Double(max(0, threads - 2))) * (phone.jarvisIsInFront ? 1 : 0.9)
-            return PhoneTestWork(units: speed * duration.inSeconds, seconds: duration.inSeconds)
+            return PhoneTestWork(units: speed * duration.inSeconds, seconds: duration.inSeconds, rested: Double(rested) / 1_000)
         }
     }
 }

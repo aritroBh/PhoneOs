@@ -7,10 +7,10 @@ func mainScreens(_ m: AppModel) -> [Redraws.Screen] {
     [
         ("Root", {
             _ = (m.setup.isFirstRunOpen, m.setup.refusedStarts, m.setupPage, m.askOpenings)
-            _ = (m.skillChoice, m.showingRun, m.showingWorkflowRun, m.awayPhase, m.prompt)
+            _ = (m.skillChoice, m.covers, m.awayPhase, m.prompt)
         }),
         ("Ask", { _ = (m.settingsProblem, m.settingsNeedReview, m.setupError, m.suggestions, m.voiceTranscript, m.isRunning) }),
-        ("Ask's status", { _ = m.live.status }),
+        ("Ask's status", { _ = (m.live.status, m.isStarting) }),
         ("Ask's field", { _ = (m.voiceAvailable, m.voicePhase, m.isRunning, m.askWantsKeyboard, m.unstartedText) }),
         ("Ask's cards", { _ = (m.storageProblems, m.setAsideNotices, m.setup.notice) }),
         ("Skills", { _ = (m.skillList, m.skillIssues, m.appDirectory) }),
@@ -23,7 +23,7 @@ func mainScreens(_ m: AppModel) -> [Redraws.Screen] {
             _ = (m.settings, m.remoteDevices, m.notificationAccess, m.voiceError)
             _ = (m.chosenModelName, m.connectionsDetail, m.setup.shortSummary)
         }),
-        ("Activity", { _ = (m.activity, m.memory, m.promotableFlows) }),
+        ("Activity", { _ = (m.activity, m.memory, m.promotableFlows, m.learnedNames) }),
         ("Run", { _ = (m.live, m.viewerTimeline, m.lastSkill, m.prompt) }),
     ]
 }

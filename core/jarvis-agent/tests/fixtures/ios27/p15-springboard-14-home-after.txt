@@ -1,0 +1,336 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: The Home Screen after the probe: no jiggle mode, the icons in place?
+capture 14 (home-after): the raw tree of com.apple.springboard by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 14: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 324, XCUITest snapshot 267 ms
+types without a core role: Other×244, PageIndicator×1, StatusBar×1
+note: probe round 3 p15-springboard, capture 14: home-after
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 100}}
+      Other(Other) id=Home screen icons {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{880, 0}, {440, 956}} [hidden]
+            Button {{0, 0}, {0, 0}} [hidden]
+              Button "Maps" value="Widget" id=Maps {{29, 92.0}, {180.7, 203.3}}
+                Other(Other) {{31, 94.0}, {176.7, 190.7}}
+                  Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                    Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                      Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                        ScrollView {{31, 94.0}, {176.7, 176.7}}
+                          Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                            Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                              Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                                Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                                  Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                                    Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                                      Other(Other) {{0, 0}, {176.7, 176.7}}
+                                        Other(Other) "Maps" {{0, 0}, {176.7, 176.7}}
+                                          Other(Other) {{0, 0}, {176.7, 176.7}}
+                                            Other(Other) {{0, 0}, {176.7, 176.7}}
+                                              Other(Other) {{0, 0}, {176.7, 176.7}}
+                                                Other(Other) {{-0.0, -0.0}, {176.7, 176.7}}
+                                                  Image "Map" id=NearbyWidgetMapImage {{0, 0}, {176.7, 176.7}}
+                                          Other(Other) "Maps" {{0, 0}, {176.7, 176.7}}
+                                Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                                  Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                                    Other(Other) {{31, 94.0}, {176.7, 176.7}}
+                          Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{31, 237.7}, {176.7, 30}}
+                            Other(Other) {{34, 264.7}, {167.7, 3}}
+                          Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{31, 237.7}, {176.7, 30}}
+                            Other(Other) {{34, 264.7}, {167.7, 3}}
+                  Other(Other) id=label-view {{95.3, 273.7}, {47.3, 19.7}}
+                    Other(Other) {{95.3, 273.7}, {47.3, 19.7}}
+                      Other(Other) {{95.3, 273.7}, {47.3, 19.7}}
+                        Image {{62.8, 239.1}, {113.3, 87.7}}
+                        Image {{95.3, 273.7}, {47.3, 19.7}}
+              Button "Calendar" value="Widget, Stack" id=Calendar {{230.3, 92.0}, {180.7, 203.3}}
+                Other(Other) {{232.3, 94.0}, {176.7, 190.7}}
+                  Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                    Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                      Other(Other) id=widget-stack:<Calendar,News,Photos> {{232.3, 94.0}, {176.7, 176.7}}
+                        ScrollView {{232.3, 94.0}, {176.7, 176.7}}
+                          Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                            Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                              Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                                Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                                  Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                                    Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                                      Other(Other) {{0, 0}, {176.7, 176.7}}
+                                        Other(Other) "Calendar" {{0, 0}, {176.7, 176.7}}
+                                          Other(Other) {{0, 0}, {176.7, 176.7}}
+                                            Other(Other) {{0, 0}, {176.7, 176.7}}
+                                              Other(Other) {{0, 0}, {176.7, 176.7}}
+                                                Other(Other) {{19.3, 19.3}, {127.3, 106}}
+                                                  Other(Other) "THURSDAY, DECEMBER 24" id=iconic-date-header-view {{19.3, 19.3}, {71.7, 53.3}}
+                                                    StaticText "THURSDAY" {{19.3, 19.3}, {71.7, 15.7}}
+                                                    StaticText "24" {{19.3, 32.0}, {40, 40.7}}
+                                                  StaticText "No Events Today" {{19.3, 105.0}, {127.3, 20.3}}
+                                                Other(Other) {{0, 0}, {0, 0}} [hidden]
+                                          Other(Other) "Calendar" {{0, 0}, {176.7, 176.7}}
+                                Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                                  Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                                    Other(Other) {{232.3, 94.0}, {176.7, 176.7}}
+                          Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{232.3, 237.7}, {176.7, 30}}
+                            Other(Other) {{235.3, 264.7}, {108.7, 3}}
+                          Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{232.3, 237.7}, {176.7, 30}}
+                            Other(Other) {{235.3, 264.7}, {108.7, 3}}
+                  Other(Other) id=label-view {{286.3, 273.7}, {68, 19.7}}
+                    Other(Other) {{286.3, 273.7}, {68, 19.7}}
+                      Other(Other) {{286.3, 273.7}, {68, 19.7}}
+                        Image {{253.8, 239.1}, {134, 87.7}}
+                        Image {{286.3, 273.7}, {68, 19.7}}
+              Button "Calendar" value="Thursday, December 24" id=Calendar {{32.7, 309.3}, {72.3, 94.7}}
+                Other(Other) {{35, 311.3}, {68, 82}}
+                  Other(Other) {{35, 311.3}, {68, 68}}
+                    Other(Other) {{35, 311.3}, {68, 68}}
+                      Other(Other) {{35, 311.3}, {68, 68}}
+                  Other(Other) id=label-view {{34.7, 382.3}, {68, 19.7}}
+                    Other(Other) {{34.7, 382.3}, {68, 19.7}}
+                      Other(Other) {{34.7, 382.3}, {68, 19.7}}
+                        Image {{2.2, 347.7}, {134, 87.7}}
+                        Image {{34.7, 382.3}, {68, 19.7}}
+              Button "Photos" id=Photos {{133.7, 309.3}, {72, 94.7}}
+                Other(Other) {{135.7, 311.3}, {68, 82}}
+                  Other(Other) {{135.7, 311.3}, {68, 68}}
+                    Other(Other) {{135.7, 311.3}, {68, 68}}
+                      Other(Other) {{135.7, 311.3}, {68, 68}}
+                  Other(Other) id=label-view {{141.3, 382.3}, {56.3, 19.7}}
+                    Other(Other) {{141.3, 382.3}, {56.3, 19.7}}
+                      Other(Other) {{141.3, 382.3}, {56.3, 19.7}}
+                        Image {{108.8, 347.7}, {122.3, 87.7}}
+                        Image {{141.3, 382.3}, {56.3, 19.7}}
+              Button "Maps" id=Maps {{234.3, 309.3}, {72, 94.7}}
+                Other(Other) {{236.3, 311.3}, {68, 82}}
+                  Other(Other) {{236.3, 311.3}, {68, 68}}
+                    Other(Other) {{236.3, 311.3}, {68, 68}}
+                      Other(Other) {{236.3, 311.3}, {68, 68}}
+                  Other(Other) id=label-view {{246.3, 382.3}, {47.3, 19.7}}
+                    Other(Other) {{246.3, 382.3}, {47.3, 19.7}}
+                      Other(Other) {{246.3, 382.3}, {47.3, 19.7}}
+                        Image {{213.8, 347.7}, {113.3, 87.7}}
+                        Image {{246.3, 382.3}, {47.3, 19.7}}
+              Button "News" id=News {{335, 309.3}, {72, 94.7}}
+                Other(Other) {{337, 311.3}, {68, 82}}
+                  Other(Other) {{337, 311.3}, {68, 68}}
+                    Other(Other) {{337, 311.3}, {68, 68}}
+                      Other(Other) {{337, 311.3}, {68, 68}}
+                  Other(Other) id=label-view {{347, 382.3}, {47.7, 19.7}}
+                    Other(Other) {{347, 382.3}, {47.7, 19.7}}
+                      Other(Other) {{347, 382.3}, {47.7, 19.7}}
+                        Image {{314.5, 347.7}, {113.7, 87.7}}
+                        Image {{347, 382.3}, {47.7, 19.7}}
+              Button "Health" id=Health {{33, 418}, {72, 94.7}}
+                Other(Other) {{35, 420}, {68, 82}}
+                  Other(Other) {{35, 420}, {68, 68}}
+                    Other(Other) {{35, 420}, {68, 68}}
+                      Other(Other) {{35, 420}, {68, 68}}
+                  Other(Other) id=label-view {{42, 491}, {53.7, 19.7}}
+                    Other(Other) {{42, 491}, {53.7, 19.7}}
+                      Other(Other) {{42, 491}, {53.7, 19.7}}
+                        Image {{9.5, 456.4}, {119.7, 87.7}}
+                        Image {{42, 491}, {53.7, 19.7}}
+              Button "Wallet" id=Wallet {{133.7, 418}, {72, 94.7}}
+                Other(Other) {{135.7, 420}, {68, 82}}
+                  Other(Other) {{135.7, 420}, {68, 68}}
+                    Other(Other) {{135.7, 420}, {68, 68}}
+                      Other(Other) {{135.7, 420}, {68, 68}}
+                  Other(Other) id=label-view {{143.7, 491}, {51.7, 19.7}}
+                    Other(Other) {{143.7, 491}, {51.7, 19.7}}
+                      Other(Other) {{143.7, 491}, {51.7, 19.7}}
+                        Image {{111.2, 456.4}, {117.7, 87.7}}
+                        Image {{143.7, 491}, {51.7, 19.7}}
+              Button "Siri" id=Siri {{234.3, 418}, {72, 94.7}}
+                Other(Other) {{236.3, 420}, {68, 82}}
+                  Other(Other) {{236.3, 420}, {68, 68}}
+                    Other(Other) {{236.3, 420}, {68, 68}}
+                      Other(Other) {{236.3, 420}, {68, 68}}
+                  Other(Other) id=label-view {{252.7, 491}, {34.7, 19.7}}
+                    Other(Other) {{252.7, 491}, {34.7, 19.7}}
+                      Other(Other) {{252.7, 491}, {34.7, 19.7}}
+                        Image {{220.2, 456.4}, {100.7, 87.7}}
+                        Image {{252.7, 491}, {34.7, 19.7}}
+              Button "Settings" id=Settings {{335, 418}, {72, 94.7}}
+                Other(Other) {{337, 420}, {68, 82}}
+                  Other(Other) {{337, 420}, {68, 68}}
+                    Other(Other) {{337, 420}, {68, 68}}
+                      Other(Other) {{337, 420}, {68, 68}}
+                  Other(Other) id=label-view {{338.7, 491}, {64, 19.7}}
+                    Other(Other) {{338.7, 491}, {64, 19.7}}
+                      Other(Other) {{338.7, 491}, {64, 19.7}}
+                        Image {{306.2, 456.4}, {130, 87.7}}
+                        Image {{338.7, 491}, {64, 19.7}}
+            Button {{0, 0}, {0, 0}} [hidden]
+              Button "Fitness" id=Fitness {{473, 92}, {72, 94.7}} [hidden]
+                Other(Other) {{475, 94}, {68, 82}} [hidden]
+                  Other(Other) {{475, 94}, {68, 68}} [hidden]
+                    Other(Other) {{475, 94}, {68, 68}} [hidden]
+                  Other(Other) id=label-view {{480, 165}, {57.7, 19.7}} [hidden]
+                    Other(Other) {{480, 165}, {57.7, 19.7}} [hidden]
+                      Other(Other) {{480, 165}, {57.7, 19.7}} [hidden]
+                        Image {{447.5, 130.4}, {123.7, 87.7}} [hidden]
+                        Image {{480, 165}, {57.7, 19.7}} [hidden]
+              Button "Watch" id=Watch {{573.7, 92}, {72, 94.7}} [hidden]
+                Other(Other) {{575.7, 94}, {68, 82}} [hidden]
+                  Other(Other) {{575.7, 94}, {68, 68}} [hidden]
+                    Other(Other) {{575.7, 94}, {68, 68}} [hidden]
+                  Other(Other) id=label-view {{583.3, 165}, {52.3, 19.7}} [hidden]
+                    Other(Other) {{583.3, 165}, {52.3, 19.7}} [hidden]
+                      Other(Other) {{583.3, 165}, {52.3, 19.7}} [hidden]
+                        Image {{550.8, 130.4}, {118.3, 87.7}} [hidden]
+                        Image {{583.3, 165}, {52.3, 19.7}} [hidden]
+              Button "Reminders" id=Reminders {{0, 0}, {0, 0}} [hidden]
+              Button "Files" id=Files {{0, 0}, {0, 0}} [hidden]
+              Button "Preview" id=Preview {{473, 200.7}, {72, 94.7}} [hidden]
+                Other(Other) {{475, 202.7}, {68, 82.0}} [hidden]
+                  Other(Other) {{475, 202.7}, {68, 68.0}} [hidden]
+                    Other(Other) {{475, 202.7}, {68, 68.0}} [hidden]
+                  Other(Other) id=label-view {{478, 273.7}, {61.3, 19.7}} [hidden]
+                    Other(Other) {{478, 273.7}, {61.3, 19.7}} [hidden]
+                      Other(Other) {{478, 273.7}, {61.3, 19.7}} [hidden]
+                        Image {{445.5, 239.1}, {127.3, 87.7}} [hidden]
+                        Image {{478, 273.7}, {61.3, 19.7}} [hidden]
+              Button "Utilities folder" value="2 apps" id=Utilities {{573.7, 200.7}, {72, 94.7}} [hidden]
+                Other(Other) {{575.7, 202.7}, {68, 82.0}} [hidden]
+                  Other(Other) {{575.7, 202.7}, {68, 68.0}} [hidden]
+                    Other(Other) {{575.7, 202.7}, {68, 68.0}} [hidden]
+                      Other(Other) {{575.7, 202.7}, {68, 68.0}} [hidden]
+                        Other(Other) {{587.3, 214.3}, {45, 45}} [hidden]
+                          Other(Other) {{587.3, 214.3}, {45, 45}} [hidden]
+                            Other(Other) {{587.3, 214.3}, {13, 13}} [hidden]
+                            Other(Other) {{603.3, 214.3}, {13, 13}} [hidden]
+                  Other(Other) id=label-view {{579.3, 273.7}, {60, 19.7}} [hidden]
+                    Other(Other) {{579.3, 273.7}, {60, 19.7}} [hidden]
+                      Other(Other) {{579.3, 273.7}, {60, 19.7}} [hidden]
+                        Image {{546.8, 239.1}, {126, 87.7}} [hidden]
+                        Image {{579.3, 273.7}, {60, 19.7}} [hidden]
+              Button "Contacts" id=Contacts {{0, 0}, {0, 0}} [hidden]
+              Button "JarvisUITests-Runner" id=JarvisUITests-Runner {{0, 0}, {0, 0}} [hidden]
+              Button "Jarvis" id=Jarvis {{473, 309.3}, {72, 94.7}} [hidden]
+                Other(Other) {{475, 311.3}, {68, 82}} [hidden]
+                  Other(Other) {{475, 311.3}, {68, 68}} [hidden]
+                    Other(Other) {{475, 311.3}, {68, 68}} [hidden]
+                  Other(Other) id=label-view {{483.3, 382.3}, {50.7, 19.7}} [hidden]
+                    Other(Other) {{483.3, 382.3}, {50.7, 19.7}} [hidden]
+                      Other(Other) {{483.3, 382.3}, {50.7, 19.7}} [hidden]
+                        Image {{450.8, 347.7}, {116.7, 87.7}} [hidden]
+                        Image {{483.3, 382.3}, {50.7, 19.7}} [hidden]
+            Other(Other) "Search" value="Page 1 of 2" id=spotlight-pill {{181, 763.7}, {78, 30}}
+              Other(PageIndicator) value="Page 1 of 2" id=Page control {{181, 763.7}, {78, 35}}
+              Other(Other) id=spotlight-pill {{181, 763.7}, {78, 30}}
+                Other(Other) {{181, 763.7}, {78, 30}}
+                  Image "Search" id=magnifyingglass {{192.7, 773}, {11.3, 10.7}}
+                  StaticText "Search" {{207, 771.3}, {40.3, 14.3}}
+            Other(Other) {{0, 821.7}, {440, 134.3}}
+              Other(Other) {{17, 821.7}, {406, 117.3}}
+                Other(Other) "Dock" {{0, 821.7}, {440, 117.3}}
+                  Other(Other) {{0, 821.7}, {440, 117.3}}
+                  Button "Safari" id=Safari {{136, 844.3}, {72, 72}}
+                    Other(Other) {{138, 846.3}, {68, 68}}
+                      Other(Other) {{138, 846.3}, {68, 68}}
+                        Other(Other) {{138, 846.3}, {68, 68}}
+                          Other(Other) {{138, 846.3}, {68, 68}}
+                  Button "Messages" id=Messages {{232, 844.3}, {72, 72}}
+                    Other(Other) {{234, 846.3}, {68, 68}}
+                      Other(Other) {{234, 846.3}, {68, 68}}
+                        Other(Other) {{234, 846.3}, {68, 68}}
+                          Other(Other) {{234, 846.3}, {68, 68}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.7, 15.0}, {92.7, 34.7}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.3, 14.7}, {93.3, 35.3}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) id=jindo-container-view:1 {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{162.7, 10}, {114.7, 52}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+                Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+        Other(Other) {{221.7, 28}, {9, 9}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(StatusBar) {{0, 0}, {440, 54}}
+      Other(Other) {{0, 0}, {440, 54}}
+        Other(Other) {{0, 0}, {440, 54}}
+          StaticText "8:40 PM" {{70, 21}, {42.3, 23}}
+          Other(Other) "Cellular" value="No signal" {{302, 24}, {22.3, 15}}
+          Other(Other) value="SSID, 3 of 3 Wi-Fi bars" id=3 of 3 Wi-Fi bars {{332.7, 26}, {20.7, 13}}
+            Image "Wi-Fi" id=wifi {{330.3, 23.3}, {25, 18.3}}
+          Other(Other) "100% battery power" value="Not charging" {{361.7, 24.7}, {32.3, 15}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{518, 42.0}, {284, 110.0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {0, 0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}

@@ -1,0 +1,11 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: What does Jarvis's runner (XCUITestPhoneRunner, the code the agent runs) report: Notification Centre (pulled from the top-left edge) up over Settings? Compare with the raw captures next to it.
+capture 07: the runner's own observation 2, of unknown.front.app (the process it chose as the top layer), 1 nodes
+
+observation 2: unknown.front.app
+screen 440x956 pt, keyboard hidden
+nodes 1, XCUITest snapshot 0 ms
+note: Notification Centre is up: this observation holds no screen content, only the application node (nothing of Notification Centre is read; Home dismisses it)
+
+== typed tree (what the core receives) ==
+Application {{0, 0}, {440, 956}}

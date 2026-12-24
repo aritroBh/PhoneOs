@@ -30,6 +30,15 @@ public protocol PhoneRunner: Sendable {
     /// nothing is sent) instead of sending it unchecked. Default `false`.
     var verifiesFrontApp: Bool { get }
 
+    /// `true` when `perform` takes the `GesturePermit` directly before every event it sends to
+    /// the phone. Only then does a permit that nobody took mean that nothing happened. Default
+    /// `false`.
+    var takesGesturePermit: Bool { get }
+
+    /// The bundle id of the app a call of this runner is waiting for now (`nil`: none, or it
+    /// cannot tell). Read from outside while that call hangs, so it must not wait for it.
+    var waitsFor: String? { get }
+
     /// Whether the phone is locked now. `SessionDriver` polls it while the session waits for
     /// an unlock and while it waits for the model or the owner (a lock then interrupts the
     /// wait). Runners that cannot tell return `.unknown` (the default); the driver then
@@ -58,6 +67,12 @@ extension PhoneRunner {
 
     /// Default: the runner may not be able to tell which app is in front.
     public var verifiesFrontApp: Bool { false }
+
+    /// Default: `perform` does not ask before an event.
+    public var takesGesturePermit: Bool { false }
+
+    /// Default: the runner cannot tell.
+    public var waitsFor: String? { nil }
 
     /// Default: the runner cannot tell.
     public func lockState() async throws -> DeviceLockState { .unknown }
@@ -412,14 +427,17 @@ public struct CapturedScreenshot: Sendable, Equatable {
 
 extension RunnerResult {
     /// The result to report for `command` when the lock reading right after it is
-    /// `lockedAfter`. A command that "succeeded" while the phone locked under it most
-    /// likely landed on the lock screen and did nothing, so it is reported as
-    /// `RunnerFailure.deviceLocked`: the core does not trust it and looks again after the
-    /// unlock. Waits and results already marked locked are kept; `.unknown` changes nothing.
+    /// `lockedAfter`. A command that failed on a phone that is locked now was refused by the
+    /// lock: nothing happened, and the core decides again after the unlock. One that was
+    /// carried out stays carried out, wherever it landed. (It was reported as refused too, and
+    /// the core sent it a second time after the unlock: one more glass of water, a switch
+    /// turned back.) The look after it meets the lock, and the core then tells the model that
+    /// the result could not be checked. Waits and results already marked locked are kept;
+    /// `.unknown` changes nothing.
     public func checkedAfterCommand(_ command: RunnerCommand, lockedAfter: DeviceLockState) -> RunnerResult {
-        guard lockedAfter == .locked, failure != .deviceLocked else { return self }
+        guard !ok, lockedAfter == .locked, failure != .deviceLocked else { return self }
         if case .wait = command { return self }
-        return .deviceLocked("the phone locked as \(Transcript.describe(command)) ran; it may not have taken effect")
+        return .deviceLocked("the phone locked before \(Transcript.describe(command)) could run")
     }
 }
 
@@ -432,8 +450,8 @@ extension RunnerResult {
 ///   (`RunnerResult.deviceLocked`, `RunnerFailure.deviceLocked`: nothing ran), so the core
 ///   waits for the unlock, observes again and chooses the action again. `.unknown` or a
 ///   failed read sends the command as before.
-/// - **After**: `RunnerResult.checkedAfterCommand` (a command the phone locked under is
-///   reported as locked). A failed lock read changes nothing.
+/// - **After**: `RunnerResult.checkedAfterCommand` (a command that failed because the phone
+///   locked is reported as locked). A failed lock read changes nothing.
 ///
 /// Waits (`.wait`) are not checked. Observations and lock polls pass through.
 public final class LockCheckingRunner: PhoneRunner {

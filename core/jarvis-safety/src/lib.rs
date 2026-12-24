@@ -14,22 +14,24 @@
 //! app, web site and tool ([`first_use()`], enforced by the agent), `StepByStep` mode, which confirms every
 //! action that [`changes_state`], categories that are never executed
 //! (`Policy::deny_categories`), URL scheme checks (tool arguments included) and budgets.
-//! A **keyword net** reads English labels and nearby text through phrase tables plus a few
+//! A **keyword net** reads labels and nearby text through phrase tables plus a few
 //! app-specific rules to catch common blunders — tapping Pay, Send, Delete or Call, typing
-//! a password — and treats what it cannot read (other scripts, common non-English words
-//! and accented letters on controls, unlabeled or symbol-named buttons, tools without a
-//! spec) as `Unverified`, which asks by default. Untrusted screen text is kept from posing
-//! as prompt structure or leaking obvious secrets into prompts and logs.
+//! a password — in English and, with smaller tables that only add to that, in 26 other
+//! languages ([`languages`]). It treats what it cannot read (other scripts, common
+//! non-English words and accented letters on controls, unlabeled or symbol-named buttons,
+//! tools without a spec) as `Unverified`, which asks by default. Untrusted screen text is
+//! kept from posing as prompt structure or leaking obvious secrets into prompts and logs.
 //!
 //! It does **not** understand what a control really does. In `Guarded` mode, inside an
-//! app the owner has approved, an English-labelled control with no risky word or context
-//! (a "Next" that actually pays) runs without asking; only `StepByStep` closes that gap,
-//! at the cost of a prompt per step. The foreign-word table is small, so many non-English
-//! labels still read as harmless. A link's first use is asked by its site: which app iOS
-//! opens for it (a universal link, another default browser) is not known, and that app's own
-//! first use is asked when Jarvis acts in it. Sanitising breaks known delimiter
-//! and chat-template forms but cannot stop a model from *following* injected prose;
-//! redaction is pattern-based and will miss secrets in unusual formats.
+//! app the owner has approved, a control with no risky word or context (a "Next" that
+//! actually pays) runs without asking; only `StepByStep` closes that gap, at the cost of a
+//! prompt per step. The same holds for a label in Latin letters without accents of a
+//! language that has no table (Finnish "Poista", delete), or whose wording its table lacks.
+//! A link's first use is asked by its site: which app iOS opens for it (a universal link,
+//! another default browser) is not known, and that app's own first use is asked when Jarvis
+//! acts in it. Sanitising breaks known delimiter and chat-template forms but cannot stop a
+//! model from *following* injected prose; redaction is pattern-based and will miss secrets
+//! in unusual formats.
 //!
 //! The real boundary is the operating system: Face ID / passcode prompts, the Apple Pay
 //! sheet, iOS's own call and profile-install confirmations, and the deny list keeping the
@@ -51,6 +53,7 @@ mod flow;
 mod gate;
 pub mod gestures;
 mod hit;
+mod lang;
 mod norm;
 mod phrases;
 mod redact;
@@ -59,6 +62,9 @@ mod sets;
 mod shape;
 #[cfg(test)]
 mod strength;
+/// The tests inside this crate use the screen builder of `tests/strength`, which names it.
+#[cfg(test)]
+extern crate self as jarvis_safety;
 mod text;
 mod validate;
 
@@ -112,13 +118,13 @@ pub use evaluate::{
 pub use first_use::{first_use, first_use_question, link_app, FirstUse};
 pub use flow::{
     copy_control, edit_menu_shape, edit_menu_view, few_actionable, flow_checked, grid_cell,
-    handoff_control, home_menu_row, home_screen_mode, home_view, insert_control, inside_text_input,
-    is_browser, notification_banner, observed_context, observed_places, remote_container,
-    share_sheet_control, spotlight_app_icon, thin_tree, unplaced_target, url_destination,
-    Confinement, EditMenuShape, FlowContext, HomeScreenMode, InputKind, ScreenPlaces, BROWSERS,
-    COVERS_ALL, COVERS_ALL_PREFIX, EDIT_MENU_OS_LABELS, HOME_SCREEN_READ, LOCAL_MENU_ITEMS,
-    MIN_ACTIONABLE, SCREEN_PICTURE, SHARE_SHEET_IDS, SPOTLIGHT, SYSTEM_ALERT, SYSTEM_BROWSER,
-    UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX, UNREADABLE_SCREEN_SUFFIX,
+    handoff_control, home_bound, home_menu_row, home_screen_mode, home_view, insert_control,
+    inside_text_input, is_browser, notification_banner, observed_context, observed_places,
+    remote_container, share_sheet_control, spotlight_app_icon, thin_tree, unplaced_target,
+    url_destination, Confinement, EditMenuShape, FlowContext, HomeScreenMode, InputKind,
+    ScreenPlaces, BROWSERS, COVERS_ALL, COVERS_ALL_PREFIX, EDIT_MENU_OS_LABELS, HOME_SCREEN_READ,
+    LOCAL_MENU_ITEMS, MIN_ACTIONABLE, SCREEN_PICTURE, SHARE_SHEET_IDS, SPOTLIGHT, SYSTEM_ALERT,
+    SYSTEM_BROWSER, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX, UNREADABLE_SCREEN_SUFFIX,
 };
 pub use flow::{picker_node, tool_place, PickerKind, SYSTEM_PICKER_IDS};
 pub use gate::{
@@ -126,9 +132,10 @@ pub use gate::{
     NEVER_REMOTE_APPROVE, TRUSTED_ALLOWED,
 };
 pub use hit::{
-    control_at, cover_near, point_is_clear, system_bar, takes_taps, tap_spot, tap_spot_under, Bar,
-    Covered, CoveredBy, Edge, OccluderRule, PointError, GRID as TAP_GRID, OCCLUDER_RULE,
-    PAGE_MIN_BAR_HEIGHTS, PAGE_MIN_WIDTH, SYSTEM_BAR_BOTTOM_REGION, SYSTEM_BAR_MAX_BOTTOM_HEIGHT,
+    control_at, cover_near, floating_bar, point_is_clear, system_bar, takes_taps,
+    tallest_bottom_bar, tap_spot, tap_spot_under, Bar, Covered, CoveredBy, Edge, OccluderRule,
+    PointError, FLOATING_BAR_REACH, GRID as TAP_GRID, OCCLUDER_RULE, PAGE_MIN_BAR_HEIGHTS,
+    PAGE_MIN_WIDTH, SYSTEM_BAR_BOTTOM_REGION, SYSTEM_BAR_MAX_BOTTOM_HEIGHT,
     SYSTEM_BAR_MAX_TOP_HEIGHT, SYSTEM_BAR_MIN_CAP, SYSTEM_BAR_MIN_WIDTH, SYSTEM_BAR_TOP_REGION,
 };
 /// The implementations faster code replaced, kept so differential tests in other crates can
@@ -146,6 +153,33 @@ pub mod reference {
         screen: &jarvis_proto::CompactScreen,
     ) -> Vec<jarvis_proto::RiskCategory> {
         crate::classify::reading_risks(action, screen)
+    }
+
+    /// What the tables of other languages (`crate::lang`) say a control labelled `text` does,
+    /// and what the same text says to the controls beside it.
+    pub fn language_risks(text: &str) -> (jarvis_proto::RiskCategory, jarvis_proto::RiskCategory) {
+        crate::lang::risks_for_tests(text)
+    }
+
+    /// `f` on this thread without the tables of other languages: what a test compares with to
+    /// show that they only add.
+    pub fn english_only<R>(f: impl FnOnce() -> R) -> R {
+        crate::lang::without_tables(f)
+    }
+
+    /// Every entry of the tables of other languages with its language's code (tests).
+    pub fn language_entries() -> Vec<(&'static str, &'static str)> {
+        crate::lang::entries_for_tests()
+    }
+
+    /// The languages whose table alone gives a control labelled `text` a category (surveys).
+    pub fn languages_reading(text: &str) -> Vec<(&'static str, jarvis_proto::RiskCategory)> {
+        crate::lang::languages_reading(text)
+    }
+
+    /// The meanings the tables of other languages find in `text`, by name (tests, surveys).
+    pub fn language_meanings(text: &str) -> Vec<String> {
+        crate::lang::meanings_for_tests(text)
     }
 
     /// Review pass 36: `text`'s category through the action phrases by its look-alike
@@ -210,6 +244,7 @@ pub mod reference {
         crate::sets::walk_steps()
     }
 }
+pub use lang::languages;
 pub use phrases::{
     identifier_symbol_risk, label_risk, max_risk, AppRule, Phrase, RuleTarget, ACTION_PHRASES,
     APP_PHRASES, APP_RULES, APP_STORE_BUNDLE_ID, COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES,

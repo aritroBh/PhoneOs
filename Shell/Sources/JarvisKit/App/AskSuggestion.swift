@@ -20,6 +20,18 @@ public struct AskSuggestion: Sendable, Equatable {
         return make(tasks, routines: routines, memoryJSON: memoryJSON)
     }
 
+    /// What Ask offers: the owner's own newest tasks, and examples while there are few of them.
+    public static func offered(_ history: [TaskRecord], routines: [MemorySnapshot.LearnedFlow], memoryJSON: String,
+                               count: Int = 3) -> [AskSuggestion] {
+        let own = recent(history, routines: routines, memoryJSON: memoryJSON, count: count)
+        let more = examples.filter { example in !own.contains { $0.task == example } }.prefix(count - own.count)
+        return own + make(Array(more), routines: routines, memoryJSON: memoryJSON)
+    }
+
+    /// One touch starts them, so they only read, or change one thing that is changed back as
+    /// easily, and Apple's own apps are enough for them.
+    static let examples = ["When is my next appointment?", "Turn on Dark Mode", "How much storage is free on this iPhone?"]
+
     /// `tasks` as they are. Whether one is learned the core says, which would use the routine: its
     /// key for "Turn off Wi-Fi" is "disable wifi", so comparing words is wrong more often than right.
     public static func make(_ tasks: [String], routines: [MemorySnapshot.LearnedFlow], memoryJSON: String) -> [AskSuggestion] {

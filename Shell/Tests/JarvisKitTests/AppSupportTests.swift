@@ -388,8 +388,8 @@ struct CoordinatorTests {
                 live.withLock { $0.apply(e) }
             }
         }
-        try await waitUntil { broker.pending != nil }
-        #expect(live.withLock { $0.status } == .needsYou)
+        // The question and the run's state come over two ways, in no order.
+        try await waitUntil { broker.pending != nil && live.withLock { $0.status } == .needsYou }
         run.cancel()
         guard case .finished(_, let result) = try await value(of: run, "the cancelled run to end") else {
             Issue.record("not started")
@@ -500,10 +500,11 @@ struct CoordinatorTests {
             return
         }
         #expect(why.contains(server.baseURL.absoluteString + "/v1/models"))
-        // A server that wants a key is there.
+        // A server that wants a key is there, but no task could use it.
         let locked = try StubHTTPServer { _ in .text("no key", status: 401) }
         defer { locked.stop() }
-        #expect(await ConnectionProbe(timeout: 2).model(locked.baseURL.absoluteString).isReachable)
+        let address = locked.baseURL.absoluteString
+        #expect(await ConnectionProbe(timeout: 2).model(address) == .unreachable("The server at \(address) wants a key, and Jarvis has none to give."))
     }
 }
 

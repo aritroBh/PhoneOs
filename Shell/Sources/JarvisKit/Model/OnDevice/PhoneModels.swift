@@ -76,16 +76,20 @@ public struct PreparedModel: Sendable {
     public let provider: any ModelProvider
     /// The task has ended: a loaded model may be given back.
     public let finish: @Sendable () -> Void
+    /// How long one reply may take, when that is more than the driver allows any model.
+    public let replyLimit: Duration?
 
-    public init(provider: any ModelProvider, finish: @escaping @Sendable () -> Void = {}) {
+    public init(provider: any ModelProvider, finish: @escaping @Sendable () -> Void = {}, replyLimit: Duration? = nil) {
         self.provider = provider
         self.finish = finish
+        self.replyLimit = replyLimit
     }
 }
 
 /// What "Try it" showed.
 public struct ModelTrial: Sendable, Equatable {
-    /// From the request to the whole reply.
+    /// From the request to the whole reply, without the engine's rests (it takes them only
+    /// when Jarvis is behind another app).
     public let milliseconds: Int
     /// The reply as the model wrote it.
     public let reply: String
@@ -129,6 +133,7 @@ public final class PhoneModels {
         self.clock = clock
         library.isInUse = { [runtime] in runtime.isInUse($0) }
         library.letGo = { [runtime] in await runtime.letGo($0) }
+        library.memoryNeed = { [runtime] in try runtime.memoryNeed(path: $0, options: $1) }
     }
 
     /// Where the owner finds all of this.
@@ -136,7 +141,15 @@ public final class PhoneModels {
     /// A live run without this part wired in.
     nonisolated static let notSetUp = ModelUnavailable("This version of Jarvis cannot run models on the phone. Choose a server in \(place).")
 
+    /// Whether Apple's model can be used, asked now and here: for the moment before a task.
     public var appleAvailability: AppleModelAvailability { apple?.availability() ?? .notSupported }
+
+    /// The same for a screen, asked away from the main thread: the first question loads a part
+    /// of iOS and waits for its answer, right when Jarvis comes to the front.
+    public func appleAvailabilityForScreen() async -> AppleModelAvailability {
+        guard let apple else { return .notSupported }
+        return await Task.detached(priority: .userInitiated) { apple.availability() }.value
+    }
 
     /// Why no model file can run in this build or on this phone, whichever it is; nil when
     /// they can.
@@ -202,7 +215,7 @@ public final class PhoneModels {
             }
             do {
                 let provider = try await runtime.lend(model)
-                return PreparedModel(provider: provider, finish: { provider.finish() })
+                return PreparedModel(provider: provider, finish: { provider.finish() }, replyLimit: LocalModelRuntime.replyLimit)
             } catch is WrongModelFile {
                 library.removeWrongFile(id)
                 throw ModelUnavailable("The file of \(model.entry.name) changed on this phone, so Jarvis deleted it. Get it again in \(Self.place).")
@@ -255,7 +268,8 @@ public final class PhoneModels {
             let started = clock.nowMs()
             if let local = prepared.provider as? LocalModelProvider {
                 let reply = try await local.reply(to: request)
-                return .success(ModelTrial(milliseconds: Int(clamping: clock.nowMs() - started), reply: reply.text,
+                let took = clock.nowMs() - started
+                return .success(ModelTrial(milliseconds: Int(clamping: took - min(reply.waitedMs, took)), reply: reply.text,
                                            counts: .init(promptTokens: Int(reply.promptTokens), replyTokens: Int(reply.replyTokens))))
             }
             let reply = try await prepared.provider.generate(request)

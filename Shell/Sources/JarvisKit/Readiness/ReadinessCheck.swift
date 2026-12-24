@@ -30,6 +30,7 @@ public struct ReadinessCheckID: RawRepresentable, Hashable, Sendable, Expressibl
     public static let notifications: Self = "notifications"
     public static let background: Self = "background"
     public static let voice: Self = "voice"
+    public static let connections: Self = "connections"
     public static let localNetwork: Self = "localNetwork"
     public static let away: Self = "away"
 }
@@ -40,7 +41,7 @@ public enum ReadinessUse: Hashable, Sendable {
     case task
     /// Speaking a task.
     case voice
-    /// A native tool inside a task ("calendar").
+    /// Native tools inside a task, by the name their check gives them ("connections").
     case tool(String)
     /// Paired devices reaching this phone.
     case remoteControl
@@ -88,12 +89,25 @@ public struct SetupPage: RawRepresentable, Hashable, Sendable, Identifiable, Exp
     /// The first run, where it was left.
     public static let firstRun: Self = "firstRun"
     public static let runner: Self = "runner"
+    /// For the first start after the installation.
+    public static let runnerFirst: Self = "runnerFirst"
+    /// For a runner that is open and has to be closed first.
+    public static let runnerAgain: Self = "runnerAgain"
+    /// For a runner that another app keeps busy.
+    public static let runnerBusy: Self = "runnerBusy"
     public static let model: Self = "model"
     public static let room: Self = "room"
     public static let installation: Self = "installation"
+    public static let backup: Self = "backup"
     public static let background: Self = "background"
     public static let away: Self = "away"
+    public static let connections: Self = "connections"
     public static let remoteControl: Self = "remoteControl"
+
+    /// The check this page is about (a page about none gives an id without a check).
+    public var check: ReadinessCheckID {
+        [.runnerFirst, .runnerAgain, .runnerBusy].contains(self) ? .runner : ReadinessCheckID(rawValue: rawValue)
+    }
 }
 
 /// The one thing that fixes a check. It happens when the owner taps it, never by itself.

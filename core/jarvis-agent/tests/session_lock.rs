@@ -514,7 +514,8 @@ fn a_question_answered_while_locked_is_kept_an_unanswered_one_is_dropped() {
     )));
     s.step(ev(60, Event::DeviceUnlocked));
     let r = expect_infer(s.step(ev(70, observed(settings_screen()))));
-    assert!(r.user.contains("owner answered: HomeNet"), "{}", r.user);
+    let line = "The owner answered \"Which network?\": HomeNet\n";
+    assert!(r.user.contains(line), "{}", r.user);
     // Not answered before the unlock.
     let mut s = session();
     thinking(&mut s);
@@ -1053,8 +1054,10 @@ fn type_milk() -> String {
     format!(r#"{{"action":"type","element":{idx},"text":"milk","submit":true}}"#)
 }
 
+/// Rule changed (RUN-7): only the wrong end is deleted and typed again. Before, everything
+/// Jarvis had typed was deleted ("ml", two Deletes) and typed again from the start.
 #[test]
-fn dropped_characters_are_deleted_and_typed_once_more_before_submitting() {
+fn the_wrong_end_is_deleted_and_typed_again_before_submitting() {
     let out = type_milk();
     let r = run(
         config(),
@@ -1081,14 +1084,13 @@ fn dropped_characters_are_deleted_and_typed_once_more_before_submitting() {
                 expect: None
             },
             // "ml" arrived: one settle wait and a second look (still "ml", so the value
-            // is stable), then two characters deleted, typed again.
+            // is stable), then the "l" deleted, and the rest typed behind the "m".
             RunnerCommand::Wait {
                 ms: jarvis_agent::TYPING_LOOK_MS
             },
-            del.clone(),
             del,
             RunnerCommand::TypeText {
-                text: "milk".into(),
+                text: "ilk".into(),
                 expect: None
             },
             RunnerCommand::PressKey {
@@ -1101,14 +1103,64 @@ fn dropped_characters_are_deleted_and_typed_once_more_before_submitting() {
     assert!(!r.all_prompt_text().contains("did not arrive"));
 }
 
+/// Rule changed (RUN-14): while more of the text is right after each repair, it goes on.
+/// Before, there was one attempt, and text entry that stops again and again was reported
+/// although it could be finished.
 #[test]
-fn characters_dropped_twice_are_reported_to_the_model_and_never_submitted() {
+fn characters_dropped_twice_are_mended_twice() {
     let out = type_milk();
     let r = run(
         config(),
         "Search for milk",
         MemoryStore::new(),
         dropping_phone(2),
+        Script::model(&[&out, "done()"]),
+    );
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Success,
+        "{}",
+        r.outcome.summary
+    );
+    let typed: Vec<&str> = r
+        .acts
+        .iter()
+        .filter_map(|c| match c {
+            RunnerCommand::TypeText { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(typed, ["milk", "ilk", "lk"]);
+    assert!(r.acts.contains(&RunnerCommand::PressKey {
+        key: Key::Return,
+        expect: None
+    }));
+}
+
+/// A focused search field that changes every word it is given to "ml", however often the
+/// rest is typed (an auto-correction that insists).
+fn insisting_phone() -> Phone {
+    Phone::new(search_screen(true, None), |cmd, s: &Screen| {
+        let mut after = s.clone();
+        match cmd {
+            RunnerCommand::TypeText { .. } => after = search_screen(true, Some("ml")),
+            _ => edit_focused(&mut after, cmd),
+        }
+        Transition::Go(after)
+    })
+}
+
+/// SETUP CHANGED (RUN-14): a field that shows the same wrong text after the repair. (Before:
+/// two typings that dropped characters, which are mended now, see above.) What is claimed is
+/// unchanged: one repair that brings nothing ends it, the model is told, nothing is sent.
+#[test]
+fn text_that_stays_wrong_is_reported_to_the_model_and_never_submitted() {
+    let out = type_milk();
+    let r = run(
+        config(),
+        "Search for milk",
+        MemoryStore::new(),
+        insisting_phone(),
         Script::model(&[&out, r#"{"action":"fail","reason":"typing is broken"}"#]),
     );
     assert_eq!(r.outcome.status, OutcomeStatus::Failed);
@@ -1125,7 +1177,7 @@ fn characters_dropped_twice_are_reported_to_the_model_and_never_submitted() {
         .iter()
         .filter(|c| matches!(c, RunnerCommand::TypeText { .. }))
         .count();
-    assert_eq!(types, 2, "one corrective attempt, no loop");
+    assert_eq!(types, 2, "one repair, no loop");
     let told = r.last_user();
     assert!(
         told.contains(
@@ -1135,6 +1187,8 @@ fn characters_dropped_twice_are_reported_to_the_model_and_never_submitted() {
     );
 }
 
+/// (Before, the last claim looked for "sm.ert", which the field never held; now for the words
+/// that would quote the field.)
 #[test]
 fn a_mangled_personal_value_is_not_echoed_to_the_model() {
     let mut memory = MemoryStore::new();
@@ -1145,7 +1199,7 @@ fn a_mangled_personal_value_is_not_echoed_to_the_model() {
         config(),
         "Enter my email",
         memory,
-        dropping_phone(2),
+        insisting_phone(),
         Script::model(&[&out, "fail()"]),
     );
     let told = r.last_user();
@@ -1154,8 +1208,8 @@ fn a_mangled_personal_value_is_not_echoed_to_the_model() {
         "{told}"
     );
     assert!(
-        !r.all_prompt_text().contains("sm.ert"),
-        "no fragment of the value"
+        !r.all_prompt_text().contains("the field shows"),
+        "no fragment of the value: {told}"
     );
 }
 
@@ -1176,4 +1230,57 @@ fn intact_typing_adds_no_effects_without_submit() {
         names,
         ["observe", "infer", "act", "observe", "infer", "finished"]
     );
+}
+
+// ---------------------------------------------------------------------------------------
+// The action is what locks the phone (review finding TAP-10).
+// ---------------------------------------------------------------------------------------
+
+/// Taps the same tile over and over, whatever the prompt says, on a phone that this tap locks
+/// and whose owner always unlocks it. `answer`: what the runner says to such a tap. Returns
+/// how often the tap was sent and how the task ended.
+fn taps_on_a_tile_that_locks(answer: &RunnerResult) -> (usize, jarvis_proto::Outcome) {
+    let mut s = session();
+    let (mut now, mut taps, mut locked) = (10u64, 0usize, false);
+    let mut effect = s.step(ev(now, Event::Start));
+    // Far more than any limit of the session allows.
+    for _ in 0..20_000 {
+        now += 100;
+        let event = match &effect {
+            Effect::Observe { .. } if locked => locked_observation(),
+            Effect::Observe { .. } => observed(settings_screen()),
+            Effect::Infer(_) => {
+                now += 3_000;
+                model(TAP_WIFI_CELL)
+            }
+            Effect::Act(RunnerCommand::Wait { .. }) => Event::ActResult(RunnerResult::ok()),
+            Effect::Act(_) => {
+                taps += 1;
+                locked = true;
+                Event::ActResult(answer.clone())
+            }
+            Effect::AwaitUnlock { .. } => {
+                now += 5_000;
+                locked = false;
+                Event::DeviceUnlocked
+            }
+            Effect::Finished(o) => return (taps, o.clone()),
+            other => panic!("{other:?}"),
+        };
+        effect = s.step(ev(now, event));
+    }
+    panic!("the task did not end after {taps} taps");
+}
+
+#[test]
+fn a_tap_that_locks_the_phone_is_not_repeated_after_every_unlock() {
+    for (name, answer) in [
+        ("done", RunnerResult::ok()),
+        ("no answer", RunnerResult::unanswered("timed out")),
+        ("refused, locked", RunnerResult::device_locked()),
+    ] {
+        let (taps, outcome) = taps_on_a_tile_that_locks(&answer);
+        assert!(taps <= 3, "{name}: the phone was locked {taps} times");
+        assert!(outcome.summary.starts_with("Stuck"), "{name}: {outcome:?}");
+    }
 }

@@ -132,9 +132,32 @@ public enum KnownApps {
         AppInfo(bundleId: NativeToolSpecs.shortcutsApp, name: "Shortcuts"),
     ]
 
+    /// Other places of iOS a task can come through: only for their names, where a past task, a
+    /// skill or a question would otherwise show an id. Jarvis does not open them by name.
+    static let elsewhere: [AppInfo] = [
+        AppInfo(bundleId: "com.apple.springboard", name: "Home Screen"),
+        AppInfo(bundleId: "com.apple.AppStore", name: "App Store"),
+        AppInfo(bundleId: "com.apple.calculator", name: "Calculator"),
+        AppInfo(bundleId: "com.apple.camera", name: "Camera"),
+        AppInfo(bundleId: "com.apple.compass", name: "Compass"),
+        AppInfo(bundleId: "com.apple.facetime", name: "FaceTime"),
+        AppInfo(bundleId: "com.apple.findmy", name: "Find My"),
+        AppInfo(bundleId: "com.apple.Health", name: "Health"),
+        AppInfo(bundleId: "com.apple.Home", name: "Home"),
+        AppInfo(bundleId: "com.apple.iBooks", name: "Books"),
+        AppInfo(bundleId: "com.apple.news", name: "News"),
+        AppInfo(bundleId: "com.apple.podcasts", name: "Podcasts"),
+        AppInfo(bundleId: "com.apple.stocks", name: "Stocks"),
+        AppInfo(bundleId: "com.apple.tips", name: "Tips"),
+        AppInfo(bundleId: "com.apple.Translate", name: "Translate"),
+        AppInfo(bundleId: "com.apple.tv", name: "TV"),
+        AppInfo(bundleId: "com.apple.VoiceMemos", name: "Voice Memos"),
+        AppInfo(bundleId: "com.apple.weather", name: "Weather"),
+    ]
+
     /// The display name of an app Jarvis knows.
     public static func name(of bundleId: String) -> String? {
-        (common + ofTools).first { $0.bundleId == bundleId }?.name
+        (common + ofTools + elsewhere).first { $0.bundleId == bundleId }?.name
     }
 }
 
@@ -206,6 +229,8 @@ public final class JarvisCoordinator: Sendable {
     public let approvalFrames: ApprovalFrameStore
     /// Test seam: the runner of a demo run (default `DemoPhone(delay:lockedPolls:)`).
     private let demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?
+    /// Test seam: the model of a demo run for the task's text (default `ScriptedModel`).
+    private let demoModel: (@Sendable (String) -> any ModelProvider)?
     /// Jarvis's own runner for a live run with `JarvisSettings.runnerKind == .jarvis`: the
     /// app passes a factory building `JarvisRunnerClient` over its loopback connector;
     /// `nil` from it (or no factory) means no runner key is set up, and the run does not
@@ -247,7 +272,8 @@ public final class JarvisCoordinator: Sendable {
         )
     }
 
-    /// The designated initialiser; `demoRunner` replaces the demo phone (tests).
+    /// The designated initialiser; `demoRunner` and `demoModel` replace the demo phone and its
+    /// model (tests).
     init(
         paths: JarvisPaths,
         selection: BackendSelection,
@@ -262,6 +288,7 @@ public final class JarvisCoordinator: Sendable {
         viewerFrames: ViewerFrameStore,
         approvalFrames: ApprovalFrameStore,
         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?,
+        demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
         jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil,
         phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)? = nil,
         files: any FileLayer = DiskFiles()
@@ -272,6 +299,7 @@ public final class JarvisCoordinator: Sendable {
         self.phoneModel = phoneModel
         self.approvalFrames = approvalFrames
         self.demoRunner = demoRunner
+        self.demoModel = demoModel
         self.jarvisRunner = jarvisRunner
         self.viewerFrames = viewerFrames
         self.selection = selection
@@ -364,7 +392,8 @@ public final class JarvisCoordinator: Sendable {
     /// Runs `text` to the end, under `skill` when given (from `WorkflowLibrary.resolve`,
     /// `SkillLibrary.context(…)`; the core puts its guidance in the prompt and, when
     /// confined, refuses actions outside its apps). `origin` only tags the history record.
-    /// `onEvent` is called from the driver's context.
+    /// `beforeLeaving` is waited for before the first thing that can bring another app to the
+    /// front. `onEvent` is called from the driver's context.
     ///
     /// Apps call this through `TaskCenter.start`, the one entry every request takes (Ask,
     /// Siri, Run now, a workflow step, a paired device), so all of them get the same policy,
@@ -376,6 +405,7 @@ public final class JarvisCoordinator: Sendable {
         origin: TaskOrigin = .owner,
         human: any HumanGate,
         attention: any OwnerAttention = NoOwnerAttention(),
+        beforeLeaving: (@Sendable () async -> Void)? = nil,
         onEvent: @escaping @Sendable (RunEvent) -> Void
     ) async -> TaskRunOutcome {
         // Fifteenth review (R2): a task a paired device asked for is not the owner's words for
@@ -389,12 +419,13 @@ public final class JarvisCoordinator: Sendable {
         // Gives a model on this phone back when the task has ended, however it ends.
         var finishModel: @Sendable () -> Void = {}
         defer { finishModel() }
+        var replyLimit: Duration?
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
                 ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture,
                              page: text == TryIt.task ? .general : .home)
-            baseModel = ScriptedModel(steps: Self.demoScript(for: text))
+            baseModel = demoModel?(text) ?? ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
             do {
@@ -408,6 +439,7 @@ public final class JarvisCoordinator: Sendable {
                     let prepared = try await phoneModel(settings)
                     baseModel = prepared.provider
                     finishModel = prepared.finish
+                    replyLimit = prepared.replyLimit
                 }
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
                 if let system = try? systemPrompt(vision: baseModel.capabilities.supportsVision) {
@@ -491,11 +523,12 @@ public final class JarvisCoordinator: Sendable {
         let deps = DriverDependencies(
             runner: runner, model: model, tools: tools, human: human, memory: memory, screenshots: screenshots,
             attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames,
-            onUpdate: { line.yield(.update($0)) }
+            onUpdate: { line.yield(.update($0)) }, beforeLeaving: beforeLeaving
         )
         var configuration = self.configuration
         configuration.viewerScreenshots = settings.liveViewScreenshots
         configuration.approvalScreenshots = settings.approvalScreenshots
+        if let replyLimit { configuration.inferTimeout = max(configuration.inferTimeout, replyLimit) }
         let driver: SessionDriver
         switch await Self.startDriver(memoryJSON: memoryJSON, memory: memory, make: {
             try SessionDriver(config: config, task: task, memoryJSON: $0, dependencies: deps, configuration: configuration)
@@ -622,10 +655,11 @@ public struct ConnectionProbe: Sendable {
     }
 
     /// OpenAI-compatible servers list models at `/v1/models`, beside the endpoint the model
-    /// calls use. 404 there means that a server answers but not one that a task can use, so
-    /// it counts as not reachable; any other status counts.
+    /// calls use. 404 there means that a server answers but not one that a task can use, and
+    /// 401 and 403 that it wants a key, which the settings have no place for: every task would
+    /// fail, so they count as not reachable. Any other status counts.
     public func model(_ baseURL: String) async -> ConnectionStatus {
-        await probe(baseURL, what: "model", refused: [404]) { ModelEndpoint.url($0, "/v1/models") }
+        await probe(baseURL, what: "model", refused: [401, 403, 404]) { ModelEndpoint.url($0, "/v1/models") }
     }
 
     private func probe(
@@ -640,7 +674,9 @@ public struct ConnectionProbe: Sendable {
         do {
             let (_, response) = try await transport.send(request)
             guard !refused.contains(response.statusCode) else {
-                return .unreachable("Something answers at \(base), but there is no \(what) at \(url.absoluteString).")
+                return .unreachable(response.statusCode == 404
+                    ? "Something answers at \(base), but there is no \(what) at \(url.absoluteString)."
+                    : "The server at \(base) wants a key, and Jarvis has none to give.")
             }
             return .reachable("The \(what) answers.")
         } catch {

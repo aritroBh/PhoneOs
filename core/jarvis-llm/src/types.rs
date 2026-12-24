@@ -201,6 +201,10 @@ pub struct Reply {
     pub reply_ms: u64,
     /// Milliseconds waited in both because of a [`CpuLimit`].
     pub waited_ms: u64,
+    /// How often the process had to wait for storage meanwhile because a page was not in
+    /// memory. Hundreds in every reply mean that the system takes the mapped weights away
+    /// because memory is short; a model is then many times slower.
+    pub page_reads: u64,
     /// Why the reply ended.
     pub stop: Stop,
 }
@@ -246,4 +250,20 @@ pub enum LlmError {
         /// What happened.
         reason: String,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mapped_weights_do_not_count_against_the_limit() {
+        let need = MemoryNeed {
+            mapped_bytes: 1_000,
+            repacked_bytes: 200,
+            context_bytes: 30,
+            working_bytes: 4,
+        };
+        assert_eq!(need.counted_bytes(), 234);
+    }
 }

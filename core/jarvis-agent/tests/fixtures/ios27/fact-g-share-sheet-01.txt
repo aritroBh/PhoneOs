@@ -1,0 +1,94 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+observation 1: dev.jarvis.app
+screen 440x956 pt, keyboard hidden
+nodes 85, XCUITest snapshot 273 ms
+types without a core role: Other×53
+note: fact probe fact-g-share-sheet, capture 01: share sheet as presented (Jarvis)
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Jarvis" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) "dismiss popup" id=PopoverDismissRegion {{0, 0}, {440, 956}}
+      Sheet {{9, 575.3}, {422, 371.7}}
+        Other(Other) {{9, 575.3}, {422, 371.7}}
+          Other(Other) {{9, 575.3}, {422, 371.7}}
+            Other(Other) {{9, 575.3}, {422, 371.7}}
+              Other(Other) {{9, 575.3}, {422, 371.7}}
+                Other(Other) {{9, 575.3}, {422, 371.7}}
+                  Other(Other) {{9, 575.3}, {0, 0}} [hidden]
+                    Other(Other) {{9, 575.3}, {422, 371.7}}
+                      Other(Other) {{9, 575.3}, {422, 371.7}}
+                        Other(Other) {{9, 575.3}, {422, 371.7}}
+                          Other(Other) {{9, 575.3}, {422, 371.7}}
+                            Other(Other) id=ActivityListView {{9, 575.3}, {422, 371.7}}
+                              Other(Other) id=ShareSheet.RemoteContainerView {{9, 575.3}, {422, 371.7}}
+                                Other(Other) {{9, 575.3}, {422, 371.7}}
+                                  Other(Other) {{9, 575.3}, {422, 371.7}}
+                                    Other(Other) {{0, 0}, {422, 371.7}}
+                                      Other(Other) {{0, 0}, {422, 371.7}}
+                                        Other(Other) {{0, 0}, {422, 371.7}}
+                                          Other(Other) {{0, 0}, {422, 371.7}}
+                                            Other(Other) {{0, 0}, {422, 371.7}}
+                                              NavigationBar id=UIActivityContentView {{0, 0}, {422, 115.3}}
+                                                Image "safari" id=safari {{35.3, 35.3}, {64, 64}}
+                                                Other(Other) "127.0.0.1" id=LP.CaptionBar.BottomCaption {{114.3, 57.3}, {272.3, 20}}
+                                              Other(Other) {{0, 0}, {422, 371.7}}
+                                                Other(Other) {{0, 0}, {422, 371.7}}
+                                                  Other(Other) id=shareSheet.activity.contentView {{0, 0}, {422, 371.7}}
+                                                    CollectionView id=activityCollectionView {{0, 0}, {422, 371.7}}
+                                                      Other(Other) {{0, 0}, {422, 371.7}}
+                                                        Other(Other) {{0, 0}, {422, 155.3}}
+                                                      Other(Other) {{0, 0}, {422, 371.7}}
+                                                      ScrollView {{27.3, 115.3}, {367.3, 121.0}}
+                                                        Cell "Reminders" id=shareCell {{27.3, 115.3}, {82, 120.3}}
+                                                          Other(Other) {{27.3, 115.3}, {82, 120.3}}
+                                                            Other(Other) {{27.3, 205.3}, {82, 14.3}}
+                                                              StaticText "Reminders" id=cellTitleLabel {{27.3, 205.3}, {82, 14.3}}
+                                                              StaticText "Apple Inc" id=cellTitleLabel {{27.3, 205.3}, {32.7, 30.3}}
+                                                              Other(Other) {{27.3, 205.3}, {82, 14.3}}
+                                                            Image id=activityImageView {{35.3, 131.3}, {66, 66}}
+                                                        Cell "More" id=shareCell {{122.7, 115.3}, {82.0, 120.3}}
+                                                          Other(Other) {{122.7, 115.3}, {82.0, 120.3}}
+                                                            Other(Other) {{122.7, 205.3}, {82.0, 14.3}}
+                                                              StaticText "More" id=cellTitleLabel {{122.7, 205.3}, {82.0, 14.3}}
+                                                              StaticText "Apple Inc" id=cellTitleLabel {{122.7, 205.3}, {32.7, 30.3}}
+                                                              Other(Other) {{122.7, 205.3}, {82.0, 14.3}}
+                                                            Image id=activityImageView {{130.7, 131.3}, {66, 66}}
+                                                      Cell "Copy" id=actionGroupCell {{27.3, 237.3}, {82, 134.3}}
+                                                        Other(Other) {{27.3, 237.3}, {82, 134.3}}
+                                                          Other(Other) {{35.3, 253.3}, {66, 66}}
+                                                          Image "copy" id=activityImageView {{52.3, 267.3}, {32, 38}}
+                                                          Other(Other) {{27.3, 325.3}, {82, 14.3}}
+                                                            StaticText "Copy" id=cellTitleLabel {{27.3, 325.3}, {82, 14.3}}
+                                                            StaticText "Apple Inc" id=cellTitleLabel {{27.3, 325.3}, {32.7, 30.3}}
+                                                            Other(Other) {{27.3, 325.3}, {82, 14.3}}
+                                                      Other(Other) id=collectionView.footerView {{35.3, 236.3}, {351.3, 1}}
+                                                      Cell "Save Image" id=actionGroupCell {{122.7, 237.3}, {82, 134.3}}
+                                                        Other(Other) {{122.7, 237.3}, {82, 134.3}}
+                                                          Other(Other) {{130.7, 253.3}, {66, 66}}
+                                                          Image "download" id=activityImageView {{147.7, 266.7}, {32, 35.7}}
+                                                          Other(Other) {{122.7, 325.3}, {82, 14.3}}
+                                                            StaticText "Save Image" id=cellTitleLabel {{122.7, 325.3}, {82, 14.3}}
+                                                            StaticText "Apple Inc" id=cellTitleLabel {{122.7, 325.3}, {32.7, 30.3}}
+                                                            Other(Other) {{122.7, 325.3}, {82, 14.3}}
+                                                      Cell "Assign to Contact" id=actionGroupCell {{218, 237.3}, {82, 134.3}}
+                                                        Other(Other) {{218, 237.3}, {82, 134.3}}
+                                                          Other(Other) {{226, 253.3}, {66, 66}}
+                                                          Image "account" id=activityImageView {{243, 270.3}, {32, 32}}
+                                                          Other(Other) {{218, 325.3}, {82, 30.3}}
+                                                            StaticText "Assign to Contact" id=cellTitleLabel {{218, 325.3}, {82, 30.3}}
+                                                            StaticText "Apple Inc" id=cellTitleLabel {{218, 325.3}, {32.7, 30.3}}
+                                                            Other(Other) {{218, 325.3}, {82, 30.3}}
+                                                      Cell "View More" id=actionGroupCell {{313.3, 237.3}, {82, 134.3}}
+                                                        Other(Other) {{313.3, 237.3}, {82, 134.3}}
+                                                          Other(Other) {{321.3, 253.3}, {66, 66}}
+                                                          Image "go down" id=activityImageView {{338.3, 277.3}, {32, 19}}
+                                                          Other(Other) {{313.3, 325.3}, {82, 14.3}}
+                                                            StaticText "View More" id=cellTitleLabel {{313.3, 325.3}, {82, 14.3}}
+                                                            StaticText "Apple Inc" id=cellTitleLabel {{313.3, 325.3}, {32.7, 30.3}}
+                                                            Other(Other) {{313.3, 325.3}, {82, 14.3}}
+                                                    Other(Other) {{35.3, 115.3}, {351.3, 1}}
+                                              Toolbar "Toolbar" id=Toolbar {{0, 0}, {422, 371.7}}
+                                                Other(Other) {{0, 0}, {422, 371.7}}

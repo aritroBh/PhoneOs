@@ -1,0 +1,36 @@
+== p6a-safari-page-07-js-confirm-tree
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Probe confirm text" @ 20,412 400x54 no point
+[2] Button "Cancel" @ 297,466 53x33
+[3] Button "OK" @ 370,466 30x33
+[4] Button "Back" (disabled) @ 34,874 48x48
+[5] Button "Page Menu" @ 90,874 48x48
+[6] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[7] Button "refresh" @ 319,887 18x22
+[8] Button "Tabs" @ 358,874 48x48
+
+== p6a-safari-page-10-js-prompt-tree
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Probe prompt text" @ 20,386 400x54 no point
+[2] TextField value="x" @ 40,440 360x36
+[3] Button "Cancel" @ 297,492 53x33
+[4] Button "OK" @ 370,492 30x33
+[5] Button "Back" (disabled) @ 34,874 48x48
+[6] Button "Page Menu" @ 90,874 48x48
+[7] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[8] Button "refresh" @ 319,887 18x22
+[9] Button "Tabs" @ 358,874 48x48
+
+== p6b-safari-inputs-13-basic-auth-tree
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted." @ 20,353 400x84 no point
+[2] TextField "User Name" @ 40,437 360x36
+[3] SecureTextField "Password" @ 40,473 360x35
+[4] Button "Cancel" @ 273,524 53x33
+[5] Button "Sign In" @ 346,524 54x33
+[6] Button "Back" (disabled) @ 34,874 48x48
+[7] Button "Page Menu" @ 90,874 48x48
+[8] TextField "Address" value="Sign in to website" @ 151,888 138x20
+[9] Button "Close" @ 319,888 18x20
+[10] Button "Tabs" @ 358,874 48x48
+

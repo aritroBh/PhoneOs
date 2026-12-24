@@ -97,7 +97,7 @@ struct PhoneModelsRefusalTests {
         h.settings = before.settings
         #expect(h.library.state() == .installed)
         #expect(h.refusal == "Small cannot run on this iPhone. It needs 1 MB of memory, and iOS leaves Jarvis 0 MB for a model. "
-            + "Installed with Xcode or iloader, Jarvis gets more, and it would fit. Choose a smaller model in Control, On-device model.")
+            + "Choose a smaller model in Control, On-device model.")
         await #expect(throws: ModelUnavailable.self) { _ = try await h.models.prepare(h.settings) }
         #expect(h.engine.opens == 0)
     }
@@ -123,6 +123,20 @@ struct PhoneModelsRefusalTests {
         h.settings.modelBackend = .openAICompatible
         #expect(h.refusal == nil)
         #expect(h.models.status(for: h.settings) == nil, "a server has to be asked over the network")
+    }
+
+    @Test("the model screen's look at Apple's model does not hold up the main thread; before a task it is asked anew")
+    func appleForTheScreen() async throws {
+        let h = PhoneHarness("phone-apple-screen", apple: .notReady)
+        defer { h.cleanUp() }
+        #expect(await h.models.appleAvailabilityForScreen() == .notReady)
+        #expect(h.apple.askedOnMain.withLock { $0 } == [false])
+        h.apple.now.withLock { $0 = .available }
+        h.settings.modelBackend = .apple
+        #expect(h.refusal == nil)
+        #expect(h.apple.askedOnMain.withLock { $0 } == [false, true])
+        let without = PhoneModels(library: h.library.library, runtime: h.runtime)
+        #expect(await without.appleAvailabilityForScreen() == .notSupported)
     }
 
     @Test("a build without the engine says so instead of offering what it cannot run")
@@ -234,6 +248,12 @@ struct TryItTests {
         #expect(trial.milliseconds == 4_230)
         #expect(trial.summary == "Replied in 4.2 s \u{00B7} read 700 tokens, wrote 20")
         #expect(!h.runtime.isInUse("small") && !h.models.isTrying)
+
+        // Behind another app the engine rests in between: that says nothing about the model.
+        h.engine.state.withLock { $0.waitedMs = 3_000 }
+        #expect(try await h.models.tryIt(h.settings, isBusy: false) { throw WaitTimeout() }.get().milliseconds == 1_230)
+        h.engine.state.withLock { $0.waitedMs = 9_000 }
+        #expect(try await h.models.tryIt(h.settings, isBusy: false) { throw WaitTimeout() }.get().milliseconds == 0)
     }
 
     @Test("not while a task runs; a failure is a sentence; a server is asked like any other")
@@ -387,7 +407,7 @@ struct GuidedSchemaTests {
 @MainActor
 struct ModelTaskTests {
     /// Reads the demo phone's screen like a model and turns Wi-Fi off.
-    private static let wifiOff: FakeEngine.Answer = { request in
+    private nonisolated static let wifiOff: FakeEngine.Answer = { request in
         let screen = PromptScreen(prompt: request.user)
         if let sw = ElementQuery("Wi-Fi", match: .exact, roles: ["Switch"], isOn: true).find(in: screen) { return tapJSON(sw.index) }
         if let cell = elementIndex(request.user, role: "Cell", label: "Wi-Fi") { return tapJSON(cell) }
@@ -396,11 +416,12 @@ struct ModelTaskTests {
 
     /// A live run whose runner is the demo phone and whose model is `h`'s.
     /// Keep the owner: it answers only while it lives.
-    private func center(_ h: PhoneHarness, _ phone: DemoPhone) -> (TaskCenter, ScriptedOwner) {
+    private func center(_ h: PhoneHarness, _ phone: DemoPhone,
+                        driver: DriverConfiguration = DriverConfiguration()) -> (TaskCenter, ScriptedOwner) {
         let owner = ScriptedOwner(ScriptedOwner.Rules())
         h.settings.runnerKind = .jarvis
         let coordinator = JarvisCoordinator(
-            paths: JarvisPaths(directory: h.library.directory), selection: .live, jarvisRunner: { phone },
+            paths: JarvisPaths(directory: h.library.directory), selection: .live, configuration: driver, jarvisRunner: { phone },
             phoneModel: { [models = h.models] settings in try await models.prepare(settings) }
         )
         let center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { h.settings }, modelProblem: { h.refusal })
@@ -428,6 +449,30 @@ struct ModelTaskTests {
         #expect(h.engine.opens == 1)
         #expect(!h.runtime.isInUse("small"))
         #expect(h.engine.alive == 1, "not kept for the next task")
+    }
+
+    @Test("a reply of a model on the phone may take longer than the driver allows others: the engine rests behind another app")
+    func slowReplies() async throws {
+        // Every reply takes four times what the driver allows a model by itself. (Before, each
+        // was given up at that, and the task failed.)
+        let allowed = Duration.milliseconds(50)
+        let h = PhoneHarness("task-slow") { request in
+            usleep(200_000)
+            return try Self.wifiOff(request)
+        }
+        defer { h.cleanUp() }
+        try await h.install()
+        let phone = DemoPhone()
+        let (center, owner) = center(h, phone, driver: DriverConfiguration(inferTimeout: allowed))
+        let outcome = try await value(of: try center.start("Turn off Wi-Fi").get(), "the task")
+        withExtendedLifetime(owner) {}
+        guard case .finished(_, let result) = outcome else {
+            Issue.record("not started: \(outcome)")
+            return
+        }
+        #expect(result.outcome.status == .success, "\(result.outcome.summary)")
+        #expect(h.engine.state.withLock { $0.stops } == 0 && h.engine.requests.count == result.modelCalls)
+        #expect(DriverConfiguration().inferTimeout < LocalModelRuntime.replyLimit)
     }
 
     @Test("without a model a task is refused before anything happens")
