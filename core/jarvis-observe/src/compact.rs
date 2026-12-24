@@ -54,6 +54,7 @@ use jarvis_safety::{floating_bar, system_bar, takes_taps, tallest_bottom_bar};
 use crate::digest::is_scroll_indicator;
 use crate::fingerprint::{identity_key, FingerprintAssigner};
 use crate::layout::{addr, Layout, Quiet, RawIndex};
+use crate::yields::Yields;
 
 /// Levels below the root read (`jarvis_proto::MAX_TREE_DEPTH`, the one bound; review pass
 /// 30: the intakes allowed 200 and 256 while the walks stopped at 160, silently). A deeper node is
@@ -144,7 +145,7 @@ fn non_empty(s: &Option<String>) -> Option<String> {
 
 /// Whether `node` is secure (flag or role): its value is never hashed, so it is never
 /// copied anywhere into the compact screen, whatever its role.
-fn is_secure(node: &UiNode) -> bool {
+pub(crate) fn is_secure(node: &UiNode) -> bool {
     node.secure || node.role == Role::SecureTextField
 }
 
@@ -939,7 +940,7 @@ fn corner_key(keyboard: &UiNode) -> Option<ReturnKey> {
     })
 }
 
-fn round(f: &Rect) -> [i64; 4] {
+pub(crate) fn round(f: &Rect) -> [i64; 4] {
     // Float to int saturates; frames are small screen coordinates.
     [f.x, f.y, f.width, f.height].map(|v| v.round() as i64)
 }
@@ -1141,10 +1142,12 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     // Probe run 134: the raw subtree ranges of the remote containers (`remote_container`),
     // disjoint once nested ones are folded into their outer one.
     let mut remote: Vec<(u32, u32)> = Vec::new();
+    let mut yields = Yields::new(&index, screen);
     layout.walk(&screen.root, |node, v| {
         let Some(&i) = index.by_addr.get(&addr(node)) else {
             return;
         };
+        yields.enter(i, node, v.in_content);
         if jarvis_safety::remote_container(node) && !remote.last().is_some_and(|&(_, e)| i < e) {
             let end = usize::try_from(i)
                 .ok()
@@ -1216,6 +1219,11 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                     keyboard: v.quiet != Quiet::No,
                     banner: jarvis_safety::notification_banner(node),
                     grid_cell: jarvis_safety::grid_cell(node),
+                    yields_to: if v.quiet == Quiet::No {
+                        yields.drawn(i, node)
+                    } else {
+                        None
+                    },
                     symbol: jarvis_safety::identifier_symbol_risk(node),
                     in_cell: usize::try_from(i)
                         .ok()
@@ -1277,6 +1285,8 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             bar.frame = strip;
         }
     }
+
+    yields.under_bars(&mut nodes, &bars);
 
     let bounds = screen.bounds();
     // Review pass 28 (M1): every shown keyboard's Return key is read; the cue is the

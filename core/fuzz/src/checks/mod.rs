@@ -1,5 +1,6 @@
 //! One module per surface.
 
+pub mod backup;
 pub mod ffi;
 pub mod gate;
 pub mod phone;
@@ -11,4 +12,5 @@ pub mod session;
 pub mod stored;
 pub mod viewer;
 pub mod voice;
+pub mod wake;
 pub mod words;
