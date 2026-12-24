@@ -446,7 +446,7 @@ fn folds_to_ascii_letter(c: char) -> bool {
 /// left to the other-language rules.
 ///
 /// Review pass 40 (F1): a text drawn in another order than it is stored is an intruder too
-/// ([`Intruder::Direction`], [`direction_change`]).
+/// ([`Intruder::Direction`]).
 pub(crate) fn has_intruder(text: &str) -> bool {
     intruder_of(text).is_some()
 }
@@ -459,7 +459,30 @@ pub(crate) enum Intruder {
     Unknown,
     /// A word of look-alike letters beside letters of another script family.
     MixedScripts,
-    /// Review pass 40: the text may be drawn in another order than it is stored.
+    /// Review pass 40 (F1): the text may be drawn with its Latin letters or words in
+    /// another order than they are stored — not by simulating the bidirectional algorithm, but
+    /// by what could reorder them:
+    ///
+    /// * a directional override (U+202D LRO, U+202E RLO) anywhere: the letters after it are
+    ///   drawn in the override's direction (`U+202E tnuoccA eteleD` is drawn "Delete Account");
+    /// * a Bidi_Control character inside a word that reads as Latin, between two of its letters
+    ///   or digits ([`word_intruder`]: an embedding or isolate there can turn part of the word
+    ///   around, a mark there has no use in a real label);
+    /// * review pass 40 (word order): two or more words that read as Latin, and anywhere in the
+    ///   text an embedding or isolate of either direction (U+202A, U+202B, U+2066..U+2068: in
+    ///   a right-to-left paragraph a left-to-right one is drawn as a block in right-to-left
+    ///   order too), a right-to-left mark (U+200F, U+061C) or a right-to-left letter or sign
+    ///   (Bidi_Class R, AL): with them, whole words can be drawn in another order (`out sign`
+    ///   drawn "sign out"). One Latin word cannot be reordered against itself that way, and
+    ///   phrase matches depend on word order, so the count is two.
+    ///
+    /// A pop (U+202C, U+2069) or a left-to-right mark (U+200E) alone, and a control at the edge
+    /// of a single word, do not reorder Latin letters: read as drawn.
+    ///
+    /// The words read as Latin are those [`has_intruder`] reads (an ASCII letter after the
+    /// normalisation or a multi-letter form; or letters the fold table reads as ASCII and none
+    /// of a script the tables do not read). In a text with one, the first reason is the
+    /// direction change when both hold.
     Direction,
 }
 
@@ -533,35 +556,6 @@ pub(crate) fn is_rtl(c: char) -> bool {
     let r = &crate::compat::RTL_RANGES;
     let k = r.partition_point(|&(_, hi)| hi < u);
     r.get(k).is_some_and(|&(lo, _)| lo <= u)
-}
-
-/// Review pass 40 (F1): whether `text` may be drawn with its Latin letters or words in
-/// another order than they are stored — not by simulating the bidirectional algorithm, but
-/// by what could reorder them:
-///
-/// * a directional override (U+202D LRO, U+202E RLO) anywhere: the letters after it are
-///   drawn in the override's direction (`U+202E tnuoccA eteleD` is drawn "Delete Account");
-/// * a Bidi_Control character inside a word that reads as Latin, between two of its letters
-///   or digits ([`word_intruder`]: an embedding or isolate there can turn part of the word
-///   around, a mark there has no use in a real label);
-/// * review pass 40 (word order): two or more words that read as Latin, and anywhere in the
-///   text an embedding or isolate of either direction (U+202A, U+202B, U+2066..U+2068: in
-///   a right-to-left paragraph a left-to-right one is drawn as a block in right-to-left
-///   order too), a right-to-left mark (U+200F, U+061C) or a right-to-left letter or sign
-///   (Bidi_Class R, AL): with them, whole words can be drawn in another order (`out sign`
-///   drawn "sign out"). One Latin word cannot be reordered against itself that way, and
-///   phrase matches depend on word order, so the count is two.
-///
-/// A pop (U+202C, U+2069) or a left-to-right mark (U+200E) alone, and a control at the edge
-/// of a single word, do not reorder Latin letters: read as drawn.
-///
-/// The words read as Latin are those [`has_intruder`] reads (an ASCII letter after the
-/// normalisation or a multi-letter form; or letters the fold table reads as ASCII and none
-/// of a script the tables do not read). In a text with one, the first reason is the
-/// direction change when both hold.
-#[cfg(any(test, feature = "reference"))]
-pub(crate) fn direction_change(text: &str) -> bool {
-    intruder_of(text) == Some(Intruder::Direction)
 }
 
 thread_local! {
