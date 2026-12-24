@@ -1,6 +1,6 @@
 # S3: Memory budget without the paid entitlement
 
-Question: what is the largest model that loads and completes 50 steps without iOS killing the app (a jetsam kill)? Free Apple IDs probably do not get the increased memory limit entitlement. PLAN.md calls this unverified.
+Question: what is the largest model that loads and completes 50 steps without iOS killing the app (a jetsam kill)? Known since 24 December from other people's phones (`../research/iphone/memory.md`): the limit is 3,376 MB, with the increased-memory-limit entitlement 6,144 MB, in front and behind another app alike; a free Apple ID gets the entitlement through Xcode, AltStore or iloader; the pages of a mapped model file do not count. The spike checks this on our phone, with our model.
 
 This uses the same harness app as S2. The harness does not exist yet; this guide says what it must add.
 
