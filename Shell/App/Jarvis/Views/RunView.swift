@@ -39,6 +39,7 @@ struct RunView: View {
                 }
             }
 
+            BackgroundQALine(place: "run")
             controls
         }
         .padding(.horizontal, Theme.gutter)

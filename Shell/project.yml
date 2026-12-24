@@ -60,6 +60,7 @@ targets:
     platform: iOS
     sources:
       - path: App/Jarvis
+      - path: App/JarvisShared
       - path: App/RunnerNetwork
     info:
       path: App/Generated/Jarvis-Info.plist
@@ -109,7 +110,11 @@ targets:
         # Sign-in probes (Playground, App/Jarvis/Playground/CredentialFixtures.swift).
         NSFaceIDUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         # [on-device model] keys
-        # [background] keys
+        # A task goes on while another app is in front (Sources/JarvisKit/Background): Jarvis
+        # plays silence then, and only then. The Live Activity shows the run; no push.
+        UIBackgroundModes:
+          - audio
+        NSSupportsLiveActivities: true
         # [native tools] keys
         # [setup] keys
         # [voice background] keys
@@ -134,12 +139,46 @@ targets:
       # dependency found.", and Siri/Shortcuts never see the intent).
       - sdk: AppIntents.framework
       # [on-device model] dependencies
-      # [background] dependencies
+      # Embedded in the app (PlugIns/JarvisActivity.appex).
+      - target: JarvisActivity
       # [native tools] dependencies
       # [setup] dependencies
       # [voice background] dependencies
 
-  # [background] targets
+  # The Live Activity with the Dynamic Island, the two controls and the Lock Screen widget: one
+  # extension for all of them (each needs one of a free Apple ID's ten app ids a week). It draws
+  # what the app tells it and links neither JarvisKit nor the core. App/JarvisShared is compiled
+  # into both; there the flag leaves out what only the app can do.
+  JarvisActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App/JarvisActivity
+      - path: App/JarvisShared
+      # The app's colours and icons.
+      - path: App/Jarvis/Design/Theme.swift
+      - path: App/Jarvis/Design/JarvisIcon.swift
+    info:
+      path: App/Generated/JarvisActivity-Info.plist
+      properties:
+        CFBundleDisplayName: Jarvis
+        # iOS wants the app's two versions here as well.
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID).activity
+        PRODUCT_NAME: JarvisActivity
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) JARVIS_ACTIVITY_EXTENSION
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: SwiftUI.framework
+      - sdk: WidgetKit.framework
+      # Linked explicitly, as in the app: without it iOS never sees the intents.
+      - sdk: AppIntents.framework
 
   JarvisUITests:
     type: bundle.ui-testing

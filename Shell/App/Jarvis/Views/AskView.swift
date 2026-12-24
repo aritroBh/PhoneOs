@@ -204,6 +204,17 @@ struct AskView: View {
         .modifier(Bezeled(fill: Theme.surface, radius: Theme.radiusComposer, stroke: Theme.fieldBezel))
         .padding(.horizontal, Theme.gutter)
         .padding(.bottom, 14)
+        // Opened from a control or the Lock Screen widget: ready to type. Right after the app
+        // or a cover came up the field does not take the focus yet, so it is asked again.
+        .task(id: model.askWantsKeyboard) {
+            guard model.askWantsKeyboard else { return }
+            showingActivity = false
+            for _ in 0..<20 where !composerFocused {
+                composerFocused = true
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            model.askWantsKeyboard = false
+        }
     }
 
     private func send() {

@@ -73,7 +73,6 @@ struct ControlView: View {
                             .accessibilityIdentifier("control.workflows")
                         }
                         // [on-device model] row
-                        // [background] row
                         // [native tools] row
                         // [setup] row
                         // [voice background] row
@@ -160,7 +159,7 @@ struct ControlView: View {
                     }
 
                     // [on-device model] section
-                    // [background] section
+                    BackgroundSection()
                     // [native tools] section
                     // [setup] section
                     // [voice background] section
@@ -324,6 +323,39 @@ private struct ModeSegment: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("rules.mode.\(mode.rawValue)")
+    }
+}
+
+/// What is seen of a run outside Jarvis, and what it costs that Jarvis works there.
+private struct BackgroundSection: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "While Jarvis works")
+            VStack(spacing: 0) {
+                SwitchRow(title: "Live Activity", icon: .runner, isOn: $model.settings.liveActivity,
+                          identifier: "background.liveActivity")
+                Divider().overlay(Theme.bezel)
+                SwitchRow(title: "Show the app\u{2019}s name in the Live Activity", icon: nil,
+                          isOn: $model.settings.liveActivityAppName, identifier: "background.appName")
+                    .disabled(!model.settings.liveActivity)
+            }
+            .card()
+            footnote("The lock screen shows the step Jarvis is at and a Stop button, never what the task is about.",
+                     "background.activity.footnote")
+            footnote("While a task runs Jarvis plays silence, because iOS stops an app in the background that makes no sound; the iPhone does not sleep meanwhile, which uses battery, and it ends a few seconds after the task.",
+                     "background.audio.footnote")
+        }
+    }
+
+    private func footnote(_ text: String, _ identifier: String) -> some View {
+        Text(text)
+            .font(Theme.meta)
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
+            .accessibilityIdentifier(identifier)
     }
 }
 

@@ -95,6 +95,7 @@ struct ConfirmationSheet: View {
                     .accessibilityIdentifier("voice.qa.heard")
                     .accessibilitySortPriority(Reading.last)
             }
+            BackgroundQALine(place: "sheet")
         }
         .padding(.horizontal, 20)
         .padding(.top, 28)

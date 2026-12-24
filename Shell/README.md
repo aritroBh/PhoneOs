@@ -8,14 +8,17 @@ depends on it for the runner client, the model client, the stores and the tools.
 ```
 Shell/
 ├─ Package.swift
-├─ project.yml                   XcodeGen: app Jarvis + UI tests JarvisUITests, scheme Jarvis
+├─ project.yml                   XcodeGen: app Jarvis with its extension JarvisActivity, UI tests
+│                                JarvisUITests, runner JarvisRunner; schemes Jarvis, JarvisRunner
 ├─ scripts/bootstrap.sh          builds the Rust library, generates the bindings
 ├─ Sources/
 │  ├─ JarvisCoreMissing/         stand-in whose #error says "run bootstrap.sh"
 │  ├─ JarvisCore/                generated JarvisCore.swift          (gitignored)
 │  └─ JarvisKit/
 │     ├─ Driver/                 SessionDriver, IORace, DriverUpdate, DriverConfiguration,
-│     │                          HumanGate, MonotonicClock
+│     │                          HumanGate, MonotonicClock, SuspensionWatch
+│     ├─ Background/             AudioSessionCoordinator, KeepAlive, OwnerNotices, RunActivity,
+│     │                          AskEntry, BackgroundRunning (the four together, for the app)
 │     ├─ Runner/                 PhoneRunner (+ ObservedUI), LoopCtrlRunner, LoopCtrlAPI,
 │     │                          LoopCtrlRPCClient, LoopCtrlError, RequestSealer
 │     │  └─ UITree/              RawElement, XCUIElementTypeCode, UiTreeBuilder (snapshot → UiNode),
@@ -42,6 +45,8 @@ Shell/
 ├─ App/                          Apple-only, outside Sources/ (never in the Linux build)
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
 │  │                             (Keychain, SecRandomCopyBytes, NWListener, notifications)
+│  ├─ JarvisActivity/            the extension: Live Activity, controls, Lock Screen widget
+│  ├─ JarvisShared/              what the app and the extension both compile
 │  └─ JarvisUITests/             Runner/ (XCUITestPhoneRunner), Support/ (QA harness), tests
 ├─ Tests/JarvisKitTests/         swift-testing; drives the real Rust core
 ├─ Generated/                    C module + host static library      (gitignored)
