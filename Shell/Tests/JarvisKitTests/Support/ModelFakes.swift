@@ -467,8 +467,13 @@ final class FakeMemory: ModelMemoryReading {
 
 final class FakeApple: AppleModelSource {
     let now: Mutex<AppleModelAvailability>
+    /// One entry for every question: whether it came from the main actor.
+    let askedOnMain = Mutex<[Bool]>([])
     init(_ availability: AppleModelAvailability) { now = Mutex(availability) }
-    func availability() -> AppleModelAvailability { now.withLock { $0 } }
+    func availability() -> AppleModelAvailability {
+        askedOnMain.withLock { $0.append(MainQueue.isCurrent) }
+        return now.withLock { $0 }
+    }
     func makeProvider() -> any ModelProvider {
         FakeModel(capabilities: ModelCapabilities(contextTokens: 4_096, supportsVision: false, constrainedDecoding: .jsonSchema)) { _, _ in
             #"{"action":"look"}"#
