@@ -865,7 +865,7 @@ final class AppModel: ObservableObject {
         let memoryJSON = await coordinator.memoryJSON()
         defer {
             refreshSkills()
-            refreshPromotable(memoryJSON: memoryJSON)
+            Task { await refreshPromotable(memoryJSON: memoryJSON) }
         }
         do {
             return .success(try skills.promote(flowId: flowID, memoryJSON: memoryJSON, name: name))
@@ -876,16 +876,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func refreshPromotable(memoryJSON: String) {
+    /// Which finished tasks left a routine that could become a skill. One call for the whole
+    /// history, and not on the main actor: it was one reading of the whole memory per task and
+    /// routine here, seconds with the screen frozen after some weeks of use.
+    private func refreshPromotable(memoryJSON: String) async {
         let promoted = Set(skillList.flatMap(\.flowKeys))
         let open = memory.flows.filter { !promoted.contains($0.intentKey) }.map(\.id)
-        var result: [String: String] = [:]
-        for record in history where record.status == .success && record.isWorkflow != true && result[record.task] == nil {
-            if let flowID = SkillLibrary.learnedFlowID(forTask: record.task, memoryJSON: memoryJSON, flowIDs: open) {
-                result[record.task] = flowID
-            }
-        }
-        promotableFlows = result
+        let tasks = Set(history.filter { $0.status == .success && $0.isWorkflow != true }.map(\.task))
+        promotableFlows = await Task.detached(priority: .userInitiated) {
+            SkillLibrary.learnedFlowIDs(forTasks: Array(tasks), memoryJSON: memoryJSON, flowIDs: open)
+        }.value
     }
 
     // MARK: - Workflows
@@ -1393,7 +1393,7 @@ final class AppModel: ObservableObject {
         toolSpecs = await coordinator.toolSpecs()
         refreshSkills()
         refreshWorkflows()
-        refreshPromotable(memoryJSON: await coordinator.memoryJSON())
+        await refreshPromotable(memoryJSON: coordinator.memoryJSON())
         mirrorRemote()
         refreshStorage()
     }

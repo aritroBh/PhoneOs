@@ -401,12 +401,12 @@ start and the memory file stays as it is (`JarvisCoordinator.startDriver`). `run
 
 | Effect | IO | Event on success | Event on error / timeout |
 |---|---|---|---|
-| `observe` | `runner.snapshot` | `observedRunnerText` for runner text, `observed` for a typed tree (screenshot put in `ScreenshotStore`, handle passed; `deviceLocked` passed through) | retried `observeAttempts` times, then `observeFailed(reason:)`; the core finishes Failed after `max_consecutive_failures` |
+| `observe` | `runner.snapshot` | `observedRunnerText` for runner text, `observed` for a typed tree (screenshot put in `ScreenshotStore`, handle passed; `deviceLocked` passed through) | retried `observeAttempts` times (once the attempt took a quarter of its deadline: not at all), then `observeFailed(reason:)`; the core finishes Failed after `max_consecutive_failures` |
 | `awaitUnlock` | `OwnerAttention.awaitUnlock` once per wait, then every `unlockPollInterval` `runner.lockState()` | `tick` (locked), `deviceUnlocked`, or a fresh observation when the runner cannot tell | a failed poll is an `ioFailed` update and the observation answers |
 | `infer`, `callTool`, `confirm`, `askUser` while the runner reports a lock (`lockWatchInterval`) | the wait is abandoned | `deviceLocked` (`.lockDetected` update) | (none) |
 | `infer` | `model.generate` | `modelOutput` | `modelFailed(error:)` |
-| `act` | `runner.perform` | `actResult` | `actResult(ok: false, error:)` |
-| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …)` (timeout) |
+| `act` | `runner.perform` | `actResult` | `actResult(.unanswered(…))`: it may have happened, so the core neither calls it a failed step nor learns from the session |
+| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …)` (timeout; the text says that it may have happened) |
 | `confirm` | `human.decide` (review pass 35: `confirm` plus where it was answered; a gate that only implements `confirm` is not the phone) | `userDecision(approved:byPhone:)` | `userDecision(approved: false, byPhone: false)` |
 | `askUser` | `human.answer` | `userAnswer(text:)` | `cancel`, `endReason = .noAnswer` |
 | any, on `cancel()` / task cancellation | the IO in flight is abandoned at once | `cancel` | (none) |
