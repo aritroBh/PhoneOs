@@ -17,6 +17,12 @@ extern "C" {
         error: *mut c_char,
         size: usize,
     ) -> *mut sys::llama_context;
+    pub fn jarvis_llm_memory_of(
+        context: *const sys::llama_context,
+        memory: *mut Memory,
+        error: *mut c_char,
+        size: usize,
+    ) -> bool;
     pub fn jarvis_llm_tokenize(
         vocab: *const sys::llama_vocab,
         text: *const c_char,
@@ -79,6 +85,17 @@ extern "C" {
         error: *mut c_char,
         size: usize,
     ) -> bool;
+}
+
+/// `jarvis_llm_memory` of `shim.cpp`, in bytes.
+#[repr(C)]
+#[derive(Default)]
+pub(super) struct Memory {
+    pub plain: u64,
+    pub repacked: u64,
+    pub context: u64,
+    pub compute: u64,
+    pub converted: u64,
 }
 
 /// Room for the message of a caught exception.
