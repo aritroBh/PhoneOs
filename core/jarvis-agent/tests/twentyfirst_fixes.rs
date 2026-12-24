@@ -374,6 +374,7 @@ fn drive(
                         Event::ActResult(RunnerResult::ok())
                     }
                     Transition::Fail(e) => Event::ActResult(RunnerResult::err(e)),
+                    Transition::Unanswered(_) => unreachable!("not scripted here"),
                 };
                 // Run 147: a tap on a text input focuses it, as on the device.
                 if let RunnerCommand::Tap { x, y, .. } = &cmd {
