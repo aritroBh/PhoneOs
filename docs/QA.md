@@ -72,8 +72,6 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | GAP-1 | The result of a task never reaches the owner (a notification at the end landed, `9c8016f`; coming back to the front has not) | background, workflows |
 | GAP-2 | A task started from another app stops with a needless question, or ends at once | workflows, core |
 | GAP-4 | A workflow or paired device takes the phone over without a word | workflows, background |
-| IPH-1 | iOS closes Jarvis when the model computes without pauses (pauses landed, `adfd17d` and `35262cdb`; see M9) | engine |
-| IPH-10 | On iOS 27 every reload of the model keeps up to 500 MB | engine |
 | IPH-3, IPH-4, IPH-5, IPH-7 | On a real iPhone: a screen read can hang for minutes; an alert can be answered without the owner; a tap can wait 26 seconds and still land late; deep pages cannot be read | runner |
 | IPH-6 | On iOS 27 the floating search field is refused and the row under it is tapped | reading the screen, in progress |
 
