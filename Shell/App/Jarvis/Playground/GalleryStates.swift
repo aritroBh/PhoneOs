@@ -18,7 +18,7 @@ struct GalleryStates {
     /// refused (the run view says why, and so does Ask afterwards).
     var seedUnreadableMemory = false
     /// `-jarvis-demo-slow`: every call to the demo phone takes 1.5 s, long enough to picture a
-    /// run while it is going (0.35 s otherwise).
+    /// run while it is going (0.35 s otherwise). A model's download takes about 30 s.
     var demoSlow = false
     /// `-jarvis-demo-stays-locked`: the demo phone never unlocks, so a run gives up waiting.
     var demoStaysLocked = false
