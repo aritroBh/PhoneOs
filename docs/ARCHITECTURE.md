@@ -788,6 +788,36 @@ A file the owner brings from Files is "your own file": Jarvis records its size, 
 
 **Not measured yet**: anything on a real iPhone: how long the check before loading takes, the speed, the heat, and whether iOS lets Jarvis have the memory. Apple's model has not been evaluated on the test tasks.
 
+### The engine
+
+`core/jarvis-llm` runs a model file with llama.cpp, on the processor only: iOS refuses GPU work from an app in the background, and that is where Jarvis is while it drives another app. The crate is outside the core workspace and has a lock file of its own. llama.cpp (C++) is behind its feature `llama`, which only the iOS libraries turn on (`jarvis-ffi/scripts/build-xcframework.sh`; `JARVIS_LLM=0` builds without it). Everywhere else the interface is the same and `open` throws `NotBuiltIn`. The raw bindings (`llama-cpp-sys-2`, exact version) are used and not the wrapper over them, which has no way to cancel inside a prompt.
+
+- **The system prompt is evaluated once.** It is most of every prompt and never changes during a task. A model whose memory can forget its tail keeps every token up to the first that differs (`PrefixReuse.truncate`). One whose memory cannot (recurrent, hybrid or with a sliding window: Qwen3.5, Gemma 4) has its state saved after the system prompt and put back for every step (`savedState`). `reusedTokens` in each reply is the proof; `warmUp` does the first evaluation ahead of the task.
+- **The grammar holds the reply**, and the reply ends when nothing can follow. A grammar that does not parse is `BadGrammar`; one with `{3,1}` in it is refused before llama.cpp sees it, whose parser would fill the memory.
+- **Text from the screen stays text.** Only the template's own markers become control tokens. The system and user texts are split without them, and because llama.cpp still recognises some words then (`<think>`, Gemma 4's `<|channel>`), the result is looked through and such a token is taken apart (`prompt.rs`). Tested by token number for every template with its own markers.
+- **Nothing in a request can end the process.** llama.cpp stops the whole app at a failed assertion, so lengths, tokens and grammars are checked before each call; its C++ exceptions are caught in `llama/shim.cpp`. A prompt that does not fit is `TooLong`, with both numbers. What it cannot survive is a damaged model file, so the app opens only files whose SHA-256 it knows. (Tried with 1,500 small damages to the header of a tiny model: 619 were refused, 874 opened as if nothing were wrong, 7 ended the process.)
+- **One call at a time, on a thread of its own.** Others wait. `cancel` ends the running call and those waiting, inside a prompt too, because llama.cpp asks after every operation. No thread is left when a call has ended, so nothing uses the processor between two calls.
+- **Rests in the background** (`pace.rs`). iOS ends an app in the background after 48 seconds of processor time in 60 (`docs/research/iphone/cpu-limit.md`). Unless the shell has said `setInFront(true)`, a call waits before each piece of a prompt and each token of a reply until it fits into 30 seconds of the whole app in any 60. The use is read from the processor clock of the process, so everything else Jarvis does counts too, and room is left for what that usually takes. The window goes on across calls and models, and begins empty when Jarvis leaves the front; a call that goes on into the background keeps what its thread has used. A wait ends at once on `cancel` and when Jarvis comes to the front. `progress` says that a call waits and for how long, `waitedMs` in the reply how long it did. `setCpuLimits` takes other limits, and counts only the call's own thread if asked to (`LocalCpuScope.thread`): iOS most likely counts each thread by itself, which only the phone can show (`docs/PHONE-TEST.md`, Q4).
+- **Memory.** The file is mapped: its pages do not count against the app's limit, and iOS may drop and reread them. `localModelMemory` says before opening what a file will take. `repackWeights` keeps a rearranged copy of the weights, which counts in full.
+- **How it is built for the iPhone.** Apple's Accelerate does the matrix products of a prompt (4 to 9 times faster by published figures, `docs/research/iphone/cpu-speed.md`); `jarvis-llm/cmake/accelerate.cmake` switches it on, which the bindings forbid. The code is for A15 and newer (`dotprod`, `i8mm`); on an older phone `open` throws `Unsupported`. Without Metal and without KleidiAI. The script stops when the instructions or Accelerate are missing from the library, and `systemInfo` tells the app the same at run time. Two threads unless asked for more, at most four.
+
+Tried here with `jarvis-sim eval --model-file` and in the workflow `llm` with real models, once with llama.cpp's own matrix code and once over the library path of the iPhone (with OpenBLAS in Accelerate's place).
+
+Measured on a rented Linux server (4 threads of a 2.1 GHz Xeon, AVX2, llama.cpp's own matrix code), context 4,096 tokens, a system prompt of 460 to 610 tokens and 135 to 150 tokens of screen:
+
+| Model (`Q4_K_M`) | Prompt, tokens per second | Reply, tokens per second | Counted memory: said / taken | Mapped | Reused of a step's prompt |
+|---|---|---|---|---|---|
+| Qwen3 0.6B | 220 | 29 | 516 / 507 MB | 380 MB | 550 of 687 |
+| Qwen3.5 0.8B (`Q3_K_XL`) | 201 | 25 | 198 / 196 MB | 467 MB | 607 of 757 |
+| Qwen3.5 2B | 87 | 13 | 201 / 200 MB | 1,219 MB | 607 of 757 |
+| Qwen3 4B Instruct 2507 | 35 | 6.8 | 658 / 648 MB | 2,383 MB | 548 of 683 |
+| Qwen3.5 4B | 33 | 5.8 | 348 / 354 MB | 2,611 MB | 607 of 757 |
+| Gemma 4 E2B | 59 | 12 | 205 / 217 MB | 2,955 MB | 608 of 754 |
+
+A cancelled call ended within 33 ms with the 4B models. With a real model held to 13.3 seconds of processor time in any 12, the process used at most 13.0. A step cut into other pieces than before is rounded differently: with `truncate` a reply at temperature 0 can change where two words are nearly level, with `savedState` it cannot.
+
+**Not measured**: anything on an iPhone, and Accelerate itself.
+
 ## Background running and Live Activity
 
 iOS suspends an app seconds after another one comes to the front, and driving another app is what Jarvis does. So while there is a reason to run, and only then, Jarvis plays silence: an app with the audio background mode and an active session goes on running. What is known of this on real iPhones, and what can still end it (processor time, memory, a call): `docs/research/iphone/audio-keepalive.md`. **Nothing of this section has run on a phone yet.**

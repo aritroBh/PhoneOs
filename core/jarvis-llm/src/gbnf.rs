@@ -7,9 +7,9 @@
 //!   allocates until the memory is full;
 //! * an empty grammar: it takes that for no grammar, and the reply would be free.
 
-/// How deep parentheses may be nested. The core's grammars nest 3 deep.
+/// How deep parentheses may be nested. The core's grammar nests 6 deep.
 const DEEPEST: usize = 100;
-/// The longest grammar taken, in bytes. The core's has 5 000.
+/// The longest grammar taken, in bytes. The core's has 2 600 without native tools.
 const LONGEST: usize = 200_000;
 
 /// The reason a grammar cannot be given to the parser, if there is one.
@@ -83,7 +83,7 @@ mod tests {
     fn what_the_parser_can_take_passes() {
         for g in [
             "root ::= \"yes\" | \"no\"",
-            "root ::= \"a\"{3} \"b\"{0,200} \"c\"{2,} [d]{ 1 , 4 }",
+            "root ::= \"a\"{3} \"b\"{0,200} \"c\"{2,} [d]{ 1 , 4 } \"e\"{3,3}",
             // Mistakes it reports itself.
             "root ::= (",
             "root ::= \"a\"{x,1} \"a\"{,} \"a\"{1,",
@@ -91,6 +91,9 @@ mod tests {
             "root ::= \"{3,1}\" [{3,1}] \"\\\"{3,1}\" [\\]{3,1}] # {3,1} \" ( [\n",
             &format!("root ::= \"{}\"", "(".repeat(1_000)),
             &"root ::= (\"a\")\n".repeat(1_000),
+            // Just as deep and just as long as allowed.
+            &format!("root ::= {}\"a\"", "(".repeat(DEEPEST)),
+            &"x".repeat(LONGEST),
         ] {
             assert_eq!(check(g), Ok(()), "{g:.60}");
         }
