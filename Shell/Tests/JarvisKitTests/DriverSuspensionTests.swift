@@ -70,7 +70,8 @@ struct DriverSuspensionTests {
     /// clock is the same one, as in the app.
     private func run(
         _ phone: any PhoneRunner, clock: ManualClock, gate: FakeGate = FakeGate(), model: FakeModel = FakeModel(),
-        humanTimeout: Duration? = .seconds(600), maxMinutes: UInt64 = 10, maxLockedWaitMs: UInt64 = 1_800_000
+        humanTimeout: Duration? = .seconds(600), maxMinutes: UInt64 = 10, maxLockedWaitMs: UInt64 = 1_800_000,
+        beforeLeaving: (@Sendable () async -> Void)? = nil
     ) async throws -> (RunResult, [DriverUpdate]) {
         let config = try SessionConfigBuilder.make(
             capabilities: model.capabilities,
@@ -83,7 +84,8 @@ struct DriverSuspensionTests {
         )
         let deps = DriverDependencies(
             runner: phone, model: model, tools: ToolRegistry(), human: gate, memory: RecordingMemory(),
-            screenshots: ScreenshotStore(), clock: clock, suspension: SuspensionWatch(clock: clock, beat: Self.beat)
+            screenshots: ScreenshotStore(), clock: clock, suspension: SuspensionWatch(clock: clock, beat: Self.beat),
+            beforeLeaving: beforeLeaving
         )
         let driver = try SessionDriver(
             config: config, task: TaskSpec(id: "gap", text: "Turn off Wi-Fi"), memoryJSON: "", dependencies: deps,
@@ -115,6 +117,21 @@ struct DriverSuspensionTests {
         #expect(result.outcome.status == .success)
         #expect(notes(updates).isEmpty)
         #expect(phone.snapshotsBefore(command: 1) == Self.looksBeforeFirstCommand)
+    }
+
+    /// What keeps Jarvis running behind another app is waited for, once.
+    @Test("nothing is done to the phone before Jarvis is ready to leave the front")
+    func readyBeforeLeaving() async throws {
+        let clock = ManualClock()
+        let phone = EventfulPhone(at: "never") {}
+        let (result, _) = try await run(phone, clock: clock) { phone.log.withLock { $0.append("ready") } }
+        #expect(result.outcome.status == .success)
+        let log = phone.log.withLock { $0 }
+        #expect(log.filter { $0 == "ready" }.count == 1, "\(log)")
+        let ready = try #require(log.firstIndex(of: "ready"))
+        #expect(!log[..<ready].contains { $0.hasPrefix("command") }, "\(log)")
+        #expect(log[..<ready].contains("snapshot 1"), "it does not hold up the first look")
+        #expect(log.contains("command 2"))
     }
 
     /// Longer than the task's time budget (10 min) and shorter than the owner's limit (30 min),

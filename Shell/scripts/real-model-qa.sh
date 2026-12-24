@@ -120,9 +120,10 @@ release_sha=c22fa36c7808c080f6a859d7e4d532b1fa032f364b22249d04e04ff60c015d71
 # Intel: 1.2.0, the commit Homebrew's formula pins. A commit id proves its content.
 commit=7b923e60af99239b876f33c192b736623ab573cf
 
+# The path of the pinned server; nothing while it is not there.
 pinned_server() {
   if [ "$(uname -m)" = arm64 ]; then
-    find "$cache/llama-$release" -name llama-server -type f 2>/dev/null | head -n 1
+    if [ -d "$cache/llama-$release" ]; then find "$cache/llama-$release" -name llama-server -type f; fi
   elif [ -x "$cache/llama-server-$commit-x86_64" ]; then
     echo "$cache/llama-server-$commit-x86_64"
   fi
@@ -243,6 +244,7 @@ start_server() {
 if [ "$do_prepare" -eq 1 ] && [ "$measure_only" -eq 0 ] && { [ "$part" = all ] || [ "$part" = build ]; }; then
   "$here/sim-qa.sh" --build-only --out "$out/build" ${pass[@]+"${pass[@]}"}
   udid="$(cut -d'|' -f3 "$out/build/device.txt")"
+  git -C "$here" log -1 --format='commit %H of %ci' 2>/dev/null | tee "$out/tested.txt" || true
 
   # The tests judge a task by what iOS holds (contacts, calendars, reminders), read with Apple's
   # own frameworks from the test process. Permission is given to that process only, never to
