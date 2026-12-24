@@ -27,12 +27,15 @@ use crate::flow::{
 };
 use crate::intent::{find_span, intent_key, literal_count, match_slotted, slotted_key, MAX_SLOTS};
 use crate::look::{
-    is_no_choice, is_only_one_called_so, named, number_appeared, texts_of, End, Last, Look, Mark,
-    Named, Own, Seen, Sight,
+    is_no_choice, is_only_one_called_so, leads_on, named, number_appeared, texts_of, End, Last,
+    Look, Mark, Named, Own, Reading, Seen, Sight,
 };
 use crate::private::{holds_value, is_private};
 use crate::profile::placeholder_key;
-use crate::request::{asks, moving, names_controls, tells_a_number, Request};
+use crate::request::{
+    asks, moving, names_controls, only_goes, only_searches, only_starts_or_closes, tells_a_number,
+    Request,
+};
 use crate::words::{has_number, numbers, tokens};
 
 /// One successful step handed to the [`Recorder`].
@@ -319,10 +322,11 @@ impl Recorder {
             .or(kept.last())
             .map(|s| s.look.screen.app_bundle_id.clone())?;
         let trusted = whole && !self.refused;
-        let end = self.end.as_ref().filter(|_| trusted).and_then(|(end, _)| {
-            let last = self.last(&steps)?;
-            End::of(end, last, own)
-        });
+        let end = self
+            .end
+            .as_ref()
+            .filter(|_| trusted)
+            .and_then(|(end, _)| self.end_of(&steps, end, own, &key));
         let asks = asks(&key, &self.request)
             || (whole
                 && self.end.as_ref().is_some_and(|(end, summary)| {
@@ -368,19 +372,99 @@ impl Recorder {
         })
     }
 
-    /// The last step that did something, as the end is read against it.
-    fn last<'a>(&'a self, steps: &'a [FlowStep]) -> Option<Last<'a>> {
+    /// The end as it is kept, when the steps are what was wanted. A run that only went
+    /// somewhere found there that there was nothing to do ("Wi-Fi is on already"): whether
+    /// that is so the next time only the model can say, unless going there was the request,
+    /// or the page shows the state of what the request names.
+    fn end_of(&self, steps: &[FlowStep], end: &Look, own: &Own, key: &str) -> Option<End> {
         let i = steps
             .iter()
             .rposition(|s| !matches!(s.action, FlowAction::Wait { .. }))?;
         let (taken, step) = (self.steps.get(i)?, steps.get(i)?);
-        Some(Last {
+        // Whether the last step is where the request wanted to go, and whether being in the
+        // app is all there is to it.
+        let app_name = |look: &'_ Look| look.screen.app_name.clone().unwrap_or_default();
+        let (there, anywhere) = match &step.action {
+            FlowAction::OpenApp { app } => {
+                let names = [
+                    app.as_str(),
+                    &app_name(end),
+                    &end.title().unwrap_or_default(),
+                ];
+                let page = own.is_only_about(&names) && only_starts_or_closes(key);
+                let app = page && own.is_only_about(&names[..2]);
+                (page, app)
+            }
+            FlowAction::PressHome => {
+                let only = own.is_only_about(&["home screen", &app_name(&taken.look)]);
+                (only && only_starts_or_closes(key), true)
+            }
+            FlowAction::OpenUrl { .. } => (only_goes(key), false),
+            _ => {
+                let target = taken.element().map(|e| texts_of(&taken.look, e).join(" "));
+                let named = target.is_some_and(|t| own.is_mentioned_in(&t));
+                (only_goes(key) && (named || own.is_only_about(&[])), false)
+            }
+        };
+        let last = Last {
             before: &taken.look,
             mark: step.seen.as_ref().and_then(|s| s.mark.as_ref()),
             fingerprint: step.fingerprint,
             role: step.role.as_ref(),
             risky: taken.risk() != RiskCategory::None,
-        })
+        };
+        let kept = End::of(end, last, own, anywhere)?;
+        let done = there
+            || kept.shows_a_named_state()
+            || steps
+                .iter()
+                .enumerate()
+                .any(|(i, s)| self.did_something(i, s, key));
+        done.then_some(kept)
+    }
+
+    /// Whether the step `i`, kept as `step`, may have changed something, and did not only
+    /// lead to another page.
+    fn did_something(&self, i: usize, step: &FlowStep, key: &str) -> bool {
+        let Some(taken) = self.steps.get(i) else {
+            return false;
+        };
+        let after = self.look_after(i);
+        match &step.action {
+            FlowAction::OpenApp { .. }
+            | FlowAction::OpenUrl { .. }
+            | FlowAction::PressHome
+            | FlowAction::Scroll { .. }
+            | FlowAction::Wait { .. }
+            | FlowAction::HandBack { .. } => false,
+            FlowAction::Swipe { .. } => step.seen.as_ref().is_some_and(|s| s.mark.is_some()),
+            // Looking for something is no change.
+            FlowAction::Type { .. } | FlowAction::Clear => {
+                only_searches(key) || taken.element().is_none_or(|e| e.role != Role::SearchField)
+            }
+            FlowAction::LongPress { .. } => true,
+            FlowAction::Tap => {
+                let opens = step
+                    .seen
+                    .as_ref()
+                    .and_then(|s| s.mark.as_ref())
+                    .is_some_and(Mark::opens);
+                let led_on = opens
+                    && taken
+                        .element()
+                        .zip(after)
+                        .is_some_and(|(e, after)| leads_on(e, after));
+                !led_on || taken.risk() != RiskCategory::None
+            }
+        }
+    }
+
+    /// The screen after step `i`: the one the next step was chosen on, or the last one.
+    fn look_after(&self, i: usize) -> Option<&Look> {
+        self.steps
+            .get(i + 1)
+            .map(|s| &s.look)
+            .or(self.end.as_ref().map(|(look, _)| look))
     }
 
     /// Whether the request, or what was typed for it, is private.
@@ -500,7 +584,7 @@ impl Plan<'_> {
         let action = self.action(step, typed)?;
         let target = step.element();
         let request = &self.recorder.request;
-        let after = self.after();
+        let after = self.recorder.look_after(self.at);
         let is_owners = |text: &str| {
             let words = tokens(text);
             words.iter().any(|w| names_controls(w)) && request.knows_all(&words)
@@ -518,7 +602,12 @@ impl Plan<'_> {
         }
         let risk = step.risk();
         let strict = matches!(step.action, Action::Type { .. }) || risk != RiskCategory::None;
-        let page = Sight::of(&step.look, self.own, strict);
+        let reading = if named == Named::No {
+            Reading::OnOther
+        } else {
+            Reading::OnNamed
+        };
+        let page = Sight::of(&step.look, self.own, strict, reading);
         if strict && action.acts_on_screen() && !page.tells_the_page(&step.look, self.own) {
             return Err(Why::NoPage);
         }
@@ -538,15 +627,6 @@ impl Plan<'_> {
             place: step.place.clone(),
             seen: Some(Seen { page, mark }),
         })
-    }
-
-    /// The screen after this step: the one the next step was chosen on, or the last one.
-    fn after(&self) -> Option<&Look> {
-        self.recorder
-            .steps
-            .get(self.at + 1)
-            .map(|s| &s.look)
-            .or(self.recorder.end.as_ref().map(|(look, _)| look))
     }
 
     fn action(&self, step: &Taken, typed: Option<&Typed>) -> Result<FlowAction, Why> {

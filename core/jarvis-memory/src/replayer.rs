@@ -45,8 +45,9 @@ pub enum Divergence {
     OtherChoice,
     /// The control exists but is disabled.
     ControlDisabled,
-    /// The control is in another state than when the step was learned: a switch that is
-    /// already on, a field that already holds text.
+    /// The control, or something else on the page the request is about, is in another state
+    /// than when the step was learned: a switch that is already on, a field that already
+    /// holds text.
     StateChanged,
     /// The step would type into a secure field.
     SecureField,
@@ -120,7 +121,7 @@ impl fmt::Display for Divergence {
             Divergence::OtherChoice => write!(f, "more than one control could be meant here"),
             Divergence::ControlDisabled => write!(f, "the next control is disabled"),
             Divergence::StateChanged => {
-                write!(f, "the next control is already in another state than usual")
+                write!(f, "something here is in another state than usual")
             }
             Divergence::SecureField => write!(f, "step would type into a secure field"),
             Divergence::NoFocusedField => write!(f, "no focused field to type into"),
@@ -267,14 +268,10 @@ impl Replayer {
             .rev()
             .find(|s| !matches!(s.action, FlowAction::Wait { .. }))
             .ok_or(Divergence::Malformed)?;
-        let as_then = if matches!(
-            last.action,
-            FlowAction::OpenApp { .. } | FlowAction::PressHome
-        ) {
-            // The app is what was wanted, on whatever page it was left.
-            end.app() == look.screen.app_bundle_id && !look.around.front
-        } else if self.flow.asks {
+        let as_then = if self.flow.asks {
             end.is_the_page(look, &self.own)
+        } else if end.is_just_there(look) {
+            true
         } else {
             let before = self.before.as_ref().ok_or(Divergence::EndChanged)?;
             end.is(
@@ -362,6 +359,9 @@ impl Replayer {
             target = self.target(step, seen, look)?;
             if !seen.page.shows_the_same(look, &self.own, &self.typed()) {
                 return Err(Divergence::PageChanged);
+            }
+            if !seen.page.is_in_the_same_state(look, &self.own, false) {
+                return Err(Divergence::StateChanged);
             }
         }
         let element = target.map(|e| e.index);

@@ -6,12 +6,12 @@ Somebody who did not write `session.md` ran or traced each of its findings and l
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| RUN-16 | high | Any step that worked but was recorded as failed is missing from the learned routine, without any runner error; the next day the routine says Success and leaves the step out | reported |
-| RUN-17 | high | A routine learned from a skill still runs after the owner edited the skill: it does what the old text said | reported |
-| RUN-18 | high | A routine depends on the starting value: a stepper pressed twice from 1 gives 5 from 3, a search is typed behind the old word | reported |
-| RUN-19 | high | A decline during a replay replaces the good routine with the declined one | reported |
-| RUN-20 | medium | The owner cannot get rid of a wrong routine: Stop during a replay does not count against it and nothing deletes it | reported |
-| RUN-21 | medium | A routine whose last tap leads to an error message still reports success | reported |
+| RUN-16 | high | Any step that worked but was recorded as failed is missing from the learned routine, without any runner error; the next day the routine says Success and leaves the step out | fixed in 4d0dfbd |
+| RUN-17 | high | A routine learned from a skill still runs after the owner edited the skill: it does what the old text said | fixed in 4d0dfbd |
+| RUN-18 | high | A routine depends on the starting value: a stepper pressed twice from 1 gives 5 from 3, a search is typed behind the old word | fixed in 4d0dfbd |
+| RUN-19 | high | A decline during a replay replaces the good routine with the declined one | fixed in 4d0dfbd |
+| RUN-20 | medium | The owner cannot get rid of a wrong routine: Stop during a replay does not count against it and nothing deletes it | counted and retired since 4d0dfbd; the owner's list in work (learned routines) |
+| RUN-21 | medium | A routine whose last tap leads to an error message still reports success | fixed in 4d0dfbd |
 | RUN-22 | medium | The time the owner needs to answer uses up the task's 10 minutes: a purchase is carried out and then reported as failed | in work (the run) |
 | RUN-23 | medium | Long final answers fail or are cut at 300 characters | reported |
 | RUN-24 | medium | Two more silent cuts of the owner's words: answers after 300 characters, skill instructions after 24 lines | reported |

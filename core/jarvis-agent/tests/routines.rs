@@ -455,6 +455,137 @@ fn flow_2_done_is_said_only_when_the_end_looks_like_the_recorded_end() {
     }
 }
 
+/// Settings: the list, and Wi-Fi's page with the switch.
+#[derive(Clone, Copy, PartialEq)]
+enum Wifi {
+    Away,
+    List { on: bool },
+    Page { on: bool },
+}
+
+/// `switch`: what the switch on the page is called; `told`: the row in the list says
+/// whether it is on.
+fn wifi_phone(on: bool, switch: &'static str, told: bool) -> Shared<Wifi> {
+    world(
+        Wifi::Away,
+        move |at| {
+            let children =
+                match at {
+                    Wifi::Away => return home_screen(),
+                    Wifi::List { on } => {
+                        let mut wifi = row(1, "Wi-Fi");
+                        if told {
+                            wifi = wifi.with_value(if *on { "HomeNet" } else { "Off" });
+                        }
+                        vec![bar("Settings"), row(0, "General"), wifi]
+                    }
+                    Wifi::Page { on } => vec![
+                        bar("Wi-Fi"),
+                        node(Role::Switch, switch, rect(300.0, 146.0, 60.0, 30.0))
+                            .with_value(if *on { "1" } else { "0" }),
+                    ],
+                };
+            app("com.apple.Preferences", "Settings", children, false)
+        },
+        move |at, cmd, s| match (cmd, *at) {
+            (RunnerCommand::LaunchApp { bundle_id }, _) if bundle_id == "com.apple.Preferences" => {
+                *at = Wifi::List { on };
+            }
+            (RunnerCommand::PressKey { key: Key::Home, .. }, _) => *at = Wifi::Away,
+            (_, Wifi::List { on }) if taps(cmd, s, "Wi-Fi") => *at = Wifi::Page { on },
+            (_, Wifi::Page { on }) if taps(cmd, s, switch) => *at = Wifi::Page { on: !on },
+            _ => {}
+        },
+    )
+}
+
+/// What was so already when the routine was learned is no part of its steps: that it is so
+/// again has to be seen, or the model looks.
+#[test]
+fn flow_2_what_was_so_already_is_looked_at_again() {
+    let task = "Turn on Wi-Fi";
+    let (wifi, other) = ("Wi-Fi", "Allow to join");
+    let there = || tap("Wi-Fi");
+    let home = || HOME.to_owned();
+    // The run that teaches finds Wi-Fi on already: at its switch, at one the request does not
+    // name, at the row in the list; and with a way home behind it.
+    for (switch, told, steps) in [
+        (wifi, false, vec![there()]),
+        (other, false, vec![there()]),
+        (wifi, true, vec![]),
+        (wifi, false, vec![there(), home()]),
+        (other, false, vec![there(), home()]),
+    ] {
+        let what = format!("{switch}, {told}, {steps:?}");
+        let mut replies = vec![open_app("Settings")];
+        replies.extend(steps.clone());
+        replies.push(done("Wi-Fi is on already"));
+        let memory = teach(task, wifi_phone(true, switch, told).0, &replies);
+
+        // As it was: the routine goes there and sees that, or the model does.
+        let phone = wifi_phone(true, switch, told).0;
+        let r = go(task, memory.clone(), phone, &[done("Wi-Fi is on already")]);
+        assert_eq!(r.outcome.status, OutcomeStatus::Success, "{what}");
+        assert!(r.infers() <= 1, "{what}: {}", r.infers());
+
+        // Now it is off: the routine must not say that it is done.
+        let (phone, state) = wifi_phone(false, switch, told);
+        let press = tap(&format!("switch:{switch}"));
+        let to_do = if told {
+            vec![there(), press, done("Wi-Fi is on")]
+        } else {
+            vec![press, done("Wi-Fi is on")]
+        };
+        let r = go(task, memory, phone, &to_do);
+        assert!(
+            *state.borrow() == Wifi::Page { on: true },
+            "{what}: {}\n{:?}",
+            r.outcome.summary,
+            r.acts
+        );
+    }
+}
+
+/// A run that only went somewhere and looked: whether that was all is on the page, not in
+/// the steps. Going there was all when that was the request.
+#[test]
+fn flow_2_a_run_that_did_nothing_ends_with_the_model() {
+    let phone = |state: &'static str| {
+        world(
+            0,
+            move |page| {
+                let c = match page {
+                    0 => vec![bar("Work"), row(0, "Time clock")],
+                    _ => vec![
+                        bar("Time clock"),
+                        text(state, rect(16.0, 160.0, 300.0, 24.0)),
+                        button(0, "Change"),
+                    ],
+                };
+                app("com.example.work", "Work", c, false)
+            },
+            |page, cmd, s| {
+                if taps(cmd, s, "Time clock") {
+                    *page = 1;
+                }
+            },
+        )
+        .0
+    };
+    let steps = [tap("Time clock"), done("ok")];
+    let memory = teach("Clock me in", phone("Checked in since 8:02"), &steps);
+    let r = go("Clock me in", memory, phone("Checked out"), &[fail("no")]);
+    assert_eq!((r.infers(), r.acts.len()), (1, 1), "{}", r.outcome.summary);
+
+    let memory = teach(
+        "Open the time clock",
+        phone("Checked in since 8:02"),
+        &steps,
+    );
+    let r = go("Open the time clock", memory, phone("Checked out"), &[]);
+    assert_replayed(&r);
+}
+
 // ---- FLOW-3, RUN-4: a "no" teaches nothing ----------------------------------------------------
 
 /// A chat with one message field.

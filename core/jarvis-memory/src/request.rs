@@ -279,6 +279,11 @@ const TELLING: &[&str] = &[
     "tell", "show", "give", "read", "let", "ask", "inform", "send",
 ];
 
+/// Commands that ask for nothing but to be somewhere.
+const GOING: &[&str] = &[
+    "go", "launch", "navigate", "open", "reopen", "return", "scroll", "show", "view", "visit",
+];
+
 /// Days counted from now, and words for "later".
 const DAYS: &[&str] = &[
     "today",
@@ -874,6 +879,30 @@ pub(crate) fn asks(key: &str, request: &Request) -> bool {
     let ends_in_slot = parts.last().is_some_and(|t| is_slotted(t));
     let polite = words(text).first().is_some_and(|w| w.filler);
     text.ends_with('?') && !ends_in_slot && !polite
+}
+
+/// Whether the request with this key asks for nothing but to be somewhere: "open the note
+/// called ...", "switch to the library". Every other command wants something to be done.
+pub(crate) fn only_goes(key: &str) -> bool {
+    let mut parts = key.split(' ');
+    match (parts.next(), parts.next()) {
+        (Some("switch"), Some("to")) => true,
+        (Some(first), _) => GOING.contains(&first),
+        _ => false,
+    }
+}
+
+/// Whether typing into a search field is what the request with this key wants, and not a way
+/// to find something.
+pub(crate) fn only_searches(key: &str) -> bool {
+    let first = key.split(' ').next().unwrap_or_default();
+    ["search", "type", "enter", "write"].contains(&first)
+}
+
+/// [`only_goes`] for a request about nothing but an app: "start Maps", "close this app".
+pub(crate) fn only_starts_or_closes(key: &str) -> bool {
+    let first = key.split(' ').next().unwrap_or_default();
+    only_goes(key) || ["start", "run", "use", "close", "quit", "exit", "minimize"].contains(&first)
 }
 
 /// Whether `summary`, the model's last words in the run that taught a routine, holds a
