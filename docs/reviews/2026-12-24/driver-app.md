@@ -8,7 +8,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | APP-2 | high | Every finished task and every launch blocks the main actor for a time that grows with the cube of what Jarvis has learned: seconds at about 50 learned tasks, minutes at the caps | reported |
 | APP-3 | medium | A workflow that starts while a finished task's result is up leaves a run view with a dead Stop button and no way out | reported |
 | APP-4 | medium | A workflow's "Ask you" question has no deadline: unanswered, it holds the only slot for ever and every other task is refused | reported |
-| APP-5 | medium | "Wait for an unlock up to" does not work above about 65 minutes: the driver's effect cap ends the wait and reports "Cancelled by the owner." | reported |
+| APP-5 | medium | "Wait for an unlock up to" does not work above about 65 minutes: the driver's effect cap ends the wait and reports "Cancelled by the owner." | fixed in `9ea1602` |
 | APP-6 | medium | "Try one" on Ask offers a finished workflow by its name; tapping it gives the name to the model as a task instead of running the workflow | reported |
 | APP-7 | low | A question nobody answers ends the task as "Cancelled by the owner." | reported |
 | APP-8 | low | The result card says "Saved as a learned flow. Next run skips the model" after runs that saved nothing | fixed in `c3a41f8` |
