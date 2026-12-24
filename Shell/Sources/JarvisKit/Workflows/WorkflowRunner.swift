@@ -157,10 +157,9 @@ public final class WorkflowRunner {
             case .workflowRunning(let name): return .failure(.alreadyRunning(name))
             case .settingsUnavailable(let why): return .failure(.settingsUnavailable(why))
             case .modelUnavailable(let why): return .failure(.modelUnavailable(why))
-            case .emptyTask, .busy: return .failure(.busy(refusal.description))
+            case .emptyTask, .taskTooLong, .busy: return .failure(.busy(refusal.description))
             }
         }
-        center.coordinator.ledger.open(.unfinished(workflowRun: slot.runId, name: slot.name, origin: origin, at: wallClock()))
         progress = Progress(runId: slot.runId, workflow: workflow, origin: origin, current: nil,
                             states: Array(repeating: .pending, count: workflow.steps.count), activity: .starting,
                             outcome: nil, sessionIds: [], notes: [])
@@ -177,6 +176,11 @@ public final class WorkflowRunner {
                 }
                 self.center.announceWorkflow(slot)
             }
+            // From here on it runs, and the history has to know if Jarvis is closed meanwhile.
+            // Not before the look: a workflow that was refused never ran, and the next launch
+            // would tell of it as interrupted. (Not on the main thread: a file is written.)
+            let (ledger, entry) = (self.center.coordinator.ledger, TaskRecord.unfinished(workflowRun: slot.runId, name: slot.name, origin: origin, at: self.wallClock()))
+            await Task.detached { ledger.open(entry) }.value
             let outcome = await self.drive(run, slot: slot, untilMs: started &+ limits.maxTotalMs)
             await self.finish(slot, outcome: outcome, startedMs: started)
             return outcome

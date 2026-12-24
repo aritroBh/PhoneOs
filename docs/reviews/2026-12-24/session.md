@@ -15,7 +15,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | RUN-9 | medium | Return alone can never be pressed: `type` with an empty text and submit is always refused | in work (the run) |
 | RUN-10 | medium | A text longer than about 230 tokens can never be typed: the reply is cut at 256 tokens and the model is told that its thought was too long | see MODEL-6: in part 21febef, the rest in work (model replies) |
 | RUN-11 | medium | `clear` reports "ok" while text is left in the field, so the new text is added to the old one | in work (the run) |
-| RUN-12 | medium | A request longer than 600 characters is cut silently: its last instructions never reach the model | in work (recovery: refused at the input; model replies: the whole request in the prompt) |
+| RUN-12 | medium | A request longer than 600 characters is cut silently: its last instructions never reach the model | at the input fixed in `36a4f11` (longer than 2,000 characters is refused with the reason); in work (model replies: the whole request in the prompt) |
 | RUN-13 | medium | A question asked a second time is answered "Done (saved routine)." instead of with the answer | reported |
 | RUN-14 | low | Text typed into a focused field that shows no value is reported as "failed: nothing changed", and the model types it again | in work (the run) |
 | RUN-15 | low | The same tool call or the same question can be repeated 40 times without a warning | fixed: questions in `1b2f929`, tool calls in `a86879f` |
