@@ -234,11 +234,21 @@ def table(root, run):
         by_name.setdefault(r["name"], []).append(r)
     for name, runs in by_name.items():
         steps = [max(1, r["steps"]) for r in runs]
-        per = lambda key: sum(r["ms"][key] for r in runs) / sum(steps) / 1000
-        spread = lambda values: str(values[0]) if len(set(values)) == 1 else "%d to %d" % (min(values), max(values))
-        print("| %s | %d of %d | %s | %s | %.1f / %.1f / %.3f | %.0f | %s |" % (
+
+        def per(key, form):
+            # The whole product hides its parts from the test: they are left out of its rows.
+            if any(key not in r["ms"] for r in runs):
+                return "not seen"
+            return form % (sum(r["ms"][key] for r in runs) / sum(steps) / 1000)
+
+        def spread(values):
+            if None in values:
+                return "not seen"
+            return str(values[0]) if len(set(values)) == 1 else "%d to %d" % (min(values), max(values))
+
+        print("| %s | %d of %d | %s | %s | %s / %s / %s | %.0f | %s |" % (
             name, sum(r["passed"] for r in runs), len(runs), spread([r["steps"] for r in runs]),
-            spread([r["model_calls"] for r in runs]), per("model"), per("runner"), per("core"),
+            spread([r.get("model_calls") for r in runs]), per("model", "%.1f"), per("runner", "%.1f"), per("core", "%.3f"),
             statistics.mean(r["ms"]["whole"] for r in runs) / 1000, spread([len(r["questions"]) for r in runs])))
     for r in rows:
         print("\n**%s, round %d: %s.** %s" % (r["name"], r["round"], "passed" if r["passed"] else "FAILED", r["words"]))

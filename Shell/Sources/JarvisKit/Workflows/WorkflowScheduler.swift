@@ -36,7 +36,7 @@ public struct ScheduledFire: Sendable, Equatable {
 ///
 /// One run for one scheduled minute, whoever starts it: a workflow that something else starts
 /// while its minute is due (the Shortcuts automation the app recommends, a phrase, Run now, a
-/// paired device; `follow`) has had that minute's run. The other way round, an automation that
+/// paired device; `heard`) has had that minute's run. The other way round, an automation that
 /// comes just after the schedule started the workflow is told so (`externalRefusal`).
 ///
 /// A clock that ran ahead does not block a schedule either: a recorded minute more than a day
@@ -289,16 +289,13 @@ public final class WorkflowScheduler: Sendable {
         }
     }
 
-    /// Hears of every workflow that `center` starts, whoever asked for it, so that one started
-    /// while its scheduled minute is due is not started again for that minute.
-    @MainActor
-    public func follow(_ center: TaskCenter, time: @escaping @MainActor () -> LocalTime = { LocalTime(date: Date()) }) {
-        center.observe { [weak self] event in
-            guard let self, case .workflowStarted(let slot) = event,
-                  let fire = self.candidates(at: time()).first(where: { $0.workflow.id == slot.workflowId }),
-                  !self.hasFired(fire) else { return }
-            _ = self.record(fire, startedBy: .others)
-        }
+    /// An event of `TaskCenter`, which reports every start, whoever asked for it: a workflow
+    /// started while its scheduled minute is due is not started again for that minute.
+    public func heard(_ event: TaskCenter.Event, at time: @autoclosure () -> LocalTime = LocalTime(date: Date())) {
+        guard case .workflowStarted(let slot) = event,
+              let fire = candidates(at: time()).first(where: { $0.workflow.id == slot.workflowId }),
+              !hasFired(fire) else { return }
+        _ = record(fire, startedBy: .others)
     }
 
     private func hasFired(_ fire: ScheduledFire) -> Bool {

@@ -208,12 +208,15 @@ struct ConnectionTests {
 
     @Test("the demo after some use shows a permission that was taken away and one that has run out")
     func demo() async {
-        let toolkit = NativeToolsDemo.toolkit(alarms: URL(fileURLWithPath: "/dev/null"), used: true)
+        let book = FileManager.default.temporaryDirectory.appendingPathComponent("demo-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: book) }
+        let toolkit = NativeToolsDemo.toolkit(alarms: book, used: true)
         let settings = NativeToolsDemo.connections
         #expect(settings.shortcuts.count == 2 && settings.shortcuts.allSatisfy { $0.problem == nil })
         var offered: Set<ConnectionGroup> = []
         for group in ConnectionGroup.allCases where await toolkit.isOffered(group, in: settings) { offered.insert(group) }
-        #expect(offered == [.calendar, .contacts, .shortcuts])
+        #expect(offered == [.calendar, .contacts, .alarms, .shortcuts])
+        #expect(await toolkit.alarmsSet().map(\.title) == ["Gym"])
         // The fresh one has asked for nothing.
         let fresh = NativeToolsDemo.toolkit(alarms: URL(fileURLWithPath: "/dev/null"))
         #expect(await fresh.ports.permissions.state(of: .calendar) == .notAsked)

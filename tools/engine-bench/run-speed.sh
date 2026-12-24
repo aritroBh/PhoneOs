@@ -19,8 +19,9 @@ replay() {
   echo "== $model $name, $threads threads"
   "$PYTHON" "$here/serve.py" --engine "${entry%%-*}" --model "$file" --template "$(field "$model" template)" \
     --log "$out/${model}__${name}__$threads.steps.jsonl" --cache "$out/cache" \
-    --llama-server "$BIN/$server" --threads "$threads" --replay "$out/steps.jsonl" "$@" 2>&1 | cut -c1-220
+    --llama-server "$BIN/$server" --threads "$threads" --replay "$out/steps.jsonl" "$@" 2>&1 | cut -c1-220 || failed="$failed $name/$threads"
 }
+failed=""
 for threads in ${THREADS:-2 4}; do
   case $model in
     qwen*)
@@ -32,7 +33,6 @@ for threads in ${THREADS:-2 4}; do
       ;;
     *)
       replay litert litert llama-server --
-      replay litert-draft litert llama-server -- --draft
       replay llama llama llama-server --
       replay llama-kleidi llama llama-server-kleidi --
       ;;
@@ -40,3 +40,4 @@ for threads in ${THREADS:-2 4}; do
   # Weights read from the mapped file, without the copy that counts against the app's memory.
   replay llama-mapped llama llama-server -- --llama-args=--no-repack
 done
+[ -z "$failed" ] || { echo "did not finish:$failed"; exit 1; }

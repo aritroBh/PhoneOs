@@ -172,6 +172,9 @@ public final class SkillLibrary: Sendable {
         /// undoing a failed save makes a new core store, which does not repeat all of them.
         var issues: [String]
         var writeBlocked: String?
+        /// The store's list, once asked for (it copies every text out of the core). `mutate`
+        /// drops it, whatever became of the change.
+        var list: [Skill]?
     }
 
     private let state: Mutex<State>
@@ -250,7 +253,12 @@ public final class SkillLibrary: Sendable {
 
     /// All skills, ordered by id.
     public var skills: [Skill] {
-        state.withLock { (try? $0.store.list()) ?? [] }
+        state.withLock { s in
+            if let list = s.list { return list }
+            guard let list = try? s.store.list() else { return [] }
+            s.list = list
+            return list
+        }
     }
 
     public func skill(id: String) -> Skill? {
@@ -443,6 +451,7 @@ public final class SkillLibrary: Sendable {
     private func mutate<T>(_ change: (JarvisSkills) throws -> T) throws -> T {
         try state.withLock { s in
             if let blocked = s.writeBlocked { throw SkillLibraryError.io(blocked) }
+            defer { s.list = nil }
             let value: T
             let json: String
             let before: String

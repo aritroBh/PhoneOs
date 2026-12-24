@@ -146,7 +146,7 @@ struct OneRunPerMinuteTests {
 
     private func scheduler(_ h: AppHarness, _ now: Now, file: Bool = true) -> WorkflowScheduler {
         let scheduler = WorkflowScheduler(library: h.library, stateURL: file ? h.coordinator.paths.workflowSchedule : nil, files: h.files)
-        scheduler.follow(h.center) { now.value }
+        h.center.observe { scheduler.heard($0, at: now.value) }
         return scheduler
     }
 

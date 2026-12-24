@@ -84,6 +84,7 @@ struct RootView: View {
         // Voice's scene, from the first phase on: active, covered (inactive) or background.
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)
+            model.sceneIsVisible(phase != .background)
         }
         .modifier(BackgroundScene(tab: $tab))
         .setupScreens(tab: $tab)

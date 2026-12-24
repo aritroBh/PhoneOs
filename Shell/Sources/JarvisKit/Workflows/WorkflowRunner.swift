@@ -178,7 +178,7 @@ public final class WorkflowRunner {
                 self.center.announceWorkflow(slot)
             }
             let outcome = await self.drive(run, slot: slot, untilMs: started &+ limits.maxTotalMs)
-            self.finish(slot, outcome: outcome, startedMs: started)
+            await self.finish(slot, outcome: outcome, startedMs: started)
             return outcome
         }
         self.task = task
@@ -296,7 +296,7 @@ public final class WorkflowRunner {
         changed()
     }
 
-    private func finish(_ slot: TaskCenter.WorkflowSlot, outcome: WorkflowOutcome, startedMs: UInt64) {
+    private func finish(_ slot: TaskCenter.WorkflowSlot, outcome: WorkflowOutcome, startedMs: UInt64) async {
         if var p = progress, p.runId == slot.runId {
             for i in p.states.indices where p.states[i] == .running {
                 p.states[i] = outcome.status == .succeeded || outcome.status == .completedWithFailures ? .done : .failed
@@ -314,13 +314,19 @@ public final class WorkflowRunner {
             p.current = nil
             progress = p
         }
-        try? library.recordRun(id: slot.workflowId, outcome: outcome)
         let record = TaskRecord(
             workflowRun: slot.runId, name: slot.name, outcome: outcome, sessionIds: progress?.sessionIds ?? [],
             durationMs: Int(clamping: clock.nowMs() &- startedMs), requestedBy: slot.origin.remoteDeviceName,
             finishedAt: wallClock()
         )
-        center.coordinator.ledger.close(record)
+        // Both write whole files: not on the main thread. Waited for before anyone hears of the
+        // end, so whoever looks then finds the run saved.
+        let library = library
+        let ledger = center.coordinator.ledger
+        await Task.detached {
+            try? library.recordRun(id: slot.workflowId, outcome: outcome)
+            ledger.close(record)
+        }.value
         task = nil
         center.endWorkflow(slot, outcome: outcome)
         changed()

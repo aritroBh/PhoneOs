@@ -306,7 +306,7 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   02:30 schedule on the spring-forward night fires once at the first check after the gap
   (03:00…03:14), never twice; minutes that ended before the
   workflow was saved are skipped; while something runs it waits for the next check. A workflow
-  that something else starts in its minute (`follow` hears every start: an automation, a
+  that something else starts in its minute (`heard` gets every start: an automation, a
   phrase, Run now, a paired device) has had that minute's run, and an automation that comes
   just after the schedule started it is told so (`externalRefusal`). iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from

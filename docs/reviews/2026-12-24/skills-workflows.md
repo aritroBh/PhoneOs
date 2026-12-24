@@ -29,7 +29,7 @@ None was wrong. WF-2, WF-14 and the store's half of WF-8 were fixed by the work 
 |---|---|---|
 | WF-1 | `RunCoverTests` (`workflowOverAResult`, `controls`, `shown`), UI test `testWorkflowOverAnOpenResultCanBeLeft` | both proposals, and one cover for both run views instead of two |
 | WF-2 | `learned_flows_reads_the_memory_once_however_many_tasks_there_are`, `learned_flows_reads_the_memory_once_however_many_flows_there_are` (`core/jarvis-ffi/tests/skills.rs`) | the one core call, and off the main actor; a look that ends after a later one began is dropped |
-| WF-4 | `OneRunPerMinuteTests` (seven tests) | the scheduler hears every start itself (`follow`); a second request by the owner is not refused |
+| WF-4 | `OneRunPerMinuteTests` (seven tests) | the scheduler hears every start itself (`heard`); a second request by the owner is not refused |
 | WF-5 | `removedSlot`, `leftBehind`; `SkillTests.crud` expected the old value to stay | also takes away what an earlier version left behind |
 | WF-6 | `UnansweredQuestionTests`; `a_question_without_an_answer_stops_the_run` | silence is not a "no": the run stops at the question (`NotAnswered`). As a "no", a workflow without a condition would have gone on to its next task with nobody there |
 | WF-7 | `a_value_keeps_the_signs_and_symbols_written_with_it`, `separators_and_closing_marks_stay_out_of_a_value` | a closing ".", "!" and the like stay out as before, "?" and symbols stay in |
