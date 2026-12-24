@@ -328,8 +328,9 @@ struct SkillRoutingTests {
         let snapshot = await coordinator.memorySnapshot()
         let memory = await coordinator.memoryJSON()
         let flowIDs = snapshot.flows.map(\.id)
-        #expect(SkillLibrary.learnedFlowID(forTask: "Delete my account", memoryJSON: memory, flowIDs: flowIDs) == nil)
-        guard let flowID = SkillLibrary.learnedFlowID(forTask: "Turn off Wi-Fi", memoryJSON: memory, flowIDs: flowIDs) else {
+        let learned = SkillLibrary.learnedFlowIDs(forTasks: ["Delete my account", "Turn off Wi-Fi", "Turn off Wi-Fi"], memoryJSON: memory, flowIDs: flowIDs)
+        #expect(learned["Delete my account"] == nil && learned.count == 1)
+        guard let flowID = learned["Turn off Wi-Fi"] else {
             Issue.record("no flow for the task; flows: \(snapshot.flows.map(\.intentKey))")
             return
         }

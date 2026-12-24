@@ -8,8 +8,9 @@ public typealias ToolHandler = @Sendable (ToolArguments) async throws -> String
 
 /// A `ToolHost` holding registered tools in registration order.
 ///
-/// `execute` never throws: an unknown tool, arguments that are not an object or lack a
-/// required parameter, and handler errors all become `ToolResult(ok: false, …)`.
+/// `execute` never throws: an unknown tool, arguments that are not an object, name a parameter
+/// the tool does not have or lack a required one, and handler errors all become
+/// `ToolResult(ok: false, …)`.
 public final class ToolRegistry: ToolHost {
     private struct Entry {
         var spec: ToolSpec
@@ -53,6 +54,12 @@ public final class ToolRegistry: ToolHost {
             arguments = try ToolArguments(json: call.argsJson)
         } catch {
             return Self.failure(error)
+        }
+        // A name the tool does not know would be dropped without a word, and the call would do
+        // something else than it says.
+        let known = Set(entry.spec.params.map(\.name))
+        if let unknown = arguments.values.keys.filter({ !known.contains($0) }).min() {
+            return Self.failure(.invalidArguments("the tool has no parameter '\(unknown)'"))
         }
         let missing = entry.spec.params.filter { $0.required && arguments[$0.name] == nil }.map(\.name)
         if !missing.isEmpty {

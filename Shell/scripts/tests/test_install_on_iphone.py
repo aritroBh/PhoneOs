@@ -70,6 +70,11 @@ class Mac(unittest.TestCase):
             f.write("Shell/build/\nShell/Config/Local.xcconfig\n")
         for tool in TOOLS:
             self.add_tool(tool)
+        # By a way of its own: next to a Mac's git from Homebrew there may be a real cargo.
+        git = os.path.join(self.fake, "bin", "git")
+        with open(git, "w", encoding="utf-8") as f:
+            f.write('#!/bin/sh\nexec "%s" "$@"\n' % shutil.which("git"))
+        os.chmod(git, 0o755)
         self.local = os.path.join(self.shell, "Config", "Local.xcconfig")
         self.git("init", "-q")
         self.commit()
@@ -100,7 +105,7 @@ class Mac(unittest.TestCase):
 
     def run_script(self, *arguments):
         # Only what every Mac has besides the fakes.
-        path = os.path.join(self.fake, "bin") + ":" + os.path.dirname(shutil.which("git")) + ":/usr/bin:/bin"
+        path = os.path.join(self.fake, "bin") + ":/usr/bin:/bin"
         done = subprocess.run(
             ["/bin/bash", os.path.join(self.shell, "scripts", "install-on-iphone.sh"), *arguments], cwd=self.root,
             env={"PATH": path, "HOME": self.home, "FAKE_MAC": self.fake, "LANG": "C.UTF-8", "TZ": "UTC"},
@@ -142,9 +147,9 @@ class WholeWay(Mac):
         derived = os.path.join(self.shell, "build", "iphone", "DerivedData")
         did = [c for c in self.calls() if not c.startswith(READS)]
         steps = ["bootstrap.sh", "xcodegen generate", "-scheme Jarvis -configuration Release build",
-                 "-scheme JarvisRunner -configuration Debug build-for-testing",
+                 "-scheme JarvisRunner -configuration Release build-for-testing",
                  "xcrun devicectl device install app --device " + UDID + " " + derived + "/Build/Products/Release-iphoneos/Jarvis.app",
-                 "xcrun devicectl device install app --device " + UDID + " " + derived + "/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app",
+                 "xcrun devicectl device install app --device " + UDID + " " + derived + "/Build/Products/Release-iphoneos/JarvisRunner-Runner.app",
                  "xcrun devicectl device info processes",
                  "xcrun devicectl device process launch --device " + UDID + " --terminate-existing dev.jarvis.a1b2c3d4e5.runner.xctrunner"]
         for step in steps:
@@ -419,7 +424,7 @@ class WhoSigns(Mac):
         self.scenario(frameworks=["XCTest.framework", "SomethingNew.framework"])
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
-        runner = os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Debug-iphoneos", "JarvisRunner-Runner.app")
+        runner = os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Release-iphoneos", "JarvisRunner-Runner.app")
         self.assertFalse(os.path.exists(os.path.join(runner, "Frameworks")))
         sha = hashlib.sha1(b"leaf certificate").hexdigest().upper()
         signed = self.calls("codesign --force --sign " + sha)
@@ -530,7 +535,7 @@ class Starting(Mac):
         old, both = [[60, JARVIS]], [[60, JARVIS], [70, RUNNER]]
         self.start(old, both)
         self.assertEqual(self.code, 0, self.said)
-        self.says("The runner is running.", "Apps > Connections")
+        self.says("The runner is running.", "Apps > Runner and model")
         self.assertEqual(self.calls("xcodebuild test-without-building"), [])
 
     def test_a_list_that_cannot_be_read_is_asked_again(self):
@@ -539,7 +544,7 @@ class Starting(Mac):
 
     def test_a_runner_that_closes_is_started_through_xcode(self):
         for answers in ([[], [[70, RUNNER]], [[70, RUNNER]], []], [[], []]):
-            os.makedirs(os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Debug-iphoneos", "JarvisRunner-Runner.app"), exist_ok=True)
+            os.makedirs(os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Release-iphoneos", "JarvisRunner-Runner.app"), exist_ok=True)
             self.start(*answers)
             self.assertEqual(self.code, 0, self.said)
             self.says("The runner closed again", "Leave this window open")
@@ -560,5 +565,19 @@ class Starting(Mac):
         self.assertEqual(self.calls("xcrun devicectl device process"), [])
 
 
+def side_by_side():
+    """Every class in a process of its own: a test mostly waits for the script it runs."""
+    classes = [n for n, c in sorted(globals().items()) if isinstance(c, type) and unittest.defaultTestLoader.getTestCaseNames(c)]
+    running = [(n, subprocess.Popen([sys.executable, os.path.abspath(__file__), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n in classes]
+    failed = False
+    for name, process in running:
+        said = process.communicate()[0].decode("utf-8", "replace")
+        failed = failed or process.returncode != 0
+        print("%s: %s" % (name, said if process.returncode else said.strip().splitlines()[-3]))
+    return 1 if failed else 0
+
+
 if __name__ == "__main__":
-    unittest.main(verbosity=1 if "-v" not in sys.argv else 2)
+    if len(sys.argv) > 1:
+        unittest.main()
+    sys.exit(side_by_side())

@@ -4,7 +4,9 @@ Plan date: 2026-11-22. Target: iPhone 17 Pro Max, iOS 27.x, personal sideload, f
 
 Core logic is Rust (see `docs/ARCHITECTURE.md`); the iOS shell is Swift. Working checklist: `docs/CHECKLIST.md`.
 
-Claims marked **[U]** are unverified (reported by READMEs/press, not tested on a device). Phase 0 exists to verify them before any real build.
+Claims marked **[U]** are unverified (reported by READMEs/press, not tested on a device).
+
+**Corrected on 2026-12-24.** Every assumption about a real iPhone was researched, and most by a second researcher who tried to refute it: `docs/research/iphone/` has the sources. Numbers from there are other people's measurements on the same or a similar phone. What only your phone can answer is collected in one test (`docs/PHONE-TEST.md`). Where the build stands: `docs/CHECKLIST.md`; what is being checked: `docs/QA.md`.
 
 ---
 
@@ -13,16 +15,17 @@ Claims marked **[U]** are unverified (reported by READMEs/press, not tested on a
 | Ask | Verdict | How |
 |---|---|---|
 | Tap/type/swipe in any app | Possible, personal sideload only | XCUITest runner on the phone exposing a local RPC server. Uses private APIs. Not App Store legal. |
-| "Hey Jarvis" wake word | Possible, with caveats | In-app wake-word engine on a background audio session, plus Vocal Shortcuts / Action Button as fallbacks. No system-level third-party wake word exists. |
+| "Hey Jarvis" wake word | Possible, with caveats | In-app wake-word engine. The microphone has to be started while Jarvis is in front and then never stop: iOS refuses to open it from the background. Orange dot all day; recording apps use 15 to 40 % battery in 8 hours. Without any of that: "Hey Siri, ask Jarvis", Action Button. No system-level third-party wake word exists. |
 | Own app, like the Siri app | Yes | Normal SwiftUI app. |
 | Connected to all apps | Partially | No API to call other apps' App Intents directly. Three tiers: native frameworks → Shortcuts bridge → UI control. |
 | Keeps working when phone is "closed" | Limited | Runner keeps running with display off **[U]**, but cannot enter a passcode. Practical mode: Auto-Lock Never + minimum brightness. A truly locked phone cannot be driven. |
 | Use my logins / passkeys | Limited | No app can read iCloud Keychain. Agent taps the AutoFill suggestion; you approve Face ID. Assume the agent cannot pass Face ID sheets **[U]**. |
-| Local model on the phone only | Possible, lowest success rate of all options | ≤4B-parameter model. GPU inference is blocked while Jarvis is in the background, which is exactly when it is driving another app. See §4. |
-| Free Apple ID | Possible, painful | 7-day re-signing, 3-app limit, likely no increased-memory entitlement **[U]**. $99/yr removes all three. |
+| Local model on the phone only | Possible, lowest success rate of all options | ≤4B-parameter model. The graphics chip is blocked while Jarvis is behind another app; the processor with Apple's Accelerate library is fast enough by published numbers: 5 to 11 seconds a step, estimated. No published iPhone agent computes on the phone behind another app; ours would be the first I know of. See §4. |
+| Free Apple ID | Possible, painful | Weekly re-signing, 3-app limit, and Apple blocks some free accounts for signing without saying why. The higher memory limit is available to free accounts, but SideStore 0.7.0 drops it. $99/yr removes the weekly cycle and the app limit. |
 
 Hard limits that no design removes:
 
+- No official way to operate other apps. Apple staff, November 2026: "iOS has no API that lets an app tap a button in another app."
 - No jailbreak or TrollStore for A19 / iOS 26–27.
 - Siri "Extensions" are closed to third parties. Side-button assistant replacement is Japan-only.
 - No system MCP layer in iOS for third-party agents. MCP shipped only in Xcode 27. iOS 27's Siri AI Developer Preview does the reverse: an app's intents become tools Siri calls (`ToolIntent`, app skills bundles); Siri orchestrates, not Jarvis ([Apple](https://developer.apple.com/documentation/appintents/siri-ai-developer-preview)). Worth testing as an extra voice entry (3.3).
@@ -57,7 +60,7 @@ Two processes. Jarvis.app thinks, JarvisRunner acts. They talk over localhost.
 
 ### 2.1 Actuator: XCUITest runner
 
-Do not write this from scratch. Three open projects already do it:
+**Decided: our own runner** (`Shell/App/RunnerXCUITest`, typed protocol, `docs/JARVIS-RUNNER.md`), because the open ones report too little for the safety gate. It serves when its icon is tapped, without a Mac. LoopCtrl's protocol stays as a second client, incomplete. The open projects it learned from:
 
 | Project | License | Notes |
 |---|---|---|
@@ -67,14 +70,16 @@ Do not write this from scratch. Three open projects already do it:
 
 Skip [Louis-iPhone-Agent](https://github.com/LouisHe511/Louis-iPhone-Agent) as a code base (GPL-3.0); read it for ideas only.
 
-Decision: fork whichever of LoopCtrl / iCTRL passes spike S1, keep it as a separate target, wrap it behind one Swift protocol (`PhoneActuator`) so it can be swapped.
+Still to try: two projects ship a single app that opens the automation session itself, without a second app, key or port. It would save one of the three app places and the runner's start (`docs/research/iphone/competition.md`).
 
-Known runner limits to design around:
+Known runner limits to design around (`docs/research/iphone/runner-alone.md`, `xcuitest-speed.md`):
 
-- XCTest asks for the device passcode when a session starts.
-- Stale UI snapshots during animations. Wait for idle, then re-snapshot.
-- Keyboard input is unreliable. Verify the field value after typing.
-- "Automation Running" overlay is visible.
+- iOS asks for the passcode after a restart and when a session starts 8 hours or more after the last entry. A running runner is not asked again. Longest life measured by others: 10 hours.
+- Calm screens are read in 0.1 to 0.9 s, long moving feeds in 4 to 10 s, and some feeds and games never answer. A hung read cannot be cancelled, and a tap already reported as timed out can still land later.
+- Stale UI snapshots during animations; a long wait for "idle" costs up to 26 s per tap unless it is skipped.
+- Some iOS 27 phones lose typed characters and report success. Verify the field value after typing.
+- iOS ends the runner like any app when one of its threads computes more than 48 of 60 seconds.
+- "Automation Running" is visible all the time. Holding both volume buttons ends the session: the kill switch that always works.
 - Breaks are likely on iOS updates. Turn off automatic iOS updates.
 
 Fallback actuator if the runner route dies: [esp32-iphone-agent](https://github.com/onehumanbeing/esp32-iphone-agent). A $7 ESP32-S3 acts as AirPlay receiver (screenshots) and BLE mouse/keyboard (AssistiveTouch). No signing, works on any app, but 480×1040 at ≤5 fps, vision-only, stops when the phone locks.
@@ -105,13 +110,16 @@ Optional later: MCP client via the official [swift-sdk](https://github.com/model
 
 | Piece | Choice | Reason |
 |---|---|---|
-| Wake word, primary | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) keyword spotting (Apache-2.0, iOS supported) running on a background audio session | The same audio session also keeps Jarvis alive in the background, which the agent needs anyway. It ends on a phone call or Siri, and re-activating from the background is reported to fail until the app is in front again ([forum](https://developer.apple.com/forums/thread/813278)); iOS 27 adds `AVAudioSession` lifecycle notifications for this. Jarvis must notify "tap to resume listening" when it happens. Costs battery and shows the orange mic dot permanently. |
-| Wake word, fallback | Accessibility → Vocal Shortcuts → runs a Shortcut → Jarvis App Intent | Zero battery cost. Less reliable than "Hey Siri". Cannot open apps from a locked phone. |
-| Hardware trigger | Action Button → Jarvis App Intent | Always works. |
-| Speech-to-text | Apple `SpeechAnalyzer` (iOS 26+) | Free, on-device, no model download. [WhisperKit](https://github.com/argmaxinc/WhisperKit) if accuracy is poor. |
+| Wake word, primary | An engine inside Jarvis: LiveKit WakeWord 2 (ready `hey_jarvis` model) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) keyword spotting are measured against each other | Runs on a session that records and mixes with other sound, started in front and never stopped. Makers report 0.5 to 2.5 false alarms an hour, so the phrase must also be in the recognised text before anything happens. An answered call takes the microphone; a mixing session came back by itself in 3 of 4 reported calls. When it does not, or when iOS ended Jarvis, a notification says that listening has stopped. |
+| Without a microphone of our own | "Hey Siri, ask Jarvis" → App Intent that takes the task as text | No battery cost, no orange dot. The simplest hands-free way. |
+| Hardware trigger | Action Button → control or App Intent | Cannot open the microphone behind another app; opens Jarvis. |
+| Vocal Shortcuts | Accessibility → Vocal Shortcuts → Shortcut → Jarvis App Intent | Optional. Holds the microphone too; reports about the locked phone contradict each other. |
+| Speech-to-text | Apple `SpeechAnalyzer` (iOS 26+) | Free, on the phone, works in the background. Needs a model download during set-up. [WhisperKit](https://github.com/argmaxinc/WhisperKit) if accuracy is poor. |
 | Text-to-speech | `AVSpeechSynthesizer` first | Zero setup. Upgrade to Kokoro via [FluidAudio](https://github.com/FluidInference/FluidAudio) later **[U]**. |
 
-openWakeWord has a "hey jarvis" model, but its pretrained models are CC BY-NC-SA and it has no iOS build. Use it only as a source for training data/approach if sherpa-onnx needs a custom keyword.
+Staying awake is a separate job: a silent sound that mixes with everything else, started while Jarvis is in front, keeps it running behind other apps (`docs/research/iphone/audio-keepalive.md`: 16 hours on an iPhone 17 Pro Max). It shows no orange dot and does not let the microphone open later. It costs about 4 % battery an hour (one report), so it runs only while a task runs.
+
+openWakeWord has a "hey jarvis" model too, but its pretrained models are CC BY-NC-SA and it has no iOS build.
 
 ### 2.5 Credentials and forms
 
@@ -127,7 +135,7 @@ An agent with full control of the phone that reads untrusted screens is a real r
 - Screen content is data, never instructions. Text on a web page or in a message cannot change the task.
 - Confirmation required before: sending messages/email, payments, purchases, deleting, posting publicly, changing passwords or settings.
 - Per-app deny list. Banking and Passwords apps denied by default.
-- Kill switch: Action Button long-press and a Live Activity stop button.
+- Stop: in the app, in the notification of a question, in the Live Activity. On a locked phone iOS asks to unlock before a Live Activity button works, so Jarvis pauses by itself when the phone locks, and the runner carries out nothing once Jarvis gives no sign of life. Holding both volume buttons ends the automation whatever Jarvis does.
 - Full action log with screenshots, viewable in the app.
 - Step cap and time cap per task.
 
@@ -167,7 +175,7 @@ A phone locked with a passcode cannot be driven: the runner cannot enter the pas
 | Dark while working | Brightness stays 0 while other apps are in front. Darker still: Accessibility → Zoom → Low Light filter or Reduce White Point on the triple-click shortcut. | Setting; whether the runner can drive with the display off by proximity **[U]** |
 | Returns to dark | After each task the runner brings Jarvis back to the front. | Runner `launch_app` |
 | Still listening | Wake word on the audio session (2.4), foreground in Away mode. | S4 |
-| Tells you | Live Activity / Dynamic Island, notifications for decisions and results. | Phase 4 |
+| Tells you | Notifications for decisions and results. A Live Activity shows what the system draws by itself (a running clock) and Stop; iOS refused every update an app sent while only silent sound kept it awake (67 of 67, iOS 27.2.1). | Built, phone test pending |
 
 Costs, stated plainly:
 
@@ -194,16 +202,16 @@ Researched from runner source (WebDriverAgent, LoopCtrl, iCTRL) and Apple docume
 ### 3.3 Design that follows
 
 1. **Stay unlocked: Away mode (3.1) is the main route.** It is also what both runner authors recommend. Use the runner's `keep_awake` during tasks and Auto-Lock Never between them.
-2. **If the phone locks anyway, pause and resume, never fail silently.** The core treats a lock as an interruption: no actions, no budget burned, "Unlock to continue" as a notification and Live Activity. After your Face ID glance it re-observes and carries on; nothing decided before the lock runs without a fresh look, and a confirmation given before the lock is asked again. (Being built in the core now.)
+2. **If the phone locks anyway, pause and resume, never fail silently.** The core treats a lock as an interruption: no actions, no budget burned, "Unlock to continue" as a notification. After your Face ID glance it re-observes and carries on; nothing decided before the lock runs without a fresh look, and a confirmation given before the lock is asked again. (Built.)
 3. **Do the screen-free part while locked.** Listening, thinking on CPU, notifications, background App Intents and whatever system frameworks allow. Tasks that need another app's screen wait for step 2.
 4. **Jarvis never holds your passcode.** The evidence says typing it through the runner is unlikely to work, and storing it would weaken the phone. It stays an experiment (spike S8), not a dependency. A paired Bluetooth keyboard that you type on is the only reported way to unlock without touching the screen.
 5. **Survive interruptions.** Detect a dead audio session, a reboot (before-first-unlock) and an expired runner; tell you with one notification what to tap. Keep working data in "after first unlock" storage.
-6. **Verify typing.** After typing, read the field back and retry once; needed anyway because of the iOS 27 dropped-character bug. (Being built in the core now.)
+6. **Verify typing.** After typing, read the field back and retry once; needed anyway because of the iOS 27 dropped-character bug. (Built.)
 7. **Try Siri AI as a second voice entry.** Expose Jarvis actions as `ToolIntent`s plus an app skills bundle and test with the development build: whether a free account qualifies and what it does while locked are unknown.
 
 **Before the first unlock after a restart, Jarvis cannot read its rules, so it refuses tasks.** Its files (your rules, what it has learned, the history, the schedule record, the remote-control audit log) are protected until the phone has been unlocked once. Until then every task, workflow and remote request is refused with "Jarvis cannot read your rules yet. Unlock the phone and try again.", and no file it could not read is ever overwritten; after the first unlock everything works again without restarting the app. A damaged rules file is set aside (never deleted), and tasks wait until you confirm you have reviewed your rules, which are back to the defaults.
 
-`BGContinuedProcessingTask` is not the mechanism: it must be user-started, must report progress, the user can cancel it, and background GPU is unavailable on iPhone. The background audio session is the keepalive.
+`BGContinuedProcessingTask` is not the mechanism: without sound the model runs about 8 times slower there, iOS asks "continue?" after about 5 minutes, and the owner's Stop on its card ends the app's time. It may come back as an optional extra beside the silent sound, for its card with progress and Stop. A rescue to test: the runner holds a background assertion for Jarvis (private API).
 
 ---
 
@@ -213,22 +221,20 @@ Researched from runner source (WebDriverAgent, LoopCtrl, iCTRL) and Apple docume
 
 While the agent drives another app, Jarvis is in the background. On iPhone:
 
-- Background GPU (Metal) is not available on iPhone: Apple DTS says background GPU is iPad-only on iOS 26 ([forum](https://developer.apple.com/forums/thread/802789)); no iOS 27 change found. Metal work submitted after backgrounding fails with `MTLCommandBufferError.notPermitted` ([Apple](https://developer.apple.com/documentation/metal/preparing-your-metal-app-to-run-in-the-background)); crashes are reported, not documented. Check `BGTaskScheduler.supportedResources` on the device.
-- Neural Engine in the background needs `com.apple.developer.background-tasks.continued-processing.inference` on iOS 27, for Core ML, Core AI and MPS Graph alike ([release notes](https://developer.apple.com/documentation/ios-ipados-release-notes/ios-ipados-27-release-notes)). Whether a free account can have it: **[U]**. So background text steps are CPU-only until measured.
-- So background inference is CPU-only, 2–5× slower than GPU.
+- Background GPU (Metal) is not available on this phone as far as known. iOS 27 offers it on one iPhone, the foldable iPhone Duo; an iPhone 16 Pro Max does not have it; for the 17 Pro Max `BGTaskScheduler.supportedResources` has to say it. Metal work submitted from the background fails with `MTLCommandBufferError.notPermitted` ([Apple](https://developer.apple.com/documentation/metal/preparing-your-metal-app-to-run-in-the-background)).
+- The Neural Engine in the background needs an entitlement a free account does not get ([release notes](https://developer.apple.com/documentation/ios-ipados-release-notes/ios-ipados-27-release-notes)).
+- So behind another app the model computes on the processor. That is no longer the bad news it was: with Apple's Accelerate library prompts are read 4 to 9 times faster than in a plain build.
+- **iOS ends a background app when one thread computes 48 seconds within 60.** Three reports are from this phone model on iOS 27. Pacing solves it: at most 30 processor seconds per thread in any 60. Until the phone has confirmed that the limit counts per thread, Jarvis applies it to all threads together (`docs/research/iphone/cpu-limit.md`).
+- Counted memory: iOS ends the app at 3,376 MB, with the memory entitlement at 6,144 MB, the same in front and behind. Pages of a model file that is only mapped do not count (`docs/research/iphone/memory.md`), so a 4-bit model of about 4B fits, and is the ceiling. Jarvis keeps its own part near 1 GB: when memory runs short iOS drops mapped pages, and a model that is read again from flash for every token is ten times slower.
 
-Per-app memory: about 6 GB measured on a 17 Pro Max *with* the increased-memory-limit entitlement. Without it (free account), lower and unmeasured **[U]**. Ceiling is a 4-bit ~4B model. 8B is out.
+### 4.2 Ways out
 
-### 4.2 Ways out, to be measured in Phase 0
-
-| Option | How | Trade-off |
+| Option | How | State |
 |---|---|---|
-| A. CPU in background | LiteRT-LM or llama.cpp on CPU inside Jarvis | Simplest. Gemma 4 E2B measured at 25 tok/s decode, 532 tok/s prefill on CPU (iPhone 17 Pro, text). Fine for tree-first text steps. Vision steps slow. |
-| B. Apple system model | Foundation Models framework. Tool calling since iOS 26; iOS 27 adds image input, a `LanguageModel` protocol and a larger context (read `contextSize` at runtime). Background calls are rate limited, mainly on battery. Runs out of process, so it does not count against Jarvis's memory. | Free and already installed. Small context. Background availability **[U]**. Grounding quality on UI **[U]**. |
-| C. Foreground flip | Runner brings Jarvis to front for the GPU step, then returns to the target app | Full GPU speed. Adds app-switch time per step and can reset state in some apps. Use for vision steps only. |
-| D. Inference inside the runner process | Load the model in JarvisRunner | Only if Metal works there **[U]**. Probably same restriction. |
-
-Expected outcome: A for text steps, C for the occasional vision step, B as planner if it runs in background. Data decides.
+| **A. Processor, behind the other app** | llama.cpp inside Jarvis, built with Accelerate, without Metal, paced | **Chosen.** Published on an iPhone 17 Pro Max, prompt / reply tokens per second: Gemma 4 E2B 191 / 20, Qwen3.5-4B 79 / 5; plain build: 1.7B 45 / 30, 4B 19 / 11. A step (700 new, 40 reply tokens) is then about 6 s with E2B and 11 to 17 s with a 4B: an estimate until the phone test. LiteRT-LM reaches 532 / 25 with Gemma 4 E2B and is level with Qwen models; it would be a second engine with replies that cannot be repeated, so it is measured, not built in. |
+| **B. Apple's system model** | Foundation Models, 8,192 tokens window on this phone | **Optional.** Free, installed, outside Jarvis's memory, 41 to 57 tokens per second in front. Behind another app iOS serves it for a while and then blocks it: after 4, 7 or 12 calls in three reports, 14 went through in another. Forced formats keep the strict content filter. llama.cpp must be able to answer every step. |
+| C. Come to the front to think | The runner brings Jarvis to the front for each step, then returns | **Decided against** on 2026-12-24. It would save a few seconds with a graphics chip that a step on the processor no longer needs, and it closes menus, keyboards and half-filled forms in the app in use. |
+| D. Compute inside the runner | Load the model in JarvisRunner | Not pursued: same limits, and a killed runner is worse than a killed app. |
 
 ### 4.3 Candidate models (fit a ≤4B budget)
 
@@ -240,9 +246,9 @@ Expected outcome: A for text steps, C for the occasional vision step, B as plann
 | Step-GUI-4B | 4B | ScreenSpot-v2 93.6, ScreenSpot-Pro 60.0 | **[U]** | **[U]** |
 | Apple system model | — | Not benchmarked for UI | Foundation Models | built in |
 
-Benchmarks are vendor-reported on Android/desktop. No per-model iOS numbers exist. The personal eval set in Phase 5 is the real measure.
+Benchmarks are vendor-reported on Android/desktop. No per-model iOS numbers exist. What counts is our own measurement: the scripted tasks through the same core the app uses, with constrained replies (`docs/MODEL-EVAL.md`).
 
-MLX is Metal-only, so it is foreground-only. Anything that must run in the background goes through LiteRT-LM or llama.cpp on CPU.
+MLX is Metal-only, so it is foreground-only. Anything that must run in the background goes through llama.cpp on the processor (4.2).
 
 ### 4.4 Provider abstraction
 
@@ -263,14 +269,15 @@ On-phone is the default and the only thing wired up. The protocol leaves room fo
 
 | Constraint | Consequence | Mitigation |
 |---|---|---|
-| 7-day certificates | Apps stop launching weekly | [SideStore](https://github.com/SideStore/SideStore) re-signs on the phone automatically |
-| 3 sideloaded apps | SideStore + Jarvis + JarvisRunner uses all three | Prefer LoopCtrl-style in-app DDI mount so no StikDebug slot is needed. Loopback VPN app must come from the App Store **[U]**. |
-| No increased-memory entitlement **[U]** | Smaller model budget | Measure in S3. May force 2B class. |
-| Xcode needs a Mac | Cannot build on the phone | With a Mac: build and run from Xcode. Without: GitHub Actions macOS runner builds an unsigned `.ipa`, SideStore signs and installs it **[U for the runner bundle]**. |
-| One-time computer step | SideStore install / pairing | Any Windows, Linux or Mac machine, once |
+| 7-day profiles | Apps stop launching weekly | One command on the Mac installs both again (`Shell/scripts/install-on-iphone.sh`); a reminder comes on day 5. [SideStore](https://github.com/SideStore/SideStore) re-signs on the phone, but its release refuses the runner; the Nightly build and iloader accept it. |
+| 3 sideloaded apps, 10 App IDs in 7 days | SideStore + Jarvis + JarvisRunner uses all three places. Extensions do not count as apps, but as App IDs. | With the Mac no place is lost to a store. One app instead of two would save another (2.1). |
+| Increased-memory entitlement | A free account gets it through Xcode, AltStore or iloader; SideStore 0.7.0 drops it | Read the real limit at every start; never depend on it. |
+| Apple blocks some free accounts for signing | "The provisioning profile is banned"; only another Apple ID helps | Use an Apple ID made for this. The scripts name the cause. |
+| Developer disk image | The older form is gone after every restart; the newer one (iOS 26.4 on) stays until the next iOS update | Mounted by Xcode or by SideStore. Without a Mac a loopback VPN is needed; LocalDevVPN left the App Store, WireGuard replaces it. |
+| Xcode needs a Mac | Cannot build on the phone | You have one. GitHub also builds both packages, unsigned, for a sideloading tool. |
 | Developer Mode | Required | Settings → Privacy & Security |
 
-A paid account ($99/yr) removes the 7-day cycle, the 3-app limit, and the entitlement gap. It is the single cheapest reliability upgrade in this plan. Not required to start.
+A paid account ($99/yr) removes the 7-day cycle and the 3-app limit. It is the single cheapest reliability upgrade in this plan. Not required to start. The way in, step by step: `docs/INSTALL.md`.
 
 ---
 
@@ -304,9 +311,11 @@ Why Rust for the core: the agent loop is a state machine with many edge cases (b
 
 ## 7. Phases
 
-### Phase 0 — Spikes on the real phone (gates everything)
+Phases 1 to 6 were built without a phone, against a simulated phone, the iPhone simulator and real screen trees, because you asked not to wait. So Phase 0 is now the first thing to run on your iPhone, as one test inside the app, and its answers may change numbers, not the structure.
 
-Each spike ends in a short result note in `docs/spikes/`. No product code until S1 and S2 pass.
+### Phase 0 — Spikes on the real phone
+
+Each spike ends in a short result note in `docs/spikes/`.
 
 | # | Question | Pass condition |
 |---|---|---|
@@ -367,8 +376,10 @@ Build order: proto → (observe, safety, memory in parallel) → agent → (sim,
 |---|---|---|---|
 | Runner route breaks on an iOS update | High over a year | Total | Pin iOS version, disable auto-update, actuator behind a protocol, ESP32 fallback |
 | 4B on-phone model too weak for multi-app tasks | High | Tasks fail | Tree-first, learned flows, narrow tool sets; provider protocol allows an upgrade path |
-| No workable background inference path | Medium | Slow steps | Foreground flip (option C) always works |
-| Free-account limits (3 apps, 7 days, memory) | High | Friction | SideStore auto-refresh; paid account |
+| iOS ends Jarvis behind the other app: too much processor time, too much memory, silent sound lost (call, CarPlay, audio reset) | High without pacing, medium with it | The task stops in the middle | Pacing per thread, memory counted before loading, state saved at every step, the next start says what happened and offers to go on |
+| Steps on the phone are slower than published numbers suggest, or slow down with heat (21 to 25 % after 15 minutes on an A18 Pro) | Medium | Long tasks | Learned routines without the model, fewer new tokens per step, smaller model, longer pauses when warm |
+| Apple blocks the Apple ID used for signing | Low to medium | Total until another ID is used | An Apple ID made for this; paid account |
+| Free-account limits (3 apps, 7 days) | High | Friction | One command renews both apps; reminder on day 5; paid account |
 | Face ID / passcode walls | Certain | Human needed | Notify-and-wait design |
 | Heat and battery during long runs | Medium | Throttling | CPU thread cap, step pacing, charger for long tasks |
 | Agent takes a harmful action | Low per task | High | Confirmation gates, deny list, kill switch, logs |
@@ -378,9 +389,9 @@ Build order: proto → (observe, safety, memory in parallel) → agent → (sim,
 
 ## 10. Open items needing you
 
-1. **Mac access.** Confirmed: Mac with Xcode available. Build and install from Xcode.
-2. **Phase 0 needs your phone.** The spikes cannot run from here. They will come as step-by-step instructions plus a small test app.
-3. **Free vs. $99 account.** Plan works on free. Revisit after S3 if the memory budget forces a 2B model.
+1. **Install on the phone** (`docs/INSTALL.md`): Mac, cable, about one command. Then the phone test (`docs/PHONE-TEST.md`), which writes one report.
+2. **Which Apple ID signs.** Better not your main one: Apple blocks some free accounts for signing without a stated reason.
+3. **Free vs. $99 account.** The plan works on free.
 
 ---
 

@@ -783,6 +783,15 @@ public final class ModelLibrary {
         return min((arrived[id] ?? 0) + partial, download.entry.bytes)
     }
 
+    /// How much must be free for `download(id)` to start, or a download that goes on to come to
+    /// its end; 0 once the model is installed.
+    public func storageNeeded(_ id: String) -> Int64 {
+        guard index.installed[id] == nil, let entry = catalog.first(where: { $0.id == id }) else { return 0 }
+        let known = index.downloads[id]
+        let left = entry.bytes - (known == nil ? 0 : arrived[id] ?? 0)
+        return left + min(known?.pieceBytes ?? pieceBytes, entry.bytes) + Self.spareBytes
+    }
+
     /// Why there is no room for `bytes` more; nil when there is.
     private func roomRefusal(for name: String, bytes: Int64) -> String? {
         // The folder may not exist yet: its nearest existing parent is on the same volume.

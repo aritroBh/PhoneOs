@@ -288,7 +288,11 @@ fn a1_ask_user_looks_are_one_per_answer_and_owner_timed() {
                 4_000,
                 match i {
                     0 => link_tap(),
-                    1..=10 => r#"{"action":"ask_user","question":"Colour?"}"#.to_owned(),
+                    // Ten different questions. It was the same one ten times; since the stuck
+                    // rule counts questions, the third of those on one screen is not asked.
+                    1..=10 => {
+                        format!(r#"{{"action":"ask_user","question":"Colour {i}?"}}"#)
+                    }
                     _ => r#"{"action":"done","summary":"ok"}"#.to_owned(),
                 },
             )

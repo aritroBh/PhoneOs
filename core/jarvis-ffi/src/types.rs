@@ -293,6 +293,10 @@ pub enum RunnerFailure {
     /// The command expected another app in front (`Effect.act`'s `expect`); it was refused
     /// and nothing happened. The core observes again and decides again.
     Stale,
+    /// No answer came (a deadline passed, the connection broke): the command may or may not
+    /// have been carried out. Not a failed step: the core looks and decides again, and learns
+    /// no routine from this session.
+    Unanswered,
     /// Any other typed reason.
     Other,
 }
