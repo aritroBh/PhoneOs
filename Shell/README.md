@@ -407,8 +407,8 @@ of this screen". Nothing of it reaches the encoded timeline, the history or a pa
 The sheet comes up over the run view, with Approve where a finger on its way to Stop lands. So
 Approve can be used only 0.7 s after it appeared (`strayTapGuard`, `Theme.strayTapWait`), and
 Decline at once. The same holds for Yes to a workflow's question, and for New task and Run
-again, which take Stop's place when a run ends. On a device that controls another phone a
-question can be answered after `RemoteControllerModel.timeToRead`.
+again, which take Stop's place when a run ends, and for the answers to a question of another
+phone.
 
 ## SessionDriver
 
