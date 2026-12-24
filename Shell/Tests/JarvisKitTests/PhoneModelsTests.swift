@@ -15,10 +15,10 @@ private final class PhoneHarness {
     let clock = ManualClock()
     var settings = JarvisSettings()
 
-    init(_ name: String, apple: AppleModelAvailability = .available, isBuiltIn: Bool = true, memoryLimit: Int64? = nil,
-         directory: URL? = nil, answer: @escaping FakeEngine.Answer = { _ in #"{"action":"look"}"# }) {
+    init(_ name: String, apple: AppleModelAvailability = .available, isBuiltIn: Bool = true, suitsProcessor: Bool = true,
+         memoryLimit: Int64? = nil, directory: URL? = nil, answer: @escaping FakeEngine.Answer = { _ in #"{"action":"look"}"# }) {
         library = LibraryHarness(name, serving: true, memoryLimit: memoryLimit, directory: directory)
-        engine = FakeEngine(isBuiltIn: isBuiltIn, answer: answer)
+        engine = FakeEngine(isBuiltIn: isBuiltIn, suitsProcessor: suitsProcessor, answer: answer)
         runtime = LocalModelRuntime(engine: engine)
         self.apple = FakeApple(apple)
         models = PhoneModels(library: library.library, runtime: runtime, apple: self.apple, clock: clock)
@@ -92,11 +92,12 @@ struct PhoneModelsRefusalTests {
         let before = PhoneHarness("may-too-large")
         defer { before.cleanUp() }
         try await before.install()
-        let h = PhoneHarness("", memoryLimit: 999_999, directory: before.library.directory)
+        let h = PhoneHarness("", memoryLimit: 187_500_000, directory: before.library.directory)
         await h.library.library.start()
         h.settings = before.settings
         #expect(h.library.state() == .installed)
-        #expect(h.refusal == "Small cannot run on this iPhone. It needs 1 MB of memory, and iOS gives Jarvis 1 MB here. Choose a smaller model in Control, On-device model.")
+        #expect(h.refusal == "Small cannot run on this iPhone. It needs 1 MB of memory, and iOS leaves Jarvis 0 MB for a model. "
+            + "Installed with Xcode or iloader, Jarvis gets more, and it would fit. Choose a smaller model in Control, On-device model.")
         await #expect(throws: ModelUnavailable.self) { _ = try await h.models.prepare(h.settings) }
         #expect(h.engine.opens == 0)
     }
@@ -130,6 +131,18 @@ struct PhoneModelsRefusalTests {
         defer { h.cleanUp() }
         try await h.install()
         #expect(h.refusal == "This version of Jarvis cannot run models on the phone. Choose another way in Control, On-device model.")
+    }
+
+    @Test("a phone whose processor cannot run the engine is told before a file is fetched")
+    func oldProcessor() async throws {
+        let h = PhoneHarness("phone-old-processor", suitsProcessor: false)
+        defer { h.cleanUp() }
+        await h.library.library.start()
+        let why = "This iPhone's processor is too old to run a model file; it takes an iPhone 13 or newer. Choose another way in Control, On-device model."
+        #expect(h.models.engineProblem == why && h.refusal == why)
+        // Apple's model and a server need no engine.
+        h.settings.modelBackend = .apple
+        #expect(h.refusal == nil)
     }
 
     @Test("the list cannot be read before the first unlock: tasks wait with those words")
@@ -492,13 +505,15 @@ struct ModelTaskTests {
         let h = PhoneHarness("task-load-failure")
         defer { h.cleanUp() }
         try await h.install()
-        h.engine.state.withLock { $0.openError = .Unsupported(reason: "architecture x") }
+        h.engine.state.withLock { $0.openError = .Unsupported(reason: "unknown model architecture: 'x'") }
         let phone = DemoPhone()
         let (center, _) = center(h, phone)
         var notes = 0
         center.observe { if case .session = $0 { notes += 1 } }
         let outcome = try await value(of: try center.start("Turn off Wi-Fi").get(), "the task")
-        #expect(outcome == .notStarted("Jarvis cannot run Small: it is a kind of model it does not know. Choose another in Control, On-device model."))
+        // The engine's own reason (before: always "a kind of model it does not know", also when
+        // the phone was too old).
+        #expect(outcome == .notStarted("Jarvis cannot run Small: unknown model architecture: 'x'. Choose another way in Control, On-device model."))
         #expect(h.engine.opens == 1, "it was loaded again and again")
         #expect(notes == 0 && phone.snapshotCount == 0 && phone.commands.isEmpty)
     }
