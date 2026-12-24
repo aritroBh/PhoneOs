@@ -560,6 +560,7 @@ name = "jarvis-fuzz"
 version = "0.0.0"
 dependencies = [
  "jarvis-agent",
+ "jarvis-backup",
  "jarvis-ffi",
  "jarvis-memory",
  "jarvis-observe",
@@ -576,6 +577,7 @@ dependencies = [
  "libfuzzer-sys",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

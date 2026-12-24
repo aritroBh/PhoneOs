@@ -71,7 +71,7 @@ fn flow(s: &mut Src<'_>) -> Value {
            "last_used_ms": s.u64(), "retired": s.chance(10)})
 }
 
-fn memory(s: &mut Src<'_>) -> Value {
+pub(crate) fn memory(s: &mut Src<'_>) -> Value {
     let mut fields = serde_json::Map::new();
     for _ in 0..s.below(4) {
         fields.insert(
@@ -89,7 +89,7 @@ fn memory(s: &mut Src<'_>) -> Value {
            "approved_apps": (0..s.below(4)).map(|_| text(s)).collect::<Vec<_>>()})
 }
 
-fn skills(s: &mut Src<'_>) -> Value {
+pub(crate) fn skills(s: &mut Src<'_>) -> Value {
     json!({"schema_version": 1, "skills": (0..s.below(4)).map(|i| json!({
         "id": if s.chance(80) { format!("skill-{i}") } else { text(s) },
         "name": if s.chance(80) { format!("Skill {i}") } else { text(s) },
@@ -100,7 +100,7 @@ fn skills(s: &mut Src<'_>) -> Value {
         "enabled": !s.chance(20), "runs": s.u32(), "confineToApps": true})).collect::<Vec<_>>()})
 }
 
-fn workflows(s: &mut Src<'_>) -> Value {
+pub(crate) fn workflows(s: &mut Src<'_>) -> Value {
     let step = |s: &mut Src<'_>| match s.below(7) {
         0 => json!({"type": "run_skill", "skill_id": "skill-0", "args": {"minutes": text(s)}}),
         1 => json!({"type": "run_task", "text": text(s)}),
@@ -129,7 +129,7 @@ fn workflows(s: &mut Src<'_>) -> Value {
 }
 
 /// What a disk or another version does to a file.
-fn damage(s: &mut Src<'_>, v: Value) -> (String, bool) {
+pub(crate) fn damage(s: &mut Src<'_>, v: Value) -> (String, bool) {
     let whole = v.to_string();
     match s.below(9) {
         0 => {

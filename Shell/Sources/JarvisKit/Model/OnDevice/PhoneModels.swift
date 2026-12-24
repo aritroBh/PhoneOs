@@ -76,10 +76,13 @@ public struct PreparedModel: Sendable {
     public let provider: any ModelProvider
     /// The task has ended: a loaded model may be given back.
     public let finish: @Sendable () -> Void
+    /// How long one reply may take, when that is more than the driver allows any model.
+    public let replyLimit: Duration?
 
-    public init(provider: any ModelProvider, finish: @escaping @Sendable () -> Void = {}) {
+    public init(provider: any ModelProvider, finish: @escaping @Sendable () -> Void = {}, replyLimit: Duration? = nil) {
         self.provider = provider
         self.finish = finish
+        self.replyLimit = replyLimit
     }
 }
 
@@ -204,7 +207,7 @@ public final class PhoneModels {
             }
             do {
                 let provider = try await runtime.lend(model)
-                return PreparedModel(provider: provider, finish: { provider.finish() })
+                return PreparedModel(provider: provider, finish: { provider.finish() }, replyLimit: LocalModelRuntime.replyLimit)
             } catch is WrongModelFile {
                 library.removeWrongFile(id)
                 throw ModelUnavailable("The file of \(model.entry.name) changed on this phone, so Jarvis deleted it. Get it again in \(Self.place).")

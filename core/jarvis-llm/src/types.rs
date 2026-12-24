@@ -247,3 +247,19 @@ pub enum LlmError {
         reason: String,
     },
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mapped_weights_do_not_count_against_the_limit() {
+        let need = MemoryNeed {
+            mapped_bytes: 1_000,
+            repacked_bytes: 200,
+            context_bytes: 30,
+            working_bytes: 4,
+        };
+        assert_eq!(need.counted_bytes(), 234);
+    }
+}

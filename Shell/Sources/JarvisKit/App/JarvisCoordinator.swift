@@ -396,6 +396,7 @@ public final class JarvisCoordinator: Sendable {
         // Gives a model on this phone back when the task has ended, however it ends.
         var finishModel: @Sendable () -> Void = {}
         defer { finishModel() }
+        var replyLimit: Duration?
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
@@ -415,6 +416,7 @@ public final class JarvisCoordinator: Sendable {
                     let prepared = try await phoneModel(settings)
                     baseModel = prepared.provider
                     finishModel = prepared.finish
+                    replyLimit = prepared.replyLimit
                 }
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
                 if let system = try? systemPrompt(vision: baseModel.capabilities.supportsVision) {
@@ -503,6 +505,7 @@ public final class JarvisCoordinator: Sendable {
         var configuration = self.configuration
         configuration.viewerScreenshots = settings.liveViewScreenshots
         configuration.approvalScreenshots = settings.approvalScreenshots
+        if let replyLimit { configuration.inferTimeout = max(configuration.inferTimeout, replyLimit) }
         let driver: SessionDriver
         switch await Self.startDriver(memoryJSON: memoryJSON, memory: memory, make: {
             try SessionDriver(config: config, task: task, memoryJSON: $0, dependencies: deps, configuration: configuration)

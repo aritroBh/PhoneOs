@@ -497,6 +497,7 @@ fn tries() -> &'static [(&'static [Phrase], Trie)] {
     TRIES.get_or_init(|| {
         crate::phrases::all_tables()
             .into_iter()
+            .chain(crate::lang::latin_tables())
             .map(|t| (t, Trie::compile(t)))
             .collect()
     })
