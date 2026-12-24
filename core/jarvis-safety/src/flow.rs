@@ -43,7 +43,8 @@
 //! - the **screen picture** ([`FlowContext::ScreenPicture`]): every screenshot given to the
 //!   model, a source for every place;
 //! - a **tool** (`tool:<name>`): a tool that is not self-contained (the default) is a
-//!   source for its own later calls;
+//!   source for its own later calls. A self-contained tool that declares an app is that app,
+//!   and a tool that returns a public fact (the time) is no place ([`tool_place`]);
 //! - **memory**: text recorded in an earlier task.
 //!
 //! Every model-chosen action is an input into its destination place ([`flow_checked`]:
@@ -794,6 +795,30 @@ pub fn url_destination(url: &str) -> FlowContext {
         },
         None => FlowContext::Unknown,
     }
+}
+
+/// The place a call of `tool` goes to, and the one its result is read from (Rule T); `None`
+/// for a tool that is no place.
+///
+/// - A self-contained tool that declares an app reaches that app's own data and nothing else
+///   (the owner's calendar, for Calendar), so it **is** that app: what a calendar tool
+///   returned is what Calendar shows, and an entry it adds goes where typing in Calendar would
+///   put it. Reading Calendar and then writing to it is one place, by a tool or by the
+///   screen; anything read elsewhere asks before it goes there, and what is read there asks
+///   before it goes anywhere else.
+/// - A public fact (`ToolSpec::is_public_fact`: the shell's clock) is no place: the tool
+///   takes nothing, and what it returns is no one's secret. The look at the screen after the
+///   call is still something the app in front can see, and asks as before.
+/// - Every other tool is a place of its own, by name (`tool:<name>`): it may reach anything,
+///   and unless it is self-contained its own earlier results are a source for its later calls.
+pub fn tool_place(tool: &jarvis_proto::ToolSpec) -> Option<FlowContext> {
+    if tool.is_public_fact() {
+        return None;
+    }
+    Some(match &tool.app {
+        Some(app) if tool.self_contained => FlowContext::app(app),
+        _ => FlowContext::Tool(tool.name.clone()),
+    })
 }
 
 /// Whether a raw role is an alert, a sheet or a notification banner or list (content a

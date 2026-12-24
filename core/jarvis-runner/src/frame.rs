@@ -35,11 +35,6 @@ impl Deframer {
         self.limit = limit;
     }
 
-    /// Whether a frame is partly read.
-    pub fn is_mid_frame(&self) -> bool {
-        self.header_len > 0 || self.expected.is_some()
-    }
-
     /// Consumes bytes from `input` until one frame is complete (returned) or `input` is
     /// empty (`None`). A length of 0 or over the limit is an error.
     pub fn next_frame(&mut self, input: &mut &[u8]) -> Result<Option<Vec<u8>>, RunnerError> {

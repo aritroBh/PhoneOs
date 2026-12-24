@@ -21,6 +21,8 @@ struct BackupSettings: Codable, Equatable, Sendable {
     var approvalScreenshots: Bool?
     var voiceWakeWord: Bool?
     var voiceSpeakAnswers: SpeakAnswersOption?
+    var liveActivity: Bool?
+    var liveActivityAppName: Bool?
 
     /// The names in the file are those of the settings file (`JarvisSettings.CodingKeys`).
     enum CodingKeys: String, CodingKey, CaseIterable {
@@ -37,11 +39,14 @@ struct BackupSettings: Codable, Equatable, Sendable {
         case approvalScreenshots = "approval_screenshots"
         case voiceWakeWord = "voice_wake_word"
         case voiceSpeakAnswers = "voice_speak_answers"
+        case liveActivity = "live_activity"
+        case liveActivityAppName = "live_activity_app_name"
     }
 
     /// The settings that are never in a backup, by their name in the settings file, and why.
     static let staysOut: [String: String] = [
         "model_backend": "which model runs is a matter of this phone",
+        "on_device_model": "the model's file is not in the backup, and another phone may be too small for it",
         "model_base_url": "an address in the network the phone was in: months later another computer has it, and everything on the screen would go there",
         "model_name": "belongs to the model behind that address",
         "model_context_tokens": "belongs to the model",
@@ -66,6 +71,8 @@ struct BackupSettings: Codable, Equatable, Sendable {
         approvalScreenshots = settings.approvalScreenshots
         voiceWakeWord = settings.voiceWakeWord
         voiceSpeakAnswers = settings.voiceSpeakAnswers
+        liveActivity = settings.liveActivity
+        liveActivityAppName = settings.liveActivityAppName
     }
 
     func json() throws -> String {
@@ -124,6 +131,8 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case approvalScreenshots(Bool)
         case voiceWakeWord(Bool)
         case voiceSpeakAnswers(SpeakAnswersOption)
+        case liveActivity(Bool)
+        case liveActivityAppName(Bool)
     }
 
     func apply(to settings: inout JarvisSettings) {
@@ -148,6 +157,8 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case .approvalScreenshots(let on): settings.approvalScreenshots = on
         case .voiceWakeWord(let on): settings.voiceWakeWord = on
         case .voiceSpeakAnswers(let option): settings.voiceSpeakAnswers = option
+        case .liveActivity(let on): settings.liveActivity = on
+        case .liveActivityAppName(let on): settings.liveActivityAppName = on
         }
     }
 }
@@ -167,12 +178,12 @@ extension BackupSettings {
             add(id, title, now: now ? "On" : "Off", then: then ? "On" : "Off", loosens: loosens, value)
         }
         // The value that would count: the core's limits, whatever number a file holds.
-        func add(_ id: String, _ title: String, unit: String, now: Int, then: Int?, _ limits: ClosedRange<Int>,
+        func add(_ id: String, _ title: String, now: Int, then: Int?, _ limits: ClosedRange<Int>, _ text: (Int) -> String,
                  _ value: (Int) -> SettingsChange.Value) {
             guard let then = then.map({ min(max($0, limits.lowerBound), limits.upperBound) }) else { return }
             let now = min(max(now, limits.lowerBound), limits.upperBound)
             guard then != now else { return }
-            add(id, title, now: "\(now) \(unit)", then: "\(then) \(unit)", loosens: then > now, value(then))
+            add(id, title, now: text(now), then: text(then), loosens: then > now, value(then))
         }
 
         if let mode = policyMode, mode != settings.policyMode {
@@ -197,10 +208,11 @@ extension BackupSettings {
             add("first_use_approval", "Ask the first time in an app", now: settings.firstUseApproval, then: on,
                 loosens: !on, .firstUseApproval(on))
         }
-        add("max_steps", "Stop a task after", unit: "steps", now: settings.maxSteps, then: maxSteps, 1...500) { .maxSteps($0) }
-        add("max_minutes", "Stop a task after", unit: "min", now: settings.maxMinutes, then: maxMinutes, 1...120) { .maxMinutes($0) }
-        add("max_locked_wait_minutes", "Wait for an unlock up to", unit: "min", now: settings.maxLockedWaitMinutes,
-            then: maxLockedWaitMinutes, 1...240) { .maxLockedWaitMinutes($0) }
+        let minutes = { (n: Int) in OwnerText.duration(ms: n * 60_000) }
+        add("max_steps", "Stop a task after", now: settings.maxSteps, then: maxSteps, 1...500, OwnerText.steps) { .maxSteps($0) }
+        add("max_minutes", "Stop a task after", now: settings.maxMinutes, then: maxMinutes, 1...120, minutes) { .maxMinutes($0) }
+        add("max_locked_wait_minutes", "Wait for you to unlock", now: settings.maxLockedWaitMinutes, then: maxLockedWaitMinutes,
+            1...240, minutes) { .maxLockedWaitMinutes($0) }
 
         for trust in appTrust ?? [] {
             let id = trust.bundleIdPrefix
@@ -217,7 +229,7 @@ extension BackupSettings {
         }
 
         if let on = liveViewScreenshots {
-            add("live_view_screenshots", "Show real screen in Live view", now: settings.liveViewScreenshots, then: on,
+            add("live_view_screenshots", "Show the real screen in Live view", now: settings.liveViewScreenshots, then: on,
                 loosens: on, .liveViewScreenshots(on))
         }
         if let on = approvalScreenshots {
@@ -231,6 +243,15 @@ extension BackupSettings {
         if let option = voiceSpeakAnswers, option != settings.voiceSpeakAnswers {
             add("voice_speak_answers", "Read answers aloud", now: settings.voiceSpeakAnswers.title, then: option.title,
                 loosens: option != .never, .voiceSpeakAnswers(option))
+        }
+        // On, the lock screen shows more to whoever looks at it.
+        if let on = liveActivity {
+            add("live_activity", "Live Activity", now: settings.liveActivity, then: on,
+                loosens: on, .liveActivity(on))
+        }
+        if let on = liveActivityAppName {
+            add("live_activity_app_name", "Show the app\u{2019}s name in the Live Activity", now: settings.liveActivityAppName, then: on,
+                loosens: on, .liveActivityAppName(on))
         }
         if let on = awayProximity {
             add("away_proximity", "Away mode: black screen by the proximity sensor", now: settings.awayProximity, then: on,

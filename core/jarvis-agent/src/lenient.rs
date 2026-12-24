@@ -17,8 +17,10 @@ pub(crate) enum LVal {
     Arr(Vec<LVal>),
     /// A string (quoted, or a bare word).
     Str(String),
-    /// A finite number.
-    Num(f64),
+    /// A finite number and how it was written. A double keeps about 16 digits, and neither a
+    /// leading zero nor a plus: a tracking number, a ZIP code or a phone number the model
+    /// wrote without quotes is only right as written.
+    Num(f64, String),
     /// A boolean.
     Bool(bool),
     /// `null` / `None`.
@@ -41,18 +43,40 @@ impl LVal {
             }
             LVal::Arr(items) => Value::Array(items.iter().map(LVal::to_json).collect()),
             LVal::Str(s) => Value::String(s.clone()),
-            LVal::Num(n) => {
-                if n.fract() == 0.0 && n.abs() < 9.0e15 {
-                    // Integral and exactly representable: keep it an integer.
-                    Value::from(*n as i64)
-                } else {
-                    serde_json::Number::from_f64(*n).map_or(Value::Null, Value::Number)
-                }
-            }
+            LVal::Num(n, written) => number_json(*n, written),
             LVal::Bool(b) => Value::Bool(*b),
             LVal::Null => Value::Null,
         }
     }
+}
+
+/// The JSON value of the number `n` written as `written`.
+///
+/// Whole digits that no JSON number keeps as they are (a leading zero, a plus, more than 64
+/// bits) become a string: a text parameter gets them as written, a number parameter still
+/// reads them (`crate::tools`), and a parameter they do not fit is refused instead of being
+/// given other digits.
+fn number_json(n: f64, written: &str) -> serde_json::Value {
+    use serde_json::Value;
+    let digits = written.strip_prefix(['-', '+']).unwrap_or(written);
+    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        // A fraction or an exponent: the double, as an integer when it is one exactly.
+        return if n.fract() == 0.0 && n.abs() < 9.0e15 {
+            Value::from(n as i64)
+        } else {
+            serde_json::Number::from_f64(n).map_or(Value::Null, Value::Number)
+        };
+    }
+    let padded = written.starts_with('+') || (digits.len() > 1 && digits.starts_with('0'));
+    if !padded {
+        if let Ok(i) = written.parse::<i64>() {
+            return Value::from(i);
+        }
+        if let Ok(u) = written.parse::<u64>() {
+            return Value::from(u);
+        }
+    }
+    Value::String(written.to_owned())
 }
 
 /// Where a top-level `{...}` sits in the text.
@@ -352,7 +376,7 @@ impl Reader<'_> {
             return Some(LVal::Str(format!("{t}{rest}")));
         }
         let n: f64 = t.trim_start_matches('+').parse().ok()?;
-        n.is_finite().then_some(LVal::Num(n))
+        n.is_finite().then_some(LVal::Num(n, t))
     }
 }
 
@@ -390,9 +414,12 @@ mod tests {
         assert_eq!(
             v,
             LVal::Obj(vec![
-                ("a".into(), LVal::Num(1.0)),
+                ("a".into(), LVal::Num(1.0, "1".into())),
                 ("b".into(), LVal::Bool(true)),
-                ("c".into(), LVal::Arr(vec![LVal::Num(1.0), LVal::Num(2.0)])),
+                (
+                    "c".into(),
+                    LVal::Arr(vec![LVal::Num(1.0, "1".into()), LVal::Num(2.0, "2".into())])
+                ),
                 ("d".into(), LVal::Null),
             ])
         );

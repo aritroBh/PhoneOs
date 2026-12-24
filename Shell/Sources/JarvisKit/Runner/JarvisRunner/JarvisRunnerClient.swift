@@ -72,6 +72,8 @@ public final class JarvisRunnerClient: PhoneRunner {
         /// with `RunnerStreamClosed`, which promises nothing was sent).
         func exchange(_ request: RunnerWireRequest, notAfterMs: UInt64) async throws -> RunnerWireReply {
             if stream.isKnownClosed { throw RequestNotSent(underlying: RunnerStreamClosed()) }
+            // A command decided before iOS suspended Jarvis stays here (`CommandPermit`).
+            if case .perform = request { try CommandPermit.check() }
             let out = try channel.request(request: request, notAfterMs: notAfterMs)
             do {
                 try await stream.write(out.bytes)
@@ -253,7 +255,7 @@ public final class JarvisRunnerClient: PhoneRunner {
                 return reply
             } catch {
                 await drop(connection)
-                if error is CancellationError { throw error }
+                if error is CancellationError || error is CommandOutdated { throw error }
                 if case DriverIOError.timedOut = error {
                     throw JarvisRunnerError.timedOut(operation: request.operationName, after: limit)
                 }

@@ -80,8 +80,14 @@ expect_used = "warn"
 panic = "warn"
 indexing_slicing = "warn"
 
+# Tests run lightly optimised: the property tests and the fuzzed tasks needed 502 s of an
+# unoptimised build on the CI machine (2,170 tests). Overflow checks and debug assertions
+# stay on, as in every dev build.
+[profile.dev]
+opt-level = 1
+
 # X25519 in an unoptimised build costs ~10 ms per scalar multiplication, which dominates the
-# jarvis-remote test suite. Optimise just the curve arithmetic in dev/test builds.
+# jarvis-remote test suite. Optimise the curve arithmetic fully in dev/test builds.
 [profile.dev.package.curve25519-dalek]
 opt-level = 3
 

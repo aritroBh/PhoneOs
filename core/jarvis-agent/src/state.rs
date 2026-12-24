@@ -6,6 +6,7 @@ use std::sync::Arc;
 use jarvis_proto::{
     Action, CompactScreen, ConfirmRequest, Outcome, Phase, RequestKind, RunnerCommand, ToolCall,
 };
+use jarvis_safety::FirstUse;
 
 /// Who chose an action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,8 +232,8 @@ pub(crate) enum Late {
     Decision {
         /// What was asked.
         request: ConfirmRequest,
-        /// For a first-use approval: the app.
-        approves_app: Option<String>,
+        /// For a first-use approval: what it approves.
+        approves: Option<FirstUse>,
         /// History description of the action.
         described: String,
         /// Who chose the action.
@@ -472,14 +473,14 @@ pub(crate) enum State {
         pending: Box<Pending>,
         /// What the user was asked.
         request: ConfirmRequest,
-        /// For a first-use approval: the app it approves (declining denies it for the
-        /// session).
-        approves_app: Option<String>,
+        /// For a first-use approval: the app, site or tool it approves (declining denies it
+        /// for the session).
+        approves: Option<FirstUse>,
         /// The risk confirmation still to ask once this one is approved.
         then: Option<ConfirmRequest>,
         /// Sixteenth review: when `then` is a first-use approval asked after the flow
-        /// question (Rule T asks the flow first), the app it approves.
-        then_app: Option<String>,
+        /// question (Rule T asks the flow first), what it approves.
+        then_approves: Option<FirstUse>,
     },
     /// `Effect::AskUser` is outstanding.
     AwaitingAnswer {

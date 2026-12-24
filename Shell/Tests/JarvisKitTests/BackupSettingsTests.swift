@@ -14,16 +14,16 @@ struct BackupSettingsTests {
 
     @Test("every setting is either in a backup or named among those that stay out, with the reason")
     func everySettingIsDecided() throws {
-        let object = try #require(try JSONSerialization.jsonObject(with: SettingsStore.encoded(JarvisSettings())) as? [String: Any])
+        let all = Set(JarvisSettings.CodingKeys.allCases.map(\.rawValue))
         let travels = Set(BackupSettings.CodingKeys.allCases.map(\.rawValue))
         let staysOut = Set(BackupSettings.staysOut.keys)
-        let undecided = Set(object.keys).subtracting(travels).subtracting(staysOut).sorted()
+        let undecided = all.subtracting(travels).subtracting(staysOut).sorted()
         #expect(undecided.isEmpty, """
         New settings: \(undecided). Decide in Backup/BackupSettings.swift whether a backup takes them to another phone, months \
         later (then also what makes Jarvis less careful, in `changes`), or add them to `staysOut` with the reason.
         """)
         #expect(travels.isDisjoint(with: staysOut))
-        #expect(travels.union(staysOut).isSubset(of: Set(object.keys)), "a name that is no setting")
+        #expect(travels.union(staysOut).isSubset(of: all), "a name that is no setting")
         // And the file holds exactly those that travel.
         let part = try #require(try JSONSerialization.jsonObject(with: Data(try BackupSettings(JarvisSettings()).json().utf8)) as? [String: Any])
         #expect(Set(part.keys) == travels)
@@ -66,6 +66,8 @@ struct BackupSettingsTests {
         old.approvalScreenshots = false
         old.voiceWakeWord = true
         old.voiceSpeakAnswers = .whenUnlocked
+        old.liveActivity = false
+        old.liveActivityAppName = true
 
         var new = JarvisSettings()
         let part = try #require(BackupSettings(json: try BackupSettings(old).json()))
@@ -81,7 +83,8 @@ struct BackupSettingsTests {
 
     @Test("whatever makes Jarvis ask less, do more, or see, hear and say more is a line of its own that says so")
     func loosening() throws {
-        let careful = JarvisSettings()
+        var careful = JarvisSettings()
+        careful.liveActivity = false
         var bold = careful
         bold.firstUseApproval = false
         bold.relaxedCategories = RiskCategoryOption.allCases
@@ -92,9 +95,11 @@ struct BackupSettingsTests {
         bold.liveViewScreenshots = true
         bold.voiceWakeWord = true
         bold.voiceSpeakAnswers = .whenUnlocked
+        bold.liveActivity = true
+        bold.liveActivityAppName = true
 
         let there = try part { $0 = bold }.changes(on: careful)
-        #expect(there.count == 1 + RiskCategoryOption.allCases.count + 3 + careful.appTrust.count + 3)
+        #expect(there.count == 1 + RiskCategoryOption.allCases.count + 3 + careful.appTrust.count + 5)
         #expect(there.allSatisfy { $0.loosens }, "\(there.filter { !$0.loosens }.map(\.id))")
         // The way back is the same list, and none of it needs a switch.
         let back = try part { $0 = careful }.changes(on: bold)
@@ -105,7 +110,7 @@ struct BackupSettingsTests {
         var strict = careful
         strict.policyMode = .stepByStep
         strict.denyCategories = RiskCategoryOption.allCases
-        let loosened = try part { _ in }.changes(on: strict)
+        let loosened = try part { $0 = careful }.changes(on: strict)
         #expect(loosened.count == 1 + RiskCategoryOption.allCases.count && loosened.allSatisfy(\.loosens))
         #expect(try part { $0 = strict }.changes(on: careful).allSatisfy { !$0.loosens })
     }
@@ -153,7 +158,7 @@ struct BackupSettingsTests {
     func numbers() throws {
         let part = try part { $0.maxSteps = .max; $0.maxMinutes = -5; $0.maxLockedWaitMinutes = 100_000 }
         let changes = part.changes(on: JarvisSettings())
-        #expect(changes.map(\.then) == ["500 steps", "1 min", "240 min"])
+        #expect(changes.map(\.then) == ["500 steps", "1 minute", "240 minutes"])
         #expect(changes.map(\.loosens) == [true, false, true])
         var settings = JarvisSettings()
         for change in changes { change.apply(to: &settings) }

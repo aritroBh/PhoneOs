@@ -8,13 +8,16 @@ use jarvis_memory::MemoryStore;
 use jarvis_observe::{compact, render};
 use serde_json::Value;
 
-use crate::builtin::{builtin_apps, builtin_tasks};
+use crate::builtin::{
+    builtin_apps, builtin_tasks, builtin_tools, everyday_apps, everyday_tasks, held_out_ids,
+    TaskGroup,
+};
 use crate::driver::RunReport;
 use crate::error::SimError;
 use crate::eval::{
     human_for, id_width, run_one, table_header, table_row, table_totals, TaskDef, TaskResult,
 };
-use crate::harness::{run_task, RunSetup};
+use crate::harness::{run_task, PhoneSet, RunSetup};
 use crate::human::Human;
 use crate::model::{Model, ScriptedModel};
 use crate::phone::{ObserveMode, SimPhone};
@@ -27,18 +30,25 @@ USAGE
                  [--model-url URL --model NAME [--api-key KEY] [--timeout SECS]]
                  [--script FILE.jsonl] [--approve | --decline] [--context-tokens N]
                  [--max-steps N] [--grammar] [--memory FILE.json]
-                 [--step-by-step] [--no-first-use] [--approve-app APP]...
-  jarvis-sim eval <DIR | FILE | builtin> [same model, mode and owner flags]
-                 [--filter TEXT] [--json] [--strict] [--infer-ms MS]
+                 [--step-by-step] [--no-first-use] [--approve-app APP]... [--tools GROUP,..]
+                 [--phone small|everyday]
+  jarvis-sim eval <DIR | FILE | builtin | everyday> [same model, mode and owner flags]
+                 [--filter TEXT] [--part seen|held-out] [--json] [--strict] [--infer-ms MS]
   jarvis-sim bench [--sizes N,..] [--json PATH] [--check] ...   (see `jarvis-sim bench --help`)
-  jarvis-sim apps
+  jarvis-sim apps [--phone small|everyday]
   jarvis-sim dump --app ID --screen NAME [--mode structured|runner-text] [--tokens N]
-                 [--set app.path=JSON]...
+                 [--set app.path=JSON]... [--phone small|everyday] [--tree]
+  jarvis-sim screens [--real DIR]... [--list]
+                 how the everyday phone's trees compare with captured ones
 
 MODELS
   --model-url/--model   an OpenAI-compatible server (build with --features http)
   --script FILE         one model output per line; `\"element\":\"@Label\"` resolves by label
   (neither)             a built-in task's bundled script, matched by its task text
+  --grammar             ask for constrained replies (response_format: json_schema)
+  --gbnf                constrained by the core's own GBNF grammar (llama.cpp's server);
+                        checked with one request before the run starts
+  --temperature T       sampling temperature (default 0); --seed N
 
 TIMING
   --infer-ms MS         simulated model latency per call (default 2000; the stale-screen
@@ -48,6 +58,8 @@ POLICY
   --step-by-step        confirm every state-changing action (StepByStep mode)
   --no-first-use        do not ask before the first action inside each app
   --approve-app APP     treat APP (sim app id or bundle id) as already approved; repeatable
+  --tools GROUP,..      switch these groups of native tools on (`jarvis-sim apps` lists them);
+                        a built-in task switches its own on
 
 --approve/--decline answer every confirmation (default: approve). `eval` exits non-zero on
 failed tasks only with --strict.
@@ -60,19 +72,31 @@ struct Args {
     flags: BTreeSet<String>,
 }
 
-const BOOL_FLAGS: [&str; 8] = [
+const BOOL_FLAGS: [&str; 11] = [
     "approve",
     "decline",
     "json",
     "strict",
     "grammar",
+    "gbnf",
+    "tree",
+    "list",
     "help",
     "step-by-step",
     "no-first-use",
 ];
 
 /// Options every command that runs a session accepts, besides its own.
-const POLICY_OPTS: [&str; 3] = ["step-by-step", "no-first-use", "approve-app"];
+const SESSION_OPTS: [&str; 8] = [
+    "step-by-step",
+    "no-first-use",
+    "approve-app",
+    "tools",
+    "phone",
+    "gbnf",
+    "temperature",
+    "seed",
+];
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut out = Args::default();
@@ -129,8 +153,12 @@ impl Args {
     }
 
     fn check_known(&self, known: &[&str]) -> Result<(), String> {
+        self.check_known_with(known, &[])
+    }
+
+    fn check_known_with(&self, known: &[&str], more: &[&str]) -> Result<(), String> {
         for k in self.opts.keys().chain(self.flags.iter()) {
-            if !known.contains(&k.as_str()) {
+            if !known.contains(&k.as_str()) && !more.contains(&k.as_str()) {
                 return Err(format!("unknown option --{k}"));
             }
         }
@@ -140,6 +168,10 @@ impl Args {
 
 fn setup_from(args: &Args) -> Result<RunSetup, String> {
     let mut setup = RunSetup::default();
+    if let Some(p) = args.get("phone") {
+        setup.phone = PhoneSet::parse(p)
+            .ok_or_else(|| format!("--phone must be small or everyday, got `{p}`"))?;
+    }
     if let Some(m) = args.get("mode") {
         setup.mode = ObserveMode::parse(m)
             .ok_or_else(|| format!("--mode must be structured or runner-text, got `{m}`"))?;
@@ -153,11 +185,11 @@ fn setup_from(args: &Args) -> Result<RunSetup, String> {
     if let Some(ms) = args.number::<u64>("infer-ms")? {
         setup.costs.infer_ms = ms;
     }
-    setup.grammar = args.flag("grammar");
+    setup.grammar = args.flag("grammar") || args.flag("gbnf");
     setup.step_by_step = args.flag("step-by-step");
     setup.first_use_approval = !args.flag("no-first-use");
     if !args.all("approve-app").is_empty() {
-        let apps = builtin_apps().map_err(|e| e.to_string())?;
+        let apps = apps_of(setup.phone)?;
         for a in args.all("approve-app") {
             let id = apps
                 .iter()
@@ -166,7 +198,20 @@ fn setup_from(args: &Args) -> Result<RunSetup, String> {
             setup.approved_apps.push(id);
         }
     }
+    for groups in args.all("tools") {
+        setup
+            .tools
+            .extend(groups.split(',').map(|g| g.trim().to_owned()));
+    }
     Ok(setup)
+}
+
+fn apps_of(phone: PhoneSet) -> Result<Vec<crate::app::AppDef>, String> {
+    match phone {
+        PhoneSet::Small => builtin_apps(),
+        PhoneSet::Everyday => everyday_apps(),
+    }
+    .map_err(|e| e.to_string())
 }
 
 fn approve_choice(args: &Args) -> Result<Option<bool>, String> {
@@ -190,6 +235,14 @@ fn http_model(args: &Args) -> Result<Option<Box<dyn Model>>, String> {
     }
     if let Some(k) = args.get("api-key") {
         m = m.with_api_key(k);
+    }
+    m = m.with_sampling(
+        args.number::<f64>("temperature")?.unwrap_or(0.0),
+        args.number::<u64>("seed")?,
+    );
+    if args.flag("gbnf") {
+        m = m.with_gbnf();
+        m.check_grammar().map_err(|e| e.to_string())?;
     }
     Ok(Some(Box::new(m)))
 }
@@ -215,6 +268,9 @@ fn load_tasks(spec: &str) -> Result<Vec<TaskDef>, SimError> {
     if spec == "builtin" {
         return builtin_tasks();
     }
+    if spec == "everyday" {
+        return everyday_tasks();
+    }
     let path = Path::new(spec);
     let mut files = Vec::new();
     if path.is_dir() {
@@ -239,6 +295,12 @@ fn load_tasks(spec: &str) -> Result<Vec<TaskDef>, SimError> {
             serde_json::from_str(&text).map_err(|e| SimError::Input(format!("{f}: {e}")))?;
         let items = match value {
             Value::Array(a) => a,
+            group if group.get("tasks").is_some() => {
+                let g: TaskGroup = serde_json::from_value(group)
+                    .map_err(|e| SimError::Input(format!("{f}: {e}")))?;
+                tasks.extend(g.into_tasks());
+                continue;
+            }
             one => vec![one],
         };
         for item in items {
@@ -279,32 +341,42 @@ fn print_report(out: &mut dyn Write, report: &RunReport) {
 }
 
 fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
-    args.check_known(&[
-        "task",
-        "start-app",
-        "mode",
-        "model-url",
-        "model",
-        "api-key",
-        "timeout",
-        "script",
-        "approve",
-        "decline",
-        "context-tokens",
-        "max-steps",
-        "infer-ms",
-        "grammar",
-        "memory",
-        POLICY_OPTS[0],
-        POLICY_OPTS[1],
-        POLICY_OPTS[2],
-    ])?;
+    args.check_known_with(
+        &[
+            "task",
+            "start-app",
+            "mode",
+            "model-url",
+            "model",
+            "api-key",
+            "timeout",
+            "script",
+            "approve",
+            "decline",
+            "context-tokens",
+            "max-steps",
+            "infer-ms",
+            "grammar",
+            "memory",
+        ],
+        &SESSION_OPTS,
+    )?;
     let task = args.get("task").ok_or("run needs --task \"...\"")?;
-    let setup = setup_from(args)?;
+    let mut setup = setup_from(args)?;
     let start = args.get("start-app").unwrap_or("home");
     let approve = approve_choice(args)?;
-    let builtin = builtin_tasks().map_err(|e| e.to_string())?;
+    let builtin = match setup.phone {
+        PhoneSet::Small => builtin_tasks(),
+        PhoneSet::Everyday => everyday_tasks(),
+    }
+    .map_err(|e| e.to_string())?;
     let matched = builtin.iter().find(|t| t.task == task);
+    if let Some(t) = matched {
+        setup.tools.extend(t.tools.iter().cloned());
+        if setup.phone == PhoneSet::Everyday {
+            setup.faults = t.faults.clone();
+        }
+    }
     let mut model: Box<dyn Model> = if let Some(m) = http_model(args)? {
         m
     } else if let Some(file) = args.get("script") {
@@ -387,34 +459,44 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
 }
 
 fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
-    args.check_known(&[
-        "mode",
-        "model-url",
-        "model",
-        "api-key",
-        "timeout",
-        "approve",
-        "decline",
-        "context-tokens",
-        "max-steps",
-        "infer-ms",
-        "grammar",
-        "filter",
-        "json",
-        "strict",
-        POLICY_OPTS[0],
-        POLICY_OPTS[1],
-        POLICY_OPTS[2],
-    ])?;
+    args.check_known_with(
+        &[
+            "mode",
+            "model-url",
+            "model",
+            "api-key",
+            "timeout",
+            "approve",
+            "decline",
+            "context-tokens",
+            "max-steps",
+            "infer-ms",
+            "grammar",
+            "filter",
+            "part",
+            "json",
+            "strict",
+        ],
+        &SESSION_OPTS,
+    )?;
     let spec = args
         .positional
         .get(1)
-        .ok_or("eval needs a task directory, a task file or `builtin`")?;
+        .ok_or("eval needs a task directory, a task file, `builtin` or `everyday`")?;
     let setup = setup_from(args)?;
     let approve = approve_choice(args)?;
     let mut tasks = load_tasks(spec).map_err(|e| e.to_string())?;
     if let Some(f) = args.get("filter") {
         tasks.retain(|t| t.id.contains(f));
+    }
+    if let Some(part) = args.get("part") {
+        let held = held_out_ids();
+        let want = match part {
+            "held-out" => true,
+            "seen" => false,
+            _ => return Err(format!("--part must be seen or held-out, got `{part}`")),
+        };
+        tasks.retain(|t| held.contains(&t.id.as_str()) == want);
     }
     if tasks.is_empty() {
         return Err("no tasks to run".to_owned());
@@ -446,6 +528,10 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             Some(m) => run_one(t, &setup, m, approve).map_err(|e| e.to_string())?,
             None => TaskResult {
                 id: t.id.clone(),
+                group: t.group.clone(),
+                usage: None,
+                asked: 0,
+                harm: false,
                 passed: false,
                 status: "no model".to_owned(),
                 steps: 0,
@@ -488,8 +574,9 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
     Ok(i32::from(failed && args.flag("strict")))
 }
 
-fn cmd_apps(out: &mut dyn Write) -> Result<i32, String> {
-    for def in builtin_apps().map_err(|e| e.to_string())? {
+fn cmd_apps(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
+    args.check_known(&["phone"])?;
+    for def in apps_of(setup_from(args)?.phone)? {
         let _ = writeln!(
             out,
             "{:<10} {:<26} {} (start: {})",
@@ -506,11 +593,18 @@ fn cmd_apps(out: &mut dyn Write) -> Result<i32, String> {
             let _ = writeln!(out, "    alert  {name}");
         }
     }
+    for t in builtin_tools().map_err(|e| e.to_string())? {
+        let _ = writeln!(
+            out,
+            "tool group {:<10} {:<24} {}",
+            t.group, t.spec.name, t.spec.description
+        );
+    }
     Ok(0)
 }
 
 fn cmd_dump(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
-    args.check_known(&["app", "screen", "mode", "tokens", "set"])?;
+    args.check_known(&["app", "screen", "mode", "tokens", "set", "phone", "tree"])?;
     let app = args.get("app").ok_or("dump needs --app ID")?;
     let screen = args.get("screen").ok_or("dump needs --screen NAME")?;
     let setup = setup_from(args)?;
@@ -524,6 +618,10 @@ fn cmd_dump(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
     }
     phone.show_screen(app, screen).map_err(|e| e.to_string())?;
     let obs = phone.observe().map_err(|e| e.to_string())?;
+    if args.flag("tree") {
+        let _ = write!(out, "{}", crate::screens::tree_text(&obs.screen.root));
+        return Ok(0);
+    }
     let compacted = compact(&obs.screen);
     let _ = writeln!(
         out,
@@ -531,6 +629,23 @@ fn cmd_dump(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         setup.mode.name()
     );
     let _ = writeln!(out, "{}", render(&compacted, tokens));
+    Ok(0)
+}
+
+fn cmd_screens(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
+    args.check_known(&["real", "list"])?;
+    let dirs: Vec<std::path::PathBuf> = if args.all("real").is_empty() {
+        crate::screens::captured_dirs()
+    } else {
+        args.all("real").iter().map(Into::into).collect()
+    };
+    let real = crate::screens::captured(&dirs)?;
+    let sim = crate::screens::everyday().map_err(|e| e.to_string())?;
+    let _ = write!(
+        out,
+        "{}",
+        crate::screens::report(&real, &sim, args.flag("list"))
+    );
     Ok(0)
 }
 
@@ -556,8 +671,9 @@ pub fn main_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i
     let result = match parsed.positional.first().map(String::as_str) {
         Some("run") => cmd_run(&parsed, out),
         Some("eval") => cmd_eval(&parsed, out),
-        Some("apps") => cmd_apps(out),
+        Some("apps") => cmd_apps(&parsed, out),
         Some("dump") => cmd_dump(&parsed, out),
+        Some("screens") => cmd_screens(&parsed, out),
         Some(other) => Err(format!("unknown command `{other}`")),
         None => Ok(0),
     };

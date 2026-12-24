@@ -9,4 +9,8 @@ Twelve areas outside the safety gate, each read completely by one reviewer. Each
 | [Skills and workflows](skills-workflows.md) | 16 |
 | [Remote control](remote.md) | 14 |
 | [Live view](viewer.md) | 7 |
+| [Voice](voice.md) | 14 |
 | [Model replies, grammar, prompt](model-io.md) | 10 |
+| [Runner: coordinates, typing, connection](runner.md) | 9 |
+| [Driver and app state](driver-app.md) | 9 |
+| [Bridge between Rust and Swift, scripts](ffi-scripts.md) | 5 |

@@ -180,15 +180,35 @@ fn loaded_flows_are_revalidated() {
     let mut long = f.clone();
     long.intent_key = "long".into();
     long.steps = vec![f.steps[0].clone(); 65];
-    let json = serde_json::json!({"flows":{"flows":[bad_id, empty, long]}}).to_string();
+    // A key of spaces is no key: such a flow used to be kept by the first load and dropped
+    // by the next one.
+    let mut blank = f.clone();
+    blank.intent_key = " ".into();
+    let json = serde_json::json!({"flows":{"flows":[bad_id, empty, long, blank]}}).to_string();
     let store = MemoryStore::from_json(&json).unwrap();
     assert_eq!(store.flows.len(), 1);
+    let again = MemoryStore::from_json(&store.to_json().unwrap()).unwrap();
+    assert_eq!(again, store);
     let loaded = &store.flows.flows()[0];
     assert_eq!(
         loaded.id,
         flow_id(&loaded.intent_key, &loaded.app_bundle_id)
     );
     assert!(loaded.retired);
+}
+
+/// Found by the request it was learned from, before and after a restart.
+#[test]
+fn a_flow_learned_with_a_filler_word_inside_a_phrase_survives_a_restart() {
+    let task = "Turn, please, on the porch light";
+    let mut flow = record_text_flow("text mom hi", "zzz").unwrap();
+    flow.intent_key = intent_key(task);
+    let mut store = MemoryStore::new();
+    store.flows.upsert(flow);
+    assert!(store.flows.find(task).is_some());
+    let store = MemoryStore::from_json(&store.to_json().unwrap()).unwrap();
+    assert!(store.flows.find(task).is_some());
+    assert!(store.flows.find("switch on the porch light").is_some());
 }
 
 #[test]
@@ -219,6 +239,31 @@ fn approved_apps_round_trip_and_are_bounded() {
         full.approve_app(&format!("com.app{i}"));
     }
     assert_eq!(full.approved_apps.len(), MAX_APPROVED_APPS);
+}
+
+/// Approved sites and tools: kept beside the apps, bounded like them, hosts lower-cased, left
+/// out of the JSON while there are none (data from before loads with none).
+#[test]
+fn approved_sites_and_tools_round_trip_and_are_bounded() {
+    let empty = MemoryStore::new().to_json().unwrap();
+    assert!(!empty.contains("approved_sites") && !empty.contains("approved_tools"));
+    let mut m = MemoryStore::new();
+    assert!(m.approve_site(" News.Example "));
+    assert!(m.approve_tool("lights_on"));
+    assert!(!m.approve_site(" ") && !m.approve_tool(&"x".repeat(300)));
+    assert!(m.is_site_approved("news.example") && m.is_site_approved("NEWS.example"));
+    assert!(!m.is_site_approved("www.news.example") && !m.is_app_approved("news.example"));
+    assert!(m.is_tool_approved("lights_on") && !m.is_tool_approved("Lights_on"));
+    let back = MemoryStore::from_json(&m.to_json().unwrap()).unwrap();
+    assert_eq!(back, m);
+    let odd = r#"{"approved_sites":["a.example", 7, null, ""],"approved_tools":"x"}"#;
+    let back = MemoryStore::from_json(odd).unwrap();
+    assert_eq!(back.approved_sites.len(), 1);
+    assert!(back.approved_tools.is_empty());
+    for i in 0..MAX_APPROVED_APPS + 5 {
+        m.approve_site(&format!("s{i}.example"));
+    }
+    assert_eq!(m.approved_sites.len(), MAX_APPROVED_APPS);
 }
 
 /// A snapshot exactly as written before first-use approval and the spelling-variant table

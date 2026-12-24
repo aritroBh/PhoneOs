@@ -16,7 +16,8 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const MAX_FLOWS: usize = 200;
 /// Most approved apps kept and read from one input.
 pub const MAX_APPROVED_APPS: usize = 500;
-/// Longest bundle id accepted into `approved_apps`, in bytes.
+/// Longest bundle id accepted into `approved_apps`, in bytes. The same bound for a site (a
+/// host name is at most 253 bytes, RFC 1035) and a tool's name.
 pub const MAX_BUNDLE_ID_LEN: usize = 256;
 /// Most flows, profile fields or log entries read from one input; the rest are ignored.
 pub const MAX_PARSED_ITEMS: usize = 1000;
@@ -216,9 +217,7 @@ impl FlowStore {
     fn from_flows(flows: Vec<Flow>) -> Self {
         let mut flows: Vec<Flow> = flows
             .into_iter()
-            .filter(|f| {
-                !f.intent_key.is_empty() && !f.steps.is_empty() && f.steps.len() <= MAX_STEPS
-            })
+            .filter(|f| !f.steps.is_empty() && f.steps.len() <= MAX_STEPS)
             .map(|mut f| {
                 f.intent_key = renormalize_key(&f.intent_key);
                 f.id = flow_id(&f.intent_key, &f.app_bundle_id);
@@ -227,6 +226,8 @@ impl FlowStore {
                 }
                 f
             })
+            // Only now: a key of spaces is empty once it is normalised.
+            .filter(|f| !f.intent_key.is_empty())
             .collect();
         flows.sort_by(|a, b| a.id.cmp(&b.id).then(b.last_used_ms.cmp(&a.last_used_ms)));
         flows.dedup_by(|b, a| a.id == b.id);
@@ -255,6 +256,30 @@ pub struct MemoryStore {
     pub log: TaskLog,
     /// Bundle ids the owner has let the agent act in (first-use approval), sorted.
     pub approved_apps: BTreeSet<String>,
+    /// Sites (lower-cased hosts) the owner has let the agent open links to, sorted. Left out
+    /// of the JSON while empty.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub approved_sites: BTreeSet<String>,
+    /// Tools with no app of their own the owner has let the agent use (by name), sorted. Left
+    /// out of the JSON while empty.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub approved_tools: BTreeSet<String>,
+}
+
+/// Adds `id` to a set of approvals: blank or oversized ids are ignored, as are new ones once
+/// [`MAX_APPROVED_APPS`] are stored. Whether `id` is now in it.
+fn approve(set: &mut BTreeSet<String>, id: &str) -> bool {
+    let id = id.trim();
+    if id.is_empty() || id.len() > MAX_BUNDLE_ID_LEN {
+        return false;
+    }
+    if set.contains(id) {
+        return true;
+    }
+    if set.len() >= MAX_APPROVED_APPS {
+        return false;
+    }
+    set.insert(id.to_owned())
 }
 
 impl std::fmt::Debug for MemoryStore {
@@ -265,6 +290,8 @@ impl std::fmt::Debug for MemoryStore {
             .field("profile", &self.profile)
             .field("log_entries", &self.log.len())
             .field("approved_apps", &self.approved_apps)
+            .field("approved_sites", &self.approved_sites)
+            .field("approved_tools", &self.approved_tools)
             .finish()
     }
 }
@@ -277,6 +304,8 @@ impl Default for MemoryStore {
             profile: Profile::default(),
             log: TaskLog::default(),
             approved_apps: BTreeSet::new(),
+            approved_sites: BTreeSet::new(),
+            approved_tools: BTreeSet::new(),
         }
     }
 }
@@ -291,22 +320,34 @@ impl MemoryStore {
     /// ignored, as are new ids once [`MAX_APPROVED_APPS`] are stored. Returns whether the id
     /// is now approved.
     pub fn approve_app(&mut self, bundle_id: &str) -> bool {
-        let id = bundle_id.trim();
-        if id.is_empty() || id.len() > MAX_BUNDLE_ID_LEN {
-            return false;
-        }
-        if self.approved_apps.contains(id) {
-            return true;
-        }
-        if self.approved_apps.len() >= MAX_APPROVED_APPS {
-            return false;
-        }
-        self.approved_apps.insert(id.to_owned())
+        approve(&mut self.approved_apps, bundle_id)
     }
 
     /// Whether `bundle_id` was approved (exact match, surrounding whitespace ignored).
     pub fn is_app_approved(&self, bundle_id: &str) -> bool {
         self.approved_apps.contains(bundle_id.trim())
+    }
+
+    /// Records that the owner approved opening links to `host` (compared lower-cased); the
+    /// same bounds as [`Self::approve_app`].
+    pub fn approve_site(&mut self, host: &str) -> bool {
+        approve(&mut self.approved_sites, &host.to_lowercase())
+    }
+
+    /// Whether links to `host` were approved.
+    pub fn is_site_approved(&self, host: &str) -> bool {
+        self.approved_sites.contains(&host.trim().to_lowercase())
+    }
+
+    /// Records that the owner approved using the tool `name`; the same bounds as
+    /// [`Self::approve_app`].
+    pub fn approve_tool(&mut self, name: &str) -> bool {
+        approve(&mut self.approved_tools, name)
+    }
+
+    /// Whether the tool `name` was approved (exact match).
+    pub fn is_tool_approved(&self, name: &str) -> bool {
+        self.approved_tools.contains(name.trim())
     }
 
     /// Serializes to JSON (always at [`SCHEMA_VERSION`]).
@@ -363,12 +404,25 @@ impl MemoryStore {
             let entries = lenient_list::<LogEntry>(section.get("entries"), "log.entries", true)?;
             store.log = TaskLog::from_entries(entries);
         }
-        // Absent in data written before first-use approval existed: nothing approved.
-        // A malformed list is ignored rather than failing the whole load.
-        if let Some(Value::Array(ids)) = obj.get("approved_apps") {
-            for id in ids.iter().take(MAX_PARSED_ITEMS).filter_map(Value::as_str) {
-                store.approve_app(id);
-            }
+        // Absent in data written before first-use approval (or, for sites and tools, before
+        // links and tools had one): nothing approved. A malformed list is ignored rather than
+        // failing the whole load.
+        let ids = |key: &str| match obj.get(key) {
+            Some(Value::Array(ids)) => ids
+                .iter()
+                .take(MAX_PARSED_ITEMS)
+                .filter_map(Value::as_str)
+                .collect::<Vec<&str>>(),
+            _ => Vec::new(),
+        };
+        for id in ids("approved_apps") {
+            store.approve_app(id);
+        }
+        for host in ids("approved_sites") {
+            store.approve_site(host);
+        }
+        for name in ids("approved_tools") {
+            store.approve_tool(name);
         }
         Ok(store)
     }

@@ -255,11 +255,14 @@ struct BackupServiceTests {
         try old.fill(14)
         let data = try await old.backup()
 
-        /// A phone in use, with `files` between it and the disk from the restore on.
+        // A phone in use, once; every step then starts from a copy of its folder.
+        let used = BackupPhone()
+        defer { used.cleanUp() }
+        try used.fill(15)
         func phone(_ files: FaultyFiles) throws -> BackupPhone {
-            let filled = BackupPhone()
-            try filled.fill(15)
-            return BackupPhone(over: filled.dir, files: files)
+            let dir = scratchDirectory("backup-killed")
+            try FileManager.default.copyItem(at: used.dir, to: dir)
+            return BackupPhone(over: dir, files: files)
         }
         let counting = FaultyFiles()
         let clean = try phone(counting)
@@ -275,6 +278,8 @@ struct BackupServiceTests {
         #expect(before.keys.allSatisfy { before[$0] != after[$0] }, "every file is part of it")
 
         for step in 0..<steps {
+            // The other tests of the main actor go on in between.
+            await Task.yield()
             let files = FaultyFiles()
             let phone = try phone(files)
             defer { phone.cleanUp() }
