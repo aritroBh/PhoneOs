@@ -2808,6 +2808,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                     ok: true,
                     output: "result 42".into(),
                     error: None,
+                    unanswered: false,
                 })
             }
             Effect::Confirm(c) => {
