@@ -132,6 +132,10 @@ enum PhoneReadings {
 
 enum InstallationReminders { static func plan(_ reminders: [Installation.Reminder]) async {} }
 
+// MARK: What lies over the screen
+
+@MainActor enum Presented { static var isQuestion: Bool { false } }
+
 // MARK: The playground's states
 
 struct GalleryStates {

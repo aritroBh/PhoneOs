@@ -160,7 +160,8 @@ public final class WorkflowRunner {
             case .emptyTask, .busy: return .failure(.busy(refusal.description))
             }
         }
-        center.coordinator.ledger.open(.unfinished(workflowRun: slot.runId, name: slot.name, origin: origin, at: wallClock()))
+        if !looksFirst { begin(slot) }
+        let before = progress
         progress = Progress(runId: slot.runId, workflow: workflow, origin: origin, current: nil,
                             states: Array(repeating: .pending, count: workflow.steps.count), activity: .starting,
                             outcome: nil, sessionIds: [], notes: [])
@@ -172,9 +173,10 @@ public final class WorkflowRunner {
             }
             if looksFirst {
                 if let block = await self.center.missingForTask(origin) {
-                    self.refused(slot, block)
+                    self.refused(slot, block, before: before)
                     return WorkflowOutcome(status: .failed, stepsRun: 0, summary: block.sentence.text, failedStep: nil)
                 }
+                self.begin(slot)
                 self.center.announceWorkflow(slot)
             }
             let outcome = await self.drive(run, slot: slot, untilMs: started &+ limits.maxTotalMs)
@@ -288,9 +290,15 @@ public final class WorkflowRunner {
         }
     }
 
-    /// The run did not begin: no progress to show, nothing in the history.
-    private func refused(_ slot: TaskCenter.WorkflowSlot, _ block: ReadinessBlock) {
-        progress = nil
+    /// The run begins: from here on the history says so, whatever stops Jarvis.
+    private func begin(_ slot: TaskCenter.WorkflowSlot) {
+        center.coordinator.ledger.open(.unfinished(workflowRun: slot.runId, name: slot.name, origin: slot.origin, at: wallClock()))
+    }
+
+    /// The run did not begin: nothing in the history, and what there was to show before it is
+    /// shown again. The outcome of the last run may still be open on the screen.
+    private func refused(_ slot: TaskCenter.WorkflowSlot, _ block: ReadinessBlock, before: Progress?) {
+        progress = before
         task = nil
         center.refuseWorkflow(slot, block)
         changed()
