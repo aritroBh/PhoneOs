@@ -83,7 +83,9 @@ final class JarvisRunnerStart: NSObject {
         // iOS stops an app a few seconds after it left the front. XCTest keeps its runner awake
         // in a way of its own, but may not have got there yet.
         if extraTime == .invalid {
-            extraTime = app.beginBackgroundTask(withName: "runner start") { endExtraTime() }
+            extraTime = app.beginBackgroundTask(withName: "runner start") {
+                MainActor.assumeIsolated { endExtraTime() }
+            }
         }
         app.perform(suspend)
     }
