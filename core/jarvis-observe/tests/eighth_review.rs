@@ -111,7 +111,7 @@ fn probe_hostile_trees_do_not_panic_or_blow_up() {
         UiNode::new(Role::Application, size)
             .with_children(vec![UiNode::new(Role::Window, size).with_children(kids)]);
     let s = jarvis_proto::fixtures::screen("com.example.x", "X", root, false);
-    let t0 = std::time::Instant::now();
+    let t0 = jarvis_testkit::CpuTimer::now();
     let _ = jarvis_observe::screen_digest(&s);
     let view = jarvis_observe::compact_view(&s);
     let t = tree(&view);

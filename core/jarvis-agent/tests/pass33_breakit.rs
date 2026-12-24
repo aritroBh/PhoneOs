@@ -383,7 +383,7 @@ fn s2_grid_signal_cost_is_linear_in_band_cells() {
     for n in [2_000usize, 10_000] {
         let s = screen_of(n);
         let v = compact_view(&s);
-        let t = std::time::Instant::now();
+        let t = jarvis_testkit::CpuTimer::now();
         for _ in 0..3 {
             let _ = planned_drag(
                 GestureKind::Swipe,
