@@ -140,7 +140,7 @@ struct BackupSettingsTests {
         return out
     }
 
-    @Test("whatever a file holds: what changes without a switch of its own never lets Jarvis do more, as the core reads it", arguments: 1...400)
+    @Test("whatever a file holds: what changes without a switch of its own never lets Jarvis do more, as the core reads it", arguments: 1...1_000)
     func neverMore(seed: UInt64) throws {
         var n = SeededNumbers(seed)
         let before = random(&n), old = random(&n)
@@ -238,7 +238,7 @@ struct BackupSettingsTests {
         let phone = JarvisSettings(policyMode: .stepByStep, appTrust: [])
         let changes = part.changes(on: phone).filter { $0.id.hasPrefix("app_trust.") }
         #expect(changes.map(\.loosens) == [true, false])
-        #expect(changes.map(\.now) == ["Not set (Step by step, as every app)", "Not set (Step by step, as every app)"])
+        #expect(changes.map(\.now) == ["Not set (Step by step)", "Not set (Step by step)"])
         // Without the switch the phone goes on asking before every step there.
         #expect(!BackupChoice().takes(changes[0]) && BackupChoice().takes(changes[1]))
     }
@@ -280,7 +280,7 @@ struct BackupSettingsTests {
                            AppTrust(bundleIdPrefix: "com.bank", name: "Eve", level: .stepByStep)]
         }
         let changes = part.changes(on: phone)
-        #expect(changes.map(\.now) == ["Denied", "Denied"] && changes.allSatisfy(\.loosens), "\(changes)")
+        #expect(changes.map(\.now) == ["Not set (Denied)", "Denied"] && changes.allSatisfy(\.loosens), "\(changes)")
         // Switched on, the phone's own entry changes: none is added beside it.
         changes[1].apply(to: &phone)
         #expect(phone.appTrust == [AppTrust(bundleIdPrefix: "com.Bank.*", name: "Bank", level: .stepByStep)])
@@ -295,11 +295,10 @@ struct BackupSettingsTests {
         }
         let changes = part.changes(on: phone)
         #expect(changes.map(\.loosens) == [true, false])
+        #expect(changes[1].now == "Not set (Denied)" && changes[1].then == "Denied")
         for change in changes { change.apply(to: &phone) }
         #expect(phone.trust(for: "com.bank.app") == .denied && phone.trust(for: "com.bank.other") == .guarded)
-        // Beside the same level for all of them it says nothing new.
-        let same = try self.part { $0.appTrust = [AppTrust(bundleIdPrefix: "com.bank.app", name: "The app", level: .denied)] }
-        #expect(same.changes(on: JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.bank", name: "Bank", level: .denied)])).isEmpty)
+        #expect(part.changes(on: phone).isEmpty)
     }
 
     @Test("more levels than a file takes are said when the backup is made")

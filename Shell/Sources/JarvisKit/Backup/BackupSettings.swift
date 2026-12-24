@@ -258,16 +258,14 @@ extension BackupSettings {
         for (trust, counts) in zip(levels, Self.counting(levels.map(\.bundleIdPrefix), under: settings)) {
             let id = trust.bundleIdPrefix
             let mine = own[id.lowercased()]
+            // Only the phone's own level for this very id makes the file's one superfluous: one
+            // that says the same for more apps, or by an app's name, may change with this file.
             if mine?.level == trust.level { continue }
-            // The phone has this level for more apps than this one, and the file does not change
-            // it for them.
-            if mine == nil, counts.byRule, counts.level == trust.level,
-               !levels.contains(where: { $0.level != trust.level && id.lowercased().hasPrefix($0.bundleIdPrefix.lowercased() + ".") }) { continue }
             let name = mine?.name ?? Self.name(of: trust)
             // What the level covers: the id itself and every id that goes on after a dot.
             let covers = Self.isApp(id) && id.split(separator: ".").count < 3 ? "every app whose id begins with \(id)." : id
-            let now = counts.byRule ? counts.level.title
-                : counts.level == .guarded ? "Not set" : "Not set (\(counts.level.title), as every app)"
+            let now = mine != nil ? counts.level.title
+                : counts.byRule || counts.level != .guarded ? "Not set (\(counts.level.title))" : "Not set"
             add("app_trust.\(id)", name == id ? covers : "\(name) (\(covers))",
                 now: now, then: trust.level.title, loosens: trust.level.freedom > counts.level.freedom,
                 .trust(AppTrust(bundleIdPrefix: mine?.bundleIdPrefix ?? id, name: name, level: trust.level)))
