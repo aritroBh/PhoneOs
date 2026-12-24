@@ -80,8 +80,14 @@ def llama_cpp(known):
             + UNICODE + text("tools/licences/Unicode-3.0.txt"))
 
 
+def wake_word(_):
+    """The network that hears "Hey Jarvis": its notice names what it was made from."""
+    return ("LiveKit WakeWord", "2 (changed)", "Apache-2.0", "https://github.com/livekit/livekit-wakeword",
+            text("core/jarvis-wake/model/NOTICE") + "\n" + text("core/jarvis-wake/model/LICENSE"))
+
+
 # Parts that are no Rust package of the core: name, version, licence, source, text.
-PARTS = [rust_library, llama_cpp]
+PARTS = [rust_library, llama_cpp, wake_word]
 # Packages that name their licence and come without its text.
 WITHOUT_TEXT = {
     "llama-cpp-sys-2": ("MIT", "Copyright (c) the authors of llama-cpp-rs\n\n" + text("tools/licences/MIT.txt")),

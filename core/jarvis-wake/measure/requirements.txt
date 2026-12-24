@@ -1,0 +1,17 @@
+# For the scripts in measure/ and train/ (Python 3.13). torch: the build for the processor alone
+# is enough (--extra-index-url https://download.pytorch.org/whl/cpu).
+huggingface_hub==2.8.0
+numpy==2.5.5
+scipy==1.18.1
+soundfile==0.14.0
+soxr==1.2.0
+pyarrow==27.0.0
+onnx==1.24.0
+onnxruntime==1.32.0
+piper-tts==1.9.2
+espeakng-loader==0.2.4
+sherpa-onnx==2.0.4
+# Training and the reference.
+torch==2.16.0
+librosa==1.1.0
+livekit-wakeword==2.2.0

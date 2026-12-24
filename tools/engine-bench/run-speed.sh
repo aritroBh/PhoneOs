@@ -35,6 +35,11 @@ for threads in ${THREADS:-2 4}; do
       replay litert litert llama-server --
       replay llama llama llama-server --
       replay llama-kleidi llama llama-server-kleidi --
+      if [ "$model" = gemma-4-e4b-q4_k_m ]; then
+        # Three tokens at a time guessed by the model's own small draft model.
+        replay llama-draft llama llama-server -- "--llama-args=-md $models/$(basename "$(field "$model" llama-draft url)") \
+          --spec-type draft-mtp -td $threads -tbd $threads --spec-draft-poll 0 --spec-draft-poll-batch 0"
+      fi
       ;;
   esac
   # Weights read from the mapped file, without the copy that counts against the app's memory.
