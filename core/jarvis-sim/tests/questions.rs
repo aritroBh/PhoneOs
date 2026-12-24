@@ -36,6 +36,10 @@
 //! questions, byte for byte (none of them opens a link or calls a tool). Eight scenarios were
 //! added (`tool_*`, `open_link`) with 33 lines, 15 structured and 18 runner-text: 197 in all.
 //!
+//! Tables of other languages: 197 questions, still 197; two changed (re-blessed after review,
+//! a rule change): `foreign_pay`'s "Bezahlen" is a `Payment` in both modes, where it was
+//! `Unverified`, and so its question says `Recipient not verified`, as it does for "Pay".
+//!
 //! `JARVIS_BLESS_QUESTIONS=1` rewrites the snapshot; never do that to make this pass: a
 //! changed question is a behaviour change to review.
 

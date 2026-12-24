@@ -87,7 +87,9 @@ pub fn credential_like_field(el: &Element) -> bool {
                 .any(|k| n.contains(k))
         });
     let tables = [CREDENTIAL_FIELD_PHRASES, HIDDEN_FIELD_PHRASES];
-    let named = |t: &str| match_label(t, &tables).category != RiskCategory::None;
+    let named = |t: &str| {
+        match_label(t, &tables).category != RiskCategory::None || crate::lang::names_secret(t)
+    };
     entry && (named(&el.label) || el.placeholder.as_deref().is_some_and(named))
 }
 

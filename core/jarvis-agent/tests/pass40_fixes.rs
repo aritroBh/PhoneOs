@@ -375,11 +375,12 @@ fn a_reversed_label_is_asked_with_the_warning_and_refused_under_a_deny() {
 }
 
 /// Decided earlier, fixed here, in a session: in a `Trusted` app a button in another
-/// language ("削除") is pressed unasked with no deny, and asked on the phone while a
-/// category is denied (a device's "yes" presses nothing).
+/// language (Georgian "delete") is pressed unasked with no deny, and asked on the phone while
+/// a category is denied (a device's "yes" presses nothing). The label was 削除, which the
+/// tables of other languages read now: `languages.rs` presses those.
 #[test]
 fn trusted_unverified_under_a_deny_is_asked_on_the_phone() {
-    let l = "\u{524A}\u{9664}";
+    let l = "წაშლა";
     let s = press_screen(l);
     let tap = tap_of(&s, l);
     let free = run(
