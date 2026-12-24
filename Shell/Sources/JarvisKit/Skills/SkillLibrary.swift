@@ -172,6 +172,9 @@ public final class SkillLibrary: Sendable {
         /// undoing a failed save makes a new core store, which does not repeat all of them.
         var issues: [String]
         var writeBlocked: String?
+        /// The store's list, once asked for (it copies every text out of the core). `mutate`
+        /// drops it, whatever became of the change.
+        var list: [Skill]?
     }
 
     private let state: Mutex<State>
@@ -250,7 +253,12 @@ public final class SkillLibrary: Sendable {
 
     /// All skills, ordered by id.
     public var skills: [Skill] {
-        state.withLock { (try? $0.store.list()) ?? [] }
+        state.withLock { s in
+            if let list = s.list { return list }
+            guard let list = try? s.store.list() else { return [] }
+            s.list = list
+            return list
+        }
     }
 
     public func skill(id: String) -> Skill? {
@@ -294,12 +302,18 @@ public final class SkillLibrary: Sendable {
             for trigger in triggers {
                 for slot in SkillDraft.slots(in: trigger) where !slotNames.contains(slot) { slotNames.append(slot) }
             }
-            // Slots in the triggers become parameters; ones the owner declared before keep
-            // their description and requiredness, and declared parameters without a slot stay.
-            var params = slotNames.map { name in
-                existing?.params.first { $0.name == name } ?? SkillParam(name: name, description: "", required: true)
+            // Slots in the triggers become parameters; ones declared before keep their
+            // description and requiredness. A parameter that no slot fills any more goes with its
+            // slot: the skill would ask for it at every use, and no screen could remove it.
+            // Earlier versions kept such ones, so one that looks as it is made here (written
+            // skill, no description, required) goes too. Others were declared on purpose.
+            let made = { (name: String) in SkillParam(name: name, description: "", required: true) }
+            let oldSlots = Set((existing?.triggers ?? []).flatMap(SkillDraft.slots(in:)))
+            var params = slotNames.map { name in existing?.params.first { $0.name == name } ?? made(name) }
+            for p in existing?.params ?? [] where !slotNames.contains(p.name) && !oldSlots.contains(p.name) {
+                if existing?.kind == .written && p == made(p.name) { continue }
+                params.append(p)
             }
-            for p in existing?.params ?? [] where !params.contains(where: { $0.name == p.name }) { params.append(p) }
             let skill = Skill(
                 id: id, name: draft.name, summary: draft.summary, kind: existing?.kind ?? .written,
                 triggers: triggers, instructions: draft.instructions,
@@ -421,6 +435,18 @@ public final class SkillLibrary: Sendable {
         try state.withLock { s in try body(s.store) }
     }
 
+    /// For a restored backup, which writes several files as one (`FileSwap`): runs `body` with
+    /// the snapshot while nothing else can read or change this library, then takes the skills
+    /// as the file has them now, whether `body` replaced it or threw.
+    func whileReplaced<T: Sendable>(_ body: (_ snapshot: String) throws -> T) throws -> T {
+        try state.withLock { s in
+            if let blocked = s.writeBlocked { throw SkillLibraryError.io(blocked) }
+            let snapshot = try s.store.toJson()
+            defer { s = Self.load(fileURL: fileURL, files: files, now: now) }
+            return try body(snapshot)
+        }
+    }
+
     /// Enabled skills, for remote control's catalog.
     public var catalog: [CatalogEntry] {
         skills.filter(\.enabled).map { CatalogEntry(id: $0.id, name: $0.name, summary: $0.summary) }
@@ -437,6 +463,7 @@ public final class SkillLibrary: Sendable {
     private func mutate<T>(_ change: (JarvisSkills) throws -> T) throws -> T {
         try state.withLock { s in
             if let blocked = s.writeBlocked { throw SkillLibraryError.io(blocked) }
+            defer { s.list = nil }
             let value: T
             let json: String
             let before: String
@@ -463,7 +490,7 @@ public final class SkillLibrary: Sendable {
         do {
             try StoredFile.write(Data(json.utf8), to: fileURL, files: files)
         } catch {
-            throw SkillLibraryError.io("cannot write \(fileURL.lastPathComponent): \(error)")
+            throw SkillLibraryError.io("cannot write \(fileURL.lastPathComponent): \(StoredFile.describe(error))")
         }
     }
 

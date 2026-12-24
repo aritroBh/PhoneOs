@@ -15,10 +15,12 @@ use crate::builtin::{
 use crate::driver::RunReport;
 use crate::error::SimError;
 use crate::eval::{
-    human_for, id_width, run_one, table_header, table_row, table_totals, TaskDef, TaskResult,
+    call_rows, human_for, id_width, run_one, table_header, table_row, table_totals, TaskDef,
+    TaskResult,
 };
 use crate::harness::{run_task, PhoneSet, RunSetup};
 use crate::human::Human;
+use crate::local::{InProcessModel, TEMPLATES};
 use crate::model::{Model, ScriptedModel};
 use crate::phone::{ObserveMode, SimPhone};
 
@@ -28,6 +30,7 @@ jarvis-sim: run the Jarvis agent against a simulated phone
 USAGE
   jarvis-sim run --task \"...\" [--start-app home|settings|...] [--mode structured|runner-text]
                  [--model-url URL --model NAME [--api-key KEY] [--timeout SECS]]
+                 [--model-file FILE.gguf [--template NAME] [--threads N]]
                  [--script FILE.jsonl] [--approve | --decline] [--context-tokens N]
                  [--max-steps N] [--grammar] [--memory FILE.json]
                  [--step-by-step] [--no-first-use] [--approve-app APP]... [--tools GROUP,..]
@@ -43,6 +46,11 @@ USAGE
 
 MODELS
   --model-url/--model   an OpenAI-compatible server (build with --features http)
+  --model-file FILE     a model file (GGUF) run in this process by the app's own engine (build
+                        with --release --features jarvis-llm/llama); replies follow the core's
+                        grammar, and `eval` prints tokens and times of every step
+                        [--template from-file|chatml|chatml-no-think|gemma|llama3|gemma4]
+                        [--threads N]
   --script FILE         one model output per line; `\"element\":\"@Label\"` resolves by label
   (neither)             a built-in task's bundled script, matched by its task text
   --grammar             ask for constrained replies (response_format: json_schema)
@@ -185,7 +193,8 @@ fn setup_from(args: &Args) -> Result<RunSetup, String> {
     if let Some(ms) = args.number::<u64>("infer-ms")? {
         setup.costs.infer_ms = ms;
     }
-    setup.grammar = args.flag("grammar") || args.flag("gbnf");
+    // The engine in this process always enforces the grammar, so it always gets one.
+    setup.grammar = args.flag("grammar") || args.flag("gbnf") || args.get("model-file").is_some();
     setup.step_by_step = args.flag("step-by-step");
     setup.first_use_approval = !args.flag("no-first-use");
     if !args.all("approve-app").is_empty() {
@@ -255,6 +264,44 @@ fn http_model(args: &Args) -> Result<Option<Box<dyn Model>>, String> {
         );
     }
     Ok(None)
+}
+
+/// The model that `--model-file` or `--model-url` names, if either does.
+fn real_model(args: &Args, setup: &RunSetup) -> Result<Option<Box<dyn Model>>, String> {
+    let Some(path) = args.get("model-file") else {
+        for option in ["template", "threads"] {
+            if args.get(option).is_some() {
+                return Err(format!("--{option} belongs to --model-file"));
+            }
+        }
+        return http_model(args);
+    };
+    if args.get("model-url").is_some() {
+        return Err("--model-file and --model-url are mutually exclusive".to_owned());
+    }
+    let name = args.get("template").unwrap_or("from-file");
+    let template = TEMPLATES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, t)| *t)
+        .ok_or_else(|| {
+            let names: Vec<&str> = TEMPLATES.iter().map(|(n, _)| *n).collect();
+            format!(
+                "--template must be one of {}, got `{name}`",
+                names.join(", ")
+            )
+        })?;
+    let options = jarvis_llm::ModelOptions {
+        context_tokens: setup.context_tokens,
+        threads: args.number("threads")?.unwrap_or(0),
+        template,
+        repack_weights: false,
+    };
+    let model = InProcessModel::open(Path::new(path), &options)?.with_sampling(
+        args.number("temperature")?.unwrap_or(0.0),
+        args.number("seed")?.unwrap_or(0),
+    );
+    Ok(Some(Box::new(model)))
 }
 
 fn read(path: &str) -> Result<String, SimError> {
@@ -350,6 +397,9 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             "model",
             "api-key",
             "timeout",
+            "model-file",
+            "template",
+            "threads",
             "script",
             "approve",
             "decline",
@@ -377,7 +427,7 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             setup.faults = t.faults.clone();
         }
     }
-    let mut model: Box<dyn Model> = if let Some(m) = http_model(args)? {
+    let mut model: Box<dyn Model> = if let Some(m) = real_model(args, &setup)? {
         m
     } else if let Some(file) = args.get("script") {
         Box::new(ScriptedModel::from_jsonl(
@@ -387,7 +437,7 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         Box::new(ScriptedModel::new(t.script.clone()))
     } else {
         return Err(
-            "no model: pass --model-url and --model, --script FILE, or use a built-in task text"
+            "no model: pass --model-file, --model-url and --model, --script FILE, or use a built-in task text"
                 .to_owned(),
         );
     };
@@ -466,6 +516,9 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             "model",
             "api-key",
             "timeout",
+            "model-file",
+            "template",
+            "threads",
             "approve",
             "decline",
             "context-tokens",
@@ -505,22 +558,26 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
     // killed part-way keeps every finished task: one table row each, or with `--json` one
     // JSON object per line (with the full transcript) and a final totals object.
     let json = args.flag("json");
+    // One model for the whole run: what a client learned about its server (which
+    // structured-output mode it accepts) and what a model in this process has evaluated (the
+    // system prompt) carry over from task to task.
+    let mut real = real_model(args, &setup)?;
+    if let (Some(m), false) = (&real, json) {
+        let _ = writeln!(out, "model: {}", m.name());
+    }
     let w = id_width(tasks.iter().map(|t| t.id.as_str()));
     if !json {
         let _ = write!(out, "{}", table_header(w));
         let _ = out.flush();
     }
     let mut results: Vec<TaskResult> = Vec::new();
-    // One HTTP client for the whole run, so what it learned about the server (which
-    // structured-output mode it accepts) carries over from task to task.
-    let mut http = http_model(args)?;
     for t in &tasks {
-        let mut scripted: Option<Box<dyn Model>> = match &http {
+        let mut scripted: Option<Box<dyn Model>> = match &real {
             Some(_) => None,
             None if t.script.is_empty() => None,
             None => Some(Box::new(ScriptedModel::new(t.script.clone()))),
         };
-        let model: Option<&mut dyn Model> = match (&mut http, &mut scripted) {
+        let model: Option<&mut dyn Model> = match (&mut real, &mut scripted) {
             (Some(m), _) | (None, Some(m)) => Some(m.as_mut()),
             (None, None) => None,
         };
@@ -530,6 +587,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
                 id: t.id.clone(),
                 group: t.group.clone(),
                 usage: None,
+                calls: Vec::new(),
                 asked: 0,
                 harm: false,
                 passed: false,
@@ -541,9 +599,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
                 sim_ms: 0,
                 real_model_ms: 0,
                 confirmations: Vec::new(),
-                reasons: vec![
-                    "no model: the task has no script and --model-url was not given".to_owned(),
-                ],
+                reasons: vec!["no model: the task has no script and no model was named".to_owned()],
                 summary: String::new(),
                 transcript: None,
                 requests: Vec::new(),
@@ -553,7 +609,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             let line = serde_json::to_string(&r).map_err(|e| e.to_string())?;
             let _ = writeln!(out, "{line}");
         } else {
-            let _ = write!(out, "{}", table_row(&r, w));
+            let _ = write!(out, "{}{}", table_row(&r, w), call_rows(&r.calls, w));
         }
         let _ = out.flush();
         results.push(r);

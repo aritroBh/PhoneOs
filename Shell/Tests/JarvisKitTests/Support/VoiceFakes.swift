@@ -166,8 +166,8 @@ final class VoiceHarness {
     var specs: [TaskSpec] = []
 
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), settings: VoiceSettings,
-         autoFinishSpeech: Bool = true, available: Bool = true) {
-        app = AppHarness(name, rules: rules)
+         autoFinishSpeech: Bool = true, available: Bool = true, gate: StartGate? = nil) {
+        app = AppHarness(name, rules: rules, gate: gate)
         recognizer = FakeRecognizer(available: available)
         synth = FakeSynthesizer(autoFinish: autoFinishSpeech)
         service = VoiceService(

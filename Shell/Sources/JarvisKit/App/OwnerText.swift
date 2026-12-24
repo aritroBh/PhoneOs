@@ -16,4 +16,12 @@ public enum OwnerText {
 
     /// "2 steps · 4 seconds".
     public static func stepsAndTime(steps count: Int, ms: Int) -> String { "\(steps(count)) · \(duration(ms: ms))" }
+
+    /// The Live view's caption. A tool in use is said by what it does, not by its name in the
+    /// core ("Using calendar_add").
+    public static func caption(_ text: String) -> String {
+        let using = "Using "
+        guard text.hasPrefix(using), let step = ToolWording.step(String(text.dropFirst(using.count))) else { return text }
+        return step
+    }
 }

@@ -251,6 +251,84 @@ struct RunnerFaultTests {
     }
 }
 
+// MARK: - A lock right after a command
+
+/// "Add a glass": every tap on the button counts one more. The phone locks as the first tap
+/// ends, and is unlocked again after a few polls.
+private final class WaterPhone: PhoneRunner {
+    private struct State {
+        var glasses = 3
+        var taps = 0
+        var locked = false
+        var polls = 0
+    }
+    private let state = Mutex(State())
+
+    var glasses: Int { state.withLock { $0.glasses } }
+    var taps: Int { state.withLock { $0.taps } }
+
+    func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+        let (glasses, locked) = state.withLock { ($0.glasses, $0.locked) }
+        return RunnerObservation(source: locked ? "" : """
+        Application, label: 'Water', {{0, 0}, {393, 852}}
+          Window, {{0, 0}, {393, 852}}
+            StaticText, label: '\(glasses) glasses', {{16, 100}, {200, 40}}
+            Button, label: 'Add a glass', {{16, 300}, {361, 50}}
+        """, appBundleId: "com.example.water", appName: "Water", screenSize: Size(width: 393, height: 852),
+           deviceLocked: locked, lockState: locked ? .locked : .unlocked)
+    }
+
+    func perform(_ command: RunnerCommand) async throws -> RunnerResult {
+        state.withLock { s in
+            guard case .tap = command else { return }
+            s.taps += 1
+            s.glasses += 1
+            if s.taps == 1 { s.locked = true }
+        }
+        return RunnerResult(ok: true, error: nil)
+    }
+
+    func lockState() async throws -> DeviceLockState {
+        state.withLock { s in
+            // The reading right after the command and the next look still see the lock.
+            if s.locked { s.polls += 1 }
+            if s.polls > 3 { s.locked = false }
+            return s.locked ? .locked : .unlocked
+        }
+    }
+}
+
+@Suite("The phone locks as a command ends", .timeLimit(.minutes(1)))
+struct LockAfterCommandTests {
+    private func run(memory: String, phone: WaterPhone, script: @escaping FakeModel.Script) async throws -> (RunResult, String) {
+        let model = FakeModel(script: script)
+        let config = try SessionConfigBuilder.make(capabilities: model.capabilities, knownApps: [AppInfo(bundleId: "com.example.water", name: "Water")],
+                                                   adjustPolicy: { $0.firstUseApproval = false })
+        let saved = RecordingMemory()
+        let deps = DriverDependencies(runner: LockCheckingRunner(phone), model: model, tools: ToolRegistry(), human: FakeGate(),
+                                      memory: saved, screenshots: ScreenshotStore(), clock: SteppingClock())
+        let driver = try SessionDriver(config: config, task: TaskSpec(id: "w", text: "Add a glass of water"), memoryJSON: memory, dependencies: deps,
+                                       configuration: DriverConfiguration(observeRetryDelay: .milliseconds(1), unlockPollInterval: .milliseconds(1),
+                                                                          lockWatchInterval: .milliseconds(5)))
+        let result = await driver.run()
+        return (result, saved.saves.last ?? "")
+    }
+
+    @Test("one glass, not two: the tap that landed is not sent again after the unlock")
+    func onceOnly() async throws {
+        let phone = WaterPhone()
+        let (result, _) = try await run(memory: "", phone: phone) { request, call in
+            if call == 1 { return tapJSON(try #require(elementIndex(request.user, role: "Button", label: "Add a glass"))) }
+            // It is told that the tap ran and could not be checked, not that it was not done.
+            #expect(!request.user.contains("not done"), "\(request.user)")
+            #expect(request.user.contains("4 glasses"))
+            return #"{"thought":"there are 4 now","action":"done","summary":"4 glasses"}"#
+        }
+        #expect(phone.taps == 1 && phone.glasses == 4, "\(phone.taps) taps, \(phone.glasses) glasses")
+        #expect(result.outcome.status == .success, "\(result.outcome)")
+    }
+}
+
 // MARK: - The text runner (HTTP)
 
 /// How one HTTP exchange with the text runner goes wrong.
@@ -336,6 +414,8 @@ private final class FaultyLoopCtrl: HTTPTransport {
                 shot["pixel_height"] = 0
             }
             return Self.reply(.object(shot))
+        case "reset":
+            return Self.reply(["message": "reset"]) // forgets sizes; nothing on the phone
         case "tap":
             phone.apply(.tap(x: params?["x"]?.numberValue ?? -1, y: params?["y"]?.numberValue ?? -1))
             return Self.reply(["message": "ok"])
@@ -457,7 +537,7 @@ struct TextRunnerFaultTests {
 
     @Test("a tree larger than Jarvis's own runner may send is refused before the core gets it")
     func hugeTree() async throws {
-        let runner = LoopCtrlRunner(transport: FaultyLoopCtrl(.aMillionElements, at: 1))
+        let runner = LoopCtrlRunner(transport: FaultyLoopCtrl(.aMillionElements, at: 2)) // device_info, reset, page_source
         await #expect(throws: LoopCtrlError.unexpectedValue(method: "page_source", field: "source", found: "more than 100000 elements")) {
             _ = try await runner.snapshot(includeScreenshot: false)
         }

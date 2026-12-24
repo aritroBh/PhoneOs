@@ -34,9 +34,11 @@ public struct JarvisPaths: Sendable, Equatable {
     /// Remote control's audit log (no secrets: the core keeps them out of audit entries).
     public var remoteAudit: URL { directory.appendingPathComponent("remote-audit.json") }
 
-    /// Removes what saves that were killed left behind (they hold the owner's data). For the
-    /// launch, before anything reads or saves.
+    /// Brings a restored backup that was cut off to its end, and removes what saves that were
+    /// killed left behind (they hold the owner's data). For the launch, before anything reads
+    /// or saves.
     public func removeLeftovers() {
+        try? FileSwap.finish(in: self)
         StoredFile.removeLeftovers(in: directory)
         StoredFile.removeLeftovers(in: running)
         StoredFile.removeLeftovers(in: models)
@@ -193,6 +195,8 @@ public final class JarvisCoordinator: Sendable {
     public let ledger: TaskLedger
     /// Why what the last run learned was not saved.
     private let unsavedMemory = Mutex<String?>(nil)
+    /// The memory as it was last parsed for the screens, with the text it was parsed from.
+    private let parsedMemory = Mutex<(json: String, snapshot: MemorySnapshot)?>(nil)
     /// The Live view's real-screen frames (memory only; emptied when a run starts). Filled
     /// only while `JarvisSettings.liveViewScreenshots` is on.
     public let viewerFrames: ViewerFrameStore
@@ -202,6 +206,8 @@ public final class JarvisCoordinator: Sendable {
     public let approvalFrames: ApprovalFrameStore
     /// Test seam: the runner of a demo run (default `DemoPhone(delay:lockedPolls:)`).
     private let demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?
+    /// Test seam: the model of a demo run for the task's text (default `ScriptedModel`).
+    private let demoModel: (@Sendable (String) -> any ModelProvider)?
     /// Jarvis's own runner for a live run with `JarvisSettings.runnerKind == .jarvis`: the
     /// app passes a factory building `JarvisRunnerClient` over its loopback connector;
     /// `nil` from it (or no factory) means no runner key is set up, and the run does not
@@ -243,7 +249,8 @@ public final class JarvisCoordinator: Sendable {
         )
     }
 
-    /// The designated initialiser; `demoRunner` replaces the demo phone (tests).
+    /// The designated initialiser; `demoRunner` and `demoModel` replace the demo phone and its
+    /// model (tests).
     init(
         paths: JarvisPaths,
         selection: BackendSelection,
@@ -258,6 +265,7 @@ public final class JarvisCoordinator: Sendable {
         viewerFrames: ViewerFrameStore,
         approvalFrames: ApprovalFrameStore,
         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?,
+        demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
         jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil,
         phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)? = nil,
         files: any FileLayer = DiskFiles()
@@ -268,6 +276,7 @@ public final class JarvisCoordinator: Sendable {
         self.phoneModel = phoneModel
         self.approvalFrames = approvalFrames
         self.demoRunner = demoRunner
+        self.demoModel = demoModel
         self.jarvisRunner = jarvisRunner
         self.viewerFrames = viewerFrames
         self.selection = selection
@@ -286,6 +295,9 @@ public final class JarvisCoordinator: Sendable {
             self.tools = registry
         }
     }
+
+    /// How long a question waits for the owner (`DriverConfiguration.humanTimeout`).
+    var humanTimeout: Duration? { configuration.humanTimeout }
 
     public var memoryURL: URL { selection == .demo ? paths.demoMemory : paths.memory }
 
@@ -308,15 +320,24 @@ public final class JarvisCoordinator: Sendable {
     }
 
     /// The memory as the Activity tab reads it.
-    public func memorySnapshot() async -> MemorySnapshot {
-        let json = (try? await FileMemoryStore(fileURL: memoryURL, files: files).load()) ?? ""
-        return MemorySnapshot(json: json)
+    public func memorySnapshot() async -> MemorySnapshot { await memory().snapshot }
+
+    /// The memory as saved with what the screens read in it. The file is read every time (a run
+    /// may have saved a new one) and parsed only when its text is another one than last time.
+    public func memory() async -> (json: String, snapshot: MemorySnapshot) {
+        let json = await memoryJSON()
+        if let parsed = parsedMemory.withLock({ $0 }), parsed.json == json { return parsed }
+        let parsed = (json: json, snapshot: MemorySnapshot(json: json))
+        parsedMemory.withLock { $0 = parsed }
+        return parsed
     }
 
     /// What is wrong with saving now, in the owner's words: finished tasks that are not in the
-    /// history file, and what the last task learned. Empty when everything is saved.
+    /// history file, what the last task learned, and a restored backup that is not in place
+    /// yet. Empty when everything is saved.
     public var storageProblems: [String] {
-        [ledger.problem, unsavedMemory.withLock { $0 }].compactMap { $0 }
+        let restore = FileSwap.isUnfinished(in: paths, files: files) ? BackupText.unfinished : nil
+        return [ledger.problem, unsavedMemory.withLock { $0 }, restore].compactMap { $0 }
     }
 
     private func noteMemory(_ status: MemorySaveStatus) {
@@ -334,12 +355,14 @@ public final class JarvisCoordinator: Sendable {
     public static let memoryUnreadable =
         "Jarvis cannot read what it has learned yet, so it did not start. Unlock the phone and try again; nothing was changed."
 
-    /// The demo script for a task text: the Delete-account task, a task that asks the owner a
-    /// question first ("Ask me …"), one for the native tools, or the Wi-Fi task.
+    /// The demo script for a task text: the first task (`TryIt`), the Delete-account task, a
+    /// task that asks the owner a question first ("Ask me …"), one for the native tools, or the
+    /// Wi-Fi task.
     public static func demoScript(for text: String) -> [ScriptStep] {
+        if text == TryIt.task { return DemoPhone.versionScript }
         let words = text.lowercased()
         if words.hasPrefix("ask me") { return DemoPhone.askOwnerScript }
-        if let steps = NativeToolsDemo.script(for: words) { return steps }
+        if let steps = NativeToolsDemo.script(for: text) { return steps }
         return words.contains("delete") ? DemoPhone.deleteAccountScript : DemoPhone.wifiOffScript
     }
 
@@ -374,8 +397,9 @@ public final class JarvisCoordinator: Sendable {
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
-                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture)
-            baseModel = ScriptedModel(steps: Self.demoScript(for: text))
+                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture,
+                             page: text == TryIt.task ? .general : .home)
+            baseModel = demoModel?(text) ?? ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
             do {
@@ -391,7 +415,9 @@ public final class JarvisCoordinator: Sendable {
                     finishModel = prepared.finish
                 }
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
-                if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
+                if let system = try? systemPrompt(vision: baseModel.capabilities.supportsVision) {
+                    startPromptWarmUp(for: baseModel, system: system)
+                }
                 switch settings.runnerKind {
                 case .textRunner:
                     guard let runnerURL = try? ModelBackendFactory.validURL(settings.runnerBaseURL) else {
@@ -520,6 +546,20 @@ public final class JarvisCoordinator: Sendable {
         ledger.close(TaskRecord(task: task, result: result, apps: apps, skill: skill, origin: origin))
         noteMemory(result.memory)
         return .finished(task, result)
+    }
+}
+
+extension JarvisCoordinator {
+    /// An empty Live view for a run started here under `settings` (`framesEnabled`: the driver
+    /// keeps real-screen frames for it). Like the model, it shows nothing of Jarvis's own
+    /// screen, and nothing of an app the owner denies.
+    public func makeLiveView(settings: JarvisSettings, framesEnabled: Bool = false) -> LiveViewModel {
+        var rules = try? defaultSessionConfig().policy
+        if var policy = rules {
+            settings.apply(to: &policy)
+            rules = policy
+        }
+        return LiveViewModel(framesEnabled: framesEnabled, ownApps: agentBundleIds, rules: rules)
     }
 }
 

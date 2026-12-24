@@ -19,6 +19,7 @@ import http.server
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -106,9 +107,14 @@ class LiteRT:
             names = a.signatures.split(",")
             self.call("litert_lm_engine_settings_set_selected_signatures", s,
                       (ctypes.c_char_p * len(names))(*(n.encode() for n in names)), len(names))
+        if a.draft:
+            d = self.create("litert_lm_speculative_decoding_config_create")
+            self.call("litert_lm_speculative_decoding_config_set_mode", d, 1)
+            self.call("litert_lm_engine_settings_set_speculative_decoding_config", s, d)
+            lib.litert_lm_speculative_decoding_config_delete(d)
         self.engine = self.create("litert_lm_engine_create", s)
         lib.litert_lm_engine_settings_delete(s)
-        self.base, self.system = None, None
+        self.base, self.guard, self.system = None, None, None
         self.pid = os.getpid()
 
     def seconds(self):
@@ -203,8 +209,13 @@ class LiteRT:
             return
         if self.base:
             self.lib.litert_lm_conversation_delete(self.base)
+            if self.guard:
+                self.lib.litert_lm_conversation_delete(self.guard)
         self.base = self._conversation(sampling)
         self._prefill(self.base, system)
+        if self.a.guard:
+            self.guard = self.create("litert_lm_conversation_clone", self.base)
+            self._prefill(self.guard, "0")
         self.system = (system, sampling)
 
     def step(self, system, user, reply_tokens, grammar, sampling):
@@ -234,7 +245,9 @@ class Llama:
     def __init__(self, a):
         self.a, self.system = a, None
         self.slots = tempfile.mkdtemp(prefix="slots-", dir=a.cache)
-        self.port = a.port + 1000
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            self.port = free.getsockname()[1]
         command = [a.llama_server, "-m", a.model, "--host", "127.0.0.1", "--port", str(self.port),
                    "-c", str(a.context), "-t", str(a.threads), "-tb", str(a.threads), "-np", "1",
                    "--poll", "0", "--poll-batch", "0", "-ngl", "0", "--slot-save-path", self.slots + "/",
@@ -314,9 +327,15 @@ def main():
     p.add_argument("--context", type=int, default=4096)
     p.add_argument("--top-k", type=int, default=40)
     p.add_argument("--top-p", type=float, default=0.95)
-    p.add_argument("--fresh", action="store_true", help="LiteRT-LM: evaluate the whole prompt at every step. Needed for "
-                   "models with a recurrent state (Qwen3.5): a clone goes on with what the clone before it left there")
-    p.add_argument("--cache", default=tempfile.gettempdir())
+    # LiteRT-LM 0.21.0 lets a clone go on in the state of the clone before it. An attention
+    # cache is overwritten from the place where they part, but a recurrent state (Qwen3.5) still
+    # holds the step before: the replies are wrong. Two ways around it:
+    p.add_argument("--fresh", action="store_true", help="LiteRT-LM: evaluate the whole prompt at every step")
+    p.add_argument("--guard", action="store_true", help="LiteRT-LM: keep a second clone that is one token longer than the "
+                   "system prompt. The library then copies the state before a step changes it; the last token of the "
+                   "system prompt is fed to the recurrent layers a second time")
+    p.add_argument("--cache", default=tempfile.gettempdir(), help="folder for the files the engines keep")
+    p.add_argument("--draft", action="store_true", help="LiteRT-LM: guess tokens ahead with the model's own draft model")
     p.add_argument("--prefill-chunk", type=int, default=0)
     p.add_argument("--signatures", default="")
     p.add_argument("--llama-server", default="llama-server")

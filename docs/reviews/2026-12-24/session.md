@@ -5,20 +5,20 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | RUN-1 | high | A learned routine taps a switch without looking at its state: it does the opposite and reports success | reported |
-| RUN-2 | high | A command that was carried out but answered too late is recorded as failed: the routine learned from it leaves that step out, and a sent message is reported as not sent | fixed in `f5f5572`; a tool that never answered is still a failed step for what is learned |
-| RUN-3 | high | `wait` counts as "something worked": after a declined purchase or a failed step the task still ends as Success, and the incomplete routine is learned | in work (the run) |
+| RUN-2 | high | A command that was carried out but answered too late is recorded as failed: the routine learned from it leaves that step out, and a sent message is reported as not sent | fixed in `f5f5572`; the look after it, the question before a second send and tools in `da2b4cd` |
+| RUN-3 | high | `wait` counts as "something worked": after a declined purchase or a failed step the task still ends as Success, and the incomplete routine is learned | fixed in `da2b4cd` |
 | RUN-4 | high | A session in which the owner declined a step still teaches a routine under the same words: the next request "succeeds" without doing anything | reported |
 | RUN-5 | medium | The stuck counter runs over the whole task: a task with three equal rounds fails after two | in work (the run) |
 | RUN-6 | medium | Text that a field formats by itself (phone number, card, date, amount) is deleted, typed again and reported as failed, although the entry is right | in work (the run) |
 | RUN-7 | medium | The correction of a mistyped text deletes characters the owner wrote | in work (the run) |
-| RUN-8 | medium | When pressing Return fails after the typing, the model is not told that the text is already in the field; repeating the step sends the text twice in one message | in work (the run) |
+| RUN-8 | medium | When pressing Return fails after the typing, the model is not told that the text is already in the field; repeating the step sends the text twice in one message | the message and the Return that did nothing in `da2b4cd`; typing twice in work (the run) |
 | RUN-9 | medium | Return alone can never be pressed: `type` with an empty text and submit is always refused | in work (the run) |
-| RUN-10 | medium | A text longer than about 230 tokens can never be typed: the reply is cut at 256 tokens and the model is told that its thought was too long | reported |
+| RUN-10 | medium | A text longer than about 230 tokens can never be typed: the reply is cut at 256 tokens and the model is told that its thought was too long | see MODEL-6: in part 21febef, the rest in work (model replies) |
 | RUN-11 | medium | `clear` reports "ok" while text is left in the field, so the new text is added to the old one | in work (the run) |
-| RUN-12 | medium | A request longer than 600 characters is cut silently: its last instructions never reach the model | in work (recovery) |
+| RUN-12 | medium | A request longer than 600 characters is cut silently: its last instructions never reach the model | at the input fixed in `36a4f11` (longer than 2,000 characters is refused with the reason); in work (model replies: the whole request in the prompt) |
 | RUN-13 | medium | A question asked a second time is answered "Done (saved routine)." instead of with the answer | reported |
 | RUN-14 | low | Text typed into a focused field that shows no value is reported as "failed: nothing changed", and the model types it again | in work (the run) |
-| RUN-15 | low | The same tool call or the same question can be repeated 40 times without a warning | questions fixed in `1b2f929`; tool calls in work (the run) |
+| RUN-15 | low | The same tool call or the same question can be repeated 40 times without a warning | fixed: questions in `1b2f929`, tool calls in `a86879f` |
 
 ## RUN-1. A learned routine taps a switch without looking at its state: it does the opposite and reports success
 

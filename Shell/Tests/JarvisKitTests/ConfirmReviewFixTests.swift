@@ -13,7 +13,7 @@ private func controller(_ r: RemoteHarness, secrets: any SecretStore) -> RemoteC
     RemoteControllerModel(secrets: secrets, random: GeneratorRandomSource(), dialer: InMemoryRemoteDialer(transport: r.transport),
                           deviceName: "Controller",
                           policy: ControllerReconnectPolicy(initialDelayMs: 20, maxDelayMs: 80, maxAttempts: 4, maxRefusals: 2),
-                          keepAlive: .seconds(3_600), handshakeTimeout: .seconds(5))
+                          heartbeat: .never, handshakeTimeout: .seconds(5))
 }
 
 @Suite("Remote control: confirm-step review fixes", .timeLimit(.minutes(2)))

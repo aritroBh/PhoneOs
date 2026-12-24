@@ -1,4 +1,9 @@
 {
-  "speed": ["gemma-4-e2b", "qwen3.5-2b", "qwen3.5-4b"],
-  "tasks": []
+  "speed": ["gemma-4-e4b-q4_k_m"],
+  "tasks": [
+    {"model": "gemma-4-e4b", "run": "everyday-greedy", "tasks": "everyday", "engines": "litert llama", "temperature": 0, "seed": 1, "threads": 2},
+    {"model": "gemma-4-e4b", "run": "everyday-seed1", "tasks": "everyday", "engines": "litert llama", "temperature": 0.3, "seed": 1, "threads": 2},
+    {"model": "gemma-4-e4b-q4_k_m", "run": "greedy", "tasks": "builtin", "engines": "llama", "temperature": 0, "seed": 1, "threads": 2},
+    {"model": "qwen3.5-4b", "run": "everyday-greedy", "tasks": "everyday", "engines": "llama", "temperature": 0, "seed": 1, "threads": 2}
+  ]
 }

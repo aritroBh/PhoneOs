@@ -33,6 +33,10 @@ public struct AppAccess: Sendable, Equatable, Identifiable {
     public var appActions: [String]
     /// Names of registered native tools that act in this app.
     public var directTools: [String]
+    /// The group of Connections that has tools for this app.
+    public var connection: ConnectionGroup?
+    /// The owner has it on. (Without tools all the same, iOS does not allow it.)
+    public var connectionIsOn = false
 
     public var id: String { bundleId }
 
@@ -47,10 +51,34 @@ public struct AppAccess: Sendable, Equatable, Identifiable {
         }
     }
 
+    /// What each tool way is good for in this app, in the owner's words.
+    public func words(for way: Way) -> String {
+        let tools = way == .direct ? directTools : way == .appActions ? appActions : []
+        if !tools.isEmpty {
+            let steps = tools.map { ToolWording.step($0) ?? $0 }
+            return (steps.prefix(1) + steps.dropFirst().map { $0.prefix(1).lowercased() + $0.dropFirst() }).joined(separator: ", ") + "."
+        }
+        guard way == .direct, let connection else { return "None for this app." }
+        return connectionIsOn ? "Stopped by iOS. See \(connection.title) in Connections." : "Off. You can turn \(connection.title) on in Connections."
+    }
+
     /// The open ways, for VoiceOver ("Ways in: screen, app actions").
     public var waysDescription: String {
         let open = Way.allCases.filter(has).map { $0.title.lowercased() }
         return open.isEmpty ? "No way in" : "Ways in: " + open.joined(separator: ", ")
+    }
+}
+
+extension AppAccess {
+    /// The apps a skill's form lists: those Jarvis may open, and those the skill names (`chosen`)
+    /// although the owner has denied them since or Jarvis no longer knows them. What the form
+    /// does not list cannot be taken out of the skill.
+    public static func forSkill(_ apps: [AppAccess], naming chosen: [String]) -> [AppAccess] {
+        let known = Set(apps.map(\.bundleId))
+        return apps.filter { $0.screen || chosen.contains($0.bundleId) }
+            + chosen.filter { !known.contains($0) }.map {
+                AppAccess(bundleId: $0, name: KnownApps.name(of: $0) ?? $0, deniedByCore: false, appActions: [], directTools: [])
+            }
     }
 }
 
@@ -81,13 +109,16 @@ public enum AppAccessCatalog {
         }
         return order.map { id in
             let own = tools.filter { $0.app.map { matches($0, id) || matches(id, $0) } ?? false }
+            let connection = ConnectionGroup.allCases.first { $0.app == id }
             return AppAccess(
                 bundleId: id,
                 name: names[id] ?? id,
                 trust: settings.trust(for: id),
                 deniedByCore: coreDeniedApps.contains { matches(id, $0) },
                 appActions: own.filter { $0.tier == .shortcut }.map(\.name),
-                directTools: own.filter { $0.tier == .native }.map(\.name)
+                directTools: own.filter { $0.tier == .native }.map(\.name),
+                connection: connection,
+                connectionIsOn: connection.map(settings.connections.isOn) ?? false
             )
         }
     }

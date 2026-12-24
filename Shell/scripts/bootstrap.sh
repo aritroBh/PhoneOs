@@ -16,10 +16,16 @@
 #   slices; the binaryTarget Package.swift uses on Apple platforms, so `swift test` works on
 #   the Mac host too) plus Sources/JarvisCore/JarvisCore.swift from that build. The host
 #   library is not built in this mode: it would recompile the whole Rust tree for nothing.
+# Each mode takes away the library the other one left: it would no longer match the bindings.
+#
+# Both modes: Config/Build.xcconfig, the commit the app shows in Control > About.
 #
 # All outputs are .gitignored. Environment:
 #   JARVIS_CORE_DIR   Rust workspace (overridden by the first argument)
 #   JARVIS_LINK       host | xcframework   (macOS only; default xcframework)
+#   JARVIS_DEVICE_ONLY 1: the xcframework for an iPhone only, in a third of the time. Until the
+#                      next bootstrap a build for the simulator or this Mac stops with a
+#                      sentence that says so (Sources/JarvisCore/OnlyForAnIPhone.swift).
 #   JARVIS_FFI_PROFILE release (default) | debug   profile of the host static library
 #                      (host mode only; the xcframework is always release)
 set -euo pipefail
@@ -46,6 +52,7 @@ esac
 gen="$shell/Generated"
 swift_out="$shell/Sources/JarvisCore"
 mkdir -p "$swift_out"
+only_iphone="$swift_out/OnlyForAnIPhone.swift"
 
 if [ "$(uname -s)" = "Darwin" ] && [ "${JARVIS_LINK:-xcframework}" = "xcframework" ]; then
   mode=xcframework
@@ -72,6 +79,18 @@ if [ "$mode" = "xcframework" ]; then
   # The Swift bindings must match the xcframework's library, so use its copy.
   cp "$xc_out/JarvisCore.swift" "$swift_out/JarvisCore.swift"
   [ -s "$swift_out/JarvisCore.swift" ] || die "no JarvisCore.swift installed"
+  if [ "${JARVIS_DEVICE_ONLY:-0}" = 1 ]; then
+    cat > "$only_iphone" <<'SWIFT'
+// Written by scripts/bootstrap.sh with JARVIS_DEVICE_ONLY=1, removed by the next one without.
+#if !os(iOS) || targetEnvironment(simulator)
+#error("The Rust core was built for an iPhone only. Run Shell/scripts/bootstrap.sh, then build again.")
+#endif
+SWIFT
+  else
+    rm -f "$only_iphone"
+  fi
+  # The host library of an earlier run belongs to other bindings: nothing may link it now.
+  rm -rf "${gen:?}/JarvisCoreFFI" "${gen:?}/lib"
 else
   # Build into a staging directory and swap at the end: a failed build (for example a core
   # that does not compile yet) must leave the previous bindings in place and Shell buildable.
@@ -90,16 +109,21 @@ else
   #    uplifts the library's crate types into target/debug, which must not overwrite the
   #    static library built next when the profile is debug.
   echo "bootstrap: building uniffi-bindgen-swift" >&2
-  cargo build -p jarvis-ffi --bin uniffi-bindgen-swift >&2
+  # Files of an earlier build are taken away first: with a default build target in cargo's
+  # configuration the new ones land in another folder, and the old ones would pass for them.
+  # When nothing changed, cargo puts them back without compiling.
   bindgen="$target_dir/debug/uniffi-bindgen-swift"
+  rm -f "$bindgen"
+  cargo build -p jarvis-ffi --bin uniffi-bindgen-swift >&2
   [ -x "$bindgen" ] || die "$bindgen was not built"
 
   # 2. The host static library, built like build-xcframework.sh builds the device library:
   #    staticlib only (so release gets LTO) and without the generator (`cli`) inside.
   echo "bootstrap: building the host static library ($profile)" >&2
+  lib="$target_dir/$profile/libjarvis_core_ffi.a"
+  rm -f "$lib"
   cargo rustc -p jarvis-ffi --lib ${profile_flag[@]+"${profile_flag[@]}"} --no-default-features \
     --crate-type staticlib >&2
-  lib="$target_dir/$profile/libjarvis_core_ffi.a"
   [ -f "$lib" ] || die "$lib was not built"
   cp "$lib" "$gen/lib/libjarvis_core_ffi.a"
 
@@ -117,7 +141,18 @@ else
   rm -rf "$final_gen"
   mv "$gen" "$final_gen"
   cp "$final_gen/swift/JarvisCore.swift" "$swift_out/JarvisCore.swift"
+  rm -f "$only_iphone"
+  # The xcframework of an earlier run belongs to other bindings: nothing may link it now.
+  rm -rf "$shell/Frameworks/JarvisCoreFFI.xcframework"
 fi
+
+# Which commit this is, for Control > About: "e7bf508", with a "+" when files were changed since.
+commit="$(git -C "$repo" rev-parse --short=7 HEAD 2>/dev/null || true)"
+if [ -n "$commit" ] && [ -n "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+  commit="$commit+"
+fi
+mkdir -p "$shell/Config"
+echo "JARVIS_COMMIT = $commit" > "$shell/Config/Build.xcconfig"
 
 echo "bootstrap: core $(sed -n 's/^version *= *"\(.*\)"/\1/p' "$core/Cargo.toml" | head -n 1) from $core ($mode mode)" >&2
 echo "bootstrap: done; now run: swift build && swift test" >&2

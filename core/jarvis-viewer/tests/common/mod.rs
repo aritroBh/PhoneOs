@@ -228,6 +228,8 @@ pub fn config(max_steps: usize, frames: bool) -> ReducerConfig {
         max_steps,
         frames_enabled: frames,
         known_apps: known_apps(),
+        own_apps: Vec::new(),
+        rules: p::Policy::default(),
     }
 }
 

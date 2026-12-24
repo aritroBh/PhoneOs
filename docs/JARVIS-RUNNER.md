@@ -21,7 +21,9 @@ The core trusts a typed UI tree: roles, frames and flags. The safety gate decide
 | `JarvisRunnerClient`: a `PhoneRunner` | `.../JarvisRunnerClient.swift` | Linux |
 | `RunnerKeySource`, `ProvisionedRunnerKeySource` | `.../RunnerKeySource.swift` | Linux |
 | `RunnerHost`: the runner from the start of its test on (key, port, opening Jarvis, what its screen says) | `.../RunnerHost.swift` | Linux |
+| `RunnerFacts`: what the runner says about itself in a note of every snapshot (started, test began, opened Jarvis, processor time) | `.../RunnerFacts.swift` | Linux |
 | `RunnerBackgrounding`: the runner leaves the front while XCTest starts | `.../RunnerBackgrounding.swift` | Linux |
+| `AutomationPermission`: whether iOS still lets the runner see and tap | `.../AutomationPermission.swift` | Linux |
 | `RunnerReadiness`, `RunnerWatch`: where the runner stands, for the owner; the app finds it by itself | `.../RunnerReadiness.swift` | Linux |
 | `JarvisBundleIds`: which app is Jarvis, which is its runner, from facts of the running package | `Shell/Sources/JarvisKit/Support/JarvisBundleIds.swift` | Linux |
 | Setting `runner_kind` (`jarvis` default, `text_runner`), coordinator choice | `JarvisSettings`, `JarvisCoordinator` | Linux |
@@ -57,7 +59,7 @@ nonce = direction (0x43 c→s, 0x53 s→c) || 0 0 0 || counter     aad = "JRUN" 
   The body buffer grows only with bytes that actually arrive.
 - **Messages.** The plaintext of a data frame is `kind || request id (u64) || not_after_ms (u64, requests only) || body`. A compact binary codec covers exactly the `PhoneRunner` surface over the `jarvis-proto` types:
   - requests: `hello(version)`, `snapshot(include_screenshot)`, `perform(RunnerCommand incl. expect)`, `lock_state`, `viewer_screenshot`, `front_bundle_id`;
-  - replies: `hello(version, runner)`, `snapshot(typed tree, app, size, keyboard, orientation, locked, lock state, tree cut (version 3), notes, screenshot bytes)`, `performed(RunnerResult)` (keeps `failure`: locked, stale, other), `lock_state`, `viewer_screenshot`, `front_bundle_id`, `error(message)`.
+  - replies: `hello(version, runner)`, `snapshot(typed tree, app, size, keyboard, orientation, locked, lock state, tree cut (version 3), notes, screenshot bytes)`, `performed(RunnerResult)` (keeps `failure`: locked, stale, unanswered, other), `lock_state`, `viewer_screenshot`, `front_bundle_id`, `error(message)`.
 - **Trees.** Trees are written and read iteratively in pre-order: each node, then its child count. No input can exhaust a stack. Limits: 100,000 nodes, depth 160 (`jarvis_proto::MAX_TREE_DEPTH`, the root is level 1), 256 notes, 15 MiB screenshot. Numbers must be finite, strings must be UTF-8, and no bytes may follow a message.
 - **Oversize screenshots (review pass 33).** A snapshot's screenshot larger than 15 MiB (`MAX_SCREENSHOT_BYTES`; a noise page on a 1320 x 2868 screen can encode a PNG that large) is left out by the encoder, not refused: the snapshot goes out with its whole tree and no screenshot, and its notes end with "the screenshot was too large to send; this observation has no screenshot" (`SCREENSHOT_TOO_LARGE_NOTE`; it takes the last note's place when 256 are already there). The client hands the notes on as for any observation (the driver shows them in the run's notes); the core gets no screenshot, as when none was taken, decides on the element list (a text request, no image) and tells the model no picture came (`NO_SCREENSHOT_NOTE`). Before, the encoder refused the snapshot, the server answered an error reply, and every look with a screenshot failed until the task ended "Could not read the screen". The shell builds the screenshot's bytes before the FFI call and sends them unchanged (nothing changed there); a viewer screenshot that large is still answered with an error (the Live view shows no frame). The wire format is unchanged.
 - **Cut trees (version 3, review pass 31).** The encoder never refuses a tree for its depth or its node count: it writes no node deeper than 160 levels (the children of a node at the bound are left out) and the first 100,000 nodes in pre-order, and sets the snapshot's `tree_cut` byte (after the lock state) — as it does when the runner's own copy already cut the tree (`RunnerWireSnapshot.treeCut`, from `UiTreeBuilder`'s `treeCut`). The client hands the flag on (`RunnerObservation.treeCut` → `Screen.treeCut`), and the core reads the screen as incomplete: every action that touches it asks, Home leaves it. Before, a deeper tree was "the reply could not be encoded: tree depth": the screen could not be read at all and the task failed after four looks. The decoder still refuses a tree past either bound (no encoder sends one). **Byte budget (review pass 32):** the encoder also stops the pre-order prefix before the first node that would not fit the server frame (16 MiB less the seal, 4 KiB of headroom, the snapshot's other fields, its notes and its screenshot) and flags the cut, so a snapshot always fits the frame; each of a node's texts (label, value, identifier, placeholder, `Other` role name) is at most 64 KiB (`MAX_NODE_STRING_BYTES`), cut at a character boundary, and a cut text flags the tree too, because the safety rules read label text. Before, 20,000 text nodes with 1,000-byte labels encoded to about 21 MB, the server answered "the reply is too large", every look failed and the task ended "Could not read the screen". The wire format is unchanged. Version 2 peers are refused in the hello, as version 1 peers were; the frame and message limits are unchanged; a snapshot grows by one byte.
@@ -130,7 +132,13 @@ Until 2026-12-24 the runner served only when Xcode's scheme told it to. On an iP
 
 **Later.** The key stays the same until one side loses it. "Open Jarvis" on the runner's screen works as step 4 does with a key from before. Jarvis looks for its runner once each time it comes to the front, also in the middle of a task, so that the runner does not take a model that thinks for half a minute for a Jarvis without a key. A runner that Xcode started keeps no key: what Xcode records on the Mac about the launch of Jarvis is not known (R7), and a key for that one run is worth nothing afterwards.
 
-**The owner's stop.** Holding both volume buttons ends UI automation on the whole iPhone, whatever Jarvis or the runner do. Nothing starts the runner again but the owner: neither app has code for it, and every start may ask for the passcode.
+**When iOS takes the permission away.** Holding both volume buttons ends UI automation on the whole iPhone, whatever Jarvis or the runner do: that is the owner's stop. Other projects saw it end by itself too: after a lock, after an hour and a half without use, after a night. The runner's process then goes on, its port answers, and a tap returns as after any other tap although nothing was touched. XCTest says it ("Not authorized for performing UI testing actions", `XCTDaemonErrorDomain` code 41) only in the error of a failed snapshot and in the issues it records; the runner listens to both (`AutomationPermission`).
+
+- During a task, a look or a command that meets it fails and says so, and the task ends.
+- Outside a task nothing would notice. Jarvis asks its runner every 15 s which app is in front, and that is answered by queries, which find nothing instead of failing. So when nobody has used the runner for 10 s, it reads SpringBoard's tree first: that fails.
+- Apps > Runner and model then says "Stopped by iOS" instead of "Connected", and the runner's own screen says what helps: close it, open it again. No other project got the permission back without a new start.
+
+Nothing starts the runner again but the owner: neither app has code for it, and every start may ask for the passcode.
 
 **What is on the screen is not kept.** XCTest films UI tests by default. The runner turns that off before the first test, and its own log holds kinds of events only.
 
@@ -145,25 +153,29 @@ Unverified items the review listed (added as spikes R6 and R7 below):
 
 ## 4c. Compared with the research of 2026-12-24
 
-`docs/research/iphone/runner-alone.md` lists what other projects had to do for a runner without a Mac. Its points 1, 2, 4, 7 to 10, 14 and 16 are built, and so is the first half of 13: each look of Jarvis at its runner asks the test service for the app in front, so a runner whose service hangs does not count as connected. Point 20 is in `docs/INSTALL.md`; point 12 (processor time) belongs to `XCUITestPhoneRunner`. Not taken:
+`docs/research/iphone/runner-alone.md` lists what Jarvis must do for a runner without a Mac. Built: its points 1, 2, 4, 6, 7 and 10, the first halves of 3 and 5, and of 9 what the two apps can tell apart ("Not running": the runner is closed; "Stopped by iOS": the passcode was not entered). Points 11 to 13 are in `docs/INSTALL.md`, 14 is corrected, and 22, 29 and 31 were so before. Points 23 and 25 to 27 belong to other parts of Jarvis. Not taken:
 
 | Proposal | Why not |
 |---|---|
-| 3: Jarvis hands the key over by a URL of the runner's | A URL goes to whichever app claims its scheme. A challenge afterwards cannot tell a thief from Jarvis, because the thief has the key by then. The launch environment reaches one app, named by its id. Its price, starting Jarvis again, is now paid only when Jarvis has no key. |
+| 3, second half: starting a hung runner again | Only the owner can open an app, and each start may ask for the passcode. Jarvis says that the runner does not answer. |
+| 5, second half: remembering when the passcode was last entered, to warn before the next question | The question comes when the owner opens the runner: the same moment the warning would come. |
+| 8: opening the runner by a URL while Jarvis is in front | Only SideStore gives the apps it signs a URL; Xcode and iloader do not, and the runner's app is made by Xcode. Worth an own scheme if S1 shows that the runner has to be opened often. |
+| 8: starting the runner through the iPhone's developer services, in the background from the first moment | The most reliable start others report, and `devicectl` cannot ask for it. Jarvis would need a connection to the services of its own phone: a pairing file, and a VPN or the way without one that is two days old. The next step if the start by the icon fails (R1). |
+| 15: looking for the disk image's test libraries and saying when they are missing | Whether iOS lets an app look there is not known. A runner that closes at once says the same. |
+| 16, 17, 19 to 21: Jarvis mounts the disk image | The same connection, and Apple's signing server. Until then a restart may need a computer. |
+| 24: silent audio in the runner | Agreed: only if S1 shows that iOS puts the runner to sleep. The runner's Info.plist is Xcode's; a change means signing it again. |
+| 30: automation inside Jarvis itself | One app instead of two, and no key to hand over. But a crash or a full memory in the model would take the runner along, and it rests on more private calls. The plan if the runner app fails altogether. |
+| Handing the key over by a URL of the runner's (first version of the research) | A URL goes to whichever app claims its scheme. A challenge afterwards cannot tell a thief from Jarvis, because the thief has the key by then. The launch environment reaches one app, named by its id. Its price, starting Jarvis again, is now paid only when Jarvis has no key. |
 | A Keychain group that both apps share | It would save that one start too. But it hangs on an entitlement that every signing tool has to keep in both packages, and nobody has shown it for a runner's app. The way to go if R2 (a) fails. |
-| 5: starting the runner through the iPhone's developer services, in the background from the first moment | The most reliable start others report, and `devicectl` cannot ask for it. Jarvis would need a connection to the services of its own phone: a pairing file, and a VPN or the way without one that is two days old. The next step if the start by the icon fails (R1). |
-| 17 to 19, 21, 22: Jarvis mounts the disk image | The same connection, and Apple's signing server. Until then a restart needs a computer. |
-| 11: silent audio in the runner | The longest runs reported (10 hours) went without. The runner's Info.plist is Xcode's; a change means signing it again. The first thing to add if S1 shows that iOS puts the runner to sleep. |
-| 13, second half: starting a hung runner again | Each start may ask for the passcode, and only the owner can start it. Jarvis says that the runner does not answer. |
-| 24: not starting beside another test runner | The runner cannot see one, and the reports disagree whether two disturb each other. |
-| 27: automation inside Jarvis itself | One app instead of two, and no key to hand over. But a crash or a full memory in the model would take the runner along, and it rests on more private calls. The plan if the runner app fails altogether. |
+
+Point 18 is a rule for the workflows: the Xcode that builds the packages must not be newer than the disk image people can get (27.3 on 2026-12-24), or the runner may die at its start.
 
 ## 5. What is not proven, and the device spikes
 
 Proven here:
 
 - Rust: 33 new tests, plus 19 review probes and 7 expiry tests (twenty-first review).
-- Shell, Swift Testing on Linux: 15 new tests over in-memory pipes with the real core channels, plus 11 for the twenty-first review (runner-side stale check, timeouts, leaked connections, idle timeout, expiry), plus 31 for the runner that starts by itself (leaving the front, order of the start, a kept key and a lost one, a running task left alone, a taken port, a port the system closed, an unknown installation, the statuses, finding it again).
+- Shell, Swift Testing on Linux: 15 new tests over in-memory pipes with the real core channels, plus 11 for the twenty-first review (runner-side stale check, timeouts, leaked connections, idle timeout, expiry), plus 38 for the runner that starts by itself (leaving the front, order of the start, a kept key and a lost one, a running task left alone, a taken port, a port the system closed, an unknown installation, a permission iOS took away, the statuses, finding it again).
 - `cargo check` for `aarch64-apple-ios`.
 - The Swift smoke test of the bindings.
 - Simulator: `JarvisRunnerLoopbackTests` (both ends in one process).
@@ -173,7 +185,7 @@ Not proven:
 - **Not run on a phone.** Nothing.
 - Written on 2026-12-24 and not run when this was written: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh` (simulator). The newest `ios` and `ios27` runs say how they went.
 
-Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
+Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8. The phone test (`docs/PHONE-TEST.md`) measures R1 but for the restart, R2 (a) and (d), and R3 by itself:
 
 - **R1: starting and keeping the runner alive without a Mac.** A UI-test bundle is normally started by Xcode (`xcodebuild test`) and lives while that test runs. What is known from others (sources in `docs/spikes/S1-runner.md` and `docs/research/iphone/runner-alone.md`): a runner app without its own copy of Apple's test libraries can be started on its own while the developer disk image is mounted, also with a free Apple ID. It is then in front and has to get out of the way; the runner now does that by itself (section 4b). The open questions:
   - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, and does it get to the background? Its log says when: "leaving the front", then "the test has begun".
@@ -196,6 +208,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 - **R3: does the runner survive the lock?** Things to measure with the screen off, and with a passcode lock:
   - whether the listener keeps accepting;
   - whether the connection survives;
+  - whether the permission survives, also half an hour of lock and two hours without use (Jarvis says "Stopped by iOS" when it does not);
   - what `XCUITestPhoneRunner`'s lock judge reports.
   
   The protocol passes the lock state through. The driver's lock handling is unchanged.
@@ -216,7 +229,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 
 Installing both apps and starting the runner: `docs/INSTALL.md`. Started, the runner goes to the background, serves on 127.0.0.1:47831 and opens Jarvis.
 
-A fresh install uses this runner. Apps → Connections says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
+A fresh install uses this runner. Apps → Runner and model says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised, stopped by iOS; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
 
 For developers: the `JarvisRunner` scheme runs it from Xcode, on an iPhone or in the simulator.
 

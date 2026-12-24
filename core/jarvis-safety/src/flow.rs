@@ -965,17 +965,6 @@ pub enum HomeScreenMode {
     EditMode,
 }
 
-impl HomeScreenMode {
-    /// What the shell's note calls it.
-    pub fn name(self) -> &'static str {
-        match self {
-            HomeScreenMode::AppLibrary => "the App Library",
-            HomeScreenMode::Folder => "an open folder",
-            HomeScreenMode::EditMode => "the Home Screen's edit mode",
-        }
-    }
-}
-
 /// Run 146 (P15): the mode SpringBoard's raw tree `root` shows, if any ([`HomeScreenMode`]).
 /// Hidden nodes count (as for the shell's Home Screen identifier); iterative.
 ///
@@ -1921,11 +1910,6 @@ impl Confinement {
     pub fn read(&mut self, context: FlowContext) {
         self.seq = self.seq.saturating_add(1);
         self.read.insert(context, self.seq);
-    }
-
-    /// Whether `context` was read in this task.
-    pub fn has_read(&self, context: &FlowContext) -> bool {
-        self.read.contains_key(context)
     }
 
     /// The contexts read in this task, most recently read first.

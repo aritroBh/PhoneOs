@@ -13,7 +13,8 @@
 # Jarvis's own runner (docs/JARVIS-RUNNER.md): the UI-test target JarvisRunner serves the
 # typed tree to the app over authenticated loopback. It shares App/RunnerXCUITest (the
 # XCUITest runner) with JarvisUITests and App/RunnerNetwork (loopback TCP, the Keychain) with
-# both test bundles and the app. On an iPhone it serves whenever it is started. The Jarvis scheme builds
+# both test bundles and the app. (App/RemoteNetwork, remote control's sockets and Bonjour, is
+# in the app and in JarvisUITests, which tests it on the simulator.) On an iPhone it serves whenever it is started. The Jarvis scheme builds
 # it for testing but never runs it; its own scheme JarvisRunner runs it, with
 # JARVIS_RUNNER_SERVE=1 for the simulator, where it serves only when told to.
 #
@@ -61,6 +62,7 @@ targets:
     sources:
       - path: App/Jarvis
       - path: App/JarvisShared
+      - path: App/RemoteNetwork
       - path: App/RunnerNetwork
     info:
       path: App/Generated/Jarvis-Info.plist
@@ -73,6 +75,8 @@ targets:
         # leaves this key alone: the app works out its runner's id from the two
         # (Sources/JarvisKit/Support/JarvisBundleIds.swift).
         JarvisBuiltBundleId: $(JARVIS_BUNDLE_ID)
+        # Shown in Control > About; from scripts/bootstrap.sh (Config/Build.xcconfig).
+        JarvisCommit: $(JARVIS_COMMIT)
         # The first screen's ground colour (Theme.ground), from the asset catalog.
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -95,29 +99,60 @@ targets:
         # Probe round 3 (Playground fixture screens only, App/Jarvis/Playground/ProbeFixtures3.swift):
         # the simulator probes raise each permission prompt once to record its tree. A request
         # without its usage description crashes the app, so every permission asked has its key.
-        # Jarvis itself asks for none of these outside the Playground.
-        NSLocationWhenInUseUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
+        # Jarvis itself asks for none of those that say so outside the Playground.
         NSCameraUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         # Voice (App/Jarvis/Platform/VoiceAdapters.swift): the microphone for push to talk and,
-        # when the owner turns it on, "Hey Jarvis" while Jarvis is open. Recognition is
+        # when the owner turns it on, "Hey Jarvis" (behind other apps only with a second
+        # switch). Recognition is
         # on-device only. (The QA Playground also raises this prompt once in simulator tests.)
-        NSMicrophoneUsageDescription: "Jarvis listens when you tap the microphone, and for “Hey Jarvis” while Jarvis is open if you turn that on in Control."
+        NSMicrophoneUsageDescription: "Jarvis listens when you tap the microphone, and for “Hey Jarvis” if you turn that on in Control: while Jarvis is open, or also while you use other apps if you choose that."
         NSSpeechRecognitionUsageDescription: "Jarvis turns what you say into a task on this iPhone. Speech is recognised on the device and never sent to a server."
-        NSContactsUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSPhotoLibraryUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSPhotoLibraryAddUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSUserTrackingUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         # Sign-in probes (Playground, App/Jarvis/Playground/CredentialFixtures.swift).
         NSFaceIDUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
+        # The owner's backup file (Sources/JarvisKit/Backup/BackupFile.swift; a test compares the
+        # identifier and the ending): "Open in Jarvis" in Files, Mail and other apps. The
+        # identifier is not made from the bundle id: under a new signing account that is another
+        # one, and two Jarvis on one phone must mean the same type. Opened in place: iOS then
+        # leaves no copy of the file in Jarvis's inbox.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.jarvis-phone-agent.backup
+            UTTypeDescription: Jarvis backup
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - jarvisbackup
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Jarvis backup
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - app.jarvis-phone-agent.backup
+        LSSupportsOpeningDocumentsInPlace: true
         # [on-device model] keys
         # A task goes on while another app is in front (Sources/JarvisKit/Background): Jarvis
         # plays silence then, and only then. The Live Activity shows the run; no push.
         UIBackgroundModes:
           - audio
         NSSupportsLiveActivities: true
-        # [native tools] keys
-        # [setup] keys
-        # [voice background] keys
+        # Native tools (App/Jarvis/Platform/NativeToolAdapters.swift): iOS asks each of these when
+        # the owner turns its group on in Connections, never earlier. (The QA Playground also
+        # raises the prompts for location and contacts once in simulator tests.)
+        NSCalendarsFullAccessUsageDescription: "Jarvis looks at your calendar, adds events and deletes one when you ask it to. Your events stay on this iPhone."
+        NSRemindersFullAccessUsageDescription: "Jarvis looks at your reminders, adds new ones and marks them as done when you ask it to. They stay on this iPhone."
+        NSContactsUsageDescription: "Jarvis looks up a phone number or a mail address when you name a person. Your contacts stay on this iPhone."
+        NSAlarmKitUsageDescription: "Jarvis sets alarms and timers when you ask it to, and cancels those it set."
+        NSAppleMusicUsageDescription: "Jarvis plays songs, albums and playlists of your music library when you ask it to."
+        NSLocationWhenInUseUsageDescription: "Jarvis looks up where you are when you ask it, and at no other time. Apple's map service gives the place its name."
+        # Shortcuts hands its answer back through this scheme (JarvisKit's ShortcutReturns): only
+        # an answer that is waited for counts. The one scheme Jarvis registers.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(JARVIS_BUNDLE_ID).shortcut-answers
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - jarvis-return
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID)
@@ -145,9 +180,6 @@ targets:
       # [on-device model] dependencies
       # Embedded in the app (PlugIns/JarvisActivity.appex).
       - target: JarvisActivity
-      # [native tools] dependencies
-      # [setup] dependencies
-      # [voice background] dependencies
 
   # The Live Activity with the Dynamic Island, the two controls and the Lock Screen widget: one
   # extension for all of them (each needs one of a free Apple ID's ten app ids a week). It draws
@@ -190,6 +222,7 @@ targets:
     platform: iOS
     sources:
       - path: App/JarvisUITests
+      - path: App/RemoteNetwork
       - path: App/RunnerXCUITest
       - path: App/RunnerNetwork
     info:
@@ -225,9 +258,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID).runner
         TEST_TARGET_NAME: Jarvis
-        # Xcode puts a separate file with debug symbols into the runner's app, next to the test
-        # bundle, where a signing tool takes it for something to sign.
-        DEBUG_INFORMATION_FORMAT: dwarf
         # Started by its icon or by devicectl, the runner must use the iPhone's own copy of
         # Apple's test libraries (it comes with the developer disk image, under
         # /System/Developer); with a copy of Xcode's inside, only Xcode can start it. Xcode 26

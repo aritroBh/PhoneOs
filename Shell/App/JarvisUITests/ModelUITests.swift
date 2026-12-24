@@ -117,34 +117,40 @@ final class ModelUITests: QATestCase {
         waitForState("Installed", of: first, in: app)
     }
 
-    /// A model that iOS can never give the memory for is shown with that reason, not offered.
+    /// A model that iOS does not give Jarvis the memory for is shown with that reason, not
+    /// offered.
     @MainActor
     func testAModelThatDoesNotFitIsNotOffered() {
         let app = launch(["-jarvis-model-little-memory"])
         openModels(in: app)
         let why = element("model.obstacle.\(first)", in: app)
         require(why, "why it cannot run", in: app)
-        XCTAssertTrue(why.label.contains("It needs 5 MB of memory, and iOS gives Jarvis 4 MB here."), why.label)
+        XCTAssertTrue(why.label.contains("It needs 700 MB of memory, and iOS leaves Jarvis 650 MB for a model."), why.label)
         XCTAssertFalse(app.buttons["model.download.\(first)"].exists, "a model that cannot run is offered")
     }
 
-    /// Without a model a task is refused before anything happens, with what to do; with one it
-    /// starts.
+    /// Without a model a task is refused before anything happens, with one sentence and the
+    /// button that leads to one; with a model it starts. (Before: "No model is installed yet.
+    /// Choose one in Control, On-device model.", without a button. The setup's look says it now,
+    /// together with whatever else is missing.)
     @MainActor
     func testATaskWithoutAModelIsRefused() {
         let app = launch(["-jarvis-model-needed"])
         openTab("Ask", in: app)
         tap("ask.suggestion.0", in: app)
-        let refusal = element("ask.setupError", in: app)
+        let refusal = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "ask.setup.text", "Your task did not start")).firstMatch
         require(refusal, "the refusal on Ask", in: app)
-        XCTAssertTrue(refusal.label.contains("No model is installed yet. Choose one in Control, On-device model."), refusal.label)
+        XCTAssertTrue(refusal.label.contains("There is no model on this iPhone yet."), refusal.label)
         XCTAssertFalse(app.descendants(matching: .any)["run.status"].exists, "the run view came up")
         XCTAssertFalse(app.buttons["confirm.approve"].exists, "a question came up")
 
-        openModels(in: app)
+        tap("ask.setup.fix", in: app)
+        require(app.staticTexts["model.title"], "the model screen behind the button", in: app)
         tap("model.download.\(first)", in: app)
         waitForState("Installed", of: first, in: app)
-        openTab("Ask", in: app)
+        app.buttons["setup.page.done"].tap()
+        XCTAssertTrue(element("ask.setup", in: app).waitForNonExistence(timeout: 10), "a notice although nothing is missing")
         tap("ask.suggestion.0", in: app)
         require(app.buttons["confirm.approve"], "the first question of the task", timeout: 20, in: app)
         app.buttons["confirm.decline"].tap()

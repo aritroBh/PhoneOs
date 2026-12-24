@@ -13,7 +13,8 @@
 //! `stage`, `verb` and `target`, set by the session when it decides to ask; never read from
 //! the question's text or the step history): the element's on-screen frame for `tap`,
 //! `long_press`, `type`, `clear` and an element `scroll`/`swipe`, looked up by the index the
-//! core resolved on the compact screen (`jarvis_observe::compact`); the point for
+//! core resolved on the compact screen (`jarvis_observe::compact` of the screen as the model
+//! was shown it, so without the widgets of a Home Screen); the point for
 //! `tap_point`; nothing (with a caption saying why) for Return, keyboard and app-level
 //! actions, an element that cannot be found, or a frame that is not on the screen. Never a
 //! box that might be wrong: a request without a target (or without a stated kind), a target
@@ -83,7 +84,11 @@ const PICTURE_AGE: &str = "The picture is from when Jarvis asked and may have ch
 
 /// The evaluated screen, as the reducer holds it.
 pub(crate) struct Evaluated<'a> {
+    /// As observed: the digest in the request is of this tree.
     pub screen: &'a p::Screen,
+    /// As the model was shown it: the element numbers in the request count this one (the
+    /// Home Screen's list leaves out its widgets). `None`: it was shown nothing.
+    pub shown: Option<&'a p::Screen>,
     /// A typed tree (else parsed runner text: labels come from the prompt only).
     pub typed: bool,
     /// The prompt's element list for this screen.
@@ -185,8 +190,12 @@ fn element_mark(
     size: ViewerSize,
     labels: &mut LabelCache,
 ) -> (ApprovalMark, String, String) {
-    let compact = jarvis_observe::compact(evaluated.screen);
-    let Some(element) = compact.elements.iter().find(|e| e.index == index) else {
+    let compact = evaluated.shown.map(jarvis_observe::compact);
+    let Some(element) = compact
+        .iter()
+        .flat_map(|c| &c.elements)
+        .find(|e| e.index == index)
+    else {
         return nothing(&format!(
             "Jarvis could not find the control it will {verb} on this screen, so nothing is outlined."
         ));
@@ -311,6 +320,7 @@ mod tests {
     fn eval(s: &p::Screen) -> Evaluated<'_> {
         Evaluated {
             screen: s,
+            shown: Some(s),
             typed: true,
             sight: &[],
         }

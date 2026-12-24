@@ -110,6 +110,23 @@ extension RunnerResult {
     }
 }
 
+/// `PhoneRunner.perform` failed before anything of the command was sent to the phone, so it
+/// certainly did not happen.
+///
+/// Every other error thrown out of `perform` leaves that open: the phone may have carried the
+/// command out, and only the answer is missing. `SessionDriver` reports those as
+/// `RunnerFailure.unanswered`.
+public struct CommandNotSent: Error, CustomStringConvertible {
+    /// What went wrong.
+    public let underlying: any Error
+
+    public init(_ underlying: any Error) {
+        self.underlying = underlying
+    }
+
+    public var description: String { String(describing: underlying) }
+}
+
 /// Stale-screen guard, layer 2 (docs/ARCHITECTURE.md, *Stale-screen guard*): a gesture or
 /// typing command says which app it was planned on (`Effect.act`'s `expect`), and is
 /// refused (`RunnerFailure.stale`, nothing sent) when the runner reads another app in front
@@ -123,8 +140,8 @@ extension RunnerResult {
 ///   of the run returns a note saying the check could not be made (once per guard).
 /// - No `expect` (launching an app, opening a link, waiting, Home): sent unchecked.
 /// - A runner that `verifiesFrontApp` (twenty-first review): a read that throws refuses the
-///   command (the error is rethrown, nothing is sent), since for such a runner a throw is a
-///   failure, not "cannot tell"; a `nil` reading sends it without a note. Either way the
+///   command (`CommandNotSent`), since for such a runner a throw is a failure, not
+///   "cannot tell"; a `nil` reading sends it without a note. Either way the
 ///   command goes out with its `expect` (`perform(_:expect:)`) and the runner checks it
 ///   again next to the gesture, so a channel that fails between the two calls cannot make
 ///   an unchecked command.
@@ -164,7 +181,13 @@ public final class FrontAppGuard: Sendable {
         let front: String?
         if runner.verifiesFrontApp {
             // A throw here is the runner failing: refuse (surface it), never send unchecked.
-            front = try await runner.frontBundleId()
+            do {
+                front = try await runner.frontBundleId()
+            } catch let error where error is CancellationError || error is CommandOutdated {
+                throw error
+            } catch {
+                throw CommandNotSent(error)
+            }
         } else {
             front = try? await runner.frontBundleId()
         }
@@ -389,14 +412,17 @@ public struct CapturedScreenshot: Sendable, Equatable {
 
 extension RunnerResult {
     /// The result to report for `command` when the lock reading right after it is
-    /// `lockedAfter`. A command that "succeeded" while the phone locked under it most
-    /// likely landed on the lock screen and did nothing, so it is reported as
-    /// `RunnerFailure.deviceLocked`: the core does not trust it and looks again after the
-    /// unlock. Waits and results already marked locked are kept; `.unknown` changes nothing.
+    /// `lockedAfter`. A command that failed on a phone that is locked now was refused by the
+    /// lock: nothing happened, and the core decides again after the unlock. One that was
+    /// carried out stays carried out, wherever it landed. (It was reported as refused too, and
+    /// the core sent it a second time after the unlock: one more glass of water, a switch
+    /// turned back.) The look after it meets the lock, and the core then tells the model that
+    /// the result could not be checked. Waits and results already marked locked are kept;
+    /// `.unknown` changes nothing.
     public func checkedAfterCommand(_ command: RunnerCommand, lockedAfter: DeviceLockState) -> RunnerResult {
-        guard lockedAfter == .locked, failure != .deviceLocked else { return self }
+        guard !ok, lockedAfter == .locked, failure != .deviceLocked else { return self }
         if case .wait = command { return self }
-        return .deviceLocked("the phone locked as \(Transcript.describe(command)) ran; it may not have taken effect")
+        return .deviceLocked("the phone locked before \(Transcript.describe(command)) could run")
     }
 }
 
@@ -409,8 +435,8 @@ extension RunnerResult {
 ///   (`RunnerResult.deviceLocked`, `RunnerFailure.deviceLocked`: nothing ran), so the core
 ///   waits for the unlock, observes again and chooses the action again. `.unknown` or a
 ///   failed read sends the command as before.
-/// - **After**: `RunnerResult.checkedAfterCommand` (a command the phone locked under is
-///   reported as locked). A failed lock read changes nothing.
+/// - **After**: `RunnerResult.checkedAfterCommand` (a command that failed because the phone
+///   locked is reported as locked). A failed lock read changes nothing.
 ///
 /// Waits (`.wait`) are not checked. Observations and lock polls pass through.
 public final class LockCheckingRunner: PhoneRunner {

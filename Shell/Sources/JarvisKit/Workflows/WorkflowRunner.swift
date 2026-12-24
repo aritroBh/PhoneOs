@@ -18,7 +18,7 @@ public struct SilentWorkflowNotifier: WorkflowNotifier {
 /// | Effect | What the shell does | Event back |
 /// |---|---|---|
 /// | `startSession(task, skill)` | `TaskCenter.run` (same entry, policy and gate as Ask) | `sessionFinished(status, summary)` |
-/// | `askOwner(question)` | the broker's yes/no prompt | `ownerAnswered(yes:)` (withdrawn: no) |
+/// | `askOwner(question)` | the broker's yes/no prompt, for at most `askLimit` | `ownerAnswered(yes:)`, or `notAnswered` (withdrawn or timed out: the run stops) |
 /// | `notify(text)` | `WorkflowNotifier.post` | `notified` |
 /// | `wait(untilMs)` | sleeps on the monotonic clock, cancellable | `waitElapsed` |
 /// | `finished(outcome)` | `recordRun`, an Activity entry grouping the sessions | (none) |
@@ -87,6 +87,7 @@ public final class WorkflowRunner {
     private let notifier: any WorkflowNotifier
     private let clock: any MonotonicClock
     private let limits: RunLimits?
+    private let askTimeout: Duration?
     /// An injected sleep for the Wait step; nil sleeps on the continuous clock.
     private let sleep: (@Sendable (Duration) async throws -> Void)?
     private let wallClock: @Sendable () -> Date
@@ -102,7 +103,7 @@ public final class WorkflowRunner {
     /// pointer was not the last allocation" on return from the closure). The same closure
     /// passed by the caller, or a direct `Task.sleep`, is fine; `pause` below does the latter.
     public init(library: WorkflowLibrary, center: TaskCenter, notifier: any WorkflowNotifier = SilentWorkflowNotifier(),
-                clock: any MonotonicClock = SystemMonotonicClock(), limits: RunLimits? = nil,
+                clock: any MonotonicClock = SystemMonotonicClock(), limits: RunLimits? = nil, askTimeout: Duration? = nil,
                 sleep: (@Sendable (Duration) async throws -> Void)? = nil,
                 wallClock: @escaping @Sendable () -> Date = Date.init) {
         self.library = library
@@ -110,11 +111,17 @@ public final class WorkflowRunner {
         self.notifier = notifier
         self.clock = clock
         self.limits = limits
+        self.askTimeout = askTimeout
         self.sleep = sleep
         self.wallClock = wallClock
     }
 
     public var isRunning: Bool { task != nil }
+
+    /// How long an "Ask you" step waits for the owner, as a question inside a task does. A
+    /// question on the screen holds the phone: no task and no other workflow can start
+    /// meanwhile. `nil`: as long as the run may still take.
+    public var askLimit: Duration? { askTimeout ?? center.coordinator.humanTimeout }
 
     /// Why no workflow can start now, whichever it is; `nil` when one can.
     var blocked: TaskCenter.Refusal? {
@@ -134,21 +141,25 @@ public final class WorkflowRunner {
         }
         guard let workflow = library.workflow(id: id) else { return .failure(.notFound(id)) }
         let run: JarvisWorkflowRun
+        let limits: RunLimits
         do {
-            run = try library.makeRun(id: id, limits: limits ?? defaultRunLimits())
+            limits = try self.limits ?? defaultRunLimits()
+            run = try library.makeRun(id: id, limits: limits)
         } catch {
             return .failure(.core(String(describing: error)))
         }
         let slot = TaskCenter.WorkflowSlot(runId: UUID().uuidString, workflowId: workflow.id, name: workflow.name, origin: origin)
-        if let refusal = center.beginWorkflow(slot, needsModel: workflow.runsTasks) {
+        // A workflow that runs tasks needs what a task needs, and is told so before its first
+        // step: a note sent or a question asked for a workflow that then cannot go on is worse.
+        let looksFirst = center.looksForMissing && workflow.runsTasks
+        if let refusal = center.beginWorkflow(slot, needsModel: workflow.runsTasks, announced: !looksFirst) {
             switch refusal {
             case .workflowRunning(let name): return .failure(.alreadyRunning(name))
             case .settingsUnavailable(let why): return .failure(.settingsUnavailable(why))
             case .modelUnavailable(let why): return .failure(.modelUnavailable(why))
-            case .emptyTask, .busy: return .failure(.busy(refusal.description))
+            case .emptyTask, .taskTooLong, .busy: return .failure(.busy(refusal.description))
             }
         }
-        center.coordinator.ledger.open(.unfinished(workflowRun: slot.runId, name: slot.name, origin: origin, at: wallClock()))
         progress = Progress(runId: slot.runId, workflow: workflow, origin: origin, current: nil,
                             states: Array(repeating: .pending, count: workflow.steps.count), activity: .starting,
                             outcome: nil, sessionIds: [], notes: [])
@@ -158,8 +169,20 @@ public final class WorkflowRunner {
             guard let self else {
                 return WorkflowOutcome(status: .cancelled, stepsRun: 0, summary: "Jarvis went away.", failedStep: nil)
             }
-            let outcome = await self.drive(run, slot: slot)
-            self.finish(slot, outcome: outcome, startedMs: started)
+            if looksFirst {
+                if let block = await self.center.missingForTask(origin) {
+                    self.refused(slot, block)
+                    return WorkflowOutcome(status: .failed, stepsRun: 0, summary: block.sentence.text, failedStep: nil)
+                }
+                self.center.announceWorkflow(slot)
+            }
+            // From here on it runs, and the history has to know if Jarvis is closed meanwhile.
+            // Not before the look: a workflow that was refused never ran, and the next launch
+            // would tell of it as interrupted. (Not on the main thread: a file is written.)
+            let (ledger, entry) = (self.center.coordinator.ledger, TaskRecord.unfinished(workflowRun: slot.runId, name: slot.name, origin: origin, at: self.wallClock()))
+            await Task.detached { ledger.open(entry) }.value
+            let outcome = await self.drive(run, slot: slot, untilMs: started &+ limits.maxTotalMs)
+            await self.finish(slot, outcome: outcome, startedMs: started)
             return outcome
         }
         self.task = task
@@ -184,7 +207,8 @@ public final class WorkflowRunner {
 
     // MARK: - The loop
 
-    private func drive(_ run: JarvisWorkflowRun, slot: TaskCenter.WorkflowSlot) async -> WorkflowOutcome {
+    /// `untilMs`: when the time a run may take is up.
+    private func drive(_ run: JarvisWorkflowRun, slot: TaskCenter.WorkflowSlot, untilMs: UInt64) async -> WorkflowOutcome {
         var event: WorkflowEvent = .start
         while true {
             if Task.isCancelled { event = .cancel }
@@ -209,6 +233,7 @@ public final class WorkflowRunner {
                                          step: progress?.current ?? 0)
                 switch await center.run(text, skill: skill, origin: .workflow(tag)) {
                 case .failure(let refusal):
+                    markCurrent(.failed)
                     event = .sessionFinished(status: .failed, summary: refusal.description)
                 case .success(let outcome):
                     if case .finished(let spec, _) = outcome { progress?.sessionIds.append(spec.id) }
@@ -218,13 +243,14 @@ public final class WorkflowRunner {
                 }
             case .askOwner(let question):
                 setActivity(.asking(question))
-                do {
-                    let yes = try await center.broker.askYesNo(question)
+                let yes = await answer(to: question, untilMs: untilMs)
+                if Task.isCancelled {
+                    event = .cancel
+                } else if let yes {
                     markCurrent(.done)
                     event = .ownerAnswered(yes: yes, text: yes ? "yes" : "no")
-                } catch {
-                    // Withdrawn (the run was stopped, or the sheet went away): no yes.
-                    event = Task.isCancelled ? .cancel : .ownerAnswered(yes: false, text: "")
+                } else {
+                    event = .notAnswered
                 }
             case .notify(let text):
                 setActivity(.notifying(text))
@@ -246,6 +272,17 @@ public final class WorkflowRunner {
         }
     }
 
+    /// The owner's answer to `question`; `nil` when there is none within `askLimit` or within
+    /// the time the run has left (an answer after that could only end it as failed). The
+    /// question then leaves the screen.
+    private func answer(to question: String, untilMs: UInt64) async -> Bool? {
+        let nowMs = clock.nowMs()
+        let left = Duration.milliseconds(Int64(clamping: untilMs > nowMs ? untilMs - nowMs : 0))
+        let limit = askLimit.map { min($0, left) } ?? left
+        let broker = center.broker
+        return try? await IORace<Bool>().run(kind: .answer, timeout: limit) { try await broker.askYesNo(question) }
+    }
+
     /// The Wait step's sleep; throws when the run is cancelled.
     private func pause(_ duration: Duration) async throws {
         if let sleep {
@@ -255,11 +292,20 @@ public final class WorkflowRunner {
         }
     }
 
-    private func finish(_ slot: TaskCenter.WorkflowSlot, outcome: WorkflowOutcome, startedMs: UInt64) {
+    /// The run did not begin: no progress to show, nothing in the history.
+    private func refused(_ slot: TaskCenter.WorkflowSlot, _ block: ReadinessBlock) {
+        progress = nil
+        task = nil
+        center.refuseWorkflow(slot, block)
+        changed()
+    }
+
+    private func finish(_ slot: TaskCenter.WorkflowSlot, outcome: WorkflowOutcome, startedMs: UInt64) async {
         if var p = progress, p.runId == slot.runId {
             for i in p.states.indices where p.states[i] == .running {
                 p.states[i] = outcome.status == .succeeded || outcome.status == .completedWithFailures ? .done : .failed
             }
+            passSilently(&p, before: Int(outcome.stepsRun))
             if let failed = outcome.failedStep.map(Int.init), p.states.indices.contains(failed) {
                 p.states[failed] = .failed
             }
@@ -272,13 +318,19 @@ public final class WorkflowRunner {
             p.current = nil
             progress = p
         }
-        try? library.recordRun(id: slot.workflowId, outcome: outcome)
         let record = TaskRecord(
             workflowRun: slot.runId, name: slot.name, outcome: outcome, sessionIds: progress?.sessionIds ?? [],
             durationMs: Int(clamping: clock.nowMs() &- startedMs), requestedBy: slot.origin.remoteDeviceName,
             finishedAt: wallClock()
         )
-        center.coordinator.ledger.close(record)
+        // Both write whole files: not on the main thread. Waited for before anyone hears of the
+        // end, so whoever looks then finds the run saved.
+        let library = library
+        let ledger = center.coordinator.ledger
+        await Task.detached {
+            try? library.recordRun(id: slot.workflowId, outcome: outcome)
+            ledger.close(record)
+        }.value
         task = nil
         center.endWorkflow(slot, outcome: outcome)
         changed()
@@ -289,15 +341,22 @@ public final class WorkflowRunner {
     private func moveTo(_ index: Int?) {
         guard var p = progress else { return }
         if let index {
-            // Steps the run passed without an effect ("only continue if" that held) are done.
-            for i in p.states.indices where i < index && (p.states[i] == .pending || p.states[i] == .running) {
-                p.states[i] = .done
-            }
+            passSilently(&p, before: index)
+            for i in p.states.indices where i < index && p.states[i] == .running { p.states[i] = .done }
             if p.states.indices.contains(index), p.states[index] == .pending { p.states[index] = .running }
         }
         p.current = index
         progress = p
         changed()
+    }
+
+    /// The steps before `index` that the run passed without asking the shell for anything: an
+    /// "only continue if" that held, or a step that failed before it began (its skill is off
+    /// or gone, the wait does not fit) in a workflow that goes on after failures.
+    private func passSilently(_ p: inout Progress, before index: Int) {
+        for i in p.states.indices where i < index && p.states[i] == .pending {
+            p.states[i] = p.workflow.steps[i].kind == .stopUnless ? .done : .failed
+        }
     }
 
     private func markCurrent(_ state: StepState) {
@@ -316,7 +375,8 @@ public final class WorkflowRunner {
 }
 
 extension Workflow {
-    /// Whether a step runs a task, which needs a model.
+    /// Whether a step runs a task on the phone, which needs a runner and a model (as opposed to
+    /// only asking, notifying, waiting).
     var runsTasks: Bool {
         steps.contains { step in
             switch step {

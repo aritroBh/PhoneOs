@@ -11,8 +11,8 @@ mod common;
 use common::*;
 use jarvis_proto::TaskOrigin;
 use jarvis_voice::phrases::{
-    APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE, NOT_CAUGHT, ON_IT, STOPPED,
-    TOO_LONG,
+    APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE, NOT_CAUGHT, NOT_READY, ON_IT,
+    STOPPED, TOO_LONG,
 };
 use jarvis_voice::{
     CueKind, SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase,
@@ -608,6 +608,32 @@ fn starting_refused_or_silent() {
     assert!(v.session.status().other_task_running);
 }
 
+/// The shell found that the runner or the model is missing: that is said once, the phone shows
+/// what it is, and the next request is heard as always.
+#[test]
+fn a_task_that_lacks_something_sends_the_owner_to_the_phone() {
+    let mut v = Voice::new(wake_on());
+    v.final_("Hey Jarvis, open Settings");
+    assert_eq!(said(&v.task(TaskEvent::NotReady)), [NOT_READY]);
+    assert_eq!(v.session.status().phase, VoicePhase::Idle);
+    assert!(!v.session.status().other_task_running);
+    v.speech_done();
+    let out = v.final_("Hey Jarvis, open Settings");
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, VoiceEffect::StartTask { .. })),
+        "{out:?}"
+    );
+    assert_eq!(said(&v.task(TaskEvent::Started)), [ON_IT]);
+    // Nothing to say it for: a task of somebody else's, or a task that runs already.
+    assert!(said(&v.other(TaskEvent::NotReady)).is_empty());
+    assert!(said(&v.task(TaskEvent::NotReady)).is_empty());
+    assert!(matches!(
+        v.session.status().phase,
+        VoicePhase::TaskRunning { .. }
+    ));
+}
+
 #[test]
 fn stop_before_the_task_has_started() {
     let mut v = Voice::new(wake_on());
@@ -623,7 +649,7 @@ fn stop_before_the_task_has_started() {
 #[test]
 fn a_dedicated_wake_engine_opens_listening() {
     let mut v = Voice::new(wake_on());
-    let out = v.send(VoiceEvent::WakeDetected);
+    let out = v.send(VoiceEvent::WakeDetected { sure: true });
     assert_eq!(
         out,
         [
@@ -634,7 +660,7 @@ fn a_dedicated_wake_engine_opens_listening() {
     );
     // Not armed: a late report is stale.
     let mut v = Voice::new(VoiceSettings::default());
-    assert!(v.send(VoiceEvent::WakeDetected).is_empty());
+    assert!(v.send(VoiceEvent::WakeDetected { sure: true }).is_empty());
 }
 
 #[test]

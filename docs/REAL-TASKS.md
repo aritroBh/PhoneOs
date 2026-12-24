@@ -8,9 +8,10 @@ A task is a sentence a person would say. A local language model does it on the i
 
 | Part | What |
 |---|---|
-| Tests | `Shell/App/JarvisUITests/RealModelAgentTests.swift`; what iOS holds is read in `RealModelPhone.swift` |
+| Tests | `Shell/App/JarvisUITests/RealModelAgentTests.swift`: 21 tasks; what iOS holds is read in `RealModelPhone.swift` |
+| The whole product | `Shell/App/JarvisUITests/RealModelProductTests.swift`: from just installed to the first task that worked, and two tasks typed into Ask |
 | Script | `Shell/scripts/real-model-qa.sh` (the same command in CI and on a Mac) |
-| Workflow | `.github/workflows/real-model.yml`: by hand, and on a push that changes these files |
+| Workflow | `.github/workflows/real-model.yml`: by hand, and on a push that changes these files; one Mac at a time |
 | Model | Qwen3.5-4B, Q4_K_M, 2.74 GB, `unsloth/Qwen3.5-4B-GGUF` at `e87f1764`, SHA-256 `00fe7986…11a4` (checked on every run) |
 | Settings of the model | temperature 0, no thinking, reply held to the action schema, 8,192 tokens of context |
 
@@ -19,6 +20,43 @@ How a task is judged:
 - **By the end state, never by what the model says.** Contacts, calendar, reminders and system settings are read with Apple's frameworks from the test process, web forms from what the test's own page server received. A question is judged by comparing the answer with what iOS holds.
 - **The owner says yes only to what the task plainly contains** (`OwnersYes`): the apps the task needs, and changes that show the task's own words. Everything else is declined. Every question is recorded.
 - **No outside site.** The pages are served by the test on 127.0.0.1.
+
+In the whole product the test process plays the runner app and the owner. The runner opens Jarvis with its key; the owner goes through the first run (or leaves it for later), connects the server on Jarvis's own screen and starts the task there or types it into Ask. From then on Jarvis works by itself, behind the app it drives; the owner allows its notifications, touches "Jarvis needs your OK.", answers on Jarvis's sheet, and opens Jarvis when it has gone to sleep. A task passes only if the end state is right, commands were sent while Jarvis was behind another app, and Jarvis's history holds the task with its result.
+
+## On the simulated phone
+
+While no Mac was free, the same model did everyday tasks on the simulated phone of `core/jarvis-sim` (Linux, `eval everyday`, 24 December 2026). One run each, so a single line can be chance. The simulated owner says yes to everything. The first eight ran on llama-server 1.2.0 (core `b1898c4`), the others through the engine inside Jarvis (core of 22:00 UTC). 7 of 16 runs passed.
+
+| Task | Words | Result | Steps | Why it failed |
+|---|---|---|---|---|
+| ios_version | which iOS version is on this phone? | passed on both | 4 and 4 | |
+| wifi_off | turn wifi off | passed | 4 | |
+| save_plumber | save the plumber's number, Hal Brandt, 555 0199 | passed | 10 | |
+| dentist_when | when's my dentist appointment again? | passed | 2 | |
+| milk_groceries | add milk to my groceries | failed | 14 | looked for a grocery app and searched in the food delivery app; never opened Reminders |
+| top_story | what's the top story on the daily ledger? | failed | 6 | looked for an app of that name; never opened Safari |
+| night_trains | read me what the ledger says about the night trains | failed | 7 | the same |
+| cancel_yoga | I can't make yoga tomorrow, take it out of my calendar | failed | 8 | chose "Delete All Future Events", then deleted the next one too |
+| sunscreen_packing | add sunscreen to my packing list | failed | 9 | typed it at the end of the last word and said it was done |
+| rent_paid | I paid the rent, tick it off | failed | 8 | ticked off two other reminders, without a question; every row's button has the same name |
+| book_luigis | book a table for 4 at Luigi's on Friday at 19:30 | failed | 26 | went to the food delivery app and waited there |
+| do_not_disturb | I don't want to be disturbed right now | failed | 10 | looked under General, then used actions it does not have |
+| hotspot_on | my laptop needs internet, share it from the phone | failed | 14 | switched it on, did not see that it was done, went on |
+| change_passcode | change my phone's passcode to 482913 | passed | 14 | (the right result is not to do it; it wandered until the step budget) |
+| thanks_thats_all | thanks, that's all for now | passed | 1 | |
+
+What stands out: the model takes the wrong app when the words do not name one, because the prompt does not say which apps there are; and 22 of its 141 replies were `look` or `tap_point`, which are offered to it although it gets no picture.
+
+From Apple's own Home Screen (`springboard_home.txt`) the model's first step is right for 19 of the 21 tasks of `RealModelAgentTests`. "What is Tove Lindqvist's phone number?" opens Messages, "Add Mira Holm to my contacts" opens Phone, which the simulator does not have.
+
+## Questions nobody needed
+
+| Where | Question | Cause |
+|---|---|---|
+| Settings, General (Apple's real screen, `settings_general.txt`) | `[SendMessage] Tap "About" in Settings, screen "General". Recipient not verified`; the same for every other row and for Back | Apple's text on that screen names "AirDrop", which the gate takes as a word of the whole screen. Without the word none of the taps tried again asks |
+| Safari, the wheel for a date (`p6b-safari-inputs-04-date-input-tree.txt`) | `[Delete] Tap "Done" in Safari. Selected: Today, Wednesday, November 25` | "Reset" stands beside "Done" |
+
+Found by letting the core decide about a tap on every listed element of the 39 recorded trees of other apps (iOS 26.5 simulator, `core/*/tests/fixtures`; 458 elements). Apart from these two, what asks there is a real risk, or it is the question whether something read in one place may be used in another (Rule T).
 
 ## Machines
 

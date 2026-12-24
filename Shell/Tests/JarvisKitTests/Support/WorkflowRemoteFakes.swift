@@ -63,6 +63,28 @@ final class RecordingNotifier: WorkflowNotifier {
     }
 }
 
+/// Stands in for the look at what a task needs (`TaskCenter`'s `missing`).
+@MainActor
+final class StartGate {
+    /// What the look finds; `nil`: nothing is missing.
+    var block: ReadinessBlock?
+    /// Who asked, one entry per look.
+    private(set) var asked: [TaskOrigin] = []
+    /// When set, a look hangs on it.
+    var hang: Latch?
+
+    init(_ block: ReadinessBlock? = nil, hang: Latch? = nil) {
+        self.block = block
+        self.hang = hang
+    }
+
+    func look(_ origin: TaskOrigin) async -> ReadinessBlock? {
+        asked.append(origin)
+        if let hang { await hang.hang() }
+        return block
+    }
+}
+
 /// Everything a workflow or remote test needs, on the demo backend (DemoPhone + scripted
 /// model) and the real core.
 @MainActor
@@ -87,28 +109,38 @@ final class AppHarness {
     }
 
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), limits: RunLimits? = nil,
+         askTimeout: Duration? = nil,
          libraryNow: @escaping @Sendable () -> Date = Date.init,
          clock: any MonotonicClock = SystemMonotonicClock(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          modelProblem: @escaping @MainActor () -> String? = { nil },
+         gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
+         demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
+         configuration: DriverConfiguration = DriverConfiguration(), maxLockedWaitMs: UInt64? = nil,
+         attention: any OwnerAttention = NoOwnerAttention(),
          relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
         // A relaunch: new objects over what the dead process left on the disk.
         dir = dead?.dir ?? scratchDirectory(name)
         self.files = files ?? FaultyFiles()
         owner = ScriptedOwner(rules)
         let paths = JarvisPaths(directory: dir)
+        // As the app does at every launch: the kill may have come in the middle of a save.
+        if dead != nil { paths.removeLeftovers() }
         coordinator = JarvisCoordinator(
-            paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: DriverConfiguration(),
-            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: nil, viewerFrames: ViewerFrameStore(),
-            approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, files: self.files
+            paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: configuration,
+            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: maxLockedWaitMs, viewerFrames: ViewerFrameStore(),
+            approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, demoModel: demoModel, files: self.files
         )
-        center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { JarvisSettings() },
-                            settingsProblem: settingsProblem, modelProblem: modelProblem)
+        var missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
+        if let gate { missing = { await gate.look($0) } }
+        center = TaskCenter(coordinator: coordinator, broker: owner.broker, attention: attention, settings: { JarvisSettings() },
+                            settingsProblem: settingsProblem, modelProblem: modelProblem, missing: missing)
         skills = SkillLibrary(fileURL: paths.skills, files: self.files)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
-        runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep)
+        runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, askTimeout: askTimeout,
+                                sleep: sleep)
     }
 
     /// Stops whatever a test left running (a failed test must not leave a session waiting
@@ -155,12 +187,16 @@ final class IOLog: Sendable {
 final class RecordingSecretStore: SecretStore {
     let log: IOLog
     let inner = InMemorySecretStore()
+    let failReads = Mutex(false)
     let failWrites = Mutex(false)
     let writes = Mutex(0)
 
     init(log: IOLog) { self.log = log }
 
-    func read(_ key: String) throws -> String? { try inner.read(key) }
+    func read(_ key: String) throws -> String? {
+        if failReads.withLock({ $0 }) { throw InjectedError(message: "the keychain is unavailable") }
+        return try inner.read(key)
+    }
 
     func write(_ key: String, _ value: String) throws {
         if failWrites.withLock({ $0 }) { throw InjectedError(message: "the keychain is unavailable") }
@@ -181,7 +217,7 @@ final class RecordingTransport: RemoteTransport {
         self.log = log
     }
 
-    func start() -> AsyncStream<RemoteTransportEvent> { inner.start() }
+    func start(port: UInt16?) -> AsyncStream<RemoteTransportEvent> { inner.start(port: port) }
 
     func send(_ bytes: Data, to connection: UInt64) {
         log.add(.send(connection, bytes))
@@ -310,6 +346,7 @@ final class HubProbe: JarvisRemoteHubProtocol, @unchecked Sendable {
         return keep(try hub.storeWriteFailed())
     }
     func isWatching(connId: UInt64) throws -> Bool { try hub.isWatching(connId: connId) }
+    func announcement(entropy: Data) throws -> String { try hub.announcement(entropy: entropy) }
 }
 
 /// The probe streams the Live view through the real hub it wraps.
@@ -337,11 +374,18 @@ final class RemoteHarness {
 
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), random: any RandomSource = GeneratorRandomSource(),
          settingsProblem: @escaping @MainActor () -> String? = { nil },
+         gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
+         configuration: DriverConfiguration = DriverConfiguration(),
+         network: (HomeNetwork, host: String)? = nil,
          clock: (@Sendable () -> UInt64)? = nil) {
-        base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, demoRunner: demoRunner)
+        base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner,
+                          configuration: configuration)
         secrets = RecordingSecretStore(log: log)
-        let transport = RecordingTransport(self.transport, log: log)
+        let recording = RecordingTransport(self.transport, log: log)
+        // Every phone has the name iOS gives it, so two on one network are called the same.
+        network?.0.join(self.transport, host: network?.host ?? "", name: "iPhone")
+        let transport: any RemoteTransport = network.map { NetworkedTransport(recording, on: $0.0) } ?? recording
         let probes = self.probes
         service = RemoteControlService(
             secrets: secrets, random: random, transport: { transport }, phoneName: "Test phone",

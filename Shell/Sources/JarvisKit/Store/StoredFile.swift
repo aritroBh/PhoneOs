@@ -167,20 +167,30 @@ enum StoredFile {
     static func exclusively<T>(_ url: URL, _ body: () throws -> T) rethrows -> T {
         let key = url.standardizedFileURL.path
         let lock = locks.withLock { all -> NSRecursiveLock in
-            if let existing = all[key] { return existing }
-            let lock = NSRecursiveLock()
-            all[key] = lock
-            return lock
+            all[key, default: (NSRecursiveLock(), 0)].users += 1
+            return all[key]!.lock
         }
         lock.lock()
-        defer { lock.unlock() }
+        defer {
+            lock.unlock()
+            locks.withLock { all in
+                all[key]!.users -= 1
+                if all[key]!.users == 0 { all[key] = nil }
+            }
+        }
         return try body()
     }
 
-    /// One lock per file (a handful in the app).
-    private static let locks = Mutex<[String: NSRecursiveLock]>([:])
+    /// One lock per file that somebody uses or waits for now. Not kept longer: every run has a
+    /// file of its own (`TaskLedger`).
+    private static let locks = Mutex<[String: (lock: NSRecursiveLock, users: Int)]>([:])
 
-    /// Owner-facing one-line text of a read or decode error.
+    /// Whether somebody uses `url` or waits for it now.
+    static func isInUse(_ url: URL) -> Bool { locks.withLock { $0[url.standardizedFileURL.path] != nil } }
+
+    /// Why a read, a decode or a save failed, in one line for the owner: an error of Jarvis's
+    /// own in its own words, one of the system in the words it has for people. Never the
+    /// system's dump of an error, which has its domain, its code and the file's whole path.
     static func describe(_ error: any Error) -> String {
         if let decoding = error as? DecodingError {
             switch decoding {
@@ -191,10 +201,23 @@ enum StoredFile {
             }
         }
         let ns = error as NSError
-        if ns.domain == NSCocoaErrorDomain, let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+        let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError
+        if isNoSpace(ns) || underlying.map(isNoSpace) == true { return "No space left on this phone" }
+        // A system error is a `CustomStringConvertible` too, and what it says there is the dump.
+        let isOfTheSystem = type(of: error) is NSError.Type || error is CocoaError || error is POSIXError
+        if !isOfTheSystem, let own = error as? any CustomStringConvertible { return own.description }
+        if ns.domain == NSCocoaErrorDomain, let underlying {
             return "\(ns.localizedDescription) (\(underlying.domain) \(underlying.code))"
         }
         return ns.localizedDescription
+    }
+
+    private static func isNoSpace(_ error: NSError) -> Bool {
+        switch error.domain {
+        case NSCocoaErrorDomain: error.code == CocoaError.fileWriteOutOfSpace.rawValue
+        case NSPOSIXErrorDomain: error.code == Int(ENOSPC) || error.code == Int(EDQUOT)
+        default: false
+        }
     }
 
     private static func isNoSuchFile(_ error: any Error) -> Bool {

@@ -1,12 +1,13 @@
 name: real-model
 
-# A real local model does real tasks in real iOS apps on the simulator: RealModelAgentTests, run
-# by Shell/scripts/real-model-qa.sh (the same command runs on a developer Mac). The results are
-# in docs/REAL-TASKS.md.
+# A real local model does real tasks in real iOS apps on the simulator: RealModelAgentTests, and
+# RealModelProductTests with the task typed into Jarvis itself. Both are run by
+# Shell/scripts/real-model-qa.sh (the same command runs on a developer Mac). The results are in
+# docs/REAL-TASKS.md.
 #
-# One Mac at a time. The account has five places for Macs in all, and GitHub is short of
-# Apple-silicon ones, so a push that changes the files of this test takes one Intel Mac, for an
-# hour at most. An Apple-silicon Mac (iOS 27 is only on those) is asked for by hand, or by
+# One Mac of a kind at a time. The account has five places for Macs in all, and GitHub is short of
+# Apple-silicon ones, so a push that changes the files of this test takes one Intel Mac, for 100
+# minutes at most. An Apple-silicon Mac (iOS 27 is only on those) is asked for by hand, or by
 # changing MACHINE's default below. Standard labels only: -large and -xlarge cost money.
 on:
   push:
@@ -15,6 +16,7 @@ on:
       - "Shell/scripts/real-model-qa.sh"
       - "Shell/scripts/real-model-host.py"
       - "Shell/App/JarvisUITests/RealModel*.swift"
+      - "Shell/App/JarvisUITests/Support/RealTaskSupport.swift"
   workflow_dispatch:
     inputs:
       machine:
@@ -28,7 +30,7 @@ on:
         options: [qwen3.5-4b, qwen3.5-2b]
         default: qwen3.5-4b
       first:
-        description: Tests of the first part (its results are uploaded before the second starts)
+        description: Tests of the first part, alone or as Class/test (its results are uploaded before the second starts)
         type: string
         default: testTurnOnReduceMotion testWhichIOSVersion testReadAPage
       then:
@@ -42,10 +44,10 @@ on:
       minutes:
         description: Start no further task of a part after so many minutes
         type: string
-        default: "40"
+        default: "60"
 
 concurrency:
-  group: real-model-${{ github.ref }}
+  group: real-model-${{ github.ref }}${{ inputs.machine && inputs.machine != 'macos-26-intel' && format('-{0}', inputs.machine) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -54,16 +56,17 @@ permissions:
 env:
   MODEL: ${{ inputs.model || 'qwen3.5-4b' }}
   FIRST: ${{ inputs.first || 'testTurnOnReduceMotion testWhichIOSVersion testReadAPage' }}
-  THEN: ${{ inputs.then }}
+  THEN: ${{ github.event_name == 'push' && 'RealModelProductTests/testFromJustInstalledToTheFirstTaskThatWorked' || inputs.then }}
   OPTIONS: ${{ inputs.options }}
-  MINUTES: ${{ inputs.minutes || '40' }}
+  MINUTES: ${{ inputs.minutes || '25' }}
 
 jobs:
   real-model:
     name: real-model (${{ inputs.machine || 'macos-26-intel' }})
     if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
     runs-on: ${{ inputs.machine || 'macos-26-intel' }}
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 180 || 60 }}
+    # The first time the preparation was not finished after 60 minutes, 14 of them for Rust.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 180 || 100 }}
     defaults:
       run:
         shell: bash
@@ -93,14 +96,14 @@ jobs:
           echo "::error::no Xcode 26 or newer"
           exit 1
 
-      # llama-server and the model, each under a name that proves its content (the script checks
-      # both again): the script's own file names, from the script.
-      - name: Names of the server and the model
+      # llama-server is kept between runs, under a name that proves its content. The model is not:
+      # it comes from huggingface.co in less time than GitHub's cache takes to store it (run 1: more
+      # than 5 of the 60 minutes for 2.7 GB, and the job was killed with its results and its log).
+      - name: Name of the server
         id: names
         run: |
           script=Shell/scripts/real-model-qa.sh
           echo "server=$(sed -n 's/^commit=//p;s/^release=//p' "$script" | tr '\n' '-')$(uname -m)" >> "$GITHUB_OUTPUT"
-          echo "model=$(sed -n "s/^ *$MODEL) echo .* \([0-9a-f]\{64\}\)\" ;;/\1/p" "$script")" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
       - name: llama-server from an earlier run
@@ -109,13 +112,6 @@ jobs:
         with:
           path: ~/Library/Caches/jarvis-models/llama-*
           key: llama-server-${{ steps.names.outputs.server }}
-
-      - name: Model from an earlier run
-        id: model
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/Library/Caches/jarvis-models/${{ steps.names.outputs.model }}.gguf
-          key: model-${{ steps.names.outputs.model }}
 
       # The simulator runs this Mac's own processor's code: one Rust target instead of five.
       - name: Rust target
@@ -128,37 +124,56 @@ jobs:
         with:
           workspaces: core
           shared-key: real-model-${{ runner.arch }}
+          # A failed task is no reason to compile the core again.
+          cache-on-failure: true
 
+      # The engine inside Jarvis (llama.cpp, compiled into the core) only for the test that uses it.
       - name: Bootstrap (Rust core, bindings, xcframework)
-        timeout-minutes: 30
+        timeout-minutes: 40
         env:
           JARVIS_SIMULATOR_ONLY: "1"
+          JARVIS_LLM: ${{ contains(format('{0} {1}', env.FIRST, env.THEN), 'InsideJarvis') && '1' || '0' }}
         run: Shell/scripts/bootstrap.sh
 
       - name: Install xcodegen
         run: Shell/scripts/install-xcodegen.sh
 
-      - name: Prepare (server, model, build, measurement)
-        id: prepare
-        timeout-minutes: 45
-        run: Shell/scripts/real-model-qa.sh prepare --skip-bootstrap --model "$MODEL"
+      - name: Prepare llama-server and the model
+        id: get
+        timeout-minutes: 40
+        run: Shell/scripts/real-model-qa.sh prepare --part get --model "$MODEL"
 
       # Saved here, not at the end: a failed task is no reason to build or fetch all of it again.
       - name: Keep llama-server
-        if: always() && steps.server.outputs.cache-hit != 'true' && hashFiles('Shell/build/real-model/llama-version.txt') != ''
+        if: steps.server.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ~/Library/Caches/jarvis-models/llama-*
           key: llama-server-${{ steps.names.outputs.server }}
 
-      - name: Keep the model
-        if: always() && steps.model.outputs.cache-hit != 'true' && hashFiles('Shell/build/real-model/measure.txt') != ''
-        continue-on-error: true
-        uses: actions/cache/save@v4
+      - name: Prepare the app and the tests
+        timeout-minutes: 40
+        run: Shell/scripts/real-model-qa.sh prepare --part build --skip-bootstrap --model "$MODEL"
+
+      - name: Prepare the measurement (a step of the model beside the simulator)
+        id: prepare
+        timeout-minutes: 15
+        run: Shell/scripts/real-model-qa.sh prepare --part measure --model "$MODEL"
+
+      # Uploaded before the first task: whatever happens later, these are safe.
+      - name: Results of the preparation
+        if: always()
+        uses: actions/upload-artifact@v6
         with:
-          path: ~/Library/Caches/jarvis-models/${{ steps.names.outputs.model }}.gguf
-          key: model-${{ steps.names.outputs.model }}
+          name: real-model-${{ github.run_number }}-prepared
+          path: |
+            Shell/build/real-model/*.txt
+            Shell/build/real-model/*.log
+            Shell/build/real-model/build/*.log
+            Shell/build/real-model/build/*.txt
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Tasks, first part
         # The lists are unquoted on purpose: words, written by whoever may start this workflow.

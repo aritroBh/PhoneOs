@@ -98,7 +98,8 @@ public enum SpeakAnswersOption: String, Codable, CaseIterable, Sendable, Identif
 extension JarvisSettings {
     /// The core's voice settings from these (push to talk always confirms by touch).
     public var voice: VoiceSettings {
-        VoiceSettings(wakeWord: voiceWakeWord, speakAnswers: voiceSpeakAnswers.core, confirmPushToTalk: true)
+        VoiceSettings(wakeWord: voiceWakeWord, speakAnswers: voiceSpeakAnswers.core, confirmPushToTalk: true,
+                      listenInBackground: voiceListenInBackground)
     }
 }
 
@@ -277,11 +278,18 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// Which groups of native tools are on and which Shortcuts Jarvis may run ("Connections").
     /// Nothing is on by default; what cannot be decoded reads as off.
     public var connections: ConnectionSettings
-    // [setup] fields
-    // [voice background] fields
+    /// How far the owner is in the first run. A value that cannot be used reads as "not
+    /// started": it is shown again.
+    public var setupProgress: SetupProgress
+    /// iOS has asked about the local network at the owner's tap, so using it cannot bring the
+    /// question up by itself any more. A value that cannot be used reads as "not asked".
+    public var localNetworkAsked: Bool
     /// Voice: listen for "Hey Jarvis" while Jarvis is in front. Off by default; push to talk
     /// works without it. A value that cannot be decoded reads as off.
     public var voiceWakeWord: Bool
+    /// Voice: with the wake word on, go on listening for it while other apps are used. Off by
+    /// default; never while the phone is locked. A value that cannot be decoded reads as off.
+    public var voiceListenInBackground: Bool
     /// Voice: when the task's answer is read aloud. Never by default, never while the phone
     /// is locked; a value that cannot be decoded reads as never.
     public var voiceSpeakAnswers: SpeakAnswersOption
@@ -319,18 +327,20 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         liveActivity: Bool = true,
         liveActivityAppName: Bool = false,
         connections: ConnectionSettings = ConnectionSettings(),
-        // [setup] parameters
-        // [voice background] parameters
+        setupProgress: SetupProgress = SetupProgress(),
+        localNetworkAsked: Bool = false,
         voiceWakeWord: Bool = false,
+        voiceListenInBackground: Bool = false,
         voiceSpeakAnswers: SpeakAnswersOption = .never
     ) {
         self.onDeviceModel = onDeviceModel
         self.liveActivity = liveActivity
         self.liveActivityAppName = liveActivityAppName
         self.connections = connections
-        // [setup] values
-        // [voice background] values
+        self.setupProgress = setupProgress
+        self.localNetworkAsked = localNetworkAsked
         self.voiceWakeWord = voiceWakeWord
+        self.voiceListenInBackground = voiceListenInBackground
         self.voiceSpeakAnswers = voiceSpeakAnswers
         self.policyMode = policyMode
         self.firstUseApproval = firstUseApproval
@@ -354,7 +364,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         self.approvalScreenshots = approvalScreenshots
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case policyMode = "policy_mode"
         case firstUseApproval = "first_use_approval"
         case relaxedCategories = "relaxed_categories"
@@ -379,9 +389,10 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case liveActivity = "live_activity"
         case liveActivityAppName = "live_activity_app_name"
         case connections
-        // [setup] keys
-        // [voice background] keys
+        case setupProgress = "setup_progress"
+        case localNetworkAsked = "local_network_asked"
         case voiceWakeWord = "voice_wake_word"
+        case voiceListenInBackground = "voice_listen_in_background"
         case voiceSpeakAnswers = "voice_speak_answers"
     }
 
@@ -433,11 +444,12 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         liveActivity = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivity)) ?? d.liveActivity
         liveActivityAppName = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivityAppName)) ?? d.liveActivityAppName
         connections = (try? c.decodeIfPresent(ConnectionSettings.self, forKey: .connections)) ?? d.connections
-        // [setup] decoding
-        // [voice background] decoding
+        setupProgress = (try? c.decodeIfPresent(SetupProgress.self, forKey: .setupProgress)) ?? d.setupProgress
+        localNetworkAsked = (try? c.decodeIfPresent(Bool.self, forKey: .localNetworkAsked)) ?? d.localNetworkAsked
         // Voice: a value that cannot be used reads as the default, which listens and says
         // less (wake word off, answers never spoken).
         voiceWakeWord = (try? c.decodeIfPresent(Bool.self, forKey: .voiceWakeWord)) ?? d.voiceWakeWord
+        voiceListenInBackground = (try? c.decodeIfPresent(Bool.self, forKey: .voiceListenInBackground)) ?? d.voiceListenInBackground
         voiceSpeakAnswers = (try? c.decodeIfPresent(SpeakAnswersOption.self, forKey: .voiceSpeakAnswers)) ?? d.voiceSpeakAnswers
     }
 
@@ -560,10 +572,15 @@ public struct SettingsStore: Sendable {
     public func save(_ settings: JarvisSettings) throws {
         try StoredFile.exclusively(fileURL) {
             try StoredFile.requireWritable(read(), fileURL)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try StoredFile.write(try encoder.encode(settings), to: fileURL, files: files)
+            try StoredFile.write(try Self.encoded(settings), to: fileURL, files: files)
         }
+    }
+
+    /// What the file holds for `settings`.
+    static func encoded(_ settings: JarvisSettings) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(settings)
     }
 
     /// The damaged rules file that was set aside and whose review the owner has not
@@ -664,17 +681,45 @@ public final class SettingsGate {
     /// Saves `settings` (the owner changed them). Refused while the file cannot be read; the
     /// rules on disk stay as they were.
     public func save(_ new: JarvisSettings) throws {
-        try store.save(new)
+        do {
+            try store.save(new)
+        } catch {
+            unsaved = (new, Self.unsavedMessage(error))
+            throw error
+        }
         settings = new
+        unsaved = nil
+    }
+
+    /// The owner's rules that are not on disk, and why.
+    private var unsaved: (settings: JarvisSettings, why: String)?
+
+    /// What stands beside the rules while the last change of them is not saved.
+    public var unsavedMessage: String? { unsaved?.why }
+
+    /// Tries once more to save what could not be saved (Jarvis is in front again: there may be
+    /// room now). Not while the file cannot be read: what is in memory then are not the owner's
+    /// rules but the defaults with one change, and they must never replace them.
+    public func saveAgain() {
+        guard let unsaved else { return }
+        if case .unreadable = problem { return }
+        try? save(unsaved.settings)
+    }
+
+    /// Takes the rules as the file has them now (a restored backup replaced it).
+    func reload() {
+        apply(store.read())
     }
 
     /// What the owner is told when `save` threw: the file keeps the rules it had, and they
     /// apply again the next time Jarvis reads it (after the first unlock, or at launch).
     public static func unsavedMessage(_ error: any Error) -> String {
-        "Your change could not be saved (\(error)). The saved rules apply again the next time Jarvis reads them."
+        "Your change could not be saved (\(StoredFile.describe(error))). The saved rules apply again the next time Jarvis reads them."
     }
 
     private func apply(_ read: SettingsRead) {
+        // The rules that were read apply now, whatever was to be changed before.
+        unsaved = nil
         switch read {
         case .loaded(let loaded):
             settings = loaded

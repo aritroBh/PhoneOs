@@ -47,10 +47,16 @@ pub struct VoiceSettings {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum VoiceTaskEvent {
     Started,
-    StartRefused { busy: bool },
+    StartRefused {
+        busy: bool,
+    },
+    /// Something the task needs is missing; nothing of it ran, and the phone shows what.
+    NotReady,
     WaitingForApproval,
     ApprovalAnswered,
-    FinishedOk { answer: Option<String> },
+    FinishedOk {
+        answer: Option<String>,
+    },
     Failed,
     Stopped,
 }
@@ -60,7 +66,7 @@ pub enum VoiceTaskEvent {
 /// passed through).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum VoiceEvent {
-    WakeDetected,
+    WakeDetected { sure: bool },
     PushToTalk { pressed: bool },
     PartialTranscript { text: String },
     FinalTranscript { text: String },
@@ -237,6 +243,7 @@ impl From<VoiceTaskEvent> for v::TaskEvent {
         match e {
             VoiceTaskEvent::Started => v::TaskEvent::Started,
             VoiceTaskEvent::StartRefused { busy } => v::TaskEvent::StartRefused { busy },
+            VoiceTaskEvent::NotReady => v::TaskEvent::NotReady,
             VoiceTaskEvent::WaitingForApproval => v::TaskEvent::WaitingForApproval,
             VoiceTaskEvent::ApprovalAnswered => v::TaskEvent::ApprovalAnswered,
             VoiceTaskEvent::FinishedOk { answer } => v::TaskEvent::FinishedOk { answer },
@@ -249,7 +256,7 @@ impl From<VoiceTaskEvent> for v::TaskEvent {
 impl From<VoiceEvent> for v::VoiceEvent {
     fn from(e: VoiceEvent) -> Self {
         match e {
-            VoiceEvent::WakeDetected => v::VoiceEvent::WakeDetected,
+            VoiceEvent::WakeDetected { sure } => v::VoiceEvent::WakeDetected { sure },
             VoiceEvent::PushToTalk { pressed } => v::VoiceEvent::PushToTalk { pressed },
             VoiceEvent::PartialTranscript { text } => v::VoiceEvent::PartialTranscript { text },
             VoiceEvent::FinalTranscript { text } => v::VoiceEvent::FinalTranscript { text },

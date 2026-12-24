@@ -375,7 +375,7 @@ fn sound_no_late_transcript_replaces_the_row_waiting_for_a_touch() {
     let before = v.log.len();
     v.partial("delete all my photos");
     v.final_("delete all my photos");
-    v.send(VoiceEvent::WakeDetected);
+    v.send(VoiceEvent::WakeDetected { sure: true });
     v.wait(ENDPOINT_SILENCE_MS * 4);
     let after = &v.log[before..];
     assert!(
@@ -764,7 +764,9 @@ fn any_settings(rng: &mut Rng) -> VoiceSettings {
 
 fn any_event(rng: &mut Rng, last_id: u64) -> VoiceEvent {
     match rng.below(20) {
-        0 => VoiceEvent::WakeDetected,
+        0 => VoiceEvent::WakeDetected {
+            sure: rng.below(2) == 0,
+        },
         1 => VoiceEvent::PushToTalk {
             pressed: rng.below(2) == 0,
         },
@@ -779,7 +781,7 @@ fn any_event(rng: &mut Rng, last_id: u64) -> VoiceEvent {
             },
         },
         8 | 9 => VoiceEvent::Tick,
-        10 => VoiceEvent::Task(match rng.below(7) {
+        10 => VoiceEvent::Task(match rng.below(8) {
             0 => TaskEvent::Started,
             1 => TaskEvent::StartRefused {
                 busy: rng.below(2) == 0,
@@ -790,6 +792,7 @@ fn any_event(rng: &mut Rng, last_id: u64) -> VoiceEvent {
                 answer: Some(words(rng)),
             },
             5 => TaskEvent::Failed,
+            6 => TaskEvent::NotReady,
             _ => TaskEvent::Stopped,
         }),
         11 => VoiceEvent::LockChanged {

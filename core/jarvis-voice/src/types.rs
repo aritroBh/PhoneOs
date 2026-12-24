@@ -56,6 +56,10 @@ pub enum TaskEvent {
         /// Something else runs.
         busy: bool,
     },
+    /// The shell looked before the start of [`VoiceEffect::StartTask`]'s task and found that
+    /// something it needs is missing (the runner, a model). Nothing of it ran, and the phone
+    /// shows what is missing. Like [`Self::StartRefused`], with words of its own.
+    NotReady,
     /// The task waits for the owner's approval or answer on the phone.
     WaitingForApproval,
     /// That question was answered or withdrawn (on the phone; never by voice).
@@ -74,11 +78,16 @@ pub enum TaskEvent {
 /// One input to [`crate::VoiceSession::step`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VoiceEvent {
-    /// The wake-word engine (`jarvis-wake`) heard the phrase; it has no text. The recogniser
-    /// is started for the words that follow. Where the recogniser itself is the wake word,
-    /// its transcripts arrive as [`Self::PartialTranscript`]/[`Self::FinalTranscript`] while
-    /// the wake word is armed instead.
-    WakeDetected,
+    /// The wake-word engine (`jarvis-wake`) heard the phrase; it has no text. The recogniser is
+    /// started, and the shell gives it the sound from shortly before the phrase on. Where the
+    /// recogniser itself is the wake word, its transcripts arrive as
+    /// [`Self::PartialTranscript`]/[`Self::FinalTranscript`] while the wake word is armed
+    /// instead.
+    WakeDetected {
+        /// The engine can be believed alone. Otherwise nothing opens before the name is in the
+        /// recogniser's text too.
+        sure: bool,
+    },
     /// The mic button: pressed starts listening, released ends the request.
     PushToTalk {
         /// `true` on press, `false` on release.

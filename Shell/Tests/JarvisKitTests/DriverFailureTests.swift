@@ -6,7 +6,9 @@ import Testing
 /// `SessionDriver` against the real core: each IO failure maps to the right event.
 @Suite("SessionDriver failure mapping", .timeLimit(.minutes(1)))
 struct DriverFailureTests {
-    @Test("a runner command error becomes a failed ActResult and the run recovers")
+    /// Before: a failed `ActResult` with the error's text. The runner may have done it and only
+    /// the answer is missing, so it is unknown now, and the model is told that.
+    @Test("a runner command error becomes an unknown ActResult and the run recovers")
     func runnerCommandError() async throws {
         let h = Harness()
         h.phone.state.withLock { $0.failingCommands = 1 }
@@ -88,7 +90,7 @@ struct DriverFailureTests {
         #expect(h.memory.saves.count == 1)
     }
 
-    @Test("a hung runner command times out as a failed ActResult")
+    @Test("a hung runner command times out as an unknown ActResult")
     func actTimeout() async throws {
         var h = Harness()
         let latch = Latch()
@@ -132,7 +134,10 @@ struct DriverFailureTests {
         h.model = FakeModel { _, _ in #"{"thought":"?","action":"ask_user","question":"Which one?"}"# }
         let (result, _) = try await h.run()
         #expect(result.endReason == .noAnswer("notification dismissed"))
-        #expect(result.outcome.status == .cancelled)
+        // It was .cancelled, "Cancelled by the owner.": nobody cancelled anything, and a workflow
+        // that goes on after a failed step ended there.
+        #expect(result.outcome.status == .failed)
+        #expect(result.outcome.summary == "Jarvis asked you something and got no answer, so it stopped.")
         #expect(h.model.callCount == 1)
         #expect(h.memory.saves.count == 1)
     }

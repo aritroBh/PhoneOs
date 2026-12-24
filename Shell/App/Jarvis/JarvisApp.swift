@@ -56,30 +56,21 @@ struct RootView: View {
                 .tabItem { Label("Control", systemImage: JarvisIcon.rules.rawValue) }
                 .tag(AppTab.control)
         }
+        // On every page: the keyboard covers the tab bar, and a drag on the page puts it away.
+        .scrollDismissesKeyboard(.immediately)
         // Which skill, or the values a skill needs (from Ask or a skill's Run now). The run
         // starts once the sheet is gone: a full-screen cover cannot start while a sheet is
         // still being dismissed.
         .sheet(item: $model.skillChoice, onDismiss: { model.skillSheetDismissed() }) { choice in
             SkillChoiceSheet(choice: choice)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
-        // The run view covers the tabs (the tab bar is hidden while Jarvis acts).
-        .fullScreenCover(isPresented: $model.showingRun) {
-            RunView()
-                .environmentObject(model)
-                .preferredColorScheme(.dark)
-        }
-        // A workflow run: the step chain, with the session inside.
-        .fullScreenCover(isPresented: Binding(
-            get: { model.showingWorkflowRun && !model.showingRun },
-            set: { presented in if !presented { model.dismissWorkflowRun() } }
-        )) {
-            WorkflowRunView()
-                .environmentObject(model)
-                .preferredColorScheme(.dark)
-        }
-        .ownerPrompts(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off)
+        // The run view covers the tabs (the tab bar is hidden while Jarvis acts). The first run
+        // has its own: nothing can come up here under it.
+        .runCover(active: !model.setup.isFirstRunOpen)
+        .ownerPrompts(active: model.covers.shown == nil && model.awayPhase == .off && !model.setup.isFirstRunOpen)
         // Away mode: the explanation the first time, then the black screen.
         .fullScreenCover(isPresented: Binding(
             get: { model.awayPhase != .off && !model.showingRun },
@@ -96,15 +87,42 @@ struct RootView: View {
         // Voice's scene, from the first phase on: active, covered (inactive) or background.
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)
+            model.sceneIsVisible(phase != .background)
         }
         .modifier(BackgroundScene(tab: $tab))
-        // [native tools] scene
-        // [setup] scene
-        // [voice background] scene
+        .modifier(PhoneTestScene())
+        .setupScreens(tab: $tab)
+        .modifier(OpenedBackupScene(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
+            && !model.setup.isFirstRunOpen))
         .task {
             await model.refresh()
             model.startSchedulerLoop()
             await model.checkConnections()
+        }
+    }
+}
+
+/// The run view over what is open: a task's, or a workflow's (the step chain, with the session
+/// inside). One cover for both: where a workflow starts over a task's open result only its
+/// content changes, while a second cover could not come up as long as the first is being
+/// dismissed. Applied to the root and to the first run; only one of them is active at a time.
+struct RunCover: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    var active: Bool
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: Binding(
+            get: { active && model.covers.shown != nil },
+            set: { presented in if !presented, active { model.dismissCover() } }
+        )) {
+            Group {
+                switch model.covers.last {
+                case .task: RunView()
+                case .workflow: WorkflowRunView()
+                }
+            }
+            .environmentObject(model)
+            .preferredColorScheme(.dark)
         }
     }
 }
@@ -141,6 +159,10 @@ struct OwnerPrompts: ViewModifier {
 }
 
 extension View {
+    func runCover(active: Bool) -> some View {
+        modifier(RunCover(active: active))
+    }
+
     func ownerPrompts(active: Bool) -> some View {
         modifier(OwnerPrompts(active: active))
     }

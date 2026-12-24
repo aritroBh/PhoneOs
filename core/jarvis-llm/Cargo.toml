@@ -10,14 +10,39 @@ publish = false
 # `cargo ... --workspace --all-features` in `core/` never compiles llama.cpp.
 [workspace]
 
+[features]
+# Compiles llama.cpp in (C and C++, needs CMake and libclang; minutes the first time). Off by
+# default: the interface is the same without it, and `LocalModel::open` says `NotBuiltIn`.
+llama = ["dep:llama-cpp-sys-2", "dep:cc", "dep:rustix"]
+
 [dependencies]
 thiserror = "2"
+# llama.cpp and its raw bindings. The exact version, because the version is the inference
+# code: another one may give other replies. `default-features = false` leaves out OpenMP
+# (llama.cpp's own threads do, and iOS has no OpenMP) and llama.cpp's `common` library.
+#
+# The raw bindings and not the wrapper crate over them (`llama-cpp-2`): the wrapper keeps the
+# context pointer to itself and has no way to set the abort callback, without which a call
+# cannot be cancelled in the middle of a prompt.
+llama-cpp-sys-2 = { version = "=0.1.161", default-features = false, optional = true }
+# The processor clocks of the process and of a thread.
+rustix = { version = "1", default-features = false, features = ["std", "time"], optional = true }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+# Every token of a reply is chosen among up to 260 000 in Rust; without any optimisation that
+# is most of the time the tests with real models take.
+[profile.dev]
+opt-level = 1
 
 [lints.rust]
-unsafe_code = "forbid"
+# Allowed in `src/llama/` only, where llama.cpp is called; each block says why it is sound.
+unsafe_code = "deny"
 
 [lints.clippy]
 unwrap_used = "warn"
 expect_used = "warn"
 panic = "warn"
 indexing_slicing = "warn"
+undocumented_unsafe_blocks = "warn"

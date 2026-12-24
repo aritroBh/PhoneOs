@@ -46,6 +46,12 @@ public enum TaskOrigin: Sendable, Equatable {
         return nil
     }
 
+    /// The paired device that asked.
+    public var remoteDeviceId: String? {
+        if case .remote(_, let id, _) = self { return id }
+        return nil
+    }
+
     public var remoteDeviceName: String? {
         if case .remote(_, _, let name) = self { return name }
         return nil
@@ -94,13 +100,20 @@ public final class TaskCenter {
         case sessionStarted(Session)
         case session(Session, RunEvent)
         case sessionFinished(Session, TaskRunOutcome)
+        /// Something the task needs is missing: it did not start, and nothing of it ran. No
+        /// other event of this session came or comes.
+        case sessionRefused(Session, ReadinessBlock)
         case workflowStarted(WorkflowSlot)
         case workflowFinished(WorkflowSlot, WorkflowOutcome)
+        /// The same for a workflow.
+        case workflowRefused(WorkflowSlot, ReadinessBlock)
     }
 
     /// Why a start was refused.
     public enum Refusal: Error, Sendable, Equatable, CustomStringConvertible {
         case emptyTask
+        /// More characters than the model is shown of a task.
+        case taskTooLong(Int, limit: Int)
         case busy
         case workflowRunning(String)
         /// The owner's rules cannot be used yet (unreadable before the first unlock, or
@@ -113,6 +126,8 @@ public final class TaskCenter {
         public var description: String {
             switch self {
             case .emptyTask: "There is nothing to do."
+            case .taskTooLong(let characters, let limit):
+                "That is too long for one task: \(characters) characters, and Jarvis reads at most \(limit). Ask for less at once."
             case .busy: "Jarvis is already running a task."
             case .workflowRunning(let name): "The workflow \u{201C}\(name)\u{201D} is running."
             case .settingsUnavailable(let why), .modelUnavailable(let why): why
@@ -126,10 +141,14 @@ public final class TaskCenter {
     private let settings: @MainActor () -> JarvisSettings
     private let settingsProblem: @MainActor () -> String?
     private let modelProblem: @MainActor () -> String?
+    private let missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
 
     public private(set) var session: Session?
     public private(set) var workflow: WorkflowSlot?
     private var sessionTask: Task<TaskRunOutcome, Never>?
+    /// The last session and the last workflow run the observers were told of.
+    private var announcedSession: UUID?
+    private var announcedWorkflow: String?
     private var observers: [UUID: @MainActor (Event) -> Void] = [:]
     private var observerOrder: [UUID] = []
 
@@ -140,22 +159,39 @@ public final class TaskCenter {
     /// `modelProblem` says why no model can run a task (`PhoneModels.refusal`); while it
     /// returns a text, every session and every workflow with a task in it is refused with it,
     /// before anything happens.
+    ///
+    /// `missing` looks at everything a task needs (`ReadinessList.block(for: .task)`), the model
+    /// included, and says what is missing. It is asked at every start, whoever asked for the
+    /// task, before anything of it runs or shows; what was true a minute ago does not count.
+    /// With it `modelProblem` refuses no start (the owner would hear of the model alone, and
+    /// without a button); schedules still wait for it (`modelRefusal`). `nil`: nothing is looked at.
     public init(coordinator: JarvisCoordinator, broker: HumanPromptBroker, attention: any OwnerAttention = NoOwnerAttention(),
                 settings: @escaping @MainActor () -> JarvisSettings,
                 settingsProblem: @escaping @MainActor () -> String? = { nil },
-                modelProblem: @escaping @MainActor () -> String? = { nil }) {
+                modelProblem: @escaping @MainActor () -> String? = { nil },
+                missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)? = nil) {
         self.coordinator = coordinator
         self.broker = broker
         self.attention = attention
         self.settings = settings
         self.settingsProblem = settingsProblem
         self.modelProblem = modelProblem
+        self.missing = missing
         // What an earlier launch did not live to finish goes into the history, before anything
         // new can start. Nothing of it is started again.
         coordinator.ledger.recover()
     }
 
     public var isBusy: Bool { session != nil || workflow != nil }
+
+    /// Who asked for what runs now. `nil` while nothing does, and while Jarvis still looks
+    /// whether something a start needs is missing: that start holds the slot, but no observer
+    /// was told of it, and it may come to nothing.
+    public var runningOrigin: TaskOrigin? {
+        if let workflow { return announcedWorkflow == workflow.runId ? workflow.origin : nil }
+        if let session { return announcedSession == session.id ? session.origin : nil }
+        return nil
+    }
 
     /// Registers `handler` for every event, in registration order. Returns a token for
     /// `stopObserving`.
@@ -185,19 +221,51 @@ public final class TaskCenter {
     /// steps, and while no model can run it. The returned task ends after
     /// `.sessionFinished` went to every observer. `voiceRequest`: voice's id for its request
     /// when voice asks (kept on the session).
+    ///
+    /// When something the task needs is missing, the observers get `.sessionRefused` in place of
+    /// every other event, and the returned task ends with `.notStarted` and the sentence that
+    /// says what it is. The session holds its slot while Jarvis looks (a second start is
+    /// refused as busy).
     public func start(_ text: String, skill: SkillContext? = nil, origin: TaskOrigin = .owner,
                       voiceRequest: UInt64? = nil)
         -> Result<Task<TaskRunOutcome, Never>, Refusal> {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .failure(.emptyTask) }
+        // One rule for whoever asks, the one a paired device's text has: something visible, and
+        // not more than the model gets to read (the rest was cut off without a word).
+        switch try? remoteTaskProblem(text: trimmed) {
+        case .empty?: return .failure(.emptyTask)
+        case .tooLong(let characters, let limit)?: return .failure(.taskTooLong(Int(clamping: characters), limit: Int(clamping: limit)))
+        case nil: break
+        }
         if let why = settingsProblem() { return .failure(.settingsUnavailable(why)) }
         guard session == nil else { return .failure(.busy) }
         if let workflow, origin.workflow?.runId != workflow.runId {
             return .failure(.workflowRunning(workflow.name))
         }
-        if let why = modelProblem() { return .failure(.modelUnavailable(why)) }
+        if missing == nil, let why = modelProblem() { return .failure(.modelUnavailable(why)) }
         let current = Session(id: UUID(), text: trimmed, skill: skill, origin: origin, voiceRequest: voiceRequest)
         session = current
+        let task: Task<TaskRunOutcome, Never>
+        if let missing {
+            task = Task { @MainActor [weak self] () -> TaskRunOutcome in
+                if let block = await missing(origin) {
+                    self?.sessionRefused(current, block)
+                    return .notStarted(block.sentence.text)
+                }
+                guard let run = self?.begin(current) else { return .notStarted("Jarvis went away.") }
+                // Stop pressed while Jarvis looked reaches the run like a stop at any other time.
+                return await withTaskCancellationHandler { await run.value } onCancel: { run.cancel() }
+            }
+        } else {
+            task = begin(current)
+        }
+        sessionTask = task
+        return .success(task)
+    }
+
+    /// Announces `current` and runs it to its end.
+    private func begin(_ current: Session) -> Task<TaskRunOutcome, Never> {
+        announcedSession = current.id
         emit(.sessionStarted(current))
 
         // Events arrive on the driver's executor; a stream keeps their order on the way to
@@ -212,16 +280,14 @@ public final class TaskCenter {
         let broker = broker
         let attention = attention
         let settings = settings()
-        let task = Task { @MainActor [weak self] () -> TaskRunOutcome in
-            let outcome = await coordinator.run(task: trimmed, settings: settings, skill: skill, origin: origin,
+        return Task { @MainActor [weak self] () -> TaskRunOutcome in
+            let outcome = await coordinator.run(task: current.text, settings: settings, skill: current.skill, origin: current.origin,
                                                 human: broker, attention: attention) { _ = sink.yield($0) }
             sink.finish()
             await consumer.value
             self?.sessionEnded(current, outcome)
             return outcome
         }
-        sessionTask = task
-        return .success(task)
     }
 
     /// Runs a session to the end (a workflow step). Cancelling the calling task stops the
@@ -248,6 +314,13 @@ public final class TaskCenter {
         emit(.sessionFinished(ended, outcome))
     }
 
+    private func sessionRefused(_ refused: Session, _ block: ReadinessBlock) {
+        guard session?.id == refused.id else { return }
+        session = nil
+        sessionTask = nil
+        emit(.sessionRefused(refused, block))
+    }
+
     /// Stops the running session (the driver delivers Cancel to the core at once).
     public func cancelSession() {
         sessionTask?.cancel()
@@ -269,13 +342,36 @@ public final class TaskCenter {
 
     /// Takes the workflow slot (refused while anything runs, while the owner's rules cannot
     /// be used, and, when the workflow `needsModel` for one of its steps, while no model can
-    /// run a task: it would stop halfway).
-    public func beginWorkflow(_ slot: WorkflowSlot, needsModel: Bool = false) -> Refusal? {
+    /// run a task: it would stop halfway). With `announced` false the observers hear of it only
+    /// from `announceWorkflow` or `refuseWorkflow`: the runner first looks whether something is
+    /// missing, the model included.
+    public func beginWorkflow(_ slot: WorkflowSlot, needsModel: Bool = false, announced: Bool = true) -> Refusal? {
         if let refusal = workflowRefusal { return refusal }
-        if needsModel, let refusal = modelRefusal { return refusal }
+        if needsModel, missing == nil, let refusal = modelRefusal { return refusal }
         workflow = slot
-        emit(.workflowStarted(slot))
+        if announced { announceWorkflow(slot) }
         return nil
+    }
+
+    /// Whether starts look for what is missing at all.
+    var looksForMissing: Bool { missing != nil }
+
+    /// What a task for `origin` lacks now.
+    func missingForTask(_ origin: TaskOrigin) async -> ReadinessBlock? {
+        await missing?(origin)
+    }
+
+    func announceWorkflow(_ slot: WorkflowSlot) {
+        guard workflow?.runId == slot.runId else { return }
+        announcedWorkflow = slot.runId
+        emit(.workflowStarted(slot))
+    }
+
+    /// Gives the slot back: something the workflow's tasks need is missing.
+    func refuseWorkflow(_ slot: WorkflowSlot, _ block: ReadinessBlock) {
+        guard workflow?.runId == slot.runId else { return }
+        workflow = nil
+        emit(.workflowRefused(slot, block))
     }
 
     /// Gives the slot back and reports the outcome.

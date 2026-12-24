@@ -177,6 +177,8 @@ public final class SimulatedNotices: NoticePort {
         public var shown: Set<OwnerNotice> = []
         /// Waiting for their time.
         public var waiting: [OwnerNotice: Duration] = [:]
+        /// Every one shown at once so far, in order.
+        public var alerts: [OwnerNotice] = []
         /// Every call, in order: "post needsYourOK", "post interrupted in 60 s", "remove …".
         public var log: [String] = []
     }
@@ -195,7 +197,12 @@ public final class SimulatedNotices: NoticePort {
             s.log.append("post \(notice)" + (wait > .zero ? " in \(wait.components.seconds) s" : ""))
             s.shown.remove(notice)
             s.waiting[notice] = nil
-            if wait > .zero { s.waiting[notice] = wait } else { s.shown.insert(notice) }
+            if wait > .zero {
+                s.waiting[notice] = wait
+            } else {
+                s.shown.insert(notice)
+                s.alerts.append(notice)
+            }
         }
     }
 
@@ -224,7 +231,9 @@ public final class SimulatedRunActivity: RunActivityPort {
         /// What is up now, and for which run.
         public var up: (run: String, state: RunActivityState)?
         /// Everything it showed, in order: "working", "working 1/40", "needsOK 1/40", "done".
+        /// The same told again is not repeated.
         public var history: [String] = []
+        public var since: Date?
         /// How long the last result stays.
         public var dismissAfter: Duration?
         public var removals = 0
@@ -269,13 +278,14 @@ public final class SimulatedRunActivity: RunActivityPort {
         }
     }
 
-    public func start(run: String, _ new: RunActivityState, staleAfter: Duration) async throws {
+    public func start(run: String, since: Date, _ new: RunActivityState, staleAfter: Duration) async throws {
         await pause()
-        try await real?.start(run: run, new, staleAfter: staleAfter)
+        try await real?.start(run: run, since: since, new, staleAfter: staleAfter)
         try state.withLock { s in
             if s.refuses { throw Refused() }
             s.starts += 1
             s.up = (run, new)
+            s.since = since
             s.history.append(Self.text(new))
         }
     }
@@ -286,8 +296,8 @@ public final class SimulatedRunActivity: RunActivityPort {
         state.withLock { s in
             guard let run = s.up?.run, !s.drops else { return }
             s.updates += 1
+            if s.up?.state != new { s.history.append(Self.text(new)) }
             s.up = (run, new)
-            s.history.append(Self.text(new))
         }
     }
 

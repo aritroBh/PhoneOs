@@ -16,3 +16,8 @@ Twelve areas outside the safety gate, each read completely by one reviewer. Each
 | [Driver and app state](driver-app.md) | 9 |
 | [Screens](views.md) | 19 |
 | [Bridge between Rust and Swift, scripts](ffi-scripts.md) | 5 |
+| [The runner that starts by itself, the install script](install.md) (an attack, after the twelve areas) | 21 |
+| [What a real iPhone would break](real-iphone.md) (from the research on real iPhones) | 22 |
+| [What the owner asked for and nobody was building](product-gaps.md) | 23 |
+
+A second reader ran or traced every finding of the twelve areas and added what was missed: `<area>-second-reader.md`. `python3 docs/reviews/status.py --open` lists what is left, the serious ones first.

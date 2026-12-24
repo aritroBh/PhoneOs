@@ -1,4 +1,3 @@
-import Synchronization
 import UIKit
 import XCTest
 import JarvisCore
@@ -10,59 +9,6 @@ import JarvisKit
 /// by itself, notices when it goes, is left alone by a runner that comes back with its key, and
 /// goes on with another key when it gets one.
 final class RunnerHandoverTests: QATestCase {
-    /// One life of a runner: started by `init`, ended by `stop()`.
-    @MainActor
-    private final class Life {
-        let host: RunnerHost
-        let log = StateLog()
-        private let serving: Task<Void, Never>
-
-        init(runner: XCUITestPhoneRunner, secrets: any SecretStore) {
-            let log = log
-            let host = RunnerHost(
-                ids: JarvisUnderTest.ids, runningAs: JarvisUnderTest.facts.running, runner: runner, port: NWRunnerPort(),
-                opener: XCUITestJarvisOpener(runner: runner), secrets: secrets, random: SystemRunnerRandom(),
-                onState: { log.add($0) }
-            )
-            self.host = host
-            serving = Task { await host.run() }
-        }
-
-        func stop() async {
-            serving.cancel()
-            await serving.value
-        }
-    }
-
-    private final class StateLog: Sendable {
-        private let states = Mutex<[RunnerHost.State]>([])
-        func add(_ state: RunnerHost.State) { states.withLock { $0.append(state) } }
-        var all: [RunnerHost.State] { states.withLock { $0 } }
-    }
-
-    /// Waits for `condition`, bounded. The pauses leave the main actor free: the runner in this
-    /// process answers Jarvis on it.
-    @MainActor
-    private func wait(_ what: String, timeout: TimeInterval = 60, _ condition: @MainActor () async -> (Bool, String)) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        var last = ""
-        while Date() < deadline {
-            let (holds, seen) = await condition()
-            if holds { return }
-            last = seen
-            try await Task.sleep(for: .milliseconds(500))
-        }
-        XCTFail("timed out waiting for: \(what); last seen: \(last)")
-    }
-
-    @MainActor
-    private func waitUntilServing(_ life: Life) async throws {
-        try await wait("the runner serves", timeout: 90) {
-            let state = await life.host.state
-            return (state == .serving, "\(life.log.all)")
-        }
-    }
-
     /// Opens Jarvis's Apps screen, where the runner's tile is.
     @MainActor
     private func openApps(in app: XCUIApplication) async throws {
@@ -95,9 +41,10 @@ final class RunnerHandoverTests: QATestCase {
         // The runner starts: it opens Jarvis with the key, and Jarvis finds it by itself.
         let runner = XCUITestPhoneRunner()
         let secrets = InMemorySecretStore()
-        let first = Life(runner: runner, secrets: secrets)
+        let first = PlayedRunner(runner: runner, secrets: secrets)
         try await waitUntilServing(first)
         XCTAssertEqual(first.log.all, [.starting, .openingJarvis, .serving])
+        try await leaveFirstRun(in: app)
         try await openApps(in: app)
         try await tile(in: app, says: "Connected")
         XCTAssertFalse(help.exists, "Jarvis still says how to start a runner it is connected to")
@@ -108,7 +55,7 @@ final class RunnerHandoverTests: QATestCase {
 
         // It is started again with the key it kept: Jarvis comes to the front as it was. The Apps
         // screen is still open; a Jarvis that had been started again would show its first one.
-        let second = Life(runner: runner, secrets: secrets)
+        let second = PlayedRunner(runner: runner, secrets: secrets)
         try await waitUntilServing(second)
         try await tile(in: app, says: "Connected")
         XCTAssertEqual(second.log.all, [.starting, .openingJarvis, .serving])
@@ -116,7 +63,7 @@ final class RunnerHandoverTests: QATestCase {
         try await tile(in: app, says: "Not running")
 
         // Another key (the runner was installed again): Jarvis is started with it and goes on.
-        let third = Life(runner: runner, secrets: InMemorySecretStore())
+        let third = PlayedRunner(runner: runner, secrets: InMemorySecretStore())
         try await waitUntilServing(third)
         try await openApps(in: app)
         try await tile(in: app, says: "Connected")

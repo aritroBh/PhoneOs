@@ -5,7 +5,7 @@ knows, and provisioning profiles. Everything here only reads and prints, except 
 
 Output is one item per line with tab-separated fields; a field with nothing in it is "-".
 
-  iphone.py phones DEVICES_JSON            state  udid  name  iOS version  developer mode
+  iphone.py phones DEVICES_JSON            state  udid  name  iOS version  developer mode  link
   iphone.py processes PROCESSES_JSON       pid  executable path
   iphone.py layout JSON                    the fields in a file of `devicectl`, without what they hold
   iphone.py teams                          team id  name  where it was found
@@ -15,6 +15,7 @@ Output is one item per line with tab-separated fields; a field with nothing in i
   iphone.py setting FILE NAME              the value of NAME in FILE
   iphone.py without PLIST KEY NEW_FILE     writes PLIST to NEW_FILE, without KEY
   iphone.py rename INFO_PLIST BUNDLE_ID    puts another bundle id into INFO_PLIST
+  iphone.py clean                          copies its input, without names and control characters
 
 Written for the Python that comes with the Xcode command line tools (3.9).
 """
@@ -44,26 +45,51 @@ def section(value, key):
     return part if isinstance(part, dict) else {}
 
 
+# Xcode 27 writes these values twice: in the three old sections, which Apple's release notes say
+# will go, and below `properties`. Four of the new places are known (another project compared both on
+# Xcode 27.2 and 27.3); any other value is looked for by the name it had.
+NEW_PLACES = {"udid": ("hardware", "udid"), "deviceType": ("hardware", "productFamily"), "reality": ("hardware", "fidelity"),
+              "tunnelState": ("connection", "state")}
+
+
+def known(device, old_section, name):
+    """What the Mac says about a device under this name, in the old section or the new one."""
+    if name in section(device, old_section):
+        return section(device, old_section)[name]
+    properties = section(device, "properties")
+    if name in NEW_PLACES:
+        part, new_name = NEW_PLACES[name]
+        return section(properties, part).get(new_name)
+    places = [properties]
+    for place in places:
+        if name in place:
+            return place[name]
+        places += [p for p in place.values() if isinstance(p, dict)]
+    return None
+
+
 def phones(path):
     """The iPhones in `devicectl list devices --json-output`. State: `ready` (paired and within
-    reach), `unpaired` (within reach, this Mac is not trusted yet), `away` (known, not connected)."""
+    reach), `unpaired` (within reach, this Mac is not trusted yet), `away` (known, not connected).
+    Link: `wifi` for one that is only on the same network, `cable` for every other."""
     with open(path, encoding="utf-8") as f:
         devices = section(json.load(f), "result").get("devices")
     for device in devices if isinstance(devices, list) else []:
-        hardware, props = section(device, "hardwareProperties"), section(device, "deviceProperties")
-        link = section(device, "connectionProperties")
-        if hardware.get("platform") != "iOS" or hardware.get("deviceType") != "iPhone" or not hardware.get("udid"):
+        udid = known(device, "hardwareProperties", "udid")
+        if known(device, "hardwareProperties", "platform") not in ("iOS", None) or known(device, "hardwareProperties", "deviceType") != "iPhone" or not udid:
             continue
-        if hardware.get("reality", "physical") != "physical":
+        # Xcode 27.2 was seen to leave this out for a real iPhone.
+        if known(device, "hardwareProperties", "reality") not in ("physical", None):
             continue
-        if link.get("tunnelState") == "unavailable":
+        if known(device, "connectionProperties", "tunnelState") == "unavailable":
             state = "away"
-        elif link.get("pairingState", "paired") != "paired":
+        elif known(device, "connectionProperties", "pairingState") not in ("paired", None):
             state = "unpaired"
         else:
             state = "ready"
-        line(state, hardware["udid"], props.get("name") or hardware.get("marketingName"),
-             props.get("osVersionNumber"), props.get("developerModeStatus"))
+        line(state, udid, known(device, "deviceProperties", "name") or known(device, "hardwareProperties", "marketingName"),
+             known(device, "deviceProperties", "osVersionNumber"), known(device, "deviceProperties", "developerModeStatus"),
+             "wifi" if known(device, "connectionProperties", "transportType") == "localNetwork" else "cable")
 
 
 def processes(path):
@@ -229,8 +255,28 @@ def rename(path, bundle_id):
         plistlib.dump(info, f, fmt=plistlib.FMT_BINARY if data.startswith(b"bplist") else plistlib.FMT_XML)
 
 
+# What a terminal acts on instead of showing it, and what turns text around.
+CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+# An e-mail address, but not a picture's name (`x@2x.png`).
+MAIL = re.compile(r"[\w.%+-]+@(?!\dx\.)[\w-]+(?:\.[\w-]+)+")
+SIGNER = re.compile(r"\b(Apple Development|Apple Distribution|iPhone Developer|iPhone Distribution): [^(\n]*\(")
+
+
+def clean():
+    """For a log that the owner may be asked to send, and that is shown in a terminal: Xcode names
+    the Apple ID with every signature it makes, and the Mac's user in every path."""
+    home = os.path.expanduser("~").rstrip("/")
+    for raw in sys.stdin.buffer:
+        text = CONTROL.sub("", raw.decode("utf-8", "replace"))
+        text = MAIL.sub("(e-mail address)", SIGNER.sub(r"\1: (name) (", text))
+        if len(home) > 1:
+            text = text.replace(home + "/", "~/")
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
+
+
 def main(arguments):
-    commands = {"phones": (phones, 1), "processes": (processes, 1), "layout": (layout, 1), "teams": (teams, 0), "expiry": (expiry, 1),
+    commands = {"clean": (clean, 0), "phones": (phones, 1), "processes": (processes, 1), "layout": (layout, 1), "teams": (teams, 0), "expiry": (expiry, 1),
                 "config": (config, 3), "setting": (setting, 2), "without": (without, 3), "rename": (rename, 2)}
     if arguments and arguments[0] == "profiles" and len(arguments) > 1:
         return profiles(arguments[1:])

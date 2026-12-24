@@ -40,8 +40,9 @@ public protocol RandomSource: Sendable {
 
 /// What the local listener reports, in order.
 public enum RemoteTransportEvent: Sendable, Equatable {
-    /// Accepting connections (`detail`: e.g. the advertised service, for the UI).
-    case listening(detail: String?)
+    /// Accepting connections on `port` (`nil`: a transport without ports). `detail`: e.g. the
+    /// advertised service, for the UI.
+    case listening(detail: String?, port: UInt16?)
     /// The listener stopped with an error.
     case failed(String)
     /// A connection opened; `id` is unique while it is open.
@@ -55,8 +56,14 @@ public enum RemoteTransportEvent: Sendable, Equatable {
 /// The local-network listener. The app's adapter is an `NWListener` on TCP advertised over
 /// Bonjour; tests and the simulator use `InMemoryRemoteTransport`.
 public protocol RemoteTransport: Sendable {
-    /// Starts listening. Events arrive on the stream in order; it ends after `stop()`.
-    func start() -> AsyncStream<RemoteTransportEvent>
+    /// Starts listening on `port`, or on any free one when it is taken (or `nil`);
+    /// `.listening` says which it is. Events arrive on the stream in order; it ends after
+    /// `stop()`.
+    func start(port: UInt16?) -> AsyncStream<RemoteTransportEvent>
+    /// What the phone's announcement on the network carries from now on (before or after
+    /// `start`): a mark that only paired devices recognise (`JarvisRemoteHub.announcement`),
+    /// `nil` for none. A transport that announces nothing ignores it (the default).
+    func announce(_ mark: String?)
     func send(_ bytes: Data, to connection: UInt64)
     /// The consumer has taken `count` bytes of `.received` on `connection` (called once per
     /// `.received` event, with its byte count). The network transport counts received bytes
@@ -80,6 +87,8 @@ public protocol RemoteTransport: Sendable {
 }
 
 extension RemoteTransport {
+    public func announce(_ mark: String?) {}
+
     public func localAddresses() -> [RemotePhoneAddress] { [] }
 
     public func send(_ bytes: Data, to connection: UInt64, written: @escaping @Sendable (Int) -> Void) {

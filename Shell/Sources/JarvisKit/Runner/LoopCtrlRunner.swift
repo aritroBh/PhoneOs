@@ -9,9 +9,13 @@ import Synchronization
 /// assumed in `RunnerObservation.notes`, and throws `LoopCtrlError` when a field it cannot
 /// do without is missing.
 ///
-/// One observation is `page_source` (text tree, keyboard) plus `device_info` (foreground
-/// app, orientation), plus `screenshot` when asked for, or once to learn the screen size in
-/// points (unless `Configuration.screenSize` is set).
+/// One observation is `device_info` (foreground app, orientation) and then `page_source` (text
+/// tree, keyboard) of that app, plus `screenshot` when asked for.
+///
+/// The screen's size in points is that of the app in the tree's first line, at every look: the
+/// owner turns the phone. LoopCtrl keeps a size of its own from its first use of it and leaves
+/// out of the tree what lies outside (`visible_only`), so it is told to forget that size
+/// (`reset`) before the first look and whenever the size has changed.
 public final class LoopCtrlRunner: PhoneRunner {
     /// How `RunnerCommand.launchApp` is sent.
     public enum LaunchStrategy: Sendable, Equatable {
@@ -27,7 +31,8 @@ public final class LoopCtrlRunner: PhoneRunner {
         public var baseURL: URL
         /// Per-request HTTP timeout in seconds (a `wait` command adds its own duration).
         public var requestTimeout: TimeInterval
-        /// Screen size in points; when `nil` it is learned from the first screenshot.
+        /// Screen size in points for a tree that does not say one; when `nil`, such a tree costs
+        /// a screenshot at every look.
         public var screenSize: Size?
         /// Display names by bundle id, for `RunnerObservation.appName`.
         public var appNames: [String: String]
@@ -59,7 +64,8 @@ public final class LoopCtrlRunner: PhoneRunner {
 
     private let configuration: Configuration
     private let client: LoopCtrlRPCClient
-    private let learnedSize = Mutex<Size?>(nil)
+    /// The size the last tree was read with, which is the one LoopCtrl cuts with.
+    private let treeSize = Mutex<Size?>(nil)
 
     /// A runner client. `transport` defaults to `URLSession`, `sealer` to no sealing.
     public init(
@@ -88,7 +94,7 @@ public final class LoopCtrlRunner: PhoneRunner {
                 source: "",
                 appBundleId: info.bundleID,
                 appName: info.name,
-                screenSize: configuration.screenSize ?? learnedSize.withLock({ $0 }) ?? Size(width: 0, height: 0),
+                screenSize: treeSize.withLock({ $0 }) ?? configuration.screenSize ?? Size(width: 0, height: 0),
                 orientation: info.orientation,
                 deviceLocked: true,
                 notes: notes,
@@ -96,31 +102,26 @@ public final class LoopCtrlRunner: PhoneRunner {
             )
         }
         let (bundleID, reportedName, orientation) = (info.bundleID, info.name, info.orientation)
-        let (source, keyboardVisible) = try await pageSource(notes: &notes)
+        let last = treeSize.withLock { $0 }
+        if last == nil { try await forgetSize() }
+        var page = try await pageSource(of: bundleID, notes: &notes)
+        if let last, page.size != last {
+            // The phone was turned: this tree was cut with the size from before.
+            try await forgetSize()
+            page = try await pageSource(of: bundleID, notes: &notes)
+        }
+        treeSize.withLock { $0 = page.size }
 
         var screenshot: CapturedScreenshot?
         if includeScreenshot {
-            screenshot = try await takeScreenshot(notes: &notes)
-        }
-        let size: Size
-        if let configured = configuration.screenSize {
-            size = configured
-        } else if let learned = learnedSize.withLock({ $0 }) {
-            size = learned
-        } else {
-            _ = try await takeScreenshot(notes: &notes)
-            guard let learned = learnedSize.withLock({ $0 }) else {
-                throw LoopCtrlError.missingField(method: LoopCtrlAPI.Method.screenshot, field: LoopCtrlAPI.Screenshot.pointWidth)
-            }
-            notes.append("screen size \(learned.width)x\(learned.height) pt learned from a screenshot")
-            size = learned
+            screenshot = try await takeScreenshot(notes: &notes).0
         }
         return RunnerObservation(
-            source: source,
+            source: page.source,
             appBundleId: bundleID,
             appName: reportedName ?? configuration.appNames[bundleID],
-            screenSize: size,
-            keyboardVisible: keyboardVisible,
+            screenSize: page.size,
+            keyboardVisible: page.keyboardVisible,
             orientation: orientation,
             screenshot: screenshot,
             notes: notes,
@@ -130,16 +131,49 @@ public final class LoopCtrlRunner: PhoneRunner {
     }
 
     /// The Live view's screenshot: the `screenshot` call only (no `device_info`, no
-    /// `page_source`). The screen size it may teach is learned as usual.
+    /// `page_source`).
     public func viewerScreenshot() async throws -> CapturedScreenshot? {
         var notes: [String] = []
-        return try await takeScreenshot(notes: &notes)
+        return try await takeScreenshot(notes: &notes).0
     }
 
-    private func pageSource(notes: inout [String]) async throws -> (String, Bool) {
+    /// `reset`. When it fails there is no look: the next tree could be cut with a size that is
+    /// not the screen's, and nothing in it would say that half of the screen is missing.
+    private func forgetSize() async throws {
+        _ = try await client.result(LoopCtrlAPI.Method.reset)
+    }
+
+    /// The size of the app in the tree's first line, `Application, …, {{0, 0}, {w, h}}`, read by
+    /// the core's own parser. `nil` when that line is something else or its frame is no screen.
+    static func appSize(_ source: String) -> Size? {
+        guard let first = source.split(separator: "\n", maxSplits: 1).first else { return nil }
+        let line = RunnerSnapshot(source: String(first), appBundleId: "", appName: nil, size: Size(width: 0, height: 0),
+                                  keyboardVisible: false, orientation: .portrait, screenshot: nil)
+        guard let root = try? parseRunnerTextToScreen(snapshot: line).root, root.role == .application,
+              root.frame.x == 0, root.frame.y == 0 else { return nil }
+        return screenSize(root.frame.width, root.frame.height)
+    }
+
+    /// Longest side of a screen this adapter believes, in points. The largest iPad has 1,376.
+    static let longestSide = 5_000.0
+
+    private static func screenSize(_ width: Double, _ height: Double) -> Size? {
+        let sides = 1...longestSide
+        return sides.contains(width) && sides.contains(height) ? Size(width: width, height: height) : nil
+    }
+
+    private struct Page {
+        var source: String
+        var keyboardVisible: Bool
+        var size: Size
+    }
+
+    /// The tree of `app`. By its id: read as "whatever is in front", it could be the tree of an
+    /// app that came to the front since `device_info`, under the name of the one before.
+    private func pageSource(of app: String, notes: inout [String]) async throws -> Page {
         typealias K = LoopCtrlAPI.PageSource
         let method = LoopCtrlAPI.Method.pageSource
-        let page = try await client.result(method, LoopCtrlAPI.pageSourceParams)
+        let page = try await client.result(method, LoopCtrlAPI.pageSourceParams(app: app))
         guard let sourceValue = page[K.source] else {
             throw LoopCtrlError.missingField(method: method, field: K.source)
         }
@@ -158,15 +192,25 @@ public final class LoopCtrlRunner: PhoneRunner {
         case let other?:
             throw LoopCtrlError.unexpectedValue(method: method, field: K.format, found: Self.short(other))
         }
+        let size: Size
+        if let said = Self.appSize(source) ?? configuration.screenSize {
+            size = said
+        } else {
+            guard let seen = try await takeScreenshot(notes: &notes).1 else {
+                throw LoopCtrlError.missingField(method: LoopCtrlAPI.Method.screenshot, field: LoopCtrlAPI.Screenshot.pointWidth)
+            }
+            notes.append("page_source: the first line gives no screen size; \(seen.width)x\(seen.height) pt taken from a screenshot")
+            size = seen
+        }
         if let visible = page[K.keyboard]?[K.keyboardVisible]?.boolValue {
-            return (source, visible)
+            return Page(source: source, keyboardVisible: visible, size: size)
         }
         let sniffed = source.split(separator: "\n").contains {
             $0.drop(while: { $0 == " " }).hasPrefix(LoopCtrlAPI.keyboardLinePrefix)
         }
         let found = page[K.keyboard].map(Self.short) ?? "absent"
         notes.append("page_source: '\(K.keyboard).\(K.keyboardVisible)' unavailable (\(K.keyboard): \(found)); keyboard \(sniffed ? "visible" : "hidden") judged from the tree")
-        return (source, sniffed)
+        return Page(source: source, keyboardVisible: sniffed, size: size)
     }
 
     private struct Info {
@@ -245,7 +289,8 @@ public final class LoopCtrlRunner: PhoneRunner {
         return Info(bundleID: bundleID, name: name, orientation: orientation, locked: locked)
     }
 
-    private func takeScreenshot(notes: inout [String]) async throws -> CapturedScreenshot {
+    /// The picture and, when it says one, the screen's size in points.
+    private func takeScreenshot(notes: inout [String]) async throws -> (CapturedScreenshot, Size?) {
         typealias K = LoopCtrlAPI.Screenshot
         let method = LoopCtrlAPI.Method.screenshot
         let shot = try await client.result(method)
@@ -261,11 +306,13 @@ public final class LoopCtrlRunner: PhoneRunner {
             throw LoopCtrlError.missingField(method: method, field: K.pixelWidth)
         }
         let scale = shot[K.scale]?.numberValue
-        if let w = shot[K.pointWidth]?.numberValue, let h = shot[K.pointHeight]?.numberValue, w > 0, h > 0 {
-            learnedSize.withLock { $0 = Size(width: w, height: h) }
-        } else if let scale, scale > 0 {
+        var size: Size?
+        if let w = shot[K.pointWidth]?.numberValue, let h = shot[K.pointHeight]?.numberValue {
+            size = Self.screenSize(w, h)
+        }
+        if size == nil, let scale, scale > 0 {
             // Point equals pixel divided by scale [readme: SKILL.md].
-            learnedSize.withLock { $0 = Size(width: Double(pixelWidth) / scale, height: Double(pixelHeight) / scale) }
+            size = Self.screenSize(Double(pixelWidth) / scale, Double(pixelHeight) / scale)
             notes.append("screenshot: no point size; derived from pixels / scale")
         }
         let mimeType: String
@@ -280,22 +327,39 @@ public final class LoopCtrlRunner: PhoneRunner {
             }
             mimeType = sniffed
         }
-        return CapturedScreenshot(data: data, mimeType: mimeType, pixelWidth: pixelWidth, pixelHeight: pixelHeight, scale: scale)
+        return (CapturedScreenshot(data: data, mimeType: mimeType, pixelWidth: pixelWidth, pixelHeight: pixelHeight, scale: scale), size)
     }
 
     // MARK: - Commands
 
     public func perform(_ command: RunnerCommand) async throws -> RunnerResult {
         let (method, params, extra) = Self.request(for: command, launch: configuration.launchStrategy)
-        switch try await client.call(method, params, extraTimeout: extra, isCommand: true) {
+        let reply: RPCReply
+        do {
+            reply = try await client.call(method, params, extraTimeout: extra, isCommand: true)
+        } catch let error as LoopCtrlError {
+            // Refused before it was looked at: nothing happened. Any other error may be the
+            // answer that got lost, not the command.
+            if case .authenticationRequired = error { throw CommandNotSent(error) }
+            throw error
+        }
+        switch reply {
         case .result:
             // Success is a result dictionary (usually with `message`) [source].
             return RunnerResult(ok: true, error: nil)
         case .failure(let code, let message):
             let text = "\(message) (\(method) error \(code))"
             let lowered = message.lowercased()
-            if LoopCtrlAPI.lockedRefusalWords.contains(where: lowered.contains) {
+            // The words alone are not enough: a refusal can mention a lock as one of several
+            // reasons ("... or the device may be locked"), or contain them in "blocked". Taken
+            // for a lock, it cost no step and no failure, and the same command was sent for ten
+            // minutes. A runner that cannot say whether the phone is locked is believed.
+            if LoopCtrlAPI.lockedRefusalWords.contains(where: lowered.contains), (try? await lockState()) != .unlocked {
                 return .deviceLocked(text)
+            }
+            // The runner stopped waiting for its own gesture or typing: it may go on.
+            if LoopCtrlAPI.timeoutWords.contains(where: lowered.contains) {
+                return .unanswered(text)
             }
             return RunnerResult(ok: false, error: text)
         }

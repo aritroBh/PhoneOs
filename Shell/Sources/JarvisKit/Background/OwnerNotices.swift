@@ -9,6 +9,24 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     case needsYourOK = "jarvis.needs-your-ok"
     /// iOS suspended Jarvis in the middle of a run.
     case interrupted = "jarvis.interrupted"
+    /// How a run ended while another app was in front or the phone was locked: iOS may drop what
+    /// the Live Activity is told from there, its end included.
+    case done = "jarvis.done"
+    case stopped = "jarvis.stopped"
+    case failed = "jarvis.failed"
+
+    /// The ones that tell of an end.
+    static let ends: [OwnerNotice] = [.done, .stopped, .failed]
+
+    /// `nil` for a run that goes on.
+    static func end(_ phase: RunActivityState.Phase) -> OwnerNotice? {
+        switch phase {
+        case .working, .needsOK, .needsUnlock: nil
+        case .done: .done
+        case .stopped: .stopped
+        case .failed: .failed
+        }
+    }
 
     /// The notification's identifier: a second one replaces the first.
     public var identifier: String { rawValue }
@@ -17,8 +35,14 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
         switch self {
         case .needsYourOK: "Jarvis needs your OK."
         case .interrupted: "Jarvis was interrupted. Open it to go on."
+        case .done: "Jarvis is done."
+        case .stopped: "Jarvis stopped."
+        case .failed: "Jarvis could not finish."
         }
     }
+
+    /// The owner stops a run themselves: they need to see that it worked, not to be called.
+    public var makesSound: Bool { self != .stopped }
 }
 
 /// The system's notifications. The app's adapter is `UNUserNotificationCenter`; it posts

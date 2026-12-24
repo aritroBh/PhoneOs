@@ -23,10 +23,15 @@ final class JarvisRunnerServeTests: XCTestCase {
     }
 
     /// Nobody reads this test's result, and an issue XCTest records for one failed call must not
-    /// end the serving or pile up over days. Its text can quote the screen, so only its type is
-    /// logged.
+    /// end the serving or pile up over days. One thing it can say matters: that iOS took the
+    /// permission away. Its text can quote the screen, so only its type is logged.
     override func record(_ issue: XCTIssue) {
-        NSLog("JarvisRunner: XCTest reported an issue (type %ld)", issue.type.rawValue)
+        let permission = JarvisRunnerStart.permission
+        permission.heard(issue.compactDescription)
+        if let details = issue.detailedDescription { permission.heard(details) }
+        if let error = issue.associatedError { permission.heard(String(describing: error)) }
+        NSLog("JarvisRunner: XCTest reported an issue (type %ld)%@", issue.type.rawValue,
+              permission.isMissing ? "; the permission is missing" : "")
     }
 
     /// Where the key is kept until the next start: this app's own Keychain. Not when Xcode
@@ -50,7 +55,8 @@ final class JarvisRunnerServeTests: XCTestCase {
         // Serve for days; the process is stopped from outside.
         executionTimeAllowance = 7 * 24 * 60 * 60
 
-        let runner = XCUITestPhoneRunner()
+        let permission = JarvisRunnerStart.permission
+        let runner = XCUITestPhoneRunner(permission: permission)
         let screen = JarvisRunnerStart.screen
         let secrets = Self.secrets
         NSLog("JarvisRunner: the test has begun, started by %@", secrets == nil ? "Xcode" : "itself")
@@ -61,6 +67,7 @@ final class JarvisRunnerServeTests: XCTestCase {
             port: NWRunnerPort(),
             opener: XCUITestJarvisOpener(runner: runner),
             secrets: secrets,
+            permission: permission,
             random: SystemRunnerRandom(),
             onState: { state in
                 NSLog("JarvisRunner: %@", state.title)
@@ -69,7 +76,8 @@ final class JarvisRunnerServeTests: XCTestCase {
             onEvent: { event in
                 // Kinds and reasons only: never the key, a tree, typed text or a URL.
                 NSLog("JarvisRunner: %@", String(describing: event))
-            }
+            },
+            startedMs: ProcessorTime.processStartedMs()
         )
         screen.openJarvis = { Task { await host.openJarvis() } }
 

@@ -23,6 +23,8 @@ fn viewer() -> std::sync::Arc<JarvisViewer> {
             bundle_id: SETTINGS.to_owned(),
             name: "Settings".to_owned(),
         }],
+        own_apps: vec![],
+        rules: None,
     })
     .unwrap()
 }
@@ -53,9 +55,11 @@ fn a_session_forwarded_one_call_per_update() {
     let t = v.timeline().unwrap();
     assert_eq!(t.task_id, "t1");
     assert_eq!(t.steps.len(), 2, "{:?}", t.steps);
-    assert_eq!(t.steps[0].caption, "Tap \u{201C}Wi-Fi\u{201D}");
+    // The tapped row, by its words, as the core lists it. Before (VIEW-1): the text under the
+    // point.
+    assert_eq!(t.steps[0].caption, "Tap \u{201C}Wi-Fi, HomeNet\u{201D}");
     assert!(matches!(t.steps[0].gesture, CoreViewerGesture::Tap { .. }));
-    assert_eq!(t.steps[0].target.as_ref().unwrap().role, "StaticText");
+    assert_eq!(t.steps[0].target.as_ref().unwrap().role, "Cell");
     assert_eq!(
         t.steps[1].caption, "Tap",
         "a runner-text screen has no wireframe"
@@ -115,6 +119,8 @@ fn a_session_forwarded_one_call_per_update() {
             max_steps: 200,
             frames_enabled: false,
             known_apps: vec![],
+            own_apps: vec![],
+            rules: None,
         },
     )
     .unwrap();
@@ -126,6 +132,8 @@ fn a_session_forwarded_one_call_per_update() {
             max_steps: 1,
             frames_enabled: false,
             known_apps: vec![],
+            own_apps: vec![],
+            rules: None,
         },
     );
     assert!(matches!(bad, Err(JarvisError::InvalidJson { .. })));
@@ -175,7 +183,7 @@ fn scene_and_replay_records() {
     assert_eq!(s.phase, CoreCursorPhase::Resting);
     assert_eq!(
         s.accessibility_value,
-        "Tap \u{201C}Wi-Fi\u{201D}, Step 1 of 2"
+        "Tap \u{201C}Wi-Fi, HomeNet\u{201D}, Step 1 of 2"
     );
     assert!(s.target_in_view.is_some());
     let status = v

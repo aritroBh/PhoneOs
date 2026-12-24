@@ -12,7 +12,6 @@ Shell/
 │                                JarvisUITests, runner JarvisRunner; schemes Jarvis, JarvisRunner
 ├─ scripts/bootstrap.sh          builds the Rust library, generates the bindings
 ├─ Sources/
-│  ├─ JarvisCoreMissing/         stand-in whose #error says "run bootstrap.sh"
 │  ├─ JarvisCore/                generated JarvisCore.swift          (gitignored)
 │  └─ JarvisKit/
 │     ├─ Driver/                 SessionDriver, IORace, DriverUpdate, DriverConfiguration,
@@ -29,28 +28,40 @@ Shell/
 │     │                          ModelDownloadSession), LocalModelRuntime + LocalModelProvider,
 │     │                          LocalModelEngine, PhoneModels, GuidedSchema
 │     ├─ Store/                  MemoryPersisting, FileMemoryStore, ScreenshotStore, StoredFile
-│     │                          (StoredFileRead: missing / unreadable / damaged)
+│     │                          (StoredFileRead: missing / unreadable / damaged), FileSwap
+│     ├─ Backup/                 BackupService (make, open, preview, restore), BackupRestore (the
+│     │                          sheet's steps), BackupSettings, BackupHistory, BackupForm,
+│     │                          BackupFile, BackupText
 │     ├─ Tools/                  ToolHost, ToolRegistry, ToolSpecs, SampleTools
+│     │  └─ Native/              NativeToolkit (the owner's connections and what each offers),
+│     │                          NativePorts + InMemoryNativePhone, one file per group of tools,
+│     │                          PhoneClock, ShortcutTools (ShortcutRunner, ShortcutReturns),
+│     │                          Connections, ConnectionNotice, ToolWording
 │     ├─ Support/                JSONValue, HTTPTransport, SessionConfigBuilder
 │     ├─ QA/                     PromptScreen, ScriptedModel (+ ElementQuery, ScriptStep),
 │     │                          Transcript + RecordingModel, FormCaptureServer, DemoPhone,
-│     │                          ScriptedModels
+│     │                          ScriptedModels, SetupFixture, NativeToolsDemo,
+│     │                          ExampleBackup
 │     ├─ Skills/                 SkillLibrary (+ SkillDraft, SkillRoute, SkillCandidate, SkillSeeds),
 │     │                          CoreErrorMessage
 │     ├─ Workflows/              WorkflowLibrary (+ AskRoute, LocalTime, WorkflowSeeds), WorkflowDraft
 │     │                          (TriggerDraft, StepDraft, WorkflowField), WorkflowRunner,
-│     │                          WorkflowScheduler
+│     │                          WorkflowScheduler, NextRunText, ExternalAnswer
+│     ├─ Readiness/              ReadinessCheck, ReadinessList + ReadinessReport, the checks (RunnerCheck,
+│     │                          ModelCheck, PhoneChecks, Installation), SetupService + SetupProgress,
+│     │                          SetupText, SetupGuide, TryIt
 │     ├─ Remote/                 RemoteControlService, RemotePorts (SecretStore, RandomSource,
 │     │                          RemoteTransport, Redacted), InMemoryRemoteTransport + InProcessRemote,
 │     │                          RemoteAuditLog
 │     └─ App/                    JarvisSettings (+ Codable mirrors), SettingsStore, SettingsGate, TaskHistory,
-│                                MemorySnapshot, HumanPromptBroker, LiveRun, JarvisCoordinator,
+│                                MemorySnapshot, HumanPromptBroker, LiveRun, RunCovers, JarvisCoordinator,
 │                                TaskCenter, ModelBackendFactory, ConnectionProbe, AwayMode, AppAccess
 ├─ App/                          Apple-only, outside Sources/ (never in the Linux build)
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
 │  │                             (Keychain, SecRandomCopyBytes, NWListener, notifications,
 │  │                             background downloads, FoundationModels)
-│  ├─ JarvisActivity/            the extension: Live Activity, controls, Lock Screen widget
+│  ├─ JarvisActivity/            the extension: Live Activity, a timer's countdown, controls,
+│  │                             Lock Screen widget
 │  ├─ JarvisShared/              what the app and the extension both compile
 │  └─ JarvisUITests/             Runner/ (XCUITestPhoneRunner), Support/ (QA harness), tests
 ├─ Tests/JarvisKitTests/         swift-testing; drives the real Rust core
@@ -87,9 +98,8 @@ target links `Generated/lib/libjarvis_core_ffi.a` with `-L<abs path>` (an `unsaf
 setting) plus `linkedLibrary("jarvis_core_ffi")`. The `-L` flag is unsafe, so this path is for
 development and testing only. Only the `.a` file is in that directory, so the link is static.
 
-If the generated files are missing, the manifest compiles `Sources/JarvisCoreMissing`
-instead. `swift build` then fails with:
-`error: JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh …`.
+If the generated files are missing, the manifest itself stops, and `swift build` and Xcode say:
+`JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh, then build again.`
 
 ### On CI
 
@@ -108,16 +118,17 @@ with the code before the crashing call. It also refuses one source pattern befor
   (`freed pointer was not the last allocation`). Linux (Swift 6.4) does not show it. Take an
   optional and do the default in the body, as `WorkflowRunner`'s `sleep` does.
 
-## Bootstrap and test on a Mac (untested: written on Linux)
+## Bootstrap and test on a Mac
 
 ```sh
 cd Shell
-scripts/bootstrap.sh                 # host static lib + core/jarvis-ffi/scripts/build-xcframework.sh
-JARVIS_LINK=host swift test          # tests on macOS link the host static library
+scripts/bootstrap.sh                 # runs core/jarvis-ffi/scripts/build-xcframework.sh
+swift test                           # or scripts/host-test.sh, what CI runs
 ```
 
-- `bootstrap.sh` on macOS also runs `core/jarvis-ffi/scripts/build-xcframework.sh`. That
-  script needs Xcode and the Rust targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+- `bootstrap.sh` on macOS runs `core/jarvis-ffi/scripts/build-xcframework.sh`. That script
+  needs Xcode and the Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim` and
+  `aarch64-apple-darwin`.
   Bootstrap installs the result as **`Shell/Frameworks/JarvisCoreFFI.xcframework`**. It is
   renamed from `JarvisCore.xcframework` so the binary target is named after the C module it
   provides and does not clash with the Swift target `JarvisCore`. The Swift bindings are
@@ -125,8 +136,10 @@ JARVIS_LINK=host swift test          # tests on macOS link the host static libra
 - On Apple hosts, `Package.swift` uses `.binaryTarget(name: "JarvisCoreFFI", path:
   "Frameworks/JarvisCoreFFI.xcframework")` by default, with no unsafe flags. An app target
   that adds `Shell` as a local package gets the iOS device and simulator slices from it.
-- The xcframework has iOS slices only. `swift build` / `swift test` for macOS therefore
-  need `JARVIS_LINK=host`, which selects the Linux-style host static library path.
+- The xcframework has a macOS slice too, so `swift build` and `swift test` need nothing else.
+  `JARVIS_LINK=host`, set for `bootstrap.sh` and for `swift test` alike, takes the way Linux
+  takes: one host library, built in less time. Each of the two ways takes away the library the
+  other one left, so tests never answer for an older core.
 - Platforms: iOS 26, macOS 15. `Synchronization.Mutex` needs iOS 18 / macOS 15.
 
 ## Protocols (the injection points)
@@ -139,7 +152,8 @@ JARVIS_LINK=host swift test          # tests on macOS link the host static libra
 | `ModelTransferring` | `start(_:)`, `stop(model:run:)`, `running()`, `events()` for pieces of model files | `ModelDownloadSession` over a `URLSession` (the app's is a background one) |
 | `ModelStorage`, `ModelNetworkReading`, `ModelMemoryReading` | free space; the kind of network and its changes; memory iOS still allows | `VolumeStorage`; `PhoneNetwork`, `ProcessMemory` (app) |
 | `AppleModelSource` | `availability()`, `makeProvider()` | `AppleModel` (app) |
-| `ToolHost` | `toolSpecs()`, `execute(ToolCall) -> ToolResult` (non-throwing) | `ToolRegistry` (+ `SampleTools.clock_now`, `echo`) |
+| `ToolHost` | `toolSpecs()`, `execute(ToolCall) -> ToolResult` (non-throwing) | `ToolRegistry` (+ `SampleTools.clock_now`, `echo`), `NativeToolkit.host` |
+| `CalendarPort`, `RemindersPort`, `ContactsPort`, `AlarmsPort`, `MusicPort`, `LocationPort`, `DevicePort`, `LinkOpener`, `PermissionPort` | what the native tools need from the phone (`NativePorts.swift`) | `InMemoryNativePhone`; `NativeToolAdapters` (app) |
 | `HumanGate` | `confirm(ConfirmRequest) -> Bool`, `answer(String) -> String` | `HumanPromptBroker` (the app's sheets), `QAOwner` (UI tests) |
 | `MemoryPersisting` | `save(String)` | `FileMemoryStore` |
 | `MonotonicClock` | `nowMs() -> UInt64` | `SystemMonotonicClock` (named so it does not shadow `Swift.Clock`) |
@@ -234,11 +248,13 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   unchanged, and a file it refuses as a whole (not JSON, newer schema) is renamed to
   `skills.json.corrupt-<ms>` and reported, never deleted; if it cannot be renamed, saving is
   blocked. API: `skills`, `skill(id:)`, `loadIssues`, `save(SkillDraft)` (new drafts become
-  Written skills with an id from the name; `{slot}`s in the phrases become parameters),
+  Written skills with an id from the name; `{slot}`s in the phrases become parameters, and one
+  that no phrase holds any more goes),
   `setEnabled`, `remove`, `recordRun`, `promote(flowId:memoryJSON:name:)`, `route(text)`,
   `context(for:values:)`, `context(skillId:values:)`, `taskText(skillId:values:)`, and
-  `learnedFlowID(forTask:memoryJSON:flowIDs:)` (which flow a finished task would replay, decided
-  by the core: each flow is promoted into a scratch store and the task is matched against it).
+  `learnedFlowIDs(forTasks:memoryJSON:flowIDs:)` (which flow each finished task would replay,
+  decided by the core's `learnedFlows`: each flow is matched as the skill it would become, and the
+  memory is read once for all tasks; still not for the main thread).
 - **Errors**: `CoreErrorMessage` matches the generated `JarvisError` (it is `public`; the
   generator prints `public` and `enum JarvisError` on separate lines) and gives the case name
   and the core's words; remote cases get fixed texts that echo no input.
@@ -254,12 +270,16 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `JarvisSettings.awayAcknowledged`), dims to 0 after saving the brightness and the idle-timer
   setting, restores them on exit, on leaving the foreground and on terminate, re-dims on return;
   double exits never write 0. `AwayModeCopy` holds the owner-facing costs (PLAN §3.1).
-  No wake word is built and nothing claims one.
+- **Voice** (`Voice/`): `VoiceService` runs the core's `JarvisVoice`; `KeywordWakeWord` gives the
+  microphone's sound to the core's keyword engine and the speech recogniser what follows a
+  detection; `MicrophoneRoute` decides who gets which piece of sound (one tap, one owner). All
+  three run on Linux with recorded sound (`WakeWordRecordingTests`); the rules are in
+  `docs/ARCHITECTURE.md`, "Voice".
 - **`AppAccessCatalog.make`** (`App/AppAccess.swift`): one row per app from the trust list, the
   known apps and the tools that declare an app. Screen = not denied (by the owner or the core's
   `deniedApps`); app actions = registered `.shortcut` tools for the app; direct = registered
-  `.native` tools for the app. With today's registry (`clock_now` only, no app) every app is
-  screen-only.
+  `.native` tools for the app. The tools are those of the groups the owner has on in
+  Connections and iOS allows; with none on, every app is screen-only.
 
 ## TaskCenter, workflows, remote control (JarvisKit side, Linux-tested)
 
@@ -275,13 +295,16 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `SkillLibrary` (atomic, protected, damaged entries kept, a refused file set aside), sharing
   the live `JarvisSkills` for warnings and runs (lock order: workflows, then skills).
   `save(WorkflowDraft)`, `setEnabled`, `remove`, `recordRun`, `warnings(for:)`,
-  `forExternal(key:)`, `find(key)` (key, id, then name), `due(at:windowMinutes:)`,
+  `forExternal(key:)`, `find(key)` (key, name, then id; only workflows that are on),
+  `due(at:windowMinutes:)`,
   `minutesUntilNextRun(of:at:)`, `catalog`, and `resolve(text) -> AskRoute` over
   `resolveUtterance` (Ask no longer calls `matchTask` directly). `WorkflowField` routes a core
-  message (`name`, `trigger…`, `steps[i]…`) to its place on the form.
+  message (`name`, `trigger…`, `steps[i]…`) to its place on the form. A draft may hold values
+  of a skill chosen earlier; saving (and `warnings`) leaves out those the chosen skill does not take.
 - **`WorkflowRunner`** (main actor): drives one `JarvisWorkflowRun` — `startSession` →
   `TaskCenter.run` (origin `.workflow`), `askOwner` → the broker's yes/no prompt
-  (`HumanPrompt.yesNo`), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
+  (`HumanPrompt.yesNo`; at most `askLimit`, as a question inside a task, then `notAnswered` and
+  the run stops), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
   monotonic clock, `finished` → `recordRun` plus an Activity entry (`TaskRecord.isWorkflow`,
   `sessionIds`; sessions carry `workflowRunId`). A second start is refused with the running
   workflow's name; `cancel()` stops the session, withdraws a question, ends a wait.
@@ -296,7 +319,10 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   the clocks go forward inside it, it is widened on the wall clock by the skipped minutes, so a
   02:30 schedule on the spring-forward night fires once at the first check after the gap
   (03:00…03:14), never twice; minutes that ended before the
-  workflow was saved are skipped; while something runs it waits for the next check. iOS does
+  workflow was saved are skipped; while something runs it waits for the next check. A workflow
+  that something else starts in its minute (`heard` gets every start: an automation, a
+  phrase, Run now, a paired device) has had that minute's run, and an automation that comes
+  just after the schedule started it is told so (`externalRefusal`). iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from
   a Shortcuts automation calling `RunJarvisWorkflowIntent`.
 - **`RemoteControlService`** (main actor) over `JarvisRemoteHub`: every hub call goes through
@@ -390,6 +416,12 @@ the wireframe ("Outline of the screen" / "Outline, less certain") or "No picture
 of this screen". Nothing of it reaches the encoded timeline, the history or a paired device
 (tested in `ApprovalPreviewTests`).
 
+The sheet comes up over the run view, with Approve where a finger on its way to Stop lands. So
+Approve can be used only 0.7 s after it appeared (`strayTapGuard`, `Theme.strayTapWait`), and
+Decline at once. The same holds for Yes to a workflow's question, and for New task and Run
+again, which take Stop's place when a run ends, and for the answers to a question of another
+phone.
+
 ## SessionDriver
 
 `SessionDriver` is an actor. `init(config:task:memoryJSON:dependencies:configuration:)`
@@ -405,8 +437,8 @@ start and the memory file stays as it is (`JarvisCoordinator.startDriver`). `run
 | `awaitUnlock` | `OwnerAttention.awaitUnlock` once per wait, then every `unlockPollInterval` `runner.lockState()` | `tick` (locked), `deviceUnlocked`, or a fresh observation when the runner cannot tell | a failed poll is an `ioFailed` update and the observation answers |
 | `infer`, `callTool`, `confirm`, `askUser` while the runner reports a lock (`lockWatchInterval`) | the wait is abandoned | `deviceLocked` (`.lockDetected` update) | (none) |
 | `infer` | `model.generate` | `modelOutput` | `modelFailed(error:)` |
-| `act` | `runner.perform` | `actResult` | `actResult(.unanswered(…))`: it may have happened, so the core neither calls it a failed step nor learns from the session |
-| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …)` (timeout; the text says that it may have happened) |
+| `act` | `runner.perform` | `actResult` | `actResult(.unanswered(…))`: it may have happened, so the core neither calls it a failed step nor learns from the session; a plain failure only when the error says that nothing was sent (`CommandNotSent`) |
+| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …, unanswered: true)` (timeout: it may have happened) |
 | `confirm` | `human.decide` (review pass 35: `confirm` plus where it was answered; a gate that only implements `confirm` is not the phone) | `userDecision(approved:byPhone:)` | `userDecision(approved: false, byPhone: false)` |
 | `askUser` | `human.answer` | `userAnswer(text:)` | `cancel`, `endReason = .noAnswer` |
 | any, on `cancel()` / task cancellation | the IO in flight is abandoned at once | `cancel` | (none) |
@@ -498,7 +530,7 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   becomes active) restarts a transport whose status is failed. Notifications
   (`UnlockNotifier`, `UserNotificationWorkflowNotifier`) never ask for permission: `AppModel`
   asks in the foreground when the owner turns on remote control, saves a workflow with a
-  Notify step or starts a task, reads the state when the app becomes active
+  Notify step, starts a task by touch or taps the button in Setup, reads the state when the app becomes active
   (`notificationAccess`), and Control shows one line when notifications are denied. In playground mode the
   Playground tab replaces Workflows (a sixth tab would go behind "More"); Workflows is then a
   row in Control. Also: the run view (what Jarvis sees, step timeline, Stop, "Using skill"),
@@ -512,7 +544,13 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-damaged-skills` / `-jarvis-seed-ambiguous-skills` (write `SkillSeeds.damaged`
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
-  `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process).
+  `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process),
+  `-jarvis-seed-connections` (playground: Connections as after some use,
+  `NativeToolsDemo.connections`), `-jarvis-real-connections` (playground: the native tools reach
+  the simulator's own calendar and the rest instead of a phone in memory),
+  `-jarvis-setup <name>` (playground: what the setup finds, `SetupFixture`; nothing is missing
+  without it), `-jarvis-first-run` (the first run comes up; starts with `-jarvis-playground` or
+  `-jarvis-reset` go past it otherwise).
   In playground mode remote control uses the in-memory transport and secret store: UI tests
   never touch the network or the Keychain.
 - The model backend is chosen in one place: `ModelBackendKind` / `ModelBackendFactory`.
@@ -532,10 +570,12 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   so a stale notify state cannot hold a run in its unlock wait. Every change of the readings
   goes into the notes and `lockSignalHistory` (every reading with
   `noteLockSignalsEveryObservation`, on in the lock test). After every command the runner
-  reads the notify state again (cheap, no snapshot): a command that "succeeded" while the
-  phone locked under it is reported as `RunnerFailure.deviceLocked`
-  (`RunnerResult.checkedAfterCommand`), so the core does not trust it and looks again after
-  the unlock; live runs wrap `LoopCtrlRunner` in `LockCheckingRunner` for the same check over
+  reads the notify state again (cheap, no snapshot): a command that failed on a phone that is
+  locked now is reported as `RunnerFailure.deviceLocked` (`RunnerResult.checkedAfterCommand`),
+  so the core waits for the unlock and decides again. One that was carried out stays carried
+  out (until 2026-12-24 it was reported as refused too, and was sent a second time after the
+  unlock): the look after it meets the lock, and the model is told that the result could not
+  be checked. Live runs wrap `LoopCtrlRunner` in `LockCheckingRunner` for the same check over
   `device_info`, which also reads the lock state *before* each command (not waits): model
   inference sits between the observation and the command, so when the phone locked meanwhile
   the command is not sent and the result is the runner's locked refusal
@@ -549,16 +589,41 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   and page cue lines, and `ScreenContractTests` pins all of it against the real core's prompt.
   A confirmation for an icon the core cannot name (`FirstUse`, app `com.apple.springboard`)
   is worded by `ConfirmationWording` ("Open "Weather" from the Home Screen?").
+- How the app stays quick with years of use in its files:
+  - `AppModel` is `@Observable`: a view is drawn again when a property it read was set, and only
+    then. A property is set only when its value is another one (`update`); what a view gets from a
+    function of the model must come from its properties. `AppModelSourceTests` looks for the two
+    words that would draw every view.
+  - Nothing is drawn in the background (`sceneIsVisible`): the run (`RunScreen`), workflows,
+    remote control, downloads and finished tasks are taken in and shown in one go on the way back.
+    New features that report often do the same.
+  - What lists show is worked out off the main thread when the files changed (`ScreenNews`,
+    `ActivityList`, `AppDirectory`, `PromotableTasks`), never while drawing. What is kept in memory
+    goes when its file or store changes; for the history that is the file's stamp (`TaskLedger`).
+  - A list that grows with use is a `LongList`.
+  - Files for measuring: `HeavyUse` (`-jarvis-seed-heavy`: 5,000 past tasks, 200 skills, 200
+    routines, 100 workflows). `HeavyUseTests` and `RunScreenTests` count reads and drawings on
+    every host; `tools/app-on-linux/run.sh` compiles the real app model on Linux and fails when
+    its screens are drawn more often; `SpeedUITests` (`ios27.yml`) measures launch, lists and
+    typing on the simulator ("Measured" in the summary).
 - Pictures of every screen: `ScreenGalleryUITests` walks through the lists in
   `ScreenGalleryScreens.swift` (one line per screen, sheet or state; `GalleryStep` explains the
   steps) three times, at the normal text size, at the largest one, and with Bold Text and
   Increase Contrast, and checks what is on each: Xcode's accessibility audit and the rules in
   `ScreenChecks` (a name, 44 points, nothing past the edge or on top of something else).
   Launch arguments put the app into states that are hard to reach (`GalleryStates`). The
-  `gallery` workflow runs it on a large iPhone with iOS 27 and on an iPhone SE with iOS 26
-  whenever something on the screens can have changed. Its artifact `gallery-<run>-large` or
-  `-small` holds `contact-sheet.html` (all pictures on one page, opens anywhere),
-  `gallery/<screen>.<page>.<look>.png` and `gallery-checks.txt`.
+  `ios27` workflow runs it on a large iPhone with iOS 27 (artifact `gallery-<run>-large`), the
+  `gallery` workflow at the normal text size on an iPhone SE with iOS 26 (`gallery-<run>-small`).
+  Each artifact holds `contact-sheet.html` (all pictures on one page, opens anywhere),
+  `gallery/<screen>.<page>.<look>.png`, `gallery-checks.txt` and `gallery-reading.txt` (what
+  VoiceOver says on each screen, in its order).
+- A run that starts while a sheet is open (a schedule, a paired device, Siri, "Hey Jarvis"): iOS
+  shows the run view only when the sheet is gone. `.runBehindSheet()` on the sheet's content puts a
+  bar with Stop at its foot and brings Jarvis's questions up over it.
+- What the screens do when a finger is quick or slips (a second tap on Stop, a swipe on a form):
+  `ScreenBehaviourUITests`. What they show and when a control can be used is decided in JarvisKit
+  where possible (`ActivityList`, `AskSuggestion`, `AskDesk`, `TranscriptDraft`, `LiveRun`) and
+  tested in `ScreenDecisionTests` and `ListsForScreensTests`.
 - Colours, their contrast and the text sizes: `Palette` (JarvisKit; `PaletteTests` computes
   4.5:1 for text and 3:1 for icons and edges) and `Theme` (text styles only, so all text
   follows the phone's setting). The app icon is drawn by `design/icon.py`.
@@ -587,8 +652,10 @@ first device test (spike S1) must confirm the following assumptions:
    envelope (`v, tok, ts, nonce, ct, tag`) is not implemented. A real sealer for the fork
    plugs in through `RequestSealer`. Error code `-32099` is mapped to "pair again" [source].
 3. **Endpoint**: `http://127.0.0.1:8300/rpc` [readme].
-4. **Observation**: `page_source{visible_only: true, max_children: 50}` [readme] returns
-   `source` (text tree) and `format: "text"` [source]. The keyboard comes from
+4. **Observation**: `page_source{visible_only: true, max_children: 50, bundle_id}` [readme]
+   returns `source` (text tree) and `format: "text"` [source]. `bundle_id` is the app that
+   `device_info` named just before: an app that came to the front in between gives an error
+   [source], not its tree under the other's name. The keyboard comes from
    `keyboard.visible` [readme]. When that is missing, the adapter looks for a `Keyboard` line
    in the tree [unverified] and adds a note.
 5. **Foreground app**: from `device_info` → `system.foreground_app` [source: result lists].
@@ -597,9 +664,12 @@ first device test (spike S1) must confirm the following assumptions:
 6. **Orientation**: `device_info.orientation` [readme]. The value strings
    (`portrait`, `landscape_left`, …) are [unverified]. Unknown or missing values become
    portrait, with a note.
-7. **Screen size**: learned once from a screenshot's `point_width/point_height` [source,
-   iCTRL lineage], or from pixels ÷ `scale` [readme]. It can also be configured. The
-   `device_info` size keys were never seen.
+7. **Screen size**: that of the app in the tree's first line, at every look. LoopCtrl keeps a
+   size of its own and cuts a `visible_only` tree with it [source], so `reset` goes before the
+   first look, and when the size has changed (a turned phone) `reset` and a second read. A tree
+   whose first line says no size costs a screenshot (`point_width/point_height` [source, iCTRL
+   lineage], or pixels ÷ `scale` [readme]), unless one is configured. The `device_info` size
+   keys were never seen.
 8. **Screenshot**: base64 `data`, `format`, `pixel_width/pixel_height` [source]. The MIME
    type is taken from the bytes when `format` is absent.
 9. **Units**: `duration` of `long_press`, `drag` and `wait` is assumed to be seconds
@@ -634,8 +704,5 @@ xcframework as a SwiftPM binary target. Clang should find its module map in the
 - `JarvisWorkflowRun` reads skills from the live `JarvisSkills`, but `JarvisWorkflows.due` and
   `nextScheduled` take local time only, so "fired minutes" are the shell's to remember; a
   `due` that returned the scheduled minute would save a second call per workflow.
-- There is no FFI for `intent_key`; `SkillLibrary.learnedFlowID` gets the same answer by
-  promoting flows into a scratch store and matching. An `intentKey(text)` export would be
-  simpler.
 - Set-of-marks drawing is the shell's job (`ScreenshotAnnotator`). No annotator that draws
   exists yet.

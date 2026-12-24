@@ -106,6 +106,10 @@ struct ToolWordingTests {
         for other in ["Run note (text: x)", "Tap \"Run calendar_add\"", "Run ", "Run the Shortcut \"x"] {
             #expect(ToolWording(ConfirmRequest(category: .none, summary: other, app: "")) == nil, "\(other)")
         }
+        // What the Live view says while a tool runs.
+        #expect(OwnerText.caption("Using calendar_add") == "Add to your calendar")
+        #expect(OwnerText.caption("Using shortcut_run:Log water") == "Run the Shortcut “Log water”")
+        #expect(OwnerText.caption("Using clock_now") == "Using clock_now" && OwnerText.caption("Thinking…") == "Thinking…")
         #expect(KnownApps.name(of: "com.apple.shortcuts") == "Shortcuts" && !KnownApps.common.contains { $0.name == "Shortcuts" })
     }
 
@@ -119,5 +123,16 @@ struct ToolWordingTests {
         #expect(ways("Music") == [.screen, .direct])
         #expect(ways("Shortcuts") == [.screen, .appActions])
         #expect(ways("Reminders") == [.screen])
+
+        func words(_ name: String, _ way: AppAccess.Way) -> String? { apps.first { $0.name == name }?.words(for: way) }
+        #expect(words("Calendar", .direct) == "Look at your calendar, add to your calendar, delete from your calendar.")
+        #expect(words("Shortcuts", .appActions) == "Run the Shortcut “Log water”.")
+        #expect(words("Reminders", .direct) == "Off. You can turn Reminders on in Connections.")
+        #expect(words("Calendar", .appActions) == "None for this app." && words("Notes", .direct) == "None for this app.")
+        // On, and iOS does not allow it.
+        var settings = JarvisSettings()
+        settings.connections.set(.reminders, on: true)
+        let stopped = AppAccessCatalog.make(settings: settings, knownApps: KnownApps.common, tools: specs).first { $0.name == "Reminders" }
+        #expect(stopped?.words(for: .direct) == "Stopped by iOS. See Reminders in Connections.")
     }
 }

@@ -4,7 +4,8 @@
 #
 #   scripts/device-build.sh [--skip-bootstrap] [--with-ui-tests] [--out DIR]
 #
-#   --skip-bootstrap    do not rebuild the Rust core / xcframework (reuse Frameworks/)
+#   --skip-bootstrap    do not rebuild the Rust core / xcframework (reuse Frameworks/); without
+#                       it the core is built for the iPhone only (bootstrap.sh, JARVIS_DEVICE_ONLY)
 #   --with-ui-tests     also compile the UI tests (not packed): then every line that only a Mac
 #                       can compile has been compiled
 #   --out DIR           where the .ipa files and logs go (default: Shell/build/device);
@@ -44,7 +45,7 @@ done
 command -v xcodebuild >/dev/null 2>&1 || die "xcodebuild not found. Install Xcode 26 or newer."
 command -v xcodegen >/dev/null 2>&1 || die "xcodegen not found. Install it with: brew install xcodegen"
 
-if [ "$skip_bootstrap" -eq 0 ]; then "$here/bootstrap.sh"; fi
+if [ "$skip_bootstrap" -eq 0 ]; then JARVIS_DEVICE_ONLY=1 "$here/bootstrap.sh"; fi
 [ -d "$shell/Frameworks/JarvisCoreFFI.xcframework" ] \
   || die "Shell/Frameworks/JarvisCoreFFI.xcframework is missing; run without --skip-bootstrap"
 (cd "$shell" && xcodegen generate)
@@ -102,6 +103,9 @@ pack() {
   mkdir -p "$stage/Payload"
   cp -R "$built" "$stage/Payload/"
   app="$stage/Payload/$(basename "$built")"
+  # Xcode 26.6 puts the runner's debug symbols beside the test bundle, whatever
+  # DEBUG_INFORMATION_FORMAT says; a signing tool takes them for an extension.
+  find "$app" -name '*.dSYM' -prune -exec rm -rf {} +
   remove_signatures "$app"
   # Signed from the inside out: the signature of the app covers what is in it.
   if [ "$(basename "$app")" = JarvisRunner-Runner.app ]; then

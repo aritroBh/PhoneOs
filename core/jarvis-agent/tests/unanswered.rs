@@ -75,8 +75,10 @@ fn a_command_that_happened_without_an_answer_is_neither_a_failure_nor_learned() 
     assert_eq!(run.outcome.status, OutcomeStatus::Success);
     assert_eq!(run.outcome.summary, "Wi-Fi is off");
     let told = &run.requests[1].user;
+    // Before: "it may or may not have happened, check the screen". The session has looked
+    // since, and says what the look showed.
     assert!(
-        told.contains("it may or may not have happened, check the screen"),
+        told.contains("no answer from the phone's runner, but the screen shows a change (now in"),
         "{told}"
     );
     assert!(!told.contains("failed"), "{told}");
@@ -175,12 +177,12 @@ fn a_learned_routine_stops_at_an_unanswered_step_and_the_model_goes_on() {
     assert_eq!(steps(&kept), steps(&learned), "{kept}");
 }
 
-#[test]
-fn the_rest_of_an_action_is_not_sent_after_an_unanswered_command() {
-    // Typing with Return: the text went out and no answer came. Return is not pressed.
-    let phone = Phone::new(search_screen(true, None), |cmd, _| match cmd {
+/// Typing with Return: the text went out and no answer came. `arrived`: what the field holds.
+/// Returns the run and how many commands followed the typing.
+fn unanswered_typing(arrived: Option<&'static str>) -> (Run, usize) {
+    let phone = Phone::new(search_screen(true, None), move |cmd, _| match cmd {
         RunnerCommand::TypeText { .. } => {
-            Transition::Unanswered(Some(search_screen(true, Some("bluetooth"))))
+            Transition::Unanswered(Some(search_screen(true, arrived)))
         }
         _ => Transition::Stay,
     });
@@ -209,13 +211,32 @@ fn the_rest_of_an_action_is_not_sent_after_an_unanswered_command() {
         .iter()
         .skip_while(|c| !matches!(c, RunnerCommand::TypeText { .. }))
         .skip(1)
+        .filter(|c| !matches!(c, RunnerCommand::Wait { .. }))
         .count();
-    assert_eq!(after, 0, "{:?}", run.acts);
+    (run, after)
+}
+
+/// Before: with the text in the field too, nothing followed and the model was told that it may
+/// or may not have happened. The look reads the field, so the text is known to be there: what
+/// is left of the step is a Return that goes through its own gate on that screen.
+#[test]
+fn the_rest_of_an_action_is_sent_after_an_unanswered_command_only_when_the_look_shows_it() {
+    let (run, after) = unanswered_typing(Some("bluetooth"));
+    assert_eq!(after, 1, "{:?}", run.acts);
     assert!(
-        run.requests[1]
-            .user
-            .contains("may or may not have happened"),
-        "{}",
-        run.requests[1].user
+        matches!(run.acts.last(), Some(RunnerCommand::PressKey { .. })),
+        "{:?}",
+        run.acts
     );
+    for arrived in [None, Some("blue")] {
+        let (run, after) = unanswered_typing(arrived);
+        assert_eq!(after, 0, "{arrived:?}: {:?}", run.acts);
+        assert!(
+            run.requests[1]
+                .user
+                .contains("may or may not have happened"),
+            "{arrived:?}: {}",
+            run.requests[1].user
+        );
+    }
 }

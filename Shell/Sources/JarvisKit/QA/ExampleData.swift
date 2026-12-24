@@ -38,6 +38,20 @@ public enum ExampleData {
         ]),
     ]
 
+    /// The longest name (60 characters), question and notification (500 each) the core takes: they
+    /// must fit, or scroll, wherever they are shown.
+    public static let longTexts: WorkflowDraft = {
+        let question = "Before Jarvis goes on: are all windows closed, also the small one in the bathroom and the one "
+            + "above the stairs, is the stove off, is the washing machine finished and its tap turned off, did the "
+            + "cat come in, is the light in the cellar out, and is the back door locked with the upper bolt as well as "
+            + "the lower one? The alarm starts two minutes after this and takes any open window for a break-in, so it "
+            + "would call the neighbours. If you are not sure of one of these, say No, look, and start this again."
+        return WorkflowDraft(name: "Leaving the house for the long weekend, everything locked up", steps: [
+            StepDraft(kind: .askOwner, text: question),
+            StepDraft(kind: .notify, text: String(question.dropFirst("Before Jarvis goes on: ".count))),
+        ])
+    }()
+
     /// Past tasks, newest first: every result, a workflow with its session, a task from a
     /// paired device, one started by voice, one replayed.
     public static func history(now: Date) -> [TaskRecord] {
@@ -62,6 +76,12 @@ public enum ExampleData {
                        summary: "The phone stayed locked for 30 minutes.", steps: 0, modelCalls: 0, durationMs: 1_800_000,
                        finishedAt: at(50)),
         ]
+    }
+
+    /// Writes the workflow with the longest texts.
+    public static func writeLongTexts(to paths: JarvisPaths) throws {
+        try FileManager.default.createDirectory(at: paths.directory, withIntermediateDirectories: true)
+        try WorkflowLibrary(fileURL: paths.workflows, skills: SkillLibrary(fileURL: paths.skills)).save(longTexts)
     }
 
     /// Writes all of it into `paths` (the skills file, the workflows through their library, the
