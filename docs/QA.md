@@ -51,7 +51,7 @@ Twelve areas, each read by one reviewer; a second one ran the findings again (th
 | I2 | The unsigned `.ipa` files install through a sideloading tool | phone |
 | I3 | The runner starts by tapping its icon, without a Mac | phone |
 | I4 | Another bundle id than `dev.jarvis.app` works everywhere (free accounts need their own) | running |
-| I5 | The guide is followed word for word by someone who has not seen it | open |
+| I5 | The guide is followed word for word by someone who has not seen it | running (second wave of reviews) |
 | I6 | An Apple ID that Apple has blocked for signing ("The provisioning profile is banned") is named as the cause, instead of "refresh" | running |
 | I7 | The packages keep app group, keychain group and memory entitlement after a sideloading tool has signed them | running |
 | I8 | A reminder on day 4 or 5 of the 7 days a free signature lasts | running |
@@ -79,7 +79,7 @@ Twelve areas, each read by one reviewer; a second one ran the findings again (th
 | M8 | Seconds per step on the phone; heat over a 10-minute task | phone |
 | M9 | iOS ends a background app that computes more than 48 of 60 seconds. The model pauses in time: at most 30 processor seconds in any 60 while Jarvis is behind another app, counted with a real model | running |
 | M10 | The library for the iPhone has the fast kernels (`sdot`, `smmla`), about four times faster on prompts; the one for the simulator does not need them | running |
-| M11 | A model that does not fit into the memory iOS gives this installation (about 3.3 GB without the entitlement) is not offered and never loaded | running |
+| M11 | A model that does not fit into the memory iOS gives this installation (3,376 MB without the entitlement, 6,144 MB with it) is not offered and never loaded; one that fits is offered (today both are refused without the entitlement, because the file is counted) | running |
 
 ## Working while another app is in front
 
@@ -128,7 +128,7 @@ Twelve areas, each read by one reviewer; a second one ran the findings again (th
 |---|---|---|
 | S1 | Pass 42 on the fixes of pass 41 | open |
 | S2 | Risk words in the languages the owner may meet: German, French, Spanish, Italian, Portuguese, Dutch, and more | running |
-| S3 | The new surfaces attacked together: tools, links into the app, the model file, the runner that serves by itself | open |
+| S3 | The new surfaces attacked together: tools, links into the app, the model file, the runner that serves by itself | running (second wave of reviews: eight areas, each with a second reader) |
 | S4 | The independent flow checker with the new actions in its alphabet | open |
 | S5 | Number of questions in the scripted tasks before and after every change | open |
 
