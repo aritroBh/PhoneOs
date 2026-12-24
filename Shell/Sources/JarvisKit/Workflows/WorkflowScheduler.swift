@@ -264,14 +264,16 @@ public final class WorkflowScheduler: Sendable {
     }
 
     /// Starts the first due workflow that can start now. A workflow that cannot start because
-    /// something else runs, the rules cannot be used or its run cannot be recorded is tried
-    /// again at the next check; one that cannot run at all (removed, invalid) is marked so it
+    /// something else runs, the rules cannot be used, no model can run its tasks or its run
+    /// cannot be recorded is tried again at the next check; one that cannot run at all (removed, invalid) is marked so it
     /// is not retried. Returns the id started, if any.
     @MainActor
     @discardableResult
     public func tick(at time: LocalTime, runner: WorkflowRunner) -> String? {
         for fire in due(at: time) {
-            // Tried again at the next check, inside the window.
+            // Both tried again at the next check, inside the window. One that waits for a model
+            // does not hold up the others.
+            if runner.waitsForModel(fire.workflow) { continue }
             guard runner.blocked == nil, markFired(fire) else { return nil }
             if case .success = runner.start(id: fire.workflow.id, origin: .owner) { return fire.workflow.id }
         }

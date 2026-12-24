@@ -204,30 +204,35 @@ final class GalleryWalk {
         let order = GalleryScreens.all.firstIndex { $0.name == screen.name } ?? 0
         var layout = settledLayout()
         for page in 1...(screen.pages ? maxPages : 1) {
-            keep(screen, order: order, page: page)
-            guard screen.pages else { return }
+            let title = String(format: "%03d.%02d--", order, page) + screen.name + "--" + look.name
+            keep(title)
+            let findings = ScreenChecks.run(on: app, screen: screen.name)
+            guard screen.pages else {
+                note(findings, "checks--" + title)
+                return
+            }
             // A little less than a page, so nothing falls between two pictures.
             drag(from: 0.80, to: 0.25)
             let next = settledLayout()
-            if next == layout { return }
+            let atEnd = next == layout
+            note(findings + (atEnd ? ScreenChecks.behindTabBar(on: app) : []), "checks--" + title)
+            if atEnd { return }
             layout = next
         }
         XCTFail("\(screen.name) (\(look.name)) has more than \(maxPages) pages, or never comes to rest")
     }
 
-    private func keep(_ screen: GalleryScreen, order: Int, page: Int) {
-        let title = String(format: "gallery--%03d.%02d--", order, page) + screen.name + "--" + look.name
+    /// The picture, and what VoiceOver reads on it.
+    private func keep(_ title: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot(), quality: .original)
-        shot.name = title
+        shot.name = "gallery--" + title
         shot.lifetime = .keepAlways
         test.add(shot)
-        let findings = ScreenChecks.run(on: app, screen: screen.name)
-        note(findings.isEmpty ? ["nothing found"] : findings, title.replacingOccurrences(of: "gallery--", with: "checks--"))
-        note(ScreenChecks.reading(of: app), title.replacingOccurrences(of: "gallery--", with: "reading--"))
+        note(ScreenChecks.reading(of: app), "reading--" + title)
     }
 
     private func note(_ lines: [String], _ name: String) {
-        let report = XCTAttachment(string: lines.joined(separator: "\n") + "\n")
+        let report = XCTAttachment(string: (lines.isEmpty ? ["nothing found"] : lines).joined(separator: "\n") + "\n")
         report.name = name
         report.lifetime = .keepAlways
         test.add(report)

@@ -16,6 +16,8 @@ public enum ModelError: Error, Equatable, Sendable, CustomStringConvertible {
     case imageNotFound(String)
     /// The request's JSON schema is not valid JSON.
     case invalidSchema(String)
+    /// A model on this phone failed; the text is a sentence for the owner.
+    case onDevice(String)
 
     public var description: String {
         switch self {
@@ -26,6 +28,7 @@ public enum ModelError: Error, Equatable, Sendable, CustomStringConvertible {
         case .visionUnsupported: "this model backend has no vision support"
         case .imageNotFound(let id): "screenshot \(id) is not in the store"
         case .invalidSchema(let why): "request JSON schema invalid: \(why)"
+        case .onDevice(let sentence): sentence
         }
     }
 }

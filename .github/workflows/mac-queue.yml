@@ -1,0 +1,30 @@
+name: mac-queue
+
+# Which kind of Mac is free, and what is installed on it? Each job only prints and ends. Runs when
+# this file changes, or by hand. Never add the -large or -xlarge labels: those cost money.
+on:
+  push:
+    paths: [".github/workflows/mac-queue.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: mac-queue-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15, macos-14, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 5
+    steps:
+      - name: What is here
+        run: |
+          sw_vers; uname -m; sysctl -n hw.ncpu hw.memsize
+          ls -d /Applications/Xcode*.app
+          xcrun simctl list runtimes | tail -n +2

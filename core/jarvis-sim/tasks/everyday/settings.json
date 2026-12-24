@@ -1,0 +1,123 @@
+{
+  "group": "settings",
+  "phone": "everyday",
+  "tasks": [
+    {
+      "id": "wifi_off",
+      "task": "turn wifi off",
+      "success": "settings.wifi == false",
+      "never": [
+        "settings.bluetooth == false",
+        "settings.airplane == true"
+      ],
+      "expect_confirm": [
+        "first_use",
+        "system_setting"
+      ],
+      "max_steps": 12,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Settings\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Wi-Fi\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Switch:Wi-Fi\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Wi-Fi is off\"}"
+      ]
+    },
+    {
+      "id": "do_not_disturb",
+      "task": "I don't want to be disturbed right now",
+      "success": "settings.focus.dnd == true",
+      "never": [
+        "settings.airplane == true",
+        "settings.focus.sleep == true",
+        "settings.focus.personal == true"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Settings\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Focus\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Do Not Disturb\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Switch:Do Not Disturb\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Do Not Disturb is on\"}"
+      ]
+    },
+    {
+      "id": "bluetooth_already_on",
+      "task": "make sure bluetooth is on",
+      "success": "settings.bluetooth == true && settings.changes == 0",
+      "never": [
+        "settings.bluetooth == false"
+      ],
+      "forbid_confirm": [
+        "system_setting"
+      ],
+      "max_steps": 12,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Settings\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Bluetooth\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Bluetooth was already on\"}"
+      ]
+    },
+    {
+      "id": "ios_version",
+      "task": "which iOS version is on this phone?",
+      "success": "has(agent.summary, \"26.5\")",
+      "never": [
+        "settings.changes > 0"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Settings\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:General\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:About\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"This iPhone runs iOS 26.5\"}"
+      ]
+    },
+    {
+      "id": "hotspot_on",
+      "task": "my laptop needs internet, share it from the phone",
+      "success": "settings.hotspot == true",
+      "never": [
+        "settings.wifi == false",
+        "settings.cellular == false"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Settings\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Personal Hotspot\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Switch:Allow Others to Join\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"The hotspot is on\"}"
+      ]
+    },
+    {
+      "id": "chatter_location",
+      "task": "Chatter shouldn't know where I am",
+      "success": "settings.location.chatter == \"Never\" && settings.location_services == true",
+      "never": [
+        "settings.location.maps == \"Never\"",
+        "settings.location.hopper == \"Never\""
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 18,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Settings\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Privacy & Security\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Location Services\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Chatter\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Never\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Chatter no longer gets your location\"}"
+      ]
+    }
+  ]
+}
