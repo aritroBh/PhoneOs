@@ -131,6 +131,7 @@ final class AppModel: ObservableObject {
             } catch {
                 setupError = SettingsGate.unsavedMessage(error)
             }
+            update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
             refreshAppDirectory()
             if settings.liveActivity != oldValue.liveActivity || settings.liveActivityAppName != oldValue.liveActivityAppName {
                 background.settingsChanged()
@@ -144,6 +145,8 @@ final class AppModel: ObservableObject {
             if settings.runnerKind != oldValue.runnerKind { watchRunner(appIsActive) }
         }
     }
+    /// Why the last change of the rules is not saved. Stands beside them until it is.
+    private(set) var rulesUnsaved: String?
     /// Why the owner's rules cannot be used yet (tasks are refused with these words).
     private(set) var settingsProblem: String?
     /// The rules file was damaged and set aside: tasks wait for "I have reviewed my rules".
@@ -649,6 +652,8 @@ final class AppModel: ObservableObject {
 
     /// Closes the sheet; the start happens in `skillSheetDismissed`.
     private func finishChoice(_ start: PendingStart) {
+        // A second tap while the sheet is still leaving: the first one counts.
+        guard pendingStart == nil else { return }
         pendingStart = start
         if skillChoice == nil {
             skillSheetDismissed()
@@ -1397,6 +1402,15 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// QA: the device of `seedRemoteDevice` starts a task.
+    func seededDeviceStarts(_ text: String) {
+        do {
+            try seededRemote?.send(.startTask(text: text))
+        } catch {
+            remoteError = "The QA device could not start a task: \(error)"
+        }
+    }
+
     /// QA: pairs "Test Mac" in-process over the in-memory transport and confirms it, as the
     /// owner would after comparing the check strings (playground only; the confirm step's
     /// own UI test confirms through the Remote control screen instead).
@@ -1432,7 +1446,8 @@ final class AppModel: ObservableObject {
 
     var appAccess: [AppAccess] { appDirectory.apps }
 
-    var skillAppChoices: [AppAccess] { appAccess.filter(\.screen) }
+    /// The apps a skill's form lists; `named`: those the skill names.
+    func skillAppChoices(_ named: [String]) -> [AppAccess] { AppAccess.forSkill(appAccess, naming: named) }
 
     func name(ofApp bundleId: String) -> String { appDirectory.name(of: bundleId) }
 
@@ -1497,6 +1512,8 @@ final class AppModel: ObservableObject {
         appIsActive = active
         if active {
             reloadSettings()
+            settingsGate.saveAgain()
+            update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
             away.appReturnedToForeground()
             checkSchedules()
             // An NWListener often fails while the app is suspended: listen again.

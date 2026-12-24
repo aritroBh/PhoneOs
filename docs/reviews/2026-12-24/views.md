@@ -7,7 +7,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | UI-1 | high | Every refresh parses the whole memory once per finished task and per learned flow, on the main thread: the app freezes for seconds, and longer with every week of use | fixed in `c6d4917`, as APP-2 |
 | UI-2 | high | A second tap on Stop starts the task again: Run again appears under the finger | fixed in `829eefd` |
 | UI-3 | medium | On the controller, Approve answers whatever question is current when the tap lands, so a second question can be approved unread | fixed in b35202c |
-| UI-4 | medium | A run that starts while a sheet is open is invisible: no run view, no question, no Stop | in work (screens) |
+| UI-4 | medium | A run that starts while a sheet is open is invisible: no run view, no question, no Stop | fixed in `8ee18aa` |
 | UI-5 | medium | The owner's correction of a heard request is silently replaced by the misheard words after leaving Ask | fixed in `829eefd` |
 | UI-6 | medium | A swipe down closes the skill and workflow editors and throws away everything typed | fixed in `829eefd` |
 | UI-7 | medium | Try one on Ask offers a finished workflow's name, and a tap runs the name as a plain task | fixed in `829eefd`, as APP-6 |
