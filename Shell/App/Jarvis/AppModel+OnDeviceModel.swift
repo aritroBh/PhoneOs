@@ -102,6 +102,7 @@ extension AppModel {
         screen.refusal = phoneModels.refusal(for: settings)
         // Only a change redraws the screens (a download reports many times a second).
         if screen != modelScreen { modelScreen = screen }
+        setupModelsChanged()
         if !launch.playground, let status = phoneModels.status(for: settings), status != modelStatus { modelStatus = status }
     }
 
@@ -162,18 +163,23 @@ extension AppModel {
     /// Download, Continue and Try again. `useMobileData`: the owner was told the size and said
     /// yes.
     func downloadModel(_ id: String, useMobileData: Bool = false) {
+        Task { await getModel(id, useMobileData: useMobileData) }
+    }
+
+    /// The same; false when the model screen has something to ask or to say first.
+    @discardableResult
+    func getModel(_ id: String, useMobileData: Bool = false) async -> Bool {
         modelScreen.messages[id] = nil
-        Task {
-            switch await phoneModels.library.download(id, useMobileData: useMobileData) {
-            case .started:
-                break
-            case .asksForMobileData(let bytes):
-                let name = modelScreen.items.first { $0.id == id }?.entry.name ?? id
-                modelScreen.mobileData = .init(id: id, name: name, bytes: bytes)
-            case .refused(let why):
-                modelScreen.messages[id] = why
-            }
+        switch await phoneModels.library.download(id, useMobileData: useMobileData) {
+        case .started:
+            return true
+        case .asksForMobileData(let bytes):
+            let name = modelScreen.items.first { $0.id == id }?.entry.name ?? id
+            modelScreen.mobileData = .init(id: id, name: name, bytes: bytes)
+        case .refused(let why):
+            modelScreen.messages[id] = why
         }
+        return false
     }
 
     func pauseModel(_ id: String) { phoneModels.library.pause(id) }

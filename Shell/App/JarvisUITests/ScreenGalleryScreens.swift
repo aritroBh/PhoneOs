@@ -11,6 +11,9 @@
 enum GalleryScreens {
     private static let slow = "-jarvis-demo-slow"
     private static let examples = "-jarvis-seed-examples"
+    /// What the setup finds (`SetupFixture`), and the first run on top.
+    private static func setup(_ fixture: String) -> [String] { ["-jarvis-setup", fixture] }
+    private static let firstRunFlag = "-jarvis-first-run"
 
     static let ask: [GalleryScreen] = [
         .start("ask", .wait("ask.prompt")),
@@ -82,6 +85,17 @@ enum GalleryScreens {
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
     ]
 
+    static let connections: [GalleryScreen] = [
+        .start("connections", pages: true, .tab("Control"), .tap("control.connections"), .wait("connections.title")),
+        .start("connections-refused", .tab("Control"), .tap("control.connections"), .show("connections.contacts"), .tapSwitch("connections.contacts"),
+               .show("connections.contacts.settings")),
+        .start("connections-used", with: ["-jarvis-seed-connections"], pages: true, .tab("Control"), .tap("control.connections"), .wait("connections.reminders.notice")),
+        .then("shortcut-editor", pages: true, .tap("connections.shortcut.1"), .wait("shortcut.edit.name")),
+        .then("shortcut-remove", .tap("shortcut.edit.remove"), .waitName("Take it off the list?")),
+        .start("shortcut-new", .tab("Control"), .tap("control.connections"), .tap("connections.addShortcut"), .bar("Save"), .wait("shortcut.edit.error")),
+        .then("shortcut-tried", .type("Log water", into: "shortcut.edit.name"), .tap("shortcut.test"), .show("shortcut.test.result")),
+    ]
+
     private static let model = "test-model-one"
 
     static let models: [GalleryScreen] = [
@@ -140,7 +154,34 @@ enum GalleryScreens {
         .then("away", .tap("away.acknowledge"), .wait("away.screen")),
     ]
 
+    static let firstRun: [GalleryScreen] = [
+        .start("first-run-welcome", with: setup("fresh") + [firstRunFlag], pages: true, .wait("firstRun.title")),
+        .then("first-run-runner", pages: true, .tap("firstRun.next"), .wait("setup.state.runner")),
+        .then("first-run-model", pages: true, .tap("firstRun.skip"), .wait("setup.row.model")),
+        .then("first-run-try-missing", pages: true, .tap("firstRun.skip"), .wait("firstRun.missing")),
+        .start("first-run-runner-ready", with: [firstRunFlag], .tap("firstRun.next"), .waitText("setup.state.runner", contains: "running")),
+        .then("first-run-try", pages: true, .tap("firstRun.next"), .waitText("firstRun.step", contains: "3"), .tap("firstRun.next"), .wait("firstRun.tryIt")),
+        .then("first-run-worked", pages: true, .tap("firstRun.tryIt"), .tap("confirm.approve"), .wait("run.status"), .tap("run.newTask"), .wait("firstRun.result")),
+    ]
+
+    static let setupNotices: [GalleryScreen] = [
+        .start("ask-not-ready", with: setup("fresh"), .wait("ask.setup.text")),
+        .then("ask-task-refused", .tap("ask.suggestion.0"), .waitText("ask.setup.text", contains: "did not start")),
+        .start("ask-downloading", with: setup("downloading"), .wait("ask.setup.text")),
+        .start("ask-ending", with: setup("ending"), .wait("ask.setup.text")),
+        .then("setup-installation", pages: true, .tap("ask.setup.fix"), .wait("setup.guide.title")),
+    ]
+
+    static let setupPages: [GalleryScreen] = [
+        .start("setup-ready", pages: true, .tab("Control"), .tap("control.setup"), .wait("setup.title")),
+        .start("setup-missing", with: setup("states-1"), pages: true, .tab("Control"), .tap("control.setup"), .wait("setup.title")),
+        .start("setup-runner", with: setup("states-1"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
+        .then("setup-room", pages: true, .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.room"), .wait("setup.guide.title")),
+        .then("setup-model", .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.model"), .wait("model.title")),
+        .then("setup-away", pages: true, .tap("setup.page.done"), .gone("model.title"), .tap("setup.fix.away"), .wait("setup.away.title")),
+    ]
+
     /// Every list, in the order of the contact sheet.
-    static let all: [GalleryScreen] = ask + run + questions + skills + workflows + workflowEditor + apps + control + models + backup + remote + controller
-        + activityAndAway
+    static let all: [GalleryScreen] = firstRun + setupNotices + setupPages + ask + run + questions + skills + workflows + workflowEditor + apps + control
+        + connections + models + backup + remote + controller + activityAndAway
 }

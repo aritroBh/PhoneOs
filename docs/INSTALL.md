@@ -7,7 +7,7 @@ Jarvis is two apps. **Jarvis** is the one you use. **JarvisRunner-Runner** ("the
 ## What you need
 
 - An iPhone with iOS 26 or newer, and its passcode.
-- **An Apple ID made only for signing**: since July 2026 Apple blocks some free ones for it. A free one signs for **7 days** at a time and allows **three** self-signed apps on the iPhone; Jarvis needs two. Use it with one tool on one computer; a second one makes the apps of the first stop opening. Under another Apple ID, Jarvis is a new app with empty settings.
+- **An Apple ID made only for signing**: since July 2026 Apple blocks some free ones for it. A free one signs for **7 days** at a time and allows **three** self-signed apps on the iPhone; Jarvis needs two. Use it with one tool on one computer; a second one makes the apps of the first stop opening. Under another Apple ID, Jarvis is a new app with empty settings: [make a backup first](#before-you-change-the-apple-id).
 - Way A: a Mac with Xcode, and a cable. For iOS 27: Xcode 27, on a Mac with Apple silicon and macOS 26.6. Way B: any computer, and a cable.
 
 ## Way A: one command on a Mac
@@ -41,7 +41,7 @@ Way A does steps 1 and 2 for you. The iPhone must be online: iOS checks a new si
 
 1. Open **JarvisRunner-Runner** on the Home Screen. If the iPhone asks for your passcode, enter it within a minute: you allow the runner to see the screen and tap.
 2. The runner goes to the background by itself, and a little later Jarvis opens. If it stays in front, swipe up to the Home Screen and wait half a minute.
-3. In Jarvis: Apps > Connections. **Runner: Connected** means that it works. Jarvis finds the runner by itself; you never enter anything.
+3. In Jarvis: Apps > Runner and model. **Runner: Connected** means that it works. Jarvis finds the runner by itself; you never enter anything.
 
 Leave the runner open in the background; closing it in the app switcher stops it. While it runs, iOS shows "Automation Running". **Holding both volume buttons ends it at any time.**
 
@@ -51,6 +51,16 @@ Then the signature runs out and neither app opens. Your settings stay.
 
 - **Way A:** connect the iPhone and run `Shell/scripts/install-on-iphone.sh --refresh`. The script says until when it is signed.
 - **Way B:** connect the iPhone and install both files again with iloader.
+
+## Before you change the Apple ID
+
+To iOS, a Jarvis signed with another Apple ID is another app: it starts without your skills, workflows, learned routines, settings and past tasks. Take them along while the old one still opens:
+
+1. In the old Jarvis: Control > **Backup**. Choose a passphrase, tap **Make the backup**, save the file in Files or on a computer.
+2. Sign and install both apps with the new Apple ID.
+3. In the new Jarvis: Control > Backup > **Restore a backup**, or "You used Jarvis before?" on its first page. Skills and workflows arrive switched off; the list after the restore has a switch for each.
+
+**Make one now and then, also without a reason.** Once Jarvis no longer opens (the 7 days are over and Apple has blocked the account, or the phone broke), nothing can be taken out of it. What is not in the file, and why, stands on the same page: which apps you allowed, paired devices, the model.
 
 ## After a restart of the iPhone
 
@@ -64,7 +74,7 @@ A restart usually removes the developer files (the "developer disk image") that 
 | You see | It means | Do this |
 |---|---|---|
 | "Untrusted Developer", "Developer Mode required" | iOS does not start self-signed apps yet | Trust, Developer Mode (above) |
-| "Profile is banned", 0xe8008024 | Apple blocked this Apple ID for signing | Sign with another Apple ID |
+| "Profile is banned", 0xe8008024 | Apple blocked this Apple ID for signing | [Backup](#before-you-change-the-apple-id) if Jarvis still opens, then sign with another Apple ID |
 | The app closes at once | The 7 days are over, or another tool signed with the same Apple ID (0xe8008018) | Every 7 days |
 | The runner closes again | The developer files are missing (restart, iOS update), or iOS closes a runner started this way | After a restart; if it stays: `install-on-iphone.sh --start --through-xcode` |
 | "Cannot find its Jarvis" | Signed by different tools, or an id was changed | Install both again, ids untouched |

@@ -115,6 +115,33 @@ struct BackupSettingsTests {
         #expect(try part { $0 = strict }.changes(on: careful).allSatisfy { !$0.loosens })
     }
 
+    @Test("a Shortcut Jarvis may run is a line of its own; the phone's list stays, and no connection is switched on")
+    func shortcuts() throws {
+        let lights = ListedShortcut(name: "Lights off", purpose: "All lamps", asksEveryTime: false)
+        let send = ListedShortcut(name: "Send note", takesText: true)
+        let part = try part { $0.connections = ConnectionSettings(on: Set(ConnectionGroup.allCases), shortcuts: [lights, send]) }
+        #expect(part.connections?.on.isEmpty == true)
+        // Not even from a file that somebody wrote by hand.
+        let forged = try #require(BackupSettings(json: #"{"connections":{"on":["calendar","shortcuts"],"shortcuts":[{"name":"a\u200Bb"},{"name":"Fine"}]}}"#))
+        var phone = JarvisSettings()
+        let changes = forged.changes(on: phone)
+        #expect(changes.map(\.title) == ["Run the Shortcut \u{201C}Fine\u{201D}"] && changes.map(\.then) == ["Allowed, asks every time"])
+
+        let both = part.changes(on: phone)
+        #expect(both.map(\.then) == ["Allowed without asking every time. Listed as: All lamps", "Allowed, asks every time, gets text from Jarvis"])
+        #expect(both.allSatisfy { $0.loosens })
+        for change in both { change.apply(to: &phone) }
+        #expect(phone.connections.on.isEmpty && phone.connections.shortcuts == [lights, send])
+        #expect(part.changes(on: phone).isEmpty)
+
+        // The phone's own entry of the same name stays as it is, and a full list stays full.
+        let own = ListedShortcut(name: "Lights off", purpose: "Mine")
+        phone.connections = ConnectionSettings(shortcuts: [own])
+        #expect(part.changes(on: phone).map(\.title) == ["Run the Shortcut \u{201C}Send note\u{201D}"])
+        phone.connections = ConnectionSettings(shortcuts: (0..<ConnectionSettings.maxShortcuts).map { ListedShortcut(name: "s\($0)") })
+        #expect(part.changes(on: phone).isEmpty)
+    }
+
     @Test("a level for an app is compared with the one that counts for it now", arguments: [
         // The phone's rule, the file's rule, whether the file's loosens it.
         ("com.bank", TrustLevelOption.denied, "com.bank.app", TrustLevelOption.guarded, true),

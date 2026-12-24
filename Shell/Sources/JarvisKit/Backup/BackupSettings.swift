@@ -23,6 +23,9 @@ struct BackupSettings: Codable, Equatable, Sendable {
     var voiceSpeakAnswers: SpeakAnswersOption?
     var liveActivity: Bool?
     var liveActivityAppName: Bool?
+    /// Only "Shortcuts Jarvis may run". Which groups are on is never in a file: a group is
+    /// switched on where iOS asks for its permission, and that is on this phone.
+    var connections: ConnectionSettings?
 
     /// The names in the file are those of the settings file (`JarvisSettings.CodingKeys`).
     enum CodingKeys: String, CodingKey, CaseIterable {
@@ -41,6 +44,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
         case voiceSpeakAnswers = "voice_speak_answers"
         case liveActivity = "live_activity"
         case liveActivityAppName = "live_activity_app_name"
+        case connections
     }
 
     /// The settings that are never in a backup, by their name in the settings file, and why.
@@ -55,6 +59,8 @@ struct BackupSettings: Codable, Equatable, Sendable {
         "runner_kind": "which runner is installed is a matter of this phone",
         "remote_control_enabled": "opens the phone to the network, and the paired devices are not in the file",
         "away_acknowledged": "an answer the owner gave on another day",
+        "setup_progress": "how far the first run is on this phone",
+        "local_network_asked": "what iOS has asked on this phone",
     ]
 
     init(_ settings: JarvisSettings) {
@@ -73,6 +79,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
         voiceSpeakAnswers = settings.voiceSpeakAnswers
         liveActivity = settings.liveActivity
         liveActivityAppName = settings.liveActivityAppName
+        connections = ConnectionSettings(shortcuts: settings.connections.shortcuts)
     }
 
     func json() throws -> String {
@@ -133,6 +140,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case voiceSpeakAnswers(SpeakAnswersOption)
         case liveActivity(Bool)
         case liveActivityAppName(Bool)
+        case shortcut(ListedShortcut)
     }
 
     func apply(to settings: inout JarvisSettings) {
@@ -159,6 +167,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case .voiceSpeakAnswers(let option): settings.voiceSpeakAnswers = option
         case .liveActivity(let on): settings.liveActivity = on
         case .liveActivityAppName(let on): settings.liveActivityAppName = on
+        case .shortcut(let shortcut): try? settings.connections.save(shortcut)
         }
     }
 }
@@ -256,6 +265,18 @@ extension BackupSettings {
         if let on = awayProximity {
             add("away_proximity", "Away mode: black screen by the proximity sensor", now: settings.awayProximity, then: on,
                 loosens: false, .awayProximity(on))
+        }
+        // A listed Shortcut is one Jarvis may run, and the model reads what it is good for: the
+        // owner sees both. The phone's own entry of the same name stays.
+        let listed = settings.connections.shortcuts
+        let new = (connections?.shortcuts ?? []).filter { entry in !listed.contains { $0.id == entry.id || $0.name == entry.name } }
+        for shortcut in new.prefix(max(0, ConnectionSettings.maxShortcuts - listed.count)) {
+            let purpose = BackupText.oneLine(shortcut.purpose, most: ListedShortcut.maxPurpose)
+            add("shortcut.\(shortcut.id.uuidString)", "Run the Shortcut \u{201C}\(BackupText.oneLine(shortcut.name, most: ListedShortcut.maxName))\u{201D}",
+                now: "Not allowed",
+                then: (shortcut.asksEveryTime ? "Allowed, asks every time" : "Allowed without asking every time")
+                    + (shortcut.takesText ? ", gets text from Jarvis" : "") + (purpose.isEmpty ? "" : ". Listed as: \(purpose)"),
+                loosens: true, .shortcut(shortcut))
         }
         return out
     }

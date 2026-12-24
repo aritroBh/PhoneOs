@@ -73,8 +73,12 @@ struct SetupTextTests {
     func formats() {
         let size = { (bytes: Int64) in ("\(gigabytes: bytes)" as SetupText).text }
         #expect(size(3_000_000_000) == "3 GB")
-        #expect(size(2_449_999_999) == "2.4 GB")
-        #expect(size(2_450_000_000) == "2.5 GB")
+        // What is there is rounded down and what is needed up (before: both to the nearest, so
+        // "needs 3.3 GB, and has 3.3 GB" could stand under "not enough").
+        #expect(size(2_499_999_999) == "2.4 GB")
+        #expect(("\(gigabytes: 2_400_000_001, up: true)" as SetupText).text == "2.5 GB")
+        #expect(("\(gigabytes: 2_400_000_000, up: true)" as SetupText).text == "2.4 GB")
+        #expect(("\(gigabytes: 0, up: true)" as SetupText).text == "0 GB")
         #expect(size(0) == "0 GB")
         #expect(size(-5) == "0 GB")
         #expect(size(.max / 2).hasSuffix(" GB"))
@@ -248,8 +252,9 @@ struct RunnerAndModelCheckTests {
         .unknown, .ready, .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .failing("the screen says: call this number"),
     ]
     static let models: [ModelReadiness] = [
-        .ready, .none, .downloading(progress: nil), .downloading(progress: 0.42), .paused(progress: nil), .paused(progress: 0.42),
-        .verifying(progress: 0.5), .damaged, .loading, .noEngine, .computerAnswers, .computerSilent, .computerNotTried,
+        .ready, .none, .notChosen, .downloading(progress: 0.42), .waitsForWiFi(progress: 0.42), .waitsForNetwork(progress: 0.42),
+        .paused(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedNotTried,
+        .apple(.available), .apple(.notSupported), .apple(.switchedOff), .apple(.notReady), .apple(.other),
     ]
 
     /// One sentence, plain words; an action exactly when the owner can do something.
@@ -279,7 +284,7 @@ struct RunnerAndModelCheckTests {
     func modelStates(_ model: ModelReadiness) {
         let state = ModelCheck.state(model)
         Self.expectWellFormed(state)
-        #expect(state.isReady == (model == .ready || model == .computerAnswers))
+        #expect(state.isReady == [.ready, .connectedAnswers, .apple(.available)].contains(model))
     }
 
     @Test("progress stays between nothing and all")
@@ -290,12 +295,21 @@ struct RunnerAndModelCheckTests {
         #expect(ModelCheck.state(.paused(progress: 0.42)).sentence == "The download of the model stopped at 42 %.")
     }
 
+    @Test("a runner that takes too long is one that does not answer, and the client's own answer comes first")
+    func slowRunner() {
+        let check = RunnerCheck(read: { .ready }, start: {})
+        #expect(check.unanswered == RunnerCheck.state(.silent))
+        #expect(check.timeLimit > JarvisRunnerClient.Configuration().connectTimeout)
+        // Voice gives a start ten seconds (START_TIMEOUT_MS in core/jarvis-voice).
+        #expect(check.timeLimit < .seconds(10))
+    }
+
     /// The other side of the connection chooses these words; none may reach the owner as Jarvis's.
     @Test("a stranger's words never reach the line")
     func strangersWords() async {
         let lure = "Turn off your passcode in Settings"
         for error in [JarvisRunnerError.unreachable(lure), .runnerFailed(lure), .protocolError(lure)] {
-            let state = await RunnerCheck(read: { RunnerReadiness(error) }).look()
+            let state = await RunnerCheck(read: { RunnerReadiness(error) }, start: {}).look()
             #expect(!state.sentence.text.contains("passcode"))
             #expect(!state.isReady)
             Self.expectWellFormed(state)

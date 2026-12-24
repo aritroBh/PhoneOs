@@ -227,11 +227,9 @@ struct BackupView: View {
 }
 
 /// The row that restores a backup: the file picker, then the sheet. For the backup screen and
-/// the first start.
+/// the first run.
 struct RestoreBackupRow: View {
     @EnvironmentObject private var model: AppModel
-    /// On a screen that covers the tabs: a file another app hands over shows its sheet here.
-    var takesOpenedFiles = false
     @State private var picking = false
     @State private var picked: BackupRestore?
 
@@ -246,7 +244,6 @@ struct RestoreBackupRow: View {
         // Any file: whether it is a backup is read from the file itself, not from its name.
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { picked = model.restoring($0) }
         .modifier(RestorePresenter(waiting: $picked))
-        .modifier(RestorePresenter(waiting: $model.openedBackup, active: takesOpenedFiles))
     }
 }
 

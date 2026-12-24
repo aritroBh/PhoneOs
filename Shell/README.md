@@ -12,7 +12,6 @@ Shell/
 │                                JarvisUITests, runner JarvisRunner; schemes Jarvis, JarvisRunner
 ├─ scripts/bootstrap.sh          builds the Rust library, generates the bindings
 ├─ Sources/
-│  ├─ JarvisCoreMissing/         stand-in whose #error says "run bootstrap.sh"
 │  ├─ JarvisCore/                generated JarvisCore.swift          (gitignored)
 │  └─ JarvisKit/
 │     ├─ Driver/                 SessionDriver, IORace, DriverUpdate, DriverConfiguration,
@@ -29,17 +28,23 @@ Shell/
 │     │                          ModelDownloadSession), LocalModelRuntime + LocalModelProvider,
 │     │                          LocalModelEngine, PhoneModels, GuidedSchema
 │     ├─ Store/                  MemoryPersisting, FileMemoryStore, ScreenshotStore, StoredFile
-│     │                          (StoredFileRead: missing / unreadable / damaged)
+│     │                          (StoredFileRead: missing / unreadable / damaged), FileSwap
+│     ├─ Backup/                 BackupService (make, open, preview, restore), BackupRestore (the
+│     │                          sheet's steps), BackupSettings, BackupHistory, BackupForm,
+│     │                          BackupFile, BackupText
 │     ├─ Tools/                  ToolHost, ToolRegistry, ToolSpecs, SampleTools
 │     ├─ Support/                JSONValue, HTTPTransport, SessionConfigBuilder
 │     ├─ QA/                     PromptScreen, ScriptedModel (+ ElementQuery, ScriptStep),
 │     │                          Transcript + RecordingModel, FormCaptureServer, DemoPhone,
-│     │                          ScriptedModels
+│     │                          ScriptedModels, SetupFixture, ExampleBackup
 │     ├─ Skills/                 SkillLibrary (+ SkillDraft, SkillRoute, SkillCandidate, SkillSeeds),
 │     │                          CoreErrorMessage
 │     ├─ Workflows/              WorkflowLibrary (+ AskRoute, LocalTime, WorkflowSeeds), WorkflowDraft
 │     │                          (TriggerDraft, StepDraft, WorkflowField), WorkflowRunner,
 │     │                          WorkflowScheduler
+│     ├─ Readiness/              ReadinessCheck, ReadinessList + ReadinessReport, the checks (RunnerCheck,
+│     │                          ModelCheck, PhoneChecks, Installation), SetupService + SetupProgress,
+│     │                          SetupText, SetupGuide, TryIt
 │     ├─ Remote/                 RemoteControlService, RemotePorts (SecretStore, RandomSource,
 │     │                          RemoteTransport, Redacted), InMemoryRemoteTransport + InProcessRemote,
 │     │                          RemoteAuditLog
@@ -87,9 +92,8 @@ target links `Generated/lib/libjarvis_core_ffi.a` with `-L<abs path>` (an `unsaf
 setting) plus `linkedLibrary("jarvis_core_ffi")`. The `-L` flag is unsafe, so this path is for
 development and testing only. Only the `.a` file is in that directory, so the link is static.
 
-If the generated files are missing, the manifest compiles `Sources/JarvisCoreMissing`
-instead. `swift build` then fails with:
-`error: JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh …`.
+If the generated files are missing, the manifest itself stops, and `swift build` and Xcode say:
+`JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh, then build again.`
 
 ### On CI
 
@@ -108,16 +112,17 @@ with the code before the crashing call. It also refuses one source pattern befor
   (`freed pointer was not the last allocation`). Linux (Swift 6.4) does not show it. Take an
   optional and do the default in the body, as `WorkflowRunner`'s `sleep` does.
 
-## Bootstrap and test on a Mac (untested: written on Linux)
+## Bootstrap and test on a Mac
 
 ```sh
 cd Shell
-scripts/bootstrap.sh                 # host static lib + core/jarvis-ffi/scripts/build-xcframework.sh
-JARVIS_LINK=host swift test          # tests on macOS link the host static library
+scripts/bootstrap.sh                 # runs core/jarvis-ffi/scripts/build-xcframework.sh
+swift test                           # or scripts/host-test.sh, what CI runs
 ```
 
-- `bootstrap.sh` on macOS also runs `core/jarvis-ffi/scripts/build-xcframework.sh`. That
-  script needs Xcode and the Rust targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+- `bootstrap.sh` on macOS runs `core/jarvis-ffi/scripts/build-xcframework.sh`. That script
+  needs Xcode and the Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim` and
+  `aarch64-apple-darwin`.
   Bootstrap installs the result as **`Shell/Frameworks/JarvisCoreFFI.xcframework`**. It is
   renamed from `JarvisCore.xcframework` so the binary target is named after the C module it
   provides and does not clash with the Swift target `JarvisCore`. The Swift bindings are
@@ -125,8 +130,10 @@ JARVIS_LINK=host swift test          # tests on macOS link the host static libra
 - On Apple hosts, `Package.swift` uses `.binaryTarget(name: "JarvisCoreFFI", path:
   "Frameworks/JarvisCoreFFI.xcframework")` by default, with no unsafe flags. An app target
   that adds `Shell` as a local package gets the iOS device and simulator slices from it.
-- The xcframework has iOS slices only. `swift build` / `swift test` for macOS therefore
-  need `JARVIS_LINK=host`, which selects the Linux-style host static library path.
+- The xcframework has a macOS slice too, so `swift build` and `swift test` need nothing else.
+  `JARVIS_LINK=host`, set for `bootstrap.sh` and for `swift test` alike, takes the way Linux
+  takes: one host library, built in less time. Each of the two ways takes away the library the
+  other one left, so tests never answer for an older core.
 - Platforms: iOS 26, macOS 15. `Synchronization.Mutex` needs iOS 18 / macOS 15.
 
 ## Protocols (the injection points)
@@ -498,7 +505,7 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   becomes active) restarts a transport whose status is failed. Notifications
   (`UnlockNotifier`, `UserNotificationWorkflowNotifier`) never ask for permission: `AppModel`
   asks in the foreground when the owner turns on remote control, saves a workflow with a
-  Notify step or starts a task, reads the state when the app becomes active
+  Notify step, starts a task by touch or taps the button in Setup, reads the state when the app becomes active
   (`notificationAccess`), and Control shows one line when notifications are denied. In playground mode the
   Playground tab replaces Workflows (a sixth tab would go behind "More"); Workflows is then a
   row in Control. Also: the run view (what Jarvis sees, step timeline, Stop, "Using skill"),
@@ -512,7 +519,10 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-damaged-skills` / `-jarvis-seed-ambiguous-skills` (write `SkillSeeds.damaged`
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
-  `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process).
+  `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process),
+  `-jarvis-setup <name>` (playground: what the setup finds, `SetupFixture`; nothing is missing
+  without it), `-jarvis-first-run` (the first run comes up; starts with `-jarvis-playground` or
+  `-jarvis-reset` go past it otherwise).
   In playground mode remote control uses the in-memory transport and secret store: UI tests
   never touch the network or the Keychain.
 - The model backend is chosen in one place: `ModelBackendKind` / `ModelBackendFactory`.

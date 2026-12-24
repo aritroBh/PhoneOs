@@ -10,7 +10,10 @@ public enum BackupText {
 
     /// For the installation screen (docs/INSTALL.md says the same).
     public static let beforeNewAccount: SetupText =
-        "Before you sign Jarvis with another Apple ID, make a backup. To iOS it is a new app then, and it starts without your skills, workflows, learned routines, rules and past tasks."
+        "To iOS a Jarvis signed with another Apple ID is a new app: it starts without your skills, workflows, learned routines, rules and past tasks. Once this Jarvis no longer opens, nothing can be taken out of it any more."
+
+    /// Above the way to a backup on the first page of the first run.
+    public static let usedBefore: SetupText = "You used Jarvis before?"
 
     /// Something that is never in the file, and why.
     public struct Absent: Sendable, Hashable {
@@ -22,6 +25,7 @@ public enum BackupText {
         Absent(what: "Which apps you allowed",
                why: "Jarvis asks again the first time it acts in an app. Only a touch on the phone it runs on says yes."),
         Absent(what: "Paired devices and keys", why: "The runner and your other devices are connected anew."),
+        Absent(what: "Connections to Calendar, Contacts and other apps", why: "iOS asks you for each one when you switch it on."),
         Absent(what: "Remote control", why: "It opens the phone to your network, so you switch it on yourself."),
         Absent(what: "The model, and the addresses of a model or runner on a computer", why: "They belong to this phone and this network."),
         Absent(what: "Passwords, codes and card numbers", why: "A skill, workflow or routine that seems to hold one is left out."),

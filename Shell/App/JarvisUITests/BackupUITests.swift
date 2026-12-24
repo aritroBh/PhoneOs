@@ -150,6 +150,20 @@ final class BackupUITests: QATestCase {
         require(element("skills.empty", in: app), "no skills", in: app)
     }
 
+    /// The first run covers the tabs: the file's sheet lies over it, and its first page has the
+    /// row for a file from Files.
+    @MainActor
+    func testTheFirstRunTakesAFile() {
+        let app = launch(["-jarvis-setup", "fresh", "-jarvis-first-run", "-jarvis-open-backup"])
+        type(ExampleBackup.passphrase, into: "restore.passphrase", in: app)
+        tap("restore.unlock", in: app)
+        require(element("restore.made", in: app), "what the file holds", timeout: 20, in: app)
+        tap("restore.cancel", in: app)
+        XCTAssertTrue(element("restore.title", in: app).waitForNonExistence(timeout: 5))
+        require(element("firstRun.title", in: app), "the first run", in: app)
+        reach(app.buttons["backup.restore"].firstMatch, "the row on the first page", in: app)
+    }
+
     @MainActor
     func testADamagedFileIsNotOpened() {
         let app = launch(["-jarvis-open-damaged-backup"])

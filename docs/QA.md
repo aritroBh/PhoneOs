@@ -29,19 +29,19 @@ Twelve areas, each read by one reviewer; a second one ran the findings again (th
 
 | Area | Findings | High | Fixed | Wrong | Open | High open |
 |---|---|---|---|---|---|---|
-| `driver-app.md` | 15 | 2 | 4 | 0 | 11 | 0 |
-| `ffi-scripts.md` | 7 | 0 | 1 | 0 | 6 | 0 |
+| `driver-app.md` | 15 | 2 | 5 | 0 | 10 | 0 |
+| `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `memory-replay.md` | 17 | 8 | 0 | 0 | 17 | 8 |
 | `model-io.md` | 17 | 2 | 4 | 0 | 13 | 1 |
 | `observe.md` | 13 | 3 | 0 | 0 | 13 | 3 |
 | `remote.md` | 21 | 1 | 0 | 0 | 21 | 1 |
-| `runner.md` | 9 | 1 | 0 | 0 | 9 | 1 |
+| `runner.md` | 12 | 2 | 0 | 1 | 11 | 2 |
 | `session.md` | 29 | 8 | 1 | 0 | 28 | 7 |
 | `skills-workflows.md` | 24 | 4 | 3 | 0 | 21 | 3 |
 | `viewer.md` | 14 | 0 | 0 | 0 | 14 | 0 |
-| `views.md` | 19 | 2 | 0 | 0 | 19 | 2 |
+| `views.md` | 30 | 3 | 2 | 0 | 28 | 2 |
 | `voice.md` | 25 | 3 | 0 | 0 | 25 | 3 |
-| **all** | 210 | 34 | 13 | 0 | 197 | 29 |
+| **all** | 224 | 36 | 22 | 1 | 201 | 30 |
 
 ## Installing on the phone
 

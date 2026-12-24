@@ -120,6 +120,7 @@ private func runLocked(
     attention: RecordingAttention = RecordingAttention(),
     maxLockedWaitMs: UInt64? = nil,
     lockWatch: Duration? = .milliseconds(5),
+    maxEffects: Int = 2_000,
     whileRunning: (@Sendable (SessionDriver) async -> Void)? = nil
 ) async throws -> (RunResult, [DriverUpdate]) {
     let model = FakeModel()
@@ -135,9 +136,10 @@ private func runLocked(
         runner: phone, model: model, tools: ToolRegistry(), human: gate, memory: RecordingMemory(),
         screenshots: ScreenshotStore(), attention: attention, clock: SteppingClock()
     )
-    let configuration = DriverConfiguration(
+    var configuration = DriverConfiguration(
         observeRetryDelay: .milliseconds(1), unlockPollInterval: .milliseconds(1), lockWatchInterval: lockWatch
     )
+    configuration.maxEffects = maxEffects
     let driver = try SessionDriver(
         config: config, task: TaskSpec(id: "lock", text: "Turn off Wi-Fi"), memoryJSON: "",
         dependencies: deps, configuration: configuration
@@ -170,6 +172,19 @@ private extension [DriverUpdate] {
 
 @Suite("SessionDriver with a locked phone (real core)", .timeLimit(.minutes(1)))
 struct DriverLockTests {
+    /// Every poll of an unlock wait is an effect, every 2 s in the app: 2,000 of them, the most a
+    /// run may have, are 66 minutes, and the owner may let Jarvis wait for 240. The run used to
+    /// end as "Cancelled by the owner." then.
+    @Test("a long wait for the unlock does not use up the effects a run may have")
+    func longWaitForTheUnlock() async throws {
+        let phone = LockablePhone(locked: true, unlockAfterPolls: 60)
+        let (result, _) = try await runLocked(phone, maxEffects: 40)
+        #expect(phone.snapshotState.polls >= 60)
+        #expect(result.endReason == .sessionFinished)
+        #expect(result.outcome.status == .success, "\(result.outcome.summary)")
+        #expect(result.effectCount > 40, "every effect is still counted: \(result.effectCount)")
+    }
+
     @Test("locked before the first observation: wait, tick, unlock, then the task finishes")
     func lockedAtStart() async throws {
         let phone = LockablePhone(locked: true, unlockAfterPolls: 4)

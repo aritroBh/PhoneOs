@@ -82,14 +82,28 @@ struct ControlView: View {
                         .accessibilityIdentifier("control.model")
                         RowDivider()
                         NavigationLink {
+                            ConnectionsView()
+                        } label: {
+                            NavRow(icon: .wayDirect, title: "Connections", detail: model.connectionsDetail)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.connections")
+                        RowDivider()
+                        NavigationLink {
+                            SetupView()
+                        } label: {
+                            NavRow(icon: .setup, title: "Setup", detail: model.setup.shortSummary.text)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.setup")
+                        RowDivider()
+                        NavigationLink {
                             BackupView()
                         } label: {
                             NavRow(icon: .backup, title: "Backup", detail: "Make one, restore one")
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.backup")
-                        // [native tools] row
-                        // [setup] row
                         // [voice background] row
                         RowDivider()
                         Button {
@@ -174,8 +188,6 @@ struct ControlView: View {
                     }
 
                     BackgroundSection()
-                    // [native tools] section
-                    // [setup] section
                     // [voice background] section
                     VStack(alignment: .leading, spacing: 8) {
                         SectionLabel(text: "How careful")

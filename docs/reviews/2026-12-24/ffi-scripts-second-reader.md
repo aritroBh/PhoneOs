@@ -6,8 +6,8 @@ Somebody who did not write `ffi-scripts.md` ran or traced each of its findings a
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| FFI-6 | low | SwiftPM goes on reporting "bindings are missing" after bootstrap.sh has succeeded | reported |
-| FFI-7 | low | bootstrap.sh and gen-swift.sh take an old library for a new one when cargo builds for a default target | reported |
+| FFI-6 | low | SwiftPM goes on reporting "bindings are missing" after bootstrap.sh has succeeded | fixed in `8f18463` |
+| FFI-7 | low | bootstrap.sh and gen-swift.sh take an old library for a new one when cargo builds for a default target | fixed in `8f18463` |
 
 **FFI-6.** Shell/Package.swift:38-44 and :68-72 (low): SwiftPM goes on reporting "bindings are missing" after bootstrap.sh has succeeded. It caches the evaluated manifest by its text and the environment, not by the files the manifest looks at. Run with the real Package.swift, Swift 6.2 on Linux and a small stand-in library: (1) on a new checkout, scripts/host-test.sh or swift build gives the error "run Shell/scripts/bootstrap.sh"; (2) bootstrap.sh is run and succeeds; (3) the same command in the same shell gives the same error, exit 1. Deleting .build does not help, and in a mini package neither did swift package clean, swift package reset or touching the manifest. swift package purge-cache helps, and so does any changed environment variable. CI is not affected, because it runs bootstrap first on a fresh machine. Fix, tested: in the else branch call fatalError("JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh, then build again.") instead of adding the stand-in target. SwiftPM shows that text and does not cache a failed evaluation, so the same command builds after bootstrap. Sources/JarvisCoreMissing and Shell/README.md:80-82 change with it. Not checked in Xcode.
 

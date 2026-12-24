@@ -54,6 +54,7 @@ extension AppModel {
     func openBackup(_ file: URL) {
         if awayPhase != .off { exitAway() }
         skillChoice = nil
+        setupPage = nil
         if showingRun { dismissRun() }
         if showingWorkflowRun { dismissWorkflowRun() }
         openedBackup = restoring(.success(file))
@@ -157,14 +158,14 @@ struct RestorePresenter: ViewModifier {
     }
 }
 
-/// RootView's part: a file another app handed over, once nothing covers the tabs.
+/// Shows the restore sheet for a file another app handed over. Applied to the tabs and to the
+/// first run; only one of them is active at a time (nothing can be presented from under a
+/// full-screen cover).
 struct OpenedBackupScene: ViewModifier {
     @EnvironmentObject private var model: AppModel
+    var active: Bool
 
     func body(content: Content) -> some View {
-        content.modifier(RestorePresenter(
-            waiting: $model.openedBackup,
-            active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
-        ))
+        content.modifier(RestorePresenter(waiting: $model.openedBackup, active: active))
     }
 }
