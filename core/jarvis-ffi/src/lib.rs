@@ -43,6 +43,11 @@
 //!   (`info`, `warmUp(system:)`, `generate(request:)`, `cancel`), plus
 //!   `localModelsBuiltIn()` and its own error enum `LocalModelError` ([`LocalModel`]; the
 //!   logic is the `jarvis-llm` crate, threads and cancelling in `llm.rs`).
+//! - The owner's backup file: `backupSummary(stores:)`, `makeBackup(…)`,
+//!   `backupNeedsPassphrase(file:)` and `JarvisBackup.open(file:passphrase:)` (`info`,
+//!   `plan(stores:nowMs:)`, `merge(stores:take:nowMs:)`), with its own error enum
+//!   `BackupFileError` ([`JarvisBackup`]; the logic is the `jarvis-backup` crate, shell duties
+//!   in `backup.rs`).
 //! - Free functions: `actionJsonSchema()`, `actionGbnf()`, `systemPrompt()`,
 //!   `coreVersion()`, `parseRunnerTextToScreen(snapshot:)`, `defaultPolicy()`,
 //!   `defaultModelProfile()`, `defaultSessionConfig()`, and for the Live view
@@ -50,7 +55,7 @@
 //!   ([`api`]; kept for the shell's Swift Live view until it uses `JarvisViewer`).
 //! - Mirrors of every type in the `Event`/`Effect` graph as records and enums
 //!   ([`types`]), converted to and from `jarvis-proto` in `convert.rs` (`From`/`TryFrom`).
-//! - One error enum, [`JarvisError`], for everything but `LocalModel`.
+//! - One error enum, [`JarvisError`], for everything but `LocalModel` and the backup file.
 //!
 //! Panic containment is described in `guard.rs`; the parse-failure behaviour of the
 //! runner-text event in `runner.rs`.
@@ -73,6 +78,7 @@
 uniffi::setup_scaffolding!("jarvis_core");
 
 pub mod api;
+mod backup;
 mod convert;
 mod error;
 mod guard;
@@ -88,6 +94,13 @@ mod viewer;
 mod voice;
 mod workflows;
 
+pub use backup::{
+    backup_max_file_bytes, backup_min_passphrase_chars, backup_needs_passphrase,
+    backup_passphrase_problem, backup_summary, make_backup, BackupFate, BackupFileError,
+    BackupInfo, BackupLeftOut, BackupMerged, BackupPartKind, BackupPassphraseProblem, BackupPlan,
+    BackupRefused, BackupRoutineLine, BackupSkillLine, BackupStores, BackupSummary, BackupTake,
+    BackupWorkflowLine, JarvisBackup,
+};
 pub use error::JarvisError;
 pub use live_remote::{CoreDeltaApplied, CoreResyncReason, CoreViewerFed};
 pub use llm::{
@@ -95,8 +108,9 @@ pub use llm::{
     LocalModelTemplate, LocalReply, LocalRequest, LocalStop, PrefixReuse,
 };
 pub use remote::{
-    never_remote_approve, new_device_remote_permissions, remote_min_entropy_len,
-    remote_protocol_version, remotely_approvable, JarvisRemoteClient, JarvisRemoteHub,
+    never_remote_approve, new_device_remote_permissions, remote_heartbeat, remote_min_entropy_len,
+    remote_phone_recognised, remote_protocol_version, remote_task_problem, remotely_approvable,
+    JarvisRemoteClient, JarvisRemoteHub,
 };
 pub use runner_channel::{
     runner_protocol_version, JarvisRunnerClientChannel, JarvisRunnerServerChannel,

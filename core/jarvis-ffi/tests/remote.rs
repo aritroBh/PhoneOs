@@ -393,6 +393,7 @@ fn the_full_protocol_through_the_ffi_objects() {
         &client,
         LocalEvent::SessionStarted {
             task_id: Some(task_id),
+            device_id: None,
         },
     ));
     assert_eq!(started, vec![ServerMessage::TaskStarted]);
@@ -963,4 +964,57 @@ fn a_panic_poisons_the_hub_and_it_is_rebuilt_from_the_keychain() {
     ));
     let again = JarvisRemoteHub::new(saved, "Phone".into()).unwrap();
     assert!(again.devices().unwrap().is_empty());
+}
+
+/// REM-1 and REM-12 through the boundary: the mark of the phone's announcement, the text
+/// check a controller makes before it sends, and the limits both sides use.
+#[test]
+fn a_controller_recognises_its_phone_and_knows_what_the_phone_would_refuse() {
+    let mut rng = Rng(8);
+    let mut phone = Phone {
+        hub: JarvisRemoteHub::new(String::new(), "Phone".into()).unwrap(),
+        keychain: String::new(),
+        log: Vec::new(),
+        now: 1_000,
+    };
+    let offer = phone.hub.open_pairing(phone.now, rng.bytes()).unwrap();
+    let client = JarvisRemoteClient::pair(offer.code.clone(), "iPad".into(), rng.bytes()).unwrap();
+    let now = phone.tick();
+    let fx = phone.hub.connection_opened(1, now, rng.bytes()).unwrap();
+    let out = phone.apply(fx);
+    let credentials = pump(&mut phone, 1, &client, out)
+        .into_iter()
+        .find_map(|e| match e {
+            ClientEvent::Paired {
+                credentials_json, ..
+            } => Some(credentials_json),
+            _ => None,
+        })
+        .expect("paired");
+    let mark = phone.hub.announcement(rng.bytes()).unwrap();
+    assert!(remote_phone_recognised(credentials.clone(), mark.clone()));
+    assert!(!remote_phone_recognised(credentials, "iPhone".into()));
+    assert!(!remote_phone_recognised("not json".into(), mark));
+    assert!(matches!(
+        phone.hub.announcement(vec![0; 32]),
+        Err(JarvisError::RemoteEntropy { .. })
+    ));
+
+    assert_eq!(remote_task_problem("Turn off Wi-Fi".into()).unwrap(), None);
+    assert_eq!(
+        remote_task_problem(" \u{200B}\n".into()).unwrap(),
+        Some(RemoteTaskProblem::Empty)
+    );
+    assert_eq!(
+        remote_task_problem("a".repeat(2_001)).unwrap(),
+        Some(RemoteTaskProblem::TooLong {
+            characters: 2_001,
+            limit: 2_000
+        })
+    );
+    let h = remote_heartbeat();
+    // The device notices first, and the phone never drops a device that still pings.
+    let device_gives_up = h.ping_interval_ms * u64::from(h.max_unanswered_pings + 1);
+    assert!(device_gives_up < h.phone_idle_timeout_ms, "{h:?}");
+    assert!(h.answer_timeout_ms < h.ping_interval_ms, "{h:?}");
 }

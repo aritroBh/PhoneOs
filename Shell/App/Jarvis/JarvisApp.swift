@@ -61,6 +61,7 @@ struct RootView: View {
         // still being dismissed.
         .sheet(item: $model.skillChoice, onDismiss: { model.skillSheetDismissed() }) { choice in
             SkillChoiceSheet(choice: choice)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -105,6 +106,8 @@ struct RootView: View {
         }
         .modifier(BackgroundScene(tab: $tab))
         .setupScreens(tab: $tab)
+        .modifier(OpenedBackupScene(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
+            && !model.setup.isFirstRunOpen))
         // [voice background] scene
         .task {
             await model.refresh()

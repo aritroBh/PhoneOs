@@ -197,7 +197,7 @@ struct StartGateTests {
         #expect(finished.count == 1, "the device heard of the owner's start: \(finished)")
     }
 
-    @Test("by voice: Jarvis says that it could not, starts nothing, and listens for the next request")
+    @Test("by voice: Jarvis says where the reason is, starts nothing, and listens for the next request")
     func voice() async throws {
         let gate = StartGate(Self.runnerMissing)
         let h = VoiceHarness("gate-voice", rules: ScriptedOwner.Rules(approve: [.firstUse, .systemSetting]), settings: wakeOn(), gate: gate)
@@ -206,8 +206,8 @@ struct StartGateTests {
         await h.service.start()
         try await eventually("the wake word is armed") { h.wake.armed != nil }
         h.wake.hear("Hey Jarvis, turn off Wi-Fi")
-        try await eventually("the refusal is said") { h.synth.texts.contains("I could not do that.") && h.service.isSettled }
-        #expect(h.synth.texts == ["I could not do that."])
+        try await eventually("the refusal is said") { !h.synth.texts.isEmpty && h.service.isSettled }
+        #expect(h.synth.texts == ["I cannot start yet. The reason is on your phone."])
         #expect(seen.names == ["refused: \(Self.sentence)"])
         #expect(h.specs.isEmpty)
         #expect(h.service.status.phase == .idle)

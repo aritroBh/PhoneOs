@@ -66,9 +66,12 @@ struct RunView: View {
             if let skill = live.skillName {
                 note("Using skill: \(skill)", icon: .skills, identifier: "run.skill")
             }
+            // Not the owner's words: heard without a touch, or asked for by a paired device.
             if live.heardByVoice {
-                // Started by voice without a touch: not the owner's words.
                 note("Heard by voice", icon: .microphone, identifier: "run.heardByVoice")
+            }
+            if let device = live.requestedBy {
+                note("From \(device)", icon: .remote, identifier: "run.requestedBy")
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -104,28 +107,25 @@ struct RunView: View {
             .accessibilityIdentifier("run.stop")
         } else {
             VStack(alignment: .leading, spacing: Theme.gapSmall) {
-                if let mark = live.voiceMark {
-                    // "Run again" on a voice-started run starts the same words as the
-                    // owner's (this touch): said where the button is.
+                if let mark = live.runAgainMark {
                     Text(mark)
                         .font(Theme.meta)
                         .foregroundStyle(Theme.textSoft)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("run.runAgain.voice")
+                        .accessibilityIdentifier("run.runAgain.mark")
                 }
                 AdaptiveStack {
                     Button("New task") { model.dismissRun() }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("run.newTask")
-                    Button("Run again") {
-                        let task = live.task
-                        let skill = model.lastSkill
-                        model.dismissRun()
-                        model.runAgain(task, skill: skill)
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("run.runAgain")
+                    Button("Run again") { model.runAgain(live.task, skill: model.lastSkill) }
+                        .buttonStyle(PrimaryButtonStyle())
+                        // Pressed already: Jarvis looks whether everything is there.
+                        .disabled(model.isRunning)
+                        .accessibilityIdentifier("run.runAgain")
                 }
+                // They stand where Stop was.
+                .strayTapGuard()
             }
         }
     }

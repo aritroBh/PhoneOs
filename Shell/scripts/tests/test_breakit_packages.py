@@ -3,8 +3,7 @@
 
     python3 Shell/scripts/tests/test_breakit_packages.py
 
-`expectedFailure` marks a package that is accepted although it cannot start on an iPhone; the
-test's text says why it cannot.
+Each of these was accepted once. The test's text says why the package cannot start on an iPhone.
 """
 import random
 import struct
@@ -32,14 +31,12 @@ for name in [n for n in dir(base.Packages) if n.startswith("test_")]:
 
 
 class CannotStart(Packages):
-    @unittest.expectedFailure
     def test_a_copy_of_apples_libraries_inside_the_test_bundle(self):
         """The test bundle looks into its own Frameworks folder before it looks where the iPhone
         has them (project.yml), so a copy there is the one that is loaded; only the folder of the
         app around it is checked, and emptied by the scripts."""
         self.refused(runner={**runner_files(), TESTS + "Frameworks/XCTest.framework/XCTest": program()})
 
-    @unittest.expectedFailure
     def test_a_runner_that_needs_a_library_nobody_has(self):
         """device-build.sh and install-on-iphone.sh delete the runner's whole Frameworks folder. A
         library of Jarvis's own in it goes too; the test bundle still asks for it, and the runner
@@ -47,19 +44,16 @@ class CannotStart(Packages):
         needs = program(libraries=[XCTEST, "@rpath/OnDeviceModel.framework/OnDeviceModel"], rpaths=["@loader_path/Frameworks"] + PHONE)
         self.refused(runner={**runner_files(), TESTS + "JarvisRunner": needs})
 
-    @unittest.expectedFailure
     def test_an_app_without_a_library_it_needs(self):
         """The same for the app: a library by a search path that is in no folder of the package."""
         needs = program(libraries=["@rpath/OnDeviceModel.framework/OnDeviceModel"], rpaths=["@executable_path/Frameworks"])
         self.refused(app={**app_files(), APP + "Jarvis": needs})
 
-    @unittest.expectedFailure
     def test_a_runner_whose_own_program_does_not_find_apples_libraries(self):
         """Only the test bundle is asked where it looks. The program around it needs XCTest as well
         (Xcode 26.6 makes it so that it finds the iPhone's; nothing would say when that changes)."""
         self.refused(runner={**runner_files(), RUNNER + "JarvisRunner-Runner": program(libraries=[XCTEST], rpaths=["@executable_path/Frameworks"])})
 
-    @unittest.expectedFailure
     def test_packages_for_a_newer_ios_than_the_guide_promises(self):
         """docs/INSTALL.md: "An iPhone with iOS 26 or newer"."""
         self.refused(app={**app_files(), APP + "Info.plist": info(ID, "Jarvis", JarvisBuiltBundleId=ID, MinimumOSVersion="99.0")})
