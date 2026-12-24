@@ -156,8 +156,11 @@ struct ShortcutToolTests {
     func endings() async {
         let quiet = await kit(answer: "").1.execute(ToolCall(name: "shortcut_run:Log water", argsJson: "{}"))
         #expect(quiet.output == "The Shortcut “Log water” ran. It gave no answer.")
+        #expect(!quiet.unanswered)
         let silent = await kit(answer: nil, limit: .milliseconds(5)).1.execute(ToolCall(name: "shortcut_run:Log water", argsJson: "{}"))
         #expect(silent.error == "The Shortcut “Log water” was started but has not answered within 0 seconds. It may be running still; do not start it again.")
+        // Nobody knows whether it ran: the core asks the owner before it starts it a second time.
+        #expect(silent.unanswered)
         for (outcome, want) in [("cancelled", "was cancelled before it ended"), ("failed?errorMessage=Not%20allowed", "stopped with an error: Not allowed.")] {
             let returns = ShortcutReturns()
             let phone = InMemoryNativePhone(onOpen: { url in
