@@ -20,8 +20,8 @@ public struct LiveRun: Sendable, Equatable {
         public var title: String {
             switch self {
             case .standingBy: "Standing by"
-            case .driving: "Driving"
-            case .replaying: "Replaying"
+            // Whether it finds its way or repeats a learned one is on each step.
+            case .driving, .replaying: "Working"
             case .needsYou: "Needs you"
             case .locked: "Unlock to continue"
             case .done: "Done"
@@ -33,6 +33,15 @@ public struct LiveRun: Sendable, Equatable {
     /// Where a step came from.
     public enum Source: String, Sendable, Equatable {
         case model, replay, tool
+
+        /// Beside the step; `nil` for the ordinary case.
+        public var title: String? {
+            switch self {
+            case .model: nil
+            case .replay: "learned"
+            case .tool: "app action"
+            }
+        }
     }
 
     public enum StepState: Sendable, Equatable {
@@ -57,7 +66,7 @@ public struct LiveRun: Sendable, Equatable {
     public var status: Status = .standingBy
     /// The core's step counter.
     public var stepNumber: Int = 0
-    /// The step budget (for "STEP 2 OF 40").
+    /// The step budget. Not shown: "step 2 of 40" would read as if 40 were coming.
     public var maxSteps: Int = 0
     /// The app the session is in.
     public var app: String?
@@ -88,9 +97,9 @@ public struct LiveRun: Sendable, Equatable {
         self.heardByVoice = heardByVoice
     }
 
-    /// The mark shown beside the task and "Run again" for a voice-started run.
+    /// The mark shown beside "Run again" for a voice-started run.
     public var voiceMark: String? {
-        heardByVoice ? "Heard by voice. Run again starts these words as yours." : nil
+        heardByVoice ? "Started by voice. If you tap Run again, Jarvis takes the words as yours." : nil
     }
 
     public var isRunning: Bool {
@@ -100,11 +109,10 @@ public struct LiveRun: Sendable, Equatable {
         }
     }
 
-    /// `SETTINGS · STEP 2 OF 40`.
+    /// `SETTINGS · STEP 2`.
     public var caption: String {
         let app = (sightApp.flatMap(Self.appName) ?? app ?? "Jarvis").uppercased()
-        guard stepNumber > 0 else { return app }
-        return maxSteps > 0 ? "\(app) · STEP \(stepNumber) OF \(maxSteps)" : "\(app) · STEP \(stepNumber)"
+        return stepNumber > 0 ? "\(app) · STEP \(stepNumber)" : app
     }
 
     /// `Settings (com.apple.Preferences)` → `Settings`.
@@ -197,7 +205,7 @@ public struct LiveRun: Sendable, Equatable {
     }
 
     private func label(for effect: Effect) -> String {
-        if case .callTool(let call) = effect { return "Call \(call.name)" }
+        if case .callTool(let call) = effect { return Self.toolTitle(call.name) }
         if let verb = lastReplyAction, let index = chosen, let e = sight.first(where: { $0.index == index }) {
             return "\(verb.capitalized) \"\(e.label.isEmpty ? e.role : e.label)\""
         }
@@ -206,30 +214,36 @@ public struct LiveRun: Sendable, Equatable {
 
     /// A short, value-free description of an action (typed text is never shown).
     func describe(_ action: Action, source: Source) -> String {
+        // A learned step names its control by position only, which says nothing to the owner.
         func target(_ index: UInt32?) -> String {
-            guard source == .model, let index, let e = sight.first(where: { $0.index == index }) else {
-                return index.map { "[\($0)]" } ?? ""
-            }
+            guard let index else { return "" }
+            guard source == .model, let e = sight.first(where: { $0.index == index }) else { return "the learned control" }
             return "\"\(e.label.isEmpty ? e.role : e.label)\""
         }
         switch action {
         case .tap(let e): return "Tap \(target(e))"
-        case .longPress(let e, _): return "Long-press \(target(e))"
+        case .longPress(let e, _): return "Press and hold \(target(e))"
         case .type(let e, _, let submit): return "Type into \(target(e))" + (submit ? " and submit" : "")
         case .clear(let e): return "Clear \(target(e))"
         case .scroll(let d, _): return "Scroll \(Self.name(d))"
         case .swipe(let d, _): return "Swipe \(Self.name(d))"
-        case .tapPoint: return "Tap a point"
+        case .tapPoint: return "Tap a spot on the screen"
         case .pressHome: return "Go home"
         case .openApp(let app): return "Open \(app)"
         case .openUrl(let url): return "Open \(url)"
-        case .wait(let ms): return "Wait \(ms) ms"
-        case .callTool(let name, _): return "Call \(name)"
+        case .wait: return "Wait a moment"
+        case .callTool(let name, _): return Self.toolTitle(name)
         case .askUser: return "Ask you"
         case .look: return "Look at the screen"
         case .done: return "Finish"
         case .fail: return "Give up"
         }
+    }
+
+    /// `clock_now` → `Clock now`. The step also carries "app action" (`Source.title`).
+    static func toolTitle(_ name: String) -> String {
+        let words = name.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? "App action" : words.prefix(1).uppercased() + words.dropFirst()
     }
 
     static func name(_ d: Direction) -> String {
