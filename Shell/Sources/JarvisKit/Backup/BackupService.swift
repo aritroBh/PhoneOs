@@ -49,8 +49,19 @@ public struct BackupPreview: Sendable, Equatable {
 
     /// Whether restoring could change anything on this phone.
     public var changesSomething: Bool {
-        settings?.isEmpty == false || skills.contains { $0.fate == .added } || workflows.contains { $0.fate == .added }
-            || routines.contains { $0.fate == .added } || pastTasks > 0
+        var all = BackupChoice()
+        all.routines = true
+        all.loosened = Set((settings ?? []).map(\.id))
+        return changesSomething(all)
+    }
+
+    /// Whether restoring what `choice` takes changes anything on this phone.
+    public func changesSomething(_ choice: BackupChoice) -> Bool {
+        (settings ?? []).contains(where: choice.takes)
+            || choice.skills && skills.contains { $0.fate == .added }
+            || choice.workflows && workflows.contains { $0.fate == .added }
+            || choice.routines && routines.contains { $0.fate == .added }
+            || choice.pastTasks && pastTasks > 0
     }
 }
 

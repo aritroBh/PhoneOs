@@ -22,6 +22,14 @@ public enum BackupText {
         ("Pictures of the screen", "Jarvis never stores them."),
     ]
 
+    /// Under the two passphrase fields.
+    public static let passphrase: SetupText =
+        "Jarvis does not keep the passphrase. Without it nobody can open the file, and you cannot either."
+
+    /// Under the switch for past tasks.
+    public static let pastTasks: SetupText =
+        "What you asked for and how it ended, as Activity shows it."
+
     /// Before a file without a passphrase.
     public static let openWarning: SetupText =
         "Anyone who gets this file can read your skills, workflows, routines and rules, and change them before you restore it. If you lose a passphrase, nobody can open the file. Still without one?"
@@ -38,6 +46,10 @@ public enum BackupText {
 
     public static let routines: SetupText =
         "A learned routine runs without the model when you ask for a task in these words. Jarvis still asks before every risky step."
+
+    /// After a restore.
+    public static let afterwards: SetupText =
+        "Jarvis asks again the first time it acts in an app. The model, the runner and paired devices are not in a backup: set them up on this phone."
 
     /// While a restore that counts is not in place (`FileSwap`).
     static let unfinished =
@@ -82,6 +94,51 @@ public enum BackupText {
         }
     }
 
+    // MARK: - Counts
+
+    /// "1 skill", "no learned routines".
+    public static func count(_ count: Int, _ kind: BackupPartKind) -> String {
+        "\(count == 0 ? "no" : String(count)) \(count == 1 ? String(name(kind).dropLast()) : name(kind))"
+    }
+
+    /// "Your settings, 4 skills, 1 workflow and 7 learned routines."
+    public static func holds(_ contents: BackupContents) -> String {
+        "Your settings, \(count(contents.skills, .skills)), \(count(contents.workflows, .workflows)) and \(count(contents.routines, .routines))."
+    }
+
+    /// "2 new, 1 already here": what happens to the things of one kind.
+    public static func summary(_ fates: [BackupFate]) -> String {
+        [(BackupFate.added, "new"), (.here, "already here"), (.phoneKept, "with another version here, which stays"), (.noRoom, "without room here")]
+            .compactMap { fate, words in
+                let count = fates.filter { $0 == fate }.count
+                return count == 0 ? nil : "\(count) \(words)"
+            }.joined(separator: ", ")
+    }
+
+    /// What happens to one of them.
+    public static func words(_ fate: BackupFate) -> String {
+        switch fate {
+        case .added: "New"
+        case .here: "Already here"
+        case .phoneKept: "Another version is here. It stays."
+        case .noRoom: "No room for it here"
+        }
+    }
+
+    /// What a restore did, a line each. (New skills and workflows are listed by name.)
+    public static func lines(_ result: BackupResult) -> [String] {
+        func line(_ count: Int, _ kind: BackupPartKind, _ done: String) -> String? {
+            count == 0 ? nil : "\(self.count(count, kind)) \(count == 1 ? "was" : "were") \(done)."
+        }
+        return [
+            line(result.settings, .settings, "changed"),
+            line(result.skills.count, .skills, "added, switched off"),
+            line(result.workflows.count, .workflows, "added, switched off"),
+            line(result.routines, .routines, "added"),
+            line(result.pastTasks, .history, "added to Activity"),
+        ].compactMap { $0 }
+    }
+
     static func leftOut(_ item: BackupLeftOut) -> String {
         let what = switch item.kind {
         case .skills: "The skill"
@@ -107,6 +164,12 @@ public enum BackupText {
     }
 
     // MARK: - Text from a file
+
+    /// `text` with its line breaks, each line cleaned as `oneLine` does it.
+    static func paragraphs(_ text: String, most: Int) -> String {
+        let lines = text.prefix(most + 1).split(whereSeparator: \.isNewline).map { oneLine(String($0), most: most) }.filter { !$0.isEmpty }
+        return lines.joined(separator: "\n") + (text.count > most ? "…" : "")
+    }
 
     /// `text` as one line of at most `most` characters, without control characters and those
     /// that show nothing or turn text around.
