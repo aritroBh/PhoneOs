@@ -37,7 +37,7 @@ public struct RunnerCheck: ReadinessCheck {
         case .ready:
             .ready("The runner is running.")
         case .neverStarted:
-            .needsOwner("The runner has not been started on this iPhone yet.", SetupAction("Start the runner", .page(.runner)))
+            .needsOwner("The runner has not been started on this iPhone yet.", SetupAction("Start the runner", .page(.runnerFirst)))
         case .notRunning:
             .needsOwner("The runner is not running.", SetupAction("Start the runner", .page(.runner)))
         case .silent:

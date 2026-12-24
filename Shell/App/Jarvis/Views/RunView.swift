@@ -73,6 +73,9 @@ struct RunView: View {
             if let device = live.requestedBy {
                 note("From \(device)", icon: .remote, identifier: "run.requestedBy")
             }
+            if model.isRunning {
+                note("Leave the screen alone while Jarvis works", icon: .info, identifier: "run.handsOff")
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
