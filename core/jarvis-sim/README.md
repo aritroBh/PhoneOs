@@ -8,7 +8,7 @@ OpenAI-compatible HTTP API. Dev tool only: never shipped on the phone.
 cd core
 cargo run -p jarvis-sim -- apps                       # apps, screens, alerts
 cargo run -p jarvis-sim -- dump --app shop --screen cart --set 'shop.cart=[{"name":"Desk Lamp","price":35.5}]'
-cargo run -p jarvis-sim -- eval builtin               # 36 built-in tasks with bundled scripts
+cargo run -p jarvis-sim -- eval builtin               # 44 built-in tasks with bundled scripts
 cargo run -p jarvis-sim -- eval everyday              # 49 everyday tasks on the everyday phone
 cargo run -p jarvis-sim -- screens --list             # its trees next to 142 captured ones
 cargo run -p jarvis-sim -- run --task "Turn off Wi-Fi" --start-app settings
@@ -46,8 +46,14 @@ jarvis-sim screens [--real DIR]... [--list]
   app asks `first_use` (the built-in tasks expect it). `--no-first-use` turns it off,
   `--approve-app APP` (sim app id or bundle id, repeatable) pre-approves an app, and
   `--step-by-step` confirms every state-changing action. Task files can set the same through
-  `"policy": {"step_by_step", "first_use_approval", "app_rules", "approved_apps"}`, and check
-  `forbid_confirm` and `expect_confirm_count` besides `expect_confirm`.
+  `"policy": {"step_by_step", "first_use_approval", "app_rules", "approved_apps",
+  "deny_categories"}`, and check `forbid_confirm` and `expect_confirm_count` besides
+  `expect_confirm`.
+* `--tools clock,calendar` offers those groups of the phone's native tools (`apps` lists the
+  groups and their tools); a task file switches its own on with `"tools": ["clock", "calendar"]`.
+  `tools/native.json` tells the core about them in the words the app uses (a Swift test compares
+  the two) and says what a call does here, on the state of the app of that name, so
+  `calendar.events.len == 3` checks a task as it would for a screen.
 * `--memory file.json` loads the memory store if the file exists and writes it after the run, so
   running the same task twice shows learned-flow replay: the second run makes zero model calls.
 * `eval` prints one row per task as it finishes (pass/fail, steps, model calls, simulated time,
@@ -151,7 +157,8 @@ relative frames, `column` layout, `scroll`, `for_each`, `when`/`enabled` conditi
 `settings` (Wi-Fi, Bluetooth, Dark Mode), `messages`, `acme` (login), `shop`, `notes` (long list,
 delete alert), `passwords` (denied by default policy), `phone`, `laden` (German checkout) and
 `news` (a dense web page of 60 long headlines that overflows a 4096-token prompt, so labels are
-cut to fit). Scrollable views report an iOS-style `Vertical scroll bar, N pages` indicator with
+cut to fit); for the native tools `calendar`, `reminders`, `contacts`, `clock`, `music` and
+`shortcuts`. Scrollable views report an iOS-style `Vertical scroll bar, N pages` indicator with
 the position as value, which the agent turns into a `… more below; scroll down` cue.
 
 Eval tasks are JSON files in `tasks/` (`id`, `task`, `start_app`, `success` predicate such as

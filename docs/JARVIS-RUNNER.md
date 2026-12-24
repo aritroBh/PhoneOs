@@ -21,6 +21,7 @@ The core trusts a typed UI tree: roles, frames and flags. The safety gate decide
 | `JarvisRunnerClient`: a `PhoneRunner` | `.../JarvisRunnerClient.swift` | Linux |
 | `RunnerKeySource`, `ProvisionedRunnerKeySource` | `.../RunnerKeySource.swift` | Linux |
 | `RunnerHost`: the runner from the start of its test on (key, port, opening Jarvis, what its screen says) | `.../RunnerHost.swift` | Linux |
+| `RunnerFacts`: what the runner says about itself in a note of every snapshot (started, test began, opened Jarvis, processor time) | `.../RunnerFacts.swift` | Linux |
 | `RunnerBackgrounding`: the runner leaves the front while XCTest starts | `.../RunnerBackgrounding.swift` | Linux |
 | `RunnerReadiness`, `RunnerWatch`: where the runner stands, for the owner; the app finds it by itself | `.../RunnerReadiness.swift` | Linux |
 | `JarvisBundleIds`: which app is Jarvis, which is its runner, from facts of the running package | `Shell/Sources/JarvisKit/Support/JarvisBundleIds.swift` | Linux |
@@ -173,7 +174,7 @@ Not proven:
 - **Not run on a phone.** Nothing.
 - Written on 2026-12-24 and not run when this was written: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh` (simulator). The newest `ios` and `ios27` runs say how they went.
 
-Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
+Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8. The phone test (`docs/PHONE-TEST.md`) measures R1 but for the restart, R2 (a) and (d), and R3 by itself:
 
 - **R1: starting and keeping the runner alive without a Mac.** A UI-test bundle is normally started by Xcode (`xcodebuild test`) and lives while that test runs. What is known from others (sources in `docs/spikes/S1-runner.md` and `docs/research/iphone/runner-alone.md`): a runner app without its own copy of Apple's test libraries can be started on its own while the developer disk image is mounted, also with a free Apple ID. It is then in front and has to get out of the way; the runner now does that by itself (section 4b). The open questions:
   - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, and does it get to the background? Its log says when: "leaving the front", then "the test has begun".
@@ -216,7 +217,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 
 Installing both apps and starting the runner: `docs/INSTALL.md`. Started, the runner goes to the background, serves on 127.0.0.1:47831 and opens Jarvis.
 
-A fresh install uses this runner. Apps → Connections says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
+A fresh install uses this runner. Apps → Runner and model says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
 
 For developers: the `JarvisRunner` scheme runs it from Xcode, on an iPhone or in the simulator.
 

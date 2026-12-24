@@ -88,8 +88,22 @@ struct ControlView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.model")
-                        // [native tools] row
-                        // [setup] row
+                        RowDivider()
+                        NavigationLink {
+                            ConnectionsView()
+                        } label: {
+                            NavRow(icon: .wayDirect, title: "Connections", detail: model.connectionsDetail)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.connections")
+                        RowDivider()
+                        NavigationLink {
+                            SetupView()
+                        } label: {
+                            NavRow(icon: .setup, title: "Setup", detail: model.setup.shortSummary.text)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.setup")
                         // [voice background] row
                         RowDivider()
                         Button {
@@ -174,8 +188,6 @@ struct ControlView: View {
                     }
 
                     BackgroundSection()
-                    // [native tools] section
-                    // [setup] section
                     // [voice background] section
                     VStack(alignment: .leading, spacing: 8) {
                         SectionLabel(text: "How careful")
@@ -356,7 +368,7 @@ private struct BackgroundSection: View {
                     .disabled(!model.settings.liveActivity)
             }
             .card()
-            footnote("The lock screen shows the step Jarvis is at and a Stop button, never what the task is about.",
+            footnote("The lock screen shows that a task runs, since when, and a Stop button, never what the task is about.",
                      "background.activity.footnote")
             footnote("While a task runs Jarvis plays silence, because iOS stops an app in the background that makes no sound; the iPhone does not sleep meanwhile, which uses battery, and it ends a few seconds after the task.",
                      "background.audio.footnote")

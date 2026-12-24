@@ -70,7 +70,7 @@ public final class PhoneTestLiveActivity: PhoneTestActivity {
     public func start() async throws(PhoneTestProblem) {
         guard isAllowed() else { throw .notAllowed }
         do {
-            try await port.start(run: PhoneTestRunner.activityRun, state(0), staleAfter: RunActivityController.staleAfter)
+            try await port.start(run: PhoneTestRunner.activityRun, since: Date(), state(0), staleAfter: RunActivityController.staleAfter)
         } catch {
             // Off for Jarvis in Settings, or the extension is missing from this installation.
             throw .notAllowed
@@ -92,7 +92,7 @@ public enum PhoneTestInstallation {
     public static func signing(_ facts: JarvisBundleFacts, profile: Data?, now: Date) -> [PhoneTestReading] {
         let form: PhoneTestWord = facts.built.isEmpty ? "unknown" : facts.running == facts.built ? "as_built"
             : JarvisBundleIds(facts, runningAs: .app) != nil ? "with_team" : "other"
-        let days = profile.flatMap(ProvisioningProfile.expiry(in:)).map { $0.timeIntervalSince(now) / 86_400 }
+        let days = profile.flatMap(ProvisioningProfile.end(in:)).map { $0.timeIntervalSince(now) / 86_400 }
         return [PhoneTestReading("id_form", form), PhoneTestReading("days_left", days ?? .nan)]
     }
 

@@ -43,8 +43,10 @@ final class Latch: Sendable {
 
 struct WaitTimeout: Error {}
 
-/// Polls `condition` every 10 ms until it holds or `seconds` pass.
-func waitUntil(seconds: Double = 5, _ condition: @Sendable () async -> Bool) async throws {
+/// Polls `condition` every 10 ms until it holds or `seconds` pass. The limit only ends a wait
+/// for something that never comes: on a busy machine nothing at all may run for some seconds
+/// (hundreds of tests run at once), so a short one fails a test in which nothing is wrong.
+func waitUntil(seconds: Double = 30, _ condition: @Sendable () async -> Bool) async throws {
     let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1_000))
     while ContinuousClock.now < deadline {
         if await condition() { return }

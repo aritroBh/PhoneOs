@@ -6,8 +6,8 @@ Somebody who did not write `driver-app.md` ran or traced each of its findings an
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| APP-10 | low | The Learned badge is wrong for many learned tasks, in both directions | reported |
-| APP-11 | medium | Run again on a paired device's task turns the device's words into the owner's | reported |
+| APP-10 | low | The Learned badge is wrong for many learned tasks, in both directions | in work (screens) |
+| APP-11 | medium | Run again on a paired device's task turns the device's words into the owner's | in work (screens) |
 | APP-12 | low | The notice that a damaged skills, workflows, memory or history file was set aside is lost when the app was started in the background | reported |
 | APP-13 | low | A corrected voice request is lost when its start is refused | reported |
 | APP-14 | low | A confirmation nobody answered is reported as "the owner declined" | reported |

@@ -142,25 +142,25 @@ final class PhoneTestDevice: PhoneTestFacts, PhoneTestScreen {
 /// The test's notifications. Without the owner's permission none is posted.
 @MainActor
 final class PhoneTestNotifications: PhoneTestNotices {
-    private static let banner = "jarvis.phone-test.banner"
-    private static let call = "jarvis.phone-test.call"
+    private static let bannerID = "jarvis.phone-test.banner"
+    private static let callID = "jarvis.phone-test.call"
 
     func ask() async { _ = await NotificationPermission.request() }
 
     func showBanner() async throws(PhoneTestProblem) {
         guard await NotificationPermission.current() == .allowed else { throw .notAllowed }
-        guard await Self.post(Self.banner, "A banner for the test. Leave it alone.") else { throw .failed }
+        guard await Self.post(Self.bannerID, "A banner for the test. Leave it alone.") else { throw .failed }
     }
 
-    func removeBanner() async { Self.remove(Self.banner) }
+    func removeBanner() async { Self.remove(Self.bannerID) }
 
     func call(_ reason: PhoneTestCall) async {
         guard await NotificationPermission.current() == .allowed else { return }
-        _ = await Self.post(Self.call, reason.text)
+        _ = await Self.post(Self.callID, reason.text)
     }
 
     /// The owner is back.
-    static func removeCall() { remove(call) }
+    static func removeCall() { remove(callID) }
 
     private static func post(_ identifier: String, _ text: String) async -> Bool {
         let content = UNMutableNotificationContent()

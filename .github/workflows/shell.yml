@@ -28,7 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh Shell/scripts/runner-alone-sim.sh Shell/scripts/phone-test-report.sh
+        run: |
+          shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh Shell/scripts/runner-alone-sim.sh Shell/scripts/phone-test-report.sh
+          git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
       - name: Installing (dry run, failures, going on)
         run: python3 Shell/scripts/tests/test_install_on_iphone.py
       - name: Package checks
@@ -37,6 +39,8 @@ jobs:
         run: python3 Shell/scripts/tests/test_device_build.py
       - name: The phone test's report (fetching and reading it)
         run: python3 Shell/scripts/tests/test_phone_test_report.py
+      - name: Building the core (nobody's files deleted, no old library)
+        run: python3 Shell/scripts/tests/test_build_scripts.py
 
   jarviskit:
     runs-on: ubuntu-latest

@@ -26,7 +26,8 @@ final class PhoneTestUITests: QATestCase {
         let lines = report.split(separator: "\n").drop { !$0.hasPrefix("----") }.dropFirst()
         var steps: [String: Values] = [:]
         for line in lines {
-            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? Values, "not a line of the report: \(line)")
+            let any = try JSONSerialization.jsonObject(with: Data(line.utf8))
+            let object = try XCTUnwrap(any as? Values, "not a line of the report: \(line)")
             if let name = object["step"] as? String { steps[name] = object }
         }
         return steps
@@ -46,7 +47,7 @@ final class PhoneTestUITests: QATestCase {
         row.tap()
         let start = app.buttons["phoneTest.start"]
         require(start, "Start", in: app)
-        while !start.isHittable, app.scrollViews.firstMatch.exists { app.swipeUp() }
+        for _ in 0..<8 where !start.isHittable { app.swipeUp() }
         start.tap()
 
         // Jarvis asks for the runner. It starts Jarvis again with a key, in the middle of the test.

@@ -93,35 +93,16 @@ public struct JarvisBundleIds: Sendable, Equatable {
     }
 }
 
-/// The provisioning profile inside a signed package: which team signed it, for how long, and what
-/// it allows.
-///
-/// The file is a signed message that carries a property list as plain XML. Its signature is not
-/// checked here: the system checked it, and the package around it, before it ran.
+/// The provisioning profile inside a signed package: which team signed it, until when it runs, and
+/// what it allows.
 public enum ProvisioningProfile {
     /// The profile's file in an app package: `embedded.mobileprovision`.
     public static let name = "embedded"
     public static let type = "mobileprovision"
 
-    /// The team in `TeamIdentifier`. `nil` when the file cannot be read, or names no team or
-    /// more than one, or something that is not a team id (ten capital letters and digits).
-    public static func team(in profile: Data) -> String? {
-        guard let teams = list(in: profile)?["TeamIdentifier"] as? [String], teams.count == 1, let team = teams.first,
-              team.utf8.count == 10,
-              team.utf8.allSatisfy({ (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) })
-        else { return nil }
-        return team
-    }
-
-    /// When the installation stops opening (seven days after signing with a free Apple ID).
-    public static func expiry(in profile: Data) -> Date? { list(in: profile)?["ExpirationDate"] as? Date }
-
-    /// Whether the profile lets the app have the entitlement `name`; `nil` when it cannot be read.
-    public static func allows(_ name: String, in profile: Data) -> Bool? {
-        guard let entitlements = list(in: profile)?["Entitlements"] as? [String: Any] else { return nil }
-        return entitlements[name] as? Bool ?? false
-    }
-
+    /// The property list in the file, which is a signed message that carries it as plain XML.
+    /// Its signature is not checked here: the system checked it, and the package around it,
+    /// before it ran.
     private static func list(in profile: Data) -> [String: Any]? {
         guard let start = profile.range(of: Data("<?xml".utf8)),
               let end = profile.range(of: Data("</plist>".utf8), options: .backwards),
@@ -129,5 +110,28 @@ public enum ProvisioningProfile {
         return try? PropertyListSerialization.propertyList(
             from: profile.subdata(in: start.lowerBound..<end.upperBound), format: nil
         ) as? [String: Any]
+    }
+
+    /// `ExpirationDate`: from then on iOS no longer opens the app. `nil` when the file cannot be
+    /// read or names no date.
+    public static func end(in profile: Data) -> Date? {
+        list(in: profile)?["ExpirationDate"] as? Date
+    }
+
+    /// The team in `TeamIdentifier`. `nil` when the file cannot be read, or names no team or
+    /// more than one, or something that is not a team id (ten capital letters and digits).
+    public static func team(in profile: Data) -> String? {
+        guard let list = list(in: profile),
+              let teams = list["TeamIdentifier"] as? [String], teams.count == 1, let team = teams.first,
+              team.utf8.count == 10,
+              team.utf8.allSatisfy({ (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) })
+        else { return nil }
+        return team
+    }
+
+    /// Whether the profile lets the app have the entitlement `name`; `nil` when it cannot be read.
+    public static func allows(_ name: String, in profile: Data) -> Bool? {
+        guard let entitlements = list(in: profile)?["Entitlements"] as? [String: Any] else { return nil }
+        return entitlements[name] as? Bool ?? false
     }
 }

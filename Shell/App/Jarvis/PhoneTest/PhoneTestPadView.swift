@@ -11,7 +11,7 @@ struct PhoneTestPadView: View {
     var emptied: Int
 
     /// Above the mark, near enough to be on the same screen and clear of the touch.
-    private static let movingAbove: CGFloat = 90
+    private static let movingAbove = 90.0
     private static let fieldTop: CGFloat = 140
 
     var body: some View {
@@ -30,7 +30,7 @@ struct PhoneTestPadView: View {
                 Image.decorative(.plus, size: Theme.iconProminent)
                     .foregroundStyle(Theme.tally)
                     .position(x: x, y: y)
-                TouchArea { pad.touched(x: $0.x, y: $0.y) }
+                TouchArea { pad.touched(x: Double($0.x), y: Double($0.y)) }
             case .field:
                 PadField(pad: pad, emptied: emptied)
                     .frame(height: Theme.composerHeight)
@@ -113,7 +113,7 @@ private struct PadField: UIViewRepresentable {
         field.delegate = context.coordinator
         field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
         let pad = pad
-        field.placed = { pad.fieldMiddle = (x: $0.x, y: $0.y) }
+        field.placed = { pad.fieldMiddle = (x: Double($0.x), y: Double($0.y)) }
         return field
     }
 

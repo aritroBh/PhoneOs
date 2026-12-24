@@ -1,48 +1,25 @@
-# Phase 0 spikes
+# What only your iPhone can answer
 
-These six spikes decide whether Jarvis is buildable on your phone. Do them in the order below. Each one ends with a filled-in results table that you send back. No product code is written until S1 and S2 pass (PLAN.md section 7).
+Most of it one test in Jarvis measures by itself: Control > Phone test, described in [`docs/PHONE-TEST.md`](../PHONE-TEST.md). It takes about 20 minutes, five of them yours, and ends with one report to share. The files here keep what it cannot do. Nothing in them has been tried on a phone yet, so a guide that is wrong is a result too.
 
-Setup assumed throughout: iPhone 17 Pro Max, iOS 27.x, free Apple ID, a Mac with Xcode. Runner background is in `docs/RUNNER.md`.
+| Order | Do | What it answers | Your time |
+|---|---|---|---|
+| 1 | [S6 build](S6-build.md) | Do Jarvis and its runner get onto the phone? | About 1 h, most of it waiting |
+| 2 | [The phone test](../PHONE-TEST.md) | Speed, memory, processor limit, the runner's start, reading, tapping, typing, locking, heat | 5 min, then 12 min without you |
+| 3 | [S1 runner](S1-runner.md) | A real task; the start from the Mac; after a restart of the iPhone | 30 min |
+| 4 | [S5 system screens](S5-system-ui.md) | Signing in, Face ID, permission questions, the share sheet | 20 min |
+| 5 | [S8 locked](S8-locked.md) | Shortcuts and calls on a locked phone | 15 min |
+| 6 | [S7 away mode](S7-away-mode.md) | The iPhone face down with its display off | 20 min |
+| 7 | [S4 wake word](S4-wake-word.md) | "Hey Jarvis" from across the room, and over a day | 15 min, then a day beside it |
 
-## Order and time
-
-| Order | Spike | Question | Time | Needs |
-|---|---|---|---|---|
-| 1 | [S6 build](S6-build.md) | Do Jarvis and its runner get onto the phone (one command on a Mac; `.ipa` files)? | About 1 h | Mac, phone, cable |
-| 2 | [S1 runner](S1-runner.md) | Does Jarvis's runner start, stay alive, and drive other apps? | 1 to 2 h, plus overnight | Output of S6 |
-| 3 | [S5 system UI](S5-system-ui.md) | What does the runner see on system screens? | 1 h | S1 running |
-| 4 | [S2 inference](S2-inference.md) | Where can the model run while another app is in front? | Half a day, plus the harness app (written later) | Harness app |
-| 5 | [S3 memory](S3-memory.md) | How big a model survives without the paid entitlement? | 2 h, plus harness | Harness app, S2 numbers |
-| 6 | [S4 wake word](S4-wake-word.md) | Does "Hey Jarvis" keep working for 8 hours? | 1 h setup, 8 h wait, 15 min readout | Harness app |
-| 7 | [S7 away mode](S7-away-mode.md) | Can the phone look off, stay unlocked, and still be driven? | 1 h, plus 8 h wait | S1 running, harness app, S4 |
-| 8 | [S8 locked](S8-locked.md) | What happens when the side button is pressed, and what gets back in? | 2 h, plus overnight | S1 running, harness app |
-
-S6 is first because S1 depends on a working install path. S2 to S4 need a harness app that does not exist yet. Do S6, S1 and S5 now, then wait for the harness.
-
-Total hands-on time: about 8 hours, plus the 8 hour soak in S4.
+[S2](S2-inference.md) and [S3](S3-memory.md) have nothing left to do by hand but running the test again with another model.
 
 ## What to send back
 
-For each spike, send the filled results table from that guide, plus:
-
-- The exact iOS version (Settings, General, About, iOS Version) and the model name.
-- Screenshots or short screen recordings where the guide asks.
-- For anything that failed: the exact error text, copied, and what you pressed just before it.
-- Anything that was different from the guide, even small. The guides cannot be checked against a device yet.
-
-Put results in `docs/spikes/results/<spike>.md` or paste them into the chat. Do not paste Apple ID passwords, pairing files, or keys.
+- The report of the phone test (Share in Jarvis, or `Shell/scripts/phone-test-report.sh` on the Mac).
+- For the rest: the filled tables, and for anything that failed the exact text and what you pressed just before it. Into `docs/spikes/results/<spike>.md` or into the chat. No Apple ID passwords, pairing files or keys.
 
 ## Rules
 
-- Do not turn on automatic iOS updates and do not update iOS during Phase 0. Results are tied to one version.
-- Write down the version of every third-party tool you install (SideStore, LocalDevVPN, LoopCtrl or iCTRL, with the date).
-- If a step in a third-party README no longer matches what you see, follow the tool's README and tell us what changed.
-- A failure is a result. Record it and move on.
-
-## Links
-
-- LoopCtrl: https://github.com/Souitou-iop/LoopCtrl
-- iCTRL: https://github.com/OpenMinis/iCTRL
-- PhoneAgent: https://github.com/rounak/PhoneAgent
-- SideStore: https://github.com/SideStore/SideStore (docs linked from its README)
-- LocalDevVPN: check the LoopCtrl README Requirements section for the current link
+- Do not update iOS between two of these: results hold for one version. The report names it.
+- A failure is a result. Write it down and go on.

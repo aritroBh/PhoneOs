@@ -20,7 +20,7 @@ What the runner touches in the test: Settings' search field, a page of Jarvis's 
 
 ## What the test answers
 
-The most important first; a number is only a name. "From" names where the question stood, and one row can answer several: S1 to S8 are the spikes, R1 to R7 are in `docs/JARVIS-RUNNER.md`, a letter with a number (I3, M8) is a row of `docs/QA.md`, and "limit", "cpu", "memory", "audio", "continued", "live", "runner", "speed", "fm" and "others" are the files in `docs/research/iphone/` (`cpu-limit`, `cpu-speed`, `memory`, `audio-keepalive`, `continued-task`, `live-activity-free`, `runner-alone`, `xcuitest-speed`, `foundation-models`, `competition`). "The limit" is iOS's limit on processor time behind another app: 48 seconds in any 60.
+The most important first; a number is only a name. "From" names where the question stood on 24 December 2026, and one row can answer several: S1 to S8 are the spikes with the steps they had then, R1 to R7 are in `docs/JARVIS-RUNNER.md`, a letter with a number (I3, M8) is a row of `docs/QA.md`, and "limit", "cpu", "memory", "audio", "continued", "live", "runner", "speed", "fm" and "others" are the files in `docs/research/iphone/` (`cpu-limit`, `cpu-speed`, `memory`, `audio-keepalive`, `continued-task`, `live-activity-free`, `runner-alone`, `xcuitest-speed`, `foundation-models`, `competition`). "The limit" is iOS's limit on processor time behind another app: 48 seconds in any 60.
 
 `Shell/scripts/phone-test-report.py` applies the column "Default, and when it changes" to a report.
 
@@ -59,30 +59,50 @@ The most important first; a number is only a name. "From" names where the questi
 
 ## What stays with the owner
 
-One line each. None of it blocks the builders; the first four matter most.
+One line each; the spikes in brackets have the steps. None of it blocks the builders; the first four matter most.
 
-- **A real task** (after a model is installed): "Open Settings and turn on Dark Mode", then something in Safari and in one app from the App Store. Which step failed? (S1 7, M8, B5)
-- **The `.ipa` files** with SideStore or AltStore: are both accepted, does the runner find its Jarvis? (S6 part B, live "Account", "Slots", "Certificates", I2)
-- **Passcode:** when did the iPhone ask for it: first start, a start within the hour, after a night, after a restart? (runner "Passcode")
-- **After a restart of the iPhone:** what had to be done again, and how long did it take? (S1 11, S8 12, runner "Image after a restart")
-- **A call, a timer that rings, Siri, AirPods in and out** during a task: does Jarvis go on by itself? (audio "Calls", "Other interrupters", "Routes"; continued H; S8 11; B2)
-- **Stop** in the Live Activity, with another app in front and on the locked iPhone; a Shortcut spoken to the locked iPhone. (live "Stop button", "Locked phone"; S8 9)
-- **Signing in:** a saved password, a passkey, Face ID, Apple Pay. What does Jarvis say while the sheet is up? (S5 2, 3; L5)
-- **System surfaces:** a real permission question, Control Centre, the share sheet with AirDrop. (S5 4, 5, 8)
-- **"Hey Jarvis"** from 1 m and 3 m, also locked; false alarms in half an hour of talk. (S4, S8 10, V4)
-- **Away mode face down:** does the runner still read and tap with the display off? (S7 3, 4, 6, 9)
-- **Camera, Maps and a game** in front with the model loaded: is Jarvis still there? (audio "Memory", runner "Memory", continued I)
-- **From a second device** on the same Wi-Fi: `nc -vz <the iPhone's address> 47831` is refused. After a start through Xcode: `grep -rl JARVIS_RUNNER_KEY Shell/build/iphone` finds nothing. (R6, R7)
+- **A real task** (after a model is installed): "Open Settings and turn on Dark Mode", then something in Safari and in one app from the App Store. Which step failed? (S1; S1 7, M8, B5)
+- **The `.ipa` files** with iloader: are both accepted, does the runner find its Jarvis? (S6; live "Account", "Slots", "Certificates", I2)
+- **Passcode:** when did the iPhone ask for it: first start, a start within the hour, after a night, after a restart? (S1; runner and speed "Passcode")
+- **After a restart of the iPhone:** what had to be done again, and how long did it take? (S8; S1 11, S8 12, runner "Image after a restart")
+- **A call, a timer that rings, Siri, AirPods in and out** during a task: does Jarvis go on by itself? (S8, S4; audio "Calls", "Other interrupters", "Routes"; continued H; S8 11; B2)
+- **Stop** in the Live Activity, with another app in front and on the locked iPhone; a Shortcut spoken to the locked iPhone. (S8; live "Stop button", "Locked phone"; S8 9)
+- **Signing in:** a saved password, a passkey, Face ID, Apple Pay. What does Jarvis say while the sheet is up? (S5; S5 2, 3; L5)
+- **System surfaces:** a real permission question, Control Centre, the share sheet with AirDrop. (S5; S5 4, 5, 8)
+- **"Hey Jarvis"** from 1 m and 3 m, also locked, with other apps that use the microphone, over a day; false alarms in half an hour of talk. (S4; S8 10, V4, speech)
+- **Away mode face down:** does the runner still read and tap with the display off? (S7; S7 3, 4, 6, 9)
+- **Camera, Maps and a game** in front with the model loaded: is Jarvis still there? (S3; memory "Does the model stay", audio "Memory", runner "Memory", continued I)
+- **Heavy and guarded apps:** a video feed, a full-screen game, a bank app. Does the runner still answer, does the app start at all? (speed "TikTok", "bank apps"; others "Tree coverage")
+- **From a second device** on the same Wi-Fi: `nc -vz <the iPhone's address> 47831` is refused. After a start through Xcode: `grep -rl JARVIS_RUNNER_KEY Shell/build/iphone` finds nothing. (S1; R6, R7)
 - **A second iPhone or Mac** as remote control: the question about the local network, finding each other. (live "local network")
 - **An alarm** set by Jarvis: does it ring while a Focus is on? (live "Free build check")
 - **Day 7 and airplane mode:** what still opens when the signature has run out, and without a network? (live "Expiry", "Offline"; runner "Expiry")
-- **Both volume buttons held** during a task: does everything stop? (runner "Volume buttons")
+- **Both volume buttons held** during a task: does everything stop? (S1; runner "Volume buttons")
 
 ## Left out, and why
 
 - Graphics chip and Neural Engine behind another app, starting the microphone from there: Apple's documents say no. (S2 options A and D, audio "Microphone")
 - A continued processing task and an assertion held by the runner: only if Q3 or Q4 goes badly; they need code that does not exist. (continued A to G, K)
-- KleidiAI, LiteRT-LM, other quantisations: other builds, not other phone settings; measured on Arm machines first. (cpu 5, 6)
+- KleidiAI, LiteRT-LM, other quantisations, weights that are mapped or copied: other builds, not other phone settings; measured on Arm machines first. (cpu 5, 6; memory "Copy on or off", "Address space")
+- The limit with the microphone open, or while charging; how many seconds a silent Jarvis with a loaded model has left. Each needs a kill of its own, and nothing depends on it yet. (limit "Microphone", "Real model"; memory "Audio stopped")
+- iOS's own reports (JetsamEvent, cpu_resource) and Console on a Mac: only when the report's reason for an end is not enough. (limit, memory)
 - Refusals, schema sizes and picking elements with Apple's model: need the recorded screens, a later test. (fm 9 to 12)
-- Mounting the disk image from the phone, with and without a VPN, two runners at once: no code for it yet. (runner "With a VPN", "Without a VPN", "Two runners")
+- Mounting the disk image from the phone, with and without a VPN, two runners at once: no code for it yet. (runner "With a VPN", "Without a VPN", "Two runners"; others "pairing record")
+- Automation inside Jarvis itself, recording the screen with ScreenCaptureKit: other designs, with builds of their own. (others "One app", "ScreenCaptureKit")
 - Entering the passcode or pressing the side button through the runner: Jarvis never does the first, and Q11 does not need the second. (S8 6, 8, 13)
+
+## For builders
+
+**Where it is.** Everything that decides is in `Shell/Sources/JarvisKit/PhoneTest` and tested on Linux on a whole fake iPhone (`Tests/JarvisKitTests/Support/PhoneTestFakes.swift`): its clock goes on only when somebody waits, its owner does what the test asks for, and iOS ends Jarvis when it computes too much. The iPhone's side is in `Shell/App/Jarvis/PhoneTest`. `PhoneTestUITests` runs the harmless part once in the simulator, the gallery pictures its screens.
+
+**What holds it together.**
+
+- A step is written down before it starts and after it ends (`PhoneTestRecord`), and never runs twice. A pulse, once a second on a thread of its own, says what was going on last (`PhoneTestPulse`). At its next start Jarvis names the step in which it ended and why, by the pulse and, a day later, by MetricKit (`PhoneTestEnding`), and goes on with the next one.
+- It measures what tasks use, not copies: `KeepAlive` for the silent sound, `RunActivityPort`, the engine with the installed model, `AppleModelProvider`, the runner over its real channel. The runner adds a note about itself to every snapshot (`RunnerFacts`).
+- The steps cannot reach the runner, only `PhoneTestRunner`: it opens four things, touches three, and types one sentence. Every touch names the app it is for.
+- Nothing private can get into the record: a value is a number, a list of numbers, yes or no, a version, or a word written in the source (`PhoneTestValue`).
+- No task starts while it runs (`PhoneTest.refusal`), and "Hey Jarvis" is off.
+
+**To add a question:** a row in the table above; a step in `PhoneTestStepID` with that number in `questions`, or a reading in a step that is there; a rule in `Shell/scripts/phone-test-report.py`. Tests hold the three together. Then write the example again (`JARVIS_WRITE_EXAMPLES=1 swift test --filter PhoneTestPartsTests/example`), which the reader's tests read.
+
+**Names of steps and readings** are in reports people keep: do not rename them. `PhoneTestRecord.currentVersion` goes up when their meaning changes, and the reader refuses what it does not know.
