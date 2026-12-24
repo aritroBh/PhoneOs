@@ -263,6 +263,15 @@ struct ControlView: View {
                         }
                         .card()
                     }
+
+                    NavigationLink {
+                        AboutView()
+                    } label: {
+                        NavRow(icon: .info, title: "About", detail: "Version, licences")
+                    }
+                    .buttonStyle(.plain)
+                    .card()
+                    .accessibilityIdentifier("control.about")
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 24)
