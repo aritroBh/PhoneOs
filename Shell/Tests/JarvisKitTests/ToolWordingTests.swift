@@ -50,7 +50,9 @@ struct ToolWordingTests {
         #expect(wording.chip == "First link to this site")
         // One that is not in the request asks as before.
         let unasked = try await self.asked("Read the news", [.openURL("https://news.example/today")])
-        #expect(self.wording(try #require(unasked.first)).title == "Go ahead in com.apple.springboard?")
+        // Was "Go ahead in com.apple.springboard?", iOS's id for the Home Screen, which says nothing to
+        // the person who is asked.
+        #expect(self.wording(try #require(unasked.first)).title == "Go ahead on the Home Screen?")
     }
 
     @Test("the first use of a tool with no app says what it is, not what it is called")

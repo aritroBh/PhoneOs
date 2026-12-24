@@ -139,10 +139,16 @@ fn f3_every_narrow_space_is_a_soft_boundary() {
     ] {
         assert_eq!(tap_as(Role::Cell, l), RiskCategory::None, "{l:?}");
     }
-    // A French label with a narrow no-break space before `?` keeps its language signal.
+    // A label of another language with a narrow no-break space before `?` keeps its language
+    // signal (Finnish "send"), and a French one its word: "Supprimer ?" was `Unverified`
+    // until there was a table of French.
+    assert_eq!(
+        tap_as(Role::Button, "L\u{E4}het\u{E4}\u{202F}?"),
+        RiskCategory::Unverified
+    );
     assert_eq!(
         tap_as(Role::Button, "Supprimer\u{202F}?"),
-        RiskCategory::Unverified
+        RiskCategory::Delete
     );
 }
 

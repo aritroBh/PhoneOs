@@ -26,6 +26,7 @@ It prints how many inputs each target tried, and fails when one of them found so
 | `screen_json` | a tree as JSON | the same, and a stored screen reads back the same |
 | `reply` | a reply from the JSON schema, from the grammar, damaged, or any text | what the schema and the grammar allow is accepted and means the same; the rest never panics |
 | `stored` | memory, skills, workflows and settings: whole, cut, doubled, newer | read or refused; what was read is stable; a learned flow is found before and after a restart |
+| `backup` | a backup file a stranger made: frame, list and parts, whole, damaged and lying, behind right checksums | refused, or it only adds checked things that are switched off; the same file twice changes nothing; what the phone then writes comes back whole; a changed byte or another passphrase opens nothing |
 | `remote` | a hub, two paired devices and strangers | a device never answers what only the phone may answer, and sees only what it may |
 | `runner` | the runner's messages and a channel whose bytes are damaged on the way | what arrives is what was sent, or nothing |
 | `viewer` | the live view's timelines and deltas | bounds, one resync per break, two readers of one stream agree |

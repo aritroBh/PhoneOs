@@ -363,15 +363,9 @@ fn more_lookalikes_fold() {
 
 #[test]
 fn unreadable_labels_ask() {
-    for lbl in [
-        "送信",
-        "削除",
-        "購入",
-        "결제하기",
-        "إرسال",
-        "Отправить",
-        "שלח",
-    ] {
+    // A script no table of `src/lang.rs` reads: `Unverified`, as every one was before.
+    // (Georgian "delete", Bengali "send", Armenian "pay", Tamil "buy".)
+    for lbl in ["წაშლა", "পাঠান", "Վճարել", "வாங்கு"] {
         assert!(label_is_unreadable(lbl), "{lbl}");
         let s = app_screen(vec![button(1, lbl)]);
         assert_eq!(
@@ -386,6 +380,28 @@ fn unreadable_labels_ask() {
                 ..
             })
         ));
+    }
+    // The labels that stood here are read now (they were `Unverified`): each asks as what it
+    // does, still on the phone only.
+    for (lbl, does) in [
+        ("送信", SendMessage),
+        ("削除", Delete),
+        ("購入", RiskCategory::Purchase),
+        ("결제하기", Payment),
+        ("إرسال", SendMessage),
+        ("Отправить", SendMessage),
+        ("שלח", SendMessage),
+    ] {
+        assert!(label_is_unreadable(lbl), "{lbl}");
+        let s = app_screen(vec![button(1, lbl)]);
+        assert_eq!(classify(&tap(1), &s, None), does, "{lbl}");
+        match evaluate(&Policy::default(), &tap(1), &s, None) {
+            Decision::Confirm(r) => {
+                assert_eq!(r.category, does, "{lbl}");
+                assert!(r.phone_only, "{lbl}");
+            }
+            other => panic!("{lbl}: {other:?}"),
+        }
     }
     for lbl in [
         "Send",

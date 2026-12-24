@@ -73,6 +73,31 @@ struct BackupFileTests {
         #expect(BackupFile.name(for: newYear, timeZone: try #require(TimeZone(identifier: "America/New_York"))) == "Jarvis 2026-12-31.jarvisbackup")
     }
 
+    @Test("every file Jarvis keeps is either in a backup or stays out for a reason")
+    func everyFileIsDecided() throws {
+        let travels: Set = ["settings", "history", "memory", "skills", "workflows"]
+        let staysOut = [
+            "demoMemory": "the demo phone's, nothing of the owner",
+            "models": "gigabytes that can be fetched again",
+            "workflowSchedule": "which times already fired on this phone",
+            "running": "runs of this phone that have not ended",
+            "alarms": "alarms iOS holds on this phone",
+            "remoteAudit": "what other devices did with this phone",
+        ]
+        let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: shell.appendingPathComponent("Sources/JarvisKit/App/JarvisCoordinator.swift"), encoding: .utf8)
+        let start = try #require(source.range(of: "public struct JarvisPaths"))
+        let end = try #require(source[start.upperBound...].range(of: "\n}\n"))
+        let kept = Set(source[start.upperBound..<end.lowerBound].matches(of: /public var (\w+): URL \{/).map { String($0.1) })
+        #expect(kept.contains("settings"), "JarvisPaths is written another way: this test reads nothing")
+        let undecided = kept.subtracting(travels).subtracting(staysOut.keys).sorted()
+        #expect(undecided.isEmpty, """
+        New files: \(undecided). If they hold what the owner made, they go into a backup (docs/ARCHITECTURE.md, "Backup"); \
+        if not, name them here with the reason.
+        """)
+        #expect(travels.union(staysOut.keys).isSubset(of: kept), "a name that is no file")
+    }
+
     @Test("iOS is told of the same type and ending, and opens such files in Jarvis")
     func declared() throws {
         let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

@@ -6,18 +6,22 @@ import Synchronization
 /// `PhoneRunner` (on the phone, `XCUITestPhoneRunner` in the runner's UI-test process) to
 /// one authenticated client at a time over any `RunnerByteStream`.
 ///
-/// - One connection at a time: a connection accepted while another is served is closed at
-///   once. A connection that has not proved the key within `handshakeDeadline` is closed,
-///   so a stranger cannot hold the slot for longer than that.
-/// - An authenticated connection that sends no request for `idleTimeout` is closed, so a
-///   connection its app abandoned does not hold the slot (the client replaces idle
-///   connections itself before that).
+/// - One client at a time: the connection that proved the key last. Jarvis has one client, so a
+///   second connection with the key is Jarvis started anew, or Jarvis after it gave the first
+///   one up. The first one is closed then.
+/// - A program without the key keeps nobody out. Connections that have not proved it are open
+///   beside the client, each for at most `handshakeDeadline`, `maxUnproven` of them at a time.
+///   One more closes the oldest: Jarvis proves the key within milliseconds, a stranger never.
+/// - An authenticated connection that sends no request for `idleTimeout` is closed (the client
+///   replaces idle connections itself before that).
 /// - A request received after its `not_after_ms` (the client's deadline, in the uptime
 ///   clock both processes share) is refused by the core channel and closes the connection:
 ///   nothing held back is carried out late.
-/// - Every runner call has a deadline (`JarvisRunnerTiming`, inside the client's); past it
-///   the client gets an error reply (the call itself may go on: XCUITest calls cannot be
-///   interrupted).
+/// - Every request is answered in time (`JarvisRunnerTiming`, inside the client's), also when
+///   the runner hangs: `RunnerCalls` makes one call into it at a time and says what became of
+///   a command.
+/// - While a request is carried out the connection is still read, so the server learns at once
+///   when the client is gone, and gives up what the client asked for.
 /// - A command's `expect` goes to the runner (`perform(_:expect:)`), which checks it next
 ///   to the gesture; a runner that cannot (`verifiesFrontApp` false) gets no such command:
 ///   the reply is `stale`, nothing is done.
@@ -54,13 +58,12 @@ public actor RunnerServer {
     /// What happened, for the runner's log and tests (never the key, never tree content).
     public enum Event: Sendable, Equatable {
         case accepted
-        case refusedBusy
         case authenticated
         case request(String)
         case closed(reason: String)
     }
 
-    private let runner: any PhoneRunner
+    let calls: RunnerCalls
     private let key: Redacted<Data>
     private let random: any RandomSource
     private let configuration: Configuration
@@ -68,14 +71,27 @@ public actor RunnerServer {
     private let clock: @Sendable () -> UInt64
     /// What this runner says about itself in every snapshot.
     private let facts: (@Sendable () -> RunnerFacts)?
-    private var active: (any RunnerByteStream)?
-    /// Which accepted connection `active` is (each gets the next number), so a serving task
-    /// that ends after its connection was already let go never clears a newer one.
-    private var activeNumber: UInt64 = 0
+    /// A connection that was accepted and not let go yet. Each gets the next number, so a
+    /// serving task that ends late never lets a newer one go.
+    private struct Open {
+        let number: UInt64
+        let stream: any RunnerByteStream
+    }
+
+    /// How many connections may wait to prove the key: enough for a few curious programs, few
+    /// enough to cost nothing.
+    static let maxUnproven = 8
+
     private var accepted: UInt64 = 0
-    /// The idle watch of the active connection, once it authenticated.
-    private var activeIdle: IdleWatch?
+    /// Connections that have not proved the key yet, the oldest first.
+    private var unproven: [Open] = []
+    /// The connection that proved the key last.
+    private var client: Open?
+    private var clientIdle: IdleWatch?
     private var stopped = false
+    /// When a connection was last closed to make room before it had proved the key, in the
+    /// uptime clock. From then on it is not known whether Jarvis was among them.
+    private(set) var crowdedOutMs: UInt64?
 
     /// `clock`: milliseconds of the uptime clock the app reads too (`RunnerUptimeClock.nowMs`;
     /// tests pass their own). `facts`: added to the notes of every snapshot.
@@ -88,7 +104,8 @@ public actor RunnerServer {
         clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
         facts: (@Sendable () -> RunnerFacts)? = nil
     ) {
-        self.runner = runner
+        calls = RunnerCalls(runner: runner, readDeadline: configuration.readDeadline,
+                            commandDeadline: configuration.commandDeadline, clock: clock)
         self.facts = facts
         self.key = key
         self.random = random
@@ -97,63 +114,80 @@ public actor RunnerServer {
         self.clock = clock
     }
 
-    /// Whether a connection is being served.
-    public var isServing: Bool { active != nil }
+    /// Whether a connection is open, with or without the key.
+    public var isServing: Bool { client != nil || !unproven.isEmpty }
 
     /// When the connected client last used the runner, in the uptime clock both processes
     /// read: now while a request is carried out, else when the last one ended or the key was
     /// proved. `nil` while no client has proved the key.
     public var lastUsedMs: UInt64? {
-        activeIdle?.lastUsedMs(nowMs: clock())
+        clientIdle?.lastUsedMs(nowMs: clock())
     }
 
-    /// Takes a new connection: served when the server is free, closed at once otherwise.
-    /// Returns at once; the connection is served in its own task.
-    public func accept(_ connection: any RunnerByteStream) async {
-        // The active connection's peer may have closed it already (the client retires an idle
-        // connection and connects again at once) while its serving task has not yet run to
-        // see the end: a stream that knows it is closed holds the slot no longer. Without
-        // this the new connection was refused as busy whenever the new one won the race to
-        // the actor (the "runner connection is closed" flake of the LOW-1 retire test).
-        if let current = active, current.isKnownClosed {
-            await finished(current, number: activeNumber, reason: "the client closed the connection")
-        }
-        guard !stopped, active == nil else {
-            onEvent(.refusedBusy)
-            await connection.close()
+    /// Takes a new connection and returns; it is served in its own task.
+    public func accept(_ stream: any RunnerByteStream) async {
+        guard !stopped else {
+            onEvent(.closed(reason: "the runner has stopped"))
+            await stream.close()
             return
         }
+        // Some may be over already, and their serving tasks have not come to see it.
+        let over = unproven.filter(\.stream.isKnownClosed)
         accepted &+= 1
-        let number = accepted
-        active = connection
-        activeNumber = number
+        let new = Open(number: accepted, stream: stream)
+        unproven.append(new)
         onEvent(.accepted)
-        Task { await self.serve(connection, number: number) }
+        Task { await self.serve(new) }
+        for connection in over { await finished(connection, reason: "the client closed the connection") }
+        while unproven.count > Self.maxUnproven {
+            crowdedOutMs = clock()
+            await finished(unproven[0], reason: "another connection needed its place")
+        }
     }
 
-    /// Closes the current connection and refuses all later ones.
+    /// Closes every connection and refuses all later ones.
     public func stop() async {
         stopped = true
-        if let active { await active.close() }
+        for connection in unproven + [client].compactMap({ $0 }) { await connection.stream.close() }
     }
 
-    /// Lets connection `number` go: closes it and, when it still holds the slot, frees the
-    /// slot and reports it (once per connection).
-    private func finished(_ connection: any RunnerByteStream, number: UInt64, reason: String) async {
-        await connection.close()
-        guard active != nil, activeNumber == number else { return }
-        active = nil
-        activeIdle = nil
+    /// Lets a connection go: closes and reports it, once.
+    private func finished(_ connection: Open, reason: String) async {
+        if client?.number == connection.number {
+            client = nil
+            clientIdle = nil
+        } else if let i = unproven.firstIndex(where: { $0.number == connection.number }) {
+            unproven.remove(at: i)
+        } else {
+            return
+        }
         onEvent(.closed(reason: reason))
+        await connection.stream.close()
     }
 
-    private func serve(_ connection: any RunnerByteStream, number: UInt64) async {
+    /// `connection` proved the key: it is the client now, and the one before is closed. `false`
+    /// when it was let go in the meantime.
+    private func proved(_ connection: Open, _ idle: IdleWatch) async -> Bool {
+        guard let i = unproven.firstIndex(where: { $0.number == connection.number }) else { return false }
+        unproven.remove(at: i)
+        let before = client
+        client = connection
+        clientIdle = idle
+        onEvent(.authenticated)
+        if let before {
+            onEvent(.closed(reason: "a newer connection proved the key"))
+            await before.stream.close()
+        }
+        return true
+    }
+
+    private func serve(_ connection: Open) async {
+        let stream = connection.stream
         let channel: JarvisRunnerServerChannel
         do {
             channel = try JarvisRunnerServerChannel(key: key.reveal(), entropy: random.bytes(count: 32))
         } catch {
-            await finished(connection, number: number,
-                           reason: "could not open a channel: \(CoreErrorMessage(error).message)")
+            await finished(connection, reason: "could not open a channel: \(CoreErrorMessage(error).message)")
             return
         }
         // The handshake deadline: closing the connection ends the read below.
@@ -161,56 +195,41 @@ public actor RunnerServer {
         let watchdog = Task {
             try? await Task.sleep(for: deadline)
             guard !Task.isCancelled else { return }
-            await connection.close()
+            await stream.close()
         }
         defer { watchdog.cancel() }
         let idle = IdleWatch(nowMs: clock())
         var idleWatchdog: Task<Void, Never>?
         defer { idleWatchdog?.cancel() }
         do {
-            // The read that was open while the last request was carried out.
-            var ahead: Task<Data?, any Error>?
-            serving: while true {
-                let next: Data?
-                if let reading = ahead {
-                    ahead = nil
-                    next = try await reading.value
-                } else {
-                    next = try await connection.read()
-                }
-                guard let bytes = next else { break }
+            // One read is always open, also while a request is carried out: on the phone a
+            // stream learns only from a read that its peer is gone (the owner pressed Stop, the
+            // app was closed).
+            var next = Task { try await stream.read() }
+            serving: while let bytes = try await next.value {
+                next = Task { try await stream.read() }
                 for event in try channel.receive(bytes: bytes, nowMs: clock()) {
                     switch event {
                     case .send(let out):
-                        try await connection.write(out)
+                        try await stream.write(out)
                     case .authenticated:
                         watchdog.cancel()
-                        onEvent(.authenticated)
                         idle.busy(false, nowMs: clock())
-                        if activeNumber == number { activeIdle = idle }
+                        guard await proved(connection, idle) else { return }
                         idleWatchdog = watchIdle(idle)
-                    case .request(let id, _, let request): // not_after: checked by the core channel on receipt
+                    case .request(let id, let notAfterMs, let request):
                         idle.busy(true, nowMs: clock())
                         onEvent(.request(request.operationName))
-                        // One read stays open meanwhile: on the phone a stream learns only from
-                        // a read that its peer is gone (the owner pressed Stop, the app was
-                        // closed). Then nobody waits for this call: it is given up and the next
-                        // client gets the slot, not "busy" until a wait of ten seconds is over.
-                        let reading = ahead ?? Task { try await connection.read() }
-                        ahead = reading
-                        let answering = Task { await self.answer(request) }
-                        Task { if (try? await reading.value) == nil { answering.cancel() } }
-                        let reply = await answering.value
-                        if answering.isCancelled { break serving }
-                        try await connection.write(try channel.reply(requestId: id, reply: reply))
+                        guard let reply = await answer(request, notAfterMs: notAfterMs, whileOpen: next) else { break serving }
+                        try await stream.write(try channel.reply(requestId: id, reply: reply))
                         idle.busy(false, nowMs: clock())
                     }
                 }
             }
             let reason = idle.fired ? "no request for \(configuration.idleTimeout)" : "the client closed the connection"
-            await finished(connection, number: number, reason: reason)
+            await finished(connection, reason: reason)
         } catch {
-            await finished(connection, number: number, reason: CoreErrorMessage(error).message)
+            await finished(connection, reason: CoreErrorMessage(error).message)
         }
     }
 
@@ -255,12 +274,12 @@ public actor RunnerServer {
         }
     }
 
-    /// Closes the active connection when it has gone `idleTimeout` (by `clock`) without a
+    /// Closes the client's connection when it has gone `idleTimeout` (by `clock`) without a
     /// request. The watchdog calls it; tests call it after moving their clock.
     func checkIdle() async {
-        guard let idle = activeIdle, let connection = active else { return }
-        if idle.remainingMs(configuration.idleTimeout.wholeMilliseconds, nowMs: clock()) == nil {
-            await connection.close()
+        guard let clientIdle, let client else { return }
+        if clientIdle.remainingMs(configuration.idleTimeout.wholeMilliseconds, nowMs: clock()) == nil {
+            await client.stream.close()
         }
     }
 
@@ -281,57 +300,21 @@ public actor RunnerServer {
         }
     }
 
-    /// Carries out one request against the runner, within its deadline.
-    private func answer(_ request: RunnerWireRequest) async -> RunnerWireReply {
-        let (runner, facts) = (runner, facts)
-        let name = configuration.runnerName
-        switch request {
-        case .hello:
-            return .hello(protocolVersion: runnerProtocolVersion(), runner: name)
-        case .snapshot(let includeScreenshot):
-            return await deadlined(.observe, configuration.readDeadline) {
-                var observation = try await runner.snapshot(includeScreenshot: includeScreenshot)
-                if let facts { observation.notes.append(facts().note) }
-                guard let wire = RunnerWireSnapshot(observation) else {
-                    return .error(message: "the runner read a text tree; Jarvis's runner serves typed trees only")
-                }
-                return .snapshot(snapshot: wire)
-            }
-        case .perform(let command, let expect):
-            // A runner that cannot check `expect` next to the gesture never gets a command
-            // that carries one.
-            if let expect, !runner.verifiesFrontApp {
-                return .performed(result: .staleUnreadable(expected: expect.bundleId))
-            }
-            var limit = configuration.commandDeadline
-            if case .wait(let ms) = command { limit += .milliseconds(Int64(clamping: ms)) }
-            return await deadlined(.act, limit) {
-                .performed(result: try await runner.perform(command, expect: expect))
-            }
-        case .lockState:
-            return await deadlined(.lockState, configuration.readDeadline) {
-                .lockState(state: RunnerWireLockState(try await runner.lockState()))
-            }
-        case .viewerScreenshot:
-            return await deadlined(.viewerScreenshot, configuration.readDeadline) {
-                .viewerScreenshot(screenshot: try await runner.viewerScreenshot().map(RunnerWireScreenshot.init))
-            }
-        case .frontBundleId:
-            return await deadlined(.observe, configuration.readDeadline) {
-                .frontBundleId(bundleId: try await runner.frontBundleId())
-            }
+    /// The answer to one request. `next` is the read behind it: when it ends the connection, the
+    /// client is gone, its request is given up, and there is nobody to answer (`nil`).
+    private func answer(_ request: RunnerWireRequest, notAfterMs: UInt64, whileOpen next: Task<Data?, any Error>) async -> RunnerWireReply? {
+        if case .hello = request {
+            return .hello(protocolVersion: runnerProtocolVersion(), runner: configuration.runnerName)
         }
-    }
-
-    private func deadlined(
-        _ kind: IOKind,
-        _ limit: Duration,
-        _ operation: @escaping @Sendable () async throws -> RunnerWireReply
-    ) async -> RunnerWireReply {
-        do {
-            return try await IORace<RunnerWireReply>().run(kind: kind, timeout: limit, operation)
-        } catch {
-            return .error(message: String(describing: error))
+        let work = Task { [calls] in await calls.answer(request, notAfterMs: notAfterMs) }
+        let watch = Task {
+            if (try? await next.value) == nil { work.cancel() }
         }
+        defer { watch.cancel() }
+        let reply = await work.value
+        guard !work.isCancelled else { return nil }
+        guard let facts, case .snapshot(var snapshot) = reply else { return reply }
+        snapshot.notes.append(facts().note)
+        return .snapshot(snapshot: snapshot)
     }
 }

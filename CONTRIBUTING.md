@@ -54,7 +54,7 @@ gh api "repos/aritrobh/phoneos/commits/$(git rev-parse HEAD)/check-runs" --jq '.
 gh api repos/aritrobh/phoneos/actions/jobs/<id>/logs > job.log     # the check-run id is the job id
 ```
 
-A new screen, sheet or state gets a line in `Shell/App/JarvisUITests/ScreenGalleryScreens.swift`. The `gallery` workflow then pictures it at three text settings on two iPhones and checks its accessibility; open `contact-sheet.html` in its artifact and look at your screen before you call it done. Use the components and tokens in `Shell/App/Jarvis/Design`: they follow the text size, Increase Contrast and Reduce Motion by themselves. The content of a sheet that stays open when a run starts also gets `.runBehindSheet()`: iOS shows no run view while a sheet is open, and with it the run can be answered and stopped.
+A new screen, sheet or state gets a line in `Shell/App/JarvisUITests/ScreenGalleryScreens.swift`. The `ios27` workflow then pictures it at three text settings on a large iPhone (artifact `gallery-<run>-large`), the `gallery` workflow on the smallest one (`gallery-<run>-small`), and both check its accessibility; open `contact-sheet.html` in the artifact and look at your screen before you call it done. Use the components and tokens in `Shell/App/Jarvis/Design`: they follow the text size, Increase Contrast and Reduce Motion by themselves. The content of a sheet that stays open when a run starts also gets `.runBehindSheet()`: iOS shows no run view while a sheet is open, and with it the run can be answered and stopped.
 
 Whoever pushed code that does not compile fixes it. A type the app uses from JarvisKit must be `public`, with a `public init`: the Linux tests do not notice when it is not.
 

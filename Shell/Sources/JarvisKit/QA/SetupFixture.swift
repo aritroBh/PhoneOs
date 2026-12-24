@@ -26,7 +26,7 @@ public enum SetupFixture {
     }
 
     private static let gigabyte: Int64 = 1_000_000_000
-    private static let download = ModelNeeds.file(storage: 33 * gigabyte / 10, memory: 36 * gigabyte / 10)
+    private static let download = ModelNeeds.file(storage: 33 * gigabyte / 10, memory: 13 * gigabyte / 10)
 
     private static func room(storage: Int64?, memory: Int64? = 64 * gigabyte / 10, for model: ModelNeeds = download) -> ReadinessState {
         RoomCheck.state(model: model, room: PhoneRoom(freeStorage: storage, memoryLimit: memory))
@@ -34,9 +34,9 @@ public enum SetupFixture {
 
     /// Every state each check can show, the first one with nothing to do.
     public static let states: [ReadinessCheckID: [ReadinessState]] = [
-        .runner: [.ready, .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .notAllowed, .failing(""), .unknown].map(RunnerCheck.state),
+        .runner: [.ready, .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing(""), .unknown].map(RunnerCheck.state),
         .room: [
-            room(storage: 41 * gigabyte), room(storage: 3 * gigabyte), room(storage: nil), room(storage: 41 * gigabyte, memory: 35 * gigabyte / 10),
+            room(storage: 41 * gigabyte), room(storage: 3 * gigabyte), room(storage: nil), room(storage: 41 * gigabyte, memory: 15 * gigabyte / 10),
             room(storage: nil, for: .file(storage: 0, memory: 0)), room(storage: nil, for: .elsewhere), room(storage: nil, for: .partOfIOS),
         ],
         .model: ([
@@ -48,6 +48,10 @@ public enum SetupFixture {
         .notifications: [NotificationAccess.allowed, .notDetermined, .denied, .unknown].map(NotificationsCheck.state),
         .background: BackgroundReadiness.allCases.map(BackgroundCheck.state),
         .voice: VoiceReadiness.allCases.map(VoiceCheck.state),
+        .connections: ([
+            [:], [.location: .notAsked], [.calendar: .denied], [.calendar: .denied, .reminders: .denied, .contacts: .partly],
+            [.contacts: .restricted], [.alarms: .denied, .location: .notAsked], [.calendar: .allowed, .shortcuts: .notNeeded],
+        ] as [[ConnectionGroup: ConnectionPermission]]).map(ConnectionsCheck.state),
         .localNetwork: LocalNetworkReadiness.allCases.map(LocalNetworkCheck.state),
         .away: [true, false].map { AwayCheck.state(explained: $0) },
     ]
@@ -61,8 +65,8 @@ public enum SetupFixture {
         let real: [any ReadinessCheck] = [
             RunnerCheck(read: { .unknown }, start: {}), RoomCheck(model: { .elsewhere }, room: { PhoneRoom(freeStorage: nil, memoryLimit: nil) }),
             ModelCheck(read: { .none }, start: {}), InstallationCheck(end: { nil }), NotificationsCheck(read: { .unknown }, ask: {}),
-            BackgroundCheck(read: { .notBuiltIn }), VoiceCheck(read: { .notAsked }, ask: {}), LocalNetworkCheck(read: { .notUsed }),
-            AwayCheck(explained: { false }),
+            BackgroundCheck(read: { .notBuiltIn }), VoiceCheck(read: { .notAsked }, ask: {}), ConnectionsCheck(read: { [:] }),
+            LocalNetworkCheck(read: { .notUsed }), AwayCheck(explained: { false }),
         ]
         return real.map { FixedCheck($0, state(of: $0.id, in: name)) }
     }

@@ -14,6 +14,7 @@ import json
 import os
 import re
 import signal
+import socket
 import statistics
 import subprocess
 import sys
@@ -105,6 +106,10 @@ def sample(pid, path):
 
 # ------------------------------------------------------------------ speed
 
+# Longest one reply may take, in seconds: as long as RealModelAgentTests waits for one. Where the
+# model is slower than that, no task can be done with it.
+LIMIT = float(os.environ.get("JARVIS_MEASURE_LIMIT", "300"))
+
 
 def ask(url, system, user, reply_tokens):
     body = {
@@ -115,7 +120,7 @@ def ask(url, system, user, reply_tokens):
     }
     request = urllib.request.Request(url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
     start = time.monotonic()
-    with urllib.request.urlopen(request, timeout=600) as response:
+    with urllib.request.urlopen(request, timeout=LIMIT) as response:
         answer = json.load(response)
     return time.monotonic() - start, answer.get("timings", {})
 
@@ -131,8 +136,12 @@ def measure(url, kind, pid):
         lines = ['[%d] Button "Row %d of list %d, switched %s"' % (i, i * 7 + n, n, "on" if i % 2 else "off") for i in range(1, 41)]
         return "Task: turn on the switch in row %d\nCurrent screen:\n%s\nYour JSON reply:" % (n, "\n".join(lines))
 
-    first, cold = ask(url, system, screen(1), 30)
-    steps = [ask(url, system, screen(n), 30) for n in (2, 3)]
+    try:
+        first, cold = ask(url, system, screen(1), 30)
+        steps = [ask(url, system, screen(n), 30) for n in (2, 3)]
+    except OSError as why:  # no answer in time, or the server is gone
+        print("%s: not usable, %s" % (kind, "no reply within %g s" % LIMIT if isinstance(why, socket.timeout) else repr(why)))
+        sys.exit(1)
     typical = statistics.mean(seconds for seconds, _ in steps)
     timings = steps[-1][1]
     print("%s: typical step %.1f s (first %.1f s; %d of %d prompt tokens evaluated at %.0f per s, reply at %.1f per s)" % (

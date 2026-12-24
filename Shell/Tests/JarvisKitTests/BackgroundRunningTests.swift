@@ -9,7 +9,7 @@ import Testing
 @MainActor
 final class BackgroundHarness {
     let app: AppHarness
-    let phone = SimulatedAudioSession()
+    let phone: SimulatedAudioSession
     let time = SimulatedBackgroundTime()
     let notices: SimulatedNotices
     let screen: SimulatedRunActivity
@@ -24,8 +24,10 @@ final class BackgroundHarness {
 
     /// `delay`: every call to iOS takes this long.
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), delay: Duration = .zero,
+         phone: SimulatedAudioSession = SimulatedAudioSession(),
          settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil) {
+        self.phone = phone
         app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner)
         notices = SimulatedNotices(delay: delay)
         screen = SimulatedRunActivity(delay: delay)
@@ -130,6 +132,24 @@ struct BackgroundLaunchTests {
             running.setScene(.front)
         }
         try await eventually("the other notifications to go") { notices.now.shown.isEmpty }
+    }
+}
+
+/// The demo phone, which notes with every command whether iOS would let Jarvis go on running now.
+private final class NotingPhone: PhoneRunner {
+    private let phone = DemoPhone()
+    private let sound: SimulatedAudioSession
+    let awakeAtCommand = Mutex<[Bool]>([])
+
+    init(_ sound: SimulatedAudioSession) { self.sound = sound }
+
+    func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+        try await phone.snapshot(includeScreenshot: includeScreenshot)
+    }
+
+    func perform(_ command: RunnerCommand) async throws -> RunnerResult {
+        awakeAtCommand.withLock { $0.append(sound.now.keepsRunning) }
+        return try await phone.perform(command)
     }
 }
 
@@ -250,6 +270,25 @@ struct AwakeForARunTests {
         let outcome = try await value(of: task, "the run")
         #expect(outcome.outcome.status == (comes ? .success : .cancelled))
         try await h.expectReleased("unlock \(comes)", told: comes ? .done : .stopped)
+    }
+
+    /// Apple asks apps to start their sound in front, and may refuse it from behind another app.
+    @Test("a run leaves the front only when the silence plays; without it, it goes on after a second", arguments: [true, false])
+    func leavesAwake(plays: Bool) async throws {
+        let sound = SimulatedAudioSession()
+        let phone = NotingPhone(sound)
+        let h = BackgroundHarness("awake-leave", phone: sound, demoRunner: { _, _ in phone })
+        defer { h.cleanUp() }
+        if !plays { sound.set { $0.failingActivations = .max } }
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        if !plays {
+            try await eventually("the first command") {
+                h.clock.advance(by: .seconds(1))
+                return !phone.awakeAtCommand.withLock { $0.isEmpty }
+            }
+        }
+        #expect(try await value(of: task, "the run").outcome.status == .success)
+        #expect(phone.awakeAtCommand.withLock { $0 } == [plays, plays])
     }
 
     /// The beat asks what is true: even an event that never came cannot keep Jarvis awake.
@@ -457,6 +496,35 @@ struct StopFromActivityTests {
         #expect(h.running.stop(run: try #require(h.running.currentRun)))
         _ = try await value(of: second, "the second run")
         try await h.expectReleased("stop", told: .stopped)
+    }
+
+    /// The first run on iOS 27 showed "working" once more between the question and "stopped".
+    @Test("from the open question straight to the end", arguments: [false, true])
+    func noWorkingInBetween(inWorkflow: Bool) async throws {
+        let h = BackgroundHarness("stop-straight", rules: .init(approve: []))
+        defer { h.cleanUp() }
+        if inWorkflow {
+            let workflow = try h.app.library.save(WorkflowDraft(name: "One", steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+            _ = try h.app.runner.start(id: workflow.id).get()
+        } else {
+            _ = try h.app.center.start("Turn off Wi-Fi").get()
+        }
+        try await eventually("the question") { h.app.owner.broker.pending != nil }
+        h.pumpQuestions()
+        try await h.beat(2)
+        #expect(h.screen.now.up?.state.phase == .needsOK)
+        // Old enough for iOS to be told the next change at once.
+        h.clock.advance(by: .seconds(2))
+        #expect(h.running.stop(run: try #require(h.running.currentRun)))
+        #expect(h.app.center.isStopping)
+        while h.app.center.isBusy {
+            h.pumpQuestions()
+            await Task.yield()
+        }
+        #expect(!h.app.center.isStopping)
+        try await eventually("the end on the activity") { h.screen.now.up == nil }
+        let after = h.screen.now.history.drop { !$0.hasPrefix("needsOK") }.filter { !$0.hasPrefix("needsOK") }
+        #expect(after.count == 1 && after[0].hasPrefix("stopped"), "\(h.screen.now.history)")
     }
 
     @Test("the button's action returns only when the run has ended and iOS has been told")

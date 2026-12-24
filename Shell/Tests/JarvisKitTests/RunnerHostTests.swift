@@ -463,7 +463,7 @@ struct RunnerHostTests {
     func words() {
         let states: [RunnerHost.State] = [
             .starting, .unknownInstallation(runningAs: "a.b"), .unknownInstallation(runningAs: ""), .noPort("why"), .openingJarvis,
-            .jarvisDidNotOpen(id: "a.b"), .serving, .notAllowed, .failed("why"), .stopped,
+            .jarvisDidNotOpen(id: "a.b"), .jarvisCrowdedOut, .serving, .notAllowed, .failed("why"), .stopped,
         ]
         for state in states {
             #expect(!state.title.isEmpty && !state.explanation.isEmpty, "\(state)")
@@ -587,6 +587,14 @@ struct RunnerReadinessTests {
     private struct MuteConnector: RunnerConnector {
         func connect() async throws -> any RunnerByteStream { InMemoryRunnerPipe.make().0 }
     }
+    /// Accepts and closes at once.
+    private struct HangsUp: RunnerConnector {
+        func connect() async throws -> any RunnerByteStream {
+            let (near, far) = InMemoryRunnerPipe.make()
+            await far.close()
+            return near
+        }
+    }
     private struct Nobody: RunnerConnector {
         struct Refused: Error {}
         func connect() async throws -> any RunnerByteStream { throw Refused() }
@@ -620,6 +628,7 @@ struct RunnerReadinessTests {
         #expect(await look(server(), key: nil) == .neverStarted)
         #expect(await look(Nobody()) == .notRunning)
         #expect(await look(MuteConnector(), connectTimeout: .milliseconds(100)) == .silent)
+        #expect(await look(HangsUp(), connectTimeout: .milliseconds(100)) == .busy)
         #expect(await look(server(key: Data(repeating: 9, count: 32))) == .wrongKey)
         let broken = PlainRunner()
         broken.failure.withLock { $0 = "the test session ended" }
@@ -656,7 +665,7 @@ struct RunnerReadinessTests {
             #expect(status.explanation.contains("install-on-iphone.sh --start"))
             #expect(status.explanation.contains("without one, mount the developer disk image"))
         }
-        for status in missing + [.unknown, .ready, .silent, .wrongKey, .otherBuild, .notAllowed, .failing("x")] {
+        for status in missing + [.unknown, .ready, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")] {
             #expect(!status.title.isEmpty)
             // One sentence: a full stop at the end and none before a space.
             #expect(status.explanation.hasSuffix(".") && !status.explanation.dropLast().contains(". "), "\(status.explanation)")
@@ -706,6 +715,23 @@ struct RunnerReadinessTests {
         await task.value
         #expect(seen.looks.withLock { $0 } == 3)
         #expect(seen.statuses.withLock { $0 } == [.ready, .ready, .ready])
+    }
+
+    /// Before, only the first look was made without asking. When that one failed, Jarvis had no
+    /// runner for as long as the task went on.
+    @Test("while a task runs Jarvis looks until it has found the runner, and then no more")
+    func looksUntilFound() async throws {
+        let time = SleepingClock()
+        let seen = Seen()
+        let watch = RunnerWatch(probe: {
+            let n = seen.looks.withLock { l -> Int in l += 1; return l }
+            if n <= 3 { throw JarvisRunnerError.unreachable("refused") }
+        }, sleep: time.sleep)
+        let task = Task { await watch.run(skip: { true }, report: { status in seen.statuses.withLock { $0.append(status) } }) }
+        try await eventually("ten rounds") { time.slept.withLock { $0.count } >= 10 }
+        task.cancel()
+        await task.value
+        #expect(seen.statuses.withLock { $0 } == [.notRunning, .notRunning, .notRunning, .ready])
     }
 
     @Test("a look cut short by leaving the app reports nothing")

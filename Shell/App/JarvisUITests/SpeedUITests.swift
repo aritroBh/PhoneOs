@@ -45,6 +45,16 @@ final class SpeedUITests: QATestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).count
     }
 
+    /// What a long list looks like: the card of a day with many tasks is made in pieces, which
+    /// have to look like one.
+    @MainActor
+    private func keepPicture(_ name: String, of app: XCUIApplication) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
     /// From the touch on the icon to a screen that answers.
     @MainActor
     func testLaunch() {
@@ -57,6 +67,10 @@ final class SpeedUITests: QATestCase {
         require(app.textFields["ask.composer"], "the composer", in: app)
         app.buttons["ask.history"].tap()
         require(app.descendants(matching: .any)["activity.flows.all"].firstMatch, "the learned tasks from the files", timeout: 30, in: app)
+        for n in 1...3 {
+            app.swipeUp()
+            keepPicture("speed-activity-\(n)", of: app)
+        }
     }
 
     /// Opening Activity, a throw through the past tasks, and back.
@@ -73,6 +87,7 @@ final class SpeedUITests: QATestCase {
         app.buttons["ask.history"].tap()
         require(app.staticTexts["activity.title"], "Activity", timeout: 30, in: app)
         for _ in 0..<3 { app.swipeUp(velocity: .fast) }
+        keepPicture("speed-activity-largest-text", of: app)
         let made = rows("activity.row.", in: app)
         XCTAssertGreaterThan(made, 0, "no past task on the screen")
         XCTAssertLessThan(made, 200, "all of the 5,000 rows are made")

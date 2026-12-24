@@ -52,6 +52,7 @@ use jarvis_proto::{
 use crate::digest::is_scroll_indicator;
 use crate::fingerprint::{identity_key, FingerprintAssigner};
 use crate::layout::{addr, Layout, Quiet, RawIndex};
+use crate::yields::Yields;
 
 /// Levels below the root read (`jarvis_proto::MAX_TREE_DEPTH`, the one bound; review pass
 /// 30: the intakes allowed 200 and 256 while the walks stopped at 160, silently). A deeper node is
@@ -142,7 +143,7 @@ fn non_empty(s: &Option<String>) -> Option<String> {
 
 /// Whether `node` is secure (flag or role): its value is never hashed, so it is never
 /// copied anywhere into the compact screen, whatever its role.
-fn is_secure(node: &UiNode) -> bool {
+pub(crate) fn is_secure(node: &UiNode) -> bool {
     node.secure || node.role == Role::SecureTextField
 }
 
@@ -937,7 +938,7 @@ fn corner_key(keyboard: &UiNode) -> Option<ReturnKey> {
     })
 }
 
-fn round(f: &Rect) -> [i64; 4] {
+pub(crate) fn round(f: &Rect) -> [i64; 4] {
     // Float to int saturates; frames are small screen coordinates.
     [f.x, f.y, f.width, f.height].map(|v| v.round() as i64)
 }
@@ -976,6 +977,10 @@ pub struct CompactView {
     /// compose view's `To:` scrolled out of view). Secure fields carry no value. While an
     /// alert or sheet is up, only those inside it.
     pub inputs: Vec<RawInput>,
+    /// For each of `inputs` that shows a text (no secure field, no placeholder), that text
+    /// character for character. For the session's own reading back of what it typed; never
+    /// shown to the model or the owner.
+    pub texts: Vec<InputText>,
     /// Thirteenth review: one mark per text input that holds text (not inside the keyboard
     /// or the input assistant; behind an alert or sheet too), in node order: a hash of its
     /// value, or for a secure field a hash of its length only (the secret is never kept).
@@ -992,6 +997,27 @@ pub struct CompactView {
     /// is a place of its own (`jarvis_safety::ScreenPlaces`); the place of an action is
     /// decided by whether its target's raw node lies inside one (`parents`/`ends`).
     pub webviews: Vec<u32>,
+}
+
+/// What a text input holds, character for character. `Element::value` and `RawInput::value`
+/// have their whitespace collapsed, which hides a space at the end, a blank line or a line
+/// added by Return: too little to delete text by its length, or to type on where it stopped.
+#[derive(Clone, PartialEq, Eq)]
+pub struct InputText {
+    /// The raw node (by its index in the digest's node order, as [`CompactView::sources`]).
+    pub node: u32,
+    /// Its value as the runner read it.
+    pub text: String,
+}
+
+/// Never the text: it is the owner's.
+impl std::fmt::Debug for InputText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InputText")
+            .field("node", &self.node)
+            .field("chars", &self.text.chars().count())
+            .finish()
+    }
 }
 
 /// The mark of a text input's content in [`CompactView::input_marks`] (`None`: empty).
@@ -1073,15 +1099,18 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut bars = Vec::new();
     let mut nodes = Vec::new();
     let mut inputs = Vec::new();
+    let mut texts = Vec::new();
     let mut input_marks = Vec::new();
     let mut webviews = Vec::new();
     // Probe run 134: the raw subtree ranges of the remote containers (`remote_container`),
     // disjoint once nested ones are folded into their outer one.
     let mut remote: Vec<(u32, u32)> = Vec::new();
+    let mut yields = Yields::new(&index, screen);
     layout.walk(&screen.root, |node, v| {
         let Some(&i) = index.by_addr.get(&addr(node)) else {
             return;
         };
+        yields.enter(i, node, v.in_content);
         if jarvis_safety::remote_container(node) && !remote.last().is_some_and(|&(_, e)| i < e) {
             let end = usize::try_from(i)
                 .ok()
@@ -1105,12 +1134,19 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         // While an alert or sheet is up the fields behind it are not what its buttons send.
         if v.quiet == Quiet::No && v.in_scope && node.role.is_text_input() {
             let placeholder = non_empty(&node.placeholder);
+            let value = shown_value(node).filter(|v| placeholder.as_ref() != Some(v));
+            if let (Some(_), Some(text)) = (&value, &node.value) {
+                texts.push(InputText {
+                    node: i,
+                    text: text.clone(),
+                });
+            }
             inputs.push(RawInput {
                 node: i,
                 role: node.role.clone(),
                 label: non_empty(&node.label),
                 identifier: non_empty(&node.identifier),
-                value: shown_value(node).filter(|v| placeholder.as_ref() != Some(v)),
+                value,
                 placeholder,
                 secure: is_secure(node),
                 on_screen: v.live && layout.on_screen(node.frame).is_some(),
@@ -1146,6 +1182,11 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                     keyboard: v.quiet != Quiet::No,
                     banner: jarvis_safety::notification_banner(node),
                     grid_cell: jarvis_safety::grid_cell(node),
+                    yields_to: if v.quiet == Quiet::No {
+                        yields.drawn(i, node)
+                    } else {
+                        None
+                    },
                     symbol: jarvis_safety::identifier_symbol_risk(node),
                     in_cell: usize::try_from(i)
                         .ok()
@@ -1180,6 +1221,8 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             });
         }
     });
+
+    yields.under_bars(&mut nodes, &bars);
 
     let bounds = screen.bounds();
     // Review pass 28 (M1): every shown keyboard's Return key is read; the cue is the
@@ -1320,6 +1363,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         bars,
         nodes,
         inputs,
+        texts,
         input_marks,
         webviews,
     }

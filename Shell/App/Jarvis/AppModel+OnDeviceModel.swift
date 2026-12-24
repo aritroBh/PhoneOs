@@ -61,34 +61,23 @@ extension AppModel {
         let library = phoneModels.library
         library.onChange = { [weak self] in self?.mirrorModels() }
         library.onInstalled = { [weak self] in self?.modelInstalled($0) }
-        modelObservers = [
-            NotificationCenter.default.addObserver(
-                forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.phoneModels.runtime.memoryWarning() }
-            },
-            NotificationCenter.default.addObserver(
-                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.restIfBehindAnotherApp() }
-            },
+        let runtime = phoneModels.runtime
+        // Behind another app the engine rests in between, or iOS would end Jarvis. It can be
+        // started there too, by a Shortcut or by the end of a download.
+        runtime.setInFront(UIApplication.shared.applicationState != .background)
+        let words: [(Notification.Name, @Sendable (LocalModelRuntime) -> Void)] = [
+            (UIApplication.didReceiveMemoryWarningNotification, { $0.memoryWarning() }),
+            (UIApplication.didEnterBackgroundNotification, { $0.setInFront(false) }),
+            (UIApplication.willEnterForegroundNotification, { $0.setInFront(true) }),
+            // Whatever iOS said, or did not say, while Jarvis was starting: now it is in front.
+            (UIApplication.didBecomeActiveNotification, { $0.setInFront(true) }),
         ]
-        _ = center.observe { [weak self] event in
-            switch event {
-            case .sessionFinished, .sessionRefused, .workflowFinished, .workflowRefused: self?.restIfBehindAnotherApp()
-            case .sessionStarted, .session, .workflowStarted: break
-            }
+        modelObservers = words.map { name, tell in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in tell(runtime) }
         }
         // What the screens show of the models comes with the library's first report and, for
         // Apple's model, when Jarvis is in front: Ask is drawn without either.
         Task { await library.start() }
-    }
-
-    /// Behind another app with nothing left to do, Jarvis is suspended in a moment: the loaded
-    /// model goes first. Between two steps of a workflow it stays (`isBusy`).
-    private func restIfBehindAnotherApp() {
-        guard UIApplication.shared.applicationState == .background, !center.isBusy, modelTrial == nil else { return }
-        phoneModels.runtime.restsBehindAnotherApp()
     }
 
     /// Jarvis is in front again: the owner may have unlocked the phone, or switched Apple
@@ -107,8 +96,10 @@ extension AppModel {
     }
 
     private func refreshAppleModel() {
-        let apple = phoneModels.appleAvailability
-        if apple != modelScreen.apple { modelScreen.apple = apple }
+        Task {
+            let apple = await phoneModels.appleAvailabilityForScreen()
+            if apple != modelScreen.apple { modelScreen.apple = apple }
+        }
     }
 
     /// Not while Jarvis is in the background (a download goes on there and reports every
@@ -274,7 +265,6 @@ extension AppModel {
             }
             modelTrial = nil
             modelScreen.isTrying = false
-            restIfBehindAnotherApp()
             switch result {
             case .success(let trial): modelScreen.trial = trial
             case .failure(let why): modelScreen.trialProblem = why.description

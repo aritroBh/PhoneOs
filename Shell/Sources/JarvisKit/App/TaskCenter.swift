@@ -143,12 +143,17 @@ public final class TaskCenter {
     private let modelProblem: @MainActor () -> String?
     private let missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
 
-    public private(set) var session: Session?
-    public private(set) var workflow: WorkflowSlot?
+    public private(set) var session: Session? { didSet { isStopping = isStopping && isBusy } }
+    public private(set) var workflow: WorkflowSlot? { didSet { isStopping = isStopping && isBusy } }
+    /// Somebody stopped what runs, and it has not ended yet.
+    public private(set) var isStopping = false
     private var sessionTask: Task<TaskRunOutcome, Never>?
     /// The last session and the last workflow run the observers were told of.
     private var announcedSession: UUID?
     private var announcedWorkflow: String?
+    /// Waited for by every run before the first thing that can bring another app to the front
+    /// (`BackgroundRunning` sets it).
+    var beforeLeaving: (@MainActor @Sendable () async -> Void)?
     private var observers: [UUID: @MainActor (Event) -> Void] = [:]
     private var observerOrder: [UUID] = []
 
@@ -280,9 +285,10 @@ public final class TaskCenter {
         let broker = broker
         let attention = attention
         let settings = settings()
+        let beforeLeaving = beforeLeaving
         return Task { @MainActor [weak self] () -> TaskRunOutcome in
             let outcome = await coordinator.run(task: current.text, settings: settings, skill: current.skill, origin: current.origin,
-                                                human: broker, attention: attention) { _ = sink.yield($0) }
+                                                human: broker, attention: attention, beforeLeaving: beforeLeaving) { _ = sink.yield($0) }
             sink.finish()
             await consumer.value
             self?.sessionEnded(current, outcome)
@@ -323,6 +329,7 @@ public final class TaskCenter {
 
     /// Stops the running session (the driver delivers Cancel to the core at once).
     public func cancelSession() {
+        isStopping = isBusy
         sessionTask?.cancel()
         broker.cancelAll()
     }

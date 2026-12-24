@@ -14,22 +14,24 @@
 //! app, web site and tool ([`first_use()`], enforced by the agent), `StepByStep` mode, which confirms every
 //! action that [`changes_state`], categories that are never executed
 //! (`Policy::deny_categories`), URL scheme checks (tool arguments included) and budgets.
-//! A **keyword net** reads English labels and nearby text through phrase tables plus a few
+//! A **keyword net** reads labels and nearby text through phrase tables plus a few
 //! app-specific rules to catch common blunders — tapping Pay, Send, Delete or Call, typing
-//! a password — and treats what it cannot read (other scripts, common non-English words
-//! and accented letters on controls, unlabeled or symbol-named buttons, tools without a
-//! spec) as `Unverified`, which asks by default. Untrusted screen text is kept from posing
-//! as prompt structure or leaking obvious secrets into prompts and logs.
+//! a password — in English and, with smaller tables that only add to that, in 26 other
+//! languages ([`languages`]). It treats what it cannot read (other scripts, common
+//! non-English words and accented letters on controls, unlabeled or symbol-named buttons,
+//! tools without a spec) as `Unverified`, which asks by default. Untrusted screen text is
+//! kept from posing as prompt structure or leaking obvious secrets into prompts and logs.
 //!
 //! It does **not** understand what a control really does. In `Guarded` mode, inside an
-//! app the owner has approved, an English-labelled control with no risky word or context
-//! (a "Next" that actually pays) runs without asking; only `StepByStep` closes that gap,
-//! at the cost of a prompt per step. The foreign-word table is small, so many non-English
-//! labels still read as harmless. A link's first use is asked by its site: which app iOS
-//! opens for it (a universal link, another default browser) is not known, and that app's own
-//! first use is asked when Jarvis acts in it. Sanitising breaks known delimiter
-//! and chat-template forms but cannot stop a model from *following* injected prose;
-//! redaction is pattern-based and will miss secrets in unusual formats.
+//! app the owner has approved, a control with no risky word or context (a "Next" that
+//! actually pays) runs without asking; only `StepByStep` closes that gap, at the cost of a
+//! prompt per step. The same holds for a label in Latin letters without accents of a
+//! language that has no table (Finnish "Poista", delete), or whose wording its table lacks.
+//! A link's first use is asked by its site: which app iOS opens for it (a universal link,
+//! another default browser) is not known, and that app's own first use is asked when Jarvis
+//! acts in it. Sanitising breaks known delimiter and chat-template forms but cannot stop a
+//! model from *following* injected prose; redaction is pattern-based and will miss secrets
+//! in unusual formats.
 //!
 //! The real boundary is the operating system: Face ID / passcode prompts, the Apple Pay
 //! sheet, iOS's own call and profile-install confirmations, and the deny list keeping the
@@ -51,6 +53,7 @@ mod flow;
 mod gate;
 pub mod gestures;
 mod hit;
+mod lang;
 mod norm;
 mod phrases;
 mod redact;
@@ -59,6 +62,9 @@ mod sets;
 mod shape;
 #[cfg(test)]
 mod strength;
+/// The tests inside this crate use the screen builder of `tests/strength`, which names it.
+#[cfg(test)]
+extern crate self as jarvis_safety;
 mod text;
 mod validate;
 
@@ -148,6 +154,33 @@ pub mod reference {
         crate::classify::reading_risks(action, screen)
     }
 
+    /// What the tables of other languages (`crate::lang`) say a control labelled `text` does,
+    /// and what the same text says to the controls beside it.
+    pub fn language_risks(text: &str) -> (jarvis_proto::RiskCategory, jarvis_proto::RiskCategory) {
+        crate::lang::risks_for_tests(text)
+    }
+
+    /// `f` on this thread without the tables of other languages: what a test compares with to
+    /// show that they only add.
+    pub fn english_only<R>(f: impl FnOnce() -> R) -> R {
+        crate::lang::without_tables(f)
+    }
+
+    /// Every entry of the tables of other languages with its language's code (tests).
+    pub fn language_entries() -> Vec<(&'static str, &'static str)> {
+        crate::lang::entries_for_tests()
+    }
+
+    /// The languages whose table alone gives a control labelled `text` a category (surveys).
+    pub fn languages_reading(text: &str) -> Vec<(&'static str, jarvis_proto::RiskCategory)> {
+        crate::lang::languages_reading(text)
+    }
+
+    /// The meanings the tables of other languages find in `text`, by name (tests, surveys).
+    pub fn language_meanings(text: &str) -> Vec<String> {
+        crate::lang::meanings_for_tests(text)
+    }
+
     /// Review pass 36: `text`'s category through the action phrases by its look-alike
     /// character sets alone (what the sets add to [`crate::label_risk`]).
     pub fn lookalike_label_risk(text: &str) -> jarvis_proto::RiskCategory {
@@ -210,6 +243,7 @@ pub mod reference {
         crate::sets::walk_steps()
     }
 }
+pub use lang::languages;
 pub use phrases::{
     identifier_symbol_risk, label_risk, max_risk, AppRule, Phrase, RuleTarget, ACTION_PHRASES,
     APP_PHRASES, APP_RULES, APP_STORE_BUNDLE_ID, COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES,

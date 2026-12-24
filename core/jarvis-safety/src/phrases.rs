@@ -925,7 +925,7 @@ fn with_compiled<R>(table: &[Phrase], f: impl FnOnce(&Compiled) -> R) -> R {
 
 /// Joins runs of two or more single-letter tokens, so a spelled-out `P a y` or `D.E.L.E.T.E`
 /// reads as one word.
-fn join_spelled(toks: &[String]) -> Vec<String> {
+pub(crate) fn join_spelled(toks: &[String]) -> Vec<String> {
     let single = |t: &String| t.chars().count() == 1 && t.chars().all(char::is_alphabetic);
     let mut out: Vec<String> = Vec::with_capacity(toks.len());
     let mut run: Vec<&String> = Vec::new();

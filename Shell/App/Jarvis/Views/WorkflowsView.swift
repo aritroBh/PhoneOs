@@ -913,14 +913,15 @@ struct WorkflowRunView: View {
             if let progress = model.workflowProgress {
                 content(progress)
             } else {
-                Text("Starting…").font(Theme.body).foregroundStyle(Theme.textSecondary)
+                Text(model.isRunning ? "Starting…" : "Nothing runs.").font(Theme.body).foregroundStyle(Theme.textSecondary)
                 Spacer()
             }
+            controls
         }
         .padding(.horizontal, Theme.gutter)
         .padding(.top, 20)
         .padding(.bottom, 12)
-        .screenBackground()
+        .screenBackground(underBars: false)
         .ownerPrompts(active: model.covers.shown == .workflow)
     }
 
@@ -928,7 +929,7 @@ struct WorkflowRunView: View {
         AdaptiveStack {
             Chip(text: progress.isRunning ? "Running workflow" : "Workflow", icon: .workflows,
                  foreground: progress.isRunning ? Theme.tally : Theme.textSoft, fill: Theme.raised)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if case .remote(_, _, let name) = progress.origin, let name {
                 Text("From \(name)").font(Theme.meta).foregroundStyle(Theme.textSecondary)
             }
@@ -979,7 +980,11 @@ struct WorkflowRunView: View {
                 }
             }
         }
-        if progress.isRunning {
+    }
+
+    /// Stop while something runs, else the way out: this view has no other.
+    @ViewBuilder private var controls: some View {
+        if model.workflowProgress?.isRunning ?? model.isRunning {
             Button {
                 model.stop()
             } label: {
