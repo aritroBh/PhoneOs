@@ -54,11 +54,11 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
     /// Tokens of prompt and reply together that the core plans with. The model is opened
     /// with more room than that (`windowTokens`).
     public let contextTokens: UInt32
-    /// Memory iOS counts for the loaded model: what it keeps of the prompt at `windowTokens`,
-    /// its working buffers, and the file's own bytes if the engine copies them. (llama.cpp
-    /// does on a phone's processor unless it is told not to; pages of a file that is only
-    /// mapped are not counted: docs/research/iphone/memory.md.) A model for which this is more
-    /// than iOS allows is not offered, so the number has to fit the engine that is built in.
+    /// Memory iOS counts for the loaded model: what it keeps of the prompt at `windowTokens`
+    /// and its working buffers. Not the file: the engine maps it, and pages that are only
+    /// mapped are not counted (docs/research/iphone/memory.md). A model for which iOS leaves
+    /// too little (`ModelMemory`) is not offered, so the number has to fit the engine that is
+    /// built in.
     public let memoryBytes: Int64
 
     public init(id: String, name: String, note: String, url: URL?, bytes: Int64, sha256: String, licence: String?,
@@ -93,10 +93,9 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
 ///   task, so it is not offered.
 /// - `contextTokens`: 4,096, the window of every run of that evaluation (its largest prompt
 ///   was 864 tokens).
-/// - `memoryBytes`: the file plus the buffers llama.cpp reported on a Linux computer for a
-///   window of 6,400 tokens and batches of 512, rounded up: an engine that copies the
-///   weights. For one that leaves them mapped the file's size has to come off. Not measured
-///   on a phone.
+/// - `memoryBytes`: measured with the built-in engine on a Linux computer, the window of 6,400
+///   tokens nearly full (`cargo run --release --features llama --example measure` in
+///   core/jarvis-llm: "own"), and rounded up. Not measured on a phone.
 public enum LocalModelCatalog {
     public static let standard: [LocalModelEntry] = [
         LocalModelEntry(
@@ -111,8 +110,8 @@ public enum LocalModelCatalog {
             licenceURL: URL(string: "https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE"),
             template: .chatMLNoThinking,
             contextTokens: 4_096,
-            // File 2.74 GB, prompt memory 250 MiB, working buffers 532 MiB.
-            memoryBytes: 3_600_000_000
+            // 414 MiB: prompt memory, buffers, and the state after the system prompt.
+            memoryBytes: 500_000_000
         ),
         LocalModelEntry(
             id: "qwen3-4b-instruct-2507-q4_k_m",
@@ -126,8 +125,8 @@ public enum LocalModelCatalog {
             licenceURL: URL(string: "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/blob/main/LICENSE"),
             template: .chatML,
             contextTokens: 4_096,
-            // File 2.50 GB, prompt memory 900 MiB, working buffers 458 MiB.
-            memoryBytes: 3_950_000_000
+            // 975 MiB, nearly all of it prompt memory.
+            memoryBytes: 1_100_000_000
         ),
     ]
 

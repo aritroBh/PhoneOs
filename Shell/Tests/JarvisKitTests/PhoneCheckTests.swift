@@ -25,14 +25,15 @@ struct PhoneCheckTests {
         #expect(full.sentence == "The model needs 3.4 GB of free storage, and this iPhone has 3.3 GB.")
         #expect(full.action?.kind == .page(.room))
         #expect(state(needs, storage: 3_310_000_000, memory: nil).isReady)
-        // The memory iOS gives an app: another model may do with less.
+        // The memory iOS leaves a model (`ModelMemory.room`; before, all of the limit was given
+        // away, and the sentence said "gives Jarvis only 3.5 GB"): another model may do with less.
         let tight = state(needs, storage: 41 * Self.gb, memory: 3_540_000_000)
-        #expect(tight.sentence == "The model needs 3.6 GB of memory, and iOS gives Jarvis only 3.5 GB.")
+        #expect(tight.sentence == "The model needs 3.6 GB of memory, and iOS leaves Jarvis only 2.6 GB for one.")
         #expect(tight.action?.kind == .page(.model))
         // On the phone already: only the memory still counts.
-        let here = ModelNeeds.file(storage: 0, memory: 3 * Self.gb)
+        let here = ModelNeeds.file(storage: 0, memory: ModelMemory.room(under: 3 * Self.gb))
         #expect(state(here, storage: 0, memory: 3 * Self.gb).isReady)
-        #expect(!state(here, storage: 0, memory: 3 * Self.gb - 1).isReady)
+        #expect(!state(here, storage: 0, memory: 3 * Self.gb - 5).isReady)
         // What cannot be read is not guessed.
         #expect(state(needs, storage: nil, memory: nil).action == .lookAgain)
         #expect(state(.elsewhere, storage: nil, memory: nil).isReady && state(.partOfIOS, storage: nil, memory: nil).isReady)
