@@ -17,8 +17,10 @@ final class ConnectionsUITests: ConnectionsTestCase {
         for group in ["calendar", "reminders", "contacts", "alarms", "music", "location", "device", "shortcuts"] {
             XCTAssertEqual(switchOf(group, in: app).value as? String, "0", "\(group) is on before anyone touched it")
         }
+        XCTAssertEqual(element("connections.calendar.permission", in: app).label, "iOS asks you when you turn this on.")
         touchSwitch("calendar", in: app)
         waitForSwitch("calendar", at: "1", in: app)
+        XCTAssertEqual(element("connections.calendar.permission", in: app).label, "iOS allows this.")
 
         let after = run("Add dinner with Sam on Friday at 7", in: app)
         XCTAssertTrue(after.said.contains("Added to the calendar") && after.said.contains("Dinner with Sam"), after.said)

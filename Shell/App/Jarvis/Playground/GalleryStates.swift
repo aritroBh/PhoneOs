@@ -14,6 +14,9 @@ struct GalleryStates {
     var seedExamples = false
     /// `-jarvis-seed-long-texts`: a workflow whose texts are as long as they may be.
     var seedLongTexts = false
+    /// `-jarvis-seed-heavy`: skills, workflows, past tasks and learned routines as after years of
+    /// daily use (`HeavyUse`; `SpeedUITests` measures the app with them).
+    var seedHeavy = false
     /// `-jarvis-seed-damaged-rules`: a rules file that cannot be used (Ask shows the warning).
     var seedDamagedRules = false
     /// `-jarvis-seed-unreadable-memory`: what Jarvis learned cannot be read, so a task is
@@ -41,6 +44,7 @@ struct GalleryStates {
         regularTabs = arguments.contains("-jarvis-regular-tabs")
         seedExamples = arguments.contains("-jarvis-seed-examples")
         seedLongTexts = arguments.contains("-jarvis-seed-long-texts")
+        seedHeavy = arguments.contains("-jarvis-seed-heavy")
         seedDamagedRules = arguments.contains("-jarvis-seed-damaged-rules")
         seedUnreadableMemory = arguments.contains("-jarvis-seed-unreadable-memory")
         demoSlow = arguments.contains("-jarvis-demo-slow")
@@ -67,11 +71,12 @@ struct GalleryStates {
 
     /// Writes the seeded files. Called before anything reads them.
     func seed(_ paths: JarvisPaths) {
-        guard seedExamples || seedLongTexts || seedDamagedRules || seedUnreadableMemory else { return }
+        guard seedExamples || seedLongTexts || seedHeavy || seedDamagedRules || seedUnreadableMemory else { return }
         do {
             try FileManager.default.createDirectory(at: paths.directory, withIntermediateDirectories: true)
             if seedExamples { try ExampleData.write(to: paths) }
             if seedLongTexts { try ExampleData.writeLongTexts(to: paths) }
+            if seedHeavy { try HeavyUse.write(to: paths) }
             if seedDamagedRules { try Data("{\"policy_mode\":\"no such mode\"}".utf8).write(to: paths.settings) }
             // A folder where the file should be: it is there and cannot be read.
             if seedUnreadableMemory { try FileManager.default.createDirectory(at: paths.demoMemory, withIntermediateDirectories: true) }

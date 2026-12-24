@@ -44,7 +44,9 @@ struct SkillsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        // Searched once for a drawing.
+        let shown = shown
+        return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     HStack {
@@ -76,14 +78,16 @@ struct SkillsView: View {
                     if shown.isEmpty {
                         emptyState
                     }
-                    ForEach(shown, id: \.id) { skill in
-                        NavigationLink {
-                            SkillDetailView(skillID: skill.id)
-                        } label: {
-                            SkillCard(skill: skill)
+                    LongList(count: shown.count, spacing: Theme.gap) {
+                        ForEach(shown, id: \.id) { skill in
+                            NavigationLink {
+                                SkillDetailView(skillID: skill.id)
+                            } label: {
+                                SkillCard(skill: skill)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("skills.row.\(skill.id)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("skills.row.\(skill.id)")
                     }
                 }
                 .padding(.horizontal, Theme.gutter)

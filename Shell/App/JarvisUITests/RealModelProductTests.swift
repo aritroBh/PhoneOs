@@ -23,6 +23,8 @@ final class RealModelProductTests: QATestCase {
     /// Longest a task may take, in seconds, from its start to its result: that of
     /// `RealModelAgentTests`, and three minutes for what the owner's touches cost.
     private static let taskLimit: TimeInterval = 900
+    /// Longest the download of a model may take, in seconds: 2.7 GB at 3 MB/s.
+    private static let downloadLimit: TimeInterval = 900
 
     private var server: URL?
 
@@ -35,30 +37,34 @@ final class RealModelProductTests: QATestCase {
 
     // MARK: - The tests
 
-    /// From "just installed" to the first task that worked: Jarvis's own four pages, the model
-    /// connected on the third, the task started on the fourth. Jarvis judges it as well.
+    /// From "just installed" to the first task that worked: Jarvis's own four pages, the model on
+    /// a server connected on the third, the task started on the fourth.
     @MainActor
     func testFromJustInstalledToTheFirstTaskThatWorked() async throws {
-        let server = try XCTUnwrap(server), version = UIDevice.current.systemVersion
-        try await perform(ProductTask(
-            name: "first-run", words: TryIt.task, yes: OwnersYes(apps: [Self.settings], about: ["\"General\"", "\"About\""])
-        ) { ending in
-            Judgement(ending.answer.contains(version), "iOS says \(version)")
-        }, start: { [self] app in
-            try await touch("firstRun.next", in: app)
-            try await wait(for: "setup.state.runner", toSay: RunnerCheck.state(.ready).sentence.text, in: app)
-            try await touch("firstRun.next", in: app)
-            try await touch("setup.fix.model", in: app)
+        let server = try XCTUnwrap(server)
+        try await performFirstRun("first-run", model: .connectedAnswers) { [self] app in
             try await use(server, in: app)
-            try await touch("setup.page.done", in: app)
-            try await wait(for: "setup.row.model", toSay: ModelCheck.state(.connectedAnswers).sentence.text, in: app)
-            try await touch("firstRun.next", in: app)
-            try await touch("firstRun.tryIt", in: app)
-        }, close: { [self] app in
-            try await touch("run.newTask", in: app)
-            try await wait(for: "firstRun.result", toSay: "It works", in: app)
-            try await touch("firstRun.finish", in: app)
-        })
+        }
+    }
+
+    /// The same with nothing outside the phone: Jarvis downloads the first model it offers
+    /// (2.7 GB from huggingface.co, checked by Jarvis) and runs it itself. Needs a Jarvis built
+    /// with the engine (`JARVIS_LLM=1` for bootstrap.sh).
+    @MainActor
+    func testFromJustInstalledWithTheModelInsideJarvis() async throws {
+        let model = LocalModelCatalog.standard[0]
+        executionTimeAllowance += Self.downloadLimit
+        try await performFirstRun("first-run-own-model", model: .ready) { [self] app in
+            try await touch("model.download.\(model.id)", in: app)
+            let state = app.staticTexts["model.state.\(model.id)"].firstMatch
+            var said = ""
+            try await wait("\(model.name) to be installed", timeout: Self.downloadLimit) {
+                let now = state.exists ? state.label : "(no state)"
+                if now != said { print("the model: \(now)") }
+                said = now
+                return (now == "Installed", now)
+            }
+        }
     }
 
     /// A change on the phone, given in Ask. Before it the model answers Jarvis's own "Try it".
@@ -92,6 +98,32 @@ final class RealModelProductTests: QATestCase {
     }
 
     // MARK: - One task, as the owner does it
+
+    /// The four pages of the first run. `getModel`: what the owner does on the model's screen;
+    /// then the third page has to say `model`. Jarvis judges its first task as well.
+    @MainActor
+    private func performFirstRun(_ name: String, model: ModelReadiness, getModel: @MainActor (XCUIApplication) async throws -> Void) async throws {
+        let version = UIDevice.current.systemVersion
+        try await perform(ProductTask(
+            name: name, words: TryIt.task, yes: OwnersYes(apps: [Self.settings], about: ["\"General\"", "\"About\""])
+        ) { ending in
+            Judgement(ending.answer.contains(version), "iOS says \(version)")
+        }, start: { [self] app in
+            try await touch("firstRun.next", in: app)
+            try await wait(for: "setup.state.runner", toSay: RunnerCheck.state(.ready).sentence.text, in: app)
+            try await touch("firstRun.next", in: app)
+            try await touch("setup.fix.model", in: app)
+            try await getModel(app)
+            try await touch("setup.page.done", in: app)
+            try await wait(for: "setup.row.model", toSay: ModelCheck.state(model).sentence.text, in: app)
+            try await touch("firstRun.next", in: app)
+            try await touch("firstRun.tryIt", in: app)
+        }, close: { [self] app in
+            try await touch("run.newTask", in: app)
+            try await wait(for: "firstRun.result", toSay: "It works", in: app)
+            try await touch("firstRun.finish", in: app)
+        })
+    }
 
     /// The first run is left for later, the model is connected under Control, the task is typed.
     @MainActor

@@ -22,17 +22,16 @@ struct ScreenDecisionTests {
             record("Send the code 4711 to Tom", device: "iPad"), record("Play music", voice: true),
             record("Water the plants"), record("Water the plants", id: "again"), record("Call Anna"), record("Open Notes"), record("One more"),
         ]
-        #expect(TaskRecord.suggestions(from: history) == ["Water the plants", "Call Anna", "Open Notes"])
-        #expect(TaskRecord.suggestions(from: []).isEmpty)
+        #expect(AskSuggestion.recent(history, routines: [], memoryJSON: "").map(\.task) == ["Water the plants", "Call Anna", "Open Notes"])
     }
 
     @Test("what a workflow's steps did stands under its entry, first to last")
     func workflowEntry() {
         let entry = record("Evening", id: "r1", workflow: true, run: "r1", sessions: ["a", "b"])
         let history = [entry, record("second", id: "b", run: "r1"), record("a task"), record("first", id: "a", run: "r1")]
-        #expect(TaskRecord.listed(in: history).map(\.task) == ["Evening", "a task"])
-        #expect(entry.sessions(in: history).map(\.task) == ["first", "second"])
-        #expect(record("a task").sessions(in: history).isEmpty)
+        let rows = ActivityList(history).days.flatMap(\.rows)
+        #expect(rows.map(\.record.task) == ["Evening", "a task"])
+        #expect(rows.map { $0.sessions.map(\.task) } == [["first", "second"], []])
     }
 
     @Test("a workflow that was cut off still shows what its steps did")
@@ -40,10 +39,10 @@ struct ScreenDecisionTests {
         // The entry the next launch writes for such a run names no sessions.
         let entry = TaskRecord.unfinished(workflowRun: "r1", name: "Evening", origin: .owner, at: Date())
         let sent = record("Send 'On my way' to Anna", id: "a", run: "r1")
-        #expect(TaskRecord.listed(in: [entry, sent]) == [entry])
-        #expect(entry.sessions(in: [entry, sent]) == [sent])
+        let rows = ActivityList([entry, sent]).days.flatMap(\.rows)
+        #expect(rows.map(\.record) == [entry] && rows.first?.sessions == [sent])
         // Without any entry the step stands on its own.
-        #expect(TaskRecord.listed(in: [sent]) == [sent])
+        #expect(ActivityList([sent]).days.flatMap(\.rows).map(\.record) == [sent])
     }
 
     // MARK: UI-5, UI-10: a heard request before Start
