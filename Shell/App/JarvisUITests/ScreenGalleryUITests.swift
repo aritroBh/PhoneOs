@@ -28,6 +28,7 @@ class ScreenGalleryUITests: XCTestCase {
     @MainActor func testWorkflowEditor() { walk(GalleryScreens.workflowEditor) }
     @MainActor func testApps() { walk(GalleryScreens.apps) }
     @MainActor func testControl() { walk(GalleryScreens.control) }
+    @MainActor func testModels() { walk(GalleryScreens.models) }
     @MainActor func testRemoteControl() { walk(GalleryScreens.remote) }
     @MainActor func testControlAnotherPhone() { walk(GalleryScreens.controller) }
     @MainActor func testActivityAndAway() { walk(GalleryScreens.activityAndAway) }

@@ -452,14 +452,25 @@ struct CoordinatorTests {
     func badSettings() async {
         let coordinator = JarvisCoordinator(paths: JarvisPaths(directory: tempDirectory()), selection: .live)
         var settings = JarvisSettings()
+        // About a server's address: a server has to be chosen now that a fresh install runs
+        // on the phone.
+        settings.modelBackend = .openAICompatible
         settings.modelBaseURL = "not a url"
         let outcome = await coordinator.run(task: "x", settings: settings, human: HumanPromptBroker()) { _ in }
         guard case .notStarted(let why) = outcome else {
             Issue.record("expected notStarted, got \(outcome)")
             return
         }
-        // Was "the model base URL \"not a url\" is not a valid http(s) URL".
-        #expect(why == "The address of the model, “not a url”, cannot be used: it has to start with http:// or https://. You can change it in Apps.")
+        // Was "the model base URL \"not a url\" is not a valid http(s) URL", then "… You can
+        // change it in Apps.": the field moved to the screen of the models.
+        #expect(why == "The address of the model, “not a url”, cannot be used: it has to start with http:// or https://. You can change it in Control, On-device model.")
+
+        // The runner's address has its own sentence (it was told as the model's).
+        settings.modelBaseURL = "http://127.0.0.1:8080"
+        settings.runnerKind = .textRunner
+        settings.runnerBaseURL = "nowhere"
+        #expect(await coordinator.run(task: "x", settings: settings, human: HumanPromptBroker()) { _ in }
+            == .notStarted("The address of the runner, “nowhere”, cannot be used: it has to start with http:// or https://. You can change it in Apps."))
     }
 
     @Test("probes: any HTTP answer is reachable; a closed port and a bad URL are not")

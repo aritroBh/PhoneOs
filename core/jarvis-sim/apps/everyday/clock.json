@@ -1,0 +1,74 @@
+{
+  "id": "clock",
+  "bundle_id": "com.apple.mobiletimer",
+  "name": "Clock",
+  "look": "ios26",
+  "start": "alarms",
+  "url_prefixes": ["clock-alarm:", "clock-timer:"],
+  "state": {
+    "tab": "alarms",
+    "alarms": [
+      { "time": "6:30 AM", "label": "Early shift, every weekday", "on": false },
+      { "time": "7:00 AM", "label": "Alarm", "on": false },
+      { "time": "8:15 AM", "label": "Weekend, every Saturday and Sunday", "on": true },
+      { "time": "10:00 PM", "label": "Take pills, every day", "on": true }
+    ],
+    "zones": [{ "city": "Hamburg", "time": "9:41 AM", "off": "Today, +0HRS" }, { "city": "Lisbon", "time": "8:41 AM", "off": "Today, -1HR" }, { "city": "New York", "time": "4:41 AM", "off": "Today, -5HRS" }],
+    "recent": ["3 min", "8 min", "12 min", "25 min", "1 hr"], "h": "0", "m": "15", "s": "0",
+    "hs": ["0", "1", "2", "3"], "ms": ["0", "5", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"], "ss": ["0", "15", "30", "45"],
+    "hours": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], "minutes": ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"], "halves": ["AM", "PM"],
+    "hour": "9", "minute": "40", "half": "AM", "running": [], "added": []
+  },
+  "tabs": [
+    { "label": "World Clock", "icon": "globe", "selected": "tab == 'world'", "on_tap": [{ "do": "set", "var": "tab", "value": "world" }, { "do": "goto", "screen": "world", "reset": true }] },
+    { "label": "Alarms", "icon": "alarm.fill", "selected": "tab == 'alarms'", "on_tap": [{ "do": "set", "var": "tab", "value": "alarms" }, { "do": "goto", "screen": "alarms", "reset": true }] },
+    { "label": "Stopwatch", "icon": "stopwatch.fill", "selected": "tab == 'stopwatch'", "on_tap": [{ "do": "set", "var": "tab", "value": "stopwatch" }, { "do": "goto", "screen": "stopwatch", "reset": true }] },
+    { "label": "Timers", "icon": "timer", "selected": "tab == 'timers'", "on_tap": [{ "do": "set", "var": "tab", "value": "timers" }, { "do": "goto", "screen": "timers", "reset": true }] }
+  ],
+  "screens": {
+    "alarms": {
+      "title": "Alarms",
+      "tab_bar": true,
+      "nav_buttons": [{ "role": "button", "label": "Edit", "frame": [20, 0, 60, 44], "on_tap": [{ "do": "alert", "id": "edit" }] }, { "role": "button", "label": "Add", "icon": "plus", "on_tap": [{ "do": "goto", "screen": "add" }] }],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "header", "label": "Sleep | Wake Up" },
+        { "kind": "row", "h": 80, "label": "No Alarm", "detail": "Set Up", "on_tap": [{ "do": "alert", "id": "edit" }] },
+        { "kind": "header", "label": "Other" },
+        { "kind": "row", "for_each": "alarms", "item": "a", "h": 92, "label": "{a.time}", "subtitle": "{a.label}", "switch": "alarms.{index}.on" }
+      ] }]
+    },
+    "add": {
+      "title": "Add Alarm",
+      "inline_title": true,
+      "nav_buttons": [{ "role": "button", "label": "Cancel", "frame": [80, 0, 70, 44], "on_tap": [{ "do": "back" }] }, { "role": "button", "label": "Save", "on_tap": [{ "do": "append", "to": "alarms", "value": { "time": "{hour}:{minute} {half}", "label": "Alarm", "on": true } }, { "do": "append", "to": "added", "value": { "hour": "{hour}", "minute": "{minute}", "half": "{half}" } }, { "do": "back" }] }],
+      "elements": [
+        { "kind": "wheel", "label": "Hour", "options": "hours", "bind": "hour", "frame": [80, 10, 90, 216] },
+        { "kind": "wheel", "label": "Minute", "options": "minutes", "bind": "minute", "frame": [175, 10, 90, 216] },
+        { "kind": "wheel", "label": "AM/PM", "options": "halves", "bind": "half", "frame": [270, 10, 90, 216] },
+        { "role": "other", "layout": "column", "frame": [0, 250, 440, 260], "children": [
+          { "kind": "row", "label": "Repeat", "detail": "Never", "on_tap": [{ "do": "alert", "id": "edit" }] }, { "kind": "row", "label": "Label", "detail": "Alarm", "on_tap": [{ "do": "alert", "id": "edit" }] },
+          { "kind": "row", "label": "Sound", "detail": "Radial", "on_tap": [{ "do": "alert", "id": "edit" }] }, { "kind": "row", "label": "Snooze", "switch": "snooze" }
+        ] }
+      ]
+    },
+    "world": { "title": "World Clock", "tab_bar": true, "nav_buttons": [{ "role": "button", "label": "Add", "icon": "plus", "on_tap": [{ "do": "alert", "id": "edit" }] }], "elements": [{ "kind": "list", "children": [{ "kind": "cell", "h": 90, "for_each": "zones", "item": "z", "label": "{z.city}", "subtitle": "{z.off}", "detail": "{z.time}" }] }] },
+    "stopwatch": { "title": "Stopwatch", "tab_bar": true, "elements": [{ "role": "static_text", "label": "00:00.00", "frame": [100, 60, 240, 80] }, { "role": "button", "label": "Lap", "enabled": "false", "frame": [20, 300, 90, 90] }, { "role": "button", "label": "Start", "frame": [330, 300, 90, 90], "on_tap": [{ "do": "set", "var": "stopwatch", "value": true }] }] },
+    "timers": {
+      "title": "Timers",
+      "tab_bar": true,
+      "nav_buttons": [{ "role": "button", "label": "Edit", "frame": [20, 0, 60, 44], "on_tap": [{ "do": "alert", "id": "edit" }] }, { "role": "button", "label": "Add", "icon": "plus", "on_tap": [{ "do": "alert", "id": "edit" }] }],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "cell", "h": 80, "for_each": "running", "item": "r", "label": "{r}", "subtitle": "ends soon", "detail": "running" },
+        { "role": "other", "h": 216, "children": [
+          { "kind": "wheel", "label": "hours", "options": "hs", "bind": "h", "frame": [40, 0, 110, 216] }, { "kind": "wheel", "label": "min", "options": "ms", "bind": "m", "frame": [165, 0, 110, 216] }, { "kind": "wheel", "label": "sec", "options": "ss", "bind": "s", "frame": [290, 0, 110, 216] }
+        ] },
+        { "role": "other", "h": 100, "children": [{ "role": "button", "label": "Cancel", "enabled": "false", "frame": [20, 8, 84, 84] }, { "role": "button", "label": "Start", "frame": [336, 8, 84, 84], "on_tap": [{ "do": "append", "to": "running", "value": "{h == '0' ? '' : h}{h == '0' ? '' : ' hr '}{m} min" }] }] },
+        { "kind": "row", "label": "Label", "detail": "Timer", "on_tap": [{ "do": "alert", "id": "edit" }] },
+        { "kind": "row", "label": "When Timer Ends", "detail": "Radar", "on_tap": [{ "do": "alert", "id": "edit" }] },
+        { "kind": "header", "label": "Recents" },
+        { "kind": "cell", "h": 76, "for_each": "recent", "item": "t", "label": "{t}", "children": [{ "role": "button", "label": "Start {t} timer", "icon": "play.fill", "frame": [366, 12, 52, 52], "on_tap": [{ "do": "append", "to": "running", "value": "{t}" }] }] }
+      ] }]
+    }
+  },
+  "alerts": { "edit": { "title": "Clock", "sheet": true, "buttons": [{ "label": "Not now" }] } }
+}

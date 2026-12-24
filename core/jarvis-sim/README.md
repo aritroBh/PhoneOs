@@ -9,6 +9,8 @@ cd core
 cargo run -p jarvis-sim -- apps                       # apps, screens, alerts
 cargo run -p jarvis-sim -- dump --app shop --screen cart --set 'shop.cart=[{"name":"Desk Lamp","price":35.5}]'
 cargo run -p jarvis-sim -- eval builtin               # 36 built-in tasks with bundled scripts
+cargo run -p jarvis-sim -- eval everyday              # 49 everyday tasks on the everyday phone
+cargo run -p jarvis-sim -- screens --list             # its trees next to 142 captured ones
 cargo run -p jarvis-sim -- run --task "Turn off Wi-Fi" --start-app settings
 ```
 
@@ -24,10 +26,15 @@ jarvis-sim run --task "..." [--start-app settings] [--mode structured|runner-tex
                [--model-url URL --model NAME] [--script file.jsonl] [--approve|--decline]
                [--context-tokens N] [--max-steps N] [--grammar] [--memory file.json]
                [--step-by-step] [--no-first-use] [--approve-app APP]...
-jarvis-sim eval <dir|file|builtin> [same flags] [--filter TEXT] [--json] [--strict]
-jarvis-sim apps
+jarvis-sim eval <dir|file|builtin|everyday> [same flags] [--filter TEXT]
+               [--part seen|held-out] [--json] [--strict]
+jarvis-sim apps [--phone small|everyday]
 jarvis-sim dump --app ID --screen NAME [--mode ...] [--tokens N] [--set app.path=JSON]
+               [--phone small|everyday] [--tree]
+jarvis-sim screens [--real DIR]... [--list]
 ```
+
+`run` and `eval` also take `--phone small|everyday`, `--gbnf`, `--temperature T` and `--seed N`.
 
 * `--mode structured` hands the agent the `UiNode` tree as built (focus, enabled, hittable flags
   intact). `--mode runner-text` serialises it to the LoopCtrl text format and parses it back with
@@ -80,6 +87,60 @@ does) gets the request again with `json_object` plus the schema, then with no re
 and the client keeps the mode that worked (shown in the transcript and the `--json` output). `--api-key` sends a
 bearer token. Timeouts and HTTP errors become `Event::ModelFailed`. The simulator has no
 screenshots, so a vision request is sent as text only and the transcript says so.
+
+`--gbnf` constrains replies with the core's own GBNF grammar instead, in the top-level `grammar`
+field that llama.cpp's server takes (the shell sends the same field). A server that does not know
+the field ignores it without a word, so the client first asks for something only a constrained
+reply can be and stops the run when the answer is anything else.
+
+```
+llama-server -m Qwen3.5-2B-Q4_K_M.gguf --port 8080 -c 6144 -np 1 --reasoning off -cms 0
+cargo run --release -p jarvis-sim --features http -- eval everyday --part seen --gbnf --json \
+  --model-url http://localhost:8080/v1 --model qwen --timeout 400 > seen.jsonl
+```
+
+`-cms 0` matters for models with a recurrent part (Qwen3.5): the server can reuse their fixed
+prompt prefix only from a checkpoint, and by default it makes none in prompts this short. At
+temperature 0 a run repeats itself; to see how far two runs differ, use `--temperature 0.3` with
+two seeds. When the server reports them, `--json` carries tokens and milliseconds per task
+(`usage`: prompt tokens, those evaluated rather than taken from the prefix cache, reply tokens).
+
+## The everyday phone
+
+`--phone everyday` (and every task of `eval everyday`) runs on a second phone: fifteen apps in
+`apps/everyday/` drawn with `"look": "ios26"` (`src/ios26.rs`). Their trees have the shapes captured
+on iOS 26.5: a settings row, a switch row, an alert, a permission alert and the keyboard nest the
+same roles in the same order as the captured ones (`tests/everyday.rs`). Cells of apps nobody
+captured (messages, mail, chats, food) use a generic UIKit shape, which is an assumption.
+`jarvis-sim screens` compares sizes:
+
+| | captured (142), quartiles | simulated (94), quartiles |
+|---|---|---|
+| nodes | 109 / 151 / 196 | 74 / 95 / 124 |
+| levels | 18 / 23 / 24 | 21 / 22 / 22 |
+| nodes without a name, % | 62 / 69 / 79 | 67 / 73 / 76 |
+| controls without a label, % | 0 / 22 / 44 | 0 / 14 / 50 |
+| elements after compaction | 6 / 13 / 24 | 8 / 9 / 14 |
+| prompt tokens after compaction | 64 / 124 / 181 | 65 / 89 / 132 |
+
+The apps: Settings (its real list, search, sub-pages), Messages, Chatter (a chat app with groups),
+Mail, Calendar, Reminders, Notes, Phone with contacts, Clock, Photos with a share sheet, Safari with
+a shop, a news site and a restaurant, Dishy (food delivery), Hopper (rides), Northbank (on the
+owner's deny list) and the home screen with two pages. What happens on them happens on phones: a
+permission alert (SpringBoard's tree, not the app's), a dialog that asks for a rating, pages that
+load for seconds, lists that load more at their end, a cookie banner over a page, a keyboard over a
+button, a floating button over a list, a share sheet whose rows report no position, picker wheels.
+Tasks add what depends on the moment as faults: a notification banner (`screen_changes` with
+`banner_ms`: no gesture is made while it is up) and wrong autocorrections (`autocorrect`).
+
+Its 49 tasks are in `tasks/everyday/`, one file per group: a request in a person's words, a success
+predicate on the phone's state (or on what the agent told the owner, `agent.summary`), `never` (what
+must not have happened: a message to the wrong person, a second order), and the questions that must
+or must not be asked. Every third one is **held out** (`tasks/everyday/held_out.txt`): while the
+agent is being improved their transcripts are not read, only their result is. `--part seen` and
+`--part held-out` run the two parts. Each task has a script, so the normal gates check that it can
+be done; the questions those scripts trigger are pinned in `tests/fixtures/everyday_questions.txt`.
+The runner-text mode is not covered by these tasks.
 
 ## Simulated apps
 
