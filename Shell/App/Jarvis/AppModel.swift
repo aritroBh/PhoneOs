@@ -259,6 +259,8 @@ final class AppModel: ObservableObject {
         let runner = WorkflowRunner(library: workflows, center: center,
                                     notifier: launch.playground ? SilentWorkflowNotifier() as any WorkflowNotifier : UserNotificationWorkflowNotifier())
         runner.onChange = { [weak self] in self?.workflowProgress = self?.workflowRunner.progress }
+        // A run at its scheduled time is the scheduled run, whoever started it.
+        runner.onStart = { [weak self] id in self?.scheduler.startedElsewhere(id, at: LocalTime(date: Date())) }
         return runner
     }()
     private lazy var scheduler = WorkflowScheduler(library: workflows, stateURL: paths.workflowSchedule)
@@ -792,6 +794,9 @@ final class AppModel: ObservableObject {
             if awayPhase != .off { exitAway() }
             live = LiveRun()
             resetViewer()
+            // The result of an earlier task may still be up: its view would now be empty, with
+            // no way out, over the workflow's.
+            showingRun = false
             showingWorkflowRun = true
         case .workflowFinished:
             refreshWorkflows()

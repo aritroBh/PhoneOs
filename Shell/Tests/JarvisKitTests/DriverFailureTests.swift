@@ -132,7 +132,10 @@ struct DriverFailureTests {
         h.model = FakeModel { _, _ in #"{"thought":"?","action":"ask_user","question":"Which one?"}"# }
         let (result, _) = try await h.run()
         #expect(result.endReason == .noAnswer("notification dismissed"))
-        #expect(result.outcome.status == .cancelled)
+        // It was .cancelled, "Cancelled by the owner.": nobody cancelled anything, and a workflow
+        // that goes on after a failed step ended there.
+        #expect(result.outcome.status == .failed)
+        #expect(result.outcome.summary == "Jarvis asked you something and got no answer, so it stopped.")
         #expect(h.model.callCount == 1)
         #expect(h.memory.saves.count == 1)
     }

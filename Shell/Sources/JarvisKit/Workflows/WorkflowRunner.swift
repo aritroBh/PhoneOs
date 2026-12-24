@@ -95,6 +95,11 @@ public final class WorkflowRunner {
     private var task: Task<WorkflowOutcome, Never>?
     /// Called after every change of `progress`.
     public var onChange: (@MainActor () -> Void)?
+    /// Called with the id of every workflow that starts, whoever started it.
+    public var onStart: (@MainActor (String) -> Void)?
+    /// How long an "Ask you" step waits, as a task's question does: an open question holds the
+    /// phone, and nothing else can start meanwhile.
+    private let answerLimit: Duration?
 
     /// `sleep` has no closure as its default value on purpose. With Swift 6.3.3 (Xcode 26.6)
     /// an `async` closure written as the default argument of this public init, when the init
@@ -104,6 +109,7 @@ public final class WorkflowRunner {
     public init(library: WorkflowLibrary, center: TaskCenter, notifier: any WorkflowNotifier = SilentWorkflowNotifier(),
                 clock: any MonotonicClock = SystemMonotonicClock(), limits: RunLimits? = nil,
                 sleep: (@Sendable (Duration) async throws -> Void)? = nil,
+                answerLimit: Duration? = DriverConfiguration().humanTimeout,
                 wallClock: @escaping @Sendable () -> Date = Date.init) {
         self.library = library
         self.center = center
@@ -111,6 +117,7 @@ public final class WorkflowRunner {
         self.clock = clock
         self.limits = limits
         self.sleep = sleep
+        self.answerLimit = answerLimit
         self.wallClock = wallClock
     }
 
@@ -163,6 +170,7 @@ public final class WorkflowRunner {
             return outcome
         }
         self.task = task
+        onStart?(workflow.id)
         return .success(task)
     }
 
@@ -219,11 +227,14 @@ public final class WorkflowRunner {
             case .askOwner(let question):
                 setActivity(.asking(question))
                 do {
-                    let yes = try await center.broker.askYesNo(question)
+                    let broker = center.broker
+                    // Past the limit the asking task is cancelled, which withdraws the question.
+                    let yes = try await IORace<Bool>().run(kind: .answer, timeout: answerLimit) { try await broker.askYesNo(question) }
                     markCurrent(.done)
                     event = .ownerAnswered(yes: yes, text: yes ? "yes" : "no")
                 } catch {
-                    // Withdrawn (the run was stopped, or the sheet went away): no yes.
+                    // Withdrawn (the run was stopped, the sheet went away, nobody answered): no yes.
+                    if error is DriverIOError { progress?.notes.append("Nobody answered “\(question)”. That counted as no.") }
                     event = Task.isCancelled ? .cancel : .ownerAnswered(yes: false, text: "")
                 }
             case .notify(let text):

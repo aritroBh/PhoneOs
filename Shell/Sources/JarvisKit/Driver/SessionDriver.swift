@@ -221,6 +221,9 @@ public actor SessionDriver {
         emit(.started(task))
         var event = Event.start
         var effectCount = 0
+        // The polls of an unlock wait are not work that goes round in circles: the core ends
+        // that wait at the owner's limit (up to four hours, a poll every two seconds).
+        var unlockPolls = 0
         var modelCalls = 0
         var outcome: Outcome?
         var timing = RunTiming()
@@ -235,7 +238,7 @@ public actor SessionDriver {
             let deliveredCancel = event == .cancel
             let parsedRunnerText = if case .observedRunnerText = event { true } else { false }
             let stepStart = wallClock.now
-            let effect = namingTheSuspension(session.step(nowMs: coreNowMs(), event: event))
+            let effect = namingTheEnd(namingTheSuspension(session.step(nowMs: coreNowMs(), event: event)))
             let stepTook = wallClock.now - stepStart
             effectCount += 1
             currentEffectNumber = effectCount
@@ -245,7 +248,7 @@ public actor SessionDriver {
             if let progress = try? session.progress() {
                 emit(.progress(progress))
             }
-            if case .awaitUnlock = effect {} else { await endUnlockWait() }
+            if case .awaitUnlock = effect { unlockPolls += 1 } else { await endUnlockWait() }
             if case .finished(let finished) = effect {
                 timing.add(effect, number: effectCount, core: stepTook, io: .zero, sinceStart: wallClock.now - runStart, sent: false)
                 outcome = finished
@@ -261,7 +264,7 @@ public actor SessionDriver {
                 )
                 break
             }
-            if effectCount >= configuration.maxEffects {
+            if effectCount - unlockPolls >= configuration.maxEffects {
                 stopReason = .effectLimitReached(effectCount)
                 continue
             }
@@ -641,6 +644,23 @@ public actor SessionDriver {
         else { return effect }
         outcome.summary = "Stopped: iOS suspended Jarvis for \(Self.spoken(ms: ms)) in the middle of the task "
             + "(the limit is \(Self.spoken(ms: maxSuspendedMs))). Nothing went wrong with the task; run it again."
+        return .finished(outcome: outcome)
+    }
+
+    /// To the core every stop is the owner's "Stop". Of a run the driver ended by itself the
+    /// outcome says what happened, and it is a failure: a workflow that goes on after a failed
+    /// step goes on, nobody stopped it.
+    private func namingTheEnd(_ effect: Effect) -> Effect {
+        guard case .finished(var outcome) = effect, outcome.status == .cancelled else { return effect }
+        switch stopReason {
+        case .noAnswer?:
+            outcome.summary = "Jarvis asked you something and got no answer, so it stopped."
+        case .effectLimitReached(let count)?:
+            outcome.summary = "Jarvis stopped: the task came to no end (\(count) steps of work)."
+        case .cancelled?, .sessionFinished?, nil:
+            return effect
+        }
+        outcome.status = .failed
         return .finished(outcome: outcome)
     }
 

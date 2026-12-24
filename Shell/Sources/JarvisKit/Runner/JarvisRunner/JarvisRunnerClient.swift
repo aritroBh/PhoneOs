@@ -240,7 +240,19 @@ public final class JarvisRunnerClient: PhoneRunner {
         let notAfterMs = startedMs &+ limit.wholeMilliseconds
         var retried = false
         while true {
-            let connection = try await connection(notAfterMs: notAfterMs)
+            let connection: Connection
+            do {
+                connection = try await self.connection(notAfterMs: notAfterMs)
+            } catch let error as ClosedBeforeProof {
+                // The runner serves one connection and closes others at once, and the one this
+                // client let go a moment ago may still hold the slot there. Nothing of the
+                // request has left yet, so it may be asked again, a command too.
+                guard clock() &- startedMs < min(Self.busyPatienceMs, limit.wholeMilliseconds) else {
+                    throw JarvisRunnerError.unreachable(error.description)
+                }
+                try await Task.sleep(for: Self.busyPause)
+                continue
+            }
             let remaining = limit - .milliseconds(Int64(clamping: clock() &- startedMs))
             guard remaining > .zero else {
                 await drop(connection)
@@ -268,6 +280,10 @@ public final class JarvisRunnerClient: PhoneRunner {
             }
         }
     }
+
+    /// How long a call goes on asking a runner that serves another connection, and how often.
+    static let busyPatienceMs: UInt64 = 1_000
+    private static let busyPause: Duration = .milliseconds(40)
 
     /// Whether a call that failed with `error` may be made again on a fresh connection:
     /// - nothing of the request was sent (the peer had closed the connection, e.g. the
@@ -318,7 +334,7 @@ public final class JarvisRunnerClient: PhoneRunner {
         } catch {
             // Closes a stream already made; one made later closes itself (`keep` fails).
             await pending.abandon()?.close()
-            if error is CancellationError { throw error }
+            if error is CancellationError || error is ClosedBeforeProof { throw error }
             if case DriverIOError.timedOut = error {
                 throw JarvisRunnerError.timedOut(operation: "connect", after: configuration.connectTimeout)
             }
@@ -350,12 +366,14 @@ public final class JarvisRunnerClient: PhoneRunner {
             throw CancellationError()
         }
         let channel = try JarvisRunnerClientChannel(key: key.reveal(), entropy: random.bytes(count: 32))
-        try await stream.write(try channel.start())
+        do {
+            try await stream.write(try channel.start())
+        } catch is RunnerStreamClosed {
+            throw ClosedBeforeProof()
+        }
         var authenticated = false
         while !authenticated {
-            guard let bytes = try await stream.read() else {
-                throw JarvisRunnerError.unreachable("the connection closed before the runner proved the key")
-            }
+            guard let bytes = try await stream.read() else { throw ClosedBeforeProof() }
             for event in try channel.receive(bytes: bytes) {
                 switch event {
                 case .send(let out): try await stream.write(out)
@@ -398,6 +416,12 @@ public final class JarvisRunnerClient: PhoneRunner {
         if error is RunnerStreamClosed { return .unreachable(String(describing: error)) }
         return .unreachable(CoreErrorMessage(error).message)
     }
+}
+
+/// The other side closed the connection before it proved the key: a runner that serves another
+/// connection does that, and so does any other program on the port that hangs up.
+struct ClosedBeforeProof: Error, CustomStringConvertible {
+    var description: String { "the connection closed before the runner proved the key" }
 }
 
 /// A request found its connection already closed: no byte of it was sent.

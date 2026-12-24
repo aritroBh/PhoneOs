@@ -234,6 +234,22 @@ struct DriverLockTests {
         latch.release()
     }
 
+    @Test("an unlock wait of any length does not use up the cap on the run's work")
+    func longWait() async throws {
+        // The cap is 2,000 pieces of work in the app and a poll comes every 2 s: after about 65
+        // minutes a wait the owner had allowed (up to 4 hours) ended as "Cancelled by the owner."
+        var h = Harness()
+        h.configuration.maxEffects = 40
+        h.configuration.unlockPollInterval = .milliseconds(1)
+        let phone = LockablePhone(locked: true, unlockAfterPolls: 120)
+        let config = try SessionConfigBuilder.make(capabilities: h.model.capabilities, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")],
+                                                   adjustPolicy: { $0.firstUseApproval = false })
+        let deps = DriverDependencies(runner: phone, model: h.model, tools: h.tools, human: h.gate, memory: h.memory, screenshots: h.screenshots)
+        let result = await (try SessionDriver(config: config, task: h.task, memoryJSON: "", dependencies: deps, configuration: h.configuration)).run()
+        #expect(result.endReason == .sessionFinished && result.outcome.status == .success, "\(result.endReason): \(result.outcome.summary)")
+        #expect(result.effectCount > 100, "\(result.effectCount) effects: the wait was not long")
+    }
+
     @Test("stays locked past maxLockedWaitMs: Interrupted, not Failed")
     func interrupted() async throws {
         let phone = LockablePhone(locked: true)

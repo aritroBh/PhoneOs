@@ -224,6 +224,13 @@ public final class WorkflowScheduler: Sendable {
         return skipped > 0 ? catchUpMinutes + UInt32(skipped) : catchUpMinutes
     }
 
+    /// Workflow `id` was started at `time` by something else (Run now, the Shortcuts automation
+    /// the app recommends for exact times, a paired device): a minute of its schedule that is
+    /// due then has had its run.
+    public func startedElsewhere(_ id: String, at time: LocalTime) {
+        for fire in due(at: time) where fire.workflow.id == id { markFired(fire) }
+    }
+
     /// Remembers that `fire` ran (or must not be retried) and returns whether that is on the
     /// disk. When it cannot be written nothing is remembered, and `problem` says so. While the
     /// state file cannot be read it is kept in memory and merged into the file once it can be

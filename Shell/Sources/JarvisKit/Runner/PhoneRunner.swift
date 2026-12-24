@@ -389,14 +389,17 @@ public struct CapturedScreenshot: Sendable, Equatable {
 
 extension RunnerResult {
     /// The result to report for `command` when the lock reading right after it is
-    /// `lockedAfter`. A command that "succeeded" while the phone locked under it most
-    /// likely landed on the lock screen and did nothing, so it is reported as
-    /// `RunnerFailure.deviceLocked`: the core does not trust it and looks again after the
-    /// unlock. Waits and results already marked locked are kept; `.unknown` changes nothing.
+    /// `lockedAfter`. A command that failed on a phone that is locked now was refused by the
+    /// lock: nothing happened, and the core decides again after the unlock. One that was
+    /// carried out stays carried out, wherever it landed. (It was reported as refused too, and
+    /// the core sent it a second time after the unlock: one more glass of water, a switch
+    /// turned back.) The look after it meets the lock, and the core then tells the model that
+    /// the result could not be checked. Waits and results already marked locked are kept;
+    /// `.unknown` changes nothing.
     public func checkedAfterCommand(_ command: RunnerCommand, lockedAfter: DeviceLockState) -> RunnerResult {
-        guard lockedAfter == .locked, failure != .deviceLocked else { return self }
+        guard !ok, lockedAfter == .locked, failure != .deviceLocked else { return self }
         if case .wait = command { return self }
-        return .deviceLocked("the phone locked as \(Transcript.describe(command)) ran; it may not have taken effect")
+        return .deviceLocked("the phone locked before \(Transcript.describe(command)) could run")
     }
 }
 
@@ -409,8 +412,8 @@ extension RunnerResult {
 ///   (`RunnerResult.deviceLocked`, `RunnerFailure.deviceLocked`: nothing ran), so the core
 ///   waits for the unlock, observes again and chooses the action again. `.unknown` or a
 ///   failed read sends the command as before.
-/// - **After**: `RunnerResult.checkedAfterCommand` (a command the phone locked under is
-///   reported as locked). A failed lock read changes nothing.
+/// - **After**: `RunnerResult.checkedAfterCommand` (a command that failed because the phone
+///   locked is reported as locked). A failed lock read changes nothing.
 ///
 /// Waits (`.wait`) are not checked. Observations and lock polls pass through.
 public final class LockCheckingRunner: PhoneRunner {

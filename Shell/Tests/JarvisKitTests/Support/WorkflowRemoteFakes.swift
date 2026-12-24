@@ -90,6 +90,7 @@ final class AppHarness {
          libraryNow: @escaping @Sendable () -> Date = Date.init,
          clock: any MonotonicClock = SystemMonotonicClock(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
+         answerLimit: Duration? = DriverConfiguration().humanTimeout,
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          modelProblem: @escaping @MainActor () -> String? = { nil },
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
@@ -108,7 +109,8 @@ final class AppHarness {
                             settingsProblem: settingsProblem, modelProblem: modelProblem)
         skills = SkillLibrary(fileURL: paths.skills, files: self.files)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
-        runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep)
+        runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep,
+                                answerLimit: answerLimit)
     }
 
     /// Stops whatever a test left running (a failed test must not leave a session waiting

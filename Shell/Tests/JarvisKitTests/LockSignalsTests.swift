@@ -256,13 +256,17 @@ private final class FlippingRunner: PhoneRunner {
 
 @Suite("Lock check after a command", .timeLimit(.minutes(1)))
 struct PostCommandLockTests {
-    @Test("a command that ran while the phone locked is reported as locked, not ok")
+    @Test("a command that ran as the phone locked stays carried out; one that failed was refused by the lock")
     func lockedAfter() async throws {
+        // It was reported as `deviceLocked`, which to the core is "nothing happened": after the
+        // unlock the same tap was sent again (review finding TAP-1).
         let runner = FlippingRunner(lockAfterCommand: true)
         let result = try await LockCheckingRunner(runner).perform(.tap(x: 10, y: 20))
-        #expect(!result.ok)
-        #expect(result.failure == .deviceLocked)
-        #expect(result.error?.contains("may not have taken effect") == true)
+        #expect(result == RunnerResult(ok: true, error: nil))
+
+        let failed = RunnerResult(ok: false, error: "no window").checkedAfterCommand(.tap(x: 1, y: 2), lockedAfter: .locked)
+        #expect(failed.failure == .deviceLocked)
+        #expect(RunnerResult(ok: false, error: "no window").checkedAfterCommand(.tap(x: 1, y: 2), lockedAfter: .unlocked).failure == nil)
     }
 
     @Test("unlocked after: the result is kept; waits are not checked")
