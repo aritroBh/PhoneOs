@@ -75,9 +75,30 @@ final class JarvisRunnerLoopbackTests: QATestCase {
         XCTAssertEqual(first.appBundleId, Self.appBundleId)
         let alerts = try XCTUnwrap(Self.find(root, identifier: "playground.alerts"), "no Alerts row in the typed tree")
 
-        // 2. One tap through the protocol changes the screen.
         let frame = alerts.frame
-        let result = try await client.perform(.tap(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2))
+        let tap = RunnerCommand.tap(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
+
+        // 1b. XCTest does all its work on the main thread. It is held here until the answer is
+        // there, as a hung app holds it: the tap is reported as not carried out, and never is.
+        let hasty = JarvisRunnerClient(connector: NWRunnerConnector(port: port), keySource: FixedRunnerKeySource(key.reveal()), random: random,
+                                       configuration: JarvisRunnerClient.Configuration(readTimeout: .seconds(45), commandTimeout: .seconds(2)))
+        let answer = Mutex<RunnerResult?>(nil)
+        let answered = DispatchSemaphore(value: 0)
+        Task.detached {
+            let result = try? await hasty.perform(tap)
+            answer.withLock { $0 = result }
+            answered.signal()
+        }
+        XCTAssertTrue(Self.holdThread(until: answered), "no answer while the main thread was held")
+        let late = answer.withLock { $0 }
+        XCTAssertEqual(late?.ok, false)
+        XCTAssertNil(late?.failure)
+        XCTAssertEqual(late?.error?.hasPrefix("not carried out"), true, "\(String(describing: late))")
+        let still = try await hasty.snapshot(includeScreenshot: false)
+        XCTAssertNil(still.root.flatMap { Self.find($0, identifier: "alerts.show") }, "the tap came after it was reported as not carried out")
+
+        // 2. The same tap through the protocol changes the screen.
+        let result = try await client.perform(tap)
         XCTAssertTrue(result.ok, "tap refused: \(result.error ?? "")")
         var opened = false
         for _ in 0..<20 where !opened {
@@ -103,8 +124,8 @@ final class JarvisRunnerLoopbackTests: QATestCase {
         do {
             _ = try await stranger.perform(.tap(x: 1, y: 1))
             XCTFail("a client with the wrong key was served")
-        } catch let error as JarvisRunnerError {
-            XCTAssertEqual(error, .unauthenticated)
+        } catch let error as CommandNotSent {
+            XCTAssertEqual(error.underlying as? JarvisRunnerError, .unauthenticated)
         }
         try await waitUntilFree(server)
 
@@ -128,6 +149,11 @@ final class JarvisRunnerLoopbackTests: QATestCase {
         XCTAssertNotNil(again.root)
         await client.disconnect()
         await server.stop()
+    }
+
+    /// Blocks the calling thread until `signal`, 30 s at most.
+    private static func holdThread(until signal: DispatchSemaphore) -> Bool {
+        signal.wait(timeout: .now() + 30) == .success
     }
 
     @MainActor

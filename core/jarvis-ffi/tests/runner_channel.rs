@@ -198,8 +198,23 @@ fn requests_and_typed_replies_cross_intact() {
         RunnerWireReply::FrontBundleId { bundle_id: None },
     );
     assert_eq!(got, RunnerWireReply::FrontBundleId { bundle_id: None });
-    // Review pass 31 (L1): version 3 carries `tree_cut`.
-    assert_eq!(runner_protocol_version(), 3);
+    // Busy answers a request of any kind.
+    let busy = RunnerWireReply::Busy {
+        operation: "snapshot".into(),
+        app: Some("com.example.feed".into()),
+        for_ms: 16_004,
+    };
+    for request in [
+        RunnerWireRequest::LockState,
+        RunnerWireRequest::Perform {
+            command: RunnerCommand::Tap { x: 1.0, y: 2.0 },
+            expect: None,
+        },
+    ] {
+        assert_eq!(round_trip(&client, &server, request, busy.clone()), busy);
+    }
+    // Version 4 has the busy reply.
+    assert_eq!(runner_protocol_version(), 4);
 }
 
 #[test]

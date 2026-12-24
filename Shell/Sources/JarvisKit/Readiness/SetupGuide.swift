@@ -9,11 +9,14 @@ public struct SetupGuide: Sendable, Equatable {
         public var note: SetupText?
         /// A command for the Mac, to be copied as it is.
         public var command: SetupText?
+        /// The button that does it, where it is something in Jarvis.
+        public var action: SetupAction?
 
-        public init(_ text: SetupText, note: SetupText? = nil, command: SetupText? = nil) {
+        public init(_ text: SetupText, note: SetupText? = nil, command: SetupText? = nil, action: SetupAction? = nil) {
             self.text = text
             self.note = note
             self.command = command
+            self.action = action
         }
     }
 
@@ -37,6 +40,7 @@ public struct SetupGuide: Sendable, Equatable {
     /// The guide on `page`; `nil` for a page that is a screen of its own.
     public static func on(_ page: SetupPage) -> SetupGuide? {
         switch page {
+        case .runnerFirst: runnerFirst
         case .runner: runner
         case .runnerAgain: runnerAgain
         case .room: room
@@ -45,26 +49,32 @@ public struct SetupGuide: Sendable, Equatable {
         }
     }
 
-    static let all: [SetupGuide] = [runner, runnerAgain, room, installation]
+    static let all: [SetupGuide] = [runnerFirst, runner, runnerAgain, room, installation]
+
+    private static let whatTheRunnerIs: SetupText =
+        "The runner is the second app you installed with Jarvis. iOS lets no app tap in other apps, so the runner does it for Jarvis. It has to be started once after every restart of this iPhone."
+
+    /// The first start after the installation: what keeps a runner from starting is out of the
+    /// way before it is tried.
+    public static let runnerFirst = SetupGuide(
+        title: "Start the runner",
+        intro: whatTheRunnerIs,
+        parts: [
+            Part("Once, before the first start", steps: [allowAutomation, closeMirroring]),
+            Part("Then start it", steps: [open] + whileItStarts + [leaveItOpen]),
+            closesAgain,
+            Part("If Jarvis does not open", steps: closeAndOpen),
+            whileItWorks,
+        ]
+    )
 
     public static let runner = SetupGuide(
         title: "Start the runner",
-        intro: "The runner is the second app you installed with Jarvis. iOS lets no app tap in other apps, so the runner does it for Jarvis. It has to be started once after every restart of this iPhone.",
+        intro: whatTheRunnerIs,
         parts: [
             Part(steps: [open] + whileItStarts + [leaveItOpen]),
-            Part("If it opens and closes again", steps: [
-                Step("Connect this iPhone to your computer and unlock it.",
-                     note: "A restart usually removes the developer files that the runner needs; the computer puts them back."),
-                Step("If you installed Jarvis from a Mac, run this line there in Terminal.", note: "It starts the runner as well.",
-                     command: "~/PhoneOs/Shell/scripts/install-on-iphone.sh --start"),
-                Step("If you installed it with iloader, run this line on the computer.", note: "In Terminal, on Windows in PowerShell.",
-                     command: "pymobiledevice3 mounter auto-mount"),
-                Step("Open the runner again."),
-            ]),
-            Part("If Jarvis does not open", steps: [
-                allowAutomation,
-                Step("Close iPhone Mirroring on your Mac, if it is open."),
-            ] + closeAndOpen),
+            closesAgain,
+            Part("If Jarvis does not open", steps: [allowAutomation, closeMirroring] + closeAndOpen),
             Part("If iOS says that it is no longer available", steps: [
                 Step("Renew Jarvis and the runner.", note: "The seven days of the installation are over. The line Installation in Setup shows how."),
             ]),
@@ -104,6 +114,11 @@ public struct SetupGuide: Sendable, Equatable {
         title: "Renew Jarvis",
         intro: "You signed Jarvis yourself with an Apple ID. With a free one it runs for seven days; then iOS opens neither Jarvis nor the runner until you renew them. Use the same Apple ID again: then your settings, skills and history stay. Renewing also helps when Jarvis and the runner are from different versions.",
         parts: [
+            Part("Before you renew", steps: [
+                Step("Make a backup.",
+                     note: "Apple blocks some free Apple IDs without giving a reason. Once this Jarvis no longer opens, nothing can be taken out of it any more.",
+                     action: backup),
+            ]),
             Part("If you installed it from a Mac", steps: [
                 connectOnline,
                 Step("On the Mac, run this line in Terminal.", note: "When it stops, it says why and what to do.",
@@ -116,7 +131,7 @@ public struct SetupGuide: Sendable, Equatable {
                 open,
             ] + whileItStarts),
             Part("With another Apple ID", steps: [
-                Step("First make a backup in this Jarvis: tap Control, then Backup.", note: BackupText.beforeNewAccount),
+                Step("First make a backup in this Jarvis.", note: BackupText.beforeNewAccount, action: backup),
                 Step("Save the file in Files or on a computer."),
                 Step("Delete Jarvis and the runner from this iPhone.",
                      note: "iOS allows three apps signed with a free Apple ID, so the old two have to go first. What is not in the backup is gone then."),
@@ -134,6 +149,8 @@ public struct SetupGuide: Sendable, Equatable {
     )
 
     // MARK: - What several guides share
+
+    private static let backup = SetupAction("Open Backup", .page(.backup))
 
     private static let connectOnline = Step(
         "Connect this iPhone to the computer and unlock it.", note: "It has to be online: iOS checks the new signature with Apple.")
@@ -154,6 +171,19 @@ public struct SetupGuide: Sendable, Equatable {
     ]
 
     private static let leaveItOpen = Step("Leave the runner open in the background.", note: "Closing it in the app switcher stops it.")
+
+    private static let closesAgain = Part("If it opens and closes again", steps: [
+        Step("Connect this iPhone to your computer and unlock it.",
+             note: "A restart usually removes the developer files that the runner needs; the computer puts them back."),
+        Step("If you installed Jarvis from a Mac, run this line there in Terminal.", note: "It starts the runner as well.",
+             command: "~/PhoneOs/Shell/scripts/install-on-iphone.sh --start"),
+        Step("If you installed it with iloader, run this line on the computer.", note: "In Terminal, on Windows in PowerShell.",
+             command: "pymobiledevice3 mounter auto-mount"),
+        Step("Open the runner again."),
+    ])
+
+    /// It takes over iOS's question for the passcode.
+    private static let closeMirroring = Step("Close iPhone Mirroring on your Mac, if it is open.")
 
     private static let allowAutomation = Step(
         "In the Settings app, under Developer, switch on Enable UI Automation.",
@@ -206,6 +236,7 @@ public enum FirstRunCopy {
     public static let tryIt: [SetupText] = [
         "Jarvis asks whether it may work in Settings. Tap Approve.",
         "Settings opens, and its pages open by themselves: that is Jarvis tapping.",
+        "Leave the screen alone meanwhile, or you and Jarvis get in each other's way.",
         "Come back to Jarvis for the answer. There you can watch every step again.",
     ]
 }
