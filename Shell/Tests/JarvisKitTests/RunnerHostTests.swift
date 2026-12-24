@@ -668,7 +668,7 @@ struct RunnerReadinessTests {
             #expect(status.explanation.contains("install-on-iphone.sh --start"))
             #expect(status.explanation.contains("without one, mount the developer disk image"))
         }
-        for status in missing + [.unknown, .ready, .silent, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")] {
+        for status in missing + [.unknown, .ready, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")] {
             #expect(!status.title.isEmpty)
             // One sentence: a full stop at the end and none before a space.
             #expect(status.explanation.hasSuffix(".") && !status.explanation.dropLast().contains(". "), "\(status.explanation)")

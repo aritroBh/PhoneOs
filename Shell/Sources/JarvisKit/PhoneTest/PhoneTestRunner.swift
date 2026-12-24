@@ -380,7 +380,7 @@ public final class PhoneTestRunner: Sendable {
         // A command that never left Jarvis says so around the reason.
         return switch ((error as? CommandNotSent)?.underlying ?? error) as? JarvisRunnerError {
         case .notProvisioned, .unreachable, .turnedAway, .unauthenticated: .noRunner
-        case .timedOut: .tookTooLong
+        case .timedOut, .busy: .tookTooLong
         case .runnerFailed(let why): why == gone ? .permissionGone : .refused
         case .protocolError, nil: .failed
         }
