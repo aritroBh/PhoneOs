@@ -19,7 +19,7 @@ const REFRACTORY: u64 = 2 * SAMPLE_RATE as u64;
 
 /// The score often goes on rising for a moment after it passed the threshold: this many steps
 /// (0.24 s) are waited for the network to become sure before it is reported as unsure. On the
-/// development half that decides nearly every phrase it is ever sure of.
+/// development half that is enough for 98 % of the phrases it is ever sure of.
 const RISE: u32 = 3;
 
 /// One detection.
