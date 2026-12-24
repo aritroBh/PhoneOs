@@ -36,6 +36,9 @@ pub enum Transition {
     Go(Screen),
     /// Command failed with this error.
     Fail(String),
+    /// No answer came. The phone shows this now, or what it showed (the command did not
+    /// happen).
+    Unanswered(Option<Screen>),
 }
 
 /// A scripted phone.
@@ -281,6 +284,12 @@ pub fn run_spec(
                         Event::ActResult(RunnerResult::ok())
                     }
                     Transition::Fail(e) => Event::ActResult(RunnerResult::err(e)),
+                    Transition::Unanswered(moved) => {
+                        if let Some(s) = moved {
+                            phone.screen = s;
+                        }
+                        Event::ActResult(RunnerResult::unanswered("timed out after 20 s"))
+                    }
                 }
             }
             Effect::CallTool(call) => {

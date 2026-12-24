@@ -85,7 +85,10 @@ struct SavedFile: Sendable, CustomTestStringConvertible {
                                     createdMs: 0, updatedMs: 0, runs: 0, lastRunMs: nil, lastOutcome: nil)
             scheduler.markFired(ScheduledFire(workflow: workflow, scheduledMinute: Int64(100 + n), localSlot: Int64(n)))
         }, reports: false, content: { dir in
-            String(decoding: (try? Data(contentsOf: JarvisPaths(directory: dir).workflowSchedule)) ?? Data("none".utf8), as: UTF8.self)
+            // Written again with sorted keys: the encoder is free to order them as it likes, and
+            // newer Foundations do, differently each time.
+            let file = try? JSONValue(parsing: Data(contentsOf: JarvisPaths(directory: dir).workflowSchedule)).encoded()
+            return String(decoding: file ?? Data("none".utf8), as: UTF8.self)
                 + " \(scheduler(dir, DiskFiles()).loadIssue ?? "no issue")"
         }),
         SavedFile(name: "audit log", save: { dir, n, files in
