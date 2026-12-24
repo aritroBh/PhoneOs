@@ -852,7 +852,12 @@ final class XCUITestPhoneRunner: PhoneRunner {
             return press(key, in: app)
         case .launchApp(let id):
             let target = application(id)
-            target.activate()
+            // Activating an app that is not installed records a test failure, which would
+            // end a test or be lost in the runner's log; it is taken here as the answer.
+            if let why = activationFailure(of: target), Self.saysNotInstalled(why),
+               target.state != .runningForeground {
+                return .notInstalled("\(id) is not installed: \(why)")
+            }
             lastActivated = id
             guard target.wait(for: .runningForeground, timeout: configuration.launchWait) else {
                 return fail("\(id) did not reach the foreground within \(configuration.launchWait) s (state \(target.state.rawValue))")
@@ -867,6 +872,25 @@ final class XCUITestPhoneRunner: PhoneRunner {
         case .wait:
             return ok // handled before the main-actor hop
         }
+    }
+
+    private func activationFailure(of target: XCUIApplication) -> String? {
+        final class Box: @unchecked Sendable { var text: String? }
+        let box = Box()
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        options.issueMatcher = { issue in
+            box.text = issue.compactDescription
+            return true
+        }
+        XCTExpectFailure("the app may not be installed", options: options) { target.activate() }
+        return box.text
+    }
+
+    /// Whether XCTest's message says the app is not there, not merely that it did not start.
+    nonisolated static func saysNotInstalled(_ message: String) -> Bool {
+        let text = message.lowercased()
+        return ["not installed", "returned nil", "unknown to frontboard", "not found"].contains(where: text.contains)
     }
 
     private func press(_ key: Key, in app: XCUIApplication) -> RunnerResult {

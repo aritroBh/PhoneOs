@@ -748,7 +748,9 @@ impl SimPhone {
                         self.focus = None;
                         good(format!("launched {id}"))
                     }
-                    None => fail(format!("no app with bundle id {bundle_id} is installed")),
+                    None => {
+                        not_installed(format!("no app with bundle id {bundle_id} is installed"))
+                    }
                 }
             }
             RunnerCommand::OpenUrl { url } => {
@@ -1144,6 +1146,13 @@ fn good(note: String) -> ActOutcome {
     ActOutcome {
         result: RunnerResult::ok(),
         note,
+    }
+}
+
+fn not_installed(error: String) -> ActOutcome {
+    ActOutcome {
+        note: format!("FAILED: {error}"),
+        result: RunnerResult::not_installed(error),
     }
 }
 

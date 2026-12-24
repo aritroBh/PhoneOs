@@ -286,6 +286,11 @@ public final class LoopCtrlRunner: PhoneRunner {
             if LoopCtrlAPI.lockedRefusalWords.contains(where: lowered.contains) {
                 return .deviceLocked(text)
             }
+            // The wording of a launch of a missing app was not seen from this runner; only a
+            // message that says so is read that way.
+            if case .launchApp = command, lowered.contains("not installed") {
+                return .notInstalled(text)
+            }
             return RunnerResult(ok: false, error: text)
         }
     }

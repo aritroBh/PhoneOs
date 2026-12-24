@@ -856,6 +856,7 @@ fn policy_task_and_config_round_trip() {
     rt::<_, f::AppInfo>(p::AppInfo::new("com.apple.MobileSMS", "Messages"));
     rt::<_, f::SessionConfig>(p::SessionConfig::default());
     rt::<_, f::SessionConfig>(p::SessionConfig {
+        catalog: Vec::new(),
         policy: p::Policy::default(),
         tools: all_tools(),
         model: p::ModelProfile {

@@ -241,6 +241,8 @@ pub enum RunnerFailure {
     /// names the app in front). The core treats it like [`Self::DeviceLocked`]: nothing of
     /// the step happened, it is refunded, the session observes again and decides again.
     Stale,
+    /// The app to launch is not installed on this phone: nothing was launched.
+    NotInstalled,
     /// Any other typed reason (also what unknown reasons from newer shells read as).
     #[serde(other)]
     Other,
@@ -309,6 +311,20 @@ impl RunnerResult {
             )),
             failure: Some(RunnerFailure::Stale),
         }
+    }
+
+    /// The launch was refused because the app is not installed.
+    pub fn not_installed(error: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            error: Some(error.into()),
+            failure: Some(RunnerFailure::NotInstalled),
+        }
+    }
+
+    /// Whether this is a launch of an app that is not installed.
+    pub fn is_not_installed(&self) -> bool {
+        !self.ok && self.failure == Some(RunnerFailure::NotInstalled)
     }
 
     /// Whether this is a refusal because another app is in front.

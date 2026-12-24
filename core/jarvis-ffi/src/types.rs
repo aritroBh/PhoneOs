@@ -293,6 +293,8 @@ pub enum RunnerFailure {
     /// The command expected another app in front (`Effect.act`'s `expect`); it was refused
     /// and nothing happened. The core observes again and decides again.
     Stale,
+    /// The app to launch is not installed on this phone.
+    NotInstalled,
     /// Any other typed reason.
     Other,
 }
@@ -790,6 +792,15 @@ pub struct AppInfo {
     pub name: String,
 }
 
+/// Proto `CatalogApp`: an app `open_app` can name without it being listed anywhere.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CatalogApp {
+    pub bundle_id: String,
+    pub name: String,
+    #[uniffi(default = [])]
+    pub aliases: Vec<String>,
+}
+
 /// Everything a session is configured with. Start from `defaultSessionConfig()` in Swift.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SessionConfig {
@@ -812,6 +823,9 @@ pub struct SessionConfig {
     /// so existing Swift initializers keep compiling.
     #[uniffi(default = None)]
     pub skill: Option<SkillContext>,
+    /// Apps `open_app` can name besides `known_apps`; never listed in a prompt.
+    #[uniffi(default = [])]
+    pub catalog: Vec<CatalogApp>,
 }
 
 // ---------------------------------------------------------------------------------------

@@ -215,8 +215,10 @@ pub const TYPING_LOOK_MS: u64 = 400;
 pub const VERIFY_SETTLE_MS: u64 = 800;
 /// Characters of tool output or answers kept in the history.
 const MAX_RESULT_CHARS: usize = 300;
-/// Known app names listed when `open_app` names an unknown app.
+/// App names listed when `open_app` names an unknown app: the ones that may matter.
 const MAX_APPS_LISTED: usize = 12;
+/// Apps named in the question asked when the model's `open_app` name fits several.
+const MAX_APPS_ASKED: usize = 4;
 /// Times a failed model request is re-sent before the session fails.
 pub const MAX_MODEL_RETRIES: u32 = 2;
 /// Characters of the keyboard's Return-key label shown to the model.
@@ -1265,6 +1267,15 @@ impl Session {
                 }
                 None => self.observe(Owed::AfterCommand, ObservePurpose::Verify(pending)),
             };
+        }
+        // An app that is not there: one plain sentence, and the model decides what next.
+        if result.is_not_installed() {
+            if let Action::OpenApp { app } = &pending.action {
+                let name = self.app_name_ci(app).unwrap_or_else(|| app.clone());
+                let msg = format!("failed: {} is not on this phone", clean(&name, 60));
+                self.record_failure(&pending, &msg);
+                return self.observe(Owed::AfterCommand, ObservePurpose::Decide);
+            }
         }
         // A failed command aborts the rest of this action's commands.
         let error = result
@@ -3467,6 +3478,7 @@ impl Session {
             .iter()
             .find(|a| a.bundle_id == bundle_id)
             .map(|a| a.name.clone())
+            .or_else(|| self.catalog_name(bundle_id))
     }
 
     /// The "declined" message for `app`.
@@ -3523,7 +3535,7 @@ impl Session {
         // 1. Normalise: resolve app names, check tool calls, gate tap_point on vision.
         let mut tool: Option<&ToolSpec> = None;
         let normalized = match action {
-            Action::OpenApp { app } => match resolve_app(app, &self.apps) {
+            Action::OpenApp { app } => match resolve_app(app, &self.apps, &self.config.catalog) {
                 // Front app: the runner's name for an app it cannot identify is no app.
                 AppTarget::Bundle(bundle_id) if is_unidentified_app(&bundle_id) => {
                     return Err(Reject::NotDone(format!(
@@ -3545,6 +3557,37 @@ impl Session {
                         return Err(Reject::Blocked(self.declined_message(&bundle_id)));
                     }
                     Action::OpenApp { app: bundle_id }
+                }
+                // Several apps fit: never a guess. The owner is asked, and the answer is in
+                // the history for the next decision.
+                AppTarget::Ambiguous(found) => {
+                    if check_app_name(policy, &self.apps, app).is_denied() {
+                        return Err(Reject::AppDenied(format!(
+                            "{} is on the deny list",
+                            clean(app, 80)
+                        )));
+                    }
+                    let allowed: Vec<String> = found
+                        .iter()
+                        .filter(|(id, _)| !check_app(policy, id).is_denied())
+                        .take(MAX_APPS_ASKED)
+                        .map(|(_, name)| clean(name, 30))
+                        .collect();
+                    let Some((last, rest)) = allowed.split_last() else {
+                        return Err(Reject::AppDenied(format!(
+                            "{} is on the deny list",
+                            clean(app, 80)
+                        )));
+                    };
+                    let choice = if rest.is_empty() {
+                        last.clone()
+                    } else {
+                        format!("{} or {last}", rest.join(", "))
+                    };
+                    return Ok(Prepared::Ask {
+                        question: format!("Which app do you mean: {choice}?"),
+                        described: describe(action, &self.current.safe),
+                    });
                 }
                 AppTarget::Unknown => {
                     if check_app_name(policy, &self.apps, app).is_denied() {
@@ -4322,6 +4365,16 @@ impl Session {
             .iter()
             .find(|a| a.bundle_id.eq_ignore_ascii_case(bundle_id))
             .map(|a| a.name.clone())
+            .or_else(|| self.catalog_name(bundle_id))
+    }
+
+    /// The catalog's name for `bundle_id` (compared ignoring ASCII case).
+    fn catalog_name(&self, bundle_id: &str) -> Option<String> {
+        self.config
+            .catalog
+            .iter()
+            .find(|a| a.bundle_id.eq_ignore_ascii_case(bundle_id))
+            .map(|a| a.name.clone())
     }
 
     /// Sixteenth review (Rule T): the question asked for the flow alone (the action would
@@ -4346,14 +4399,40 @@ impl Session {
         request
     }
 
+    /// The error for an `open_app` name that fits no app. It lists the few that may matter:
+    /// apps the owner's words name, the app in front, then the first known ones.
     fn unknown_app_message(&self, app: &str) -> String {
-        let names: Vec<String> = self
-            .config
-            .known_apps
+        let task = format!(" {} ", words(&self.task.text));
+        let mentioned = |name: &str| {
+            let name = words(name);
+            !name.is_empty() && task.contains(&format!(" {name} "))
+        };
+        let known = &self.config.known_apps;
+        let in_task = known
             .iter()
-            .take(MAX_APPS_LISTED)
-            .map(|a| clean(&a.name, 30))
-            .collect();
+            .filter(|a| mentioned(&a.name))
+            .map(|a| a.name.as_str())
+            .chain(
+                self.config
+                    .catalog
+                    .iter()
+                    .filter(|a| mentioned(&a.name) || a.aliases.iter().any(|x| mentioned(x)))
+                    .map(|a| a.name.as_str()),
+            );
+        let front = known
+            .iter()
+            .filter(|a| a.bundle_id == self.current.screen.app_bundle_id)
+            .map(|a| a.name.as_str());
+        let mut names: Vec<String> = Vec::new();
+        for name in in_task
+            .chain(front)
+            .chain(known.iter().map(|a| a.name.as_str()))
+        {
+            let name = clean(name, 30);
+            if names.len() < MAX_APPS_LISTED && !names.contains(&name) {
+                names.push(name);
+            }
+        }
         if names.is_empty() {
             format!("unknown app \"{}\"", clean(app, 40))
         } else {
@@ -5315,6 +5394,15 @@ fn category_name(c: RiskCategory) -> &'static str {
         RiskCategory::Call => "call",
         RiskCategory::FirstUse => "first-use",
     }
+}
+
+/// `text`'s words, lower-cased and joined by single spaces.
+fn words(text: &str) -> String {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `config.known_apps`, then each app rule that carries a display name and whose prefix is a

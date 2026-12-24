@@ -8,6 +8,7 @@ struct AppsView: View {
     @State private var expanded: String?
     @State private var newBundleId = ""
     @State private var newName = ""
+    @State private var search = ""
     @State private var showEndpoints = false
 
     var body: some View {
@@ -113,6 +114,11 @@ struct AppsView: View {
     private var addApp: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
             Text("Add an app").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+            LabeledField(label: "Search by name", text: $search, identifier: "apps.search")
+            ForEach(KnownApps.search(search)) { app in
+                searchResult(app)
+            }
+            Text("Or by bundle id").font(Theme.meta).foregroundStyle(Theme.textSecondary)
             LabeledField(label: "Bundle id", text: $newBundleId, identifier: "apps.newBundleId")
             LabeledField(label: "Name", text: $newName, identifier: "apps.newName")
             Button("Add as Guarded") {
@@ -126,6 +132,30 @@ struct AppsView: View {
         }
         .padding(Theme.gutter)
         .card()
+    }
+}
+
+extension AppsView {
+    /// One catalog app the search found: its name, id and the level it is added at.
+    fileprivate func searchResult(_ app: KnownApp) -> some View {
+        let added = model.appAccess.contains { $0.bundleId == app.bundleId }
+        let level = app.suggestedTrust ?? .guarded
+        return HStack(spacing: Theme.gap) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                Text(app.bundleId).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button(added ? "Added" : "Add as \(level.title)") {
+                model.addApp(app)
+                search = ""
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .fixedSize()
+            .disabled(added)
+            .accessibilityLabel(added ? "\(app.name) added" : "Add \(app.name) as \(level.title)")
+            .accessibilityIdentifier("apps.searchResult.\(app.bundleId)")
+        }
     }
 }
 

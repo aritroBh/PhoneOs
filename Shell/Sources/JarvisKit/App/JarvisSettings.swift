@@ -467,6 +467,19 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
                                level: trust.level.core,
                                name: name.isEmpty ? nil : name)
             }
+            + suggestedRules()
+    }
+
+    /// The suggested levels of catalog apps the owner has set nothing for. An app covered by
+    /// any entry of `appTrust` gets no rule here: the core takes the longest matching prefix,
+    /// so a rule for it would override the owner's. Only a denied one carries its name (the
+    /// core then also refuses a home-screen icon so labelled); a name on the others would
+    /// make their icons known ones, which launch unasked.
+    private func suggestedRules() -> [AppRule] {
+        KnownApps.all.compactMap { app in
+            guard let level = app.suggestedTrust, trust(for: app.bundleId) == nil else { return nil }
+            return AppRule(bundleIdPrefix: app.bundleId, level: level.core, name: level == .denied ? app.name : nil)
+        }
     }
 
     /// Whether the core still asks for `category` under these settings.

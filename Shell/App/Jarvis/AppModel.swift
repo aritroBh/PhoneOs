@@ -1365,6 +1365,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Adds a catalog app at its suggested level.
+    func addApp(_ app: KnownApp) {
+        guard !settings.appTrust.contains(where: { $0.bundleIdPrefix == app.bundleId }) else { return }
+        settings.appTrust.append(AppTrust(bundleIdPrefix: app.bundleId, name: app.name,
+                                          level: app.suggestedTrust ?? .guarded))
+    }
+
     func addApp(bundleId: String, name: String) {
         let id = bundleId.trimmingCharacters(in: .whitespaces)
         guard !id.isEmpty, !settings.appTrust.contains(where: { $0.bundleIdPrefix == id }) else { return }

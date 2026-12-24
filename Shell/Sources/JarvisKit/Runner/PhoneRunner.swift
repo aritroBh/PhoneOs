@@ -83,6 +83,11 @@ extension RunnerResult {
         RunnerResult(ok: false, error: message, failure: .deviceLocked)
     }
 
+    /// A launch of an app this phone does not have; nothing was launched.
+    public static func notInstalled(_ message: String) -> RunnerResult {
+        RunnerResult(ok: false, error: message, failure: .notInstalled)
+    }
+
     /// The command was refused because `front`, not the app it expected, is in front
     /// (stale-screen guard, layer 2); nothing was carried out.
     public static func stale(front: String, expected: String) -> RunnerResult {

@@ -48,7 +48,7 @@ pub use session::{
     Outcome, OutcomeStatus, Phase, Progress, QuestionRow, QuestionRowKind, TimedEvent,
 };
 pub use skill::SkillContext;
-pub use task::{AppInfo, SessionConfig, TaskOrigin, TaskSpec};
+pub use task::{AppInfo, CatalogApp, SessionConfig, TaskOrigin, TaskSpec};
 pub use tool::{ParamKind, Tier, ToolCall, ToolParam, ToolResult, ToolSpec};
 pub use ui::{
     cut_tree, drop_iteratively, ImageRef, Observation, Orientation, Role, Screen, UiNode,

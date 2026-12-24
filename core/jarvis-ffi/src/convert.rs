@@ -624,6 +624,7 @@ impl From<p::RunnerFailure> for RunnerFailure {
         match v {
             p::RunnerFailure::DeviceLocked => RunnerFailure::DeviceLocked,
             p::RunnerFailure::Stale => RunnerFailure::Stale,
+            p::RunnerFailure::NotInstalled => RunnerFailure::NotInstalled,
             p::RunnerFailure::Other => RunnerFailure::Other,
         }
     }
@@ -634,6 +635,7 @@ impl From<RunnerFailure> for p::RunnerFailure {
         match v {
             RunnerFailure::DeviceLocked => p::RunnerFailure::DeviceLocked,
             RunnerFailure::Stale => p::RunnerFailure::Stale,
+            RunnerFailure::NotInstalled => p::RunnerFailure::NotInstalled,
             RunnerFailure::Other => p::RunnerFailure::Other,
         }
     }
@@ -1640,6 +1642,36 @@ impl From<AppInfo> for p::AppInfo {
     }
 }
 
+impl From<p::CatalogApp> for CatalogApp {
+    fn from(v: p::CatalogApp) -> Self {
+        let p::CatalogApp {
+            bundle_id,
+            name,
+            aliases,
+        } = v;
+        CatalogApp {
+            bundle_id,
+            name,
+            aliases,
+        }
+    }
+}
+
+impl From<CatalogApp> for p::CatalogApp {
+    fn from(v: CatalogApp) -> Self {
+        let CatalogApp {
+            bundle_id,
+            name,
+            aliases,
+        } = v;
+        p::CatalogApp {
+            bundle_id,
+            name,
+            aliases,
+        }
+    }
+}
+
 impl From<p::SessionConfig> for SessionConfig {
     fn from(v: p::SessionConfig) -> Self {
         let p::SessionConfig {
@@ -1650,8 +1682,10 @@ impl From<p::SessionConfig> for SessionConfig {
             agent_bundle_ids,
             drive_own_app,
             skill,
+            catalog,
         } = v;
         SessionConfig {
+            catalog: catalog.into_iter().map(Into::into).collect(),
             policy: policy.into(),
             tools: tools.into_iter().map(Into::into).collect(),
             model: model.into(),
@@ -1673,8 +1707,10 @@ impl From<SessionConfig> for p::SessionConfig {
             agent_bundle_ids,
             drive_own_app,
             skill,
+            catalog,
         } = v;
         p::SessionConfig {
+            catalog: catalog.into_iter().map(Into::into).collect(),
             policy: policy.into(),
             tools: tools.into_iter().map(Into::into).collect(),
             model: model.into(),

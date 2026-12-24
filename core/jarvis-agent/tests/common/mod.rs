@@ -369,6 +369,7 @@ pub fn known_apps() -> Vec<AppInfo> {
 /// approval with [`first_use_config`].
 pub fn config() -> SessionConfig {
     SessionConfig {
+        catalog: Vec::new(),
         policy: Policy {
             first_use_approval: false,
             ..Policy::default()
