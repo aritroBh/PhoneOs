@@ -854,7 +854,7 @@ do {
     }.first
     check("a remote startTask becomes a startTask effect", try taskId != nil && (try hub.isBusy()), "\(log)")
     check("sessionStarted reaches the remote",
-          try local(.sessionStarted(taskId: taskId)) == [.taskStarted])
+          try local(.sessionStarted(taskId: taskId, deviceId: nil)) == [.taskStarted])
     let finished = try local(.sessionFinished(taskId: taskId,
         outcome: Outcome(status: .success, summary: "Wi-Fi is off", steps: 3, durationMs: 900)))
     if case let .finished(status, _)? = finished.first {

@@ -81,8 +81,24 @@ pub const MAX_CONNECTIONS_PER_DEVICE: usize = 2;
 pub const MAX_CONNECTIONS_PER_PENDING_DEVICE: usize = 1;
 /// A connection must finish its handshake this soon after opening, in milliseconds.
 pub const HANDSHAKE_TIMEOUT_MS: u64 = 10_000;
-/// An authenticated connection that sends nothing for this long is closed (clients ping).
-pub const IDLE_TIMEOUT_MS: u64 = 120_000;
+/// A connected device sends a ping when this long has passed since the last one.
+pub const PING_INTERVAL_MS: u64 = 15_000;
+/// Pings a device sends without hearing anything from the phone. When the next one is due
+/// it takes the connection for lost instead: after 45 seconds of silence at the latest.
+pub const MAX_UNANSWERED_PINGS: u32 = 2;
+/// How long a device waits for the phone's answer to a command (a stop, a typed task, an
+/// answer to a question) while it hears nothing at all, before it takes the connection for
+/// lost and says that the command was not confirmed. Longer than a full Live view window
+/// (128 KiB and a snapshot) takes on a slow Wi-Fi of 1 Mbit/s, which is ahead of the answer.
+pub const ANSWER_TIMEOUT_MS: u64 = 10_000;
+/// An authenticated connection that sends nothing for this long is closed (devices ping).
+/// It is applied before the bytes that arrived meanwhile are read, so a command that waited
+/// in the network while Jarvis was suspended for longer than this is never carried out.
+/// Before the review of 2026-12-24 it was 120 s, for devices that pinged every 30 s; those
+/// still fit.
+pub const IDLE_TIMEOUT_MS: u64 = 60_000;
+// The phone never gives up on a device that still pings, not even with one ping late.
+const _: () = assert!(IDLE_TIMEOUT_MS >= 3 * PING_INTERVAL_MS);
 /// Length of a rate-limit window, in milliseconds.
 pub const RATE_WINDOW_MS: u64 = 1_000;
 /// Messages accepted per connection per window; the rest are dropped (except `Cancel`).
@@ -119,6 +135,30 @@ pub const RECENT_CONNECTS: usize = 1_024;
 pub const NONCE_LEASE_BLOCK: u64 = 64;
 /// Longest accepted task text, in characters.
 pub const MAX_TASK_TEXT_CHARS: usize = 2_000;
+/// Why the phone would refuse a typed task before it even looks at permissions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskTextProblem {
+    /// Nothing is left of it once cleaned.
+    Empty,
+    /// More than [`MAX_TASK_TEXT_CHARS`] characters once cleaned.
+    TooLong {
+        /// How many it has.
+        chars: usize,
+    },
+}
+
+/// The text of a task as the hub would start it: controls and invisible characters removed,
+/// whitespace runs made one space. A device asks the same question before it sends the
+/// text, so that what the phone would refuse stays in the owner's hands.
+pub fn task_text(text: &str) -> Result<String, TaskTextProblem> {
+    let text = clean_text(text, usize::MAX, false);
+    match text.chars().count() {
+        0 => Err(TaskTextProblem::Empty),
+        chars if chars > MAX_TASK_TEXT_CHARS => Err(TaskTextProblem::TooLong { chars }),
+        _ => Ok(text),
+    }
+}
+
 /// Longest accepted skill or workflow id, in characters.
 pub const MAX_ID_CHARS: usize = 128;
 /// Most skill arguments.
@@ -368,6 +408,13 @@ pub enum LocalEvent {
     SessionStarted {
         /// Hub task id, or `None` for a local task.
         task_id: Option<u64>,
+        /// The device the task belongs to, as the shell knows it (`None` for a local task).
+        /// Needed when the task was started through an earlier hub (remote control was
+        /// switched off and on during it, or the hub was rebuilt): this hub never issued
+        /// `task_id`, and without the device it would neither tell it how its task ends nor
+        /// stop the task when the owner removes it. Ignored for a device that is not paired.
+        #[serde(default)]
+        device_id: Option<DeviceId>,
     },
     /// The session made progress.
     Progress {
@@ -451,6 +498,21 @@ struct PendingDevice {
     /// [`PENDING_CONFIRM_TTL_MS`] after its pairing time (or after that call, if the clock
     /// is then earlier than the pairing time).
     expires_at_ms: Option<u64>,
+}
+
+impl PendingDevice {
+    /// When it is removed unless the owner confirms it.
+    fn deadline(&self, now: u64) -> u64 {
+        // Break-it review F3: a restored device keeps the 10 minutes it was given at
+        // pairing (the shell's clock is the wall clock), so relaunching Jarvis does not
+        // extend them. Only a clock that went back before the pairing time (it cannot be
+        // trusted then) starts them again from now.
+        self.expires_at_ms.unwrap_or_else(|| {
+            let paired = self.record.paired_at_ms;
+            let from = if now >= paired { paired } else { now };
+            from.saturating_add(PENDING_CONFIRM_TTL_MS)
+        })
+    }
 }
 
 /// A device waiting for confirmation, for the phone's Remote control screen.
@@ -841,25 +903,26 @@ impl RemoteHub {
         device_id: DeviceId,
         now_ms: u64,
     ) -> Result<Vec<HubEffect>, HubError> {
+        // Refusals come first, before any timeout is applied: an error carries no effects to
+        // the shell, so whatever ran out now (this device itself, tapped a moment too late)
+        // is left for the next call, which closes its connection, tells it and logs it.
+        let now = self.clock(now_ms);
+        let waits = self
+            .pending_devices
+            .iter()
+            .any(|p| p.record.id == device_id && now < p.deadline(now));
+        if !waits {
+            return Err(HubError::UnknownDevice);
+        }
+        if self.devices.len() >= MAX_DEVICES {
+            return Err(HubError::TooManyDevices);
+        }
         let mut fx = Vec::new();
         self.expire(now_ms, &mut fx);
         let index = self
             .pending_devices
             .iter()
             .position(|p| p.record.id == device_id);
-        let refusal = match index {
-            None => Some(HubError::UnknownDevice),
-            Some(_) if self.devices.len() >= MAX_DEVICES => Some(HubError::TooManyDevices),
-            Some(_) => None,
-        };
-        if let Some(e) = refusal {
-            // The effects of the expiry are dropped with the error: a write they asked for
-            // is asked for again by the next call.
-            if fx.contains(&HubEffect::StoreChanged) {
-                self.store_dirty = true;
-            }
-            return Err(e);
-        }
         let Some(index) = index else {
             return Err(HubError::UnknownDevice);
         };
@@ -875,7 +938,7 @@ impl RemoteHub {
         });
         fx.push(HubEffect::StoreChanged);
         self.audit(None, Some(device_id), AuditEvent::DeviceConfirmed, &mut fx);
-        let welcome = self.welcome(info.permissions);
+        let welcome = self.welcome(device_id, info.permissions);
         self.broadcast(&mut fx, |_, c| {
             (c.device_id == Some(device_id)).then(|| welcome.clone())
         });
@@ -1059,6 +1122,16 @@ impl RemoteHub {
         self.device_lockouts
             .get(&device_id)
             .map_or(0, |l| l.locked_until_ms)
+    }
+
+    /// A new mark for the phone's Bonjour announcement, by which the devices paired with it
+    /// (those waiting for confirmation too) find it again when its address changed; nobody
+    /// else learns anything from it (see [`crate::announce`]). Ask for a new one whenever the
+    /// listener starts and whenever a device was paired or removed: a removed device does not
+    /// recognise the next one. `entropy`: at least 32 fresh CSPRNG bytes.
+    pub fn announcement(&self, entropy: &[u8]) -> Result<String, HubError> {
+        let waiting = self.pending_devices.iter().map(|p| &p.record.key);
+        crate::announce::mark(self.devices.iter().map(|d| &d.key).chain(waiting), entropy)
     }
 
     /// Creates a single-use pairing offer, valid for [`PAIRING_TTL_MS`]. The secret is
@@ -1289,7 +1362,9 @@ impl RemoteHub {
         let mut fx = Vec::new();
         self.expire(now_ms, &mut fx);
         match event {
-            LocalEvent::SessionStarted { task_id } => self.session_started(task_id, &mut fx),
+            LocalEvent::SessionStarted { task_id, device_id } => {
+                self.session_started(task_id, device_id, &mut fx);
+            }
             LocalEvent::Progress {
                 progress,
                 screen_text,
@@ -1316,18 +1391,7 @@ impl RemoteHub {
                     let p = hub.permissions(c.device_id)?;
                     (c.subscribed && p.see_progress).then_some(())?;
                     if !p.see_screen_text {
-                        return coarse_changed.then_some(ServerMessage::Progress {
-                            step: 0,
-                            phase: if waiting {
-                                jarvis_proto::Phase::WaitingForUnlock
-                            } else {
-                                jarvis_proto::Phase::Acting
-                            },
-                            app: None,
-                            last_action: None,
-                            screen_text: None,
-                            waiting_for_unlock: waiting,
-                        });
+                        return coarse_changed.then(|| coarse_progress(waiting));
                     }
                     Some(ServerMessage::Progress {
                         step: progress.step,
@@ -1361,6 +1425,10 @@ impl RemoteHub {
                 if remote {
                     self.next_request_id += 1;
                 }
+                // One question is open at a time: the shell resolves one before it asks the
+                // next. Should it not, no device keeps the card of the older one (a device
+                // that is sent only questions it may answer might not be sent this one).
+                self.withdraw_pending(&mut fx);
                 self.pending = Some(Pending {
                     id,
                     category: request.category,
@@ -1374,14 +1442,7 @@ impl RemoteHub {
             }
             LocalEvent::ConfirmResolved { request_id, .. } => {
                 if self.pending.as_ref().is_some_and(|p| p.id == request_id) {
-                    if let Some(p) = self.pending.take() {
-                        self.broadcast(&mut fx, |_, c| {
-                            // A question that stayed the phone's own is not announced.
-                            ((p.remote && c.subscribed)
-                                || c.device_id.is_some_and(|d| p.notified.contains(&d)))
-                            .then_some(ServerMessage::ConfirmResolved { request_id: p.id })
-                        });
-                    }
+                    self.withdraw_pending(&mut fx);
                 }
             }
             LocalEvent::SessionFinished { task_id, outcome } => {
@@ -1402,12 +1463,19 @@ impl RemoteHub {
 
     // ---- lifecycle --------------------------------------------------------------------
 
-    fn session_started(&mut self, task_id: Option<u64>, fx: &mut Vec<HubEffect>) {
+    fn session_started(
+        &mut self,
+        task_id: Option<u64>,
+        device_id: Option<DeviceId>,
+        fx: &mut Vec<HubEffect>,
+    ) {
         let origin = match (task_id, self.requested) {
             (Some(id), Some(r)) if r.task_id == id => {
                 self.requested = None;
                 Some(r.origin)
             }
+            // A task of a device that an earlier hub started (never a local one).
+            (Some(_), _) => device_id.filter(|d| self.devices.iter().any(|p| p.id == *d)),
             _ => None,
         };
         self.running = Some(Running { task_id, origin });
@@ -1416,6 +1484,18 @@ impl RemoteHub {
             hub.permissions(c.device_id)?;
             (c.subscribed || (origin.is_some() && c.device_id == origin))
                 .then_some(ServerMessage::TaskStarted)
+        });
+    }
+
+    /// The open question is no longer asked: told to every device that may have it.
+    fn withdraw_pending(&mut self, fx: &mut Vec<HubEffect>) {
+        let Some(p) = self.pending.take() else {
+            return;
+        };
+        self.broadcast(fx, |_, c| {
+            // A question that stayed the phone's own is not announced.
+            ((p.remote && c.subscribed) || c.device_id.is_some_and(|d| p.notified.contains(&d)))
+                .then_some(ServerMessage::ConfirmResolved { request_id: p.id })
         });
     }
 
@@ -1463,7 +1543,7 @@ impl RemoteHub {
         let Some(dev) = self.devices.iter_mut().find(|d| d.id == device_id) else {
             return;
         };
-        dev.permissions = permissions;
+        let before = std::mem::replace(&mut dev.permissions, permissions);
         fx.push(HubEffect::StoreChanged);
         self.audit(
             None,
@@ -1487,6 +1567,53 @@ impl RemoteHub {
             (c.device_id == Some(device_id))
                 .then_some(ServerMessage::PermissionsChanged { permissions })
         });
+        // What the old permissions showed goes, what the new ones allow arrives.
+        if before.see_screen_text && !permissions.see_screen_text {
+            if let Some(msg) = self.coarse_state() {
+                self.broadcast(fx, |_, c| {
+                    (c.device_id == Some(device_id) && c.subscribed).then(|| msg.clone())
+                });
+            }
+        }
+        if self.pending_message(before) != self.pending_message(permissions)
+            || before.see_progress != permissions.see_progress
+        {
+            self.show_pending_again(device_id, permissions, fx);
+        }
+    }
+
+    /// The permissions of `device_id` changed while a question may be open: each of its
+    /// connections gets the question as it may see it now, or loses it.
+    fn show_pending_again(
+        &mut self,
+        device_id: DeviceId,
+        perms: RemotePermissions,
+        fx: &mut Vec<HubEffect>,
+    ) {
+        let views: Vec<(ConnId, ConnView)> = self
+            .views()
+            .into_iter()
+            .filter(|(_, v)| v.device_id == Some(device_id))
+            .collect();
+        let answers = self.may_answer_pending(perms);
+        if views.iter().any(|(_, v)| v.subscribed) || answers {
+            for (id, view) in views {
+                if view.subscribed || answers {
+                    self.show_pending(id, device_id, perms, fx);
+                }
+            }
+            return;
+        }
+        // It may see nothing of it any more, so it may not decline it either.
+        let gone = self
+            .pending
+            .as_mut()
+            .and_then(|p| p.notified.remove(&device_id).then_some(p.id));
+        if let Some(request_id) = gone {
+            for (id, _) in views {
+                self.send(id, &ServerMessage::ConfirmResolved { request_id }, fx);
+            }
+        }
     }
 
     fn revoke(&mut self, device_id: DeviceId, fx: &mut Vec<HubEffect>) {
@@ -1623,32 +1750,38 @@ impl RemoteHub {
     }
 
     /// `Welcome` for a device with these permissions.
-    fn welcome(&self, perms: RemotePermissions) -> ServerMessage {
+    fn welcome(&self, device_id: DeviceId, perms: RemotePermissions) -> ServerMessage {
         let reveal = !perms.is_none();
+        // Whether a task runs is told only to a device that is told its end too: one that
+        // may see progress, or whose own task it is. Any other would show "running" for
+        // ever, and it is to learn nothing about the phone's tasks (threat model (4)).
+        let hears_the_end = perms.see_progress || self.runs_for(device_id);
         ServerMessage::Welcome {
             protocol_version: PROTOCOL_VERSION,
             permissions: perms,
             phone_name: reveal.then(|| self.phone_name.clone()),
-            busy: reveal.then(|| self.is_busy()),
+            busy: (reveal && hears_the_end).then(|| self.is_busy()),
         }
+    }
+
+    /// Whether the running (or requested) task is one `device_id` asked for.
+    fn runs_for(&self, device_id: DeviceId) -> bool {
+        self.running.is_some_and(|r| r.origin == Some(device_id))
+            || self.requested.is_some_and(|r| r.origin == device_id)
+    }
+
+    /// How the running task stands for a device that was not there when it was last told
+    /// (`coarse_sent`), or that no longer may see more: `None` while nothing runs, and
+    /// before the first progress of a task.
+    fn coarse_state(&self) -> Option<ServerMessage> {
+        self.running.and(self.coarse_sent).map(coarse_progress)
     }
 
     /// Removes pending devices whose confirmation time ran out (and sets the time for
     /// those restored without one).
     fn expire_pending(&mut self, now: u64, fx: &mut Vec<HubEffect>) {
         for p in &mut self.pending_devices {
-            if p.expires_at_ms.is_none() {
-                // Break-it review F3: a restored device keeps the 10 minutes it was given at
-                // pairing (the shell's clock is the wall clock), so relaunching Jarvis does
-                // not extend them. Only a clock that went back before the pairing time
-                // (it cannot be trusted then) starts them again from now.
-                let paired = p.record.paired_at_ms;
-                p.expires_at_ms = Some(if now >= paired {
-                    paired.saturating_add(PENDING_CONFIRM_TTL_MS)
-                } else {
-                    now.saturating_add(PENDING_CONFIRM_TTL_MS)
-                });
-            }
+            p.expires_at_ms = Some(p.deadline(now));
         }
         let expired: Vec<DeviceId> = self
             .pending_devices
@@ -2302,17 +2435,20 @@ impl RemoteHub {
         let request = msg.name();
         match msg {
             ClientMessage::Hello => {
-                let welcome = self.welcome(perms);
+                let welcome = self.welcome(device_id, perms);
                 self.send(conn_id, &welcome, fx);
+                // A device that may answer the open question but may not subscribe has no
+                // other moment to be sent it. One that may subscribe gets it then.
+                if !perms.see_progress && self.may_answer_pending(perms) {
+                    self.show_pending(conn_id, device_id, perms, fx);
+                }
             }
             ClientMessage::Ping => self.send(conn_id, &ServerMessage::Pong, fx),
             ClientMessage::StartTask { text } => {
                 if let Err(r) = self.may_start(perms) {
                     return self.deny(conn_id, device_id, request, r, fx);
                 }
-                let text = clean_text(&text, usize::MAX, false);
-                let len = text.chars().count();
-                if len == 0 || len > MAX_TASK_TEXT_CHARS {
+                let Ok(text) = task_text(&text) else {
                     return self.reject(
                         conn_id,
                         device_id,
@@ -2320,7 +2456,7 @@ impl RemoteHub {
                         ErrorCode::InvalidRequest,
                         fx,
                     );
-                }
+                };
                 let task_id = self.request_task(device_id);
                 let detail = redact_text(&text, MAX_SUMMARY_CHARS);
                 fx.push(HubEffect::StartTask {
@@ -2390,9 +2526,12 @@ impl RemoteHub {
                     return self.deny(conn_id, device_id, request, DenyReason::NotPermitted, fx);
                 }
                 self.set_subscribed(conn_id, true);
-                if let Some(msg) = self.pending_message(perms) {
-                    self.send_pending(conn_id, device_id, &msg, fx);
+                // How things stand now: it may have missed the last change, or show what
+                // held before its connection dropped.
+                if let Some(msg) = self.coarse_state() {
+                    self.send(conn_id, &msg, fx);
                 }
+                self.show_pending(conn_id, device_id, perms, fx);
             }
             ClientMessage::Unsubscribe => self.set_subscribed(conn_id, false),
             ClientMessage::ListSkills => {
@@ -2861,6 +3000,26 @@ impl RemoteHub {
         self.send(conn_id, msg, fx);
     }
 
+    /// Sends the open question, if any, as a device with these permissions may see it.
+    fn show_pending(
+        &mut self,
+        conn_id: ConnId,
+        device_id: DeviceId,
+        perms: RemotePermissions,
+        fx: &mut Vec<HubEffect>,
+    ) {
+        if let Some(msg) = self.pending_message(perms) {
+            self.send_pending(conn_id, device_id, &msg, fx);
+        }
+    }
+
+    /// Whether a device with these permissions may approve the open question.
+    fn may_answer_pending(&self, perms: RemotePermissions) -> bool {
+        self.pending.as_ref().is_some_and(|p| {
+            !p.decided && p.remote && !p.phone_only && perms.can_approve(p.category)
+        })
+    }
+
     fn views(&self) -> Vec<(ConnId, ConnView)> {
         self.conns
             .iter()
@@ -2912,11 +3071,6 @@ impl RemoteHub {
     }
 
     fn broadcast_pending(&mut self, fx: &mut Vec<HubEffect>) {
-        let Some((category, phone_only)) =
-            self.pending.as_ref().map(|p| (p.category, p.phone_only))
-        else {
-            return;
-        };
         for (id, view) in self.views() {
             let Some(device_id) = view.device_id else {
                 continue;
@@ -2924,11 +3078,8 @@ impl RemoteHub {
             let Some(perms) = self.permissions(Some(device_id)) else {
                 continue;
             };
-            if !(view.subscribed || (!phone_only && perms.can_approve(category))) {
-                continue;
-            }
-            if let Some(msg) = self.pending_message(perms) {
-                self.send_pending(id, device_id, &msg, fx);
+            if view.subscribed || self.may_answer_pending(perms) {
+                self.show_pending(id, device_id, perms, fx);
             }
         }
     }
@@ -3017,6 +3168,23 @@ fn clean_catalog(entries: Vec<CatalogEntry>) -> Vec<CatalogEntry> {
         .collect()
 }
 
+/// All that a device without the screen-text permission learns of a running task: that it
+/// runs, or that it waits for an unlock.
+fn coarse_progress(waiting: bool) -> ServerMessage {
+    ServerMessage::Progress {
+        step: 0,
+        phase: if waiting {
+            jarvis_proto::Phase::WaitingForUnlock
+        } else {
+            jarvis_proto::Phase::Acting
+        },
+        app: None,
+        last_action: None,
+        screen_text: None,
+        waiting_for_unlock: waiting,
+    }
+}
+
 fn category_name(c: RiskCategory) -> String {
     serde_json::to_value(c)
         .ok()
@@ -3053,6 +3221,24 @@ mod tests {
         // Forgotten after a quiet period.
         l.fail(3_000 + FAILURE_MEMORY_MS);
         assert_eq!(l.failures, 1);
+    }
+
+    #[test]
+    fn a_task_is_counted_as_the_hub_would_start_it() {
+        assert_eq!(
+            task_text("  Turn off\n\tWi-Fi \u{202E}"),
+            Ok("Turn off Wi-Fi".into())
+        );
+        assert_eq!(task_text(" \u{200B}\n"), Err(TaskTextProblem::Empty));
+        // Characters, not bytes; and what cleaning drops does not count.
+        let longest = "é".repeat(MAX_TASK_TEXT_CHARS);
+        assert_eq!(task_text(&format!("  {longest}\n\n")), Ok(longest.clone()));
+        assert_eq!(
+            task_text(&format!("{longest}é")),
+            Err(TaskTextProblem::TooLong {
+                chars: MAX_TASK_TEXT_CHARS + 1
+            })
+        );
     }
 
     #[test]
