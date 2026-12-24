@@ -11,7 +11,7 @@ Somebody who did not write `remote.md` ran or traced each of its findings and lo
 | REM-17 | low | A device that reconnects during task B shows the app and screen text of task A | fixed in 7ecc22f |
 | REM-18 | low | Every refusal by the phone loses the typed text, not only the too long one | fixed in 7ecc22f (the composer 20d1b5a) |
 | REM-19 | low | A second tap on Approve says the phone refused, although the first answer was accepted | fixed in b35202c |
-| REM-20 | medium | A task from a device that starts while a sheet is open on the phone may be invisible there (depends on SwiftUI) | reported |
+| REM-20 | medium | A task from a device that starts while a sheet is open on the phone may be invisible there (depends on SwiftUI) | fixed in `8ee18aa`, as UI-4 |
 | REM-21 | low | After a failed Keychain write every later start from any device is refused as busy (very rare) | fixed in b35202c |
 | REM-22 | note | A note on the checks, no defect of Jarvis: copies of core/ that share a target folder link each other's libraries | reported |
 

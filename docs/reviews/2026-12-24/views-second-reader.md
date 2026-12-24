@@ -8,15 +8,15 @@ Somebody who did not write `views.md` ran or traced each of its findings and loo
 |---|---|---|---|
 | UI-20 | high | The owner is locked in the run view: a workflow that starts no task runs while an old result is open; only ending the app helps | in work (workflows), as WF-1 |
 | UI-21 | medium | Renaming or removing a {slot} in a skill's phrase keeps the old one as a required value for good | reported, the same as WF-5 |
-| UI-22 | low | A rule that could not be saved is reported only on Ask and Workflows; on Control and Apps the switch looks set | in work (screens) |
+| UI-22 | low | A rule that could not be saved is reported only on Ask and Workflows; on Control and Apps the switch looks set | fixed in `8ee18aa` |
 | UI-23 | low | The approval sheet opens at half height without scrolling: a long question pushes both buttons out of sight | fixed in `2cd9537` |
 | UI-24 | low | The controller empties its field before the phone has accepted the task; a refusal loses the text | fixed in 7ecc22f, as REM-18 (the composer 20d1b5a) |
 | UI-25 | low | A heard and corrected request is lost when its start is refused because the rules cannot be used | in work (voice), as APP-13 |
-| UI-26 | low | The switch in the workflow list hides that turning a workflow off failed | in work (screens) |
-| UI-27 | low | An app set to Denied later stays in a skill without being shown, so it cannot be removed there | in work (screens) |
+| UI-26 | low | The switch in the workflow list hides that turning a workflow off failed | fixed in `8ee18aa` |
+| UI-27 | low | An app set to Denied later stays in a skill without being shown, so it cannot be removed there | fixed in `8ee18aa` |
 | UI-28 | medium | Approve comes up exactly under a finger that is about to tap Stop (depends on how iOS treats the touch) | fixed in `829eefd` |
 | UI-29 | medium | A run that starts from outside while a workflow's end or the Away screen is up changes two covers at once and may stay invisible (depends on iOS) | in work (workflows), with WF-1 |
-| UI-30 | low | A second tap on Save stores a new skill or workflow twice; a second tap in the chooser starts the run under the leaving sheet (depends on iOS) | in work (screens) |
+| UI-30 | low | A second tap on Save stores a new skill or workflow twice; a second tap in the chooser starts the run under the leaving sheet (depends on iOS) | fixed in `8ee18aa` |
 
 **UI-20.** HIGH, traced and tested: Shell/App/Jarvis/AppModel.swift:734-741 with Views/RunView.swift:89-100 and JarvisApp.swift:66-79: the owner is locked in the run view. 1. A task has ended and its result is still open (showingRun stays true, the normal state when the owner just leaves the app). 2. A workflow that starts no session runs, by schedule, Siri/Shortcuts or from a paired device: one Notify step, an 'Ask you' step answered No, a Wait as first step that the owner stops, or a skill step that fails before its session (finding 8). 3. .workflowStarted sets live = LiveRun() (result nil) and leaves showingRun true; .workflowFinished does not touch live. 4. RunView shows an empty title and only Stop, because live.result == nil. Stop does nothing (stop() 633-639: no workflow, no session). showingRun becomes false only in dismissRun (644), which only New task and Run again call, and a full-screen cover cannot be swiped away. Only ending the app, or another run started from outside, gets the owner out. My Rust test shows that a workflow with only a Notify step is valid and never asks for a session. Fix: as for finding 14 (one cover, showingRun = false on .workflowStarted), and in RunView show Stop only while model.isRunning, otherwise always New task.
 
