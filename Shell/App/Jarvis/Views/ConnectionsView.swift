@@ -117,7 +117,15 @@ private struct ConnectionCard: View {
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let notice = model.connectionNotice(group) { NoticeLine(group: group, notice: notice) }
+            if let notice = model.connectionNotice(group) {
+                NoticeLine(group: group, notice: notice)
+            } else if let permission = model.connections.permissions[group] {
+                Text(isAsking ? "iOS is asking you." : permission.words)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("connections.\(group.rawValue).permission")
+            }
             if group == .alarms, !model.connections.alarms.isEmpty { AlarmList() }
         }
         .padding(.horizontal, Theme.gutter)

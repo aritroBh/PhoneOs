@@ -33,10 +33,15 @@ Shell/
 │     │                          sheet's steps), BackupSettings, BackupHistory, BackupForm,
 │     │                          BackupFile, BackupText
 │     ├─ Tools/                  ToolHost, ToolRegistry, ToolSpecs, SampleTools
+│     │  └─ Native/              NativeToolkit (the owner's connections and what each offers),
+│     │                          NativePorts + InMemoryNativePhone, one file per group of tools,
+│     │                          PhoneClock, ShortcutTools (ShortcutRunner, ShortcutReturns),
+│     │                          Connections, ConnectionNotice, ToolWording
 │     ├─ Support/                JSONValue, HTTPTransport, SessionConfigBuilder
 │     ├─ QA/                     PromptScreen, ScriptedModel (+ ElementQuery, ScriptStep),
 │     │                          Transcript + RecordingModel, FormCaptureServer, DemoPhone,
-│     │                          ScriptedModels, SetupFixture, ExampleBackup
+│     │                          ScriptedModels, SetupFixture, NativeToolsDemo,
+│     │                          ExampleBackup
 │     ├─ Skills/                 SkillLibrary (+ SkillDraft, SkillRoute, SkillCandidate, SkillSeeds),
 │     │                          CoreErrorMessage
 │     ├─ Workflows/              WorkflowLibrary (+ AskRoute, LocalTime, WorkflowSeeds), WorkflowDraft
@@ -55,7 +60,8 @@ Shell/
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
 │  │                             (Keychain, SecRandomCopyBytes, NWListener, notifications,
 │  │                             background downloads, FoundationModels)
-│  ├─ JarvisActivity/            the extension: Live Activity, controls, Lock Screen widget
+│  ├─ JarvisActivity/            the extension: Live Activity, a timer's countdown, controls,
+│  │                             Lock Screen widget
 │  ├─ JarvisShared/              what the app and the extension both compile
 │  └─ JarvisUITests/             Runner/ (XCUITestPhoneRunner), Support/ (QA harness), tests
 ├─ Tests/JarvisKitTests/         swift-testing; drives the real Rust core
@@ -146,7 +152,8 @@ swift test                           # or scripts/host-test.sh, what CI runs
 | `ModelTransferring` | `start(_:)`, `stop(model:run:)`, `running()`, `events()` for pieces of model files | `ModelDownloadSession` over a `URLSession` (the app's is a background one) |
 | `ModelStorage`, `ModelNetworkReading`, `ModelMemoryReading` | free space; the kind of network and its changes; memory iOS still allows | `VolumeStorage`; `PhoneNetwork`, `ProcessMemory` (app) |
 | `AppleModelSource` | `availability()`, `makeProvider()` | `AppleModel` (app) |
-| `ToolHost` | `toolSpecs()`, `execute(ToolCall) -> ToolResult` (non-throwing) | `ToolRegistry` (+ `SampleTools.clock_now`, `echo`) |
+| `ToolHost` | `toolSpecs()`, `execute(ToolCall) -> ToolResult` (non-throwing) | `ToolRegistry` (+ `SampleTools.clock_now`, `echo`), `NativeToolkit.host` |
+| `CalendarPort`, `RemindersPort`, `ContactsPort`, `AlarmsPort`, `MusicPort`, `LocationPort`, `DevicePort`, `LinkOpener`, `PermissionPort` | what the native tools need from the phone (`NativePorts.swift`) | `InMemoryNativePhone`; `NativeToolAdapters` (app) |
 | `HumanGate` | `confirm(ConfirmRequest) -> Bool`, `answer(String) -> String` | `HumanPromptBroker` (the app's sheets), `QAOwner` (UI tests) |
 | `MemoryPersisting` | `save(String)` | `FileMemoryStore` |
 | `MonotonicClock` | `nowMs() -> UInt64` | `SystemMonotonicClock` (named so it does not shadow `Swift.Clock`) |
@@ -265,8 +272,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
 - **`AppAccessCatalog.make`** (`App/AppAccess.swift`): one row per app from the trust list, the
   known apps and the tools that declare an app. Screen = not denied (by the owner or the core's
   `deniedApps`); app actions = registered `.shortcut` tools for the app; direct = registered
-  `.native` tools for the app. With today's registry (`clock_now` only, no app) every app is
-  screen-only.
+  `.native` tools for the app. The tools are those of the groups the owner has on in
+  Connections and iOS allows; with none on, every app is screen-only.
 
 ## TaskCenter, workflows, remote control (JarvisKit side, Linux-tested)
 
@@ -520,6 +527,9 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
   `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process),
+  `-jarvis-seed-connections` (playground: Connections as after some use,
+  `NativeToolsDemo.connections`), `-jarvis-real-connections` (playground: the native tools reach
+  the simulator's own calendar and the rest instead of a phone in memory),
   `-jarvis-setup <name>` (playground: what the setup finds, `SetupFixture`; nothing is missing
   without it), `-jarvis-first-run` (the first run comes up; starts with `-jarvis-playground` or
   `-jarvis-reset` go past it otherwise).
