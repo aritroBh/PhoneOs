@@ -70,6 +70,7 @@ public final class BackgroundRunning {
     public func start() {
         guard observer == nil else { return }
         observer = center.observe { [weak self] event in self?.taskEvent(event) }
+        center.beforeLeaving = { [keepAlive] in await keepAlive.silencePlays() }
         Task { [audio] in await audio.start() }
         activity.isOn = settings().liveActivity
         activity.start()
