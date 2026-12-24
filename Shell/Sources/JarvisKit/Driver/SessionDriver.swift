@@ -355,11 +355,10 @@ public actor SessionDriver {
             return stop(.cancelled)
         } catch {
             // No answer is not a "no": the command may have reached the phone before the
-            // runner went silent. The model hears that first (the core cuts the text), so it
-            // looks before it decides to do it again.
+            // runner went silent. The core tells the model so and does not count on it.
             let message = describe(error)
             emit(.ioFailed(.act, message: message, willRetry: false))
-            return .actResult(result: RunnerResult(ok: false, error: Self.unansweredCommand(message)))
+            return .actResult(result: .unanswered(message))
         }
     }
 
@@ -374,9 +373,10 @@ public actor SessionDriver {
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
         } catch {
+            // As for a command: a tool that did not answer may have done it.
             let message = describe(error)
             emit(.ioFailed(.tool, message: message, willRetry: false))
-            return .toolResult(result: ToolResult(ok: false, output: "", error: message))
+            return .toolResult(result: ToolResult(ok: false, output: "", error: Self.unansweredTool(message)))
         }
     }
 
@@ -711,9 +711,9 @@ public actor SessionDriver {
         continuation.yield(update)
     }
 
-    /// What the core is told when a command got no answer (`message`: why).
-    static func unansweredCommand(_ message: String) -> String {
-        "no answer, so it may have happened; check the screen (\(message))"
+    /// What the model is told when a tool got no answer (`message`: why).
+    static func unansweredTool(_ message: String) -> String {
+        "no answer, so it may have happened; check before you do it again (\(message))"
     }
 
     private func describe(_ error: any Error) -> String {

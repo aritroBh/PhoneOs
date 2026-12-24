@@ -233,8 +233,8 @@ struct RunnerFaultTests {
         h.configuration.actTimeout = .milliseconds(50)
         h.model = FakeModel { request, call in
             if call == 1 { return try await wifiOffScript(request, call) }
-            #expect(request.user.contains("may have happened; check the screen"), "\(request.user)")
-            #expect(request.user.contains("timed out"))
+            #expect(request.user.contains("it may or may not have happened, check the screen"), "\(request.user)")
+            #expect(!request.user.contains("failed"), "\(request.user)")
             return #"{"thought":"stop","action":"fail","reason":"runner stuck"}"#
         }
         let (result, _) = try await h.run()
@@ -244,7 +244,7 @@ struct RunnerFaultTests {
         var refused = Harness()
         refused.model = FakeModel { request, call in
             if call == 1 { return tapJSON(99) }
-            #expect(!request.user.contains("may have happened"))
+            #expect(!request.user.contains("may not have happened"))
             return #"{"thought":"stop","action":"fail","reason":"no"}"#
         }
         _ = try await refused.run()
