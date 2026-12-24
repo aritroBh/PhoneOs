@@ -8,6 +8,7 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    ios: 27.1
    build: 24B83
    jarvis: 0.1.0
+   commit: 1a2b3c4
    release: yes
    debugger: no
    id form: as built
@@ -33,7 +34,7 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    sme bits: 512
    fast cores: 2
    small cores: 4
-   engine: no
+   engine: yes
    limit percent: none
    limit over: none
    held share: 0.51
@@ -231,9 +232,9 @@ Over the whole test
 
 ---- for the builders ----
 {"finished":true,"jarvis_phone_test":1,"quick":false,"started":"2026-12-11T14:40Z","ticked":["limit"],"totals":{"behind_s":1287.8,"gaps":0,"highest_60":72,"longest_gap_s":0,"runner_losses":0,"runner_minutes":20.433,"starts_of_jarvis":3}}
-{"seconds":0,"state":"done","step":"phone","values":{"build":"24B83","days_left":6.4,"debugger":false,"extension":false,"id_form":"as_built","ios":"27.1","jarvis":"0.1.0","keychain":true,"model":"iPhone18,2","notifications":"allowed","release":true}}
+{"seconds":0,"state":"done","step":"phone","values":{"build":"24B83","commit":"1a2b3c4","days_left":6.4,"debugger":false,"extension":false,"id_form":"as_built","ios":"27.1","jarvis":"0.1.0","keychain":true,"model":"iPhone18,2","notifications":"allowed","release":true}}
 {"seconds":0,"state":"done","step":"memory","values":{"entitlement":false,"free_at_start_mb":3300,"free_mb":3300,"limit_mb":3400,"normal_limit_mb":3376,"raised_limit_mb":6144,"used_mb":100}}
-{"seconds":0,"state":"done","step":"chip","values":{"dotprod":true,"engine":false,"fast_cores":2,"held_share":0.51,"i8mm":true,"limit_over_s":"none","limit_percent":"none","small_cores":4,"sme":true,"sme2":true,"sme_bits":512}}
+{"seconds":0,"state":"done","step":"chip","values":{"dotprod":true,"engine":true,"fast_cores":2,"held_share":0.51,"i8mm":true,"limit_over_s":"none","limit_percent":"none","small_cores":4,"sme":true,"sme2":true,"sme_bits":512}}
 {"seconds":13.5,"state":"done","step":"speed_front","values":{"busy_1":1,"busy_2":2,"busy_4":4,"rate_1":100,"rate_2":200,"rate_4":260,"works_with":"fixed_load"}}
 {"seconds":0.7,"state":"done","step":"apple_front","values":{"answer":"answered","ms":700,"planned_tokens":5242,"state":"available"}}
 {"seconds":0,"state":"done","step":"sound","values":{"code":0,"plays":true}}
