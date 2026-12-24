@@ -258,7 +258,13 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// (the default). Separate from `liveViewScreenshots`.
     public var approvalScreenshots: Bool
     // [on-device model] fields
-    // [background] fields
+    /// The Live Activity shows a run on the lock screen and in the Dynamic Island. On by
+    /// default; a value that cannot be decoded reads as on (the activity never says what the
+    /// task is about, and it carries Stop).
+    public var liveActivity: Bool
+    /// The Live Activity names the app Jarvis works in. Off by default: the lock screen is
+    /// read by others. A value that cannot be decoded reads as off.
+    public var liveActivityAppName: Bool
     // [native tools] fields
     // [setup] fields
     // [voice background] fields
@@ -299,7 +305,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         liveViewScreenshots: Bool = false,
         approvalScreenshots: Bool = true,
         // [on-device model] parameters
-        // [background] parameters
+        liveActivity: Bool = true,
+        liveActivityAppName: Bool = false,
         // [native tools] parameters
         // [setup] parameters
         // [voice background] parameters
@@ -307,7 +314,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         voiceSpeakAnswers: SpeakAnswersOption = .never
     ) {
         // [on-device model] values
-        // [background] values
+        self.liveActivity = liveActivity
+        self.liveActivityAppName = liveActivityAppName
         // [native tools] values
         // [setup] values
         // [voice background] values
@@ -357,7 +365,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case liveViewScreenshots = "live_view_screenshots"
         case approvalScreenshots = "approval_screenshots"
         // [on-device model] keys
-        // [background] keys
+        case liveActivity = "live_activity"
+        case liveActivityAppName = "live_activity_app_name"
         // [native tools] keys
         // [setup] keys
         // [voice background] keys
@@ -406,7 +415,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         liveViewScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .liveViewScreenshots)) ?? d.liveViewScreenshots
         approvalScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .approvalScreenshots)) ?? d.approvalScreenshots
         // [on-device model] decoding
-        // [background] decoding
+        liveActivity = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivity)) ?? d.liveActivity
+        liveActivityAppName = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivityAppName)) ?? d.liveActivityAppName
         // [native tools] decoding
         // [setup] decoding
         // [voice background] decoding
