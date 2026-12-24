@@ -5,31 +5,8 @@ import JarvisKit
 /// Ask (idle): status, the prompt, suggested tasks with a Learned/New badge, the composer.
 struct AskView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var text = ""
-    @FocusState private var composerFocused: Bool
     @State private var showingActivity = false
     @Environment(\.dynamicTypeSize) private var textSize
-
-    /// Tasks to offer: the demo tasks in playground mode, else recent distinct tasks.
-    private var suggestions: [String] {
-        if model.launch.playground { return ["Turn off Wi-Fi", "Delete my account"] }
-        var seen: [String] = []
-        for record in model.history where !seen.contains(record.task) {
-            seen.append(record.task)
-            if seen.count == 3 { break }
-        }
-        return seen
-    }
-
-    /// Whether a learned flow exists for `task`. The core's intent key also folds spelling
-    /// variants; this compares lowercase words only, which is enough for a badge.
-    private func isLearned(_ task: String) -> Bool {
-        let words = task.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-        return model.memory.flows.contains { flow in
-            let key = flow.intentKey.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-            return !key.isEmpty && (key == words || words.contains(key))
-        }
-    }
 
     var body: some View {
         NavigationStack {
@@ -37,6 +14,7 @@ struct AskView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(isPresented: $showingActivity) { ActivityView() }
         }
+        .task { await model.setup.watch() }
     }
 
     private var content: some View {
@@ -91,12 +69,12 @@ struct AskView: View {
                         .accessibilityIdentifier("ask.setupError")
                     }
                     StorageCard()
-                    // [setup] card
-                    if !suggestions.isEmpty {
+                    SetupCard()
+                    if !model.suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")
-                            ForEach(Array(suggestions.enumerated()), id: \.offset) { index, task in
-                                suggestionRow(task, index: index)
+                            ForEach(Array(model.suggestions.enumerated()), id: \.offset) { index, suggestion in
+                                suggestionRow(suggestion, index: index)
                             }
                         }
                     }
@@ -110,7 +88,7 @@ struct AskView: View {
                     .padding(.horizontal, Theme.gutter)
                     .padding(.bottom, Theme.gapSmall)
             }
-            composer
+            Composer(showingActivity: $showingActivity)
         }
         .screenBackground()
     }
@@ -122,20 +100,21 @@ struct AskView: View {
                     .font(.system(.headline, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
-                if !textSize.isAccessibilitySize { StatusPill(status: model.live.status) }
+                if !textSize.isAccessibilitySize { RunStatusPill() }
                 HeaderButton(icon: .away, label: "Away mode", identifier: "ask.away") { model.requestAway() }
                 HeaderButton(icon: .history, label: "Activity", identifier: "ask.history") { showingActivity = true }
             }
             // Large text: the status needs the whole width.
-            if textSize.isAccessibilitySize { StatusPill(status: model.live.status) }
+            if textSize.isAccessibilitySize { RunStatusPill() }
         }
         .padding(.leading, 20)
         .padding(.trailing, 10)
         .padding(.top, 4)
     }
 
-    private func suggestionRow(_ task: String, index: Int) -> some View {
-        let learned = isLearned(task)
+    private func suggestionRow(_ suggestion: AskSuggestion, index: Int) -> some View {
+        let task = suggestion.task
+        let learned = suggestion.isLearned
         return Button {
             model.start(task)
         } label: {
@@ -161,8 +140,26 @@ struct AskView: View {
         .disabled(model.isRunning)
         .accessibilityIdentifier("ask.suggestion.\(index)")
     }
+}
 
-    private var composer: some View {
+/// The run's status in Ask's header. A view of its own: a run changes many times while Ask,
+/// behind the run view, stays as it is.
+private struct RunStatusPill: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View { StatusPill(status: model.live.status) }
+}
+
+/// Where the task is typed. A view of its own: a key typed draws this line again and nothing of
+/// the page above it.
+private struct Composer: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Binding var showingActivity: Bool
+    @State private var text = ""
+    @FocusState private var composerFocused: Bool
+
+    var body: some View {
         // Large text: the words get the whole width, the buttons a line of their own.
         let layout = textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4)) : AnyLayout(HStackLayout(spacing: Theme.gapSmall))
@@ -215,6 +212,15 @@ struct AskView: View {
             }
             model.askWantsKeyboard = false
         }
+        .onChange(of: model.unstartedText, initial: true) { _, words in takeBack(words) }
+    }
+
+    /// The words of a task that did not start because something is missing come back into the
+    /// field, unless the owner is already writing something else.
+    private func takeBack(_ words: String?) {
+        guard let words else { return }
+        if text.isEmpty { text = words }
+        model.unstartedText = nil
     }
 
     private func send() {

@@ -209,15 +209,17 @@ struct JarvisOwnBundlesTests {
     /// `JARVIS_BUNDLE_ID` is given a value in one tracked place; the file with the owner's own
     /// is optional, read last (so it wins) and ignored by git; and every bundle that has to know
     /// the built id carries it. (A third setting since the app asks Apple for more memory: the
-    /// install script replaces it for an Apple ID that is refused that.)
+    /// install script replaces it for an Apple ID that is refused that. A fourth since Control,
+    /// About says which commit the app was built from: `bootstrap.sh` writes it into a file that
+    /// git ignores too, and it names no id.)
     @Test("the id and the team are set in Config/Jarvis.xcconfig alone")
     func oneSetting() throws {
         let config = try String(contentsOf: Self.shell.appendingPathComponent("Config/Jarvis.xcconfig"), encoding: .utf8)
         let lines = config.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("//") }
         #expect(lines == ["JARVIS_BUNDLE_ID = dev.jarvis.app", "DEVELOPMENT_TEAM =", "JARVIS_ENTITLEMENTS = App/Jarvis/Jarvis.entitlements",
-                          "#include? \"Local.xcconfig\""])
+                          "JARVIS_COMMIT =", "#include? \"Build.xcconfig\"", "#include? \"Local.xcconfig\""])
         let ignored = try String(contentsOf: Self.shell.appendingPathComponent(".gitignore"), encoding: .utf8)
-        #expect(ignored.split(separator: "\n").contains("Config/Local.xcconfig"))
+        #expect(Set(ignored.split(separator: "\n")).isSuperset(of: ["Config/Local.xcconfig", "Config/Build.xcconfig"]))
         let project = try String(contentsOf: Self.shell.appendingPathComponent("project.yml"), encoding: .utf8)
         let code = project.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.hasPrefix("#") }
         #expect(!code.contains { $0.contains("dev.jarvis") || $0.hasPrefix("DEVELOPMENT_TEAM") })

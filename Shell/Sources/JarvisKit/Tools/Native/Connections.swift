@@ -19,19 +19,8 @@ public enum ConnectionGroup: String, Codable, Sendable, CaseIterable, Identifiab
         }
     }
 
-    /// SF Symbol.
-    public var symbol: String {
-        switch self {
-        case .calendar: "calendar"
-        case .reminders: "checklist"
-        case .contacts: "person.crop.circle"
-        case .alarms: "alarm"
-        case .music: "music.note"
-        case .location: "location"
-        case .device: "battery.75percent"
-        case .shortcuts: "square.stack.3d.up"
-        }
-    }
+    /// The app whose data it reaches; `nil` for what belongs to none.
+    public var app: String? { NativeToolSpecs.specs(of: self).first?.app }
 
     /// What Jarvis can do with it, one line each.
     public var abilities: [String] {
@@ -51,7 +40,7 @@ public enum ConnectionGroup: String, Codable, Sendable, CaseIterable, Identifiab
     public var note: String? {
         switch self {
         case .calendar, .reminders, .contacts, .music, .device: nil
-        case .alarms: "An alarm's title shows on the lock screen when it rings, as in Clock. A timer rings like an alarm; no countdown is shown."
+        case .alarms: "They ring in silent mode and in a Focus, as those of Clock do. What one is for shows on the lock screen when it rings; a timer counts down there without it."
         case .location: "To name the place, iOS sends its position to Apple. Nothing else leaves the phone."
         case .shortcuts: "A Shortcut can do anything you built into it. Jarvis comes back to the front when it ends."
         }

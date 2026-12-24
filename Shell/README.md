@@ -33,12 +33,15 @@ Shell/
 │     ├─ Support/                JSONValue, HTTPTransport, SessionConfigBuilder
 │     ├─ QA/                     PromptScreen, ScriptedModel (+ ElementQuery, ScriptStep),
 │     │                          Transcript + RecordingModel, FormCaptureServer, DemoPhone,
-│     │                          ScriptedModels
+│     │                          ScriptedModels, SetupFixture
 │     ├─ Skills/                 SkillLibrary (+ SkillDraft, SkillRoute, SkillCandidate, SkillSeeds),
 │     │                          CoreErrorMessage
 │     ├─ Workflows/              WorkflowLibrary (+ AskRoute, LocalTime, WorkflowSeeds), WorkflowDraft
 │     │                          (TriggerDraft, StepDraft, WorkflowField), WorkflowRunner,
 │     │                          WorkflowScheduler
+│     ├─ Readiness/              ReadinessCheck, ReadinessList + ReadinessReport, the checks (RunnerCheck,
+│     │                          ModelCheck, PhoneChecks, Installation), SetupService + SetupProgress,
+│     │                          SetupText, SetupGuide, TryIt
 │     ├─ Remote/                 RemoteControlService, RemotePorts (SecretStore, RandomSource,
 │     │                          RemoteTransport, Redacted), InMemoryRemoteTransport + InProcessRemote,
 │     │                          RemoteAuditLog
@@ -238,7 +241,7 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   Written skills with an id from the name; `{slot}`s in the phrases become parameters),
   `setEnabled`, `remove`, `recordRun`, `promote(flowId:memoryJSON:name:)`, `route(text)`,
   `context(for:values:)`, `context(skillId:values:)`, `taskText(skillId:values:)`, and
-  `learnedFlowID(forTask:memoryJSON:flowIDs:)` (which flow a finished task would replay, decided
+  `learnedFlowIDs(forTasks:memoryJSON:flowIDs:)` (which flow each finished task would replay, decided
   by the core: each flow is promoted into a scratch store and the task is matched against it).
 - **Errors**: `CoreErrorMessage` matches the generated `JarvisError` (it is `public`; the
   generator prints `public` and `enum JarvisError` on separate lines) and gives the case name
@@ -499,7 +502,7 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   becomes active) restarts a transport whose status is failed. Notifications
   (`UnlockNotifier`, `UserNotificationWorkflowNotifier`) never ask for permission: `AppModel`
   asks in the foreground when the owner turns on remote control, saves a workflow with a
-  Notify step or starts a task, reads the state when the app becomes active
+  Notify step, starts a task by touch or taps the button in Setup, reads the state when the app becomes active
   (`notificationAccess`), and Control shows one line when notifications are denied. In playground mode the
   Playground tab replaces Workflows (a sixth tab would go behind "More"); Workflows is then a
   row in Control. Also: the run view (what Jarvis sees, step timeline, Stop, "Using skill"),
@@ -513,7 +516,10 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-damaged-skills` / `-jarvis-seed-ambiguous-skills` (write `SkillSeeds.damaged`
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
-  `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process).
+  `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process),
+  `-jarvis-setup <name>` (playground: what the setup finds, `SetupFixture`; nothing is missing
+  without it), `-jarvis-first-run` (the first run comes up; starts with `-jarvis-playground` or
+  `-jarvis-reset` go past it otherwise).
   In playground mode remote control uses the in-memory transport and secret store: UI tests
   never touch the network or the Keychain.
 - The model backend is chosen in one place: `ModelBackendKind` / `ModelBackendFactory`.
@@ -635,7 +641,7 @@ xcframework as a SwiftPM binary target. Clang should find its module map in the
 - `JarvisWorkflowRun` reads skills from the live `JarvisSkills`, but `JarvisWorkflows.due` and
   `nextScheduled` take local time only, so "fired minutes" are the shell's to remember; a
   `due` that returned the scheduled minute would save a second call per workflow.
-- There is no FFI for `intent_key`; `SkillLibrary.learnedFlowID` gets the same answer by
+- There is no FFI for `intent_key`; `SkillLibrary.learnedFlowIDs` gets the same answer by
   promoting flows into a scratch store and matching. An `intentKey(text)` export would be
   simpler.
 - Set-of-marks drawing is the shell's job (`ScreenshotAnnotator`). No annotator that draws

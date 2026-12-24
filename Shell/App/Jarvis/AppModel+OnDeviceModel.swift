@@ -66,8 +66,8 @@ extension AppModel {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.phoneModels.runtime.memoryWarning() }
         }
-        refreshAppleModel()
-        mirrorModels()
+        // What the screens show of the models comes with the library's first report and, for
+        // Apple's model, when Jarvis is in front: Ask is drawn without either.
         Task { await library.start() }
     }
 
@@ -91,7 +91,10 @@ extension AppModel {
         if apple != modelScreen.apple { modelScreen.apple = apple }
     }
 
-    private func mirrorModels() {
+    /// Not while Jarvis is in the background (a download goes on there and reports every
+    /// megabyte): `sceneIsVisible` calls it when Jarvis can be seen again.
+    func mirrorModels() {
+        guard isVisible else { return }
         let library = phoneModels.library
         var screen = modelScreen
         screen.items = library.items
@@ -100,8 +103,11 @@ extension AppModel {
         screen.isImporting = library.isImporting
         screen.chosenName = phoneModels.name(for: settings)
         screen.refusal = phoneModels.refusal(for: settings)
-        // Only a change redraws the screens (a download reports many times a second).
+        // Only a change redraws the screens (a download reports many times a second), and the
+        // name of the model only those that show no more than that.
         if screen != modelScreen { modelScreen = screen }
+        if screen.chosenName != chosenModelName { chosenModelName = screen.chosenName }
+        setupModelsChanged()
         if !launch.playground, let status = phoneModels.status(for: settings), status != modelStatus { modelStatus = status }
     }
 
@@ -162,18 +168,23 @@ extension AppModel {
     /// Download, Continue and Try again. `useMobileData`: the owner was told the size and said
     /// yes.
     func downloadModel(_ id: String, useMobileData: Bool = false) {
+        Task { await getModel(id, useMobileData: useMobileData) }
+    }
+
+    /// The same; false when the model screen has something to ask or to say first.
+    @discardableResult
+    func getModel(_ id: String, useMobileData: Bool = false) async -> Bool {
         modelScreen.messages[id] = nil
-        Task {
-            switch await phoneModels.library.download(id, useMobileData: useMobileData) {
-            case .started:
-                break
-            case .asksForMobileData(let bytes):
-                let name = modelScreen.items.first { $0.id == id }?.entry.name ?? id
-                modelScreen.mobileData = .init(id: id, name: name, bytes: bytes)
-            case .refused(let why):
-                modelScreen.messages[id] = why
-            }
+        switch await phoneModels.library.download(id, useMobileData: useMobileData) {
+        case .started:
+            return true
+        case .asksForMobileData(let bytes):
+            let name = modelScreen.items.first { $0.id == id }?.entry.name ?? id
+            modelScreen.mobileData = .init(id: id, name: name, bytes: bytes)
+        case .refused(let why):
+            modelScreen.messages[id] = why
         }
+        return false
     }
 
     func pauseModel(_ id: String) { phoneModels.library.pause(id) }

@@ -216,7 +216,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 
 Installing both apps and starting the runner: `docs/INSTALL.md`. Started, the runner goes to the background, serves on 127.0.0.1:47831 and opens Jarvis.
 
-A fresh install uses this runner. Apps → Connections says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
+A fresh install uses this runner. Apps → Runner and model says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
 
 For developers: the `JarvisRunner` scheme runs it from Xcode, on an iPhone or in the simulator.
 

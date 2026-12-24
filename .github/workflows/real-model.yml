@@ -1,8 +1,9 @@
 name: real-model
 
-# A real local model does real tasks in real iOS apps on the simulator: RealModelAgentTests, run
-# by Shell/scripts/real-model-qa.sh (the same command runs on a developer Mac). The results are
-# in docs/REAL-TASKS.md.
+# A real local model does real tasks in real iOS apps on the simulator: RealModelAgentTests, and
+# RealModelProductTests with the task typed into Jarvis itself. Both are run by
+# Shell/scripts/real-model-qa.sh (the same command runs on a developer Mac). The results are in
+# docs/REAL-TASKS.md.
 #
 # One Mac at a time. The account has five places for Macs in all, and GitHub is short of
 # Apple-silicon ones, so a push that changes the files of this test takes one Intel Mac, for an
@@ -15,6 +16,7 @@ on:
       - "Shell/scripts/real-model-qa.sh"
       - "Shell/scripts/real-model-host.py"
       - "Shell/App/JarvisUITests/RealModel*.swift"
+      - "Shell/App/JarvisUITests/Support/RealTaskSupport.swift"
   workflow_dispatch:
     inputs:
       machine:
@@ -28,7 +30,7 @@ on:
         options: [qwen3.5-4b, qwen3.5-2b]
         default: qwen3.5-4b
       first:
-        description: Tests of the first part (its results are uploaded before the second starts)
+        description: Tests of the first part, alone or as Class/test (its results are uploaded before the second starts)
         type: string
         default: testTurnOnReduceMotion testWhichIOSVersion testReadAPage
       then:
@@ -54,7 +56,7 @@ permissions:
 env:
   MODEL: ${{ inputs.model || 'qwen3.5-4b' }}
   FIRST: ${{ inputs.first || 'testTurnOnReduceMotion testWhichIOSVersion testReadAPage' }}
-  THEN: ${{ inputs.then }}
+  THEN: ${{ github.event_name == 'push' && 'RealModelProductTests/testFromJustInstalledToTheFirstTaskThatWorked' || inputs.then }}
   OPTIONS: ${{ inputs.options }}
   MINUTES: ${{ inputs.minutes || '40' }}
 
@@ -128,24 +130,28 @@ jobs:
         with:
           workspaces: core
           shared-key: real-model-${{ runner.arch }}
+          # A failed task is no reason to compile the core again.
+          cache-on-failure: true
 
+      # The engine inside Jarvis (llama.cpp, compiled into the core) only for the test that uses it.
       - name: Bootstrap (Rust core, bindings, xcframework)
-        timeout-minutes: 30
+        timeout-minutes: 40
         env:
           JARVIS_SIMULATOR_ONLY: "1"
+          JARVIS_LLM: ${{ contains(format('{0} {1}', env.FIRST, env.THEN), 'InsideJarvis') && '1' || '0' }}
         run: Shell/scripts/bootstrap.sh
 
       - name: Install xcodegen
         run: Shell/scripts/install-xcodegen.sh
 
-      - name: Prepare (server, model, build, measurement)
-        id: prepare
-        timeout-minutes: 45
-        run: Shell/scripts/real-model-qa.sh prepare --skip-bootstrap --model "$MODEL"
+      - name: Prepare llama-server and the model
+        id: get
+        timeout-minutes: 40
+        run: Shell/scripts/real-model-qa.sh prepare --part get --model "$MODEL"
 
       # Saved here, not at the end: a failed task is no reason to build or fetch all of it again.
       - name: Keep llama-server
-        if: always() && steps.server.outputs.cache-hit != 'true' && hashFiles('Shell/build/real-model/llama-version.txt') != ''
+        if: steps.server.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -153,12 +159,21 @@ jobs:
           key: llama-server-${{ steps.names.outputs.server }}
 
       - name: Keep the model
-        if: always() && steps.model.outputs.cache-hit != 'true' && hashFiles('Shell/build/real-model/measure.txt') != ''
+        if: steps.model.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ~/Library/Caches/jarvis-models/${{ steps.names.outputs.model }}.gguf
           key: model-${{ steps.names.outputs.model }}
+
+      - name: Prepare the app and the tests
+        timeout-minutes: 40
+        run: Shell/scripts/real-model-qa.sh prepare --part build --skip-bootstrap --model "$MODEL"
+
+      - name: Prepare the measurement (a step of the model beside the simulator)
+        id: prepare
+        timeout-minutes: 15
+        run: Shell/scripts/real-model-qa.sh prepare --part measure --model "$MODEL"
 
       - name: Tasks, first part
         # The lists are unquoted on purpose: words, written by whoever may start this workflow.

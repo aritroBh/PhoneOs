@@ -222,6 +222,9 @@ public actor SessionDriver {
         emit(.started(task))
         var event = Event.start
         var effectCount = 0
+        /// Without the polls of an unlock wait. How long that lasts is the owner's setting, and
+        /// the core keeps to it; the limit here is for a core that never comes to an end.
+        var countedEffects = 0
         var modelCalls = 0
         var outcome: Outcome?
         var timing = RunTiming()
@@ -239,6 +242,7 @@ public actor SessionDriver {
             let effect = namingTheSuspension(session.step(nowMs: coreNowMs(), event: event))
             let stepTook = wallClock.now - stepStart
             effectCount += 1
+            if case .awaitUnlock = effect {} else { countedEffects += 1 }
             currentEffectNumber = effectCount
             keepOrDropViewerFrame(answeredWith: effect)
             if parsedRunnerText { reportObservationIssue() }
@@ -262,7 +266,7 @@ public actor SessionDriver {
                 )
                 break
             }
-            if effectCount >= configuration.maxEffects {
+            if countedEffects >= configuration.maxEffects {
                 stopReason = .effectLimitReached(effectCount)
                 continue
             }
@@ -409,8 +413,12 @@ public actor SessionDriver {
             return .actResult(result: checked.result)
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
-        } catch let error where error is Suspended || error is CommandOutdated {
-            return .actResult(result: RunnerResult(ok: false, error: Self.givenUp))
+        } catch is Suspended {
+            // It had left already, so it may have happened. The core hears of a missed lock
+            // instead and looks again (`afterSuspension`); this is what the owner sees.
+            return .actResult(result: .unanswered(Self.givenUp))
+        } catch let error as CommandOutdated {
+            return .actResult(result: RunnerResult(ok: false, error: describe(error)))
         } catch {
             // No answer is not a "no": the command may have reached the phone before the
             // runner went silent. The core tells the model so and does not count on it.
@@ -433,7 +441,7 @@ public actor SessionDriver {
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
         } catch is Suspended {
-            return .toolResult(result: ToolResult(ok: false, output: "", error: Self.givenUp))
+            return .toolResult(result: ToolResult(ok: false, output: "", error: Self.unansweredTool(Self.givenUp), unanswered: true))
         } catch {
             // As for a command: a tool that did not answer may have done it, and may go on.
             let message = describe(error)

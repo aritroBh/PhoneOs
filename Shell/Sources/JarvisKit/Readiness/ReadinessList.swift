@@ -1,18 +1,21 @@
 import Foundation
+import Observation
 
 /// Every check and what it found last. Looking is concurrent: each check has its own time
 /// limit, a slow one never holds back the others, and each result shows as soon as it is there.
+/// A view that reads `report` is drawn again when it changed.
 @MainActor
+@Observable
 public final class ReadinessList {
     public private(set) var report: ReadinessReport
     /// Called after every change of `report`.
-    public var onChange: (@MainActor () -> Void)?
+    @ObservationIgnored public var onChange: (@MainActor () -> Void)?
 
     private let checks: [any ReadinessCheck]
     /// The look that is under way at a check. A check is never looked at twice at the same
     /// time: a second request waits for the first one's answer, and a look that hangs is not
     /// joined by another one every time the page asks again.
-    private var looks: [ReadinessCheckID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var looks: [ReadinessCheckID: Task<Void, Never>] = [:]
 
     public init(checks: [any ReadinessCheck]) {
         self.checks = checks
@@ -20,7 +23,7 @@ public final class ReadinessList {
     }
 
     /// Looks at `ids` (`nil`: at every check) and returns the report when each has answered or
-    /// used up its time. A check that did not answer counts as not ready (`noAnswer`); should
+    /// used up its time. A check that did not answer counts as not ready (`unanswered`); should
     /// its answer still come, it shows then.
     @discardableResult
     public func look(at ids: Set<ReadinessCheckID>? = nil) async -> ReadinessReport {
@@ -29,7 +32,7 @@ public final class ReadinessList {
         let waits = chosen.map { check in
             let look = looks[check.id] ?? begin(check)
             return Task { @MainActor [weak self] in
-                if await value(of: look, within: check.timeLimit) == nil { self?.found(.noAnswer, for: check.id) }
+                if await value(of: look, within: check.timeLimit) == nil { self?.found(check.unanswered, for: check.id) }
             }
         }
         for wait in waits { await wait.value }
@@ -54,6 +57,12 @@ public final class ReadinessList {
         // A look that began before the owner's answer may still report what was before it.
         if let before = looks[id] { _ = await value(of: before, within: check.timeLimit) }
         await look(at: [id])
+    }
+
+    /// Takes over what somebody else found out about check `id` meanwhile (the app keeps an eye on
+    /// the runner while it is in front).
+    public func note(_ state: ReadinessState, for id: ReadinessCheckID) {
+        found(state, for: id)
     }
 
     private func begin(_ check: any ReadinessCheck) -> Task<Void, Never> {

@@ -71,8 +71,9 @@ public struct ReadinessNeeds: Sendable, Equatable {
 }
 
 /// A page of Jarvis that explains or fixes something.
-public struct SetupPage: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
+public struct SetupPage: RawRepresentable, Hashable, Sendable, Identifiable, ExpressibleByStringLiteral {
     public let rawValue: String
+    public var id: String { rawValue }
 
     public init(rawValue: String) {
         self.rawValue = rawValue
@@ -174,8 +175,6 @@ public enum ReadinessState: Sendable, Equatable {
 
     /// Before a check was looked at for the first time.
     static let notLookedYet = ReadinessState.working("Jarvis is looking.", progress: nil)
-    /// A check that gave no answer in its time. It counts as not ready: what cannot be read is
-    /// not guessed.
     static let noAnswer = ReadinessState.needsOwner("Jarvis could not find out in time.", .lookAgain)
 }
 
@@ -191,6 +190,9 @@ public protocol ReadinessCheck: Sendable {
     var needs: ReadinessNeeds { get }
     /// How long one look may take.
     var timeLimit: Duration { get }
+    /// What the line says when a look takes longer. Never "ready": what cannot be read is not
+    /// guessed.
+    var unanswered: ReadinessState { get }
     /// Reads the state. It must not ask for a permission, show anything, start anything or do
     /// what makes iOS ask (a connection to the local network does). It may be called at any
     /// time and as often as the page is open.
@@ -202,9 +204,12 @@ public protocol ReadinessCheck: Sendable {
 }
 
 extension ReadinessCheck {
-    /// Three seconds: a look is a local read or one small request on this phone. Longer than
-    /// that and the owner would wait at the start of a task.
-    public var timeLimit: Duration { .seconds(3) }
+    /// Four seconds: a look is a local read or one small request, and that request gives up by
+    /// itself after three (`ConnectionProbe`). The owner waits this long at the start of a task
+    /// at most.
+    public var timeLimit: Duration { .seconds(4) }
+
+    public var unanswered: ReadinessState { .noAnswer }
 
     @MainActor public func act(_ action: SetupAction) async {}
 }

@@ -124,10 +124,102 @@ struct ConnectionTests {
     @Test("every group says what it does; the two that send or show something say so")
     func words() {
         for group in ConnectionGroup.allCases {
-            #expect(!group.title.isEmpty && !group.symbol.isEmpty && !group.abilities.isEmpty)
+            #expect(!group.title.isEmpty && !group.abilities.isEmpty)
         }
         #expect(ConnectionGroup.location.note?.contains("Apple") == true)
         #expect(ConnectionGroup.alarms.note?.contains("lock screen") == true)
+    }
+
+    @Test("the owner is told when iOS does not allow what the switch says, and what helps")
+    func notices() {
+        typealias N = ConnectionNotice
+        // Nothing to say: off, not read yet, or as the switch says.
+        #expect(N(.calendar, isOn: false, permission: .denied) == nil)
+        #expect(N(.calendar, isOn: true, permission: nil) == nil)
+        #expect(N(.calendar, isOn: true, permission: .allowed) == nil && N(.device, isOn: true, permission: .notNeeded) == nil)
+        // Allowed in Settings after a refusal: the switch can be turned on.
+        #expect(N(.calendar, isOn: false, permission: .allowed, wasRefused: true) == nil)
+        let said: [(Bool, ConnectionPermission, Bool, N.Help?, String)] = [
+            (true, .partly, false, .settings, "only the contacts you chose"),
+            (true, .denied, true, .settings, "Switched off for Jarvis in Settings"),
+            (false, .denied, true, .settings, "Allow it in Settings, then turn it on here"),
+            (true, .notAsked, true, .askAgain, "ask you again"),
+            (true, .restricted, true, nil, "Screen Time"),
+        ]
+        for (isOn, permission, stops, help, words) in said {
+            let notice = N(.contacts, isOn: isOn, permission: permission, wasRefused: !isOn)
+            #expect(notice?.stops == stops && notice?.help == help && notice?.words.contains(words) == true, "\(permission): \(String(describing: notice))")
+        }
+    }
+
+    @Test("Run once to test: outside a task, and its end in the owner's words")
+    func runOnce() async {
+        let toolkit = NativeToolsDemo.toolkit(alarms: URL(fileURLWithPath: "/dev/null"))
+        #expect(ShortcutTest(await toolkit.runOnce(NativeToolsDemo.listed, text: "not taken")) == ShortcutTest(.answered(.ran(text: "250 ml"))))
+        let said: [(ShortcutRunner.Ending, Bool, String)] = [
+            (.answered(.ran(text: "250 ml")), true, "It ran. Its answer: 250 ml"),
+            (.answered(.ran(text: " \n")), true, "It ran and gave no answer."),
+            (.answered(.cancelled), false, "It was cancelled before it ended."),
+            (.answered(.failed(reason: "no such file")), false, "It stopped with an error: no such file"),
+            (.answered(.failed(reason: "")), false, "It stopped with an error."),
+            (.notOpened(reason: "iOS found no app for it"), false, "It did not run: iOS found no app for it."),
+            (.noAnswer, false, "It was started and has not answered. It may be running still."),
+        ]
+        for (ending, worked, words) in said {
+            let test = ShortcutTest(ending)
+            #expect(test.worked == worked && test.words == words, "\(ending)")
+        }
+    }
+
+    @Test("the owner sees every alarm of Jarvis's that iOS still has, and can cancel each")
+    func alarms() async throws {
+        let kit = NativeKit(settings: ConnectionSettings(on: [.alarms]))
+        #expect(await kit.toolkit.alarmsSet().isEmpty)
+        _ = await kit.said("alarm_set", ["time": "2026-12-25T07:00", "title": "Gym", "repeats": "weekdays"])
+        _ = await kit.said("timer_set", ["length": "00:10:00", "title": "Tea"])
+        // One the list does not know, as after a damaged file.
+        let stray = UUID()
+        try await kit.phone.schedule(id: stray, title: "?", when: .weekly(hour: 6, minute: 0, weekdays: [1]))
+        let set = await kit.toolkit.alarmsSet()
+        #expect(set.map(\.title) == ["Tea", "Gym", nil])
+        #expect(set.map(\.isTimer) == [true, false, false])
+        #expect(set.map(\.days) == [nil, "Monday to Friday", nil])
+        #expect(set.map(\.next) == [kit.date("2026-12-24T20:23"), kit.date("2026-12-25T07:00"), nil])
+        for alarm in set { #expect(await kit.toolkit.cancelAlarm(alarm.id) == nil) }
+        #expect(kit.phone.now.alarms.isEmpty)
+        #expect(await kit.toolkit.alarmsSet().isEmpty)
+        // Without the permission nothing is read, and nothing is said to be there.
+        kit.phone.change { $0.permissions[.alarms] = .denied }
+        #expect(await kit.toolkit.alarmsSet().isEmpty)
+        kit.phone.change { $0.failure = "the alarm service is gone" }
+        #expect(await kit.toolkit.cancelAlarm(stray) == "It could not be cancelled: the alarm service is gone")
+    }
+
+    @Test("a demo task can call any tool with any arguments")
+    func demoCall() async throws {
+        let (phone, result, _, _) = try await run("Call timer_set: length=00:10:00; title=Tea", on: [.alarms])
+        #expect(result.outcome.status == .success, "\(result.outcome.summary)")
+        #expect(phone.now.alarmTitles.values.map { $0 } == ["Tea"])
+        let (_, place, _, _) = try await run("Call location_now: coordinates=true", on: [.location])
+        #expect(place.outcome.summary.contains("37.33182, -122.03118"), "\(place.outcome.summary)")
+        let (_, none, asked, _) = try await run("Call nothing", on: [])
+        #expect(none.outcome.status == .failed && asked.isEmpty)
+    }
+
+    @Test("the demo after some use shows a permission that was taken away and one that has run out")
+    func demo() async {
+        let book = FileManager.default.temporaryDirectory.appendingPathComponent("demo-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: book) }
+        let toolkit = NativeToolsDemo.toolkit(alarms: book, used: true)
+        let settings = NativeToolsDemo.connections
+        #expect(settings.shortcuts.count == 2 && settings.shortcuts.allSatisfy { $0.problem == nil })
+        var offered: Set<ConnectionGroup> = []
+        for group in ConnectionGroup.allCases where await toolkit.isOffered(group, in: settings) { offered.insert(group) }
+        #expect(offered == [.calendar, .contacts, .alarms, .shortcuts])
+        #expect(await toolkit.alarmsSet().map(\.title) == ["Gym"])
+        // The fresh one has asked for nothing.
+        let fresh = NativeToolsDemo.toolkit(alarms: URL(fileURLWithPath: "/dev/null"))
+        #expect(await fresh.ports.permissions.state(of: .calendar) == .notAsked)
     }
 
     // MARK: - A whole run
