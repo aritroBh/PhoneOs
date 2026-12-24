@@ -4,6 +4,7 @@
 
     python3 Shell/scripts/tests/test_install_on_iphone.py
 """
+import atexit
 import datetime
 import hashlib
 import json
@@ -19,13 +20,31 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 UDID = "00008150-000A1B2C3D4E001C"
 TEAM, OTHER = "A1B2C3D4E5", "Z9Y8X7W6V5"
-TOOLS = ["uname", "xcodebuild", "xcrun", "xcodegen", "rustup", "cargo", "defaults", "security", "codesign", "sleep", "open"]
+TOOLS = ["uname", "xcodebuild", "xcrun", "xcodegen", "rustup", "cargo", "defaults", "security", "codesign", "sleep", "open", "cmake"]
 JARVIS, RUNNER = "Jarvis.app/Jarvis", "JarvisRunner-Runner.app/JarvisRunner-Runner"
 ME = "~/PhoneOs/Shell/scripts/install-on-iphone.sh"
 MEMORY = "com.apple.developer.kernel.increased-memory-limit"
 # Calls that change nothing: what a dry run may make.
 READS = ("uname", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus", "xcrun --sdk iphoneos --show-sdk-version",
          "xcrun devicectl list devices", "rustup target list --installed", "defaults export", "security find-certificate")
+
+
+def every_mac_has():
+    """The PATH of a new Mac. A Linux machine may have CMake or Rust in the same folders: then a
+    folder with links to all the rest."""
+    folders, others = ["/usr/bin", "/bin"], ("cmake", "xcodegen", "rustup", "cargo")
+    if not any(shutil.which(tool, path=":".join(folders)) for tool in others):
+        return ":".join(folders)
+    linked = tempfile.mkdtemp(prefix="base-")
+    atexit.register(shutil.rmtree, linked)
+    for folder in folders:
+        for tool in os.listdir(folder):
+            if tool not in others and not os.path.lexists(os.path.join(linked, tool)):
+                os.symlink(os.path.join(folder, tool), os.path.join(linked, tool))
+    return linked
+
+
+BASE = every_mac_has()
 
 
 def phone(name="My iPhone", udid=UDID, os_version="27.1", mode="enabled", pairing="paired", tunnel="disconnected", kind="iPhone"):
@@ -62,7 +81,7 @@ class Mac(unittest.TestCase):
         shutil.copy(os.path.join(SCRIPTS, "install-on-iphone.sh"), scripts)
         shutil.copy(os.path.join(SCRIPTS, "lib", "iphone.py"), os.path.join(scripts, "lib"))
         shutil.copy(os.path.join(SCRIPTS, "..", "..", "core", "rust-toolchain.toml"), os.path.join(self.repo, "core"))
-        for script in ("bootstrap.sh", "install-xcodegen.sh"):
+        for script in ("bootstrap.sh", "install-xcodegen.sh", "install-cmake.sh"):
             shutil.copy(os.path.join(HERE, "fake_mac.py"), os.path.join(scripts, script))
             os.chmod(os.path.join(scripts, script), 0o755)
         with open(os.path.join(self.shell, "project.yml"), "w", encoding="utf-8") as f:
@@ -110,7 +129,7 @@ class Mac(unittest.TestCase):
 
     def run_script(self, *arguments, home=None):
         # Only what every Mac has besides the fakes.
-        path = os.path.join(self.fake, "bin") + ":/usr/bin:/bin"
+        path = os.path.join(self.fake, "bin") + ":" + BASE
         done = subprocess.run(
             ["/bin/bash", os.path.join(self.shell, "scripts", "install-on-iphone.sh"), *arguments], cwd=self.root,
             env={"PATH": path, "HOME": home or self.home, "FAKE_MAC": self.fake, "LANG": "C.UTF-8", "TZ": "UTC", "TMPDIR": self.temporary},
@@ -248,7 +267,7 @@ class GoingOn(Mac):
 
 class ThisMac(Mac):
     def test_everything_missing_is_said_at_once_with_its_command(self):
-        for tool in ("xcodegen", "rustup", "cargo"):
+        for tool in ("xcodegen", "cmake", "rustup", "cargo"):
             os.remove(os.path.join(self.fake, "bin", tool))
         self.scenario(sdk="", fail={"-checkFirstLaunchStatus": ""})
         self.run_script()
@@ -259,15 +278,17 @@ class ThisMac(Mac):
 
     def test_what_needs_no_owner_it_gets_by_itself(self):
         """Each was a stop of its own: Homebrew, xcodegen, two of Rust's targets, a new Terminal window."""
-        os.remove(os.path.join(self.fake, "bin", "xcodegen"))
+        for tool in ("xcodegen", "cmake"):
+            os.remove(os.path.join(self.fake, "bin", tool))
+        gets = lambda: self.calls("rustup toolchain") + self.calls("install-xcodegen.sh") + self.calls("install-cmake.sh")
         cargo_home = os.path.join(self.home, ".cargo", "bin")
         os.makedirs(cargo_home)
         for tool in ("rustup", "cargo"):
             shutil.move(os.path.join(self.fake, "bin", tool), cargo_home)
         self.scenario(rust=["aarch64-apple-darwin"])
         self.run_script("--dry-run")
-        self.says("rustup toolchain install", "install-xcodegen.sh")
-        self.assertEqual(self.calls("rustup toolchain") + self.calls("install-xcodegen.sh"), [])
+        self.says("rustup toolchain install", "install-xcodegen.sh", "install-cmake.sh")
+        self.assertEqual(gets(), [])
         self.scenario(rust=["aarch64-apple-darwin"])
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
@@ -276,17 +297,25 @@ class ThisMac(Mac):
         self.assertEqual(self.calls("rustup toolchain"), [
             "rustup toolchain install " + version + " --profile minimal --no-self-update --target aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin"])
         self.assertEqual(len(self.calls("install-xcodegen.sh")), 1)
+        self.assertEqual(self.calls("install-cmake.sh"), ["install-cmake.sh " + os.path.join(self.shell, "build", "iphone", "tools")])
         self.assertEqual(len(self.calls("xcodegen generate")), 1)
         self.scenario()
         self.run_script("--refresh")
         self.assertEqual(self.code, 0, self.said)
-        self.assertEqual(self.calls("rustup toolchain") + self.calls("install-xcodegen.sh"), [], "it fetched them again")
+        self.assertEqual(gets(), [], "it fetched them again")
 
     def test_what_cannot_be_fetched_stops(self):
         os.remove(os.path.join(self.fake, "bin", "xcodegen"))
         self.scenario(fail={"install-xcodegen.sh": "curl: (6) Could not resolve host: github.com"})
         self.run_script()
         self.stops("xcodegen", "could not be fetched", "internet connection", "brew install xcodegen", "Full log: ")
+        self.add_tool("xcodegen")
+        os.remove(os.path.join(self.fake, "bin", "cmake"))
+        self.scenario(fail={"install-cmake.sh": "cmake-4.4.0-macos-universal.tar.gz: FAILED"})
+        self.run_script()
+        self.stops("cmake, which builds the engine of the model, could not be fetched", "brew install cmake", "Full log: ")
+        self.assertEqual(self.calls("bootstrap.sh"), [])
+        self.add_tool("cmake")
         self.scenario(rust=[], fail={"toolchain install": "error: could not download file from 'https://static.rust-lang.org/x'"})
         self.run_script()
         self.stops("could not be reached", "internet connection", "Full log: ")
@@ -311,7 +340,7 @@ class ThisMac(Mac):
         self.assertIn("--refresh", done.stdout.decode())
 
     def test_starting_needs_neither_rust_nor_xcodegen(self):
-        for tool in ("xcodegen", "rustup", "cargo"):
+        for tool in ("xcodegen", "cmake", "rustup", "cargo"):
             os.remove(os.path.join(self.fake, "bin", tool))
         self.run_script("--start", "--bundle-id", "org.example.jarvis")
         self.assertEqual(self.code, 0, self.said)

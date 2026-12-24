@@ -117,8 +117,29 @@ export PATH="$PATH:$HOME/.cargo/bin"
 
 rust_targets="aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin"
 
-# What the build needs besides Xcode and Rust, and what can be had without asking: Rust's parts for
-# the iPhone, and xcodegen, which makes the Xcode project (a release pinned by its checksum).
+# have TOOL: whether it is there, on this Mac or fetched before.
+have() {
+  local folder
+  for folder in "$out"/tools/xcodegen-*/xcodegen/bin "$out"/tools/cmake-*/CMake.app/Contents/bin; do
+    if [ -d "$folder" ]; then case ":$PATH:" in *":$folder:"*) ;; *) export PATH="$PATH:$folder" ;; esac; fi
+  done
+  command -v "$1" >/dev/null 2>&1
+}
+
+# get TOOL WHAT_IT_DOES COMMAND...: fetches a tool that is not there, into Shell/build/iphone/tools.
+get() {
+  local tool="$1" what="$2"
+  shift 2
+  if have "$tool"; then return 0; fi
+  [ "$dry_run" -eq 1 ] || say "Getting $tool ..."
+  quietly "get-$tool" "$@" || true
+  [ "$dry_run" -eq 1 ] || have "$tool" \
+    || stop "$tool, which $what, could not be fetched." \
+            "Check the internet connection of the Mac. If it stays: install Homebrew from https://brew.sh, then run: brew install $tool" "$logs/get-$tool.log"
+}
+
+# What the build needs besides Xcode and Rust, and what can be had without asking the owner.
+# xcodegen and CMake are releases of their makers, pinned by their checksums.
 get_tools() {
   local rust installed t
   rust="$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$shell/../core/rust-toolchain.toml")"
@@ -130,21 +151,8 @@ get_tools() {
       || explain "$logs/rust.log" "Rust's parts for the iPhone could not be installed."
     break
   done
-
-  if find_xcodegen; then return 0; fi
-  [ "$dry_run" -eq 1 ] || say "Getting xcodegen ..."
-  quietly get-xcodegen env RUNNER_TEMP="$out/tools" GITHUB_PATH= "$here/install-xcodegen.sh" || true
-  [ "$dry_run" -eq 1 ] || find_xcodegen \
-    || stop "xcodegen, which makes the Xcode project, could not be fetched." \
-            "Check the internet connection of the Mac. If it stays: install Homebrew from https://brew.sh, then run: brew install xcodegen" "$logs/get-xcodegen.log"
-}
-
-find_xcodegen() { # this Mac's own, or the one fetched before
-  local folder
-  for folder in "$out"/tools/xcodegen-*/xcodegen/bin; do
-    if [ -d "$folder" ]; then export PATH="$PATH:$folder"; fi
-  done
-  command -v xcodegen >/dev/null 2>&1
+  get xcodegen "makes the Xcode project" env RUNNER_TEMP="$out/tools" GITHUB_PATH= "$here/install-xcodegen.sh"
+  get cmake "builds the engine of the model" "$here/install-cmake.sh" "$out/tools"
 }
 
 check_mac() {
