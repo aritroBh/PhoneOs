@@ -66,6 +66,7 @@ struct WorkflowsView: View {
             set: { editing = $0?.draft }
         )) { item in
             WorkflowEditorView(initial: item.draft)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -118,8 +119,20 @@ private struct EditingWorkflow: Identifiable {
 private struct WorkflowCard: View {
     @EnvironmentObject private var model: AppModel
     var workflow: Workflow
+    /// Why the switch went back.
+    @State private var error: String?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Theme.gapSmall) {
+            row
+            if let error { InlineError(text: error, identifier: "workflows.error.\(workflow.id)") }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private var row: some View {
         HStack(alignment: .center, spacing: Theme.gap) {
             NavigationLink {
                 WorkflowDetailView(workflowID: workflow.id)
@@ -141,7 +154,7 @@ private struct WorkflowCard: View {
             .accessibilityIdentifier("workflows.row.\(workflow.id)")
             Toggle(isOn: Binding(
                 get: { workflow.enabled },
-                set: { on in _ = model.setWorkflowEnabled(on, id: workflow.id) }
+                set: { on in error = model.setWorkflowEnabled(on, id: workflow.id) }
             )) {
                 Text(workflow.name)
             }
@@ -150,9 +163,6 @@ private struct WorkflowCard: View {
             .accessibilityLabel(workflow.name)
             .accessibilityIdentifier("workflows.toggle.\(workflow.id)")
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
     }
 }
 
@@ -407,6 +417,7 @@ struct WorkflowDetailView: View {
             set: { editing = $0?.draft }
         )) { item in
             WorkflowEditorView(initial: item.draft)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -559,6 +570,8 @@ struct WorkflowEditorView: View {
     @State private var error: WorkflowLibraryError?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
+    /// Saved, and on its way out: a second tap on Save would make a second workflow.
+    @State private var isSaved = false
 
     init(initial: WorkflowDraft) {
         _draft = State(initialValue: initial)
@@ -700,8 +713,10 @@ struct WorkflowEditorView: View {
     }
 
     private func save() {
+        guard !isSaved else { return }
         switch model.saveWorkflow(draft) {
         case .success:
+            isSaved = true
             error = nil
             dismiss()
         case .failure(let failure):

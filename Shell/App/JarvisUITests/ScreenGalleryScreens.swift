@@ -55,6 +55,9 @@ enum GalleryScreens {
         .then("skill-delete", .tap("skill.detail.delete"), .waitName("Delete this skill?")),
         .start("skill-values", with: [examples], .tab("Skills"), .tap("skills.row.send-the-shopping-list"), .tap("skill.detail.run"), .wait("skill.args.title")),
         .start("skill-editor", pages: true, .tab("Skills"), .tap("skills.new"), .wait("skill.edit.name")),
+        .start("skill-editor-question", with: ["-jarvis-seed-remote-device", "-jarvis-remote-starts", slow], .tab("Skills"), .tap("skills.new"),
+               .tap("qa.remoteStarts"), .ready("confirm.approve")),
+        .then("skill-editor-while-running", .tap("confirm.approve"), .wait("run.bar.stop")),
         .start("skill-editor-error", .tab("Skills"), .tap("skills.new"), .bar("Save"), .wait("skill.edit.error.name")),
     ]
 
@@ -86,6 +89,7 @@ enum GalleryScreens {
 
     static let control: [GalleryScreen] = [
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
+        .start("control-not-saved", with: ["-jarvis-seed-unreadable-rules"], .tab("Control"), .tapSwitch("rules.firstUse"), .show("rules.unsaved")),
         .start("about", .tab("Control"), .tap("control.about"), .wait("about.title")),
         .then("about-licence", .tap("about.part.aead"), .wait("about.licence.text")),
     ]

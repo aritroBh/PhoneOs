@@ -30,6 +30,7 @@ struct ControlView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     ScreenTitle(title: "Control", subtitle: "What Jarvis may do. Only you can change it.",
                                 identifier: "control.title")
+                    UnsavedRulesNote()
 
                     if let warning = model.notificationAccess.warning {
                         // Same look as the rules problem on Ask.

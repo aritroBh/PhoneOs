@@ -295,7 +295,7 @@ class ThisMac(Mac):
         with open(os.path.join(self.repo, "core", "rust-toolchain.toml"), encoding="utf-8") as f:
             version = f.read().split('channel = "')[1].split('"')[0]
         self.assertEqual(self.calls("rustup toolchain"), [
-            "rustup toolchain install " + version + " --profile minimal --no-self-update --target aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin"])
+            "rustup toolchain install " + version + " --profile minimal --no-self-update --target aarch64-apple-ios"])
         self.assertEqual(len(self.calls("install-xcodegen.sh")), 1)
         self.assertEqual(self.calls("install-cmake.sh"), ["install-cmake.sh " + os.path.join(self.shell, "build", "iphone", "tools")])
         self.assertEqual(len(self.calls("xcodegen generate")), 1)
