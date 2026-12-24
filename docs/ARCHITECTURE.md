@@ -718,7 +718,7 @@ A fresh install runs its tasks on a model on the phone: the screens, the owner's
 | `apple` | Apple's built-in model | nothing |
 | `openai_compatible` | a server the owner names, under "Advanced: a server on your network" | the text of every screen Jarvis works on, with the task |
 
-A settings file from before keeps its server. When the chosen way cannot run, no other takes its place: the start is refused before anything happens (`TaskCenter.Refusal.modelUnavailable`, for Ask, Siri, voice, a paired device, and a workflow with a task in it), with one sentence that says what to do ("No model is installed yet. Choose one in Control, On-device model."). A schedule that needs a model waits inside its window and holds up no other. A model that turns out not to load ends the task before the phone is touched, once, with the reason.
+A settings file from before keeps its server. When the chosen way cannot run, no other takes its place: the start is refused before anything happens, for Ask, Siri, voice, a paired device, and a workflow with a task in it: the look before every start (*Setup*) says it with the button that leads to the model screen, together with whatever else is missing. (`TaskCenter.Refusal.modelUnavailable` says it where nothing looks first, with the sentence of `PhoneModels.refusal`.) A schedule that needs a model waits inside its window and holds up no other. A model that turns out not to load ends the task before the phone is touched, once, with the reason.
 
 **Which models.** `LocalModelCatalog.standard` is the one list: name, one honest line, address, size, SHA-256, licence, prompt template, window, memory. The address names a commit, so the bytes behind it never change. The size and the hash were computed from the downloaded files, and the notes repeat `docs/MODEL-EVAL.md`.
 
@@ -821,7 +821,43 @@ Swift side (`Shell/Sources/JarvisKit/Tools/Native`). Each group reaches the phon
 
 ## Setup
 
-Being built.
+What Jarvis needs before it can work is one list of checks, and everything the owner is told about it comes from there: the first run, the Setup page under Control, the card on Ask, and why a task did not start. **Nothing of this section has run on a phone yet.**
+
+The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (tested on Linux), what only a phone can read in `App/Jarvis/Platform/PhoneReadings.swift`, the wiring in `App/Jarvis/AppModel+Setup.swift`, the screens in `App/Jarvis/Views/Setup`.
+
+**A check** (`ReadinessCheck`) has a name, one sentence that says what it is for, and a state: ready, needs the owner (one sentence, one action), working (with progress), or not possible here (with the reason). `look()` only reads. It asks for no permission, shows nothing, starts nothing, and does not touch the local network, because that alone makes iOS ask. What fixes the state is an action, and it happens at the owner's tap: a page of Jarvis, iOS's own question, Jarvis's page in the Settings app, looking again, or work that Jarvis does itself.
+
+| Check | Required for | What it reads |
+|---|---|---|
+| Runner | a task | whether the runner answers with the shared key, and whether its version fits |
+| Room for the model | a task | free storage against what the download still needs (the library's own rule), and the memory iOS allows Jarvis |
+| Model | a task | the chosen model: a file on this phone, Apple's model, or whether a connected server answers |
+| Installation | helps a task | the end date in the app's provisioning profile |
+| Notifications | helps a task | the permission |
+| Working in the background | helps a task | whether this build has the audio background mode |
+| Microphone and speech | voice | both permissions, and whether speech is recognised on the phone |
+| Local network | Remote control | what the listener met (iOS tells no app whether it may use the network) |
+| Away mode | nothing | whether the owner has read what it means |
+
+`ReadinessUse` names what somebody wants to do: a task, voice (needs everything a task needs and the microphone), a native tool, remote control. `ReadinessList` looks at all checks at once, at each only once at a time, and gives each its own time limit; a check that does not answer in time counts as not ready, and a late answer still arrives. To add a check: a type that conforms, and one line in `AppModel.makeReadinessChecks()`.
+
+**No text comes from outside.** A state's sentence is a `SetupText`, and that can be made only from words in the source, whole numbers, sizes, shares and times. A reason that a server, the runner or a screen gave cannot be put into one, by the type. Where such a reason helps, the page behind the button shows it (the model screen).
+
+**A start with something missing** (`TaskCenter`, its `missing`). Every task goes through one door, whoever asked for it: typed, spoken, a Shortcut, a workflow, a paired device. There Jarvis looks at what a task needs, now and not from memory. Is something missing, the observers get `.sessionRefused` with the sentence and the button, and nothing else happens: no run, no question, no command to the runner, no request to the model, no line in the history, no Live Activity. The app shows Ask with the card, VoiceOver reads it, and typed words are back in the field. A Shortcut returns the sentence. By voice Jarvis says that it could not do that. A paired device gets the sentence if it may see what Jarvis sees, any other one "Task failed". A workflow with a task in it is refused before its first step; one without needs neither runner nor model. A tap on the microphone while the microphone is off, or while something a task needs is known to be missing, records nothing and shows the same card.
+- iOS's question about notifications comes at the first start of a task by touch, before the task begins, so it never lies over the screen that Jarvis reads. It is not asked for a task confirmed by voice, which has to start within seconds.
+- An address outside the phone (a model server, the text runner) is not contacted before the owner has tapped "Look for it" or "Check again" once (`local_network_asked`): the first contact makes iOS ask about the local network.
+
+**The first run** (`SetupProgress`, `SetupService`): what Jarvis is and what it never does, the runner, a model, a first task. It comes up by itself once, can be closed on every page, and goes on from Ask or from Setup on the page it was left on, or the next one that still has something to do. Its place is kept in the settings, because the runner's first start starts Jarvis anew.
+
+**The first task** (`TryIt`): open Settings, General, About, and say which version of iOS it is. It changes nothing, one question comes first (may Jarvis work in Settings), and the answer can be judged: it must contain this phone's own version, whatever the model says about itself. The result page never repeats the model's words.
+
+**The end of the installation** (`Installation`). An app signed with a free Apple ID stops after seven days. The date is read from `embedded.mobileprovision`. From two days before it stands on Ask with what to do, and two notifications are planned whenever Jarvis comes to the front: two days before and on the last day at 10:00, or the evening before when it ends in the morning. A renewal plans them anew. They need the permission for notifications and never ask for it.
+
+**What the pages say** (`SetupGuide`, `FirstRunCopy`). The steps are those of `docs/INSTALL.md`, one action per line. No line asks for a passcode or a password; where iOS asks for the passcode the line says that it is iOS. Developer Mode, which lowers the phone's protection, is explained with what it means and how to switch it off. `SetupTextsTests` holds all of this.
+
+**Trying it without a phone.** `-jarvis-setup <name>` with `-jarvis-playground` puts the checks into fixed states (`SetupFixture`): `fresh`, `runner-started`, `downloading`, `ending`, `ready`, and `states-0`, `states-1`, …, which together show every state of every check. `-jarvis-first-run` opens the first run, which test starts otherwise skip. `SetupUITests` uses them.
+
+**Not known before a phone has shown it**: whether the profile's date is what iOS goes by, what iOS lets the listener see after a "no" to the local network, and how long the first look takes while the runner wakes up.
 
 ## Installing on an iPhone
 
