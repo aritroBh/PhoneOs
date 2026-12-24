@@ -14,7 +14,8 @@
 #                       entitlements of Sign in with Apple and Apple Pay (never a device build),
 #                       and this script answers the probes' requests to show the simulator a face
 #   --device NAME       simulator device name to use instead of the automatic pick
-#   --out DIR           artifact directory (default: Shell/build/qa)
+#   --out DIR           artifact directory (default: Shell/build/qa). It is emptied first; a
+#                       folder with files this script did not make is refused
 #   --build-only        stop after build-for-testing (the simulator stays booted)
 #   --skip-build        test what an earlier --build-only run built (implies --skip-bootstrap).
 #                       Together: build once, start something the tests need, then test as
@@ -101,8 +102,16 @@ if [ -z "$xcode_major" ] || [ "$xcode_major" -lt 26 ]; then
   die "Xcode 26 or newer is required (Package.swift declares iOS 26); found: $(xcodebuild -version | head -n 1). Select one with xcode-select -s or DEVELOPER_DIR."
 fi
 
+# The folder is emptied, so it has to be this script's own: the default one, one with the mark an
+# earlier run left, or an empty one.
+if [ "$qa" != "$shell/build/qa" ] && [ -e "$qa" ] && [ ! -e "$qa/.made-by-sim-qa" ]; then
+  if [ ! -d "$qa" ] || [ -n "$(ls -A "$qa")" ]; then
+    die "$qa holds something this script did not make; name a new or an empty folder"
+  fi
+fi
 rm -rf "$qa"
 mkdir -p "$qa"
+: > "$qa/.made-by-sim-qa"
 group "environment"
 sw_vers
 xcodebuild -version
