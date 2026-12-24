@@ -20,6 +20,25 @@ public enum NativeToolsDemo {
         return InMemoryNativePhone(state)
     }
 
+    /// The native tools over `phone`, for the app's demo mode; Shortcuts answers every run with
+    /// "250 ml". `used`: as `connections` finds it, some weeks later.
+    public static func toolkit(alarms: URL, used: Bool = false) -> NativeToolkit {
+        let returns = ShortcutReturns()
+        var state = phone().now
+        if used {
+            state.permissions = [.calendar: .allowed, .reminders: .denied, .contacts: .partly, .location: .notAsked, .device: .notNeeded, .shortcuts: .notNeeded]
+        }
+        let phone = InMemoryNativePhone(state, onOpen: { answer($0, as: "250 ml", to: returns) })
+        return NativeToolkit(ports: phone.ports, alarms: alarms, returns: returns)
+    }
+
+    /// Settings of an owner who uses the tools: one permission was taken away in Settings since,
+    /// one was given for a while only.
+    public static let connections = ConnectionSettings(
+        on: [.calendar, .reminders, .contacts, .location, .shortcuts],
+        shortcuts: [listed, ListedShortcut(name: "Note", purpose: "Adds a line to my notes.", takesText: true, asksEveryTime: false)]
+    )
+
     /// The Shortcut the demo's list holds.
     public static let listed = ListedShortcut(name: "Log water", purpose: "Adds a glass of water to the health log.")
 

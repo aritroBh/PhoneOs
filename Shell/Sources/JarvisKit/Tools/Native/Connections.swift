@@ -19,19 +19,8 @@ public enum ConnectionGroup: String, Codable, Sendable, CaseIterable, Identifiab
         }
     }
 
-    /// SF Symbol.
-    public var symbol: String {
-        switch self {
-        case .calendar: "calendar"
-        case .reminders: "checklist"
-        case .contacts: "person.crop.circle"
-        case .alarms: "alarm"
-        case .music: "music.note"
-        case .location: "location"
-        case .device: "battery.75percent"
-        case .shortcuts: "square.stack.3d.up"
-        }
-    }
+    /// The app whose data it reaches; `nil` for what belongs to none.
+    public var app: String? { NativeToolSpecs.specs(of: self).first?.app }
 
     /// What Jarvis can do with it, one line each.
     public var abilities: [String] {

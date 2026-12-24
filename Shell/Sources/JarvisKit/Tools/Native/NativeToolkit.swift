@@ -34,9 +34,11 @@ public final class NativeToolkit: Sendable {
         return await ports.permissions.state(of: group).allows
     }
 
-    /// Runs a listed Shortcut once ("Run once to test"), without a task.
+    /// Runs a Shortcut once for the owner ("Run once to test"), without a task and its limit:
+    /// five minutes, so that one that asks something can be answered.
     public func runOnce(_ shortcut: ListedShortcut, text: String?) async -> ShortcutRunner.Ending {
-        await shortcutRunner(nil).run(shortcut, text: shortcut.takesText ? text : nil)
+        await ShortcutRunner(returns: returns, openers: [ports.links], limit: .seconds(300))
+            .run(shortcut, text: shortcut.takesText ? text : nil)
     }
 
     private func shortcutRunner(_ runner: (any PhoneRunner)?) -> ShortcutRunner {

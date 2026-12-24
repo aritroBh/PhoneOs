@@ -82,6 +82,17 @@ enum GalleryScreens {
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
     ]
 
+    static let connections: [GalleryScreen] = [
+        .start("connections", pages: true, .tab("Control"), .tap("control.connections"), .wait("connections.title")),
+        .start("connections-refused", .tab("Control"), .tap("control.connections"), .show("connections.contacts"), .tapSwitch("connections.contacts"),
+               .show("connections.contacts.settings")),
+        .start("connections-used", with: ["-jarvis-seed-connections"], pages: true, .tab("Control"), .tap("control.connections"), .wait("connections.reminders.notice")),
+        .then("shortcut-editor", pages: true, .tap("connections.shortcut.1"), .wait("shortcut.edit.name")),
+        .then("shortcut-remove", .tap("shortcut.edit.remove"), .waitName("Take it off the list?")),
+        .start("shortcut-new", .tab("Control"), .tap("control.connections"), .tap("connections.addShortcut"), .bar("Save"), .wait("shortcut.edit.error")),
+        .then("shortcut-tried", .type("Log water", into: "shortcut.edit.name"), .tap("shortcut.test"), .show("shortcut.test.result")),
+    ]
+
     private static let model = "test-model-one"
 
     static let models: [GalleryScreen] = [
@@ -123,6 +134,6 @@ enum GalleryScreens {
     ]
 
     /// Every list, in the order of the contact sheet.
-    static let all: [GalleryScreen] = ask + run + questions + skills + workflows + workflowEditor + apps + control + models + remote + controller
+    static let all: [GalleryScreen] = ask + run + questions + skills + workflows + workflowEditor + apps + control + connections + models + remote + controller
         + activityAndAway
 }
