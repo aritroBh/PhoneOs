@@ -73,6 +73,8 @@ targets:
         # leaves this key alone: the app works out its runner's id from the two
         # (Sources/JarvisKit/Support/JarvisBundleIds.swift).
         JarvisBuiltBundleId: $(JARVIS_BUNDLE_ID)
+        # Shown in Control > About; from scripts/bootstrap.sh (Config/Build.xcconfig).
+        JarvisCommit: $(JARVIS_COMMIT)
         # The first screen's ground colour (Theme.ground), from the asset catalog.
         UILaunchScreen:
           UIColorName: LaunchBackground
