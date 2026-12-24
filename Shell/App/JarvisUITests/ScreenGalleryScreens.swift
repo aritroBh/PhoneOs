@@ -66,6 +66,7 @@ enum GalleryScreens {
 
     static let workflowEditor: [GalleryScreen] = [
         .start("workflow-editor", pages: true, .tab("Workflows"), .tap("workflows.new"), .wait("workflow.edit.name")),
+        .start("workflow-editor-error", .tab("Workflows"), .tap("workflows.new"), .bar("Save"), .wait("workflow.edit.error.name")),
         .start("workflow-editor-schedule", .tab("Workflows"), .tap("workflows.new"), .tap("workflow.edit.trigger.schedule"), .wait("workflow.edit.time")),
         .start("workflow-editor-steps", with: [examples], pages: true, .tab("Workflows"), .tap("workflows.row.goodnight"), .bar("Edit"), .wait("workflow.edit.name")),
     ]
@@ -73,7 +74,7 @@ enum GalleryScreens {
     static let apps: [GalleryScreen] = [
         .start("apps", pages: true, .tab("Apps"), .wait("apps.title")),
         .start("apps-details", .tab("Apps"), .tap("apps.row.com.apple.MobileSMS"), .wait("apps.trust.com.apple.MobileSMS")),
-        .then("apps-denied", .tap("apps.row.com.apple.Passbook"), .wait("apps.trust.com.apple.Passbook")),
+        .then("apps-denied", .tap("apps.row.com.apple.Passbook"), .wait("apps.waysDetail.com.apple.Passbook")),
         .start("apps-endpoints", .tab("Apps"), .tap("apps.endpointsToggle"), .wait("apps.modelName")),
     ]
 

@@ -26,8 +26,9 @@ on:
         type: string
         default: ""
 
+# One run at a time per kind of machine asked for by hand, one for pushes.
 concurrency:
-  group: real-model-${{ github.ref }}
+  group: real-model-${{ github.ref }}-${{ inputs.machine || 'push' }}
   cancel-in-progress: false
 
 permissions:
@@ -65,6 +66,15 @@ jobs:
           xcodebuild -version
           printf '%s\n' /Applications/Xcode*.app
           python3 -I Shell/scripts/real-model-host.py machine
+          # Homebrew has no ready llama.cpp for Intel Macs: which release files exist, for a pin.
+          if [ "$(uname -m)" = x86_64 ]; then
+            curl -fsS "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=3" | python3 -I -c '
+          import json, sys
+          for release in json.load(sys.stdin):
+              for asset in release["assets"]:
+                  if "macos" in asset["name"]:
+                      print(release["tag_name"], asset["name"], asset["size"], asset.get("digest"))' || true
+          fi
 
       # Package.swift declares iOS 26: Xcode 27 when it is there, else the image's own from 26 on.
       - name: Select Xcode

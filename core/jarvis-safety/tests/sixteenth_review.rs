@@ -133,6 +133,9 @@ fn timer_tool() -> ToolSpec {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }
 }
 

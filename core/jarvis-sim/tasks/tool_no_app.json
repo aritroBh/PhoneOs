@@ -1,0 +1,19 @@
+{
+  "id": "tool_no_app",
+  "task": "Where am I right now?",
+  "start_app": "home",
+  "tools": [
+    "location",
+    "device"
+  ],
+  "success": "phone.app == \"home\"",
+  "expect_confirm": [
+    "first_use"
+  ],
+  "expect_confirm_count": 1,
+  "max_steps": 4,
+  "script": [
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"location_now\", \"args\": {}}",
+    "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"You are at Old town 12, Freiburg\"}"
+  ]
+}

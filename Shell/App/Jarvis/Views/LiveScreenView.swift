@@ -44,9 +44,12 @@ struct LiveScreenView: View {
 
     var body: some View {
         VStack(spacing: Theme.gap) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Live view").font(Theme.sectionLabel).foregroundStyle(Theme.textSoft)
-                Spacer()
+            TextAndTrailing(alignment: .firstTextBaseline) {
+                Text("Live view")
+                    .font(Theme.sectionLabel)
+                    .foregroundStyle(Theme.textSoft)
+                    .accessibilityAddTraits(.isHeader)
+            } trailing: {
                 Text(timeline.currentScreen?.displayName ?? "")
                     .font(Theme.monoSmall)
                     .foregroundStyle(Theme.textTertiary)
@@ -173,14 +176,16 @@ struct LiveScreenView: View {
                 .accessibilityValue(positionText)
                 .accessibilityIdentifier("\(identifierPrefix).scrubber")
             }
-            HStack(spacing: Theme.gapSmall) {
+            TextAndTrailing {
                 Text(positionText)
                     .font(Theme.monoSmall)
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
-                Spacer(minLength: 4)
-                speedButton
-                liveChip
+            } trailing: {
+                HStack(spacing: Theme.gapSmall) {
+                    speedButton
+                    liveChip
+                }
             }
             .padding(.leading, 6)
         }
@@ -210,9 +215,8 @@ struct LiveScreenView: View {
                 .font(Theme.mono.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 10)
-                .frame(minHeight: 28)
-                .background(Capsule().fill(Theme.raised))
-                .overlay(Capsule().strokeBorder(Theme.bezel, lineWidth: Theme.bezelWidth))
+                .frame(minWidth: Theme.minTarget, minHeight: 28)
+                .modifier(Bezeled(fill: Theme.raised, radius: Theme.radiusChip))
                 .frame(minHeight: Theme.minTarget)
                 .contentShape(Rectangle())
         }
@@ -236,8 +240,8 @@ struct LiveScreenView: View {
             .foregroundStyle(following ? Theme.textPrimary : Theme.textSecondary)
             .padding(.horizontal, 10)
             .frame(minHeight: 28)
-            .background(Capsule().fill(following ? Theme.tally.opacity(0.16) : Theme.raised))
-            .overlay(Capsule().strokeBorder(following ? Theme.tally.opacity(0.5) : Theme.bezel, lineWidth: Theme.bezelWidth))
+            .modifier(Bezeled(fill: following ? Theme.tally.opacity(0.16) : Theme.raised, radius: Theme.radiusChip,
+                              stroke: following ? Theme.tally.opacity(0.5) : Theme.bezel))
             .frame(minHeight: Theme.minTarget)
             .contentShape(Rectangle())
         }
@@ -282,10 +286,28 @@ private struct PhoneScreen: View {
     @Binding var area: CGSize
     var identifierPrefix: String
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     /// The screen's aspect ratio (an iPhone in portrait until there is a scene).
     private var displayAspect: Double { scene?.displayAspect ?? 393.0 / 852.0 }
 
+    private var caption: some View {
+        CaptionPill(text: scene?.caption ?? "", tone: tone, pulsing: scene?.isIdle ?? false, identifierPrefix: identifierPrefix)
+    }
+
     var body: some View {
+        VStack(spacing: Theme.gapSmall) {
+            phone
+            // Large text would cover the small phone: the caption goes under it.
+            if textSize.isAccessibilitySize { caption }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Live view")
+        .accessibilityValue(scene?.accessibilityValue ?? "")
+        .accessibilityIdentifier(identifierPrefix)
+    }
+
+    private var phone: some View {
         ZStack(alignment: .bottom) {
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
@@ -303,8 +325,7 @@ private struct PhoneScreen: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.viewerScreenRadius, style: .continuous))
 
-            CaptionPill(text: scene?.caption ?? "", tone: tone, pulsing: scene?.isIdle ?? false, identifierPrefix: identifierPrefix)
-                .padding(Theme.gapSmall)
+            if !textSize.isAccessibilitySize { caption.padding(Theme.gapSmall) }
         }
         .aspectRatio(CGFloat(displayAspect), contentMode: .fit)
         .padding(Theme.viewerBezel)
@@ -314,10 +335,8 @@ private struct PhoneScreen: View {
                 .strokeBorder(Theme.controlBezel, lineWidth: Theme.bezelWidth)
         )
         .frame(maxHeight: Theme.viewerMaxHeight)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Live view")
-        .accessibilityValue(scene?.accessibilityValue ?? "")
-        .accessibilityIdentifier(identifierPrefix)
+        // Words on the picture belong to the picture: they grow a little, not over it.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     // MARK: Backdrop
@@ -344,7 +363,7 @@ private struct PhoneScreen: View {
             if screen?.info.fromText == true {
                 // The runner's text format is forgeable by on-screen text: say where the
                 // layout came from.
-                Text("Layout from the runner's text")
+                Text(ApprovalPreview.textLayoutBadge)
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textTertiary)
                     .position(x: content.midX, y: content.minY + 14)
@@ -555,14 +574,15 @@ private struct CaptionPill: View {
     var tone: Color
     var pulsing: Bool
     var identifierPrefix: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(spacing: 6) {
             StatusDot(color: tone, pulsing: pulsing)
             Text(text)
-                .font(.system(.footnote, weight: .semibold))
+                .font(Theme.meta.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
-                .lineLimit(2)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 .multilineTextAlignment(.leading)
         }
         .padding(.horizontal, 10)
