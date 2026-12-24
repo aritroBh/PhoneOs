@@ -1,6 +1,6 @@
 //! A forgiving JSON-ish reader for small-model output, written by hand so it can never
 //! panic: single or double quotes, unquoted keys and words, trailing commas, `True`/`None`,
-//! `=` instead of `:`, and a balanced-brace scanner that finds objects in surrounding prose.
+//! `=` instead of `:`, and where an object ends in surrounding prose.
 //!
 //! Everything works on a `&[char]` with bounds-checked `get`, and recursion is capped.
 
@@ -52,62 +52,36 @@ impl LVal {
 
 /// The JSON value of the number `n` written as `written`.
 ///
-/// Whole digits that no JSON number keeps as they are (a leading zero, a plus, more than 64
-/// bits) become a string: a text parameter gets them as written, a number parameter still
-/// reads them (`crate::tools`), and a parameter they do not fit is refused instead of being
-/// given other digits.
+/// What no JSON number keeps as it is (a leading zero, a plus, `10.00`, more digits than fit)
+/// becomes a string: a text parameter gets it as written, a number parameter still reads it
+/// (`crate::tools`), and a parameter it does not fit is refused instead of being given other
+/// digits.
 fn number_json(n: f64, written: &str) -> serde_json::Value {
     use serde_json::Value;
-    let digits = written.strip_prefix(['-', '+']).unwrap_or(written);
-    if !digits.bytes().all(|b| b.is_ascii_digit()) {
-        // A fraction or an exponent: the double, as an integer when it is one exactly.
-        return if n.fract() == 0.0 && n.abs() < 9.0e15 {
-            Value::from(n as i64)
-        } else {
-            serde_json::Number::from_f64(n).map_or(Value::Null, Value::Number)
-        };
-    }
-    let padded = written.starts_with('+') || (digits.len() > 1 && digits.starts_with('0'));
-    if !padded {
-        if let Ok(i) = written.parse::<i64>() {
+    if let Ok(i) = written.parse::<i64>() {
+        if i.to_string() == written {
             return Value::from(i);
         }
-        if let Ok(u) = written.parse::<u64>() {
+    } else if let Ok(u) = written.parse::<u64>() {
+        if u.to_string() == written {
             return Value::from(u);
         }
+    } else if n.to_string() == written {
+        return serde_json::Number::from_f64(n).map_or(Value::Null, Value::Number);
     }
     Value::String(written.to_owned())
-}
-
-/// Where a top-level `{...}` sits in the text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Span {
-    /// Index of `{`.
-    pub start: usize,
-    /// Index one past the matching `}`.
-    pub end: usize,
-}
-
-/// Result of scanning text for top-level objects.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Scan {
-    /// Complete, balanced objects in order.
-    pub objects: Vec<Span>,
-    /// An object was opened but never closed (output cut off).
-    pub truncated: bool,
 }
 
 fn is_quote(c: char) -> bool {
     c == '"' || c == '\''
 }
 
-/// Finds balanced top-level `{...}` spans. Quotes are honoured inside objects: `"` always
-/// opens a string, `'` only where a JSON token may start (after `{ [ , :` or space), so an
-/// apostrophe in an unquoted word does not swallow the rest of the text.
-pub(crate) fn scan_objects(chars: &[char]) -> Scan {
-    let mut scan = Scan::default();
+/// The length of the object that opens at the start of `chars`, or `None` when it does not
+/// close. Quotes are honoured: `"` always opens a string, `'` only where a JSON token may
+/// start (after `{ [ , :` or space), so an apostrophe in an unquoted word does not swallow
+/// the rest of the text.
+pub(crate) fn object_end(chars: &[char]) -> Option<usize> {
     let mut depth = 0usize;
-    let mut start = 0usize;
     let mut quote: Option<char> = None;
     let mut escaped = false;
     let mut prev_sig = ' ';
@@ -123,30 +97,23 @@ pub(crate) fn scan_objects(chars: &[char]) -> Scan {
             }
             continue;
         }
-        if depth > 0 && is_quote(c) && (c == '"' || matches!(prev_sig, '{' | '[' | ',' | ':' | ' '))
-        {
+        if is_quote(c) && (c == '"' || matches!(prev_sig, '{' | '[' | ',' | ':' | ' ')) {
             quote = Some(c);
             continue;
         }
         match c {
-            '{' => {
+            '{' => depth = depth.saturating_add(1),
+            '}' => {
+                depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    start = i;
-                }
-                depth = depth.saturating_add(1);
-            }
-            '}' if depth > 0 => {
-                depth -= 1;
-                if depth == 0 {
-                    scan.objects.push(Span { start, end: i + 1 });
+                    return Some(i + 1);
                 }
             }
             _ => {}
         }
         prev_sig = if c.is_whitespace() { ' ' } else { c };
     }
-    scan.truncated = depth > 0;
-    scan
+    None
 }
 
 /// Parses `chars` as exactly one value (surrounding whitespace allowed).
@@ -162,6 +129,39 @@ pub(crate) fn parse_prefix(chars: &[char]) -> Option<(LVal, usize)> {
     let mut p = Reader { s: chars, i: 0 };
     let v = p.value(0)?;
     Some((v, p.i))
+}
+
+/// The key whose value is not finished at the end of `chars`, in the last object that is
+/// opened and never closed.
+pub(crate) fn open_key(chars: &[char]) -> Option<String> {
+    let start = (0..chars.len()).rev().find(|i| {
+        chars.get(*i) == Some(&'{')
+            && matches!(chars.get(i + 1), Some('"' | '\'' | ' ' | '\n'))
+            && object_end(chars.get(*i..).unwrap_or_default()).is_none()
+    })?;
+    let mut p = Reader {
+        s: chars,
+        i: start + 1,
+    };
+    loop {
+        p.ws();
+        let key = match p.peek()? {
+            ',' => {
+                p.i += 1;
+                continue;
+            }
+            '"' | '\'' => p.string()?,
+            c if is_word_char(c) => p.word(),
+            _ => return None,
+        };
+        p.ws();
+        if !matches!(p.bump()?, ':' | '=') {
+            return None;
+        }
+        if p.value(0).is_none() {
+            return Some(key);
+        }
+    }
 }
 
 struct Reader<'a> {
@@ -389,23 +389,20 @@ mod tests {
     }
 
     #[test]
-    fn scanner_respects_strings_and_escapes() {
-        let c = chars(r#"pre {"a":"}{\"}"} mid {'b': 'x}'} {"open": "#);
-        let scan = scan_objects(&c);
-        assert_eq!(scan.objects.len(), 2);
-        assert!(scan.truncated);
-        let first: String = c[scan.objects[0].start..scan.objects[0].end]
-            .iter()
-            .collect();
-        assert_eq!(first, r#"{"a":"}{\"}"}"#);
+    fn the_end_of_an_object_respects_strings_and_escapes() {
+        let first = r#"{"a":"}{\"}"}"#;
+        assert_eq!(
+            object_end(&chars(&format!("{first} mid {{'b': 'x}}'}}"))),
+            Some(first.len())
+        );
+        assert_eq!(object_end(&chars("{'b': 'x}'} z")), Some(11));
+        assert_eq!(object_end(&chars(r#"{"open": "#)), None);
     }
 
     #[test]
     fn apostrophes_in_words_do_not_open_strings() {
         let c = chars("{thought: it's fine, action: tap, element: 3}");
-        let scan = scan_objects(&c);
-        assert_eq!(scan.objects.len(), 1);
-        assert!(!scan.truncated);
+        assert_eq!(object_end(&c), Some(c.len()));
     }
 
     #[test]
@@ -435,5 +432,23 @@ mod tests {
     fn unicode_escapes() {
         let v = parse_value(&chars(r#""é😀\ud800x""#)).unwrap();
         assert_eq!(v, LVal::Str("é😀\u{FFFD}x".into()));
+    }
+
+    #[test]
+    fn the_open_key_of_a_cut_off_object() {
+        let key = |s: &str| open_key(&chars(s));
+        assert_eq!(key(r#"{"thought":"a b"#).as_deref(), Some("thought"));
+        assert_eq!(
+            key(r#"{"thought":"say \"hi\": {\"text\"","action":"type","element":3,"text":"Dear {Tom}, "#)
+                .as_deref(),
+            Some("text")
+        );
+        assert_eq!(
+            key(r#"{"action":{"type":"type","text":"Dear"#).as_deref(),
+            Some("text")
+        );
+        for closed in [r#"{"text":"x"}"#, "no object", r#"{"thought":"x","#, "{"] {
+            assert_eq!(key(closed), None, "{closed}");
+        }
     }
 }

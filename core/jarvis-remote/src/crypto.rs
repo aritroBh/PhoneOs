@@ -23,6 +23,11 @@
 //!                    .expand(lp("confirm-check", device_id, Ep, Er, commitment), 8) mod 10^6
 //! r2p || p2r   = HKDF(salt = Np || Nc, ikm = device_key || dh)
 //!                    .expand(lp("session", device_id, Ep, Er), 64)
+//! -- the mark in the phone's Bonjour announcement (see `announce`) --
+//! find_key     = HKDF(salt = "jarvis-remote v2 announce", ikm = device_key).expand("find-phone", 32)
+//! salt         = HKDF(salt = ENT, ikm = E).expand("announce-salt", 16)
+//! tag          = HMAC(find_key, lp("phone-here", salt))[..8]
+//! filler_i     = HKDF(salt = ENT, ikm = E).expand(lp("announce-filler", i as u32 BE), 8)
 //! nonce        = direction (1 byte: 0x52 remote→phone, 0x50 phone→remote) || 0 0 0 || counter (u64 BE)
 //! aad          = version || kind || device_id || counter (u64 BE)
 //! ```
@@ -47,6 +52,7 @@ use subtle::ConstantTimeEq;
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::announce::{MARK_SALT_LEN, MARK_TAG_LEN};
 use crate::codec::{DeviceId, Kind, PROTOCOL_VERSION};
 
 /// Length of a connection nonce, in bytes.
@@ -76,6 +82,8 @@ const ENTROPY_SALT: &[u8] = b"jarvis-remote v2 entropy";
 const PAIR_SALT: &[u8] = b"jarvis-remote v2 pair";
 /// Salt for the connect-authentication key.
 const AUTH_SALT: &[u8] = b"jarvis-remote v2 auth";
+/// Salt for the key a device recognises its phone's announcement with.
+const ANNOUNCE_SALT: &[u8] = b"jarvis-remote v2 announce";
 /// Label of the confirmation commitment.
 const CONFIRM_COMMIT_LABEL: &[u8] = b"jarvis-remote v2 confirm-commit";
 
@@ -337,6 +345,42 @@ pub fn pick_index(entropy: &[u8], counter: u64, now_ms: u64, n: usize) -> usize 
     }
     // 64 random bits reduced modulo a small n: the bias is below 2^-58.
     usize::try_from(u64::from_be_bytes(out) % n64).unwrap_or(0)
+}
+
+/// The salt of a new mark in the phone's announcement, under its own label (nothing derived
+/// from the same entropy is revealed by it).
+pub fn announce_salt(entropy: &[u8]) -> Result<[u8; MARK_SALT_LEN], CryptoError> {
+    let mut out = [0u8; MARK_SALT_LEN];
+    Hkdf::<Sha256>::new(Some(ENTROPY_SALT), entropy)
+        .expand(b"announce-salt", &mut out)
+        .map_err(|_| CryptoError)?;
+    Ok(out)
+}
+
+/// The tag by which the holder of `device_key` recognises its phone's mark. It says nothing
+/// to anyone without that key.
+pub fn announce_tag(
+    device_key: &Secret32,
+    salt: &[u8; MARK_SALT_LEN],
+) -> Result<[u8; MARK_TAG_LEN], CryptoError> {
+    let key = hkdf32(ANNOUNCE_SALT, device_key.as_bytes(), b"find-phone")?;
+    let mac = hmac(&key, &lp(&[b"phone-here", salt]))?;
+    let mut out = [0u8; MARK_TAG_LEN];
+    for (dst, src) in out.iter_mut().zip(mac.iter()) {
+        *dst = *src;
+    }
+    Ok(out)
+}
+
+/// What stands in place `index` of a mark that no paired device takes: like a tag, it cannot
+/// be told from random bytes.
+pub fn announce_filler(entropy: &[u8], index: usize) -> Result<[u8; MARK_TAG_LEN], CryptoError> {
+    let i = u32::try_from(index).unwrap_or(u32::MAX).to_be_bytes();
+    let mut out = [0u8; MARK_TAG_LEN];
+    Hkdf::<Sha256>::new(Some(ENTROPY_SALT), entropy)
+        .expand(&lp(&[b"announce-filler", &i]), &mut out)
+        .map_err(|_| CryptoError)?;
+    Ok(out)
 }
 
 /// Length-prefixed concatenation: a u32 BE length before every part.
