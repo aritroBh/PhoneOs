@@ -491,32 +491,27 @@ final class AppModel: ObservableObject {
 
     // MARK: - Asking
 
-    /// The owner's request from Ask: `resolveUtterance` decides whether a workflow or a
-    /// skill runs it, whether to ask which one, or whether values are missing (ignored while
-    /// something runs).
-    func ask(_ text: String) {
+    /// The owner's request from Ask: a workflow or a skill runs it, or a sheet asks which one
+    /// or for missing values, or it is refused (`AskDesk`).
+    @discardableResult
+    func ask(_ text: String) -> AskDesk.Answer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !center.isBusy else { return }
         setupError = nil
-        do {
-            switch try workflows.resolve(trimmed) {
-            case .plain:
-                startRun(trimmed, skill: nil)
-            case .runWorkflow(let workflow):
-                startWorkflow(workflow.id)
-            case .runSkill(_, let context):
-                startRun(trimmed, skill: context)
-            case .askArguments(let candidate):
-                skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill,
-                                         params: candidate.missingParams)
-            case .choose(let workflows, let candidates):
-                skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
-            }
-        } catch {
-            // The matcher failing must not stop the owner's task: run it as words.
-            startRun(trimmed, skill: nil)
-            setupError = "Skills and workflows could not be matched (\(error)); the task ran as you said it."
+        let answer = AskDesk(workflows: workflows, center: center, runner: workflowRunner).ask(trimmed)
+        switch answer {
+        case .startedTask(let note):
+            requestNotificationPermission()
+            setupError = note
+        case .startedWorkflow:
+            break
+        case .askArguments(let candidate):
+            skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
+        case .choose(let workflows, let candidates):
+            skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
+        case .refused(let why):
+            setupError = why
         }
+        return answer
     }
 
     /// The owner picked `candidate` in the chooser.

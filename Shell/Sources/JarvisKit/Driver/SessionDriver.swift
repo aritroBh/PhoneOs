@@ -155,6 +155,8 @@ public actor SessionDriver {
     private var suspendedTooLongMs: UInt64?
     private var endingTickIsDue = false
     private let maxSuspendedMs: UInt64
+    /// The memory the run began with, to tell what it added.
+    private let memoryAtStart: String
 
     /// Creates the session. Throws when the core rejects `memoryJSON` (corrupt or from an
     /// incompatible core); quarantine that memory and retry with `""` (fresh memory).
@@ -173,6 +175,7 @@ public actor SessionDriver {
         self.deps = dependencies
         self.configuration = configuration
         self.maxSuspendedMs = config.policy.maxLockedWaitMs
+        self.memoryAtStart = memoryJSON
         let (stream, continuation) = AsyncStream.makeStream(
             of: DriverUpdate.self,
             bufferingPolicy: .bufferingNewest(max(1, configuration.updateBufferSize))
@@ -275,11 +278,12 @@ public actor SessionDriver {
                 : afterSuspension(ofMs: decidedAt.totalMs &- before.totalMs, during: effect, answered: next)
         }
         await endUnlockWait()
-        let memory = await persistMemory()
+        let (memory, learned) = await persistMemory()
         let result = RunResult(
             outcome: outcome ?? Outcome(status: .failed, summary: "No outcome.", steps: 0, durationMs: 0),
             endReason: stopReason ?? .sessionFinished,
             memory: memory,
+            learned: learned,
             effectCount: effectCount,
             modelCalls: modelCalls,
             timing: timing
@@ -826,12 +830,13 @@ public actor SessionDriver {
     }
 
     /// `finish()` once, then one `save`, in a detached task so a cancelled run still saves.
-    private func persistMemory() async -> MemorySaveStatus {
+    /// `learned`: what was saved holds a routine recorded in this run.
+    private func persistMemory() async -> (status: MemorySaveStatus, learned: Bool) {
         let json: String
         do {
             json = try session.finish()
         } catch {
-            return .unavailable(describe(error))
+            return (.unavailable(describe(error)), false)
         }
         let persister = deps.memory
         let timeout = configuration.memorySaveTimeout
@@ -849,7 +854,7 @@ public actor SessionDriver {
         if case .saveFailed(let message) = status {
             emit(.ioFailed(.saveMemory, message: message, willRetry: false))
         }
-        return status
+        return (status, status == .saved && LearnedRoutine.wasRecorded(from: memoryAtStart, to: json))
     }
 
     private func emit(_ update: DriverUpdate) {

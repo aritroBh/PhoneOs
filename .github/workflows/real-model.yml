@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.machine) || '["xcode-27", "macos-26", "macos-26-intel"]') }}
+        machine: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.machine) || '["macos-26-intel"]') }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 240
     defaults:
