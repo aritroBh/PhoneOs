@@ -132,8 +132,8 @@ pub const TASK_SOURCES: &[(&str, &str)] = &[
         include_str!("../tasks/dropped_chars_corrected.json"),
     ),
     (
-        "dropped_chars_twice.json",
-        include_str!("../tasks/dropped_chars_twice.json"),
+        "dropped_chars_reported.json",
+        include_str!("../tasks/dropped_chars_reported.json"),
     ),
     (
         "icon_tap_denied.json",

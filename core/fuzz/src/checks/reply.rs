@@ -126,9 +126,32 @@ fn near(a: f64, b: f64) -> bool {
     a == b || (a - b).abs() <= (4.0 * f64::EPSILON * a.abs().max(b.abs())).max(1e-300)
 }
 
-/// Whether two actions are the same (numbers compared by value: `1` is `1.0`).
+/// A text to type, on one line: a line break would press Return, which is asked separately,
+/// and a control character cannot be typed.
+fn on_one_line(text: &str) -> String {
+    let breaks = |c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}';
+    if !text.contains(breaks) {
+        return text.to_owned();
+    }
+    let parts = text.split(breaks).map(str::trim).filter(|p| !p.is_empty());
+    parts.collect::<Vec<_>>().join(" ")
+}
+
+/// Whether `a`, as read, is what `b` says (numbers compared by value: `1` is `1.0`).
 fn same(a: &Action, b: &Action) -> bool {
     match (a, b) {
+        (
+            Action::Type {
+                element: e,
+                text: t,
+                submit: s,
+            },
+            Action::Type {
+                element,
+                text,
+                submit,
+            },
+        ) => e == element && s == submit && *t == on_one_line(text),
         (Action::TapPoint { x, y }, Action::TapPoint { x: u, y: v }) => {
             near(*x, *u) && near(*y, *v)
         }
@@ -154,12 +177,11 @@ pub fn same_json(a: &Value, b: &Value) -> bool {
                 },
             }
         }
-        // Whole numbers past 64 bits: the core keeps the digits as text, an ordinary parser
-        // rounds them.
+        // A number that no JSON number keeps as it is written (`-0`, `1e3`, more digits than
+        // fit) stays as written; a parameter that wants a number reads it from there.
         (Value::String(d), Value::Number(n)) | (Value::Number(n), Value::String(d)) => {
-            let digits = d.strip_prefix('-').unwrap_or(d);
-            digits.len() > 18
-                && digits.bytes().all(|b| b.is_ascii_digit())
+            d.bytes()
+                .all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b))
                 && match (d.parse::<f64>(), n.as_f64()) {
                     (Ok(x), Some(y)) => near(x, y),
                     _ => false,
@@ -202,6 +224,8 @@ fn accepted(what: &str, reply: &str) {
             }
         }
         Err(ParseError::Malformed | ParseError::NoAction) if nested > MAX_NESTING => {}
+        // Which of two values counts is not guessed.
+        Err(_) if has_twins(reply) => {}
         Err(e) => {
             // The nesting of a text no strict parser reads cannot be told: leave it.
             assert!(
@@ -271,7 +295,7 @@ fn round_trip(a: &Action) {
     }
     for reply in [
         line.clone(),
-        format!("Here it is:\n```json\n{line}\n```\nDone"),
+        format!("Here is my answer:\n```json\n{line}\n```\nDone"),
     ] {
         match parse_model_output(&reply) {
             Ok(p) => assert!(same(&p.action, a), "{reply}\n reads as {:?}", p.action),

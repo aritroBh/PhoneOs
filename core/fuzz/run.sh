@@ -41,7 +41,7 @@ logs="$(mktemp -d)"
 # Other names than cargo's: a build started meanwhile does not replace a running target.
 bins="$logs/bin"
 mkdir -p "$bins"
-for t in "${targets[@]}"; do
+for t in ${targets[@]+"${targets[@]}"}; do
     cp "${CARGO_TARGET_DIR:-target}/$triple/release/$t" "$bins/$t"
 done
 
@@ -49,12 +49,12 @@ one() {
     local t="$1" status=0
     mkdir -p "corpus/$t" "artifacts/$t" "seeds/$t"
     "$bins/$t" "corpus/$t" "seeds/$t" \
-        -max_total_time="$seconds" "${limits[@]}" -len_control=20 \
+        -max_total_time="$seconds" ${limits[@]+"${limits[@]}"} -len_control=20 \
         -print_final_stats=1 -artifact_prefix="artifacts/$t/" >"$logs/$t.log" 2>&1 || status=$?
     echo "$status" >"$logs/$t.status"
 }
 
-for t in "${targets[@]}"; do
+for t in ${targets[@]+"${targets[@]}"}; do
     while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do
         wait -n || true
     done
@@ -64,7 +64,7 @@ wait
 
 failed=0
 printf '%-14s %12s %10s %8s  %s\n' target executions per_second peak_mb result
-for t in "${targets[@]}"; do
+for t in ${targets[@]+"${targets[@]}"}; do
     stat() { sed -n "s/^stat::$1: *//p" "$logs/$t.log" | tail -1; }
     runs="$(stat number_of_executed_units)"
     speed="$(stat average_exec_per_sec)"
