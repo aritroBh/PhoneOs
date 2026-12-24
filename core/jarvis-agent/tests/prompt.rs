@@ -310,6 +310,10 @@ fn schema_accepts_every_example_exactly_once_and_rejects_junk() {
     for bad in [
         r#"{"action":"tap"}"#,
         r#"{"action":"tap","element":0}"#,
+        // Found by fuzzing: more than the parser reads as an element (and than the grammar
+        // writes) was allowed.
+        r#"{"action":"tap","element":100000}"#,
+        r#"{"action":"tap","element":17179869180}"#,
         r#"{"action":"tap","element":"3"}"#,
         r#"{"action":"fly"}"#,
         r#"{"action":"scroll","direction":"sideways"}"#,
