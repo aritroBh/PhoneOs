@@ -33,6 +33,11 @@ struct LaunchOptions {
     /// `-jarvis-voice-scripted-long` (with `-jarvis-playground`): voice uses `ScriptedVoice`'s
     /// ports with the wake word off; push to talk hears `ScriptedVoice.uiTestLongTranscript`.
     var voiceScriptedLong: Bool
+    /// The screen gallery's states (playground mode only).
+    var gallery: GalleryStates
+
+    /// The Playground tab is there (it takes the Workflows tab's place).
+    var showsPlayground: Bool { playground && !gallery.regularTabs }
 
     static let current = LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
 
@@ -46,6 +51,7 @@ struct LaunchOptions {
         seedRemoteDevice = arguments.contains("-jarvis-seed-remote-device")
         voiceScripted = arguments.contains("-jarvis-voice-scripted")
         voiceScriptedLong = arguments.contains("-jarvis-voice-scripted-long")
+        gallery = GalleryStates(arguments: arguments)
     }
 }
 
@@ -100,6 +106,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var viewerTimeline = CoreViewerTimeline.empty
     @Published private(set) var prompt: HumanPrompt?
     @Published private(set) var history: [TaskRecord] = []
+    /// Damaged files that were set aside and the owner has not seen the notice of.
+    @Published private(set) var setAsideNotices: [SetAsideNotices.Notice] = []
+    /// What cannot be saved now, in the owner's words.
+    @Published private(set) var storageProblems: [String] = []
     @Published private(set) var memory: MemorySnapshot = .empty
     @Published private(set) var runnerStatus: ConnectionStatus = .unknown
     /// Where Jarvis's own runner stands (`.unknown` while the text runner is chosen).
@@ -190,7 +200,6 @@ final class AppModel: ObservableObject {
     let workflows: WorkflowLibrary
     let paths: JarvisPaths
     private let settingsGate: SettingsGate
-    private let historyStore: TaskHistoryStore
     private let coreDeniedApps: [String]
     /// The in-memory transport of playground mode (the seeded device connects through it).
     private let memoryTransport = InMemoryRemoteTransport()
@@ -322,7 +331,9 @@ final class AppModel: ObservableObject {
         }
         let paths = JarvisPaths(directory: directory)
         self.paths = paths
+        paths.removeLeftovers()
         Self.seedSkills(launch, at: paths.skills)
+        launch.gallery.seed(paths)
         let settingsGate = SettingsGate(store: SettingsStore(fileURL: paths.settings))
         self.settingsGate = settingsGate
         // Jarvis's own runner hands its key over in the launch environment when it starts
@@ -341,7 +352,6 @@ final class AppModel: ObservableObject {
         }
         let ownRunner = JarvisRunnerClient(connector: NWRunnerConnector(), keySource: ownRunnerKeys, random: SecureRandomSource())
         self.ownRunner = ownRunner
-        self.historyStore = TaskHistoryStore(fileURL: paths.history)
         self.settings = settingsGate.settings
         // Playground mode backs the UI tests: lock polls and the lock watch run every
         // 0.5 s / 1 s and a lock wait ends after 20 s, so a wrong lock signal fails a test in
@@ -360,7 +370,9 @@ final class AppModel: ObservableObject {
             configuration: launch.playground
                 ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
                 : DriverConfiguration(),
-            demoLockedPolls: launch.playground && launch.demoLocked ? 12 : 0,
+            demoDelay: launch.gallery.demoDelay,
+            demoLockedPolls: launch.gallery.demoLockedPolls(startsLocked: launch.playground && launch.demoLocked),
+            demoPicture: launch.gallery.demoPicture,
             maxLockedWaitOverrideMs: launch.playground ? 20_000 : nil,
             // No key on this phone: the run does not start (never the text runner instead).
             jarvisRunner: { () -> (any PhoneRunner)? in
@@ -374,8 +386,9 @@ final class AppModel: ObservableObject {
         if launch.seedScheduledWorkflow { _ = try? workflowLibrary.save(WorkflowSeeds.scheduled) }
         self.workflows = workflowLibrary
         self.coreDeniedApps = (try? defaultPolicy().deniedApps) ?? []
-        self.history = historyStore.load()
+        // `center` first: it puts what an earlier launch did not live to finish into the history.
         center.observe { [weak self] event in self?.taskEvent(event) }
+        self.history = coordinator.ledger.records()
         refreshSkills()
         refreshWorkflows()
         // The brightness must come back even when the app is closed from the switcher.
@@ -410,10 +423,13 @@ final class AppModel: ObservableObject {
         if launch.playground && launch.seedRemoteDevice {
             settings.remoteControlEnabled = true
         }
+        if launch.gallery.demoPictures { settings.liveViewScreenshots = true }
         if settings.remoteControlEnabled { remote.setEnabled(true) }
         if let runnerKeyProblem { setupError = runnerKeyProblem }
         if launch.playground && launch.seedRemoteDevice { seedRemoteDevice() }
         refreshNotificationAccess()
+        // "Unlock to continue" of a run Jarvis did not live to finish: nothing continues.
+        if !launch.playground { Task { await UnlockNotifier().unlockWaitEnded() } }
         // The lock state at launch (the notifications only report changes): no answer is
         // read and nothing listens on a phone that launched locked.
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)
@@ -940,6 +956,7 @@ final class AppModel: ObservableObject {
 
     func checkSchedules() {
         scheduler.tick(at: LocalTime(date: Date()), runner: workflowRunner)
+        refreshStorage()
     }
 
     /// Minutes until `workflow` next runs on its schedule.
@@ -1334,13 +1351,29 @@ final class AppModel: ObservableObject {
     // MARK: - Data
 
     func refresh() async {
-        history = historyStore.load()
+        history = coordinator.ledger.records()
         memory = await coordinator.memorySnapshot()
         toolSpecs = await coordinator.toolSpecs()
         refreshSkills()
         refreshWorkflows()
         refreshPromotable(memoryJSON: await coordinator.memoryJSON())
         mirrorRemote()
+        refreshStorage()
+    }
+
+    /// What the owner should know about Jarvis's own files (`StorageCard`).
+    private func refreshStorage() {
+        let notices = SetAsideNotices(paths: paths).unseen()
+        if notices != setAsideNotices { setAsideNotices = notices }
+        let problems = coordinator.storageProblems + [scheduler.problem].compactMap { $0 }
+        if problems != storageProblems { storageProblems = problems }
+    }
+
+    /// "OK" on the notices about damaged files. One that cannot be saved comes back at the
+    /// next launch.
+    func acknowledgeSetAside() {
+        try? SetAsideNotices(paths: paths).markSeen(setAsideNotices)
+        setAsideNotices = []
     }
 
     func checkConnections() async {

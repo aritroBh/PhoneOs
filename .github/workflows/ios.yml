@@ -32,7 +32,8 @@ jobs:
     with:
       image: macos-26
       shard: app
-      # Every class except the probes, so a new test class runs without being listed anywhere.
+      # Every class except the probes (probes.yml) and the screen gallery (gallery.yml), so a
+      # new test class runs without being listed anywhere.
       tests: >-
         --skip-testing JarvisUITests/TreeFactProbe3Tests
         --skip-testing JarvisUITests/TreeFactProbeTests
@@ -40,3 +41,6 @@ jobs:
         --skip-testing JarvisUITests/TreeFactProbe3UIKitTests
         --skip-testing JarvisUITests/LockScreenProbeTests
         --skip-testing JarvisUITests/CredentialProbeTests
+        --skip-testing JarvisUITests/ScreenGalleryUITests
+        --skip-testing JarvisUITests/ScreenGalleryLargestTextUITests
+        --skip-testing JarvisUITests/ScreenGalleryBoldContrastUITests

@@ -403,16 +403,33 @@ for entry in json.load(open(manifest)):
     test = re.sub(r"[^A-Za-z0-9._-]+", "_", str(entry.get("testIdentifier", "unknown")))
     for att in entry.get("attachments", []):
         src = os.path.join(root, att.get("exportedFileName", ""))
-        if not os.path.isfile(src):
+        # The screen gallery's files go to its contact sheet instead.
+        if not os.path.isfile(src) or (att.get("suggestedHumanReadableName") or "").startswith(("gallery--", "checks--")):
             continue
         human = re.sub(r"[^A-Za-z0-9._-]+", "_", att.get("suggestedHumanReadableName") or att["exportedFileName"])
         dest_dir = os.path.join(root, "by-test", test)
         os.makedirs(dest_dir, exist_ok=True)
         shutil.copyfile(src, os.path.join(dest_dir, human))
 PY
+  # The screen gallery (when it ran): every picture on one page, with what the checks found.
+  python3 -I "$here/contact-sheet.py" "$qa/attachments" "$qa" || log "WARNING: no contact sheet"
   endgroup
 else
   log "WARNING: no result bundle at $result (the test run did not get far enough)"
+fi
+
+# The launch screen shows only until the app has drawn itself, too short for a UI test: take
+# pictures in a row while it starts. The first ones may still show the Home Screen.
+if [ -d "$qa/gallery" ]; then
+  group "launch screen"
+  xcrun simctl terminate "$udid" dev.jarvis.app >/dev/null 2>&1 || true
+  xcrun simctl launch "$udid" dev.jarvis.app -jarvis-playground -jarvis-reset -jarvis-regular-tabs >/dev/null 2>&1 &
+  launch_pid=$!
+  for n in 1 2 3 4 5 6; do
+    xcrun simctl io "$udid" screenshot "$qa/gallery/launch.$n.png" >/dev/null 2>&1 || true
+  done
+  wait "$launch_pid" || log "WARNING: the app did not start for the launch pictures"
+  endgroup
 fi
 
 # ---------------------------------------------------------------- 6. summary

@@ -34,6 +34,15 @@ public struct ScheduledFire: Sendable, Equatable {
 /// ended before the workflow was last saved or switched on is not caught up. While
 /// something else runs, a due workflow waits for the next check (inside the window).
 ///
+/// A clock that ran ahead does not block a schedule either: a recorded minute more than a day
+/// from now has not been, so it counts as fired up to now and the next ones run as usual
+/// (`believedAheadMinutes`). The local slot stays, whatever the clock said when it fired. A
+/// workflow "saved" later than now is not caught up, and runs at its minute.
+///
+/// A fire is on the disk before the workflow starts. When it cannot be written (a full disk)
+/// the workflow waits, inside its window, and `problem` says why: started without a record it
+/// would run a second time if Jarvis were closed and opened again.
+///
 /// Daylight saving: the catch-up window is real time. When the clocks go forward inside
 /// the window, the window on the wall clock is widened by the skipped minutes, so a
 /// schedule in the skipped hour (02:30 on the night 02:00 becomes 03:00) fires once, at the
@@ -48,7 +57,13 @@ public final class WorkflowScheduler: Sendable {
     public let library: WorkflowLibrary
     public let catchUpMinutes: UInt32
     private let stateURL: URL?
+    private let files: any FileLayer
     private let now: @Sendable () -> Date
+
+    /// How far ahead of now a recorded minute is still believed: a day. Neither time zones nor
+    /// daylight saving move the UTC minute, but an ordinary correction of the clock does, and
+    /// a minute that fired must not fire again after one.
+    private static let believedAheadMinutes: Int64 = 1_440
 
     private struct State: Codable {
         /// Workflow id → the last scheduled minute that fired.
@@ -75,6 +90,16 @@ public final class WorkflowScheduler: Sendable {
             firedThrough = try c.decodeIfPresent(Int64.self, forKey: .firedThrough)
         }
 
+        /// Takes back what a clock that ran ahead left: a minute more than
+        /// `believedAheadMinutes` from `now` counts as fired at `now` instead, so nothing that
+        /// ran minutes ago runs again and the workflow is not blocked until that day comes.
+        /// Returns whether anything changed.
+        mutating func correct(now: Int64) -> Bool {
+            let ahead = fired.filter { $0.value > now + believedAheadMinutes }
+            for id in ahead.keys { fired[id] = now }
+            return !ahead.isEmpty
+        }
+
         /// Records `fire` as the latest of its workflow (an older minute changes nothing).
         mutating func mark(_ id: String, minute: Int64, slot: Int64?) {
             if let last = fired[id], last > minute { return }
@@ -89,14 +114,22 @@ public final class WorkflowScheduler: Sendable {
         /// Marked while the file could not be read; merged in once it can.
         var pending = State()
         var issue: String?
+        /// The record could not be saved the last time a workflow was due.
+        var unsaved: String?
     }
 
     private let guarded: Mutex<Guarded>
 
-    public init(library: WorkflowLibrary, stateURL: URL? = nil, catchUpMinutes: UInt32 = 15,
-                now: @escaping @Sendable () -> Date = Date.init) {
+    public convenience init(library: WorkflowLibrary, stateURL: URL? = nil, catchUpMinutes: UInt32 = 15,
+                            now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(library: library, stateURL: stateURL, catchUpMinutes: catchUpMinutes, files: DiskFiles(), now: now)
+    }
+
+    init(library: WorkflowLibrary, stateURL: URL?, catchUpMinutes: UInt32 = 15, files: any FileLayer,
+         now: @escaping @Sendable () -> Date = Date.init) {
         self.library = library
         self.stateURL = stateURL
+        self.files = files
         self.catchUpMinutes = max(1, catchUpMinutes)
         self.now = now
         var g = Guarded()
@@ -108,12 +141,15 @@ public final class WorkflowScheduler: Sendable {
     /// Why the schedule state could not be used as it was (unreadable now, or set aside).
     public var loadIssue: String? { guarded.withLock { $0.issue } }
 
+    /// Why scheduled workflows wait now, in the owner's words; `nil` when they do not.
+    public var problem: String? { guarded.withLock { $0.unsaved ?? ($0.state == nil ? $0.issue : nil) } }
+
     /// Reads the state file when it has not been read yet (called under the lock).
     private func loadIfNeeded(_ g: inout Guarded) {
         guard g.state == nil, let stateURL else { return }
         var loaded: State
         var write = false
-        switch StoredFile.read(stateURL, now: now, decode: { try JSONDecoder().decode(State.self, from: $0) }) {
+        switch StoredFile.read(stateURL, files: files, now: now, decode: { try JSONDecoder().decode(State.self, from: $0) }) {
         case .loaded(let state):
             loaded = state
             g.issue = nil
@@ -137,13 +173,23 @@ public final class WorkflowScheduler: Sendable {
         if !g.pending.fired.isEmpty { write = true }
         g.pending = State()
         g.state = loaded
-        if write { persist(loaded) }
+        if write { try? persist(loaded) }
     }
 
     /// The scheduled minutes due at `time` that have not fired, ordered by workflow id.
     /// Empty while the state file cannot be read.
     public func due(at time: LocalTime) -> [ScheduledFire] {
-        guard let state = guarded.withLock({ g -> State? in loadIfNeeded(&g); return g.state }) else { return [] }
+        let current = guarded.withLock { g -> State? in
+            loadIfNeeded(&g)
+            guard var state = g.state else { return nil }
+            if state.correct(now: time.epochMinute) {
+                g.state = state
+                // Not written: the next launch corrects it again.
+                try? persist(state)
+            }
+            return state
+        }
+        guard let state = current else { return [] }
         let candidates = library.due(at: time, windowMinutes: wallWindow(at: time))
         return candidates.compactMap { workflow in
             guard case .schedule(let schedule) = workflow.trigger,
@@ -154,9 +200,16 @@ public final class WorkflowScheduler: Sendable {
             if let last = state.fired[workflow.id], last >= minute { return nil }
             // The same local date and minute fired already (clocks went back, flew west).
             if let lastSlot = state.firedSlot[workflow.id], lastSlot == slot { return nil }
-            if let through = state.firedThrough, through >= minute { return nil }
-            // Saved or switched on after that minute ended: not a missed run.
-            if Int64(clamping: workflow.updatedMs) >= (minute + 1) * 60_000 { return nil }
+            if let through = state.firedThrough, through >= minute,
+               through <= time.epochMinute + Self.believedAheadMinutes { return nil }
+            // Saved or switched on after that minute ended: not a missed run. "Saved" later
+            // than now is a clock that ran ahead then: no telling, so only the minute itself.
+            let savedMs = Int64(clamping: workflow.updatedMs)
+            if savedMs >= (time.epochMinute + 1) * 60_000 {
+                if since != 0 { return nil }
+            } else if savedMs >= (minute + 1) * 60_000 {
+                return nil
+            }
             return ScheduledFire(workflow: workflow, scheduledMinute: minute, localSlot: slot)
         }
     }
@@ -171,50 +224,53 @@ public final class WorkflowScheduler: Sendable {
         return skipped > 0 ? catchUpMinutes + UInt32(skipped) : catchUpMinutes
     }
 
-    /// Remembers that `fire` ran (or must not be retried). While the state file cannot be
-    /// read it is kept in memory and merged into the file once it can be read.
-    /// Entries of workflows that no longer exist are dropped (never by age).
-    public func markFired(_ fire: ScheduledFire) {
+    /// Remembers that `fire` ran (or must not be retried) and returns whether that is on the
+    /// disk. When it cannot be written nothing is remembered, and `problem` says so. While the
+    /// state file cannot be read it is kept in memory and merged into the file once it can be
+    /// read. Entries of workflows that no longer exist are dropped (never by age).
+    @discardableResult
+    public func markFired(_ fire: ScheduledFire) -> Bool {
         // Read before taking this scheduler's lock (the library has its own).
         let existing = Set(library.workflows.map(\.id))
-        let snapshot = guarded.withLock { g -> State? in
+        return guarded.withLock { g -> Bool in
             loadIfNeeded(&g)
             guard var s = g.state else {
                 g.pending.mark(fire.workflow.id, minute: fire.scheduledMinute, slot: fire.localSlot)
-                return nil
+                return false
             }
             s.mark(fire.workflow.id, minute: fire.scheduledMinute, slot: fire.localSlot)
             let keep = existing.union([fire.workflow.id])
             s.fired = s.fired.filter { keep.contains($0.key) }
             s.firedSlot = s.firedSlot.filter { keep.contains($0.key) }
+            do {
+                try persist(s)
+            } catch {
+                g.unsaved = "Scheduled workflows are on hold: Jarvis cannot save which of them ran "
+                    + "(\(StoredFile.describe(error))), and could run one twice."
+                return false
+            }
+            g.unsaved = nil
             g.state = s
-            return s
+            return true
         }
-        if let snapshot { persist(snapshot) }
     }
 
-    private func persist(_ state: State) {
-        guard let stateURL, let data = try? JSONEncoder().encode(state) else { return }
-        try? StoredFile.write(data, to: stateURL)
+    private func persist(_ state: State) throws {
+        guard let stateURL else { return }
+        try StoredFile.write(try JSONEncoder().encode(state), to: stateURL, files: files)
     }
 
-    /// Starts the first due workflow that can start now. A workflow refused because
-    /// something else runs is tried again at the next check; one that cannot run at all
-    /// (removed, invalid) is marked so it is not retried. Returns the id started, if any.
+    /// Starts the first due workflow that can start now. A workflow that cannot start because
+    /// something else runs, the rules cannot be used or its run cannot be recorded is tried
+    /// again at the next check; one that cannot run at all (removed, invalid) is marked so it
+    /// is not retried. Returns the id started, if any.
     @MainActor
     @discardableResult
     public func tick(at time: LocalTime, runner: WorkflowRunner) -> String? {
         for fire in due(at: time) {
-            switch runner.start(id: fire.workflow.id, origin: .owner) {
-            case .success:
-                markFired(fire)
-                return fire.workflow.id
-            case .failure(.alreadyRunning), .failure(.busy), .failure(.settingsUnavailable):
-                // Tried again at the next check, inside the window.
-                return nil
-            case .failure(.notFound), .failure(.core):
-                markFired(fire)
-            }
+            // Tried again at the next check, inside the window.
+            guard runner.blocked == nil, markFired(fire) else { return nil }
+            if case .success = runner.start(id: fire.workflow.id, origin: .owner) { return fire.workflow.id }
         }
         return nil
     }
