@@ -28,7 +28,7 @@ struct BackupRestoreTests {
         try phones.old.fill(21)
         let empty = new.everything
         #expect(restore.step == .opening)
-        await restore.open(.success(try await phones.old.backup()))
+        await restore.open(.success(try await phones.old.backup(protection: .passphrase(BackupPhone.passphrase))))
         #expect(restore.step == .passphrase && restore.problem == nil)
         await restore.unlock("not the passphrase")
         #expect(restore.step == .passphrase && restore.problem == BackupProblem.file(.WrongPassphrase).message && !restore.isUnlocking)
@@ -55,7 +55,7 @@ struct BackupRestoreTests {
         let phones = Phones()
         defer { phones.cleanUp() }
         try phones.old.fill(22)
-        await phones.restore.open(.success(try await phones.old.backup(protection: .none)))
+        await phones.restore.open(.success(try await phones.old.backup()))
         _ = try preview(phones.restore)
 
         let good = try await phones.old.backup()
@@ -82,11 +82,13 @@ struct BackupRestoreTests {
         var bold = old.gate.settings
         bold.relaxedCategories = [.delete]
         try old.gate.save(bold)
-        await restore.open(.success(try await old.backup(protection: .none)))
+        await restore.open(.success(try await old.backup()))
         restore.choice.loosened = ["asks.delete"]
         restore.choice.routines = true
         restore.choice.pastTasks = false
-        try new.skills.save(SkillDraft(name: "Written meanwhile", triggers: ["meanwhile"], instructions: "x"))
+        // The owner writes a skill of the same name meanwhile: the file's no longer arrives.
+        let name = try #require(old.skills.skills.first).name
+        try new.skills.save(SkillDraft(name: name, triggers: ["meanwhile"], instructions: "The phone's."))
         let before = new.everything
         restore.restore()
         #expect(new.everything == before && phones.changed == 0)
@@ -94,7 +96,8 @@ struct BackupRestoreTests {
         #expect(restore.choice.loosened.isEmpty && !restore.choice.routines && !restore.choice.pastTasks && restore.choice.skills)
         restore.restore()
         guard case .done = restore.step else { throw WrongStep(step: "\(restore.step)") }
-        #expect(!new.gate.settings.relaxedCategories.contains(.delete) && new.skills.skills.count > 1)
+        #expect(!new.gate.settings.relaxedCategories.contains(.delete) && new.skills.skills.count == old.skills.skills.count)
+        #expect(new.skills.skills.first { $0.name == name }?.instructions == "The phone's.")
     }
 
     @Test("while a task runs, or when a save fails, nothing happens and it can be tried again")
@@ -103,7 +106,7 @@ struct BackupRestoreTests {
         defer { phones.cleanUp() }
         let (new, restore) = (phones.new, phones.restore)
         try phones.old.fill(24)
-        await restore.open(.success(try await phones.old.backup(protection: .none)))
+        await restore.open(.success(try await phones.old.backup()))
         let shown = try preview(restore)
         new.busy = true
         restore.restore()
@@ -124,7 +127,7 @@ struct BackupRestoreTests {
         let phones = Phones()
         defer { phones.cleanUp() }
         try phones.old.write(BackupPhone.memory(routines: 2, seed: 1), to: phones.old.paths.memory)
-        await phones.restore.open(.success(try await phones.old.backup(protection: .none)))
+        await phones.restore.open(.success(try await phones.old.backup()))
         let preview = try preview(phones.restore)
         #expect(preview.changesSomething && !preview.changesSomething(phones.restore.choice), "only routines, and they are off")
         phones.restore.choice.routines = true

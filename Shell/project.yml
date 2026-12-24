@@ -109,6 +109,25 @@ targets:
         NSUserTrackingUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         # Sign-in probes (Playground, App/Jarvis/Playground/CredentialFixtures.swift).
         NSFaceIDUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
+        # The owner's backup file (Sources/JarvisKit/Backup/BackupFile.swift; a test compares the
+        # identifier and the ending): "Open in Jarvis" in Files, Mail and other apps. The
+        # identifier is not made from the bundle id: under a new signing account that is another
+        # one, and two Jarvis on one phone must mean the same type. Opened in place: iOS then
+        # leaves no copy of the file in Jarvis's inbox.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.jarvis-phone-agent.backup
+            UTTypeDescription: Jarvis backup
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - jarvisbackup
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Jarvis backup
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - app.jarvis-phone-agent.backup
+        LSSupportsOpeningDocumentsInPlace: true
         # [on-device model] keys
         # A task goes on while another app is in front (Sources/JarvisKit/Background): Jarvis
         # plays silence then, and only then. The Live Activity shows the run; no push.

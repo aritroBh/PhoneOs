@@ -7,7 +7,7 @@ public enum BackupFile {
     /// The file type's identifier (`UTExportedTypeDeclarations` in project.yml; a test compares
     /// them). It is not made from the bundle id: a new signing account changes that, and Jarvis
     /// then still has to know its own files.
-    public static let typeIdentifier = "dev.jarvis.backup"
+    public static let typeIdentifier = "app.jarvis-phone-agent.backup"
     public static let fileExtension = "jarvisbackup"
 
     /// "Jarvis 2026-12-24.jarvisbackup", in the same digits and calendar on every phone.
@@ -39,6 +39,24 @@ public enum BackupFile {
         } catch {
             throw .storage(StoredFile.describe(error))
         }
+    }
+
+    /// Whether the file system already says that a file is longer than any backup. Known before
+    /// a file in iCloud Drive is fetched for reading; `read` counts for itself.
+    public static func isTooLarge(_ url: URL) -> Bool {
+        guard let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return false }
+        return bytes > Int(clamping: backupMaxFileBytes())
+    }
+
+    /// Removes the copy iOS made for Jarvis when another app handed a file over: it lies in a
+    /// folder of Jarvis's own whose name ends with "Inbox". A file anywhere else is somebody's
+    /// and stays.
+    public static func removeHandedOver(_ url: URL, home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)) {
+        let file = url.resolvingSymlinksInPath().standardizedFileURL
+        let folder = file.deletingLastPathComponent()
+        let own = home.resolvingSymlinksInPath().standardizedFileURL.path
+        guard folder.lastPathComponent.hasSuffix("Inbox"), folder.path.hasPrefix(own.hasSuffix("/") ? own : own + "/") else { return }
+        try? FileManager.default.removeItem(at: file)
     }
 
     // MARK: - The copy for the share sheet

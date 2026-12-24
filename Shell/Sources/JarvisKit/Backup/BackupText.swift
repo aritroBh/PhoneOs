@@ -12,14 +12,20 @@ public enum BackupText {
     public static let beforeNewAccount: SetupText =
         "Before you sign Jarvis with another Apple ID, make a backup. To iOS it is a new app then, and it starts without your skills, workflows, learned routines, rules and past tasks."
 
-    /// What is never in the file, and why.
-    public static let notInFile: [(what: SetupText, why: SetupText)] = [
-        ("Which apps you allowed", "Jarvis asks again the first time it acts in an app. Only a touch on the phone it runs on says yes."),
-        ("Paired devices and keys", "The runner and your other devices are connected anew."),
-        ("Remote control", "It opens the phone to your network, so you switch it on yourself."),
-        ("The model, and the addresses of a model or runner on a computer", "They belong to this phone and this network."),
-        ("Passwords, codes and card numbers", "A skill, workflow or routine that seems to hold one is left out."),
-        ("Pictures of the screen", "Jarvis never stores them."),
+    /// Something that is never in the file, and why.
+    public struct Absent: Sendable, Hashable {
+        public let what: SetupText
+        public let why: SetupText
+    }
+
+    public static let notInFile = [
+        Absent(what: "Which apps you allowed",
+               why: "Jarvis asks again the first time it acts in an app. Only a touch on the phone it runs on says yes."),
+        Absent(what: "Paired devices and keys", why: "The runner and your other devices are connected anew."),
+        Absent(what: "Remote control", why: "It opens the phone to your network, so you switch it on yourself."),
+        Absent(what: "The model, and the addresses of a model or runner on a computer", why: "They belong to this phone and this network."),
+        Absent(what: "Passwords, codes and card numbers", why: "A skill, workflow or routine that seems to hold one is left out."),
+        Absent(what: "Pictures of the screen", why: "Jarvis never stores them."),
     ]
 
     /// Under the two passphrase fields.

@@ -80,6 +80,14 @@ struct ControlView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.model")
+                        RowDivider()
+                        NavigationLink {
+                            BackupView()
+                        } label: {
+                            NavRow(icon: .backup, title: "Backup", detail: "Make one, restore one")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.backup")
                         // [native tools] row
                         // [setup] row
                         // [voice background] row

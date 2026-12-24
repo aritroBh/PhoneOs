@@ -204,6 +204,14 @@ final class AppModel: ObservableObject {
     var modelTrial: Task<Void, Never>?
     var memoryWarningObserver: NSObjectProtocol?
 
+    // Backups (AppModel+Backup.swift)
+    private(set) lazy var backups = BackupService(
+        coordinator: coordinator, settings: settingsGate, skills: skills, workflows: workflows, random: SecureRandomSource(),
+        appVersion: AppModel.version, isBusy: { [weak self] in self?.center.isBusy ?? true }
+    )
+    /// A backup another app handed over, until a screen shows it.
+    @Published var openedBackup: BackupRestore?
+
     // Background running, the Live Activity, the controls (AppModel+Background.swift)
     /// The one audio session: voice and what keeps Jarvis awake share it.
     private(set) lazy var audioSession = AppModel.makeAudioSession(launch)
@@ -473,6 +481,7 @@ final class AppModel: ObservableObject {
         Task { [weak self] in await self?.voice.start() }
         startPhoneModels()
         startBackground()
+        startBackups()
         // [native tools] start
         // [setup] start
         // [voice background] start
@@ -1356,18 +1365,27 @@ final class AppModel: ObservableObject {
     /// Reads the rules again while they could not be read (the app became active, or
     /// protected data became available after the first unlock).
     func reloadSettings() {
-        if settingsGate.refresh() {
-            let loaded = settingsGate.settings
-            if settings != loaded { settings = loaded }
-            // Remote control follows the rules file both ways.
-            if settings.remoteControlEnabled != remote.isOn {
-                remote.setEnabled(settings.remoteControlEnabled)
-                mirrorRemote()
-            }
-            away.applySaved(acknowledged: settings.awayAcknowledged, proximity: settings.awayProximity)
-        }
+        if settingsGate.refresh() { takeSettings() }
         if [skills.reloadIfBlocked(), workflows.reloadIfBlocked()].contains(true) { refreshSkills(); refreshWorkflows() }
         mirrorSettingsProblem()
+    }
+
+    /// A restored backup has replaced the rules file, and the gate has read it.
+    func settingsReplaced() {
+        takeSettings()
+        mirrorSettingsProblem()
+    }
+
+    /// What the gate has read becomes what the app works with.
+    private func takeSettings() {
+        let loaded = settingsGate.settings
+        if settings != loaded { settings = loaded }
+        // Remote control follows the rules file both ways.
+        if settings.remoteControlEnabled != remote.isOn {
+            remote.setEnabled(settings.remoteControlEnabled)
+            mirrorRemote()
+        }
+        away.applySaved(acknowledged: settings.awayAcknowledged, proximity: settings.awayProximity)
     }
 
     /// "I have reviewed my rules" after a damaged rules file was set aside.

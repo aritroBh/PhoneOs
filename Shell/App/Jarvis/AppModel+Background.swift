@@ -127,9 +127,10 @@ extension AppModel {
         }
     }
 
-    /// The widget's link; anything else is not ours and does nothing.
+    /// The widget's link, or a backup another app hands over; anything else is not ours and
+    /// does nothing.
     func opened(url: URL) {
-        if let entry = AskEntry(url: url) { open(entry) }
+        if url.isFileURL { openBackup(url) } else if let entry = AskEntry(url: url) { open(entry) }
     }
 
     private func open(_ entry: AskEntry) {

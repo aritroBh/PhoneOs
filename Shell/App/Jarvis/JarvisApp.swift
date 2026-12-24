@@ -98,6 +98,7 @@ struct RootView: View {
             model.voiceSceneChanged(phase)
         }
         .modifier(BackgroundScene(tab: $tab))
+        .modifier(OpenedBackupScene())
         // [native tools] scene
         // [setup] scene
         // [voice background] scene

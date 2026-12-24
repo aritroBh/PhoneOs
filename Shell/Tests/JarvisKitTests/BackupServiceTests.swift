@@ -12,7 +12,8 @@ struct BackupServiceTests {
         defer { old.cleanUp(); new.cleanUp() }
         try old.fill(UInt64(seed))
         let before = old.everything
-        let result = try await new.restore(try await old.backup(), BackupChoice.all)
+        let data = try await old.backup(protection: seed > 2 ? .none : .passphrase(BackupPhone.passphrase))
+        let result = try await new.restore(data, BackupChoice.all)
         #expect(old.everything == before, "making a backup changes nothing")
 
         #expect(new.skills.skills.map(\.name) == old.skills.skills.map(\.name))
@@ -164,7 +165,7 @@ struct BackupServiceTests {
         try old.fill(9)
         try new.fill(10)
         let before = new.everything
-        let good = try await old.backup()
+        let good = try await old.backup(protection: .passphrase(BackupPhone.passphrase))
         func problem(_ data: Data, _ passphrase: String? = BackupPhone.passphrase) async -> BackupProblem? {
             do { _ = try await new.service.open(data, passphrase: passphrase); return nil } catch { return error }
         }

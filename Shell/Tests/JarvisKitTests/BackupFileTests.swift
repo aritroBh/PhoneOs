@@ -73,6 +73,20 @@ struct BackupFileTests {
         #expect(BackupFile.name(for: newYear, timeZone: try #require(TimeZone(identifier: "America/New_York"))) == "Jarvis 2026-12-31.jarvisbackup")
     }
 
+    @Test("iOS is told of the same type and ending, and opens such files in Jarvis")
+    func declared() throws {
+        let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let lines = try String(contentsOf: shell.appendingPathComponent("project.yml"), encoding: .utf8)
+            .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.hasPrefix("#") }
+        let declaration = try #require(lines.firstIndex(of: "UTExportedTypeDeclarations:"))
+        let documents = try #require(lines.firstIndex(of: "CFBundleDocumentTypes:"))
+        #expect(declaration < documents)
+        #expect(lines[declaration..<documents].contains("- UTTypeIdentifier: \(BackupFile.typeIdentifier)"))
+        #expect(lines[declaration..<documents].contains("- \(BackupFile.fileExtension)"))
+        #expect(lines[documents...].prefix(5).contains("- \(BackupFile.typeIdentifier)"))
+        #expect(lines.contains("LSSupportsOpeningDocumentsInPlace: true"))
+    }
+
     @Test("a file is read up to the limit and not further")
     func reading() throws {
         let dir = scratchDirectory("backup-file")
@@ -91,6 +105,45 @@ struct BackupFileTests {
         #expect(throws: BackupProblem.file(.TooLarge)) { try BackupFile.read(url) }
         #expect(throws: BackupProblem.self) { try BackupFile.read(dir.appendingPathComponent("none")) }
         #expect(throws: BackupProblem.self) { try BackupFile.read(dir) }
+    }
+
+    @Test("a file that is too long is known by its length alone")
+    func length() throws {
+        let dir = scratchDirectory("backup-length")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("a.jarvisbackup")
+        for (length, tooLarge) in [(0, false), (UInt64(backupMaxFileBytes()), false), (UInt64(backupMaxFileBytes()) + 1, true)] {
+            try Data().write(to: url)
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.truncate(atOffset: length)
+            try handle.close()
+            #expect(BackupFile.isTooLarge(URL(fileURLWithPath: url.path)) == tooLarge, "\(length)")
+        }
+        #expect(!BackupFile.isTooLarge(dir.appendingPathComponent("none")))
+    }
+
+    @Test("of a file another app handed over only iOS's copy in Jarvis's own inbox is removed")
+    func inbox() throws {
+        let home = scratchDirectory("backup-home"), elsewhere = scratchDirectory("backup-else")
+        defer { for dir in [home, elsewhere] { try? FileManager.default.removeItem(at: dir) } }
+        func file(_ path: String, in dir: URL) throws -> URL {
+            let url = dir.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+            return url
+        }
+        func isThere(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+        let copies = [try file("Documents/Inbox/a.jarvisbackup", in: home), try file("tmp/dev.jarvis-Inbox/a b.jarvisbackup", in: home)]
+        let others = [try file("Documents/a.jarvisbackup", in: home), try file("Inbox/a.jarvisbackup", in: elsewhere),
+                      try file("Documents/Inbox/deeper/a.jarvisbackup", in: home)]
+        // A link in the inbox does not stand for what it points to.
+        let link = home.appendingPathComponent("Documents/Inbox/link.jarvisbackup")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: others[0])
+        for url in copies + others + [link] { BackupFile.removeHandedOver(url, home: home) }
+        #expect(!copies.contains(where: isThere) && others.allSatisfy(isThere))
+        BackupFile.removeHandedOver(home.appendingPathComponent("Documents/../../\(elsewhere.lastPathComponent)/Inbox/a.jarvisbackup"), home: home)
+        #expect(others.allSatisfy(isThere))
     }
 
     @Test("the copy for the share sheet is one file, and goes")

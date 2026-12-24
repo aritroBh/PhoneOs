@@ -142,8 +142,9 @@ final class BackupPhone {
 
     var history: [TaskRecord] { coordinator.ledger.store.load() }
 
-    /// A backup of this phone.
-    func backup(pastTasks: Bool = true, protection: BackupProtection = .passphrase(BackupPhone.passphrase)) async throws -> Data {
+    /// A backup of this phone. Without a passphrase unless the test is about one: a key costs a
+    /// quarter of a second of processor time on purpose, and other suites run beside these.
+    func backup(pastTasks: Bool = true, protection: BackupProtection = .none) async throws -> Data {
         try await service.make(protection: protection, pastTasks: pastTasks)
     }
 
