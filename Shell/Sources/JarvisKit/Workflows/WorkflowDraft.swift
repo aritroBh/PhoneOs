@@ -29,6 +29,15 @@ public struct WorkflowDraft: Sendable, Equatable {
                   onFailure: workflow.onFailure)
     }
 
+    /// The workflow for the form. Values that a step's skill no longer asks for are left out:
+    /// the form has no field to clear them in, and the step would fail on them.
+    public init(workflow: Workflow, skills: [Skill]) {
+        self.init(workflow: workflow)
+        for index in steps.indices {
+            if let skill = skills.first(where: { $0.id == steps[index].skillId }) { steps[index].choose(skill) }
+        }
+    }
+
     /// Moves the step at `index` up (`offset` -1) or down (+1); out of range does nothing.
     public mutating func moveStep(at index: Int, by offset: Int) {
         let target = index + offset
@@ -37,6 +46,20 @@ public struct WorkflowDraft: Sendable, Equatable {
     }
 
     public var coreSteps: [Step] { steps.map(\.core) }
+
+    /// The draft without values that a step's skill does not take. The form keeps what was
+    /// typed for another skill (the owner may go back to it) and shows no field for it; a
+    /// {slot} may also have gone from the skill since. Saved, such a value fails the step every
+    /// time. The values for a skill that is not there stay: nothing says that they are wrong.
+    func withKnownValues(of skills: [Skill]) -> WorkflowDraft {
+        var draft = self
+        for i in draft.steps.indices where draft.steps[i].kind == .runSkill {
+            guard let skill = skills.first(where: { $0.id == draft.steps[i].skillId }) else { continue }
+            let names = Set(skill.params.map(\.name))
+            draft.steps[i].args = draft.steps[i].args.filter { names.contains($0.key) }
+        }
+        return draft
+    }
 }
 
 /// The trigger part of the form: every kind's fields are kept while the owner switches kinds.
@@ -239,6 +262,12 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
                 conditionText = t
             }
         }
+    }
+
+    /// The step runs `skill`. Only the values this skill asks for stay.
+    public mutating func choose(_ skill: Skill) {
+        skillId = skill.id
+        args = args.filter { value in skill.params.contains { $0.name == value.key } }
     }
 
     /// Equality ignores the row identity.

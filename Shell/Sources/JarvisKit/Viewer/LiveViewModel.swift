@@ -45,8 +45,12 @@ public final class LiveViewModel: Sendable {
 
     /// An empty Live view (`framesEnabled`: the driver keeps real-screen frames for this run,
     /// so unlocked screens name a frame key).
-    public convenience init(framesEnabled: Bool = false) {
-        let config = CoreViewerConfig(maxSteps: Self.maxSteps, framesEnabled: framesEnabled, knownApps: Self.knownApps)
+    /// `ownApps`: Jarvis's own bundle ids while the run does not drive Jarvis itself: such a
+    /// screen is empty here, as it is for the model. `rules`: the run's rules; the screen of an
+    /// app they deny is empty too (`nil`: the core's own, which deny Passwords and Wallet).
+    public convenience init(framesEnabled: Bool = false, ownApps: [String] = [], rules: Policy? = nil) {
+        let config = CoreViewerConfig(maxSteps: Self.maxSteps, framesEnabled: framesEnabled, knownApps: Self.knownApps,
+                                      ownApps: ownApps, rules: rules)
         self.init(viewer: try? JarvisViewer(config: config))
     }
 

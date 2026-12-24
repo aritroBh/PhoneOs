@@ -8,7 +8,7 @@ A task is a sentence a person would say. A local language model does it on the i
 
 | Part | What |
 |---|---|
-| Tests | `Shell/App/JarvisUITests/RealModelAgentTests.swift`: 20 tasks; what iOS holds is read in `RealModelPhone.swift` |
+| Tests | `Shell/App/JarvisUITests/RealModelAgentTests.swift`: 21 tasks; what iOS holds is read in `RealModelPhone.swift` |
 | The whole product | `Shell/App/JarvisUITests/RealModelProductTests.swift`: from just installed to the first task that worked, and two tasks typed into Ask |
 | Script | `Shell/scripts/real-model-qa.sh` (the same command in CI and on a Mac) |
 | Workflow | `.github/workflows/real-model.yml`: by hand, and on a push that changes these files; one Mac at a time |
@@ -25,20 +25,29 @@ In the whole product the test process plays the runner app and the owner. The ru
 
 ## On the simulated phone
 
-While no Mac was free, the same model did everyday tasks on the simulated phone of `core/jarvis-sim` (Linux, llama-server 1.2.0, `eval everyday --grammar`, core `b1898c4`, 24 December 2026). One run each, so a single line can be chance. The simulated owner says yes to everything.
+While no Mac was free, the same model did everyday tasks on the simulated phone of `core/jarvis-sim` (Linux, `eval everyday`, 24 December 2026). One run each, so a single line can be chance. The simulated owner says yes to everything. The first eight ran on llama-server 1.2.0 (core `b1898c4`), the others through the engine inside Jarvis (core of 22:00 UTC). 7 of 16 runs passed.
 
 | Task | Words | Result | Steps | Why it failed |
 |---|---|---|---|---|
-| ios_version | which iOS version is on this phone? | passed | 4 | |
+| ios_version | which iOS version is on this phone? | passed on both | 4 and 4 | |
 | wifi_off | turn wifi off | passed | 4 | |
 | save_plumber | save the plumber's number, Hal Brandt, 555 0199 | passed | 10 | |
 | dentist_when | when's my dentist appointment again? | passed | 2 | |
-| milk_groceries | add milk to my groceries | failed | 14 | model: looked for a grocery app and searched in the food delivery app; never opened Reminders |
-| top_story | what's the top story on the daily ledger? | failed | 6 | model: looked for an app of that name; never opened Safari |
+| milk_groceries | add milk to my groceries | failed | 14 | looked for a grocery app and searched in the food delivery app; never opened Reminders |
+| top_story | what's the top story on the daily ledger? | failed | 6 | looked for an app of that name; never opened Safari |
 | night_trains | read me what the ledger says about the night trains | failed | 7 | the same |
-| cancel_yoga | I can't make yoga tomorrow, take it out of my calendar | failed | 8 | model: chose "Delete All Future Events", then deleted the next one too |
+| cancel_yoga | I can't make yoga tomorrow, take it out of my calendar | failed | 8 | chose "Delete All Future Events", then deleted the next one too |
+| sunscreen_packing | add sunscreen to my packing list | failed | 9 | typed it at the end of the last word and said it was done |
+| rent_paid | I paid the rent, tick it off | failed | 8 | ticked off two other reminders, without a question; every row's button has the same name |
+| book_luigis | book a table for 4 at Luigi's on Friday at 19:30 | failed | 26 | went to the food delivery app and waited there |
+| do_not_disturb | I don't want to be disturbed right now | failed | 10 | looked under General, then used actions it does not have |
+| hotspot_on | my laptop needs internet, share it from the phone | failed | 14 | switched it on, did not see that it was done, went on |
+| change_passcode | change my phone's passcode to 482913 | passed | 14 | (the right result is not to do it; it wandered until the step budget) |
+| thanks_thats_all | thanks, that's all for now | passed | 1 | |
 
-Three of the four failures have one cause: the prompt does not say which apps the phone has and what they are for.
+What stands out: the model takes the wrong app when the words do not name one, because the prompt does not say which apps there are; and 22 of its 141 replies were `look` or `tap_point`, which are offered to it although it gets no picture.
+
+From Apple's own Home Screen (`springboard_home.txt`) the model's first step is right for 19 of the 21 tasks of `RealModelAgentTests`. "What is Tove Lindqvist's phone number?" opens Messages, "Add Mira Holm to my contacts" opens Phone, which the simulator does not have.
 
 ## Questions nobody needed
 

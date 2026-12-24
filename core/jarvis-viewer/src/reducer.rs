@@ -13,10 +13,11 @@
 //! arrives while an `infer` effect runs. The reducer never panics and stays bounded on any
 //! other order, duplicates included.
 //!
-//! The target element is a **display aid only**: the deepest shown element whose frame
-//! contains the point, so the viewer can outline it and name it in the caption. It is never
-//! used to decide anything; the core alone decides what to do and what needs the owner's
-//! OK.
+//! The target element is a **display aid only**: the control of the core's own list that
+//! the core's own hit test finds at the point (`shown`), so the viewer outlines and names
+//! what was tapped. Only where the list has nothing there it is the deepest shown element
+//! whose frame contains the point. It is never used to decide anything; the core alone
+//! decides what to do and what needs the owner's OK.
 //!
 //! # Privacy (each rule is tested)
 //!
@@ -37,15 +38,19 @@
 //!   built from the session's parse of the text like a typed tree's (same cap, same
 //!   redaction, never a value) and flagged by its `runner_text` source.
 //! - `open_url` keeps the host of an `http`/`https` URL, only `<scheme>:` otherwise.
+//! - No more of a screen is drawn than the model is shown (`shown`): the Home Screen
+//!   without the words of its widgets, nothing of its edit mode, of the App Library or of an
+//!   open folder, and nothing of Jarvis's own screens while the run does not drive them
+//!   ([`ReducerConfig::own_apps`]).
 //! - A locked observation keeps nothing of the screen.
 //! - Runner error texts are not kept (they may quote what was typed).
 //!
 //! # Memory
 //!
 //! At most [`MAX_STEPS`] steps; screens no step refers to (other than the current one) are
-//! dropped as soon as that happens; one tree (the current screen's: typed, or parsed
-//! runner text, which is used for its wireframe and the approval picture, not for step
-//! targets) is held for target lookups.
+//! dropped as soon as that happens; one screen (the current one, as observed) is held for
+//! target lookups and the approval picture, with the core's list of it once a step touched
+//! it.
 //!
 //! # Approval picture
 //!
@@ -63,6 +68,7 @@ use crate::approval::{self, ApprovalTarget, Evaluated};
 use crate::geometry::{ViewerPoint, ViewerRect, ViewerSize};
 use crate::privacy::{self, LabelCache};
 use crate::prompt::{prompt_elements, PromptElement};
+use crate::shown::{CurrentScreen, Touched};
 use crate::wire::{
     Activity, ElementKind, FrameKey, Gesture, ScreenSource, StepState, ViewerElement, ViewerScreen,
     ViewerStep, ViewerTimeline, MAX_ELEMENTS, MAX_STEPS,
@@ -121,6 +127,13 @@ pub struct ReducerConfig {
     pub frames_enabled: bool,
     /// Apps named by their display name in "Open …" captions.
     pub known_apps: Vec<p::AppInfo>,
+    /// Jarvis's own bundle ids (`SessionConfig::agent_bundle_ids`): nothing of their screens
+    /// is kept, as the model is shown nothing of them. Empty when the run drives them
+    /// (`SessionConfig::drive_own_app`).
+    pub own_apps: Vec<String>,
+    /// The owner's rules for the run (`SessionConfig::policy`): nothing of an app they deny
+    /// is kept either.
+    pub rules: p::Policy,
 }
 
 impl Default for ReducerConfig {
@@ -129,6 +142,8 @@ impl Default for ReducerConfig {
             max_steps: MAX_STEPS,
             frames_enabled: false,
             known_apps: Vec::new(),
+            own_apps: Vec::new(),
+            rules: p::Policy::default(),
         }
     }
 }
@@ -193,8 +208,9 @@ pub struct Reducer {
     config: ReducerConfig,
     /// The number of the effect being handled.
     effect_number: u64,
-    /// The current screen's typed tree (target lookup); not part of the timeline.
-    tree: Option<p::UiNode>,
+    /// The current (unlocked) screen: what steps act on and what a pending confirmation was
+    /// evaluated on. Not part of the timeline.
+    current: Option<CurrentScreen>,
     /// The element list of the latest prompt; cleared when the command it led to completes.
     sight: Vec<PromptElement>,
     /// The core's step counter from the latest progress.
@@ -210,13 +226,6 @@ pub struct Reducer {
     pointer_field: Option<PointerField>,
     /// Display labels already produced (no raw text; see `LabelCache`).
     labels: LabelCache,
-    /// The current (unlocked) screen with a placeholder root, the number of the effect that
-    /// observed it, and whether it is a typed tree: what a pending confirmation was
-    /// evaluated on. Its tree is `tree` (typed) or `text_root` (parsed runner text).
-    evaluated: Option<(p::Screen, u64, bool)>,
-    /// The current runner-text screen's parsed tree: approval lookups only (its wireframe was
-    /// made when it was observed).
-    text_root: Option<p::UiNode>,
     /// The approval sheet's picture of the confirmation pending now (not in the timeline).
     approval: Option<ApprovalTarget>,
 }
@@ -235,7 +244,7 @@ impl Reducer {
             timeline: ViewerTimeline::default(),
             config,
             effect_number: 0,
-            tree: None,
+            current: None,
             sight: Vec::new(),
             core_step: None,
             act_step: None,
@@ -244,8 +253,6 @@ impl Reducer {
             focused_field: None,
             pointer_field: None,
             labels: LabelCache::new(),
-            evaluated: None,
-            text_root: None,
             approval: None,
         }
     }
@@ -259,71 +266,32 @@ impl Reducer {
 
     /// Computes [`Self::approval`] for `request` on the current screen.
     fn make_approval(&mut self, request: p::ConfirmRequest) -> Option<ApprovalTarget> {
-        let (mut screen, observation, typed) = self.evaluated.take()?;
-        let screen_id = self.timeline.current_screen_id;
-        let slot = if typed {
-            &mut self.tree
-        } else {
-            &mut self.text_root
-        };
-        let Some(root) = slot.take() else {
-            self.evaluated = Some((screen, observation, typed));
-            return None;
-        };
-        screen.root = root;
+        let current = self.current.as_ref()?;
+        let screen_id = self.timeline.current_screen_id?;
         // What is asked and where: as the core stated it in the request (its stage, kind and
         // resolved target), never from the question's text or the step history.
         let (mark, caption, accessibility_label) = approval::mark_for(
             &Evaluated {
-                screen: &screen,
-                typed,
+                screen: current.raw(),
+                shown: current.shown(),
+                typed: current.typed,
                 sight: &self.sight,
             },
             &request,
             &mut self.labels,
         );
-        let size = ViewerSize::from(screen.size);
-        let placeholder = p::UiNode::new(p::Role::Application, screen.size.to_rect());
-        let root = std::mem::replace(&mut screen.root, placeholder);
-        if typed {
-            self.tree = Some(root);
-        } else {
-            self.text_root = Some(root);
-        }
-        self.evaluated = Some((screen, observation, typed));
         Some(ApprovalTarget {
             frame_key: FrameKey {
                 task_id: self.timeline.task_id.clone(),
-                observation,
+                observation: current.observation,
             },
-            screen_id: screen_id?,
-            size,
+            screen_id,
+            size: ViewerSize::from(current.raw().size),
             request,
             mark,
             caption,
             accessibility_label,
         })
-    }
-
-    /// Remembers `screen` (its tree goes to `tree` or `text_root`) as the current one.
-    fn remember_screen(&mut self, mut screen: p::Screen, typed: bool) {
-        let placeholder = p::UiNode::new(p::Role::Application, screen.size.to_rect());
-        let root = std::mem::replace(&mut screen.root, placeholder);
-        if typed {
-            self.tree = Some(root);
-            self.text_root = None;
-        } else {
-            self.tree = None;
-            self.text_root = Some(root);
-        }
-        self.evaluated = Some((screen, self.effect_number, typed));
-    }
-
-    /// No current screen to evaluate (locked).
-    fn forget_screen(&mut self) {
-        self.tree = None;
-        self.text_root = None;
-        self.evaluated = None;
     }
 
     /// A reducer continuing from a decoded timeline (e.g. on a remote controller). Typing
@@ -517,42 +485,23 @@ impl Reducer {
     }
 
     fn ingest_tree(&mut self, observation: p::Observation) {
-        let id = self.take_screen_id();
-        let p::Observation {
-            screen,
-            device_locked,
-            ..
-        } = observation;
-        let size = ViewerSize::from(screen.size);
-        if device_locked {
-            self.forget_screen();
-            self.focused_field = None;
-            self.add_screen(Self::locked_screen(id, size));
-            return;
-        }
-        let (elements, truncated) = wireframe(&screen.root, size, &mut self.labels);
-        self.focused_field = focused_field(&screen.root, &mut self.labels);
-        let focused_input_secure = focused_input_secure(&screen.root);
-        let app_name = self.labels.label(screen.app_name.as_deref());
-        let bundle_id = privacy::capped(&screen.app_bundle_id, MAX_BUNDLE_ID_CHARACTERS);
-        self.remember_screen(screen, true);
-        let frame_key = self.frame_key();
-        self.add_screen(ViewerScreen {
-            id,
-            size,
-            app_name,
-            bundle_id,
-            source: ScreenSource::Tree,
-            elements,
-            elements_truncated: truncated,
-            frame_key,
-            focused_input_secure,
-        });
+        self.ingest(observation, ScreenSource::Tree);
     }
 
+    /// The tree the session's own parser yields (the FFI parses with
+    /// `snapshot_to_observation`), drawn exactly like a typed tree's: the same element cap,
+    /// the same redaction of every label and placeholder, never a value, a lock screen keeps
+    /// nothing. Lines without a frame are not nodes, and a frame with no area on the screen
+    /// is not drawn. `source: runner_text` says the layout came from the runner's text
+    /// (preview review). What the text cannot vouch for stays off: no focused-field evidence
+    /// for typing captions, no `focused_input_secure`, no step targets.
     fn ingest_text(&mut self, observation: p::Observation) {
+        self.ingest(observation, ScreenSource::RunnerText);
+    }
+
+    fn ingest(&mut self, observation: p::Observation, source: ScreenSource) {
         let id = self.take_screen_id();
-        self.forget_screen();
+        self.current = None;
         self.focused_field = None;
         let screen = observation.screen;
         let size = ViewerSize::from(screen.size);
@@ -560,28 +509,36 @@ impl Reducer {
             self.add_screen(Self::locked_screen(id, size));
             return;
         }
-        let frame_key = self.frame_key();
-        // The tree the session's own parser yields (the FFI parses with
-        // `snapshot_to_observation`), drawn exactly like a typed tree's: the same element
-        // cap, the same redaction of every label and placeholder, never a value, a lock
-        // screen keeps nothing (above). Lines without a frame are not nodes, and a frame with
-        // no area on the screen is not drawn. `source: runner_text` says the layout came
-        // from the runner's text (preview review). What the text cannot vouch for stays off:
-        // no focused-field evidence for typing captions, no `focused_input_secure`.
-        let (elements, truncated) = wireframe(&screen.root, size, &mut self.labels);
         let app_name = self.labels.label(screen.app_name.as_deref());
         let bundle_id = privacy::capped(&screen.app_bundle_id, MAX_BUNDLE_ID_CHARACTERS);
-        self.remember_screen(screen, false);
+        let typed = source == ScreenSource::Tree;
+        let current = CurrentScreen::new(
+            screen,
+            self.effect_number,
+            typed,
+            &self.config.own_apps,
+            &self.config.rules,
+        );
+        let root = current.shown().map(|s| &s.root);
+        let (elements, truncated) =
+            root.map_or_else(Default::default, |r| wireframe(r, size, &mut self.labels));
+        let mut focused_input = None;
+        if let Some(root) = root.filter(|_| typed) {
+            self.focused_field = focused_field(root, &mut self.labels);
+            focused_input = focused_input_secure(root);
+        }
+        self.current = Some(current);
+        let frame_key = self.frame_key();
         self.add_screen(ViewerScreen {
             id,
             size,
             app_name,
             bundle_id,
-            source: ScreenSource::RunnerText,
+            source,
             elements,
             elements_truncated: truncated,
             frame_key,
-            focused_input_secure: None,
+            focused_input_secure: focused_input,
         });
     }
 
@@ -636,14 +593,7 @@ impl Reducer {
             p::RunnerCommand::Tap { x, y, .. } => {
                 let pt = ViewerPoint::new(x, y);
                 gesture = Gesture::Tap(pt);
-                if let Some((element, node)) = self
-                    .tree
-                    .as_ref()
-                    .and_then(|t| target_node(pt, t, size, &mut self.labels))
-                {
-                    target_field = Some(field(node, &mut self.labels));
-                    target = Some(element);
-                }
+                (target, target_field) = self.target_at(pt, size);
                 caption = pointer_caption("Tap", target.as_ref());
             }
             p::RunnerCommand::LongPress {
@@ -654,14 +604,7 @@ impl Reducer {
                     point: pt,
                     duration_ms,
                 };
-                if let Some((element, node)) = self
-                    .tree
-                    .as_ref()
-                    .and_then(|t| target_node(pt, t, size, &mut self.labels))
-                {
-                    target_field = Some(field(node, &mut self.labels));
-                    target = Some(element);
-                }
+                (target, target_field) = self.target_at(pt, size);
                 caption = pointer_caption("Press and hold", target.as_ref());
             }
             p::RunnerCommand::Swipe {
@@ -677,11 +620,7 @@ impl Reducer {
                     to: b,
                     duration_ms,
                 };
-                target = self
-                    .tree
-                    .as_ref()
-                    .and_then(|t| target_node(a, t, size, &mut self.labels))
-                    .map(|(e, _)| e);
+                target = self.dragged_target(a, b, size);
                 caption = swipe_caption(a, b);
             }
             p::RunnerCommand::TypeText { text: raw, .. } => {
@@ -748,6 +687,43 @@ impl Reducer {
                 .saturating_add(u32::try_from(drop).unwrap_or(u32::MAX));
             self.prune();
         }
+    }
+
+    /// The control a drag stays on, to be outlined; the trail shows the drag itself.
+    fn dragged_target(
+        &mut self,
+        from: ViewerPoint,
+        to: ViewerPoint,
+        size: ViewerSize,
+    ) -> Option<ViewerElement> {
+        let at = |v: ViewerPoint| v.is_finite().then(|| p::Point::new(v.x, v.y));
+        let touched = self.current.as_mut()?.dragged(at(from)?, at(to)?)?;
+        touched_element(touched, size, &mut self.labels)
+    }
+
+    /// What a touch at `point` lands on, to outline and name, and what the tree says about
+    /// the deepest node there as a field that typing may go into next.
+    fn target_at(
+        &mut self,
+        point: ViewerPoint,
+        size: ViewerSize,
+    ) -> (Option<ViewerElement>, Option<FieldEvidence>) {
+        if !point.is_finite() {
+            return (None, None);
+        }
+        let Some(current) = self.current.as_mut().filter(|c| c.typed) else {
+            return (None, None);
+        };
+        let touched = current
+            .touched(p::Point::new(point.x, point.y))
+            .and_then(|t| touched_element(t, size, &mut self.labels));
+        let deepest = current
+            .shown()
+            .and_then(|s| target_node(point, &s.root, size, &mut self.labels));
+        let evidence = deepest
+            .as_ref()
+            .map(|(_, node)| field(node, &mut self.labels));
+        (touched.or(deepest.map(|(e, _)| e)), evidence)
     }
 
     /// What is known about the field text goes into. Hidden evidence (secure, or the core
@@ -1033,8 +1009,23 @@ fn focused_field(root: &p::UiNode, labels: &mut LabelCache) -> Option<FieldEvide
     found
 }
 
+/// A control of the core's list as a wireframe element: its words redacted, its frame
+/// clipped to the screen; `None` when nothing of it is on the screen.
+fn touched_element(t: Touched, size: ViewerSize, labels: &mut LabelCache) -> Option<ViewerElement> {
+    Some(ViewerElement {
+        frame: ViewerRect::from(t.frame).intersection(&screen_bounds(size))?,
+        role: role_name(&t.role),
+        kind: kind(&t.role),
+        label: labels.label(t.words.as_deref()),
+        secure: t.secure || t.role == p::Role::SecureTextField,
+        // The nesting depth is the wireframe's, for its own elements; a target is drawn alone.
+        depth: 0,
+    })
+}
+
 /// The deepest shown element (topmost among equals) whose frame contains `point`, with its
-/// tree node; `None` when there is none. Display only.
+/// tree node; `None` when there is none. Display only: under a bar it is what is scrolled
+/// behind it, so it names a step only where the core's list has nothing.
 pub fn target_node<'t>(
     point: ViewerPoint,
     root: &'t p::UiNode,

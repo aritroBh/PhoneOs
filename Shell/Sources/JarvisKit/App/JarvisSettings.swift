@@ -361,7 +361,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         self.approvalScreenshots = approvalScreenshots
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case policyMode = "policy_mode"
         case firstUseApproval = "first_use_approval"
         case relaxedCategories = "relaxed_categories"
@@ -569,10 +569,15 @@ public struct SettingsStore: Sendable {
     public func save(_ settings: JarvisSettings) throws {
         try StoredFile.exclusively(fileURL) {
             try StoredFile.requireWritable(read(), fileURL)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try StoredFile.write(try encoder.encode(settings), to: fileURL, files: files)
+            try StoredFile.write(try Self.encoded(settings), to: fileURL, files: files)
         }
+    }
+
+    /// What the file holds for `settings`.
+    static func encoded(_ settings: JarvisSettings) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(settings)
     }
 
     /// The damaged rules file that was set aside and whose review the owner has not
@@ -673,8 +678,34 @@ public final class SettingsGate {
     /// Saves `settings` (the owner changed them). Refused while the file cannot be read; the
     /// rules on disk stay as they were.
     public func save(_ new: JarvisSettings) throws {
-        try store.save(new)
+        do {
+            try store.save(new)
+        } catch {
+            unsaved = (new, Self.unsavedMessage(error))
+            throw error
+        }
         settings = new
+        unsaved = nil
+    }
+
+    /// The owner's rules that are not on disk, and why.
+    private var unsaved: (settings: JarvisSettings, why: String)?
+
+    /// What stands beside the rules while the last change of them is not saved.
+    public var unsavedMessage: String? { unsaved?.why }
+
+    /// Tries once more to save what could not be saved (Jarvis is in front again: there may be
+    /// room now). Not while the file cannot be read: what is in memory then are not the owner's
+    /// rules but the defaults with one change, and they must never replace them.
+    public func saveAgain() {
+        guard let unsaved else { return }
+        if case .unreadable = problem { return }
+        try? save(unsaved.settings)
+    }
+
+    /// Takes the rules as the file has them now (a restored backup replaced it).
+    func reload() {
+        apply(store.read())
     }
 
     /// What the owner is told when `save` threw: the file keeps the rules it had, and they
@@ -684,6 +715,8 @@ public final class SettingsGate {
     }
 
     private func apply(_ read: SettingsRead) {
+        // The rules that were read apply now, whatever was to be changed before.
+        unsaved = nil
         switch read {
         case .loaded(let loaded):
             settings = loaded

@@ -147,7 +147,7 @@ fn settings(rng: &mut Rng) -> VoiceSettings {
 }
 
 fn task_event(rng: &mut Rng) -> TaskEvent {
-    match rng.below(7) {
+    match rng.below(8) {
         0 => TaskEvent::Started,
         1 => TaskEvent::StartRefused {
             busy: rng.below(2) == 0,
@@ -158,6 +158,7 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
             answer: answer(rng),
         },
         5 => TaskEvent::Failed,
+        6 => TaskEvent::NotReady,
         _ => TaskEvent::Stopped,
     }
 }
@@ -636,7 +637,7 @@ fn random_sequences_keep_every_safety_property() {
                             model.awaiting_start = None;
                         }
                     }
-                    TaskEvent::StartRefused { .. } => {
+                    TaskEvent::StartRefused { .. } | TaskEvent::NotReady => {
                         if answered(&model, request) {
                             model.awaiting_start = None;
                         }

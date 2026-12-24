@@ -37,7 +37,7 @@ use crate::parse::{
 };
 use crate::phrases::{
     answer_line, clean_spoken, APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE,
-    NOT_CAUGHT, ON_IT, STOPPED, TOO_LONG,
+    NOT_CAUGHT, NOT_READY, ON_IT, STOPPED, TOO_LONG,
 };
 use crate::stream::Stream;
 use crate::types::{
@@ -71,7 +71,7 @@ pub const ECHO_WINDOW_MS: u64 = 5_000;
 /// An utterance with no `SpeechFinished` after this long counts as finished (a lost
 /// callback must not mute the microphone for good).
 pub const MAX_SPEAKING_MS: u64 = 60_000;
-/// No `Started`/`StartRefused` for the request this long after `StartTask`: the start
+/// No `Started`/`StartRefused`/`NotReady` for the request this long after `StartTask`: the start
 /// counts as failed ("I could not do that.", once); a later start of that request is
 /// stopped.
 pub const START_TIMEOUT_MS: u64 = 10_000;
@@ -1027,15 +1027,16 @@ impl VoiceSession {
                     self.other_stop_requested = false;
                 }
             }
-            TaskEvent::StartRefused { busy } => {
+            TaskEvent::StartRefused { .. } | TaskEvent::NotReady => {
                 if ours && matches!(self.phase, Phase::Starting { .. }) {
                     self.phase = Phase::Idle;
                     self.stop_requested = false;
-                    self.say(
-                        out,
-                        if busy { BUSY } else { COULD_NOT },
-                        UtteranceKind::Status,
-                    );
+                    let line = match event {
+                        TaskEvent::StartRefused { busy: true } => BUSY,
+                        TaskEvent::NotReady => NOT_READY,
+                        _ => COULD_NOT,
+                    };
+                    self.say(out, line, UtteranceKind::Status);
                 }
             }
             TaskEvent::WaitingForApproval => {

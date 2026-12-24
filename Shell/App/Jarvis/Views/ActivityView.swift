@@ -40,7 +40,8 @@ struct ActivityView: View {
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textTertiary)
                             .padding(.horizontal, 4)
-                        FlowChips(flows: showsAllFlows ? model.memory.flows : Array(model.memory.flows.prefix(Self.firstFlows)))
+                        FlowChips(flows: showsAllFlows ? model.memory.flows : Array(model.memory.flows.prefix(Self.firstFlows)),
+                                  names: model.learnedNames)
                         if !showsAllFlows, model.memory.flows.count > Self.firstFlows {
                             Button("Show all \(model.memory.flows.count)") { showsAllFlows = true }
                                 .buttonStyle(SecondaryButtonStyle())
@@ -153,12 +154,15 @@ private struct CardSlice: ViewModifier {
 
 private struct FlowChips: View {
     var flows: [MemorySnapshot.LearnedFlow]
+    /// By a flow's id. Its key stands in until the names are worked out.
+    var names: [String: String]
 
     var body: some View {
         FlowLayout(spacing: Theme.gapSmall) {
             ForEach(flows) { flow in
-                Chip(text: flow.intentKey, icon: .replay)
-                    .accessibilityLabel("Learned task: \(flow.intentKey), \(OwnerText.steps(flow.steps))")
+                let name = names[flow.id] ?? flow.intentKey
+                Chip(text: name, icon: .replay)
+                    .accessibilityLabel("Learned task: \(name), \(OwnerText.steps(flow.steps))")
             }
         }
         .padding(.horizontal, 2)
@@ -185,6 +189,7 @@ private struct ActivityRow: View {
             if record.status == .success && record.modelCalls == 0 && record.steps > 0 { parts.append("learned") }
         }
         if let requester = record.requesterText { parts.append(requester) }
+        if record.fromBackup == true { parts.append("from a backup") }
         return parts.joined(separator: " · ")
     }
 

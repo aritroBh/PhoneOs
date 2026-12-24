@@ -6,13 +6,13 @@ Somebody who did not write `viewer.md` ran or traced each of its findings and lo
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| VIEW-8 | medium | What a denied app shows is sent to paired devices with the first look of any task | reported |
-| VIEW-9 | medium | Jarvis's own run screen shows element values as text, and a look at Jarvis sends them to watching devices | reported |
-| VIEW-10 | low | "That phone streams a newer format" disappears after a moment, and Watch repeats the loop | reported |
-| VIEW-11 | low | A workflow's start clears the phone's Live view but not the devices': they see the last run's screen as if it were current | reported |
-| VIEW-12 | low | Scrolls and swipes outline a control that was not meant | reported |
-| VIEW-13 | low | A stray "element" on open_app highlights an untouched control | reported |
-| VIEW-14 | low | On the Home Screen devices get the names of the widgets | reported |
+| VIEW-8 | medium | What a denied app shows is sent to paired devices with the first look of any task | fixed in 983bcec |
+| VIEW-9 | medium | Jarvis's own run screen shows element values as text, and a look at Jarvis sends them to watching devices | fixed in 94131b6 (nothing of Jarvis's own screens is drawn or sent; the app 20d1b5a) |
+| VIEW-10 | low | "That phone streams a newer format" disappears after a moment, and Watch repeats the loop | fixed in 983bcec |
+| VIEW-11 | low | A workflow's start clears the phone's Live view but not the devices': they see the last run's screen as if it were current | fixed in 20d1b5a (`resetViewer`) |
+| VIEW-12 | low | Scrolls and swipes outline a control that was not meant | fixed in 983bcec |
+| VIEW-13 | low | A stray "element" on open_app highlights an untouched control | fixed in b35202c |
+| VIEW-14 | low | On the Home Screen devices get the names of the widgets | fixed in 6adefb1 |
 
 **VIEW-8.** MEDIUM, run. core/jarvis-agent/src/session.rs:1068 with core/jarvis-viewer/src/reducer.rs:519-533 and Shell/Sources/JarvisKit/Remote/RemoteControlService.swift:806-818: the content of a DENIED app is sent to devices. Scenario: Passwords is open on the phone (denied by default like Wallet; AppsView.swift:303 tells the owner "Closed: the app is denied."), and a paired device, a schedule or voice starts any task. The session stops as Blocked (session.rs:1125) without one model call, but the look has already been drawn and streamed, and it stays as the run's last picture. In my run the layout-only device held "mybank.example, anna.mueller@example.com", "User Name" and "clinic.example, patient 4471". The device with screen text got the same as label: value text in the Finished progress, because screen_hidden covers only Jarvis's own app. An app the owner set to Denied behaves the same (a bank screen went out as "Checking · Loan payment overdue, $1,250.00 · Transfer"). Fix: in Session::progress use `screen_hidden: self.own_hidden || check_app(&self.config.policy, app).is_denied()`, and give ReducerConfig the denied list next to the own bundle ids, so ingest_tree and ingest_text keep no elements for such a screen.
 

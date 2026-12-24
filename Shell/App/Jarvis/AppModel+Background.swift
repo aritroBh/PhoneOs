@@ -25,8 +25,9 @@ final class BackgroundLinks {
     var noticeTaps: NoticeTaps?
     var opening = AskOpening()
     let clock = SystemMonotonicClock()
-    /// Playground: everything the Live Activity was told.
+    /// Playground: everything the Live Activity was told, and the notifications.
     var told: SimulatedRunActivity?
+    var notices: SimulatedNotices?
     /// The run whose Stop the QA button presses.
     var qaRun = ""
 }
@@ -41,15 +42,19 @@ extension AppModel {
 
     func makeBackground() -> BackgroundRunning {
         let simulated = launch.playground && !BackgroundQA.usesThePhone
-        if launch.playground { links.told = SimulatedRunActivity(passingOnTo: simulated ? nil : SystemRunActivity()) }
+        if launch.playground {
+            links.told = SimulatedRunActivity(passingOnTo: simulated ? nil : SystemRunActivity())
+            links.notices = SimulatedNotices()
+        }
         let ports = BackgroundPorts(
             audio: audioSession,
             time: simulated ? SimulatedBackgroundTime() as any BackgroundTimePort : SystemBackgroundTime(),
-            notices: launch.playground ? SimulatedNotices() as any NoticePort : SystemNotices(),
+            notices: links.notices ?? SystemNotices() as any NoticePort,
             activity: links.told ?? SystemRunActivity() as any RunActivityPort
         )
         return BackgroundRunning(center: center, ports: ports, settings: { [weak self] in self?.settings ?? JarvisSettings() },
-                                 stopRun: { [weak self] in self?.stop() })
+                                 stopRun: { [weak self] in self?.stop() },
+                                 workflowNotified: { [weak self] in self?.workflowRunner.progress?.notes.isEmpty == false })
     }
 
     /// At the end of `init`.
@@ -105,9 +110,9 @@ extension AppModel {
 
     private func showWhatRuns() {
         if center.workflow != nil {
-            showingWorkflowRun = true
+            covers.show(.workflow)
         } else if center.session != nil {
-            showingRun = true
+            covers.show(.task)
         }
     }
 
@@ -120,11 +125,12 @@ extension AppModel {
         }
     }
 
-    /// Every link that iOS hands to Jarvis: the widget's, or the answer of a Shortcut that a run
-    /// waits for. Anything else does nothing, and no link starts a task or answers a question
-    /// (`LinkEntryTests` reads these lines).
+    /// Every link that iOS hands to Jarvis: a backup file another app hands over, the widget's,
+    /// or the answer of a Shortcut that a run waits for. Anything else does nothing, and no
+    /// link starts a task or answers a question (`LinkEntryTests` reads these lines); a file
+    /// only opens the restore sheet.
     func opened(url: URL) {
-        if let entry = AskEntry(url: url) { open(entry) } else { native.returns.receive(url) }
+        if url.isFileURL { openBackup(url) } else if let entry = AskEntry(url: url) { open(entry) } else { native.returns.receive(url) }
     }
 
     private func open(_ entry: AskEntry) {
@@ -171,9 +177,13 @@ extension AppModel {
 
     private func mirrorBackgroundQA() {
         let reasons = background.keepAlive.reasons.map(\.name).sorted().joined(separator: ",")
-        backgroundQA = "awake=\(background.keepAlive.state.rawValue) for=\(reasons.isEmpty ? "nothing" : reasons)"
+        var line = "awake=\(background.keepAlive.state.rawValue) for=\(reasons.isEmpty ? "nothing" : reasons)"
             + " activity=\(links.told?.now.history.joined(separator: " > ") ?? "")"
-            + (BackgroundQA.usesThePhone ? " up=\(SystemRunActivity.up)" : "")
+        if BackgroundQA.usesThePhone {
+            let notices = (links.notices?.now.alerts ?? []).map(\.identifier).joined(separator: ",")
+            line += " up=\(SystemRunActivity.up) notices=\(notices.isEmpty ? "none" : notices)"
+        }
+        backgroundQA = line
     }
 
     /// Presses the Live Activity's Stop, through its intent, as iOS does: of the run that goes

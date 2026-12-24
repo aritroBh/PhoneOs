@@ -146,10 +146,10 @@ struct VoiceReviewFix2Tests {
     @Test func theRunViewMarksAVoiceStartedRun() {
         var heard = LiveRun()
         heard.apply(.update(.started(TaskSpec(id: "v", text: "turn off Wi-Fi", voice: true))))
-        #expect(heard.heardByVoice && heard.voiceMark != nil)
+        #expect(heard.heardByVoice && heard.runAgainMark?.hasPrefix("Started by voice") == true)
         var typed = LiveRun()
         typed.apply(.update(.started(TaskSpec(id: "t", text: "turn off Wi-Fi"))))
-        #expect(!typed.heardByVoice && typed.voiceMark == nil)
+        #expect(!typed.heardByVoice && typed.runAgainMark == nil)
         // A run view built for a voice session before its first update keeps the mark.
         let early = LiveRun(task: "turn off Wi-Fi", maxSteps: 10, heardByVoice: true)
         #expect(early.heardByVoice)

@@ -6,12 +6,12 @@ Somebody who did not write `driver-app.md` ran or traced each of its findings an
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| APP-10 | low | The Learned badge is wrong for many learned tasks, in both directions | in work (screens) |
-| APP-11 | medium | Run again on a paired device's task turns the device's words into the owner's | in work (screens) |
+| APP-10 | low | The Learned badge is wrong for many learned tasks, in both directions | fixed in `829eefd` |
+| APP-11 | medium | Run again on a paired device's task turns the device's words into the owner's | fixed in `829eefd` |
 | APP-12 | low | The notice that a damaged skills, workflows, memory or history file was set aside is lost when the app was started in the background | reported |
 | APP-13 | low | A corrected voice request is lost when its start is refused | reported |
 | APP-14 | low | A confirmation nobody answered is reported as "the owner declined" | reported |
-| APP-15 | medium | A scheduled or remote run that starts while a sheet is open may be invisible (needs a check on the simulator) | reported |
+| APP-15 | medium | A scheduled or remote run that starts while a sheet is open may be invisible (needs a check on the simulator) | fixed in `8ee18aa`, as UI-4 |
 
 **APP-10.** Shell/App/Jarvis/Views/AskView.swift:25-31 (next to the 'Try one' finding; low; measured with the core's intent_key). The Learned badge compares raw words with the core's normalised key, so it is wrong for many learned tasks. After 'Turn off Wi-Fi' was learned its key is 'disable wifi', and the row still says 'New, Jarvis works it out on screen'. Of ten ordinary tasks offered again in the same words, seven showed New. The other way round, words.contains(key) shows 'Learned, Runs without the model' for 'Open Notes and delete everything' once 'Open Notes' was learned. Fix: ask the core, with the same batch lookup that the main-actor finding needs.
 

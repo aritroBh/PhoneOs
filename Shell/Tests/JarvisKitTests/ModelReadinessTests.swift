@@ -110,11 +110,12 @@ struct ModelReadinessTests {
         #expect(await before.library.library.download("small") == .started)
         try await before.library.waitFor("the model") { $0 == .installed }
 
-        let r = Rig("", memoryLimit: 999_999, directory: before.library.directory)
+        // (`ModelMemory.room`: what Jarvis takes itself is all there is.)
+        let r = Rig("", memoryLimit: 187_500_000, directory: before.library.directory)
         await r.library.library.start()
         r.settings.onDeviceModel = "small"
         #expect(r.readiness() == .ready)
-        let room = RoomCheck.state(model: r.models.needs(for: r.settings), room: PhoneRoom(freeStorage: 0, memoryLimit: 999_999))
+        let room = RoomCheck.state(model: r.models.needs(for: r.settings), room: PhoneRoom(freeStorage: 0, memoryLimit: 187_500_000))
         #expect(!room.isReady && room.action?.kind == .page(.model))
     }
 

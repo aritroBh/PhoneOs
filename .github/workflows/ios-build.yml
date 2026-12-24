@@ -69,7 +69,7 @@ jobs:
         working-directory: core
         run: |
           rustup show
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+          rustup target add aarch64-apple-ios
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -80,6 +80,8 @@ jobs:
 
       - name: Bootstrap (Rust core, bindings, xcframework)
         timeout-minutes: 40
+        env:
+          JARVIS_DEVICE_ONLY: "1"
         run: Shell/scripts/bootstrap.sh
 
       - name: Install xcodegen
@@ -92,9 +94,10 @@ jobs:
       # The same tests as on Linux, here for the Mac's own bash 3.2 and Python.
       - name: Installation and build scripts on this Mac
         if: always()
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           /usr/bin/python3 Shell/scripts/tests/test_install_on_iphone.py
+          /usr/bin/python3 Shell/scripts/tests/test_breakit_install.py
           /usr/bin/python3 Shell/scripts/tests/test_build_scripts.py
 
       # What Xcode on this machine says about installing and starting apps on an iPhone:

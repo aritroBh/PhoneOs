@@ -283,6 +283,7 @@ fn event_variant(v: &sk::WorkflowEvent) -> usize {
         sk::WorkflowEvent::Notified => 3,
         sk::WorkflowEvent::WaitElapsed => 4,
         sk::WorkflowEvent::Cancel => 5,
+        sk::WorkflowEvent::NotAnswered => 6,
     }
 }
 
@@ -338,6 +339,7 @@ fn run_and_resolution_types_round_trip() {
         sk::WorkflowEvent::Notified,
         sk::WorkflowEvent::WaitElapsed,
         sk::WorkflowEvent::Cancel,
+        sk::WorkflowEvent::NotAnswered,
     ];
     for status in OUTCOMES {
         events.push(sk::WorkflowEvent::SessionFinished {
@@ -348,7 +350,7 @@ fn run_and_resolution_types_round_trip() {
     for e in &events {
         rt::<_, f::WorkflowEvent>(e.clone());
     }
-    assert_covers(events.iter().map(event_variant), 6, "WorkflowEvent");
+    assert_covers(events.iter().map(event_variant), 7, "WorkflowEvent");
 
     let effects = vec![
         sk::WorkflowEffect::StartSession {
@@ -903,8 +905,14 @@ fn every_local_event_converts_and_progress_text_is_built_from_the_redacted_scree
     let screen = p::fixtures::settings_screen();
     let progress = p::Progress::default();
     let events = vec![
-        f::LocalEvent::SessionStarted { task_id: Some(1) },
-        f::LocalEvent::SessionStarted { task_id: None },
+        f::LocalEvent::SessionStarted {
+            task_id: Some(1),
+            device_id: Some("0a".repeat(16)),
+        },
+        f::LocalEvent::SessionStarted {
+            task_id: None,
+            device_id: None,
+        },
         f::LocalEvent::Progress {
             progress: progress.clone().into(),
             screen: Some(screen.clone().into()),

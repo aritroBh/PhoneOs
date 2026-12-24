@@ -25,6 +25,24 @@
       "weights": "Q4_0, trained for it (Google)"
     }
   },
+  "gemma-4-e4b-q4_k_m": {
+    "template": "gemma4",
+    "litert": {
+      "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/b36a48015f01c40eb6f973fc4dd3b7e67d1f734e/gemma-4-E4B-it.litertlm",
+      "sha256": "5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d",
+      "weights": "2, 4 and 8 bit, trained for it (Google)"
+    },
+    "llama": {
+      "url": "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/gemma-4-E4B-it-Q4_K_M.gguf",
+      "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+      "weights": "Q4_K_M"
+    },
+    "llama-draft": {
+      "url": "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/8903cb408c7df39cde2ed15fac397e6d7be92951/mtp-gemma-4-E4B-it-Q8_0.gguf",
+      "sha256": "f38ae62962657c7a6303c49bbb147e9ae23634e911cfa532fac0818c2e18b665",
+      "weights": "the model's own draft model, 8 bit"
+    }
+  },
   "qwen3.5-2b": {
     "template": "qwen3.5",
     "litert": {

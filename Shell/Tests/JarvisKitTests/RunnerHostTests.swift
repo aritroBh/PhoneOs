@@ -15,10 +15,13 @@ private let ids = JarvisBundleIds(
 /// A runner that only has a lock state to tell.
 private final class PlainRunner: PhoneRunner {
     let failure = Mutex<String?>(nil)
+    /// iOS took the permission away.
+    let missing = Mutex(false)
     func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation { throw JarvisRunnerError.runnerFailed("no screen here") }
     func perform(_ command: RunnerCommand) async throws -> RunnerResult { RunnerResult(ok: true, error: nil) }
     func lockState() async throws -> DeviceLockState { .unlocked }
     func frontBundleId() async throws -> String? {
+        if missing.withLock({ $0 }) { throw AutomationPermission.Missing() }
         if let why = failure.withLock({ $0 }) { throw JarvisRunnerError.runnerFailed(why) }
         return "org.example.helper"
     }
@@ -151,19 +154,23 @@ struct RunnerHostTests {
         let time = SleepingClock()
         let port: FakePort
         let opener: FakeOpener
+        let permission: AutomationPermission
         let host: RunnerHost
 
         init(
             ids: JarvisBundleIds? = ids, refusals: Int = 0, reachesFront: Bool = true, runner: any PhoneRunner = PlainRunner(),
-            secrets: (any SecretStore)? = nil, random: any RandomSource = GeneratorRandomSource(),
+            secrets: (any SecretStore)? = nil, permission: AutomationPermission = AutomationPermission(),
+            random: any RandomSource = GeneratorRandomSource(), startedMs: UInt64? = nil,
             inFront: @escaping @Sendable () async -> Void = {}
         ) {
+            self.permission = permission
             port = FakePort(journal, refusals: refusals)
             opener = FakeOpener(journal, reachesFront: reachesFront, inFront: inFront)
             let journal = journal
             host = RunnerHost(
-                ids: ids, runningAs: "com.somebody.renamed", runner: runner, port: port, opener: opener, secrets: secrets, random: random,
-                onState: { journal.add("\($0)") }, clock: time.clock, sleep: time.sleep
+                ids: ids, runningAs: "com.somebody.renamed", runner: runner, port: port, opener: opener, secrets: secrets,
+                permission: permission, random: random,
+                onState: { journal.add("\($0)") }, clock: time.clock, startedMs: startedMs, processorSeconds: { 1.5 }, sleep: time.sleep
             )
         }
 
@@ -409,7 +416,7 @@ struct RunnerHostTests {
 
     @Test("a touch while the port is closed or Jarvis is being opened does nothing")
     func openRefused() async throws {
-        for state in [RunnerHost.State.starting, .noPort("x"), .openingJarvis, .unknownInstallation(runningAs: "a"), .failed("x"), .stopped] {
+        for state in [RunnerHost.State.starting, .noPort("x"), .openingJarvis, .unknownInstallation(runningAs: "a"), .notAllowed, .failed("x"), .stopped] {
             #expect(!state.canOpenJarvis, "\(state)")
         }
         let rig = Rig()
@@ -417,16 +424,158 @@ struct RunnerHostTests {
         #expect(rig.journal.all.isEmpty)
     }
 
+    /// Reads an empty screen.
+    private struct ReadingRunner: PhoneRunner {
+        func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+            let whole = Rect(x: 0, y: 0, width: 440, height: 956)
+            let root = UiNode(role: .application, label: nil, value: nil, identifier: nil, placeholder: nil, frame: whole, enabled: true,
+                              visible: true, hittable: true, focused: false, selected: false, secure: false, children: [])
+            return RunnerObservation(root: root, appBundleId: "org.example.helper", screenSize: Size(width: 440, height: 956), notes: ["its own note"])
+        }
+        func perform(_ command: RunnerCommand) async throws -> RunnerResult { RunnerResult(ok: true, error: nil) }
+        func frontBundleId() async throws -> String? { "org.example.helper" }
+    }
+
+    @Test("with every screen the runner says when it was started, when it could work, how it opened Jarvis, and what it has computed")
+    func saysItsFacts() async throws {
+        let app = AppSide()
+        let client = Mutex<JarvisRunnerClient?>(nil)
+        let rig = Rig(runner: ReadingRunner(), startedMs: 4_990_000, inFront: { _ = try? await client.withLock({ $0 })?.frontBundleId() })
+        let task = try await rig.start()
+        try app.keys.adopt(environment: rig.opener.environments.withLock { $0[0] })
+        client.withLock { $0 = app.client(rig.port, rig.time) }
+        func facts() async throws -> RunnerFacts? {
+            let seen = try await #require(client.withLock { $0 }).snapshot(includeScreenshot: false)
+            #expect(seen.notes.first == "its own note" && seen.notes.count == 2)
+            return seen.notes.last.flatMap(RunnerFacts.init(note:))
+        }
+        #expect(try await facts() == RunnerFacts(startedMs: 4_990_000, begunMs: 5_000_000, openedMs: 5_000_000, openedAfresh: true, processorMs: 1_500))
+
+        // "Open Jarvis" some time later finds a Jarvis that has the key.
+        rig.time.now.withLock { $0 += 60_000 }
+        await rig.host.openJarvis()
+        #expect(try await facts() == RunnerFacts(startedMs: 4_990_000, begunMs: 5_000_000, openedMs: 5_060_000, openedAfresh: false, processorMs: 1_500))
+        task.cancel()
+        await task.value
+    }
+
     @Test("every state has words for the owner")
     func words() {
         let states: [RunnerHost.State] = [
             .starting, .unknownInstallation(runningAs: "a.b"), .unknownInstallation(runningAs: ""), .noPort("why"), .openingJarvis,
-            .jarvisDidNotOpen(id: "a.b"), .serving, .failed("why"), .stopped,
+            .jarvisDidNotOpen(id: "a.b"), .serving, .notAllowed, .failed("why"), .stopped,
         ]
         for state in states {
             #expect(!state.title.isEmpty && !state.explanation.isEmpty, "\(state)")
         }
         #expect(RunnerHost.State.serving.explanation.contains("go back to Jarvis"))
+        #expect(RunnerHost.State.notAllowed.explanation.contains("Close this app in the app switcher, then open it again"))
+    }
+
+    @Test("the runner's screen says that iOS took the permission away, and no longer when it is back")
+    func permissionOnScreen() async throws {
+        let rig = Rig()
+        rig.permission.heard("Timed out while enabling automation mode.") // nobody entered the passcode
+        let task = Task { await rig.host.run() }
+        try await eventually("the screen says it") { await rig.host.state == .notAllowed }
+        #expect(!rig.journal.all.contains("serving"))
+        // The port is open all the same: Jarvis asks there and tells the owner.
+        #expect(rig.journal.count("port 47831 open") == 1)
+        try rig.permission.checking {}
+        try await eventually("the screen says that it runs") { await rig.host.state == .serving }
+        rig.permission.heard("Not authorized for performing UI testing actions")
+        try await eventually("the screen says it again") { await rig.host.state == .notAllowed }
+
+        task.cancel()
+        await task.value
+        #expect(await rig.host.state == .stopped)
+        // The runner has stopped, and what the permission does no longer matters.
+        try rig.permission.checking {}
+        for _ in 0..<50 { await Task.yield() }
+        #expect(await rig.host.state == .stopped)
+    }
+}
+
+/// XCTest's own errors and issues, as other projects quote them (docs/JARVIS-RUNNER.md, 4b).
+@Suite("iOS takes the runner's permission away", .timeLimit(.minutes(1)))
+struct AutomationPermissionTests {
+    private static let gone = NSError(
+        domain: "XCTDaemonErrorDomain", code: 41,
+        userInfo: [NSLocalizedDescriptionKey: "Not authorized for performing UI testing actions."]
+    )
+    private struct Other: Error, Equatable {}
+
+    @Test("a look that fails with XCTest's sentence means it is gone; any other failure is passed on and means nothing")
+    func looks() throws {
+        let permission = AutomationPermission()
+        #expect(throws: Other()) { try permission.checking { throw Other() } }
+        #expect(!permission.isMissing)
+        #expect(throws: AutomationPermission.Missing()) { try permission.checking { throw Self.gone } }
+        #expect(permission.isMissing)
+        #expect(throws: Other()) { try permission.checking { throw Other() } }
+        #expect(permission.isMissing)
+        #expect(try permission.checking { 7 } == 7)
+        #expect(!permission.isMissing)
+    }
+
+    @Test("XCTest's sentence is found inside a longer issue; an issue about something else is not one", arguments: [
+        ("Failed to synthesize event: Not authorized for performing UI testing actions.", true),
+        ("Failed to initialize for UI testing: Timed out while enabling automation mode.", true),
+        ("Failed to synthesize event: Timed out while synthesizing event.", false),
+        ("", false),
+    ])
+    func issues(text: String, gone: Bool) {
+        let permission = AutomationPermission()
+        permission.heard(text)
+        #expect(permission.isMissing == gone)
+    }
+
+    @Test("a change is told once, and nothing is told when nothing changes")
+    func changes() throws {
+        let permission = AutomationPermission()
+        let told = Mutex<[Bool]>([])
+        permission.onChange { told.withLock { $0.append(permission.isMissing) } }
+        try permission.checking {}
+        permission.heard("Not authorized for performing UI testing actions")
+        permission.heard("Not authorized for performing UI testing actions")
+        try permission.checking {}
+        #expect(told.withLock { $0 } == [true, false])
+    }
+
+    /// Asked before every tap too: a tree each time would make every step slower.
+    @Test("outside a task every question makes a look; during one none does, and what the task met is told")
+    func proof() throws {
+        let time = SleepingClock()
+        let permission = AutomationPermission(clock: time.clock)
+        var looks = 0
+        for _ in 0..<2 {
+            try permission.prove { looks += 1 }
+            time.now.withLock { $0 += 15_000 }
+        }
+        #expect(looks == 2)
+
+        permission.working()
+        time.now.withLock { $0 += AutomationPermission.taskPause.wholeMilliseconds - 1 }
+        try permission.prove { looks += 1 }
+        #expect(looks == 2)
+        permission.heard("Not authorized for performing UI testing actions")
+        #expect(throws: AutomationPermission.Missing()) { try permission.prove { looks += 1 } }
+        #expect(looks == 2)
+
+        // The task is over: a look again, and it decides.
+        time.now.withLock { $0 += 1 }
+        try permission.prove { looks += 1 }
+        #expect(looks == 3 && !permission.isMissing)
+        #expect(throws: AutomationPermission.Missing()) { try permission.prove { throw Self.gone } }
+    }
+
+    @Test("a task reads the lock state often enough to count as one")
+    func pause() {
+        let driver = DriverConfiguration()
+        #expect(AutomationPermission.taskPause > (driver.lockWatchInterval ?? .zero) * 2)
+        #expect(AutomationPermission.taskPause > driver.unlockPollInterval * 2)
+        // Shorter than the time between two looks at a runner that is there: each of them is a real one.
+        #expect(AutomationPermission.taskPause < RunnerWatch.whileReady)
     }
 }
 
@@ -481,6 +630,17 @@ struct RunnerReadinessTests {
         #expect(why.contains("the test session ended"))
     }
 
+    /// It was "Connected": the question Jarvis asks was answered without the permission.
+    @Test("a runner iOS no longer lets work is not connected, and Jarvis says what helps")
+    func notAllowed() async {
+        let runner = PlainRunner()
+        runner.missing.withLock { $0 = true }
+        let status = await look(server(runner))
+        #expect(status == .notAllowed)
+        #expect(status.explanation.contains("both volume buttons"))
+        #expect(status.explanation.contains("close JarvisRunner-Runner in the app switcher, then open it again"))
+    }
+
     /// A case of its own (it was `.wrongKey`): opening the runner again does not help, both
     /// apps have to be installed again.
     @Test("protocol trouble after the key was proved means two different builds")
@@ -496,7 +656,7 @@ struct RunnerReadinessTests {
             #expect(status.explanation.contains("install-on-iphone.sh --start"))
             #expect(status.explanation.contains("without one, mount the developer disk image"))
         }
-        for status in missing + [.unknown, .ready, .silent, .wrongKey, .otherBuild, .failing("x")] {
+        for status in missing + [.unknown, .ready, .silent, .wrongKey, .otherBuild, .notAllowed, .failing("x")] {
             #expect(!status.title.isEmpty)
             // One sentence: a full stop at the end and none before a space.
             #expect(status.explanation.hasSuffix(".") && !status.explanation.dropLast().contains(". "), "\(status.explanation)")

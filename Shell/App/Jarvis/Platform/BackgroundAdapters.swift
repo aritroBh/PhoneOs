@@ -180,7 +180,7 @@ struct SystemNotices: NoticePort {
         guard await NotificationPermission.current() == .allowed else { return }
         let content = UNMutableNotificationContent()
         content.body = notice.text
-        content.sound = .default
+        content.sound = notice.makesSound ? .default : nil
         let trigger = delay > .zero
             ? UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(max(1, delay.components.seconds)), repeats: false)
             : nil

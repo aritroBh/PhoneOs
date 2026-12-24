@@ -6,13 +6,13 @@ Somebody who did not write `remote.md` ran or traced each of its findings and lo
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| REM-15 | medium | A device that was away when its own task ended is never told how it ended | reported |
-| REM-16 | low | After Forget the list of phones stays empty until the screen is opened again | reported |
-| REM-17 | low | A device that reconnects during task B shows the app and screen text of task A | reported |
-| REM-18 | low | Every refusal by the phone loses the typed text, not only the too long one | reported |
-| REM-19 | low | A second tap on Approve says the phone refused, although the first answer was accepted | reported |
-| REM-20 | medium | A task from a device that starts while a sheet is open on the phone may be invisible there (depends on SwiftUI) | reported |
-| REM-21 | low | After a failed Keychain write every later start from any device is refused as busy (very rare) | reported |
+| REM-15 | medium | A device that was away when its own task ended is never told how it ended | fixed in 983bcec |
+| REM-16 | low | After Forget the list of phones stays empty until the screen is opened again | fixed in b35202c |
+| REM-17 | low | A device that reconnects during task B shows the app and screen text of task A | fixed in 7ecc22f |
+| REM-18 | low | Every refusal by the phone loses the typed text, not only the too long one | fixed in 7ecc22f (the composer 20d1b5a) |
+| REM-19 | low | A second tap on Approve says the phone refused, although the first answer was accepted | fixed in b35202c |
+| REM-20 | medium | A task from a device that starts while a sheet is open on the phone may be invisible there (depends on SwiftUI) | fixed in `8ee18aa`, as UI-4 |
+| REM-21 | low | After a failed Keychain write every later start from any device is refused as busy (very rare) | fixed in b35202c |
 | REM-22 | note | A note on the checks, no defect of Jarvis: copies of core/ that share a target folder link each other's libraries | reported |
 
 **REM-15.** core/jarvis-remote/src/hub.rs:1422-1455 with RemoteControllerModel.swift:937-944 (medium; hub part run on the unmodified core). A device starts a task and is then away: its app is suspended, the pings stop, and the phone closes the connection after 120 s. The task ends meanwhile. After the reconnect the device gets Welcome{busy: false} and shows "Idle". It is never told how its own task ended, not even that it failed, so its user may start the same task again. ARCHITECTURE 651 lists the end of the tasks it started among what a device is shown. Fix: keep the last Finished for the device that started the task and send it once after the next Welcome, worded by the permissions at that time.

@@ -38,7 +38,7 @@ use crate::pairing::parse_code;
 use crate::permissions::remotely_approvable;
 use crate::store::clean_name;
 use crate::text::clean_text;
-use crate::viewer::{ViewerEvent, ViewerMessage, ViewerRequest};
+use crate::viewer::{ViewerEndReason, ViewerEvent, ViewerMessage, ViewerRequest};
 use jarvis_viewer::delta::{peek, Admit, DeltaClass, DeltaError, StreamCursor};
 
 /// What a remote keeps after pairing. Contains the device key: store it in the platform
@@ -466,6 +466,14 @@ impl RemoteClient {
     ) -> Result<(), ClientError> {
         let (part, parts) = match &msg {
             ViewerMessage::ViewerSnapshot { part, parts, .. } => (Some(*part), *parts),
+            // The phone says "stopped" only as its answer to a stop, and this side's stop
+            // ends the watch here at once. So while it watches, the answer belongs to a stop
+            // sent before the newest start (both tapped within one round trip): the stream
+            // that start asked for goes on. And when this side stopped because the phone's
+            // format is too new for it, that is what the owner should keep reading.
+            ViewerMessage::ViewerEnded {
+                reason: ViewerEndReason::Stopped,
+            } if self.viewer.watching || self.viewer.incompatible => return Ok(()),
             ViewerMessage::ViewerEnded { reason } => {
                 self.viewer.watching = false;
                 out.viewer.push(ViewerEvent::Ended { reason: *reason });
@@ -662,7 +670,6 @@ fn clean_entries(entries: Vec<CatalogEntry>) -> Vec<CatalogEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::viewer::ViewerEndReason;
 
     /// A client established on a channel, and the phone's end of it.
     fn pair_of_channels() -> (RemoteClient, Channel) {
@@ -778,13 +785,10 @@ mod tests {
         let ended = ViewerMessage::ViewerEnded {
             reason: ViewerEndReason::Stopped,
         };
+        // The phone's answer to that stop is no news. Before (VIEW-10) it was passed on, and
+        // "Update Jarvis on this device" gave way to "Stopped" after one round trip.
         let r = client.receive_all(&frame(&mut phone, &ended)).unwrap();
-        assert_eq!(
-            r.viewer,
-            vec![ViewerEvent::Ended {
-                reason: ViewerEndReason::Stopped
-            }]
-        );
+        assert_eq!(r.viewer, vec![]);
     }
 
     #[test]

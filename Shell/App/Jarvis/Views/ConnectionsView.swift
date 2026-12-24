@@ -16,6 +16,7 @@ struct ConnectionsView: View {
                 ScreenTitle(title: "Connections",
                             subtitle: "With these Jarvis needs one step where the screen takes many. All of them are off until you turn them on, and iOS asks you then.",
                             identifier: "connections.title")
+                UnsavedRulesNote()
                 VStack(alignment: .leading, spacing: 10) {
                     SectionLabel(text: "On this iPhone")
                     ForEach(ConnectionGroup.allCases.filter { $0 != .shortcuts }) { ConnectionCard(group: $0) }
@@ -35,6 +36,7 @@ struct ConnectionsView: View {
         .task(id: model.appIsActive) { if model.appIsActive { await model.readConnections() } }
         .sheet(item: $editing) { shortcut in
             ShortcutEditorView(initial: shortcut)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }

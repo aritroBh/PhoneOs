@@ -106,6 +106,10 @@ struct ToolWordingTests {
         for other in ["Run note (text: x)", "Tap \"Run calendar_add\"", "Run ", "Run the Shortcut \"x"] {
             #expect(ToolWording(ConfirmRequest(category: .none, summary: other, app: "")) == nil, "\(other)")
         }
+        // What the Live view says while a tool runs.
+        #expect(OwnerText.caption("Using calendar_add") == "Add to your calendar")
+        #expect(OwnerText.caption("Using shortcut_run:Log water") == "Run the Shortcut “Log water”")
+        #expect(OwnerText.caption("Using clock_now") == "Using clock_now" && OwnerText.caption("Thinking…") == "Thinking…")
         #expect(KnownApps.name(of: "com.apple.shortcuts") == "Shortcuts" && !KnownApps.common.contains { $0.name == "Shortcuts" })
     }
 

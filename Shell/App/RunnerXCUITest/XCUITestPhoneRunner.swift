@@ -86,6 +86,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
     ]
 
     nonisolated let configuration: Configuration
+    /// Whether iOS still lets this process see the screen and tap.
+    nonisolated let permission: AutomationPermission
     /// Observations taken so far (readable from any thread: the QA harness ties prompts to
     /// the observation they were built from).
     nonisolated let observationCounter = Mutex(0)
@@ -128,8 +130,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// The screen's size from the last tree read (for an observation that reads no tree).
     private var lastScreenSize: Size?
 
-    init(configuration: Configuration = Configuration()) {
+    /// `permission`: hears the issues XCTest records too, when the test passes them on.
+    init(configuration: Configuration = Configuration(), permission: AutomationPermission = AutomationPermission()) {
         self.configuration = configuration
+        self.permission = permission
     }
 
     /// Tells the runner which app the test launched itself.
@@ -140,6 +144,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     // MARK: - PhoneRunner
 
     nonisolated func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+        permission.working()
         if await takeSettle() {
             try await Task.sleep(for: configuration.settleAfterAction)
         }
@@ -153,7 +158,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
     }
 
     nonisolated func lockState() async throws -> DeviceLockState {
-        await lockStateOnMain()
+        permission.working()
+        return await lockStateOnMain()
     }
 
     /// Stale-screen guard (`FrontAppGuard`): the top layer, by the same decision the
@@ -161,9 +167,17 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// else Spotlight in front, else the last activated app while it is in front, else the
     /// app the private path names (`FrontProcess`), else a known app in front, else
     /// SpringBoard while it shows its Home Screen or the lock screen, else
-    /// `FrontApp.unidentified`). No snapshot is taken (queries only).
+    /// `FrontApp.unidentified`). These are queries, and they answer "nothing there" also when
+    /// iOS no longer lets the runner look. So outside a task, when Jarvis asks this to know
+    /// whether its runner works, SpringBoard's tree is read first: that fails then
+    /// (`AutomationPermission`).
     nonisolated func frontBundleId() async throws -> String? {
-        await frontOnMain()
+        try await proveSight()
+        return await frontOnMain()
+    }
+
+    private func proveSight() throws {
+        try permission.prove { _ = try application(Self.springboard).snapshot() }
     }
 
     /// The runner checks a command's `expect` itself, in the same main-actor step as the
@@ -175,6 +189,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     }
 
     nonisolated func perform(_ command: RunnerCommand, expect: CommandExpect?) async throws -> RunnerResult {
+        permission.working()
         if case .wait(let ms) = command {
             try await Task.sleep(for: .milliseconds(Int(min(ms, 30_000)))) // capped: no UI-test wait over 30 s
             return RunnerResult(ok: true, error: nil)
@@ -268,7 +283,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         func springBoardTree() throws -> RawElement {
             if let board { return board }
             let start = Date()
-            let copy = SnapshotCopy.copy(try application(Self.springboard).snapshot())
+            let copy = try tree(of: Self.springboard)
             boardMs = (Date().timeIntervalSince(start) * 1_000).clampedInt
             board = copy
             return copy
@@ -355,7 +370,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             snapshotMs = boardMs
         } else {
             let start = Date()
-            raw = SnapshotCopy.copy(try application(bundleId).snapshot())
+            raw = try tree(of: bundleId)
             snapshotMs = (Date().timeIntervalSince(start) * 1_000).clampedInt
         }
         let rootFrame = raw.frame.sanitized
@@ -410,6 +425,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
             notes: notes,
             treeCut: built.treeCut
         )
+    }
+
+    private func tree(of bundleId: String) throws -> RawElement {
+        try permission.checking { SnapshotCopy.copy(try application(bundleId).snapshot()) }
     }
 
     /// An observation that reads no app's tree: the application node only (`FrontApp.emptyRaw`)
@@ -749,6 +768,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
     // MARK: - Commands (main actor)
 
     private func act(_ command: RunnerCommand, expect: CommandExpect?) -> RunnerResult {
+        // The checks before this one can wait for a hung app. The caller may have given up
+        // meanwhile and reported that nobody knows what became of the command: then nothing
+        // may start any more (review finding TAP-8).
+        if let refusal = givenUp(command) { return refusal }
         // Stale-screen check next to the gesture: the top layer is read in this same
         // main-actor step, with no suspension before `execute` acts on it.
         let (decision, layers) = topNow()
@@ -784,7 +807,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         }
         settlePending = true
         eventStarted = ContinuousClock.now
-        let executed = execute(command, in: top)
+        let executed = allowed(execute(command, in: top))
         // The window XCUITest leaves open: a banner or an alert that came up after the checks
         // above makes XCUITest hold the event; a call that took longer than a held event
         // explains is said in the next observation's notes (the core looks again after every
@@ -795,6 +818,12 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let result = executed.checkedAfterCommand(command, lockedAfter: lockedAfterCommand())
         onCommand?(command, result)
         return result
+    }
+
+    /// XCTest returns from a tap iOS refused as from any other; the issue it recorded has told
+    /// `permission`. Such a command was not carried out.
+    private func allowed(_ result: RunnerResult) -> RunnerResult {
+        result.ok && permission.isMissing ? fail(AutomationPermission.Missing().description) : result
     }
 
     /// The last check before XCUITest types into `app` (after the keyboard wait, which can
@@ -844,7 +873,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             point(app, from.x, from.y).press(forDuration: 0.05, thenDragTo: point(app, to.x, to.y))
             return ok
         case .typeText(let text):
-            if let refusal = typingRefusal(app) { return refusal }
+            if let refusal = typingRefusal(app) ?? givenUp(command) { return refusal }
             eventStarted = ContinuousClock.now
             app.typeText(text)
             return ok
@@ -918,6 +947,14 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let limit = Rect.coordinateLimit
         return app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
             .withOffset(CGVector(dx: x.finiteClamped(limit), dy: y.finiteClamped(limit)))
+    }
+
+    /// The refusal of a command whose caller has given up (`nil`: it is still waited for).
+    private func givenUp(_ command: RunnerCommand) -> RunnerResult? {
+        guard Task.isCancelled else { return nil }
+        let refusal = fail("not carried out: \(Transcript.describe(command)) was given up before it began")
+        onCommand?(command, refusal)
+        return refusal
     }
 
     private var ok: RunnerResult { RunnerResult(ok: true, error: nil) }

@@ -969,7 +969,7 @@ private final class SwitchableViewer: JarvisViewerProtocol, Sendable {
 
     init() throws {
         inner = try JarvisViewer(config: CoreViewerConfig(maxSteps: LiveViewModel.maxSteps, framesEnabled: false,
-                                                          knownApps: LiveViewModel.knownApps))
+                                                          knownApps: LiveViewModel.knownApps, ownApps: [], rules: nil))
     }
 
     var failing: Bool {
