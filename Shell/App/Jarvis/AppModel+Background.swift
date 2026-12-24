@@ -177,9 +177,13 @@ extension AppModel {
 
     private func mirrorBackgroundQA() {
         let reasons = background.keepAlive.reasons.map(\.name).sorted().joined(separator: ",")
-        backgroundQA = "awake=\(background.keepAlive.state.rawValue) for=\(reasons.isEmpty ? "nothing" : reasons)"
+        var line = "awake=\(background.keepAlive.state.rawValue) for=\(reasons.isEmpty ? "nothing" : reasons)"
             + " activity=\(links.told?.now.history.joined(separator: " > ") ?? "")"
-            + (BackgroundQA.usesThePhone ? " up=\(SystemRunActivity.up) notices=\(links.notices?.now.alerts.map(\.identifier).joined(separator: ",") ?? "")" : "")
+        if BackgroundQA.usesThePhone {
+            let notices = (links.notices?.now.alerts ?? []).map(\.identifier).joined(separator: ",")
+            line += " up=\(SystemRunActivity.up) notices=\(notices.isEmpty ? "none" : notices)"
+        }
+        backgroundQA = line
     }
 
     /// Presses the Live Activity's Stop, through its intent, as iOS does: of the run that goes
