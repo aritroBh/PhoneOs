@@ -87,8 +87,10 @@ struct SecureRandomSource: RandomSource {
     }
 }
 
-/// The local listener: TCP on any free port, advertised over Bonjour as
-/// `_jarvis-remote._tcp` (declared in `NSBonjourServices`). Peers are judged by
+/// The local listener: TCP on the port it had last time (`ListenerPortPolicy`; any free one
+/// when there is none or it is taken), advertised over Bonjour as `_jarvis-remote._tcp`
+/// (declared in `NSBonjourServices`) under the phone's own name, with a mark in its TXT record
+/// that only the phone's paired devices recognise. Peers are judged by
 /// `PeerAddressPolicy` once the connection is ready (local addresses; global IPv6 only on a
 /// path that is not cellular); cellular is never used. Bytes are handed to the hub as they
 /// arrive (framing is the hub's job), within `RemoteTransportLimits`: a connection with too
@@ -117,6 +119,9 @@ final class NetworkRemoteTransport: RemoteTransport, @unchecked Sendable {
     private var nextID: UInt64 = 1
     private var continuation: AsyncStream<RemoteTransportEvent>.Continuation?
     private var restart = ListenerRestartPolicy()
+    private var ports = ListenerPortPolicy(known: nil)
+    /// What the announcement carries, `nil` for nothing.
+    private var mark: String?
     /// Changes with every listener made and with `stop()`: callbacks of an older listener and
     /// rebuilds scheduled for it do nothing.
     private var generation: UInt64 = 0
@@ -124,14 +129,23 @@ final class NetworkRemoteTransport: RemoteTransport, @unchecked Sendable {
     /// details).
     private let readyPort = Mutex<UInt16?>(nil)
 
-    func start() -> AsyncStream<RemoteTransportEvent> {
+    func start(port: UInt16?) -> AsyncStream<RemoteTransportEvent> {
         let (stream, continuation) = AsyncStream.makeStream(of: RemoteTransportEvent.self)
         queue.async {
             self.continuation = continuation
             self.restart = ListenerRestartPolicy()
+            self.ports = ListenerPortPolicy(known: port)
             self.startListening()
         }
         return stream
+    }
+
+    /// A listener that runs announces the new mark at once, under the same name and port.
+    func announce(_ mark: String?) {
+        queue.async {
+            self.mark = mark
+            self.listener?.service = self.announcement
+        }
     }
 
     func send(_ bytes: Data, to connection: UInt64) {
@@ -229,6 +243,12 @@ final class NetworkRemoteTransport: RemoteTransport, @unchecked Sendable {
 
     private static func nowMs() -> UInt64 { DispatchTime.now().uptimeNanoseconds / 1_000_000 }
 
+    private var announcement: NWListener.Service {
+        var record = NWTXTRecord()
+        if let mark { record[RemoteAnnouncement.markKey] = mark }
+        return NWListener.Service(type: Self.serviceType, txtRecord: record)
+    }
+
     private func startListening() {
         guard let continuation else { return }
         generation &+= 1
@@ -236,9 +256,12 @@ final class NetworkRemoteTransport: RemoteTransport, @unchecked Sendable {
         let parameters = NWParameters.tcp
         parameters.includePeerToPeer = false
         parameters.prohibitedInterfaceTypes = [.cellular]
+        // Connections of the last listener may still be closing on this port.
+        parameters.allowLocalEndpointReuse = true
         do {
-            let listener = try NWListener(using: parameters)
-            listener.service = NWListener.Service(type: Self.serviceType)
+            let port = ports.port.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .any
+            let listener = try NWListener(using: parameters, on: port)
+            listener.service = announcement
             listener.stateUpdateHandler = { [weak self] state in self?.listenerChanged(state, generation: generation) }
             listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
             listener.start(queue: queue)
@@ -254,11 +277,13 @@ final class NetworkRemoteTransport: RemoteTransport, @unchecked Sendable {
         switch state {
         case .ready:
             restart.listenerReady(nowMs: Self.nowMs())
-            let port = listener?.port.map { " on port \($0.rawValue)" } ?? ""
-            let raw = listener?.port?.rawValue
-            readyPort.withLock { $0 = raw }
-            continuation?.yield(.listening(detail: "Same Wi-Fi, \(Self.serviceType)\(port)"))
+            let port = listener?.port?.rawValue
+            if let port { ports.isListening(on: port) }
+            readyPort.withLock { $0 = port }
+            let detail = "Same Wi-Fi, \(Self.serviceType)" + (port.map { " on port \($0)" } ?? "")
+            continuation?.yield(.listening(detail: detail, port: port))
         case .failed(let error):
+            if case .posix(.EADDRINUSE) = error { ports.portIsBusy() }
             readyPort.withLock { $0 = nil }
             continuation?.yield(.failed("the listener stopped (\(error))"))
             listener?.cancel()

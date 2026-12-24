@@ -109,6 +109,17 @@ public struct LiveRun: Sendable, Equatable {
         }
     }
 
+    /// The control `request` asks about, as the owner would call it ("Button “Delete
+    /// account”"), when the request came from a model step; for the confirmation sheet. The
+    /// core says which element that is, if any: a reply can name one that its action does not
+    /// use. Its number is that of the latest list only when the reply chose it there.
+    public func askedElement(for request: ConfirmRequest) -> String? {
+        guard let index = request.target?.element, index == chosen,
+              let element = sight.first(where: { $0.index == index }) else { return nil }
+        let name = element.label.isEmpty ? element.placeholder ?? "" : element.label
+        return name.isEmpty ? element.role : "\(element.role) \u{201C}\(name)\u{201D}"
+    }
+
     /// `SETTINGS · STEP 2`.
     public var caption: String {
         let app = (sightApp.flatMap(Self.appName) ?? app ?? "Jarvis").uppercased()

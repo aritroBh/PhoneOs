@@ -17,7 +17,7 @@ private func makeBreakController(_ r: RemoteHarness, secrets: any SecretStore = 
                                  handshakeTimeout: Duration = .seconds(5)) -> RemoteControllerModel {
     RemoteControllerModel(secrets: secrets, random: GeneratorRandomSource(),
                           dialer: dialer ?? InMemoryRemoteDialer(transport: r.transport),
-                          deviceName: "Controller", policy: breakPolicy, keepAlive: .seconds(3_600),
+                          deviceName: "Controller", policy: breakPolicy, heartbeat: .never,
                           handshakeTimeout: handshakeTimeout)
 }
 

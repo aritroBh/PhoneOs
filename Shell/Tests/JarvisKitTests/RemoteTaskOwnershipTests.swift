@@ -1,0 +1,169 @@
+import Foundation
+import JarvisCore
+import Testing
+@testable import JarvisKit
+
+// Whose task runs, and that it stops with its device, whatever happened to remote control
+// in between: switched off and on, a Keychain that does not write, a hub built again after
+// an internal error. (docs/reviews/2026-12-24/remote.md, REM-3 and REM-14.)
+
+@Suite("A task belongs to the device that asked for it", .timeLimit(.minutes(1)))
+@MainActor
+struct RemoteTaskOwnershipTests {
+    /// Remote control on, `c` paired, and the phone kept at the first look of whatever runs.
+    private func held(_ name: String) async throws -> (RemoteHarness, RemoteControllerModel, String, Latch) {
+        let hold = Latch()
+        let phone = StagedPhone()
+        phone.holdLooks(hold)
+        let r = RemoteHarness(name, demoRunner: { _, _ in phone })
+        let c = r.controller()
+        let id = try await r.pair(c)
+        return (r, c, id, hold)
+    }
+
+    private func outcome(_ r: RemoteHarness) -> TaskRecord.Status? { r.base.history.first?.status }
+
+    // MARK: - REM-3
+
+    @Test("a device removed after remote control was off and on: its task stops")
+    func removedAfterOffAndOn() async throws {
+        let (r, c, id, hold) = try await held("own-offon")
+        defer { r.cleanUp(); hold.release() }
+        try c.startTask("Turn off Wi-Fi")
+        try await waitUntil { hold.entered > 0 }
+        r.service.setEnabled(false)
+        #expect(r.base.center.session != nil, "switching remote control off leaves the task alone")
+        r.service.setEnabled(true)
+        try r.service.revoke(deviceId: id)
+        try await eventually("its task to stop") { r.base.center.session == nil }
+        #expect(outcome(r) == .cancelled)
+    }
+
+    @Test("a device removed while the Keychain does not write: its task stops")
+    func removedWithoutAKeychain() async throws {
+        let (r, c, id, hold) = try await held("own-keychain")
+        defer { r.cleanUp(); hold.release() }
+        try c.startTask("Turn off Wi-Fi")
+        try await waitUntil { hold.entered > 0 }
+        r.secrets.failWrites.withLock { $0 = true }
+        try r.service.revoke(deviceId: id)
+        try await eventually("its task to stop") { r.base.center.session == nil }
+        #expect(outcome(r) == .cancelled)
+        #expect(r.service.changesUnsaved)
+    }
+
+    @Test("a workflow a removed device started stops, also after remote control was off and on")
+    func removedDevicesWorkflow() async throws {
+        let (r, c, id, hold) = try await held("own-workflow")
+        defer { r.cleanUp(); hold.release() }
+        let workflow = try r.base.library.save(WorkflowDraft(name: "Evening", steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        r.service.refreshCatalog()
+        try c.sendUnchecked(.runWorkflow(id: workflow.id))
+        try await waitUntil { hold.entered > 0 }
+        #expect(r.base.center.workflow?.origin.remoteTaskId != nil, "the scenario")
+        r.service.setEnabled(false)
+        r.service.setEnabled(true)
+        try r.service.revoke(deviceId: id)
+        try await eventually("the workflow to stop") { r.base.center.workflow == nil && r.base.center.session == nil }
+    }
+
+    @Test("removing a device leaves another device's task and the owner's alone", arguments: [true, false])
+    func othersTasksGoOn(ownersTask: Bool) async throws {
+        let (r, c, _, hold) = try await held("own-others-\(ownersTask)")
+        defer { r.cleanUp(); hold.release() }
+        let other = r.controller()
+        let otherId = try await r.pair(other)
+        if ownersTask { try r.ownerStarts() } else { try c.startTask("Turn off Wi-Fi") }
+        try await waitUntil { hold.entered > 0 }
+        r.service.setEnabled(false)
+        r.service.setEnabled(true)
+        try r.service.revoke(deviceId: otherId)
+        #expect(r.base.center.session != nil)
+        hold.release()
+        try await eventually("the task's own end") { r.base.center.session == nil }
+        #expect(outcome(r) == .success)
+    }
+
+    // MARK: - REM-14
+
+    @Test("after the hub was built again the running task is known: the device sees it and can stop it")
+    func rebuiltHubKnowsTheTask() async throws {
+        let (r, c, id, hold) = try await held("own-rebuilt")
+        defer { r.cleanUp(); hold.release() }
+        try r.ownerStarts()
+        try await eventually("the task on the device") { c.state.canStop }
+        r.probe?.poisonNext.withLock { $0 = true }
+        r.service.tick()
+        #expect(r.hubsMade == 2, "the scenario")
+        try await eventually("the device back") { r.service.isConnected(id) }
+        try await eventually("the task on the device again") { c.state.canStop }
+        try c.stop()
+        try await eventually("the task to stop") { r.base.center.session == nil }
+        #expect(outcome(r) == .cancelled)
+    }
+
+    @Test("after the hub was built again a device's task still stops with it")
+    func rebuiltHubKnowsWhoseTaskItIs() async throws {
+        let (r, c, id, hold) = try await held("own-rebuilt-origin")
+        defer { r.cleanUp(); hold.release() }
+        try await r.allow(c, id, .device(progress: false))
+        try c.startTask("Turn off Wi-Fi")
+        try await waitUntil { hold.entered > 0 }
+        r.probe?.poisonNext.withLock { $0 = true }
+        r.service.tick()
+        // Without "see progress" a device hears of its own task only.
+        try await eventually("its own task on the device") { r.service.isConnected(id) && c.state.canStop }
+        try r.service.revoke(deviceId: id)
+        try await eventually("its task to stop") { r.base.center.session == nil }
+        #expect(outcome(r) == .cancelled)
+    }
+
+    @Test("a question open while the hub is built again, or while remote control is switched on, reaches the device")
+    func openQuestionIsAnnounced() async throws {
+        let r = RemoteHarness("own-question", rules: ScriptedOwner.Rules(approve: [], decline: [], yes: nil))
+        defer { r.cleanUp() }
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(approve: true))
+        let task = try r.ownerStarts()
+        try await eventually("the question") { c.state.canAnswer }
+
+        r.probe?.poisonNext.withLock { $0 = true }
+        r.service.tick()
+        try await eventually("the loss") { !c.state.isConnected }
+        try await eventually("the question from the new hub") { c.state.canAnswer }
+
+        r.service.setEnabled(false)
+        try await eventually("the loss") { !c.state.isConnected }
+        r.service.setEnabled(true)
+        c.reconnect()
+        try await eventually("the question after off and on") { c.state.canAnswer }
+        // And it is this very prompt that the device answers.
+        try c.answer(approved: false)
+        #expect(try await value(of: task, "the declined task").outcome.status != .success)
+        #expect(r.service.audit.entries.contains { $0.text.hasPrefix("Declined") })
+    }
+
+    @Test("saved state that cannot be loaded again: the listener stops, and later there is only one")
+    func reloadFails() async throws {
+        let r = RemoteHarness("own-reload")
+        defer { r.cleanUp() }
+        let c = r.controller()
+        try await r.pair(c)
+        r.secrets.failReads.withLock { $0 = true }
+        r.probe?.poisonNext.withLock { $0 = true }
+        r.service.tick()
+        #expect(!r.service.isOn)
+        #expect(!r.transport.isListening, "nobody can switch this listener off")
+        if case .storeProblem = r.service.status {} else { Issue.record("status \(r.service.status)") }
+
+        r.service.setEnabled(false)
+        r.secrets.failReads.withLock { $0 = false }
+        let starts = r.transport.startCount
+        r.service.setEnabled(true)
+        try await eventually("the listener") { r.transport.isListening }
+        #expect(r.transport.startCount == starts + 1)
+        c.reconnect()
+        try await eventually("the device back") { c.state.isConnected }
+    }
+}

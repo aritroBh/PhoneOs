@@ -455,6 +455,14 @@ public final class JarvisCoordinator: Sendable {
     }
 }
 
+extension JarvisCoordinator {
+    /// An empty Live view for a run started here (`framesEnabled`: the driver keeps
+    /// real-screen frames for it). Like the model, it shows nothing of Jarvis's own screen.
+    public func makeLiveView(framesEnabled: Bool = false) -> LiveViewModel {
+        LiveViewModel(framesEnabled: framesEnabled, ownApps: agentBundleIds)
+    }
+}
+
 /// Why `JarvisCoordinator.startDriver` did not start a driver (owner-facing text).
 struct DriverStartRefusal: Error, Equatable {
     let text: String

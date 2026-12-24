@@ -15,7 +15,7 @@ private let confirmPolicy = ControllerReconnectPolicy(initialDelayMs: 20, maxDel
 private func controller(_ r: RemoteHarness, secrets: any SecretStore = InMemorySecretStore(),
                         policy: ControllerReconnectPolicy = confirmPolicy, name: String = "Controller") -> RemoteControllerModel {
     RemoteControllerModel(secrets: secrets, random: GeneratorRandomSource(), dialer: InMemoryRemoteDialer(transport: r.transport),
-                          deviceName: name, policy: policy, keepAlive: .seconds(3_600), handshakeTimeout: .seconds(5))
+                          deviceName: name, policy: policy, heartbeat: .never, handshakeTimeout: .seconds(5))
 }
 
 /// Remote control on, the scripted owner NOT confirming, a controller paired and waiting.

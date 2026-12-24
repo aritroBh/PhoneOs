@@ -52,6 +52,22 @@ public enum RemoteControllerError: Error, Sendable, Equatable, CustomStringConve
 ///   controller asks the owner to check what the phone showed. While connected the task is unknown
 ///   (the phone shares nothing about it), idle, running (possibly waiting for an answer or
 ///   an unlock), or ended with its outcome.
+/// - **Where the phone is.** It is dialled where it was reached last. When that failed, it is
+///   looked for by its announcement on the network, and only a phone whose mark this device
+///   recognises is dialled (`RemoteDialer.find`): no other phone is contacted, so none learns
+///   this device's id. The owner can also type a new address (`reconnect(at:)`). The handshake
+///   proves the phone, so a changed address never needs a new pairing, and an address is kept
+///   only once the phone was reached there.
+/// - **A phone that says nothing** is not taken for connected (the core's limits,
+///   `remoteHeartbeat()`): a ping goes out regularly and the connection counts as lost after a
+///   few that brought no sign of life, or when the answer to a request does not come.
+/// - **What this device asks for is confirmed or said not to be.** The phone answers in order,
+///   so the answer to the ping sent with each request shows that it was read. A Stop is shown
+///   as asked, then as confirmed or as not confirmed; a task the phone refused or did not
+///   confirm comes back to the owner (`State.returnedTask`). Neither is sent again by itself:
+///   the phone may have done it already, and the task could run twice.
+/// - **What a permission showed goes with it**: the last progress, a question's words and its
+///   buttons, the lines about them, the Live view's picture.
 /// - **Reconnects** are bounded: the attempt count starts again only after a connection
 ///   stayed up for `healthyAfterMs`; a handshake that times out is "could not be reached",
 ///   never a refusal; refused handshakes ("this phone did not accept this device": removed
@@ -108,6 +124,9 @@ public final class RemoteControllerModel {
     public enum DisconnectReason: Sendable, Equatable {
         /// The connection went (the phone closed it, Jarvis was closed there, the network).
         case connectionLost
+        /// It stayed open, but the phone said nothing any more (it left the Wi-Fi, or iOS
+        /// suspended Jarvis there).
+        case silent
         /// Nothing answered at the address, or the handshake did not finish in time.
         case unreachable(String)
         /// The phone closed the connection before the handshake finished, more than once.
@@ -130,6 +149,7 @@ public final class RemoteControllerModel {
         public var text: String {
             switch self {
             case .connectionLost: "The connection to the phone was lost."
+            case .silent: "The phone stopped answering."
             case .unreachable(let why): "The phone could not be reached: \(why)"
             case .notAccepted:
                 "This phone did not accept this device (removed there, or paused after failed attempts). Trying again in a while; if the phone no longer lists this device, pair again."
@@ -167,6 +187,9 @@ public final class RemoteControllerModel {
         /// change, delete, unreadable controls, any phone-only question) or when this device
         /// may not approve: then it is answered on the phone.
         public var canApprove: Bool
+        /// `summary` holds the question's own words (this device may see screen text, or
+        /// answer it).
+        var detailed = false
         public var id: UInt64 { requestId }
     }
 
@@ -180,6 +203,9 @@ public final class RemoteControllerModel {
         public var waitingForUnlock: Bool
         /// The phone sent only that a task runs or waits (no step, app or action).
         public var coarse: Bool { step == 0 && app == nil && lastAction == nil && screenText == nil }
+
+        /// What is left of it without "See what Jarvis sees".
+        var withoutDetail: Progress { Progress(step: 0, phase: phase, waitingForUnlock: waitingForUnlock) }
     }
 
     /// One line of the status timeline.
@@ -188,6 +214,27 @@ public final class RemoteControllerModel {
         public var id: Int
         public var kind: Kind
         public var text: String
+        /// What the line says once this device may no longer read the phone's own words; `nil`
+        /// when it holds none.
+        var general: String?
+        /// A question this device could answer: "Approve for you" alone shows its words too.
+        var approvable = false
+    }
+
+    /// What became of a Stop from this device.
+    public enum Stop: Sendable, Equatable {
+        /// Sent; the phone has not confirmed it.
+        case asked
+        /// The phone has it and ends the task.
+        case confirmed
+        /// The connection went before the phone confirmed it: the task may still be running.
+        case notConfirmed
+    }
+
+    /// A task typed here that is the owner's to send again, and why.
+    public struct ReturnedTask: Sendable, Equatable {
+        public var text: String
+        public var why: String
     }
 
     /// Everything the controller screen shows, as one value.
@@ -209,6 +256,13 @@ public final class RemoteControllerModel {
         public var live: RemoteLiveView.State = .idle
         /// The owner wants the Live view (asked again after a reconnect).
         public var watchWanted = false
+        /// A task typed here is on its way: the phone has not said yet that it started.
+        public var isSendingTask = false
+        /// The last Stop from this device, until the task has ended.
+        public var stop: Stop?
+        /// A task typed here that the phone refused or did not confirm, until the owner has it
+        /// back (`takeReturnedTask()`).
+        public var returnedTask: ReturnedTask?
 
         /// The state before anything happened (not paired). Public: the app keeps a copy
         /// (`AppModel.controllerState`) and starts from this one.
@@ -261,10 +315,17 @@ public final class RemoteControllerModel {
             return false
         }
 
-        /// The phone allows this device to start tasks, and none runs.
-        public var canStartTask: Bool { isConnected && permissions?.startTasks == true && !isBusy }
-        /// Stopping is allowed for every paired device; offered while a task runs.
-        public var canStop: Bool { isConnected && isBusy }
+        /// The phone allows this device to start tasks, none runs and none is on its way.
+        public var canStartTask: Bool { isConnected && permissions?.startTasks == true && !isBusy && !isSendingTask }
+        /// Stopping is allowed for every paired device; offered while a task runs, but not
+        /// while the phone's answer to a Stop is awaited.
+        public var canStop: Bool { isConnected && isBusy && stop != .asked }
+        /// A Stop is on its way or being carried out.
+        public var isStopping: Bool { isBusy && (stop == .asked || stop == .confirmed) }
+        /// What to say about a Stop the phone did not confirm.
+        public var stopNote: String? {
+            stop == .notConfirmed ? "The phone did not confirm the Stop. The task may still be running there." : nil
+        }
         /// The pending question can be answered here (the phone said so).
         public var canAnswer: Bool { isConnected && question?.canApprove == true }
         public var canWatch: Bool {
@@ -302,12 +363,45 @@ public final class RemoteControllerModel {
             case .connected: break
             }
             if awaitingConfirmation != nil { return "Waiting for confirmation on the phone" }
+            if isStopping { return "Stopping\u{2026}" }
             if question != nil { return "Waiting for an answer" }
             switch activity {
             case .unknown: return "Connected"
             case .idle: return "Idle"
             case .running: return progress?.waitingForUnlock == true ? "Waiting for the phone to be unlocked" : "Task running"
             case .ended(let e): return "Ended \u{00B7} \(Self.title(e.status))"
+            }
+        }
+
+        /// Leaves out what "See what Jarvis sees" and "Approve for you" show, where this device
+        /// does not (any more) have them.
+        mutating func keepOnlyWhatIsAllowed(_ allowed: RemotePermissions) {
+            question = question.flatMap { q in
+                var q = q
+                if !allowed.approve { q.canApprove = false }
+                if q.detailed, !allowed.seeScreenText, !q.canApprove {
+                    // The phone sends its general line for it next.
+                    q.summary = "Waiting for confirmation"
+                    q.detailed = false
+                }
+                return allowed.seeProgress || q.canApprove ? q : nil
+            }
+            if !allowed.seeScreenText {
+                progress = progress?.withoutDetail
+                if case .ended(var end) = activity {
+                    end.summary = Self.title(end.status)
+                    activity = .ended(end)
+                }
+                for i in entries.indices where !(entries[i].approvable && allowed.approve) {
+                    guard let general = entries[i].general else { continue }
+                    entries[i].text = general
+                    entries[i].general = nil
+                }
+            }
+            if !allowed.seeProgress {
+                progress = nil
+                activity = .unknown
+                entries.removeAll { [.progress, .question, .outcome].contains($0.kind) && !($0.approvable && allowed.approve) }
             }
         }
 
@@ -339,27 +433,66 @@ public final class RemoteControllerModel {
     private let dialer: any RemoteDialer
     private let deviceName: String
     private let policy: ControllerReconnectPolicy
-    private let keepAlive: Duration
+    private let heartbeat: RemoteHeartbeat
     private let handshakeTimeout: Duration
     private let sleep: @Sendable (Duration) async throws -> Void
 
     private enum Intent { case pair, connect }
+
+    /// What this device asked the phone for, until the phone has read it.
+    private enum Asked: Sendable {
+        case task(String)
+        case stop
+        case answer(requestId: UInt64, approved: Bool)
+        /// Anything whose refusal would change nothing here.
+        case other
+    }
+
+    /// Why this side closed a connection.
+    private enum Closing {
+        /// The handshake did not finish in time.
+        case handshakeTimedOut
+        /// The phone said nothing any more.
+        case silent
+        /// The pairing could not be kept here.
+        case notKept(RemoteControllerError)
+    }
 
     /// One connection attempt and its connection.
     private struct Link {
         let generation: Int
         let intent: Intent
         let client: JarvisRemoteClient
-        var connection: (any RemoteConnection)?
+        /// Where the phone was dialled.
+        let address: RemotePhoneAddress
+        let connection: any RemoteConnection
         var authenticated = false
         var subscribed = false
-        /// The handshake did not finish in time and this side closed it.
-        var timedOut = false
+        var closing: Closing?
+        /// Pings the phone has not answered, oldest first, each with what was asked right
+        /// before it (`nil`: nothing, or it was refused already). The phone answers in order:
+        /// the answer to a ping shows that it read what came before.
+        var pings: [Asked?] = []
+        /// Chunks received so far: any of them is a sign of life.
+        var heard = 0
+        /// Pings of the heartbeat since the last sign of life.
+        var unanswered = 0
+        /// The text of a task the phone has read and not said to have started.
+        var taken: String?
+
+        var isWaitingForAnswer: Bool { pings.contains { $0 != nil } }
     }
 
     private var link: Link?
     private var generation = 0
     private var record: PairedPhone?
+    /// The address the owner typed, until the phone was reached (then its address is stored).
+    private var typedAddress: RemotePhoneAddress?
+    /// Attempts since the phone was last reached. Only the first goes straight to where the
+    /// phone was; before each later one it is looked for.
+    private var missed = 0
+    /// How long an attempt looks for the phone's announcement before it dials what it knows.
+    private static let lookFor: Duration = .seconds(5)
     private var attempts = 0
     private var refusals = 0
     /// Slow retries made after the phone did not accept this device (reset by Reconnect,
@@ -370,7 +503,11 @@ public final class RemoteControllerModel {
     /// read as that, not as a pause, and nothing is retried by itself.
     private var removedByPhone = false
     private var retry: Task<Void, Never>?
+    private var opening: Task<Void, Never>?
     private var pinger: Task<Void, Never>?
+    private var answerWatch: Task<Void, Never>?
+    /// The question this device answered last (its end is no news).
+    private var answered: UInt64?
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var nextEntry = 0
 
@@ -380,7 +517,7 @@ public final class RemoteControllerModel {
         dialer: any RemoteDialer,
         deviceName: String,
         policy: ControllerReconnectPolicy = ControllerReconnectPolicy(),
-        keepAlive: Duration = .seconds(30),
+        heartbeat: RemoteHeartbeat = remoteHeartbeat(),
         handshakeTimeout: Duration = .seconds(15),
         sleep: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
@@ -389,7 +526,7 @@ public final class RemoteControllerModel {
         self.dialer = dialer
         self.deviceName = deviceName
         self.policy = policy
-        self.keepAlive = keepAlive
+        self.heartbeat = heartbeat
         self.handshakeTimeout = handshakeTimeout
         self.sleep = sleep ?? { try await Task.sleep(for: $0) }
     }
@@ -458,7 +595,7 @@ public final class RemoteControllerModel {
         state.deviceName = chosen
         state.phase = .pairing
         changed()
-        await open(client, intent: .pair, address: address)
+        await open(client, intent: .pair, at: address)
         if state.phase == .notPaired, let why = state.lastError { throw RemoteControllerError.core(why) }
     }
 
@@ -482,6 +619,16 @@ public final class RemoteControllerModel {
             state.lastError = RemoteControllerError.store(String(describing: error)).description
         }
         changed()
+    }
+
+    /// Connects to the phone at an address the owner typed (it is not where it was). The phone
+    /// proves in the handshake that it is the paired one, so no new pairing is needed.
+    /// The address is kept once the phone was reached there.
+    public func reconnect(at address: RemotePhoneAddress) {
+        guard record != nil else { return }
+        typedAddress = address
+        missed = 0
+        reconnect()
     }
 
     /// Opens a connection again now (the owner tapped Reconnect), with fresh attempts.
@@ -513,6 +660,8 @@ public final class RemoteControllerModel {
         drop()
         try? secrets.delete(Self.secretKey)
         record = nil
+        typedAddress = nil
+        missed = 0
         removedByPhone = false
         attempts = 0
         refusals = 0
@@ -525,26 +674,40 @@ public final class RemoteControllerModel {
     // MARK: - Commands (only what the phone allowed; the phone checks again)
 
     /// Starts a task on the phone. Needs the phone's "Start and stop tasks" and no task
-    /// running there.
+    /// running there. Throws, with nothing sent, when the text is not one the phone takes. If
+    /// the phone refuses the task, cannot start it, or does not confirm that it has it, the
+    /// text comes back (`State.returnedTask`).
     public func startTask(_ text: String) throws {
         let task = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard state.isConnected else { throw RemoteControllerError.notConnected }
         guard state.permissions?.startTasks == true else {
             throw RemoteControllerError.notAllowed("The phone does not allow this device to start tasks.")
         }
-        guard !state.isBusy else { throw RemoteControllerError.notAllowed("A task is already running on the phone.") }
-        guard !task.isEmpty else { throw RemoteControllerError.notAllowed("Say what to do.") }
-        try send(.startTask(text: task))
+        guard !state.isBusy, !state.isSendingTask else {
+            throw RemoteControllerError.notAllowed("A task is already running on the phone.")
+        }
+        // The phone's own rule, applied before anything leaves the composer.
+        switch try? remoteTaskProblem(text: task) {
+        case .empty?: throw RemoteControllerError.notAllowed("Say what to do.")
+        case .tooLong(let characters, let limit)?:
+            throw RemoteControllerError.notAllowed("That is too long to send: \(characters) characters, and the phone takes at most \(limit).")
+        case nil: break
+        }
+        try ask(.startTask(text: task), .task(task))
+        state.isSendingTask = true
         state.lastRefusal = nil
+        state.returnedTask = nil
         note(.task, "Asked the phone to start a task")
         changed()
     }
 
-    /// Stops the task running on the phone (every paired device may).
+    /// Stops the task running on the phone (every paired device may). `State.stop` says
+    /// whether the phone has confirmed it.
     public func stop() throws {
         guard state.isConnected else { throw RemoteControllerError.notConnected }
         guard state.isBusy else { throw RemoteControllerError.notAllowed("No task is running.") }
-        try send(.cancel)
+        try ask(.cancel, .stop)
+        state.stop = .asked
         note(.task, "Asked the phone to stop the task")
         changed()
     }
@@ -556,8 +719,8 @@ public final class RemoteControllerModel {
         guard state.isConnected else { throw RemoteControllerError.notConnected }
         guard let question = state.question else { throw RemoteControllerError.notAllowed("Nothing is being asked.") }
         guard question.canApprove else { throw RemoteControllerError.notAllowed("Answer this on the phone.") }
-        try send(.decision(requestId: question.requestId, approved: approved))
-        note(.question, approved ? "Approved from this device" : "Declined from this device")
+        try ask(.decision(requestId: question.requestId, approved: approved),
+                .answer(requestId: question.requestId, approved: approved))
         changed()
     }
 
@@ -565,16 +728,15 @@ public final class RemoteControllerModel {
     /// phone answers with a snapshot, or refuses when "Watch the screen layout" is off for
     /// this device there.
     public func startWatching() throws {
-        guard state.isConnected, let client = link?.client, let connection = link?.connection else {
-            throw RemoteControllerError.notConnected
-        }
+        guard state.isConnected, let link else { throw RemoteControllerError.notConnected }
         let bytes: Data
         do {
-            bytes = try live.start(client)
+            bytes = try live.start(link.client)
         } catch {
             throw RemoteControllerError.core(CoreErrorMessage(error).message)
         }
-        connection.write(bytes)
+        link.connection.write(bytes)
+        try? ping(after: .other)
         state.watchWanted = true
         state.live = live.state
         changed()
@@ -583,27 +745,36 @@ public final class RemoteControllerModel {
     /// Stops the Live view (the last picture stays).
     public func stopWatching() throws {
         state.watchWanted = false
-        guard let client = link?.client, let connection = link?.connection, state.isConnected else {
+        guard let link, state.isConnected else {
             state.live = .idle
             changed()
             return
         }
-        if let bytes = try? live.stop(client) { connection.write(bytes) }
+        if let bytes = try? live.stop(link.client) { link.connection.write(bytes) }
         state.live = live.state
         changed()
+    }
+
+    /// The text of a task that did not reach the phone, handed back once
+    /// (`State.returnedTask`), for the owner to send again or change.
+    public func takeReturnedTask() -> String? {
+        guard let text = state.returnedTask?.text else { return nil }
+        state.returnedTask = nil
+        changed()
+        return text
     }
 
     /// Test hook: sends `message` without the model's own checks (the phone must refuse
     /// what it did not allow; the model must show the refusal and carry on).
     func sendUnchecked(_ message: ClientMessage) throws {
         guard state.isConnected else { throw RemoteControllerError.notConnected }
-        try send(message)
+        try ask(message, .other)
     }
 
     /// Test hook: the connection drops as the network would drop it (reported and
     /// reconnected like any loss).
     func dropConnectionForTesting() {
-        link?.connection?.close()
+        link?.connection.close()
     }
 
     // MARK: - Connections
@@ -626,31 +797,46 @@ public final class RemoteControllerModel {
         }
         state.phase = .connecting(attempt: attempts)
         changed()
-        let address = record.address
-        Task { @MainActor [weak self] in await self?.open(client, intent: .connect, address: address) }
+        opening = Task { @MainActor [weak self] in await self?.open(client, intent: .connect, paired: record) }
     }
 
-    /// Dials, then follows the connection until it ends. Returns when the attempt resolved
+    /// Where the phone paired here is dialled now: at first where it was reached last (or where
+    /// the owner says it is); after that failed, where its announcement says, and only without
+    /// one at a known address again.
+    private func whereToDial(_ record: PairedPhone) async -> RemotePhoneAddress {
+        let known = [typedAddress, record.address].compactMap { $0 }
+        guard missed > 0 else { return known[0] }
+        let next = known[missed % known.count]
+        let credentials = record.credentials
+        return await dialer.find(for: Self.lookFor) { remotePhoneRecognised(credentialsJson: credentials, mark: $0) } ?? next
+    }
+
+    /// Dials (`address`, for a pairing; else wherever the phone of `paired` is to be found),
+    /// then follows the connection until it ends. Returns when the attempt resolved
     /// (connected, or failed).
-    private func open(_ client: JarvisRemoteClient, intent: Intent, address: RemotePhoneAddress) async {
+    private func open(_ client: JarvisRemoteClient, intent: Intent, at address: RemotePhoneAddress? = nil,
+                      paired: PairedPhone? = nil) async {
         generation += 1
         let generation = self.generation
-        link = Link(generation: generation, intent: intent, client: client)
+        var target = address ?? .inProcess
+        if let paired { target = await whereToDial(paired) }
+        guard self.generation == generation else { return }
+        state.address = target
+        changed()
         let connection: any RemoteConnection
         do {
-            connection = try await dialer.dial(address)
+            connection = try await dialer.dial(target)
         } catch {
             guard self.generation == generation else { return }
-            link = nil
             let why = (error as? RemoteDialError)?.description ?? String(describing: error)
-            ended(generation: generation, intent: intent, authenticated: false, unreachable: why)
+            ended(intent: intent, unreachable: why)
             return
         }
-        guard self.generation == generation, link != nil else {
+        guard self.generation == generation else {
             connection.close()
             return
         }
-        link?.connection = connection
+        link = Link(generation: generation, intent: intent, client: client, address: target, connection: connection)
         // A pairing is given at least 15 s: cutting it between the phone's accept and the
         // device's first frame would leave this device holding a key the phone never kept.
         let timeout = intent == .pair ? max(handshakeTimeout, .seconds(15)) : handshakeTimeout
@@ -661,8 +847,7 @@ public final class RemoteControllerModel {
             if let self, self.generation == generation, self.link?.authenticated == true { self.resume() }
             guard let self, self.generation == generation, self.link?.authenticated == false else { return }
             // Our own timeout, not the phone's refusal.
-            self.link?.timedOut = true
-            connection.close()
+            self.close(because: .handshakeTimedOut)
         }
         Task { @MainActor [weak self] in
             for await bytes in connection.incoming {
@@ -670,40 +855,53 @@ public final class RemoteControllerModel {
                 self.receive(bytes)
                 guard self.generation == generation, self.link != nil else { return }
             }
-            guard let self, self.generation == generation else { return }
-            let authenticated = self.link?.authenticated ?? false
-            let timedOut = self.link?.timedOut ?? false
+            guard let self, self.generation == generation, let link = self.link else { return }
+            self.stopWatchingOver()
             self.link = nil
-            self.stopPinging()
-            self.ended(generation: generation, intent: intent, authenticated: authenticated,
-                       unreachable: timedOut ? "the phone did not finish the handshake in time" : nil)
+            var unreachable: String?
+            if case .handshakeTimedOut = link.closing { unreachable = "the phone did not finish the handshake in time" }
+            self.giveUpOnWhatWasAsked(link)
+            self.ended(intent: intent, link: link, unreachable: unreachable)
         }
         if intent == .pair {
             await withCheckedContinuation { waiters.append($0) }
         }
     }
 
-    /// The attempt or the connection of `generation` ended.
-    private func ended(generation: Int, intent: Intent, authenticated: Bool, unreachable: String?) {
+    /// Closes the connection from this side; `ended` then says why.
+    private func close(because why: Closing) {
+        guard link?.closing == nil else { return }
+        link?.closing = why
+        link?.connection.close()
+    }
+
+    /// The attempt ended (`link`: with its connection).
+    private func ended(intent: Intent, link: Link? = nil, unreachable: String? = nil) {
+        let authenticated = link?.authenticated ?? false
+        var silent = false
+        if case .silent = link?.closing { silent = true }
         if state.live == .watching || state.live == .starting {
             // The stream went with the connection; asked again after a reconnect.
             state.live = .idle
         }
         healthTimer?.cancel()
         healthTimer = nil
-        // A question lives only as long as the connection it came on: the phone sends a
-        // pending one again after the next subscribe.
-        state.question = nil
+        forgetWhatOnlyAConnectionKnows()
         if intent == .pair && record == nil {
             state.phase = .notPaired
             state.address = nil
-            state.lastError = unreachable.map { "The phone could not be reached: \($0)" }
-                ?? "The phone did not accept the code. Check it on the phone and try again; after 5 wrong codes the phone pauses pairing for a while."
+            if case .notKept(let error) = link?.closing {
+                state.lastError = error.description
+            } else {
+                state.lastError = unreachable.map { "The phone could not be reached: \($0)" }
+                    ?? "The phone did not accept the code. Check it on the phone and try again; after 5 wrong codes the phone pauses pairing for a while."
+            }
             note(.connection, "Pairing failed")
             resume()
             changed()
             return
         }
+        if !authenticated { missed += 1 }
         // The counts start again only once a connection stayed up (`healthTimer`), so a
         // phone that accepts and drops at once uses up the attempts like any failure.
         if removedByPhone {
@@ -713,7 +911,9 @@ public final class RemoteControllerModel {
             changed()
             return
         }
-        if authenticated {
+        if silent {
+            note(.connection, "The phone stopped answering")
+        } else if authenticated {
             note(.connection, "The connection to the phone was lost")
         } else if unreachable == nil {
             refusals += 1
@@ -739,7 +939,7 @@ public final class RemoteControllerModel {
             }
             return
         }
-        let reason: DisconnectReason = unreachable.map { .unreachable($0) } ?? .connectionLost
+        let reason: DisconnectReason = unreachable.map { .unreachable($0) } ?? (silent ? .silent : .connectionLost)
         attempts += 1
         guard let delay = policy.delayMs(forAttempt: attempts) else {
             state.phase = .disconnected(Disconnect(reason: .gaveUp, retrying: false, attempts: attempts - 1))
@@ -762,16 +962,28 @@ public final class RemoteControllerModel {
     /// Closes the current connection without reporting it (a new attempt replaces it).
     private func drop() {
         generation += 1
-        stopPinging()
+        opening?.cancel()
+        opening = nil
+        stopWatchingOver()
         healthTimer?.cancel()
         healthTimer = nil
-        link?.connection?.close()
-        link = nil
+        if let link {
+            self.link = nil
+            link.connection.close()
+            giveUpOnWhatWasAsked(link)
+        }
         if state.live == .watching || state.live == .starting { state.live = .idle }
-        // Not answerable any more: the phone sends a pending question again on the next
-        // connection.
-        state.question = nil
+        forgetWhatOnlyAConnectionKnows()
         resume()
+    }
+
+    /// A question and the state of the task are the phone's word on one connection. After the
+    /// next one the phone says them again, as they are then; a card or a wait from before a
+    /// reconnect would stand for something that may be over.
+    private func forgetWhatOnlyAConnectionKnows() {
+        state.question = nil
+        state.progress = nil
+        if state.stop == .confirmed { state.stop = nil }
     }
 
     /// Once the connection of this generation stayed up for `healthyAfterMs`, the attempt
@@ -796,30 +1008,156 @@ public final class RemoteControllerModel {
         pending.forEach { $0.resume() }
     }
 
-    private func startPinging() {
-        stopPinging()
-        let interval = keepAlive
+    // MARK: - Whether the phone is still there
+
+    /// Pings the phone regularly, and takes the connection for lost when the next ping is due
+    /// and the last ones brought no sign of life.
+    private func startHeartbeat() {
+        stopWatchingOver()
+        let interval = Duration.milliseconds(Int(clamping: heartbeat.pingIntervalMs))
+        let limit = Int(heartbeat.maxUnansweredPings)
         let sleep = self.sleep
         let generation = self.generation
         pinger = Task { @MainActor [weak self] in
+            var heard = -1
             while !Task.isCancelled {
                 do { try await sleep(interval) } catch { return }
-                guard let self, self.generation == generation, self.state.isConnected else { return }
-                try? self.send(.ping)
+                guard let self, self.generation == generation, let link = self.link else { return }
+                if link.heard != heard { self.link?.unanswered = 0 }
+                heard = link.heard
+                guard (self.link?.unanswered ?? 0) < limit else { return self.close(because: .silent) }
+                self.link?.unanswered += 1
+                try? self.ping()
             }
         }
     }
 
-    private func stopPinging() {
+    /// A request is answered within moments. While one is not and nothing at all comes, the
+    /// connection is taken for lost after `answerTimeoutMs`: nobody should wait for the next
+    /// pings to learn that a Stop did not arrive.
+    private func watchForAnswer() {
+        guard answerWatch == nil else { return }
+        let limit = Duration.milliseconds(Int(clamping: heartbeat.answerTimeoutMs))
+        let sleep = self.sleep
+        let generation = self.generation
+        answerWatch = Task { @MainActor [weak self] in
+            defer { if let self, self.generation == generation { self.answerWatch = nil } }
+            while let link = self?.link, link.generation == generation, link.isWaitingForAnswer {
+                do { try await sleep(limit) } catch { return }
+                guard let self, self.generation == generation, let now = self.link, now.isWaitingForAnswer else { return }
+                if now.heard == link.heard { return self.close(because: .silent) }
+            }
+        }
+    }
+
+    private func stopWatchingOver() {
         pinger?.cancel()
         pinger = nil
+        answerWatch?.cancel()
+        answerWatch = nil
+    }
+
+    // MARK: - What this device asked for
+
+    /// Sends a request with a ping behind it, both in one piece: the phone answers in order, so
+    /// a refusal of the request comes before the answer to the ping, and an answer to the ping
+    /// alone shows that the phone took it.
+    private func ask(_ message: ClientMessage, _ asked: Asked) throws {
+        guard let link else { throw RemoteControllerError.notConnected }
+        do {
+            let request = try link.client.send(message: message)
+            link.connection.write(request + (try link.client.send(message: .ping)))
+        } catch {
+            throw RemoteControllerError.core(CoreErrorMessage(error).message)
+        }
+        self.link?.pings.append(asked)
+        watchForAnswer()
+    }
+
+    /// A ping alone, or behind something already sent (`after`).
+    private func ping(after asked: Asked? = nil) throws {
+        try send(.ping)
+        link?.pings.append(asked)
+        if asked != nil { watchForAnswer() }
+    }
+
+    /// The phone answered the oldest ping: it has read what came before it.
+    private func answeredPing() {
+        guard link?.pings.isEmpty == false, let asked = link?.pings.removeFirst() else { return }
+        switch asked {
+        case .task(let text):
+            link?.taken = text
+        case .stop:
+            guard state.stop == .asked else { break }
+            state.stop = .confirmed
+            note(.task, "The phone is stopping the task")
+        case .answer(let requestId, let approved):
+            answered = requestId
+            note(.question, approved ? "Approved from this device" : "Declined from this device")
+        case .other:
+            break
+        }
+    }
+
+    /// The phone refused a request: the oldest one it has not answered yet.
+    private func refused(_ text: String, _ reason: DenyReason? = nil) {
+        state.lastRefusal = text
+        note(.refusal, text)
+        guard let i = link?.pings.firstIndex(where: { $0 != nil }), let asked = link?.pings[i] else { return }
+        // The ping behind it is still to be answered.
+        link?.pings[i] = nil
+        switch asked {
+        case .task(let task):
+            giveBack(task, text)
+        case .stop:
+            state.stop = nil
+            // Its end did not reach this device, or is on its way.
+            if reason == .notRunning, state.isBusy { state.activity = .idle }
+        case .answer(let requestId, _):
+            if reason == .staleRequest, state.question?.requestId == requestId { state.question = nil }
+        case .other:
+            break
+        }
+    }
+
+    /// The connection is gone: what the phone did not confirm on it is said to be so.
+    private func giveUpOnWhatWasAsked(_ link: Link) {
+        let unread = link.pings.compactMap { $0 }
+        for asked in unread {
+            switch asked {
+            case .task(let text):
+                giveBackUnconfirmed(text)
+            case .stop:
+                guard state.stop == .asked else { break }
+                state.stop = .notConfirmed
+                note(.refusal, state.stopNote ?? "")
+            case .answer:
+                note(.refusal, "The phone did not confirm your answer.")
+            case .other:
+                break
+            }
+        }
+        if let text = link.taken { giveBackUnconfirmed(text) }
+    }
+
+    private func giveBackUnconfirmed(_ task: String) {
+        let why = "The connection went before the phone said that the task started. It may be running there: look before you send it again."
+        giveBack(task, why)
+        note(.refusal, why)
+    }
+
+    private func giveBack(_ task: String, _ why: String) {
+        state.isSendingTask = false
+        state.returnedTask = ReturnedTask(text: task, why: why)
     }
 
     // MARK: - Bytes in
 
     private func receive(_ bytes: Data) {
-        // Nothing that arrives after this side gave up on the handshake is acted on.
-        guard let current = link, let connection = current.connection, !current.timedOut else { return }
+        // Nothing that arrives after this side gave the connection up is acted on.
+        guard let current = link, current.closing == nil else { return }
+        let connection = current.connection
+        link?.heard += 1
         let received: ClientReceived
         do {
             received = try current.client.receiveAll(bytes: bytes)
@@ -828,48 +1166,42 @@ public final class RemoteControllerModel {
             connection.close()
             return
         }
+        // The key of a pairing is kept before anything is sent: the client's next frame makes
+        // the phone keep this device, which would then be listed there without a key here.
+        for case .paired(let deviceId, let json) in received.events {
+            if let error = keepPairing(deviceId, json, current) { return close(because: .notKept(error)) }
+        }
         for case .send(let out) in received.events { connection.write(out) }
         if !received.viewer.isEmpty {
             live.receive(received.viewer, client: current.client).forEach(connection.write)
             state.live = live.state
             switch live.state {
-            case .denied, .ended, .incompatible: state.watchWanted = false
+            case .denied, .ended(.permissionRevoked):
+                state.watchWanted = false
+                // The picture was shown by a permission this device no longer has.
+                live = live.withoutPicture()
+            case .ended, .incompatible: state.watchWanted = false
             default: break
             }
         }
         for event in received.events {
             switch event {
-            case .send:
+            case .send, .paired:
                 break
-            case .paired(let deviceId, let json):
-                // Kept before anything else happens on this connection.
-                var paired = PairedPhone(deviceId: deviceId, credentials: json, phoneName: nil,
-                                         address: state.address ?? .inProcess)
-                // The string the phone shows beside this device until its owner confirms it.
-                paired.check = (try? current.client.pairingCheck()) ?? nil
-                paired.deviceName = state.deviceName
-                do {
-                    try secrets.write(Self.secretKey, paired.encoded())
-                    record = paired
-                    state.pairingCheck = paired.check
-                } catch {
-                    state.lastError = RemoteControllerError.store(String(describing: error)).description
-                    connection.close()
-                    changed()
-                    return
-                }
             case .connected:
                 guard link?.generation == current.generation else { return }
                 link?.authenticated = true
                 removedByPhone = false
+                missed = 0
+                keepAddress(current)
                 // The counts start again only once this connection stayed up.
                 startHealthTimer()
                 state.phase = .connected
                 state.lastError = nil
                 note(.connection, "Connected")
                 // A pairing client says hello by itself (it confirms the pairing).
-                if current.intent == .connect { try? send(.hello) }
-                startPinging()
+                if current.intent == .connect { try? ask(.hello, .other) }
+                startHeartbeat()
                 // A pairing returns once the phone answered that hello (it has kept the
                 // device then); a connect returns now.
                 if current.intent == .connect { resume() }
@@ -880,6 +1212,36 @@ public final class RemoteControllerModel {
             }
         }
         changed()
+    }
+
+    /// Stores a new pairing: the key, the phone's address, the check string. Returns why it
+    /// could not.
+    private func keepPairing(_ deviceId: String, _ credentials: String, _ link: Link) -> RemoteControllerError? {
+        var paired = PairedPhone(deviceId: deviceId, credentials: credentials, phoneName: nil,
+                                 address: link.connection.reachedAt ?? link.address)
+        // The string the phone shows beside this device until its owner confirms it.
+        paired.check = (try? link.client.pairingCheck()) ?? nil
+        paired.deviceName = state.deviceName
+        do {
+            try secrets.write(Self.secretKey, paired.encoded())
+        } catch {
+            return .store(String(describing: error))
+        }
+        record = paired
+        state.pairingCheck = paired.check
+        return nil
+    }
+
+    /// The phone was reached and has proved in the handshake who it is: from now on it is
+    /// looked for there first. An address that cannot be stored is known until Jarvis ends.
+    private func keepAddress(_ link: Link) {
+        let reached = link.connection.reachedAt ?? link.address
+        typedAddress = nil
+        state.address = reached
+        guard var r = record, r.address != reached else { return }
+        r.address = reached
+        record = r
+        try? secrets.write(Self.secretKey, r.encoded())
     }
 
     /// Keeps `message` in the bounded `received` tail (internal for its test).
@@ -902,6 +1264,9 @@ public final class RemoteControllerModel {
             // next; it is not tried again by itself.
             removedByPhone = true
             state.awaitingConfirmation = nil
+            // It may see nothing of the phone any more, so nothing of it stays here either.
+            apply(RemotePermissions(startTasks: false, seeProgress: false, seeScreenText: false, approve: false))
+            live = live.withoutPicture()
             note(.connection, "The phone's owner removed this device")
         case .awaitingConfirmation:
             // Paired, not yet confirmed on the phone: the phone gives this device nothing.
@@ -934,90 +1299,123 @@ public final class RemoteControllerModel {
                     if (try? secrets.write(Self.secretKey, r.encoded())) != nil { record = r }
                 }
             }
-            if let busy {
-                if busy, !state.isBusy { state.activity = .running }
-                if !busy, state.isBusy {
-                    state.activity = .idle
-                    state.question = nil
-                }
-                if !busy, state.activity == .unknown { state.activity = .idle }
+            switch busy {
+            case true?:
+                if !state.isBusy { state.activity = .running }
+            case false?:
+                // How the last task ended may stay on the screen.
+                if state.isBusy || state.activity == .unknown { state.activity = .idle }
+            case nil:
+                // The phone does not say whether a task runs: what it said before is no longer
+                // kept up to date.
+                state.activity = .unknown
             }
-            if state.watchWanted, state.live != .watching, state.live != .starting, let client = link?.client,
-               let connection = link?.connection, let bytes = try? live.start(client) {
+            if !state.isBusy {
+                state.question = nil
+                state.progress = nil
+                state.stop = nil
+            }
+            if state.watchWanted, state.live != .watching, state.live != .starting, let link,
+               let bytes = try? live.start(link.client) {
                 // Asked again after a reconnect: the phone answers with a snapshot.
-                connection.write(bytes)
+                link.connection.write(bytes)
                 state.live = live.state
             }
         case .taskStarted:
+            link?.taken = nil
+            state.isSendingTask = false
             state.activity = .running
             state.progress = nil
             state.question = nil
+            state.stop = nil
             note(.task, "Task started")
         case .progress(let step, let phase, let app, let lastAction, let screenText, let waiting):
             let progress = Progress(step: step, phase: phase, app: app, lastAction: lastAction, screenText: screenText,
                                     waitingForUnlock: waiting)
             if !state.isBusy { state.activity = .running }
             let line = Self.line(progress)
-            if line != Self.line(state.progress) { note(.progress, line) }
+            if line != Self.line(state.progress) { note(.progress, line, general: progress.coarse ? nil : Self.line(progress.withoutDetail)) }
             state.progress = progress
         case .confirmPending(let requestId, let category, let summary, let phoneSaysApprovable):
             // Defence in depth: Approve only where the core's own rule (the one the hub
             // enforces) allows remote approval at all, whatever the phone says.
             let canApprove = phoneSaysApprovable && (try? remotelyApprovable(category: category)) == true
-            state.question = Question(requestId: requestId, category: category, summary: summary, canApprove: canApprove)
-            note(.question, canApprove ? "Asks: \(summary)" : "Asks on the phone: \(summary)")
-        case .confirmResolved(let requestId):
-            if state.question?.requestId == requestId {
-                state.question = nil
-                note(.question, "Answered")
+            let detailed = canApprove || state.permissions?.seeScreenText == true
+            // The phone says it again after a change of permissions: a line only when it is
+            // another question, or this device may now answer it or no longer.
+            if state.question?.requestId != requestId || state.question?.canApprove != canApprove {
+                note(.question, canApprove ? "Asks: \(summary)" : "Asks on the phone: \(summary)",
+                     general: detailed ? "Asks on the phone: \(riskCategoryTitle(category))" : nil, approvable: canApprove)
             }
+            state.question = Question(requestId: requestId, category: category, summary: summary, canApprove: canApprove,
+                                      detailed: detailed)
+        case .confirmResolved(let requestId):
+            guard state.question?.requestId == requestId else { break }
+            state.question = nil
+            // Answered on the phone or on another device, or given up because the phone
+            // locked: the phone does not say which.
+            if answered != requestId { note(.question, "The question is closed") }
         case .finished(let status, let summary):
             state.activity = .ended(Ended(status: status, summary: summary))
             state.question = nil
             state.progress = nil
-            note(.outcome, "\(State.title(status)): \(summary)")
+            state.stop = nil
+            let detail = state.permissions?.seeScreenText == true
+            note(.outcome, "\(State.title(status)): \(summary)", general: detail ? State.title(status) : nil)
+            if let task = link?.taken {
+                // Read, never said to have started, and over: the phone could not start it.
+                link?.taken = nil
+                giveBack(task, "The phone could not start it." + (detail ? " \(summary)" : ""))
+            }
         case .skills:
             break
         case .permissionsChanged(let permissions):
             apply(permissions)
             note(.connection, "The phone changed what this device may do")
+            // Whether a task runs, as this device may know it from now on.
+            try? ask(.hello, .other)
         case .denied(let reason):
-            let text = Self.refusal(reason)
-            state.lastRefusal = text
-            note(.refusal, text)
+            refused(Self.refusal(reason), reason)
+        case .error(.rateLimited):
+            refused(Self.refusal(.rateLimited))
+            // Which request it dropped is not said, so what is still out can no longer be
+            // matched to its answers: the connection starts again.
+            link?.connection.close()
         case .error(let code):
-            let text = Self.refusal(code)
-            state.lastRefusal = text
-            note(.refusal, text)
+            refused(Self.refusal(code))
         case .pong:
-            break
+            answeredPing()
         }
     }
 
-    /// Takes the phone's word for what this device may do and subscribes only when it may
-    /// see progress.
+    /// Takes the phone's word for what this device may do: what it may no longer see goes from
+    /// the screen, and it subscribes only when it may see progress.
     private func apply(_ permissions: RemotePermissions) {
+        if state.permissions?.seeScreenText == true, !permissions.seeScreenText {
+            // The messages kept for the tests hold the words too.
+            received = []
+            receivedSizes = []
+            receivedBytes = 0
+        }
         state.permissions = permissions
+        state.keepOnlyWhatIsAllowed(permissions)
         guard link != nil else { return }
         if permissions.seeProgress {
             if link?.subscribed == false {
                 link?.subscribed = true
-                try? send(.subscribe)
+                try? ask(.subscribe, .other)
             }
         } else {
-            // The phone stopped sending progress: what was shown may be stale.
             link?.subscribed = false
-            state.progress = nil
-            if state.question?.canApprove != true { state.question = nil }
         }
     }
 
     // MARK: - Internals
 
     private func send(_ message: ClientMessage) throws {
-        guard let client = link?.client, let connection = link?.connection else { throw RemoteControllerError.notConnected }
+        guard let link else { throw RemoteControllerError.notConnected }
         do {
-            connection.write(try client.send(message: message))
+            link.connection.write(try link.client.send(message: message))
         } catch {
             throw RemoteControllerError.core(CoreErrorMessage(error).message)
         }
@@ -1037,9 +1435,10 @@ public final class RemoteControllerModel {
         return error
     }
 
-    private func note(_ kind: Entry.Kind, _ text: String) {
+    /// `general` and `approvable` as in `Entry`.
+    private func note(_ kind: Entry.Kind, _ text: String, general: String? = nil, approvable: Bool = false) {
         nextEntry += 1
-        state.entries.append(Entry(id: nextEntry, kind: kind, text: text))
+        state.entries.append(Entry(id: nextEntry, kind: kind, text: text, general: general, approvable: approvable))
         if state.entries.count > Self.maxEntries { state.entries.removeFirst(state.entries.count - Self.maxEntries) }
     }
 

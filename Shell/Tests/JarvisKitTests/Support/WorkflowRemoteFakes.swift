@@ -92,6 +92,7 @@ final class AppHarness {
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
+         configuration: DriverConfiguration = DriverConfiguration(),
          relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
         // A relaunch: new objects over what the dead process left on the disk.
         dir = dead?.dir ?? scratchDirectory(name)
@@ -99,7 +100,7 @@ final class AppHarness {
         owner = ScriptedOwner(rules)
         let paths = JarvisPaths(directory: dir)
         coordinator = JarvisCoordinator(
-            paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: DriverConfiguration(),
+            paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: configuration,
             demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: nil, viewerFrames: ViewerFrameStore(),
             approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, files: self.files
         )
@@ -151,12 +152,16 @@ final class IOLog: Sendable {
 final class RecordingSecretStore: SecretStore {
     let log: IOLog
     let inner = InMemorySecretStore()
+    let failReads = Mutex(false)
     let failWrites = Mutex(false)
     let writes = Mutex(0)
 
     init(log: IOLog) { self.log = log }
 
-    func read(_ key: String) throws -> String? { try inner.read(key) }
+    func read(_ key: String) throws -> String? {
+        if failReads.withLock({ $0 }) { throw InjectedError(message: "the keychain is unavailable") }
+        return try inner.read(key)
+    }
 
     func write(_ key: String, _ value: String) throws {
         if failWrites.withLock({ $0 }) { throw InjectedError(message: "the keychain is unavailable") }
@@ -177,7 +182,7 @@ final class RecordingTransport: RemoteTransport {
         self.log = log
     }
 
-    func start() -> AsyncStream<RemoteTransportEvent> { inner.start() }
+    func start(port: UInt16?) -> AsyncStream<RemoteTransportEvent> { inner.start(port: port) }
 
     func send(_ bytes: Data, to connection: UInt64) {
         log.add(.send(connection, bytes))
@@ -306,6 +311,7 @@ final class HubProbe: JarvisRemoteHubProtocol, @unchecked Sendable {
         return keep(try hub.storeWriteFailed())
     }
     func isWatching(connId: UInt64) throws -> Bool { try hub.isWatching(connId: connId) }
+    func announcement(entropy: Data) throws -> String { try hub.announcement(entropy: entropy) }
 }
 
 /// The probe streams the Live view through the real hub it wraps.
@@ -334,10 +340,16 @@ final class RemoteHarness {
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), random: any RandomSource = GeneratorRandomSource(),
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
+         configuration: DriverConfiguration = DriverConfiguration(),
+         network: (FakeNetwork, host: String)? = nil,
          clock: (@Sendable () -> UInt64)? = nil) {
-        base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, demoRunner: demoRunner)
+        base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, demoRunner: demoRunner,
+                          configuration: configuration)
         secrets = RecordingSecretStore(log: log)
-        let transport = RecordingTransport(self.transport, log: log)
+        let recording = RecordingTransport(self.transport, log: log)
+        // Every phone has the name iOS gives it, so two on one network are called the same.
+        network?.0.join(self.transport, host: network?.host ?? "", name: "iPhone")
+        let transport: any RemoteTransport = network.map { NetworkedTransport(recording, on: $0.0) } ?? recording
         let probes = self.probes
         service = RemoteControlService(
             secrets: secrets, random: random, transport: { transport }, phoneName: "Test phone",

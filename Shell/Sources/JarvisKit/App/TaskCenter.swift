@@ -46,6 +46,12 @@ public enum TaskOrigin: Sendable, Equatable {
         return nil
     }
 
+    /// The paired device that asked.
+    public var remoteDeviceId: String? {
+        if case .remote(_, let id, _) = self { return id }
+        return nil
+    }
+
     public var remoteDeviceName: String? {
         if case .remote(_, _, let name) = self { return name }
         return nil

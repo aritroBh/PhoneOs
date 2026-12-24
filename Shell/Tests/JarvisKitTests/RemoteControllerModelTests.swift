@@ -17,7 +17,7 @@ private let fastPolicy = ControllerReconnectPolicy(initialDelayMs: 20, maxDelayM
 private func makeController(_ r: RemoteHarness, secrets: any SecretStore = InMemorySecretStore(),
                             policy: ControllerReconnectPolicy = fastPolicy) -> RemoteControllerModel {
     RemoteControllerModel(secrets: secrets, random: GeneratorRandomSource(), dialer: InMemoryRemoteDialer(transport: r.transport),
-                          deviceName: "Controller", policy: policy, keepAlive: .seconds(3_600), handshakeTimeout: .seconds(5))
+                          deviceName: "Controller", policy: policy, heartbeat: .never, handshakeTimeout: .seconds(5))
 }
 
 /// Remote control on, a pairing offer open, the controller paired with its code and told
