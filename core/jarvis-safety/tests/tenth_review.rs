@@ -175,19 +175,18 @@ fn probe10_question_time_is_bounded_on_a_large_page() {
         els
     };
     let pages = [page(1_500), page(3_000)];
-    let mut took = [std::time::Duration::MAX; 2];
-    for _ in 0..3 {
-        for (els, best) in pages.iter().zip(took.iter_mut()) {
-            *best = (*best).min(jarvis_testkit::best_cpu_time(1, || ask(els.clone(), 5_000)));
-        }
-    }
+    let took = jarvis_testkit::compare_cpu_time(
+        3,
+        || ask(pages[0].clone(), 5_000),
+        || ask(pages[1].clone(), 5_000),
+    );
     println!(
-        "one question: 1,500 texts {:?}, 3,000 texts {:?}",
+        "one question: 1,500 texts {:.3} s, 3,000 texts {:.3} s",
         took[0], took[1]
     );
     assert!(
-        took[1] < took[0] * 3,
+        took[1] < took[0] * 3.0,
         "grows faster than the page: {took:?}"
     );
-    assert!(took[1].as_secs() < 2, "one question took {:?}", took[1]);
+    assert!(took[1] < 2.0, "one question took {} s", took[1]);
 }

@@ -121,6 +121,14 @@ jobs:
         timeout-minutes: 90
         run: Shell/scripts/sim-qa.sh --skip-bootstrap ${{ inputs.tests }}
 
+      # The runner started as an app on its own, the way its icon does it on an iPhone. New and
+      # never run before: until it has passed once, it reports and does not fail the job.
+      - name: Runner started alone (no Xcode around it)
+        if: always() && inputs.shard == 'app'
+        timeout-minutes: 12
+        continue-on-error: true
+        run: Shell/scripts/runner-alone-sim.sh
+
       # Failures in the log itself: the planner reads job logs, not artifacts.
       - name: Failure details
         if: failure()

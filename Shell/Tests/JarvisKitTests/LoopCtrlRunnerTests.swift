@@ -305,16 +305,20 @@ struct LoopCtrlRunnerTests {
 
     @Test("a runner that does not answer times out")
     func timeout() async throws {
-        let stub = try LoopCtrlStub(["tap": { _ in .json(["jsonrpc": "2.0", "id": 1, "result": [:]], delay: 3) }])
+        // No reply until the test is over: only the timeout can end the request.
+        let held = DispatchSemaphore(value: 0)
+        defer { held.signal() }
+        let stub = try LoopCtrlStub(["tap": { _ in
+            held.wait()
+            return .json(["jsonrpc": "2.0", "id": 1, "result": [:]])
+        }])
         let runner = stub.runner { $0.requestTimeout = 0.3 }
-        let started = ContinuousClock.now
         await #expect {
             _ = try await runner.perform(.tap(x: 1, y: 2))
         } throws: { error in
             if case LoopCtrlError.transport = error { return true }
             return false
         }
-        #expect(ContinuousClock.now - started < .seconds(2.5))
     }
 
     @Test("the sealer wraps requests and unwraps responses")

@@ -17,7 +17,7 @@ import JarvisKit
 /// for what is missing (`ModelLibrary.start`).
 enum ModelDownloader {
     /// iOS finds the downloads again by this name: it stays the same for ever.
-    static let sessionName = (Bundle.main.bundleIdentifier ?? "dev.jarvis.app") + ".models"
+    static let sessionName = (Bundle.main.bundleIdentifier ?? "jarvis") + ".models"
 
     static func session(files: ModelFiles) -> ModelDownloadSession {
         let configuration = URLSessionConfiguration.background(withIdentifier: sessionName)

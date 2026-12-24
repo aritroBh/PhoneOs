@@ -190,16 +190,15 @@ public final class JarvisCoordinator: Sendable {
 
     /// Why a run with Jarvis's own runner did not start: no key on this phone.
     public static let jarvisRunnerMissing =
-        "Jarvis's own runner is chosen, but it is not set up on this phone (no runner key). Start the Jarvis runner once, or choose the text runner in Apps."
+        "Jarvis's runner has not been started on this iPhone yet. \(RunnerReadiness.neverStarted.explanation)"
 
     /// `agentBundleIds`: Jarvis's own bundle ids, an exact list (twenty-fifth review: the core
-    /// applies no prefix or suffix rule). The app passes
-    /// `JarvisOwnBundles.ids(main: Bundle.main.bundleIdentifier)` (an OS fact plus its own
-    /// runner apps); the literal default serves tests only.
+    /// applies no prefix or suffix rule). The app passes `JarvisOwnBundles.ids(_:)` (facts of
+    /// its own package); by default no app is Jarvis's own.
     public convenience init(
         paths: JarvisPaths,
         selection: BackendSelection,
-        agentBundleIds: [String] = JarvisOwnBundles.ids(main: "dev.jarvis.app"),
+        agentBundleIds: [String] = [],
         tools: ToolRegistry? = nil,
         configuration: DriverConfiguration = DriverConfiguration(),
         demoDelay: Duration = .milliseconds(350),

@@ -63,6 +63,7 @@ The adversary is whatever is on the screen or in the room; the model is assumed 
 - Never weaken, skip, disable or delete a test to get green. When a rule changed, change the test and give the reason with before and after.
 - A fix comes with a test that failed before it.
 - Wait on conditions with a bounded timeout, never on a fixed sleep or a number of attempts. Assert on counted work or ratios, never on wall-clock time.
+- Rust: a time limit or a ratio of times uses `jarvis_testkit` (`CpuTimer`, `best_cpu_time`, `compare_cpu_time`): processor time, and two pieces of work that are compared run in turn. Swift: to show that something is not waited for, make it hang on a `Latch` (or a stub server's reply on a semaphore) that the test releases afterwards; then the call that returns is the proof, on a slow machine too.
 
 ## Style
 
