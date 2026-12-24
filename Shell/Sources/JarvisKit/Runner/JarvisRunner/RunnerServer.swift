@@ -96,6 +96,13 @@ public actor RunnerServer {
     /// Whether a connection is being served.
     public var isServing: Bool { active != nil }
 
+    /// When the connected client last used the runner, in the uptime clock both processes
+    /// read: now while a request is carried out, else when the last one ended or the key was
+    /// proved. `nil` while no client has proved the key.
+    public var lastUsedMs: UInt64? {
+        activeIdle?.lastUsedMs(nowMs: clock())
+    }
+
     /// Takes a new connection: served when the server is free, closed at once otherwise.
     /// Returns at once; the connection is served in its own task.
     public func accept(_ connection: any RunnerByteStream) async {
@@ -218,6 +225,11 @@ public actor RunnerServer {
         }
 
         var fired: Bool { state.withLock { $0.fired } }
+
+        /// `nowMs` while a request is carried out, else the time of the last one.
+        func lastUsedMs(nowMs: UInt64) -> UInt64 {
+            state.withLock { s in s.busy ? nowMs : s.sinceMs }
+        }
     }
 
     /// Closes the active connection when it has gone `idleTimeout` (by `clock`) without a

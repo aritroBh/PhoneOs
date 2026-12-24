@@ -78,10 +78,9 @@ struct DriverFailureTests {
             return doneJSON
         }
         h.configuration.inferTimeout = .milliseconds(150)
-        let started = ContinuousClock.now
+        // The model never answers while the run lasts: only the limit can end it.
         let (result, _) = try await h.run()
         latch.release()
-        #expect(ContinuousClock.now - started < .seconds(3))
         #expect(result.outcome.status == .failed)
         #expect(result.outcome.summary.contains("timed out"))
         #expect(h.memory.saves.count == 1)

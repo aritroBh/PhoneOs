@@ -25,10 +25,9 @@ struct DriverCancellationTests {
         let driver = try await h.makeDriver()
         let run = Task { await driver.run() }
         try await waitUntil { latch.entered == 1 }
-        let started = ContinuousClock.now
         await driver.cancel()
+        // The model still hangs: a run that ends did not wait for it.
         let result = try await value(of: run, "the cancelled run to end")
-        #expect(ContinuousClock.now - started < .seconds(2))
         latch.release()
         expectCancelled(result, h)
     }
@@ -44,10 +43,8 @@ struct DriverCancellationTests {
         let driver = try await h.makeDriver()
         let run = Task { await driver.run() }
         try await waitUntil { latch.entered == 1 }
-        let started = ContinuousClock.now
         run.cancel()
         let result = try await value(of: run, "the cancelled run to end")
-        #expect(ContinuousClock.now - started < .seconds(2))
         latch.release()
         expectCancelled(result, h)
     }

@@ -17,3 +17,6 @@ zeroize.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+jarvis-testkit.workspace = true

@@ -79,8 +79,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
 
     static let springboard = "com.apple.springboard"
     static let spotlight = TopLayer.spotlight
-    nonisolated static let defaultKnownApps = [
-        "dev.jarvis.app", "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS",
+    nonisolated static let defaultKnownApps = [JarvisUnderTest.ids?.app].compactMap { $0 } + [
+        "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS",
         "com.apple.mobilenotes", "com.apple.mobilecal", "com.apple.reminders", "com.apple.mobileslideshow",
         "com.apple.Maps", "com.apple.DocumentsApp", "com.apple.MobileAddressBook", "com.apple.Health",
     ]

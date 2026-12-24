@@ -8,7 +8,7 @@
 
 mod common;
 
-use std::time::Instant;
+use jarvis_testkit::CpuTimer;
 
 use common::*;
 use jarvis_proto::{Action, CompactScreen, Direction, Element, Rect, Role};
@@ -29,7 +29,7 @@ fn stacked(n: u32) -> CompactScreen {
 }
 
 fn time<F: FnMut()>(mut f: F) -> f64 {
-    let t = Instant::now();
+    let t = CpuTimer::now();
     f();
     t.elapsed().as_secs_f64()
 }

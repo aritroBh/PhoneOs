@@ -1,0 +1,131 @@
+import Foundation
+import Synchronization
+
+/// Where Jarvis's own runner stands, seen from the app: what the Apps screen shows, and what a
+/// setup screen needs to know. One case per thing the owner would do differently.
+public enum RunnerReadiness: Sendable, Equatable {
+    /// Not looked yet.
+    case unknown
+    /// It answered and proved the key: Jarvis can read the screen and tap.
+    case ready
+    /// This phone has no key: the runner has not been started since Jarvis was installed.
+    case neverStarted
+    /// There is a key, but nothing listens: the runner is not running.
+    case notRunning
+    /// Something accepts the connection and then says nothing: the runner's process is there
+    /// but asleep, or busy for longer than Jarvis waits.
+    case silent
+    /// Something answers and cannot prove the key: the runner was started again and Jarvis did
+    /// not get its new key, or another app holds the port. Nothing it says is used.
+    case wrongKey
+    /// It proved the key and then the protocol broke: the two apps are from different builds.
+    case otherBuild
+    /// The runner is there and proved the key, but could not do what it was asked.
+    case failing(String)
+
+    public var isReady: Bool { self == .ready }
+
+    /// Two or three words, for a status line.
+    public var title: String {
+        switch self {
+        case .unknown: "Not checked"
+        case .ready: "Connected"
+        case .neverStarted: "Not started yet"
+        case .notRunning: "Not running"
+        case .silent: "Not answering"
+        case .wrongKey: "Not recognised"
+        case .otherBuild: "Another version"
+        case .failing: "Has a problem"
+        }
+    }
+
+    /// What it means and what to do about it, in one sentence for both ways of installing (from
+    /// a Mac, or as `.ipa` files).
+    public var explanation: String {
+        switch self {
+        case .unknown:
+            "Jarvis has not looked for its runner yet."
+        case .ready:
+            "The runner answered and proved its key."
+        case .neverStarted, .notRunning:
+            "\(Self.open) on your Home Screen; if it closes again because the iPhone was restarted, run install-on-iphone.sh --start on the Mac or, without one, mount the developer disk image again (docs/INSTALL.md)."
+        case .silent:
+            "\(Self.open) on your Home Screen once to wake it, then come back to Jarvis."
+        case .wrongKey:
+            "\(Self.open) on your Home Screen so that Jarvis gets its new key; if this stays, install both apps again from the same build."
+        case .otherBuild:
+            "The runner is from another version of Jarvis: install both apps again from the same build."
+        case .failing(let why):
+            "\(Self.open) on your Home Screen again (\(why))."
+        }
+    }
+
+    /// The runner's app as the owner sees it on the Home Screen.
+    public static let appName = "JarvisRunner-Runner"
+    private static let open = "Open the app \(appName)"
+
+    /// The status for the outcome of one cheap authenticated request (`nil`: it was answered).
+    public init(_ error: (any Error)?) {
+        guard let error else {
+            self = .ready
+            return
+        }
+        switch JarvisRunnerClient.mapped(error, authenticated: true) {
+        case .notProvisioned: self = .neverStarted
+        case .unreachable: self = .notRunning
+        case .timedOut: self = .silent
+        case .unauthenticated: self = .wrongKey
+        case .protocolError: self = .otherBuild
+        case .runnerFailed(let why): self = .failing(why)
+        }
+    }
+}
+
+/// Looks for Jarvis's own runner for as long as it runs, so that Jarvis finds it by itself when
+/// it comes up and notices when it goes. The app runs it while it is in front.
+public struct RunnerWatch: Sendable {
+    /// Between two looks while the runner is missing: the owner is waiting for it. A look at a
+    /// port nobody listens on is refused at once and costs next to nothing.
+    public static let whileMissing: Duration = .seconds(3)
+    /// Between two looks while it is there. Shorter than the idle time after which the runner
+    /// closes a connection (`JarvisRunnerTiming`), so the look goes over the open one.
+    public static let whileReady: Duration = .seconds(15)
+
+    private let probe: @Sendable () async throws -> Void
+    private let sleep: @Sendable (Duration) async -> Void
+
+    /// `probe`: one cheap authenticated request to the runner (it throws when that failed).
+    public init(probe: @escaping @Sendable () async throws -> Void, sleep: (@Sendable (Duration) async -> Void)? = nil) {
+        self.probe = probe
+        self.sleep = sleep ?? { try? await Task.sleep(for: $0) }
+    }
+
+    /// One look.
+    public func look() async -> RunnerReadiness {
+        do {
+            try await probe()
+            return .ready
+        } catch {
+            return RunnerReadiness(error)
+        }
+    }
+
+    /// Looks, reports and waits, until the task is cancelled. `skip` is asked before each look:
+    /// while a task runs it uses the runner itself, and a look would only get in its way.
+    public func run(
+        skip: (@Sendable () async -> Bool)? = nil,
+        report: @escaping @Sendable (RunnerReadiness) async -> Void
+    ) async {
+        var last = RunnerReadiness.unknown
+        while !Task.isCancelled {
+            if await skip?() != true {
+                let now = await look()
+                // A look that was cut short because the app left the front says nothing.
+                if Task.isCancelled { return }
+                last = now
+                await report(now)
+            }
+            await sleep(last.isReady ? Self.whileReady : Self.whileMissing)
+        }
+    }
+}
