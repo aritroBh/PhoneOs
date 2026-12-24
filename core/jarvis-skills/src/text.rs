@@ -3,10 +3,11 @@
 //!
 //! The pipeline mirrors `intent_key` step by step: words are runs of alphanumerics (an
 //! apostrophe stays inside a word but vanishes from its normal form), normal forms are
-//! lowercased alphanumerics, spelling variants merge through
-//! [`jarvis_memory::EQUIVALENT_PHRASES`] (longest first), and filler phrases from
-//! [`jarvis_memory::FILLER_PHRASES`] are flagged (longest first). Joining the normal forms of
-//! the non-filler words gives exactly `intent_key(text)` (tested).
+//! lowercased alphanumerics, filler phrases from [`jarvis_memory::FILLER_PHRASES`] are
+//! flagged (longest first), and spelling variants merge through
+//! [`jarvis_memory::EQUIVALENT_PHRASES`] (longest first; filler words inside a phrase do not
+//! keep it apart). Joining the normal forms of the non-filler words gives exactly
+//! `intent_key(text)` (tested).
 //!
 //! Every step is linear in the text length (the tables are small and fixed).
 
@@ -75,26 +76,46 @@ fn phrase_at(words: &[Word], i: usize, phrase: &[&str]) -> bool {
         .is_some_and(|w| w.iter().zip(phrase.iter()).all(|(a, b)| a.norm == *b))
 }
 
+/// The end of `phrase` when it starts at word `i`, filler words between its words skipped:
+/// the place of its last word.
+fn phrase_over_fillers(words: &[Word], i: usize, phrase: &[&str]) -> Option<usize> {
+    let mut last = None;
+    let mut rest = words.iter().enumerate().skip(i).filter(|(_, w)| !w.filler);
+    for part in phrase {
+        let (at, w) = rest.next()?;
+        if w.norm != *part {
+            return None;
+        }
+        last = Some(at);
+    }
+    last
+}
+
+/// Merges the spelling variants. `words` carry their filler flags already.
 fn merge_equivalents(words: Vec<Word>) -> Vec<Word> {
     let mut out: Vec<Word> = Vec::with_capacity(words.len());
     let mut i = 0usize;
     while let Some(w) = words.get(i) {
         let best = EQUIVALENT_PHRASES
             .iter()
-            .filter(|(phrase, _)| !phrase.is_empty() && phrase_at(&words, i, phrase))
-            .max_by_key(|(phrase, _)| phrase.len());
+            .filter(|_| !w.filler)
+            .filter_map(|(phrase, canon)| {
+                Some((
+                    phrase.len(),
+                    phrase_over_fillers(&words, i, phrase)?,
+                    *canon,
+                ))
+            })
+            .max_by_key(|(len, _, _)| *len);
         match best {
-            Some((phrase, canon)) => {
-                let end = words
-                    .get(i + phrase.len() - 1)
-                    .map_or(w.end, |last| last.end);
+            Some((_, last, canon)) => {
                 out.push(Word {
-                    norm: (*canon).to_owned(),
+                    norm: canon.to_owned(),
                     start: w.start,
-                    end,
+                    end: words.get(last).map_or(w.end, |l| l.end),
                     filler: false,
                 });
-                i += phrase.len();
+                i = last + 1;
             }
             None => {
                 out.push(w.clone());
@@ -127,9 +148,9 @@ fn mark_fillers(words: &mut [Word]) {
 
 /// The words of `text` with spans, normal forms and filler flags.
 pub(crate) fn words(text: &str) -> Vec<Word> {
-    let mut ws = merge_equivalents(raw_words(text));
+    let mut ws = raw_words(text);
     mark_fillers(&mut ws);
-    ws
+    merge_equivalents(ws)
 }
 
 /// The normal forms of the non-filler words of `text` (what `intent_key` joins).
@@ -314,6 +335,11 @@ mod tests {
             "",
             "the a an",
             "Ünïcödé wörds and 123 numbers",
+            // Filler words inside a two-word phrase.
+            "Turn, please, off the lights",
+            "log, can you, in to the Wi the Fi",
+            "turn the the my on sign please",
+            "turn please",
         ] {
             assert_eq!(key_tokens(t).join(" "), intent_key(t), "{t:?}");
         }
@@ -330,6 +356,9 @@ mod tests {
         assert!(ws[1].filler);
         assert_eq!(ws[2].norm, "wifi");
         assert_eq!(&"turn off the Wi-Fi"[ws[2].start..ws[2].end], "Wi-Fi");
+        let t = "please turn, please, off the lights";
+        let cut: Vec<&str> = words(t).iter().map(|w| &t[w.start..w.end]).collect();
+        assert_eq!(cut, vec!["please", "turn, please, off", "the", "lights"]);
     }
 
     #[test]

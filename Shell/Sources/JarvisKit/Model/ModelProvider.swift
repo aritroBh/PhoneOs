@@ -1,8 +1,8 @@
 import Foundation
 import JarvisCore
 
-/// A language model backend: the OpenAI-compatible HTTP client for development, and later
-/// on-device runtimes (llama.cpp, LiteRT-LM, Apple Foundation Models).
+/// A language model backend: a model file on this phone (`LocalModelProvider`), Apple's
+/// built-in model (the app's `AppleModelProvider`), or a server (`OpenAICompatibleModel`).
 ///
 /// Contract for implementations:
 /// - `generate` returns the model's raw reply text; the core parses it (tolerantly).

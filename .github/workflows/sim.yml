@@ -92,6 +92,8 @@ jobs:
         run: |
           rustup show
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+          # An Intel Mac's simulator and host run the other processor's code.
+          if [ "$(uname -m)" = x86_64 ]; then rustup target add x86_64-apple-ios x86_64-apple-darwin; fi
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -100,8 +102,9 @@ jobs:
           save-if: ${{ inputs.shard == 'app' }}
           cache-on-failure: true
 
+      # About 4 minutes on Apple silicon; 19 on an Intel Mac that had nothing in its cache.
       - name: Bootstrap (Rust core, bindings, xcframework)
-        timeout-minutes: 20
+        timeout-minutes: 45
         run: Shell/scripts/bootstrap.sh
 
       - name: Swift package tests (Mac host)
@@ -113,7 +116,7 @@ jobs:
         run: scripts/host-test.sh
 
       - name: Install xcodegen
-        run: command -v xcodegen >/dev/null || brew install xcodegen
+        run: Shell/scripts/install-xcodegen.sh
 
       # Generates the project, builds for testing, runs the UI tests on a runtime-picked
       # simulator, exports attachments/summary to Shell/build/qa and writes the job summary.
