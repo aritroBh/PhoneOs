@@ -65,12 +65,15 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     /// end was saved: written by the next launch (`TaskLedger`), with the status
     /// `interrupted`; absent otherwise.
     public var closedWhileRunning: Bool?
+    /// `true` for an entry that came with a restored backup: this installation of Jarvis did
+    /// not do it, and a file can say anything (`BackupHistory`); absent otherwise.
+    public var fromBackup: Bool?
 
     public init(id: String, task: String, status: Status, summary: String, steps: Int, modelCalls: Int,
                 durationMs: Int, apps: [String] = [], finishedAt: Date, skillId: String? = nil, skillName: String? = nil,
                 isWorkflow: Bool? = nil, workflowRunId: String? = nil, workflowName: String? = nil,
                 sessionIds: [String]? = nil, requestedBy: String? = nil, heardByVoice: Bool? = nil,
-                closedWhileRunning: Bool? = nil) {
+                closedWhileRunning: Bool? = nil, fromBackup: Bool? = nil) {
         self.id = id
         self.task = task
         self.status = status
@@ -89,6 +92,7 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
         self.requestedBy = requestedBy
         self.heardByVoice = heardByVoice
         self.closedWhileRunning = closedWhileRunning
+        self.fromBackup = fromBackup
     }
 
     /// A record of a driver run.
@@ -193,12 +197,17 @@ public struct TaskHistoryStore: Sendable {
             records.removeAll { ids.contains($0.id) }
             records.insert(contentsOf: new.reversed(), at: 0)
             if records.count > capacity { records.removeLast(records.count - capacity) }
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.sortedKeys]
-            try StoredFile.write(try encoder.encode(records), to: fileURL, files: files)
+            try StoredFile.write(try Self.encoded(records), to: fileURL, files: files)
             return records
         }
+    }
+
+    /// What the file holds for `records`.
+    static func encoded(_ records: [TaskRecord]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(records)
     }
 }
 

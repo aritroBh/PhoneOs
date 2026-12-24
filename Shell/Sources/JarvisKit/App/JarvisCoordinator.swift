@@ -30,9 +30,11 @@ public struct JarvisPaths: Sendable, Equatable {
     /// Remote control's audit log (no secrets: the core keeps them out of audit entries).
     public var remoteAudit: URL { directory.appendingPathComponent("remote-audit.json") }
 
-    /// Removes what saves that were killed left behind (they hold the owner's data). For the
-    /// launch, before anything reads or saves.
+    /// Brings a restored backup that was cut off to its end, and removes what saves that were
+    /// killed left behind (they hold the owner's data). For the launch, before anything reads
+    /// or saves.
     public func removeLeftovers() {
+        try? FileSwap.finish(in: self)
         StoredFile.removeLeftovers(in: directory)
         StoredFile.removeLeftovers(in: running)
     }
@@ -266,9 +268,11 @@ public final class JarvisCoordinator: Sendable {
     }
 
     /// What is wrong with saving now, in the owner's words: finished tasks that are not in the
-    /// history file, and what the last task learned. Empty when everything is saved.
+    /// history file, what the last task learned, and a restored backup that is not in place
+    /// yet. Empty when everything is saved.
     public var storageProblems: [String] {
-        [ledger.problem, unsavedMemory.withLock { $0 }].compactMap { $0 }
+        let restore = FileSwap.isUnfinished(in: paths, files: files) ? BackupText.unfinished : nil
+        return [ledger.problem, unsavedMemory.withLock { $0 }, restore].compactMap { $0 }
     }
 
     private func noteMemory(_ status: MemorySaveStatus) {

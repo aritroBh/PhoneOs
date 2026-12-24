@@ -151,6 +151,7 @@ private struct ActivityRow: View {
 
     private var meta: String {
         var parts: [String] = []
+        if record.fromBackup == true { parts.append("From a backup") }
         if record.isWorkflow == true {
             parts.append("Workflow")
             parts.append(record.closedText ?? record.status.title)

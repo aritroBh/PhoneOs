@@ -1,0 +1,263 @@
+import Foundation
+import JarvisCore
+
+/// The settings part of a backup: the owner's rules and switches, and nothing that belongs to
+/// one phone or one day. Every setting is listed in `travels` with the reason why it stays out
+/// when it does; a test fails when a setting is in neither list.
+///
+/// Every field may be missing (a file from before it existed): the phone's own value then
+/// stays. A value this build does not know makes the whole part unreadable, never a guess.
+struct BackupSettings: Codable, Equatable, Sendable {
+    var policyMode: PolicyModeOption?
+    var firstUseApproval: Bool?
+    var relaxedCategories: [RiskCategoryOption]?
+    var denyCategories: [RiskCategoryOption]?
+    var maxSteps: Int?
+    var maxMinutes: Int?
+    var maxLockedWaitMinutes: Int?
+    var appTrust: [AppTrust]?
+    var awayProximity: Bool?
+    var liveViewScreenshots: Bool?
+    var approvalScreenshots: Bool?
+    var voiceWakeWord: Bool?
+    var voiceSpeakAnswers: SpeakAnswersOption?
+
+    /// The names in the file are those of the settings file (`JarvisSettings.CodingKeys`).
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case policyMode = "policy_mode"
+        case firstUseApproval = "first_use_approval"
+        case relaxedCategories = "relaxed_categories"
+        case denyCategories = "deny_categories"
+        case maxSteps = "max_steps"
+        case maxMinutes = "max_minutes"
+        case maxLockedWaitMinutes = "max_locked_wait_minutes"
+        case appTrust = "app_trust"
+        case awayProximity = "away_proximity"
+        case liveViewScreenshots = "live_view_screenshots"
+        case approvalScreenshots = "approval_screenshots"
+        case voiceWakeWord = "voice_wake_word"
+        case voiceSpeakAnswers = "voice_speak_answers"
+    }
+
+    /// The settings that are never in a backup, by their name in the settings file, and why.
+    static let staysOut: [String: String] = [
+        "model_backend": "which model runs is a matter of this phone",
+        "model_base_url": "an address in the network the phone was in: months later another computer has it, and everything on the screen would go there",
+        "model_name": "belongs to the model behind that address",
+        "model_context_tokens": "belongs to the model",
+        "model_prompt_caching": "belongs to the model's server",
+        "runner_base_url": "an address; whoever answers there sees and taps the phone",
+        "runner_kind": "which runner is installed is a matter of this phone",
+        "remote_control_enabled": "opens the phone to the network, and the paired devices are not in the file",
+        "away_acknowledged": "an answer the owner gave on another day",
+    ]
+
+    init(_ settings: JarvisSettings) {
+        policyMode = settings.policyMode
+        firstUseApproval = settings.firstUseApproval
+        relaxedCategories = settings.relaxedCategories
+        denyCategories = settings.denyCategories
+        maxSteps = settings.maxSteps
+        maxMinutes = settings.maxMinutes
+        maxLockedWaitMinutes = settings.maxLockedWaitMinutes
+        appTrust = settings.appTrust
+        awayProximity = settings.awayProximity
+        liveViewScreenshots = settings.liveViewScreenshots
+        approvalScreenshots = settings.approvalScreenshots
+        voiceWakeWord = settings.voiceWakeWord
+        voiceSpeakAnswers = settings.voiceSpeakAnswers
+    }
+
+    func json() throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return String(decoding: try encoder.encode(self), as: UTF8.self)
+    }
+
+    /// The part as a file holds it, or `nil` when this build cannot use it.
+    init?(json: String) {
+        guard let read = try? JSONDecoder().decode(BackupSettings.self, from: Data(json.utf8)) else { return nil }
+        self = read
+        let ids = (appTrust ?? []).map(\.bundleIdPrefix)
+        guard ids.count <= Self.maxApps, Set(ids).count == ids.count, ids.allSatisfy(Self.isApp) else { return nil }
+    }
+
+    /// Most apps with a level of their own.
+    static let maxApps = 500
+
+    /// A bundle id, or the beginning of several: letters, digits, `.`, `-` and `_`, as Apple
+    /// allows them, so what is shown is what is there.
+    static func isApp(_ id: String) -> Bool {
+        (1...256).contains(id.utf8.count) && id.utf8.allSatisfy { c in
+            (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(c) || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(c)
+                || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(c) || [UInt8(ascii: "."), UInt8(ascii: "-"), UInt8(ascii: "_")].contains(c)
+        }
+    }
+}
+
+/// One setting a backup would change on this phone, with its value now and then.
+public struct SettingsChange: Sendable, Equatable, Identifiable {
+    /// What the value is about; stable for the same setting.
+    public let id: String
+    public let title: String
+    /// The value on this phone.
+    public let now: String
+    /// The value in the file.
+    public let then: String
+    /// Jarvis would ask less, may do more, or sees, hears, keeps or says more than now. Such a
+    /// change happens only when the owner switches this very line on.
+    public let loosens: Bool
+    let value: Value
+
+    /// The new value.
+    enum Value: Sendable, Equatable {
+        case policyMode(PolicyModeOption)
+        case firstUseApproval(Bool)
+        case asks(RiskCategoryOption, Bool)
+        case never(RiskCategoryOption, Bool)
+        case maxSteps(Int)
+        case maxMinutes(Int)
+        case maxLockedWaitMinutes(Int)
+        case trust(AppTrust)
+        case awayProximity(Bool)
+        case liveViewScreenshots(Bool)
+        case approvalScreenshots(Bool)
+        case voiceWakeWord(Bool)
+        case voiceSpeakAnswers(SpeakAnswersOption)
+    }
+
+    func apply(to settings: inout JarvisSettings) {
+        switch value {
+        case .policyMode(let mode): settings.policyMode = mode
+        case .firstUseApproval(let on): settings.firstUseApproval = on
+        case .asks(let category, let asks): settings.setAsksBefore(category, asks)
+        case .never(let category, let never):
+            settings.denyCategories.removeAll { $0 == category }
+            if never { settings.denyCategories.append(category) }
+        case .maxSteps(let n): settings.maxSteps = n
+        case .maxMinutes(let n): settings.maxMinutes = n
+        case .maxLockedWaitMinutes(let n): settings.maxLockedWaitMinutes = n
+        case .trust(let trust):
+            if let i = settings.appTrust.firstIndex(where: { $0.bundleIdPrefix == trust.bundleIdPrefix }) {
+                settings.appTrust[i].level = trust.level
+            } else {
+                settings.appTrust.append(trust)
+            }
+        case .awayProximity(let on): settings.awayProximity = on
+        case .liveViewScreenshots(let on): settings.liveViewScreenshots = on
+        case .approvalScreenshots(let on): settings.approvalScreenshots = on
+        case .voiceWakeWord(let on): settings.voiceWakeWord = on
+        case .voiceSpeakAnswers(let option): settings.voiceSpeakAnswers = option
+        }
+    }
+}
+
+extension BackupSettings {
+    /// What taking this part over would change on a phone with `settings`: only what differs,
+    /// in the order of the Control screen. An app the phone has a level for and the file does
+    /// not keeps its level.
+    func changes(on settings: JarvisSettings) -> [SettingsChange] {
+        var out: [SettingsChange] = []
+
+        func add(_ id: String, _ title: String, now: String, then: String, loosens: Bool, _ value: SettingsChange.Value) {
+            out.append(SettingsChange(id: id, title: title, now: now, then: then, loosens: loosens, value: value))
+        }
+        func add(_ id: String, _ title: String, now: Bool, then: Bool?, loosens: Bool, _ value: SettingsChange.Value) {
+            guard let then, then != now else { return }
+            add(id, title, now: now ? "On" : "Off", then: then ? "On" : "Off", loosens: loosens, value)
+        }
+        // The value that would count: the core's limits, whatever number a file holds.
+        func add(_ id: String, _ title: String, unit: String, now: Int, then: Int?, _ limits: ClosedRange<Int>,
+                 _ value: (Int) -> SettingsChange.Value) {
+            guard let then = then.map({ min(max($0, limits.lowerBound), limits.upperBound) }) else { return }
+            let now = min(max(now, limits.lowerBound), limits.upperBound)
+            guard then != now else { return }
+            add(id, title, now: "\(now) \(unit)", then: "\(then) \(unit)", loosens: then > now, value(then))
+        }
+
+        if let mode = policyMode, mode != settings.policyMode {
+            add("policy_mode", "How careful", now: settings.policyMode.title, then: mode.title,
+                loosens: mode == .guarded, .policyMode(mode))
+        }
+        for category in RiskCategoryOption.allCases {
+            let now = settings.asksBefore(category)
+            if let relaxedCategories, relaxedCategories.contains(category) == now {
+                add("asks.\(category.rawValue)", category.title, now: now ? "Asks first" : "Does not ask",
+                    then: now ? "Does not ask" : "Asks first", loosens: now, .asks(category, !now))
+            }
+        }
+        for category in RiskCategoryOption.allCases {
+            let now = settings.denyCategories.contains(category)
+            if let denyCategories, denyCategories.contains(category) != now {
+                add("never.\(category.rawValue)", category.title, now: now ? "Never" : "Allowed",
+                    then: now ? "Allowed" : "Never", loosens: now, .never(category, !now))
+            }
+        }
+        if let on = firstUseApproval {
+            add("first_use_approval", "Ask the first time in an app", now: settings.firstUseApproval, then: on,
+                loosens: !on, .firstUseApproval(on))
+        }
+        add("max_steps", "Stop a task after", unit: "steps", now: settings.maxSteps, then: maxSteps, 1...500) { .maxSteps($0) }
+        add("max_minutes", "Stop a task after", unit: "min", now: settings.maxMinutes, then: maxMinutes, 1...120) { .maxMinutes($0) }
+        add("max_locked_wait_minutes", "Wait for an unlock up to", unit: "min", now: settings.maxLockedWaitMinutes,
+            then: maxLockedWaitMinutes, 1...240) { .maxLockedWaitMinutes($0) }
+
+        for trust in appTrust ?? [] {
+            let id = trust.bundleIdPrefix
+            let level = settings.trust(for: id)
+            let own = settings.appTrust.first { $0.bundleIdPrefix == id }
+            guard level != trust.level else { continue }
+            let name = own?.name ?? Self.name(of: trust)
+            // What the level covers: the id itself and every id that goes on after a dot.
+            let covers = id.split(separator: ".").count < 3 ? "every app whose id begins with \(id)." : id
+            add("app_trust.\(id)", name == id ? covers : "\(name) (\(covers))",
+                now: level?.title ?? "Not set", then: trust.level.title,
+                loosens: trust.level.freedom > (level?.freedom ?? TrustLevelOption.guarded.freedom),
+                .trust(AppTrust(bundleIdPrefix: id, name: name, level: trust.level)))
+        }
+
+        if let on = liveViewScreenshots {
+            add("live_view_screenshots", "Show real screen in Live view", now: settings.liveViewScreenshots, then: on,
+                loosens: on, .liveViewScreenshots(on))
+        }
+        if let on = approvalScreenshots {
+            add("approval_screenshots", "Show the real screen when Jarvis asks", now: settings.approvalScreenshots, then: on,
+                loosens: false, .approvalScreenshots(on))
+        }
+        if let on = voiceWakeWord {
+            add("voice_wake_word", "Listen for \u{201C}Hey Jarvis\u{201D}", now: settings.voiceWakeWord, then: on,
+                loosens: on, .voiceWakeWord(on))
+        }
+        if let option = voiceSpeakAnswers, option != settings.voiceSpeakAnswers {
+            add("voice_speak_answers", "Read answers aloud", now: settings.voiceSpeakAnswers.title, then: option.title,
+                loosens: option != .never, .voiceSpeakAnswers(option))
+        }
+        if let on = awayProximity {
+            add("away_proximity", "Away mode: black screen by the proximity sensor", now: settings.awayProximity, then: on,
+                loosens: false, .awayProximity(on))
+        }
+        return out
+    }
+
+    /// What an app in the file is called: the phone's own name for an id it knows; else the
+    /// file's, unless that is the name of another app the phone knows; else the id.
+    static func name(of trust: AppTrust) -> String {
+        if let known = KnownApps.common.first(where: { $0.bundleId == trust.bundleIdPrefix }) { return known.name }
+        let name = BackupText.oneLine(trust.name, most: 60)
+        let taken = KnownApps.common.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        return name.isEmpty || taken ? trust.bundleIdPrefix : name
+    }
+}
+
+extension TrustLevelOption {
+    /// How much Jarvis may do in an app without asking, least first. An app without a level
+    /// counts as guarded.
+    var freedom: Int {
+        switch self {
+        case .denied: 0
+        case .stepByStep: 1
+        case .guarded: 2
+        case .trusted: 3
+        }
+    }
+}
