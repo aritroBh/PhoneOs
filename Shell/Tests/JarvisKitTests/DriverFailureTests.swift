@@ -16,12 +16,17 @@ struct DriverFailureTests {
         #expect(updates.contains(.ioFailed(.act, message: "runner connection reset", willRetry: false)))
         let failedAct = updates.contains { update in
             if case .effectCompleted(.act, .actResult(let r)) = update {
-                return !r.ok && r.error == "runner connection reset"
+                // It had no typed reason: the model read "failed: runner connection reset" and
+                // took it for "it did not happen", while the command may well have reached the
+                // phone before the connection went.
+                return !r.ok && r.error == "runner connection reset" && r.failure == .unanswered
             }
             return false
         }
         #expect(failedAct)
-        #expect(h.model.requests.contains { $0.user.contains("runner connection reset") }, "the model is told")
+        // Before: "failed: runner connection reset".
+        #expect(h.model.requests.contains { $0.user.contains("it may or may not have happened, check the screen") }, "the model is told")
+        #expect(!h.model.requests.contains { $0.user.contains("failed") })
         #expect(h.memory.saves.count == 1)
     }
 
@@ -91,7 +96,8 @@ struct DriverFailureTests {
         h.configuration.actTimeout = .milliseconds(100)
         h.model = FakeModel { request, call in
             if call == 1 { return try await wifiOffScript(request, call) }
-            #expect(request.user.contains("timed out"))
+            // Before: "failed: act timed out after ...".
+            #expect(request.user.contains("it may or may not have happened, check the screen"))
             return #"{"thought":"stop","action":"fail","reason":"runner stuck"}"#
         }
         let (result, _) = try await h.run()

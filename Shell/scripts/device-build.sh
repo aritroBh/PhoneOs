@@ -107,10 +107,10 @@ pack() {
   if [ "$(basename "$app")" = JarvisRunner-Runner.app ]; then
     # Xcode's copy of the test libraries (project.yml says why). The runner has no others.
     rm -rf "$app/Frameworks"
-    # AltStore looks up a signing profile by the id of everything in PlugIns, and it has one for
-    # the runner's own id only.
+    # Signing tools treat the test bundle as an extension of the runner, whose id has to continue
+    # the runner's. iloader insists on it; Xcode and SideStore's Nightly take any id.
     inner="$app/PlugIns/JarvisRunner.xctest"
-    python3 -I "$here/lib/iphone.py" rename "$inner/Info.plist" "$bundle_id.runner.xctrunner"
+    python3 -I "$here/lib/iphone.py" rename "$inner/Info.plist" "$bundle_id.runner.xctrunner.tests"
     sign "$inner"
     sign "$app" JarvisRunner
   else

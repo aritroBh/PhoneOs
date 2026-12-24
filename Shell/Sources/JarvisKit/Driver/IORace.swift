@@ -8,7 +8,8 @@ public enum DriverIOError: Error, Equatable, Sendable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .timedOut(let kind, let limit): "\(kind.rawValue) timed out after \(limit)"
+        // It ends up in front of the owner ("Could not read the screen …: …").
+        case .timedOut(let kind, let limit): "\(kind.awaited) did not answer (timed out after \(limit))"
         }
     }
 }
