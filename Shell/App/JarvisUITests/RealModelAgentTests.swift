@@ -377,6 +377,8 @@ final class RealModelAgentTests: QATestCase {
             configuration: .init(baseURL: server, model: ProcessInfo.processInfo.environment["JARVIS_MODEL_NAME"] ?? "local", timeout: 300),
             screenshots: ScreenshotStore()
         )
+        // As the app does it: the fixed instructions are evaluated while the first screen is read.
+        if let instructions = try? systemPrompt() { startPromptWarmUp(for: model, system: instructions) }
         let outcome = try await run.run(
             task: task.words, model: model, owner: owner, firstUseApproval: true, maxSteps: 30,
             maxDurationMs: UInt64(Self.taskLimit * 1_000), driveOwnApp: false, inferTimeout: .seconds(300)
