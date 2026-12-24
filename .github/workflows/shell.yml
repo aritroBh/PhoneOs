@@ -10,11 +10,12 @@ on:
   pull_request:
     paths: ["core/**", "Shell/**", ".github/workflows/shell.yml"]
 
-# One group per commit: every pushed commit gets its own answer, so a failure points at the
-# push that caused it.
+# A run in flight is finished; of the waiting ones only the newest stays. The account runs 20 jobs
+# at a time in all: one run per commit, with many people pushing, took every place, and the Macs
+# waited behind outdated Linux runs. A commit's answer is the first finished run at or after it.
 concurrency:
-  group: shell-${{ github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: true
+  group: shell-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -27,11 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh
+        run: shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh Shell/scripts/runner-alone-sim.sh
       - name: Installing (dry run, failures, going on)
         run: python3 Shell/scripts/tests/test_install_on_iphone.py
       - name: Package checks
         run: python3 Shell/scripts/tests/test_check_packages.py
+      - name: Making the packages
+        run: python3 Shell/scripts/tests/test_device_build.py
 
   jarviskit:
     runs-on: ubuntu-latest

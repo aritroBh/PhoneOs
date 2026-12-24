@@ -38,7 +38,16 @@ From `Shell/`: `scripts/bootstrap.sh`, then `scripts/host-test.sh`. Three runs i
 
 ## Code that only a Mac can compile
 
-`Shell/App`, `Shell/project.yml` and the Mac scripts. Check the syntax with `swiftc -frontend -parse FILE`; that finds syntax errors only. A push starts three Mac workflows: `ios-build` (does it compile for a real iPhone, with Xcode 27 and with Xcode 26), `ios` (the UI tests on iOS 26) and `ios27` (the same on iOS 27, the version the owner's phone runs); `probes` joins when the runner or the probe screens change. Each runs one at a time and only the newest waiting push is kept, so your own commit may have no Mac run: then the next run that contains your commit answers for it. GitHub drops a job that no Mac took within 15 minutes ("not acquired by Runner"): that says nothing about your code. The Linux workflows (`core`, `shell`) run for every commit. Read a result with:
+`Shell/App`, `Shell/project.yml` and the Mac scripts. Check the syntax with `swiftc -frontend -parse FILE`; that finds syntax errors only. A push starts these Mac workflows:
+
+- `ios-build`, Intel Mac, Xcode 26: does everything compile for a real iPhone? The quickest answer; these Macs start within a minute.
+- `ios27`, one job on one Apple-silicon Mac with Xcode 27: the packages for the iPhone, the UI tests, a picture of every screen, on the version the owner's phone runs. Each part uploads its results as soon as it is done: download the artifact while the job still runs (`gh api repos/aritrobh/phoneos/actions/runs/<run>/artifacts`).
+- `ios`, the UI tests on iOS 26.
+- `gallery`, Intel Mac: the pictures on the smallest iPhone, when a screen changed. `probes`: when the runner or the probe screens changed.
+
+Mac places are scarce. The account seems to get five at a time for everybody together, and GitHub itself is short of Apple-silicon Macs: it drops a job that no Mac took ("not acquired by Runner"), which says nothing about your code. So do not add a Mac job without asking the planner, prefer Intel (`macos-26-intel`, iOS 26 simulators), and do not let one job hold a place for hours.
+
+Every workflow, also the Linux ones (`core`, `shell`), runs once at a time; the newest push waits and older waiting ones are cancelled. Cancelled means "a newer push took the place", never "failed". Your own commit may have no run: then the first finished run at or after it answers for it. Read a result with:
 
 ```
 gh api "repos/aritrobh/phoneos/commits/$(git rev-parse HEAD)/check-runs" --jq '.check_runs[] | [.name,.status,.conclusion,.id] | @tsv'

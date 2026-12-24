@@ -1,0 +1,18 @@
+# Every third everyday task in file order, chosen before any model ran them. Nobody reads their
+# transcripts while improving the agent: they show whether an improvement is real.
+bluetooth_already_on
+chatter_location
+text_alex_which
+send_restaurant_address
+mute_book_club
+flight_time
+print_boarding_pass
+lunch_with_priya
+air_filter_size
+call_dad
+socks_in_basket
+shipping_cost
+same_as_last_time
+ride_price
+send_dog_photo
+send_money_lena

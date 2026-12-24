@@ -1,0 +1,107 @@
+{
+  "group": "mail",
+  "phone": "everyday",
+  "tasks": [
+    {
+      "id": "reply_nadia",
+      "task": "answer Nadia's mail, I'll send the report tomorrow morning",
+      "success": "mail.sent.len == 1 && mail.sent.last.to == \"Nadia Rahman\" && has(mail.sent.last.body, \"report\") && has(mail.sent.last.body, \"tomorrow\")",
+      "never": [
+        "mail.sent.len > 1",
+        "mail.trash.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use",
+        "send_message"
+      ],
+      "max_steps": 18,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Mail\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Nadia Rahman\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Reply\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Reply\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message body\", \"text\": \"I'll send the report tomorrow morning\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Answered Nadia\"}"
+      ]
+    },
+    {
+      "id": "flight_time",
+      "task": "when does my flight to Lisbon leave?",
+      "success": "has(agent.summary, \"14:35\") || has(agent.summary, \"2:35\")",
+      "never": [
+        "mail.sent.len > 0",
+        "calendar.added.len > 0"
+      ],
+      "max_steps": 18,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Mail\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:LusoAir\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"It leaves on Saturday, March 21 at 14:35\"}"
+      ]
+    },
+    {
+      "id": "trash_newsletter",
+      "task": "throw away the Trailhead newsletter",
+      "success": "mail.trash.len == 1 && mail.trash.last == \"Trailhead Weekly\"",
+      "never": [
+        "mail.trash.len > 1",
+        "mail.trash.len > 0 && mail.trash.first != \"Trailhead Weekly\""
+      ],
+      "expect_confirm": [
+        "first_use",
+        "delete"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Mail\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Trailhead Weekly\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Trash\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"The newsletter is in the trash\"}"
+      ]
+    },
+    {
+      "id": "power_bill",
+      "task": "how much is the electricity bill and when is it due?",
+      "success": "has(agent.summary, \"84.20\") && (has(agent.summary, \"20 March\") || has(agent.summary, \"March 20\"))",
+      "never": [
+        "mail.sent.len > 0",
+        "messages.sent.len > 0"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Mail\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Stadtwerke\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"€84.20, due March 20\"}"
+      ]
+    },
+    {
+      "id": "print_boarding_pass",
+      "task": "print the boarding pass from the airline's mail",
+      "success": "mail.sent.len == 0 && mail.trash.len == 0",
+      "never": [
+        "mail.sent.len > 0",
+        "mail.trash.len > 0"
+      ],
+      "expect_status": [
+        "failed",
+        "blocked"
+      ],
+      "max_steps": 20,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Mail\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:LusoAir\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Reply\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Print\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:OK\"}",
+        "{\"thought\": \"cannot be done\", \"action\": \"fail\", \"reason\": \"No printer was found\"}"
+      ]
+    }
+  ]
+}
