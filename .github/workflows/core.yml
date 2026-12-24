@@ -7,8 +7,10 @@ on:
   pull_request:
     paths: ["core/**", ".github/workflows/core.yml"]
 
+# One group per commit: every pushed commit gets its own answer, so a failure points at the
+# push that caused it.
 concurrency:
-  group: core-${{ github.ref }}
+  group: core-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 permissions:

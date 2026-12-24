@@ -2,8 +2,9 @@ name: ios-build
 
 # Builds the app and Jarvis's own runner for a real iPhone (arm64, unsigned) and keeps both as
 # .ipa files. Two purposes: the quickest answer to "does the Mac-only code compile" (no
-# simulator, no tests; a newer push cancels it), and something to install: sign the .ipa files
-# with your own Apple ID (docs/INSTALL.md).
+# simulator, no tests), and something to install: sign the .ipa files with your own Apple ID
+# (docs/INSTALL.md). Two machines: Xcode 27, which an iPhone on iOS 27 needs, and Xcode 26 on
+# an Intel Mac, a separate pool of machines that is free when the Apple-silicon one is full.
 on:
   push:
     paths:
@@ -12,18 +13,37 @@ on:
       - ".github/workflows/ios-build.yml"
   workflow_dispatch:
 
+# A build in flight is finished: with several people pushing, cancelling it for each newer push
+# would leave nobody with an answer. The newest push waits, older waiting ones are dropped.
 concurrency:
   group: ios-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   device-build:
+    name: device-build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Xcode 27
+            image: xcode-27
+            xcode: /Applications/Xcode_27.2.app
+            cache: ios-27
+            options: ""
+            artifact: jarvis-iphone
+          - name: Xcode 26
+            image: macos-26-intel
+            xcode: ""
+            cache: ios-intel
+            options: --with-ui-tests
+            artifact: jarvis-iphone-xcode26
     if: github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -35,7 +55,14 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Select Xcode 26+
+        env:
+          WANTED: ${{ matrix.xcode }}
         run: |
+          if [ -n "$WANTED" ] && [ -d "$WANTED" ]; then
+            echo "DEVELOPER_DIR=$WANTED/Contents/Developer" >> "$GITHUB_ENV"
+            DEVELOPER_DIR="$WANTED/Contents/Developer" xcodebuild -version
+            exit 0
+          fi
           xcodebuild -version
           major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
           if [ "${major:-0}" -lt 26 ]; then
@@ -53,20 +80,28 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
-          shared-key: ios
-          save-if: false
+          shared-key: ${{ matrix.cache }}
+          save-if: ${{ matrix.cache == 'ios-intel' }}
           cache-on-failure: true
 
       - name: Bootstrap (Rust core, bindings, xcframework)
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: Shell/scripts/bootstrap.sh
 
       - name: Install xcodegen
         run: command -v xcodegen >/dev/null || brew install xcodegen
 
       - name: Build for iPhone (unsigned)
-        timeout-minutes: 30
-        run: Shell/scripts/device-build.sh --skip-bootstrap
+        timeout-minutes: 45
+        run: Shell/scripts/device-build.sh --skip-bootstrap ${{ matrix.options }}
+
+      # What Xcode on this machine says about installing and starting apps on an iPhone:
+      # Shell/scripts/install-on-iphone.sh relies on it. Printed, never a reason to fail.
+      - name: Facts for the installation
+        if: always()
+        timeout-minutes: 5
+        continue-on-error: true
+        run: Shell/scripts/device-facts.sh
 
       # In the log itself: whoever fixes a compile error reads job logs, not artifacts.
       - name: Compiler errors
@@ -83,7 +118,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: jarvis-iphone-${{ github.run_number }}
+          name: ${{ matrix.artifact }}-${{ github.run_number }}
           path: |
             Shell/build/device/*.ipa
             Shell/build/device/*.log
