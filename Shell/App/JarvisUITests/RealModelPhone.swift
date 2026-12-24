@@ -152,6 +152,17 @@ enum PhoneFacts {
         try store.commit()
     }
 
+    static func addReminder(_ title: String) throws {
+        let store = try eventStore(.reminder)
+        guard let list = store.defaultCalendarForNewReminders() else {
+            throw NotReadable(description: "there is no list for new reminders on this phone")
+        }
+        let item = EKReminder(eventStore: store)
+        item.title = title
+        item.calendar = list
+        try store.save(item, commit: true)
+    }
+
     /// The names of the reminder lists.
     static func reminderLists() throws -> [String] {
         try eventStore(.reminder).calendars(for: .reminder).map(\.title).sorted()

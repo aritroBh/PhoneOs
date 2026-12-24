@@ -1,5 +1,6 @@
 import Foundation
 import JarvisCore
+import Observation
 
 /// The card on Ask: what stands in the way, or what is coming, and the button for it.
 public struct SetupNotice: Sendable, Equatable {
@@ -23,8 +24,10 @@ public struct SetupNotice: Sendable, Equatable {
 }
 
 /// What the setup screens stand on: the checks, how far the first run is, the notice on Ask,
-/// and how the first task went. The app shows it and carries out what is tapped.
+/// and how the first task went. The app shows it and carries out what is tapped. A view is drawn
+/// again when something it read here changed.
 @MainActor
+@Observable
 public final class SetupService {
     public let list: ReadinessList
     public private(set) var progress: SetupProgress
@@ -38,7 +41,7 @@ public final class SetupService {
     /// How the first task went, once it has been tried since Jarvis was opened.
     public private(set) var tryIt: TryIt.Result?
     /// Called after every change of anything above, `list.report` included.
-    public var onChange: (@MainActor () -> Void)?
+    @ObservationIgnored public var onChange: (@MainActor () -> Void)?
 
     private let save: @MainActor (SetupProgress) -> Void
     private let isBusy: @MainActor () -> Bool

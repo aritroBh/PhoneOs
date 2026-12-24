@@ -1,4 +1,4 @@
 {
-  "speed": ["gemma-4-e2b", "qwen3.5-2b", "qwen3.5-4b"],
+  "speed": ["gemma-4-e2b", "gemma-4-e4b"],
   "tasks": []
 }

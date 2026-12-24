@@ -43,6 +43,7 @@ jobs:
               --only-testing JarvisUITests/TreeFactProbe3UIKitTests
               --only-testing JarvisUITests/LockScreenProbeTests
               --only-testing JarvisUITests/CredentialProbeTests
+              --only-testing JarvisUITests/RealToolsProbeTests
               --sign-in-probes
     uses: ./.github/workflows/sim.yml
     with:

@@ -62,6 +62,8 @@ public final class WorkflowLibrary: Sendable {
         /// What loading reported (see `SkillLibrary`).
         var issues: [String]
         var writeBlocked: String?
+        /// The store's list, once asked for (see `SkillLibrary`).
+        var list: [Workflow]?
     }
 
     private let state: Mutex<State>
@@ -141,7 +143,12 @@ public final class WorkflowLibrary: Sendable {
 
     /// All (valid) workflows, ordered by id.
     public var workflows: [Workflow] {
-        state.withLock { (try? $0.store.list()) ?? [] }
+        state.withLock { s in
+            if let list = s.list { return list }
+            guard let list = try? s.store.list() else { return [] }
+            s.list = list
+            return list
+        }
     }
 
     public func workflow(id: String) -> Workflow? {
@@ -329,6 +336,7 @@ public final class WorkflowLibrary: Sendable {
     private func mutate<T: Sendable>(_ change: (JarvisWorkflows) throws -> T) throws -> T {
         try state.withLock { s in
             if let blocked = s.writeBlocked { throw WorkflowLibraryError.io(blocked) }
+            defer { s.list = nil }
             let value: T
             let json: String
             let before: String

@@ -18,6 +18,8 @@ pub const DONE: &str = "Done.";
 pub const DONE_ANSWER_ON_PHONE: &str = "Done. The answer is on your phone.";
 /// The task failed or could not start.
 pub const COULD_NOT: &str = "I could not do that.";
+/// Something the task needs is missing, so nothing of it ran; the phone shows what it is.
+pub const NOT_READY: &str = "I cannot start yet. The reason is on your phone.";
 /// The task was stopped.
 pub const STOPPED: &str = "Stopped.";
 /// No request was heard.
@@ -36,6 +38,7 @@ pub const FIXED_PHRASES: &[&str] = &[
     DONE,
     DONE_ANSWER_ON_PHONE,
     COULD_NOT,
+    NOT_READY,
     STOPPED,
     NOT_CAUGHT,
     TOO_LONG,

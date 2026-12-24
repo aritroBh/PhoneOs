@@ -1,18 +1,21 @@
 import Foundation
+import Observation
 
 /// Every check and what it found last. Looking is concurrent: each check has its own time
 /// limit, a slow one never holds back the others, and each result shows as soon as it is there.
+/// A view that reads `report` is drawn again when it changed.
 @MainActor
+@Observable
 public final class ReadinessList {
     public private(set) var report: ReadinessReport
     /// Called after every change of `report`.
-    public var onChange: (@MainActor () -> Void)?
+    @ObservationIgnored public var onChange: (@MainActor () -> Void)?
 
     private let checks: [any ReadinessCheck]
     /// The look that is under way at a check. A check is never looked at twice at the same
     /// time: a second request waits for the first one's answer, and a look that hangs is not
     /// joined by another one every time the page asks again.
-    private var looks: [ReadinessCheckID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var looks: [ReadinessCheckID: Task<Void, Never>] = [:]
 
     public init(checks: [any ReadinessCheck]) {
         self.checks = checks
