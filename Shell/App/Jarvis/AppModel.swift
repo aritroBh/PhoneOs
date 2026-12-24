@@ -932,7 +932,7 @@ final class AppModel: ObservableObject {
                              appActive: appIsActive)
     }
 
-    /// The outline of the evaluated screen (the "Outline of the screen" / "Outline, less
+    /// The outline of the evaluated screen (the "Drawing of the screen" / "Drawing, less
     /// certain" backdrop).
     func approvalScreen(_ preview: ApprovalPreview) -> CoreViewerScreen? {
         viewer.screen(id: preview.screenId)

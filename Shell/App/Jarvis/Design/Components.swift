@@ -24,23 +24,62 @@ extension View {
         modifier(Bezeled(fill: fill, radius: radius))
     }
 
-    /// The app's ground behind a screen.
-    func screenBackground() -> some View {
-        background(Theme.ground.ignoresSafeArea())
+    /// The app's ground behind a screen, and in front of it where it scrolls up: it ends below the
+    /// clock and the back button. `underBars` is false for a screen with a header of its own, which
+    /// does not scroll.
+    func screenBackground(underBars: Bool = true) -> some View {
+        background(Theme.ground.ignoresSafeArea()).overlay(alignment: .top) { if underBars { TopEdge() } }
+    }
+
+    /// For a page that scrolls above buttons or a text field: its last line fades out instead of
+    /// being cut in two. `ground` is what lies behind the page.
+    func fadesAtEnd(into ground: Color = Theme.ground) -> some View {
+        overlay(alignment: .bottom) { EdgeFade(ground: ground, solid: .bottom) }
     }
 }
 
-/// An 8 pt status dot that pulses (1.4 s) while `pulsing`, unless Reduce Motion is on.
+/// From the ground to nothing over about one line of text. Never in the way of a finger.
+private struct EdgeFade: View {
+    var ground: Color
+    var solid: VerticalEdge
+
+    var body: some View {
+        LinearGradient(colors: [ground, ground.opacity(0)],
+                       startPoint: solid == .top ? .top : .bottom, endPoint: solid == .top ? .bottom : .top)
+            .frame(height: Theme.edgeFade)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The ground under the clock and, on a page that has one, the navigation bar. Without it a page
+/// that scrolls runs through the clock and the back button, and neither can be read.
+private struct TopEdge: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            // No height of its own: it only fills the bars above the page.
+            Theme.ground.ignoresSafeArea(edges: .top).frame(height: 0)
+            EdgeFade(ground: Theme.ground, solid: .top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A status dot, 8 pt at the normal text size, that pulses (1.4 s) while `pulsing`, unless Reduce
+/// Motion is on.
 struct StatusDot: View {
     var color: Color
     var pulsing = false
+    @ScaledMetric(relativeTo: .footnote) private var size = Theme.dot
+    private var side: CGFloat { min(size, Theme.dot * Theme.iconGrowth) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
     var body: some View {
         Circle()
             .fill(color)
-            .frame(width: Theme.dot, height: Theme.dot)
+            .frame(width: side, height: side)
             .opacity(pulsing && dim ? 0.45 : 1)
             .scaleEffect(pulsing && dim ? 0.8 : 1)
             .onAppear { startPulse() }
@@ -63,11 +102,14 @@ struct StatusDot: View {
 /// Dot + text: status never relies on colour alone.
 struct StatusPill: View {
     var status: LiveRun.Status
+    /// How the run ended, once it has: the pill then says it in the same words as the result and
+    /// Activity.
+    var ended: TaskRecord.Status?
 
     var body: some View {
         HStack(spacing: 6) {
-            StatusDot(color: status.color, pulsing: status.pulses)
-            Text(status.title)
+            StatusDot(color: ended?.color ?? status.color, pulsing: status.pulses)
+            Text(ended?.title ?? status.title)
                 .font(Theme.meta.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
         }
@@ -192,11 +234,11 @@ struct AdaptiveStack<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        if textSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: min(spacing, Theme.gapSmall)) { content }
-        } else {
-            HStack(alignment: alignment, spacing: spacing) { content }
-        }
+        // One view in two arrangements: what is typed or open in it stays when the size changes.
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: min(spacing, Theme.gapSmall)))
+            : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout { content }
     }
 }
 
@@ -228,14 +270,17 @@ struct SheetPage<Content: View, Buttons: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.gutter) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 28)
-                    .padding(.bottom, 4)
+                    .padding(.top, 8)
+                    .padding(.bottom, Theme.edgeFade)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.immediately)
+            .fadesAtEnd(into: Theme.sheet)
             buttons
         }
         .padding(.horizontal, 20)
+        // The sheet's handle stays free of what scrolls.
+        .padding(.top, 20)
         .padding(.bottom, 12)
         .presentationDetents(textSize.isAccessibilitySize ? [.large] : detents)
         .presentationDragIndicator(.visible)
@@ -333,26 +378,38 @@ struct ScreenTitle: View {
 struct StatusTile: View {
     var status: TaskRecord.Status
 
-    private var style: (icon: JarvisIcon, color: Color, fill: Color) {
-        switch status {
-        case .success: (.check, Theme.connected, Theme.raisedHigh)
-        case .cancelled: (.stop, Theme.textSecondary, Theme.raisedHigh)
-        case .failed: (.error, Theme.errorText, Theme.errorFill)
-        case .blocked: (.denied, Theme.errorText, Theme.errorFill)
-        // Not an error: the phone stayed locked; running it again after an unlock is fine.
-        case .interrupted: (.lock, Theme.textSoft, Theme.raisedHigh)
-        }
-    }
-
     var body: some View {
-        Image.decorative(style.icon, size: Theme.iconStandard)
-            .foregroundStyle(style.color)
+        Image.decorative(status == .success ? .check : status.icon, size: Theme.iconStandard)
+            .foregroundStyle(status == .cancelled ? Theme.textSecondary : status == .interrupted ? Theme.textSoft : status.color)
             .frame(width: Theme.statusTile, height: Theme.statusTile)
-            .modifier(Bezeled(fill: style.fill, radius: Theme.radiusElement))
+            .modifier(Bezeled(fill: status.isError ? Theme.errorFill : Theme.raisedHigh, radius: Theme.radiusElement))
     }
 }
 
 extension TaskRecord.Status {
+    var icon: JarvisIcon {
+        switch self {
+        case .success: .success
+        case .cancelled: .stop
+        case .failed: .error
+        case .blocked: .denied
+        case .interrupted: .lock
+        }
+    }
+
+    /// Red is for what went wrong. That the owner stopped a task, or left the phone locked, is no
+    /// error.
+    var isError: Bool { self == .failed || self == .blocked }
+
+    var color: Color {
+        switch self {
+        case .success: Theme.connected
+        case .cancelled: Theme.textTertiary
+        case .failed, .blocked: Theme.errorText
+        case .interrupted: Theme.warning
+        }
+    }
+
     var title: String {
         switch self {
         case .success: "Done"

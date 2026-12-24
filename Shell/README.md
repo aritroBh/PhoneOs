@@ -412,7 +412,7 @@ and removes it as soon as the question is resolved or the phone locks.
 `ApprovalPreview.make(prompt:target:frames:appActive:)` binds the picture to the pending
 confirmation and the open question, and shows the screenshot ("Screen when Jarvis asked") only
 under exactly the evaluated key, with the screen's aspect ratio (±2%) and the app active; else
-the wireframe ("Outline of the screen" / "Outline, less certain") or "No picture
+the wireframe ("Drawing of the screen" / "Drawing, less certain") or "No picture
 of this screen". Nothing of it reaches the encoded timeline, the history or a paired device
 (tested in `ApprovalPreviewTests`).
 
