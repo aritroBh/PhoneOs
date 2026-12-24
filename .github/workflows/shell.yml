@@ -29,10 +29,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: shellcheck
         run: |
-          shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh Shell/scripts/runner-alone-sim.sh
+          shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh Shell/scripts/runner-alone-sim.sh Shell/scripts/phone-test-report.sh
           git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
-      # Installing, making and checking the packages, building the core. Every file of the folder,
-      # side by side; an attack that still succeeds is an expected failure in its file.
+      # Installing, making and checking the packages, building the core, the phone test's report.
+      # Every file of the folder, side by side; an attack that still succeeds is an expected
+      # failure in its file.
       - name: Script tests
         run: |
           printf '%s\n' Shell/scripts/tests/test_*.py | xargs -P 4 -I{} bash -c '

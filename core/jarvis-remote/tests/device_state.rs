@@ -2,7 +2,7 @@
 //! whenever that can have become wrong: after a reconnect, after a change of its
 //! permissions, when a question goes away without an answer, and when a new hub takes over
 //! a task that already runs (review of 2026-12-24, remote control: REM-3, REM-4, REM-5,
-//! REM-7, REM-9, REM-13, REM-14).
+//! REM-7, REM-9, REM-13, REM-14, REM-15).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -16,7 +16,7 @@ use common::*;
 use jarvis_proto::{Action, OutcomeStatus, Phase, Progress, RiskCategory};
 use jarvis_remote::{
     AuditEvent, ClientMessage, CloseReason, HubEffect, HubError, LocalEvent, RemoteHub,
-    RemotePermissions, ServerMessage, PENDING_CONFIRM_TTL_MS, PING_INTERVAL_MS,
+    RemotePermissions, ServerMessage, IDLE_TIMEOUT_MS, PENDING_CONFIRM_TTL_MS, PING_INTERVAL_MS,
 };
 
 /// "The task runs" or "it waits for an unlock", as every device with `see_progress` may
@@ -465,4 +465,138 @@ fn a_task_announced_for_a_device_that_is_not_paired_belongs_to_nobody() {
         device_id: creds.device_id,
     });
     assert!(actions(&fx).is_empty(), "{fx:?}");
+}
+
+// ---- REM-15: how its own task ended, also when the device was away --------------------
+
+/// The device starts a task; the hub is told that it started. Returns the task's id.
+fn start_own_task(rig: &mut Rig, link: &mut Link) -> Option<u64> {
+    let (fx, _) = rig.request(
+        link,
+        ClientMessage::StartTask {
+            text: "Open Notes".into(),
+        },
+    );
+    let id = task_id(&fx);
+    assert!(id.is_some());
+    rig.local_to(link, started(id));
+    id
+}
+
+fn ends(msgs: &[ServerMessage]) -> Vec<(OutcomeStatus, String)> {
+    msgs.iter()
+        .filter_map(|m| match m {
+            ServerMessage::Finished { status, summary } => Some((*status, summary.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_device_that_was_away_when_its_task_ended_is_told_once_how() {
+    let mut rig = Rig::new();
+    let (mut link, creds) = rig.pair("iPad");
+    let id = start_own_task(&mut rig, &mut link);
+    rig.hub.connection_closed(link.conn);
+    rig.local(finished(id, OutcomeStatus::Failed, "No note of Anna's"));
+    // The phone does something else by the time the device is back.
+    rig.local(started(None));
+
+    let mut again = rig.connect(&creds);
+    let (_, msgs) = rig.request(&mut again, ClientMessage::Hello);
+    assert_eq!(
+        ends(&msgs),
+        vec![(OutcomeStatus::Failed, "Task failed".to_owned())]
+    );
+    // First how that task ended, then what is true now: the other way round the device would
+    // take the old end for the end of the task that runs.
+    assert!(
+        matches!(
+            msgs[..],
+            [
+                ServerMessage::Finished { .. },
+                ServerMessage::Welcome {
+                    busy: Some(true),
+                    ..
+                }
+            ]
+        ),
+        "{msgs:?}"
+    );
+    // Not again on this connection, nor on the next once it was there to hear it.
+    let (_, msgs) = rig.request(&mut again, ClientMessage::Hello);
+    assert!(ends(&msgs).is_empty());
+    rig.now += PING_INTERVAL_MS;
+    rig.request(&mut again, ClientMessage::Ping);
+    rig.hub.connection_closed(again.conn);
+    let mut third = rig.connect(&creds);
+    let (_, msgs) = rig.request(&mut third, ClientMessage::Hello);
+    assert!(ends(&msgs).is_empty(), "{msgs:?}");
+}
+
+#[test]
+fn an_end_sent_to_a_device_that_was_gone_already_is_told_when_it_is_back() {
+    let mut rig = Rig::new();
+    let (mut link, creds) = rig.pair("iPad");
+    let id = start_own_task(&mut rig, &mut link);
+    // The device has just been suspended; the phone cannot know that yet and sends the end.
+    let sent = rig.local(finished(id, OutcomeStatus::Success, "x"));
+    assert!(!sends(&sent, link.conn).is_empty(), "the scenario");
+    rig.now += IDLE_TIMEOUT_MS + 1;
+    let fx = rig.hub.tick(rig.now);
+    assert!(closed(&fx, link.conn).is_some());
+
+    let mut again = rig.connect(&creds);
+    let (_, msgs) = rig.request(&mut again, ClientMessage::Hello);
+    assert_eq!(
+        ends(&msgs),
+        vec![(OutcomeStatus::Success, "Task completed".to_owned())]
+    );
+}
+
+#[test]
+fn a_missed_end_is_worded_by_the_permissions_of_the_moment_it_is_told() {
+    for (before, after, words) in [
+        (true, false, "Task completed"),
+        (false, true, "Wrote to Anna"),
+    ] {
+        let mut rig = Rig::new();
+        let (mut link, creds) = rig.pair("iPad");
+        let with = |text| RemotePermissions {
+            see_screen_text: text,
+            ..RemotePermissions::NEW_DEVICE
+        };
+        rig.set_permissions(&mut link, &creds, with(before));
+        let id = start_own_task(&mut rig, &mut link);
+        rig.hub.connection_closed(link.conn);
+        rig.local(finished(id, OutcomeStatus::Success, "Wrote to Anna"));
+        rig.local(LocalEvent::PermissionsChanged {
+            device_id: creds.device_id,
+            permissions: with(after),
+        });
+        let mut again = rig.connect(&creds);
+        let (_, msgs) = rig.request(&mut again, ClientMessage::Hello);
+        assert_eq!(ends(&msgs)[0].1, words);
+    }
+}
+
+#[test]
+fn a_missed_end_is_nobody_elses_and_goes_with_the_next_task() {
+    let mut rig = Rig::new();
+    let (mut mine, my_creds) = rig.pair("iPad");
+    let (other, other_creds) = rig.pair("Mac");
+    let id = start_own_task(&mut rig, &mut mine);
+    for link in [&mine, &other] {
+        rig.hub.connection_closed(link.conn);
+    }
+    rig.local(finished(id, OutcomeStatus::Failed, "x"));
+    // Another device is not told of it, nor anyone of a task of the owner.
+    let mut other = rig.connect(&other_creds);
+    let (_, msgs) = rig.request(&mut other, ClientMessage::Hello);
+    assert!(ends(&msgs).is_empty(), "{msgs:?}");
+    // The device started another task before it said hello: the old end is no news.
+    let mut again = rig.connect(&my_creds);
+    start_own_task(&mut rig, &mut again);
+    let (_, msgs) = rig.request(&mut again, ClientMessage::Hello);
+    assert!(ends(&msgs).is_empty(), "{msgs:?}");
 }
