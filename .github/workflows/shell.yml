@@ -33,8 +33,12 @@ jobs:
           git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
       - name: Installing (dry run, failures, going on)
         run: python3 Shell/scripts/tests/test_install_on_iphone.py
+      - name: Installing (hostile names, the wrong iPhone, what is left on the Mac)
+        run: python3 Shell/scripts/tests/test_breakit_install.py
       - name: Package checks
-        run: python3 Shell/scripts/tests/test_check_packages.py
+        run: |
+          python3 Shell/scripts/tests/test_check_packages.py
+          python3 Shell/scripts/tests/test_breakit_packages.py
       - name: Making the packages
         run: python3 Shell/scripts/tests/test_device_build.py
       - name: Building the core (nobody's files deleted, no old library)

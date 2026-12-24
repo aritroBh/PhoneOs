@@ -72,16 +72,17 @@ show() { # a command, as it could be typed
   printf '\n'
 }
 
-# quietly NAME COMMAND...: runs it with its output in a log. In a dry run it is only shown.
+read_mac() { python3 -I "$here/lib/iphone.py" "$@"; }
+
+# quietly NAME COMMAND...: runs it with its output in a log (without names: the owner may be asked
+# to send it). In a dry run it is only shown.
 quietly() {
   local log="$logs/$1.log" rc=0
   shift
   if [ "$dry_run" -eq 1 ]; then show "$@"; return 0; fi
-  "$@" > "$log" 2>&1 || rc=$?
+  "$@" 2>&1 | read_mac clean > "$log" || rc=$?
   return "$rc"
 }
-
-read_mac() { python3 -I "$here/lib/iphone.py" "$@"; }
 
 # ---------------------------------------------------------------- arguments
 while [ "$#" -gt 0 ]; do
@@ -184,26 +185,41 @@ udid="" device_name="your iPhone" device_os=""
 
 developer_mode_steps="On the iPhone: Settings > Privacy & Security > Developer Mode (at the very end), switch it on, tap Restart. After the restart unlock the iPhone, confirm Enable and enter your passcode."
 
+# The iPhone Jarvis was installed on from this Mac: its id and its name.
+remembered_phone="$out/phone"
+
+# Which iPhone: the one that --device names; else the one Jarvis was installed on before; else the
+# one on the cable. One that is only on the same Wi-Fi may be somebody else's: it is never taken
+# without being named.
 find_iphone() {
   step "Looking for your iPhone"
-  local list="$out/devices.json" state id name os mode_status
-  local ready="" ready_count=0 other="" names=""
-  if ! xcrun devicectl list devices --timeout 10 --json-output "$list" > "$logs/devices.log" 2>&1; then
+  local list="$out/devices.json" state id name os mode_status link
+  local ready="" ready_count=0 other="" names="" known="" known_name="" near=""
+  if ! xcrun devicectl list devices --timeout 10 --json-output "$list" 2>&1 | read_mac clean > "$logs/devices.log"; then
     stop "Xcode could not list the connected devices." "Unplug the iPhone and connect it again. If it stays: restart the Mac." "$logs/devices.log"
   fi
-  while IFS="$tab" read -r state id name os mode_status; do
-    if [ -n "$wanted_device" ] && [ "$wanted_device" != "$name" ] && [ "$wanted_device" != "$id" ]; then
-      names="$names \"$name\""
+  if [ -z "$wanted_device" ] && [ -f "$remembered_phone" ]; then IFS="$tab" read -r known known_name < "$remembered_phone" || true; fi
+  while IFS="$tab" read -r state id name os mode_status link; do
+    if [ -n "$wanted_device" ]; then
+      if [ "$wanted_device" != "$name" ] && [ "$wanted_device" != "$id" ]; then names="$names
+  \"$name\" ($id)"; continue; fi
+    elif [ -n "$known" ]; then
+      if [ "$known" != "$id" ]; then continue; fi
+    elif [ "$link" = wifi ]; then
+      if [ "$state" != away ]; then near="$near \"$name\""; fi
       continue
     fi
     if [ "$state" = ready ]; then
       ready_count=$((ready_count + 1))
       ready="$id$tab$name$tab$os$tab$mode_status"
-      names="$names \"$name\""
-    else
-      other="$state$tab$name"
+      names="$names
+  \"$name\" ($id)"
+    elif [ "$state" = unpaired ] || [ -z "$other" ]; then
+      other="$state$tab$id$tab$name"
     fi
   done < <(read_mac phones "$list")
+  # The one on the cable that still has to be trusted goes before any other.
+  if [ -z "$known$wanted_device" ]; then case "$other" in unpaired*) ready_count=0 ;; esac; fi
 
   if [ "$ready_count" -eq 0 ]; then
     if [ "$dry_run" -eq 1 ]; then
@@ -211,17 +227,23 @@ find_iphone() {
       udid=IPHONE-UDID
       return 0
     fi
-    case "$other" in
-      unpaired*) stop "the iPhone \"${other#*"$tab"}\" does not trust this Mac yet." \
-                      "Unlock it, tap Trust and enter your passcode. If it does not ask: xcrun devicectl manage pair --device \"${other#*"$tab"}\"" ;;
-      away*) stop "the iPhone \"${other#*"$tab"}\" is known to this Mac but not connected." "Connect it with a cable and unlock it." ;;
-    esac
-    if [ -n "$wanted_device" ]; then
-      stop "no iPhone called \"$wanted_device\" is connected." "Connected:${names:- none}. Use one of these names, or connect the iPhone and unlock it."
+    IFS="$tab" read -r state id name <<<"$other" || true
+    if [ "$state" = unpaired ]; then
+      stop "the iPhone \"$name\" does not trust this Mac yet." \
+           "Unlock it, tap Trust and enter your passcode.${names:+ For another iPhone: $me --device \"NAME\".} If it does not ask: xcrun devicectl manage pair --device $(printf '%q' "$id")"
+    elif [ -n "$known" ]; then
+      stop "the iPhone Jarvis was installed on from this Mac, \"$known_name\", is not connected." \
+           "Connect it with a cable and unlock it. For another iPhone: $me --device \"NAME\""
+    elif [ "$state" = away ]; then
+      stop "the iPhone \"$name\" is known to this Mac but not connected." "Connect it with a cable and unlock it."
+    elif [ -n "$wanted_device" ]; then
+      stop "no iPhone called \"$wanted_device\" is connected." "Connected:${names:- none}
+Use one of these names, or connect the iPhone and unlock it."
     fi
-    stop "no iPhone is connected." "Connect it to this Mac with a cable, unlock it, and tap Trust when it asks."
+    stop "no iPhone is connected with a cable." \
+         "Connect it to this Mac, unlock it, and tap Trust when it asks.${near:+ (On the same Wi-Fi:$near. Such a one is only used when you name it: --device \"NAME\")}"
   fi
-  [ "$ready_count" -eq 1 ] || stop "more than one iPhone is connected:$names." "Say which one: $me --device \"NAME\""
+  [ "$ready_count" -eq 1 ] || stop "more than one iPhone is connected:$names" "Say which one, by its name or by the id in brackets: $me --device \"NAME\""
 
   IFS="$tab" read -r udid device_name device_os mode_status <<<"$ready"
   say "$device_name, iOS $device_os"
@@ -237,9 +259,16 @@ find_iphone() {
 }
 
 # ---------------------------------------------------------------- 3. who signs, and the id
+# The owner's own settings may have been written with any editor.
+readable_settings() {
+  read_mac setting "$local_config" DEVELOPMENT_TEAM > /dev/null 2>&1 \
+    || stop "the file with your settings, $(typed "$local_config"), cannot be read." "Save it again as UTF-8 text, or delete it: the script then makes a new one."
+}
+
 choose_signing() {
   step "Signing"
   local remembered_team remembered_id found count
+  readable_settings
   remembered_team="$(read_mac setting "$local_config" DEVELOPMENT_TEAM)"
   remembered_id="$(read_mac setting "$local_config" JARVIS_BUNDLE_ID)"
   if [ -z "$team" ]; then team="$remembered_team"; fi
@@ -350,20 +379,22 @@ explain() {
   errors="$(grep -E '(^|[[:space:]])(error|ERROR):' "$log" | sort -u | tail -n 12 || true)"
   [ -n "$errors" ] || errors="$(tail -n 12 "$log")"
   stop "$what
-$errors" "This one is not in the script's list. Send the log, and what $(typed "$here/device-facts.sh") prints." "$log"
+$errors" "This one is not in the script's list: send the log, and what $(typed "$here/device-facts.sh") prints." "$log"
 }
 
 # ---------------------------------------------------------------- 4. build
 # What a finished build was made from: the sources, the signing and the iPhone. The same
 # again means there is nothing to build, so a run after a failed later step gets there at once.
 fingerprint() {
-  # Without git it cannot be told what changed: never the same twice, so it always builds.
-  if ! git -C "$shell" rev-parse HEAD >/dev/null 2>&1; then echo "no git: $(date) $$"; return 0; fi
+  # Without git it cannot be told what changed: never the same twice, so it always builds. The
+  # same when git answers for a folder around this one, which does not hold these files.
+  if ! git -C "$here" ls-files --error-unmatch install-on-iphone.sh >/dev/null 2>&1; then echo "no git: $(date) $$"; return 0; fi
   (
     cd "$shell/.."
     git rev-parse HEAD
     git diff HEAD --binary | shasum
     git ls-files --others --exclude-standard -z | xargs -0 shasum
+    cat "$local_config" # git ignores it
     echo "$team $bundle_id $udid"
     xcodebuild -version
   ) 2>/dev/null | shasum | cut -d' ' -f1
@@ -410,7 +441,7 @@ strip_runner() {
   if [ "$dry_run" -eq 1 ]; then return 0; fi
   if [ -z "$(find "$runner/Frameworks" -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1)" ]; then return 0; fi
   certificates="$(mktemp -d)"
-  if codesign -d --extract-certificates="$certificates/c" "$runner" >"$logs/codesign.log" 2>&1 && [ -f "$certificates/c0" ]; then
+  if quietly codesign codesign -d --extract-certificates="$certificates/c" "$runner" && [ -f "$certificates/c0" ]; then
     identity="$(shasum -a 1 "$certificates/c0" | cut -d' ' -f1 | tr '[:lower:]' '[:upper:]')"
   else
     identity=""
@@ -418,7 +449,7 @@ strip_runner() {
   rm -rf "$certificates"
   [ -n "$identity" ] || explain "$logs/codesign.log" "The runner's signature could not be read."
   rm -rf "$runner/Frameworks"
-  codesign --force --sign "$identity" --preserve-metadata=identifier,entitlements,flags "$runner" >"$logs/codesign.log" 2>&1 \
+  quietly codesign codesign --force --sign "$identity" --preserve-metadata=identifier,entitlements,flags "$runner" \
     || explain "$logs/codesign.log" "The runner could not be signed again."
 }
 
@@ -464,13 +495,14 @@ install_apps() {
     on_iphone "install-$name" "$name could not be installed." xcrun devicectl device install app --device "$udid" "$package"
     if [ "$dry_run" -eq 0 ]; then say "$name is installed."; fi
   done
+  if [ "$dry_run" -eq 0 ]; then printf '%s\t%s\n' "$udid" "$device_name" > "$remembered_phone"; fi
 }
 
 # ---------------------------------------------------------------- 6. start
 # list_processes: reads what runs on the iPhone into `listed`; fails when it cannot be read.
 listed=""
 list_processes() {
-  xcrun devicectl device info processes --device "$udid" --json-output "$out/processes.json" > "$logs/processes.log" 2>&1 || return 1
+  xcrun devicectl device info processes --device "$udid" --json-output "$out/processes.json" 2>&1 | read_mac clean > "$logs/processes.log" || return 1
   listed="$(read_mac processes "$out/processes.json")"
 }
 
@@ -482,14 +514,29 @@ pid() {
   done <<<"$listed"
 }
 
+# What Xcode prints before and after the test. During it, it prints every text the runner types and
+# every address it opens; that is not kept.
+around_the_test() {
+  awk '/^Test Case .* started/ { during = 1; print "(What the runner did is left out here: it quotes the screen.)" }
+       /^(Testing failed:|\*\* TEST)/ { during = 0 }
+       !during { print; fflush() }'
+}
+
+records=""
+trap 'if [ -n "$records" ]; then rm -rf "$records"; fi' EXIT
+
 start_through_xcode() {
   say "Starting the runner as a test run by Xcode. Leave this window open and the iPhone connected for as long as you use Jarvis. Control-C stops the runner."
   local command=(xcodebuild test-without-building -project "$shell/Jarvis.xcodeproj" -scheme JarvisRunner -configuration Release
     -destination "platform=iOS,id=$udid" -derivedDataPath "$derived")
-  if [ "$dry_run" -eq 1 ]; then show "${command[@]}"; return 0; fi
+  if [ "$dry_run" -eq 1 ]; then show "${command[@]}" -resultBundlePath SOMEWHERE-TEMPORARY/run.xcresult; return 0; fi
   [ -d "$runner" ] || stop "there is no build of the runner on this Mac." "Run $me without --start: it builds, installs and starts."
   finish
-  "${command[@]}" > "$logs/through-xcode.log" 2>&1 || explain "$logs/through-xcode.log" "The runner stopped."
+  # The result of a test run holds the same texts, and the key Jarvis was started with. It goes
+  # with its folder when this script ends, also by Control-C.
+  records="$(mktemp -d)"
+  "${command[@]}" -resultBundlePath "$records/run.xcresult" 2>&1 | around_the_test | read_mac clean > "$logs/through-xcode.log" \
+    || explain "$logs/through-xcode.log" "The runner stopped."
 }
 
 # How long the runner may take to open Jarvis. The system gives a test runner 30 seconds to
@@ -505,8 +552,14 @@ start_runner() {
     start_through_xcode
     return 0
   fi
-  local before="" now="" running="" seen=0 waited=0 alive=0
-  if list_processes; then before="$(pid Jarvis.app/Jarvis)"; fi
+  local before="" now="" running="" seen=0 waited=0 alive=0 tries=0
+  # The Jarvis that is open now, so that it is not taken for one the runner opens.
+  until list_processes; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 5 ]; then before=unknown; break; fi
+    sleep "$poll"
+  done
+  [ -n "$before" ] || before="$(pid Jarvis.app/Jarvis)"
   say "If the iPhone asks for your passcode, enter it: it allows the runner to see the screen and tap for Jarvis."
   on_iphone launch "The runner could not be started." xcrun devicectl device process launch --device "$udid" --terminate-existing "$(runner_id)"
   # The runner's first act is to open Jarvis, so a new Jarvis process shows that it works. A
@@ -519,6 +572,7 @@ start_runner() {
     alive=0
     running="$(pid JarvisRunner-Runner.app/JarvisRunner-Runner)"
     now="$(pid Jarvis.app/Jarvis)"
+    if [ "$before" = unknown ]; then before="$now"; fi
     if [ -n "$running" ]; then
       seen=1 alive=1
       if [ -n "$now" ] && [ "$now" != "$before" ]; then say "The runner is running and has opened Jarvis."; return 0; fi
@@ -559,6 +613,7 @@ mkdir -p "$logs"
 check_mac
 if [ "$mode" = start ]; then
   find_iphone
+  readable_settings
   bundle_id="${bundle_id:-$(read_mac setting "$local_config" JARVIS_BUNDLE_ID)}"
   if [ -z "$bundle_id" ]; then
     blocked "it is not known under which id Jarvis was installed from this Mac." "Run $me without --start first, or say the id: --bundle-id ID"

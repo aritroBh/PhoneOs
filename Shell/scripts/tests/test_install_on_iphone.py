@@ -51,6 +51,8 @@ class Mac(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="jarvis install ")  # a space, as in many people's folders
         self.addCleanup(shutil.rmtree, self.root)
         self.fake = os.path.join(self.root, "fake")
+        self.temporary = os.path.join(self.root, "tmp")
+        os.makedirs(self.temporary)
         self.home = os.path.join(self.root, "home")
         self.repo = os.path.join(self.home, "PhoneOs")
         self.shell = os.path.join(self.repo, "Shell")
@@ -111,7 +113,7 @@ class Mac(unittest.TestCase):
         path = os.path.join(self.fake, "bin") + ":/usr/bin:/bin"
         done = subprocess.run(
             ["/bin/bash", os.path.join(self.shell, "scripts", "install-on-iphone.sh"), *arguments], cwd=self.root,
-            env={"PATH": path, "HOME": home or self.home, "FAKE_MAC": self.fake, "LANG": "C.UTF-8", "TZ": "UTC"},
+            env={"PATH": path, "HOME": home or self.home, "FAKE_MAC": self.fake, "LANG": "C.UTF-8", "TZ": "UTC", "TMPDIR": self.temporary},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120, check=False)
         self.said = done.stdout.decode("utf-8")
         self.code = done.returncode
@@ -216,7 +218,8 @@ class GoingOn(Mac):
             f.write("# changed\n")
         builds_again("a changed file")
         builds_again("another id", "--bundle-id", "org.example.two")
-        builds_again("another iPhone", devices=[phone(udid="00008150-0000000000000002")])
+        # Named, because it is not the one of the first time.
+        builds_again("another iPhone", "--device", "My iPhone", devices=[phone(udid="00008150-0000000000000002")])
         builds_again("another Xcode", devices=[phone(udid="00008150-0000000000000002")], xcode="27.3")
 
     def test_builds_again_when_the_signature_is_running_out(self):
@@ -363,10 +366,57 @@ class ThePhone(Mac):
         self.run_script("--device", "Zoe")
         self.stops("no iPhone called \"Zoe\" is connected", "\"Zoë\"")
 
+    def test_the_iphone_of_the_first_time_is_the_one_afterwards(self):
+        self.run_script()
+        self.assertEqual(self.code, 0, self.said)
+        mine, other = phone(), phone("Another", "00008150-00000000000000AA")
+        mine["connectionProperties"]["transportType"] = "localNetwork"
+        # Without its cable, next to another one that has one.
+        self.scenario(devices=[other, mine])
+        self.run_script("--start")
+        self.assertEqual(self.code, 0, self.said)
+        self.assertEqual(len(self.calls("xcrun devicectl device process launch --device " + UDID)), 1, self.said)
+        self.scenario(devices=[other])
+        self.run_script("--refresh")
+        self.stops("the iPhone Jarvis was installed on from this Mac, \"My iPhone\", is not connected", "--device \"NAME\"")
+        # Named, another one takes its place.
+        self.scenario(devices=[other, mine])
+        self.run_script("--device", "Another")
+        self.assertEqual(self.code, 0, self.said)
+        self.scenario(devices=[other, mine])
+        self.run_script("--start")
+        self.assertEqual(len(self.calls("xcrun devicectl device process launch --device 00008150-00000000000000AA")), 1, self.said)
+
+    def test_an_iphone_on_the_wifi_only_when_it_is_named(self):
+        near = phone("Another")
+        near["connectionProperties"]["transportType"] = "localNetwork"
+        self.scenario(devices=[near])
+        self.run_script()
+        self.stops("no iPhone is connected with a cable", "On the same Wi-Fi: \"Another\"", "--device \"NAME\"")
+        self.scenario(devices=[near])
+        self.run_script("--device", "Another")
+        self.assertEqual(self.code, 0, self.said)
+
     def test_devices_without_the_expected_keys_are_passed_over(self):
         self.scenario(devices=[None, {}, {"hardwareProperties": None}, {"hardwareProperties": {"platform": "iOS", "deviceType": "iPhone"}}, phone()])
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
+
+
+class Clean(unittest.TestCase):
+    def test_a_log_without_names_and_without_control_characters(self):
+        """The owner is asked to send it, and the terminal shows its last lines."""
+        home = os.path.expanduser("~")
+        for said, kept in (
+            ("Signing Identity: \"Apple Development: ada@example.org (QQQQQQQQQQ)\"", "Signing Identity: \"Apple Development: (name) (QQQQQQQQQQ)\""),
+            ("Authority=Apple Development: Ada Lovelace (QQQQQQQQQQ)", "Authority=Apple Development: (name) (QQQQQQQQQQ)"),
+            ("account \"ada.love-lace+x@mail.example.org\"", "account \"(e-mail address)\""),
+            (home + "/PhoneOs/Icon-60@2x.png: note", "~/PhoneOs/Icon-60@2x.png: note"),
+            ("\x1b]0;gone\x07\x1b[2Kerror:\tünchanged 日本\u202e", "]0;gone[2Kerror:\tünchanged 日本"),
+        ):
+            done = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "lib", "iphone.py"), "clean"], input=(said + "\n").encode(),
+                                  stdout=subprocess.PIPE, check=True)
+            self.assertEqual(done.stdout.decode(), kept + "\n")
 
 
 class Layout(unittest.TestCase):
@@ -628,10 +678,11 @@ class Starting(Mac):
         self.assertEqual(self.calls("xcrun devicectl device process"), [])
 
 
-def side_by_side():
-    """Every class in a process of its own: a test mostly waits for the script it runs."""
-    classes = [n for n, c in sorted(globals().items()) if isinstance(c, type) and unittest.defaultTestLoader.getTestCaseNames(c)]
-    running = [(n, subprocess.Popen([sys.executable, os.path.abspath(__file__), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n in classes]
+def side_by_side(names, file):
+    """Every test class among `names` in a process of its own: a test mostly waits for the script
+    it runs."""
+    classes = [n for n, c in sorted(names.items()) if isinstance(c, type) and unittest.defaultTestLoader.getTestCaseNames(c)]
+    running = [(n, subprocess.Popen([sys.executable, os.path.abspath(file), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n in classes]
     failed = False
     for name, process in running:
         said = process.communicate()[0].decode("utf-8", "replace")
@@ -643,4 +694,4 @@ def side_by_side():
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         unittest.main()
-    sys.exit(side_by_side())
+    sys.exit(side_by_side(globals(), __file__))
