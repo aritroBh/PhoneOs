@@ -1,0 +1,141 @@
+import Foundation
+import JarvisCore
+
+/// What the app gives `BackgroundRunning`: the thin adapters to iOS, or their simulated twins
+/// (tests, playground mode).
+public struct BackgroundPorts {
+    public var audio: AudioSessionCoordinator
+    public var time: any BackgroundTimePort
+    public var notices: any NoticePort
+    public var activity: any RunActivityPort
+
+    public init(audio: AudioSessionCoordinator, time: any BackgroundTimePort, notices: any NoticePort,
+                activity: any RunActivityPort) {
+        self.audio = audio
+        self.time = time
+        self.notices = notices
+        self.activity = activity
+    }
+}
+
+/// Everything Jarvis does so that a run goes on, and is seen, while another app is in front:
+/// it keeps Jarvis awake (`KeepAlive`), tells the owner when a question waits
+/// (`OwnerNotices`) and shows the run in the Live Activity (`RunActivityController`).
+///
+/// It follows what is true, not a count of what began and ended: on every event of a run, on
+/// every change of the open question and on every beat it asks `TaskCenter` and the broker
+/// what there is now. So however a run ends (done, stopped, failed, not started, its task
+/// cancelled), and also if an event were ever missed, nothing keeps Jarvis awake a beat
+/// longer than something runs.
+@MainActor
+public final class BackgroundRunning {
+    public let keepAlive: KeepAlive
+    public let activity: RunActivityController
+    private let audio: AudioSessionCoordinator
+    private let notices: OwnerNotices
+    private let center: TaskCenter
+    private let settings: @MainActor () -> JarvisSettings
+    private let stopRun: @MainActor () -> Void
+
+    private var tracker = RunActivityTracker()
+    /// The question the owner was notified about.
+    private var notifiedQuestion: Int?
+    private var observer: UUID?
+
+    /// `settings`: read at every use, the owner may change them in the middle of a run.
+    /// `stopRun`: the app's Stop (the workflow with its task, or the task). `beats`: whether the
+    /// one-second beat runs by itself (tests drive it).
+    public init(center: TaskCenter, ports: BackgroundPorts, settings: @escaping @MainActor () -> JarvisSettings,
+                stopRun: @escaping @MainActor () -> Void, clock: any MonotonicClock = SystemMonotonicClock(),
+                beats: Bool = true) {
+        self.center = center
+        self.settings = settings
+        self.stopRun = stopRun
+        audio = ports.audio
+        notices = OwnerNotices(port: ports.notices)
+        keepAlive = KeepAlive(audio: ports.audio, time: ports.time, notices: notices, clock: clock, beats: beats)
+        activity = RunActivityController(port: ports.activity, clock: clock)
+        keepAlive.onBeat = { [weak self] in
+            self?.follow()
+            self?.activity.tick()
+        }
+    }
+
+    /// At launch: takes away what a Jarvis that was closed in the middle of a run left behind
+    /// (nothing runs now), then follows what runs.
+    public func start() {
+        guard observer == nil else { return }
+        observer = center.observe { [weak self] event in self?.taskEvent(event) }
+        Task { [audio] in await audio.start() }
+        activity.isOn = settings().liveActivity
+        activity.start()
+        OwnerNotice.allCases.forEach(notices.remove)
+        follow()
+    }
+
+    // MARK: - What is reported
+
+    public func setScene(_ scene: AppScene) {
+        keepAlive.setScene(scene)
+        followQuestion()
+        if scene == .front { activity.cameToFront() }
+    }
+
+    /// The broker's open question changed.
+    public func questionChanged() { follow() }
+
+    /// The owner changed a setting.
+    public func settingsChanged() {
+        if activity.isOn != settings().liveActivity { activity.isOn = settings().liveActivity }
+        follow()
+    }
+
+    /// Stop on the Live Activity of `run`. Nothing happens when that run is over (pressed
+    /// twice, or on an activity iOS has not taken away yet), also when another one runs now.
+    /// Returns whether it stopped something.
+    @discardableResult
+    public func stop(run: String) -> Bool {
+        guard center.isBusy, tracker.run == run, tracker.ended == nil else { return false }
+        stopRun()
+        return true
+    }
+
+    /// The run that Stop on the Live Activity would stop now.
+    public var currentRun: String? { tracker.ended == nil ? tracker.run : nil }
+
+    // MARK: - Following
+
+    private func taskEvent(_ event: TaskCenter.Event) {
+        tracker.apply(event, maxSteps: Int(settings().clampedMaxSteps))
+        follow()
+    }
+
+    private func follow() {
+        let asking = center.broker.pending != nil
+        keepAlive.set(.run, center.isBusy)
+        keepAlive.set(.question, asking)
+        keepAlive.set(.unlock, tracker.awaitingUnlock && center.isBusy)
+        followQuestion()
+        guard let run = tracker.run, let state = tracker.state(asking: asking, appName: appName) else { return }
+        activity.show(state, for: run)
+    }
+
+    /// One notification per question, while Jarvis is behind another app or the phone is
+    /// locked. Jarvis under Control Centre is still where the owner is.
+    private func followQuestion() {
+        let question = keepAlive.scene == .background ? center.broker.pending?.id : nil
+        guard question != notifiedQuestion else { return }
+        notifiedQuestion = question
+        if question == nil {
+            notices.remove(.needsYourOK)
+        } else {
+            notices.post(.needsYourOK)
+        }
+    }
+
+    private var appName: String? {
+        let settings = settings()
+        guard settings.liveActivityAppName, let id = tracker.bundleId else { return nil }
+        return RunActivityState.name(ofApp: id, settings: settings, knownApps: center.coordinator.knownApps)
+    }
+}

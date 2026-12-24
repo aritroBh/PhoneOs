@@ -26,6 +26,8 @@ public struct DriverDependencies: Sendable {
     /// `DriverConfiguration.approvalScreenshots` is on (one frame, held only while the owner
     /// is asked); `nil` keeps none.
     public var approvalFrames: ApprovalFrameStore?
+    /// Notices that iOS suspended Jarvis in the middle of the run.
+    public var suspension: SuspensionWatch
 
     /// Bundles the dependencies; the clock defaults to the system's monotonic clock.
     public init(
@@ -38,7 +40,8 @@ public struct DriverDependencies: Sendable {
         attention: any OwnerAttention = NoOwnerAttention(),
         clock: any MonotonicClock = SystemMonotonicClock(),
         viewerFrames: ViewerFrameStore? = nil,
-        approvalFrames: ApprovalFrameStore? = nil
+        approvalFrames: ApprovalFrameStore? = nil,
+        suspension: SuspensionWatch = SuspensionWatch()
     ) {
         self.runner = runner
         self.model = model
@@ -50,6 +53,7 @@ public struct DriverDependencies: Sendable {
         self.clock = clock
         self.viewerFrames = viewerFrames
         self.approvalFrames = approvalFrames
+        self.suspension = suspension
     }
 }
 
@@ -66,6 +70,15 @@ public struct DriverDependencies: Sendable {
 ///   per wait, then polls `PhoneRunner.lockState()` every `unlockPollInterval` and answers
 ///   `tick` (still locked), `deviceUnlocked`, or a fresh observation when the runner cannot
 ///   tell. Cancellation works throughout.
+/// - **Suspended in the middle** (iOS stopped the process and let it go on later,
+///   `SuspensionWatch`): what was decided before is not acted on. An observation, a model
+///   call, a command or a tool in flight is given up at once, no command leaves the process
+///   that was decided before the suspension, and the core is told as after a lock it missed
+///   (`Event.deviceUnlocked`): it looks at the screen first. A question to the owner stays
+///   open, since the core looks again after every answer. The time suspended does not count
+///   against the task's time budget or the owner's time to answer; a suspension as long as the
+///   owner lets a task wait for an unlock (`Policy.maxLockedWaitMs`) ends the run as
+///   Interrupted, so an old task does not start driving the phone hours later.
 /// - Each IO has a deadline (`DriverConfiguration`).
 /// - `cancel()`, or cancelling the task that runs `run()`, delivers `Event.cancel` promptly,
 ///   also while an IO is in flight (the IO is abandoned).
@@ -124,6 +137,19 @@ public actor SessionDriver {
     /// runner's front app before it is sent.
     private let frontGuard = FrontAppGuard()
 
+    // Suspended in the middle of the run.
+    /// The watch's reading when the core last decided: with a later count, what it decided on
+    /// is old.
+    private var decidedAt = SuspensionWatch.Reading()
+    /// Time spent suspended, left out of the times the core is given.
+    private var excludedMs: UInt64 = 0
+    /// Gives up the IO in flight when its result would be old (`IOKind.isOldAfterSuspension`).
+    private var abandonInFlightIO: (@Sendable () -> Void)?
+    /// A suspension longer than `maxSuspendedMs`: the run ends, on the tick that is due.
+    private var suspendedTooLongMs: UInt64?
+    private var endingTickIsDue = false
+    private let maxSuspendedMs: UInt64
+
     /// Creates the session. Throws when the core rejects `memoryJSON` (corrupt or from an
     /// incompatible core); quarantine that memory and retry with `""` (fresh memory).
     ///
@@ -140,6 +166,7 @@ public actor SessionDriver {
         self.task = task
         self.deps = dependencies
         self.configuration = configuration
+        self.maxSuspendedMs = config.policy.maxLockedWaitMs
         let (stream, continuation) = AsyncStream.makeStream(
             of: DriverUpdate.self,
             bufferingPolicy: .bufferingNewest(max(1, configuration.updateBufferSize))
@@ -177,6 +204,8 @@ public actor SessionDriver {
     // MARK: - The loop
 
     private func drive() async -> RunResult {
+        let beat = watchForSuspension()
+        defer { beat.cancel() }
         emit(.started(task))
         var event = Event.start
         var effectCount = 0
@@ -191,7 +220,7 @@ public actor SessionDriver {
             }
             let deliveredCancel = event == .cancel
             let parsedRunnerText = if case .observedRunnerText = event { true } else { false }
-            let effect = session.step(nowMs: deps.clock.nowMs(), event: event)
+            let effect = namingTheSuspension(session.step(nowMs: coreNowMs(), event: event))
             effectCount += 1
             currentEffectNumber = effectCount
             keepOrDropViewerFrame(answeredWith: effect)
@@ -222,7 +251,13 @@ public actor SessionDriver {
             if case .infer = effect { modelCalls += 1 }
             let next = await perform(effect)
             emit(.effectCompleted(effect, event: next))
-            event = next
+            // Read right before the core decides: a suspension after this point is seen by the
+            // next command (`CommandPermit`) or here again.
+            let before = decidedAt
+            decidedAt = deps.suspension.check()
+            event = decidedAt.count == before.count
+                ? next
+                : afterSuspension(ofMs: decidedAt.totalMs &- before.totalMs, during: effect, answered: next)
         }
         await endUnlockWait()
         let memory = await persistMemory()
@@ -282,6 +317,8 @@ public actor SessionDriver {
                 return event
             } catch let error where isOurCancellation(error) {
                 return stop(.cancelled)
+            } catch is Suspended {
+                return .observeFailed(reason: Self.givenUp)
             } catch {
                 lastError = describe(error)
                 let retry = attempt < attempts
@@ -292,6 +329,7 @@ public actor SessionDriver {
                     try await io(.observe, nil) { try await Task.sleep(for: delay) }
                 } catch {
                     if isOurCancellation(error) { return stop(.cancelled) }
+                    if error is Suspended { return .observeFailed(reason: Self.givenUp) }
                 }
             }
         }
@@ -310,6 +348,8 @@ public actor SessionDriver {
             return .modelOutput(output: ModelOutput(text: text))
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
+        } catch is Suspended {
+            return .modelFailed(error: Self.givenUp)
         } catch {
             let message = describe(error)
             emit(.ioFailed(.infer, message: message, willRetry: false))
@@ -320,14 +360,21 @@ public actor SessionDriver {
     private func act(_ command: RunnerCommand, expect: CommandExpect?) async -> Event {
         let runner = deps.runner
         let frontGuard = frontGuard
+        let (watch, decided) = (deps.suspension, decidedAt.count)
         do {
-            let checked = try await io(.act, configuration.actTimeout) {
-                try await frontGuard.perform(command, expect: expect, on: runner)
+            // Asked again by the runner's client right before the command leaves.
+            let checked = try await CommandPermit.$stillCurrent.withValue({ watch.check().count == decided }) {
+                try CommandPermit.check()
+                return try await io(.act, configuration.actTimeout) {
+                    try await frontGuard.perform(command, expect: expect, on: runner)
+                }
             }
             if let note = checked.note { emit(.note(note)) }
             return .actResult(result: checked.result)
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
+        } catch let error where error is Suspended || error is CommandOutdated {
+            return .actResult(result: RunnerResult(ok: false, error: Self.givenUp))
         } catch {
             let message = describe(error)
             emit(.ioFailed(.act, message: message, willRetry: false))
@@ -345,6 +392,8 @@ public actor SessionDriver {
             return .toolResult(result: result)
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
+        } catch is Suspended {
+            return .toolResult(result: ToolResult(ok: false, output: "", error: Self.givenUp))
         } catch {
             let message = describe(error)
             emit(.ioFailed(.tool, message: message, willRetry: false))
@@ -415,6 +464,8 @@ public actor SessionDriver {
     // MARK: - Locked phone
 
     private func awaitUnlock(reason: String, waitedMs: UInt64) async -> Event {
+        // Not a locked phone: the run ends here (`afterSuspension`), nobody is asked to unlock.
+        if endsAfterThisTick() { return .tick }
         emit(.awaitingUnlock(reason: reason, waitedMs: waitedMs))
         if !waitingForUnlock {
             waitingForUnlock = true
@@ -470,6 +521,95 @@ public actor SessionDriver {
         case .unknown:
             return await observe(screenshot: false, forViewer: false)
         }
+    }
+
+    // MARK: - Suspended in the middle
+
+    /// The IO in flight was given up because Jarvis was suspended during it.
+    private struct Suspended: Error {}
+
+    private static let givenUp = "given up: Jarvis was suspended meanwhile"
+
+    /// Calls the watch at its beat while the run goes on, and gives up the IO in flight as
+    /// soon as a suspension was noticed (whoever noticed it first).
+    private func watchForSuspension() -> Task<Void, Never> {
+        let watch = deps.suspension
+        watch.start()
+        decidedAt = watch.check()
+        return Task { [weak self] in
+            var seen = watch.check().count
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: watch.beat) } catch { return }
+                let count = watch.check().count
+                guard count != seen else { continue }
+                seen = count
+                await self?.giveUpInFlightIO()
+            }
+        }
+    }
+
+    /// Only an IO that was decided before the suspension: when the run noticed it first and has
+    /// gone on, what is in flight now is new.
+    private func giveUpInFlightIO() {
+        guard deps.suspension.check().count != decidedAt.count else { return }
+        abandonInFlightIO?()
+    }
+
+    /// The time the core is given: the clock without the time Jarvis was suspended.
+    private func coreNowMs() -> UInt64 {
+        let now = deps.clock.nowMs()
+        return now > excludedMs ? now - excludedMs : 0
+    }
+
+    /// What the core is told when Jarvis was suspended for `ms` while `effect` was carried
+    /// out, in place of `answer`.
+    private func afterSuspension(ofMs ms: UInt64, during effect: Effect, answered answer: Event) -> Event {
+        if answer == .cancel { return answer }
+        // The Live view keeps no picture of a screen the core never decided on.
+        pendingViewerFrame = nil
+        emit(.note("Jarvis was suspended for \(Self.spoken(ms: ms)). It looks at the screen again before it goes on."))
+        switch effect {
+        case .awaitUnlock:
+            // The owner's limit for this wait is real time: the core counts it on this tick,
+            // and the phone's lock is read again after it.
+            return .tick
+        case .confirm, .askUser:
+            // The owner has answered: whatever the time in between, they want it to go on,
+            // and the core looks at the screen before it acts on the answer.
+            excludedMs &+= ms
+            return answer
+        case .observe, .infer, .act, .callTool, .finished:
+            excludedMs &+= ms
+            guard ms >= maxSuspendedMs else { return .deviceUnlocked }
+            (suspendedTooLongMs, endingTickIsDue) = (ms, true)
+            return .deviceLocked
+        }
+    }
+
+    /// The second half of ending a run after too long a suspension: the core has been told of
+    /// a lock and waits; with the suspended time counted again, the next tick is past the
+    /// owner's limit and it finishes Interrupted.
+    private func endsAfterThisTick() -> Bool {
+        guard endingTickIsDue, let ms = suspendedTooLongMs else { return false }
+        endingTickIsDue = false
+        excludedMs &-= ms
+        return true
+    }
+
+    /// The core knows only of a lock: the outcome of a run that ended after too long a
+    /// suspension says what happened instead.
+    private func namingTheSuspension(_ effect: Effect) -> Effect {
+        guard let ms = suspendedTooLongMs, case .finished(var outcome) = effect, outcome.status == .interrupted
+        else { return effect }
+        outcome.summary = "Stopped: iOS suspended Jarvis for \(Self.spoken(ms: ms)) in the middle of the task "
+            + "(the limit is \(Self.spoken(ms: maxSuspendedMs))). Nothing went wrong with the task; run it again."
+        return .finished(outcome: outcome)
+    }
+
+    static func spoken(ms: UInt64) -> String {
+        let seconds = ms / 1_000
+        let (n, unit) = seconds < 120 ? (seconds, "second") : seconds < 7_200 ? (seconds / 60, "minute") : (seconds / 3_600, "hour")
+        return "\(n) \(unit)\(n == 1 ? "" : "s")"
     }
 
     // MARK: - Live view frames
@@ -602,7 +742,8 @@ public actor SessionDriver {
         if cancelRequested || Task.isCancelled { throw CancellationError() }
         let race = IORace<Watched<T>>()
         cancelInFlightIO = { race.cancel() }
-        defer { cancelInFlightIO = nil }
+        if kind.isOldAfterSuspension { abandonInFlightIO = { race.fail(Suspended()) } }
+        defer { (cancelInFlightIO, abandonInFlightIO) = (nil, nil) }
         let runner = deps.runner
         let watcher = Task {
             while !Task.isCancelled {
@@ -614,7 +755,9 @@ public actor SessionDriver {
             }
         }
         defer { watcher.cancel() }
-        return try await race.run(kind: kind, timeout: timeout) { .value(try await operation()) }
+        return try await race.run(kind: kind, timeout: timeout, suspendedMs: suspendedMs) {
+            .value(try await operation())
+        }
     }
 
     // MARK: - Helpers
@@ -628,8 +771,15 @@ public actor SessionDriver {
         if cancelRequested || Task.isCancelled { throw CancellationError() }
         let race = IORace<T>()
         cancelInFlightIO = { race.cancel() }
-        defer { cancelInFlightIO = nil }
-        return try await race.run(kind: kind, timeout: timeout, operation)
+        if kind.isOldAfterSuspension { abandonInFlightIO = { race.fail(Suspended()) } }
+        defer { (cancelInFlightIO, abandonInFlightIO) = (nil, nil) }
+        return try await race.run(kind: kind, timeout: timeout, suspendedMs: suspendedMs, operation)
+    }
+
+    /// For the deadlines: they count the time Jarvis ran, so the owner's time to answer does
+    /// not run out while iOS keeps Jarvis suspended.
+    private var suspendedMs: @Sendable () -> UInt64 {
+        { [watch = deps.suspension] in watch.check().totalMs }
     }
 
     /// A `CancellationError` caused by `cancel()` or task cancellation (an IO that throws

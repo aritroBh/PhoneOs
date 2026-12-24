@@ -1,0 +1,288 @@
+import Foundation
+import Synchronization
+
+// Stand-ins for the parts of iOS that keep Jarvis running and show a run outside the app. The
+// tests drive them, and playground mode uses them, so the UI tests need no sound output, meet
+// no system alert and change nothing on the lock screen that other tests look at.
+
+/// An audio session that keeps iOS's rules as far as they are documented or reported:
+///
+/// - In the background only a session that mixes with other apps can be activated.
+/// - During a call no session can be activated (a mixing one may be, which iOS does not
+///   promise: `callAllowsMixing`).
+/// - A session that does not mix stops other apps' sound; they go on when it is deactivated.
+/// - Deactivating a session that still plays works, and reports an error.
+/// - An interruption deactivates the session and stops its sound.
+/// - The microphone's category works in front only.
+public final class SimulatedAudioSession: AudioSessionPort {
+    public struct Refused: Error, Equatable, CustomStringConvertible {
+        public var description: String
+        public init(_ description: String) { self.description = description }
+    }
+
+    public struct State: Sendable {
+        public var category = AudioSessionConfiguration.Category.playback
+        public var options: AudioSessionConfiguration.Options = []
+        public var isActive = false
+        public var playsSilence = false
+        /// Jarvis is in the background.
+        public var inBackground = false
+        public var inCall = false
+        public var callAllowsMixing = false
+        /// Another app plays now, or waits to be told that it may go on.
+        public var otherAppPlays = false
+        public var otherAppWaits = false
+        /// The next activations fail.
+        public var failingActivations = 0
+        public var failingSilence = 0
+        /// Every call, in order.
+        public var log: [String] = []
+
+        var mixes: Bool { !options.isDisjoint(with: [.mixWithOthers, .duckOthers]) }
+        /// iOS lets the process run although it is in the background.
+        public var keepsRunning: Bool { isActive && playsSilence }
+    }
+
+    private let state = Mutex(State())
+    private let stream: AsyncStream<AudioSystemEvent>
+    private let sink: AsyncStream<AudioSystemEvent>.Continuation
+
+    public init() {
+        (stream, sink) = AsyncStream.makeStream(of: AudioSystemEvent.self)
+    }
+
+    public var now: State { state.withLock { $0 } }
+    /// Changes what the phone does (a call comes in, another app plays).
+    public func set(_ change: (inout State) -> Void) { state.withLock { change(&$0) } }
+
+    public func events() -> AsyncStream<AudioSystemEvent> { stream }
+
+    public func setCategory(_ category: AudioSessionConfiguration.Category,
+                            options: AudioSessionConfiguration.Options) throws {
+        state.withLock { s in
+            s.log.append("category \(category.rawValue)")
+            (s.category, s.options) = (category, options)
+        }
+    }
+
+    public func activate() throws {
+        try state.withLock { s in
+            s.log.append("activate")
+            if s.failingActivations > 0 {
+                s.failingActivations -= 1
+                s.isActive = false
+                throw Refused("the audio service said no")
+            }
+            if s.inCall, !(s.callAllowsMixing && s.mixes) { throw Refused("a call has the audio") }
+            if s.inBackground, !s.mixes { throw Refused("cannot stop other apps' sound from the background") }
+            if s.inBackground, s.category == .playAndRecord { throw Refused("cannot start recording from the background") }
+            if !s.mixes, s.otherAppPlays { (s.otherAppPlays, s.otherAppWaits) = (false, true) }
+            s.isActive = true
+        }
+    }
+
+    public func deactivate() throws {
+        try state.withLock { s in
+            s.log.append("deactivate")
+            let wasPlaying = s.playsSilence
+            (s.isActive, s.playsSilence) = (false, false)
+            if s.otherAppWaits { (s.otherAppPlays, s.otherAppWaits) = (true, false) }
+            if wasPlaying { throw Refused("the session was still playing") }
+        }
+    }
+
+    public func startSilence() throws {
+        try state.withLock { s in
+            s.log.append("silence on")
+            if s.failingSilence > 0 {
+                s.failingSilence -= 1
+                throw Refused("the player did not start")
+            }
+            guard s.isActive else { throw Refused("the session is not active") }
+            s.playsSilence = true
+        }
+    }
+
+    public func stopSilence() {
+        state.withLock { s in
+            guard s.playsSilence else { return }
+            s.log.append("silence off")
+            s.playsSilence = false
+        }
+    }
+
+    public var isPlayingSilence: Bool { state.withLock { $0.playsSilence } }
+    public var isOtherAudioPlaying: Bool { state.withLock { $0.otherAppPlays } }
+
+    /// A call, Siri or an alarm takes the session. `inCall`: until `endInterruption`.
+    public func interrupt(inCall: Bool = true) {
+        state.withLock { s in
+            (s.isActive, s.playsSilence, s.inCall) = (false, false, inCall)
+        }
+        sink.yield(.interruptionBegan)
+    }
+
+    /// `reported`: iOS does not always say that it is over.
+    public func endInterruption(shouldResume: Bool = true, reported: Bool = true) {
+        state.withLock { $0.inCall = false }
+        if reported { sink.yield(.interruptionEnded(shouldResume: shouldResume)) }
+    }
+
+    /// iOS took the session without saying so (it suspended the app).
+    public func dropSilently() {
+        state.withLock { s in (s.isActive, s.playsSilence) = (false, false) }
+    }
+
+    public func report(_ event: AudioSystemEvent) {
+        if event == .silenceStopped { state.withLock { $0.playsSilence = false } }
+        if event == .servicesReset { dropSilently() }
+        sink.yield(event)
+    }
+}
+
+/// The seconds iOS grants at the switch to the background; a test uses them up.
+@MainActor
+public final class SimulatedBackgroundTime: BackgroundTimePort {
+    public private(set) var asked = 0
+    public private(set) var running: [Int: @MainActor () -> Void] = [:]
+    public var refuses = false
+
+    public init() {}
+
+    public func begin(expired: @escaping @MainActor () -> Void) -> Int? {
+        asked += 1
+        guard !refuses else { return nil }
+        running[asked] = expired
+        return asked
+    }
+
+    public func end(_ id: Int) { running[id] = nil }
+
+    /// They are used up.
+    public func expire() {
+        let all = running
+        running = [:]
+        all.values.forEach { $0() }
+    }
+}
+
+/// Notifications, as the phone would show them.
+public final class SimulatedNotices: NoticePort {
+    public struct State: Sendable {
+        public var shown: Set<OwnerNotice> = []
+        /// Waiting for their time.
+        public var waiting: [OwnerNotice: Duration] = [:]
+        /// Every call, in order: "post needsYourOK", "post interrupted in 60 s", "remove …".
+        public var log: [String] = []
+    }
+
+    private let state = Mutex(State())
+    /// Every call takes this long.
+    private let delay: Duration
+
+    public init(delay: Duration = .zero) { self.delay = delay }
+
+    public var now: State { state.withLock { $0 } }
+
+    public func post(_ notice: OwnerNotice, after wait: Duration) async {
+        if delay > .zero { try? await Task.sleep(for: delay) }
+        state.withLock { s in
+            s.log.append("post \(notice)" + (wait > .zero ? " in \(wait.components.seconds) s" : ""))
+            s.shown.remove(notice)
+            s.waiting[notice] = nil
+            if wait > .zero { s.waiting[notice] = wait } else { s.shown.insert(notice) }
+        }
+    }
+
+    public func remove(_ notice: OwnerNotice) async {
+        if delay > .zero { try? await Task.sleep(for: delay) }
+        state.withLock { s in
+            s.log.append("remove \(notice)")
+            s.shown.remove(notice)
+            s.waiting[notice] = nil
+        }
+    }
+
+    /// The waiting ones reach their time (iOS shows them, whatever Jarvis does).
+    public func timePasses() {
+        state.withLock { s in
+            s.shown.formUnion(s.waiting.keys)
+            s.waiting = [:]
+        }
+    }
+}
+
+/// The lock screen's Live Activity.
+public final class SimulatedRunActivity: RunActivityPort {
+    public struct State: Sendable {
+        /// What is up now, and for which run.
+        public var up: (run: String, state: RunActivityState)?
+        /// Everything it showed, in order: "working", "working 1/40", "needsOK 1/40", "done".
+        public var history: [String] = []
+        /// How long the last result stays.
+        public var dismissAfter: Duration?
+        public var removals = 0
+        public var starts = 0
+        public var updates = 0
+        /// iOS refuses to start one (Jarvis is not in front, or they are off in Settings).
+        public var refuses = false
+    }
+
+    public struct Refused: Error {}
+
+    private let state = Mutex(State())
+    private let delay: Duration
+
+    public init(delay: Duration = .zero) { self.delay = delay }
+
+    public var now: State { state.withLock { $0 } }
+    public func set(_ change: (inout State) -> Void) { state.withLock { change(&$0) } }
+
+    /// One state in a word and its step, with the app when it is named.
+    public static func text(_ s: RunActivityState) -> String {
+        let step = s.step > 0 ? " \(s.step)/\(s.maxSteps)" : ""
+        return s.phase.rawValue + step + (s.appName.map { " in \($0)" } ?? "")
+    }
+
+    private func pause() async {
+        if delay > .zero { try? await Task.sleep(for: delay) }
+    }
+
+    public func removeAll() async {
+        await pause()
+        state.withLock { s in
+            s.removals += 1
+            s.up = nil
+        }
+    }
+
+    public func start(run: String, _ new: RunActivityState, staleAfter: Duration) async throws {
+        await pause()
+        try state.withLock { s in
+            if s.refuses { throw Refused() }
+            s.starts += 1
+            s.up = (run, new)
+            s.history.append(Self.text(new))
+        }
+    }
+
+    public func update(_ new: RunActivityState, staleAfter: Duration) async {
+        await pause()
+        state.withLock { s in
+            guard let run = s.up?.run else { return }
+            s.updates += 1
+            s.up = (run, new)
+            s.history.append(Self.text(new))
+        }
+    }
+
+    public func end(_ last: RunActivityState, dismissAfter: Duration) async {
+        await pause()
+        state.withLock { s in
+            guard s.up != nil else { return }
+            s.up = nil
+            s.dismissAfter = dismissAfter
+            if dismissAfter > .zero { s.history.append(Self.text(last)) }
+        }
+    }
+}
