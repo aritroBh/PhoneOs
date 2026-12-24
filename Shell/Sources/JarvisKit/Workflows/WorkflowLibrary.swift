@@ -370,7 +370,7 @@ public final class WorkflowLibrary: Sendable {
                 try StoredFile.write(Data(json.utf8), to: fileURL, files: files)
             } catch {
                 if let undone = try? JarvisWorkflows(json: before) { s.store = undone }
-                throw WorkflowLibraryError.io("cannot write \(fileURL.lastPathComponent): \(error)")
+                throw WorkflowLibraryError.io("cannot write \(fileURL.lastPathComponent): \(StoredFile.describe(error))")
             }
             return value
         }
