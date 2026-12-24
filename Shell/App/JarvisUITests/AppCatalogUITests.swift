@@ -1,4 +1,5 @@
 import XCTest
+import JarvisCore
 import JarvisKit
 
 /// The app catalog on a simulator: a launch of an app that is not there, and the Apps
