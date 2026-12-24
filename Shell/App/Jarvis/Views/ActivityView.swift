@@ -185,6 +185,7 @@ private struct ActivityRow: View {
             if record.status == .success && record.modelCalls == 0 && record.steps > 0 { parts.append("learned") }
         }
         if let requester = record.requesterText { parts.append(requester) }
+        if record.fromBackup == true { parts.append("from a backup") }
         return parts.joined(separator: " · ")
     }
 

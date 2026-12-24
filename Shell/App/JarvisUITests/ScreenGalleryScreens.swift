@@ -116,6 +116,24 @@ enum GalleryScreens {
         .start("ask-no-model", with: ["-jarvis-model-needed"], .tap("ask.suggestion.0"), .wait("ask.setupError")),
     ]
 
+    private static let handedOver = "-jarvis-open-backup"
+    /// `ExampleBackup.passphrase`.
+    private static let passphrase = "four plain words"
+
+    static let backup: [GalleryScreen] = [
+        .start("backup", with: [examples], pages: true, .tab("Control"), .tap("control.backup"), .wait("backup.contents")),
+        .then("backup-weak-passphrase", .type("12345678901", into: "backup.passphrase"), .wait("backup.hint")),
+        .start("backup-no-passphrase", with: [examples], .tab("Control"), .tap("control.backup"), .tap("backup.open"), .waitName("Without a passphrase?")),
+        .start("backup-ready", with: [examples], .tab("Control"), .tap("control.backup"), .type(passphrase, into: "backup.passphrase"),
+               .type(passphrase, into: "backup.again"), .tap("backup.make"), .wait("backup.ready")),
+        .start("restore-passphrase", with: [handedOver], .wait("restore.passphrase")),
+        .then("restore-wrong-passphrase", .type("three plain words", into: "restore.passphrase"), .tap("restore.unlock"), .wait("restore.error")),
+        .start("restore-preview", with: [handedOver], pages: true, .type(passphrase, into: "restore.passphrase"), .tap("restore.unlock"), .wait("restore.made")),
+        .then("restore-list", .tap("restore.list.workflows"), .show("restore.workflows.0")),
+        .then("restore-done", pages: true, .tap("restore.restore"), .wait("restore.done")),
+        .start("restore-damaged", with: ["-jarvis-open-damaged-backup"], .wait("restore.ended")),
+    ]
+
     static let remote: [GalleryScreen] = [
         .start("remote-off", .tab("Control"), .tap("control.remote"), .wait("remote.title")),
         .then("remote-on", pages: true, .turnOn("remote.enabled"), .wait("remote.pair")),
@@ -172,5 +190,5 @@ enum GalleryScreens {
 
     /// Every list, in the order of the contact sheet.
     static let all: [GalleryScreen] = firstRun + setupNotices + setupPages + ask + run + questions + skills + workflows + workflowEditor + apps + control
-        + connections + models + remote + controller + activityAndAway
+        + connections + models + backup + remote + controller + activityAndAway
 }

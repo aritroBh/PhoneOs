@@ -433,6 +433,7 @@ fn random_event(rng: &mut Rng) -> Event {
             ok: rng.below(2) == 0,
             output: random_text(rng),
             error: None,
+            unanswered: false,
         }),
         8 => Event::phone_decision(rng.below(2) == 0),
         _ => {

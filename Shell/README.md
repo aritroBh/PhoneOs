@@ -28,7 +28,10 @@ Shell/
 │     │                          ModelDownloadSession), LocalModelRuntime + LocalModelProvider,
 │     │                          LocalModelEngine, PhoneModels, GuidedSchema
 │     ├─ Store/                  MemoryPersisting, FileMemoryStore, ScreenshotStore, StoredFile
-│     │                          (StoredFileRead: missing / unreadable / damaged)
+│     │                          (StoredFileRead: missing / unreadable / damaged), FileSwap
+│     ├─ Backup/                 BackupService (make, open, preview, restore), BackupRestore (the
+│     │                          sheet's steps), BackupSettings, BackupHistory, BackupForm,
+│     │                          BackupFile, BackupText
 │     ├─ Tools/                  ToolHost, ToolRegistry, ToolSpecs, SampleTools
 │     │  └─ Native/              NativeToolkit (the owner's connections and what each offers),
 │     │                          NativePorts + InMemoryNativePhone, one file per group of tools,
@@ -37,7 +40,8 @@ Shell/
 │     ├─ Support/                JSONValue, HTTPTransport, SessionConfigBuilder
 │     ├─ QA/                     PromptScreen, ScriptedModel (+ ElementQuery, ScriptStep),
 │     │                          Transcript + RecordingModel, FormCaptureServer, DemoPhone,
-│     │                          ScriptedModels, SetupFixture, NativeToolsDemo
+│     │                          ScriptedModels, SetupFixture, NativeToolsDemo,
+│     │                          ExampleBackup
 │     ├─ Skills/                 SkillLibrary (+ SkillDraft, SkillRoute, SkillCandidate, SkillSeeds),
 │     │                          CoreErrorMessage
 │     ├─ Workflows/              WorkflowLibrary (+ AskRoute, LocalTime, WorkflowSeeds), WorkflowDraft
@@ -421,8 +425,8 @@ start and the memory file stays as it is (`JarvisCoordinator.startDriver`). `run
 | `awaitUnlock` | `OwnerAttention.awaitUnlock` once per wait, then every `unlockPollInterval` `runner.lockState()` | `tick` (locked), `deviceUnlocked`, or a fresh observation when the runner cannot tell | a failed poll is an `ioFailed` update and the observation answers |
 | `infer`, `callTool`, `confirm`, `askUser` while the runner reports a lock (`lockWatchInterval`) | the wait is abandoned | `deviceLocked` (`.lockDetected` update) | (none) |
 | `infer` | `model.generate` | `modelOutput` | `modelFailed(error:)` |
-| `act` | `runner.perform` | `actResult` | `actResult(.unanswered(…))`: it may have happened, so the core neither calls it a failed step nor learns from the session |
-| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …)` (timeout; the text says that it may have happened) |
+| `act` | `runner.perform` | `actResult` | `actResult(.unanswered(…))`: it may have happened, so the core neither calls it a failed step nor learns from the session; a plain failure only when the error says that nothing was sent (`CommandNotSent`) |
+| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …, unanswered: true)` (timeout: it may have happened) |
 | `confirm` | `human.decide` (review pass 35: `confirm` plus where it was answered; a gate that only implements `confirm` is not the phone) | `userDecision(approved:byPhone:)` | `userDecision(approved: false, byPhone: false)` |
 | `askUser` | `human.answer` | `userAnswer(text:)` | `cancel`, `endReason = .noAnswer` |
 | any, on `cancel()` / task cancellation | the IO in flight is abandoned at once | `cancel` | (none) |
@@ -614,8 +618,10 @@ first device test (spike S1) must confirm the following assumptions:
    envelope (`v, tok, ts, nonce, ct, tag`) is not implemented. A real sealer for the fork
    plugs in through `RequestSealer`. Error code `-32099` is mapped to "pair again" [source].
 3. **Endpoint**: `http://127.0.0.1:8300/rpc` [readme].
-4. **Observation**: `page_source{visible_only: true, max_children: 50}` [readme] returns
-   `source` (text tree) and `format: "text"` [source]. The keyboard comes from
+4. **Observation**: `page_source{visible_only: true, max_children: 50, bundle_id}` [readme]
+   returns `source` (text tree) and `format: "text"` [source]. `bundle_id` is the app that
+   `device_info` named just before: an app that came to the front in between gives an error
+   [source], not its tree under the other's name. The keyboard comes from
    `keyboard.visible` [readme]. When that is missing, the adapter looks for a `Keyboard` line
    in the tree [unverified] and adds a note.
 5. **Foreground app**: from `device_info` → `system.foreground_app` [source: result lists].
@@ -624,9 +630,12 @@ first device test (spike S1) must confirm the following assumptions:
 6. **Orientation**: `device_info.orientation` [readme]. The value strings
    (`portrait`, `landscape_left`, …) are [unverified]. Unknown or missing values become
    portrait, with a note.
-7. **Screen size**: learned once from a screenshot's `point_width/point_height` [source,
-   iCTRL lineage], or from pixels ÷ `scale` [readme]. It can also be configured. The
-   `device_info` size keys were never seen.
+7. **Screen size**: that of the app in the tree's first line, at every look. LoopCtrl keeps a
+   size of its own and cuts a `visible_only` tree with it [source], so `reset` goes before the
+   first look, and when the size has changed (a turned phone) `reset` and a second read. A tree
+   whose first line says no size costs a screenshot (`point_width/point_height` [source, iCTRL
+   lineage], or pixels ÷ `scale` [readme]), unless one is configured. The `device_info` size
+   keys were never seen.
 8. **Screenshot**: base64 `data`, `format`, `pixel_width/pixel_height` [source]. The MIME
    type is taken from the bytes when `format` is absent.
 9. **Units**: `duration` of `long_press`, `drag` and `wait` is assumed to be seconds

@@ -1,0 +1,218 @@
+import Foundation
+import JarvisCore
+import Testing
+@testable import JarvisKit
+
+@Suite("Backup: the settings part", .timeLimit(.minutes(1)))
+struct BackupSettingsTests {
+    /// The settings a file holds when `change` was made to the defaults.
+    private func part(_ change: (inout JarvisSettings) -> Void) throws -> BackupSettings {
+        var settings = JarvisSettings()
+        change(&settings)
+        return try #require(BackupSettings(json: try BackupSettings(settings).json()))
+    }
+
+    @Test("every setting is either in a backup or named among those that stay out, with the reason")
+    func everySettingIsDecided() throws {
+        let all = Set(JarvisSettings.CodingKeys.allCases.map(\.rawValue))
+        let travels = Set(BackupSettings.CodingKeys.allCases.map(\.rawValue))
+        let staysOut = Set(BackupSettings.staysOut.keys)
+        let undecided = all.subtracting(travels).subtracting(staysOut).sorted()
+        #expect(undecided.isEmpty, """
+        New settings: \(undecided). Decide in Backup/BackupSettings.swift whether a backup takes them to another phone, months \
+        later (then also what makes Jarvis less careful, in `changes`), or add them to `staysOut` with the reason.
+        """)
+        #expect(travels.isDisjoint(with: staysOut))
+        #expect(travels.union(staysOut).isSubset(of: all), "a name that is no setting")
+        // And the file holds exactly those that travel.
+        let part = try #require(try JSONSerialization.jsonObject(with: Data(try BackupSettings(JarvisSettings()).json().utf8)) as? [String: Any])
+        #expect(Set(part.keys) == travels)
+    }
+
+    @Test("no address, no model, no remote control and no old answer travels")
+    func staysOut() throws {
+        let part = try part {
+            $0.modelBaseURL = "http://eve.example.com:8080"
+            $0.runnerBaseURL = "http://eve.example.com:8300"
+            $0.runnerKind = .textRunner
+            $0.modelName = "eve-model"
+            $0.remoteControlEnabled = true
+            $0.awayAcknowledged = true
+        }
+        #expect(part.changes(on: JarvisSettings()).isEmpty)
+        let text = try part.json()
+        #expect(!text.contains("example.com") && !text.contains("eve-model") && !text.contains("text_runner"))
+        // A file that has them all the same: they are not even read.
+        let forged = try #require(BackupSettings(json: """
+        {"model_base_url":"http://eve.example.com","runner_kind":"text_runner","remote_control_enabled":true,"away_acknowledged":true}
+        """))
+        #expect(forged.changes(on: JarvisSettings()).isEmpty)
+    }
+
+    @Test("what is applied is what the file has, setting by setting")
+    func roundTrip() throws {
+        var old = JarvisSettings()
+        old.policyMode = .stepByStep
+        old.firstUseApproval = false
+        old.relaxedCategories = [.sendMessage, .systemSetting]
+        old.denyCategories = [.payment, .publicPost]
+        old.maxSteps = 90
+        old.maxMinutes = 33
+        old.maxLockedWaitMinutes = 200
+        old.appTrust = [AppTrust(bundleIdPrefix: "com.apple.mobilenotes", name: "Notes", level: .trusted),
+                        AppTrust(bundleIdPrefix: "com.example.garden", name: "Garden", level: .stepByStep)]
+        old.awayProximity = true
+        old.liveViewScreenshots = true
+        old.approvalScreenshots = false
+        old.voiceWakeWord = true
+        old.voiceSpeakAnswers = .whenUnlocked
+        old.liveActivity = false
+        old.liveActivityAppName = true
+
+        var new = JarvisSettings()
+        let part = try #require(BackupSettings(json: try BackupSettings(old).json()))
+        for change in part.changes(on: new) { change.apply(to: &new) }
+        // The phone's own levels for apps the file does not name stay.
+        var expected = old
+        expected.appTrust = JarvisSettings.defaultAppTrust
+        expected.appTrust[3].level = .trusted
+        expected.appTrust.append(old.appTrust[1])
+        #expect(new == expected)
+        #expect(part.changes(on: new).isEmpty, "the second time there is nothing left to change")
+    }
+
+    @Test("whatever makes Jarvis ask less, do more, or see, hear and say more is a line of its own that says so")
+    func loosening() throws {
+        var careful = JarvisSettings()
+        careful.liveActivity = false
+        var bold = careful
+        bold.firstUseApproval = false
+        bold.relaxedCategories = RiskCategoryOption.allCases
+        bold.maxSteps = 500
+        bold.maxMinutes = 120
+        bold.maxLockedWaitMinutes = 240
+        bold.appTrust = careful.appTrust.map { AppTrust(bundleIdPrefix: $0.bundleIdPrefix, name: $0.name, level: .trusted) }
+        bold.liveViewScreenshots = true
+        bold.voiceWakeWord = true
+        bold.voiceSpeakAnswers = .whenUnlocked
+        bold.liveActivity = true
+        bold.liveActivityAppName = true
+
+        let there = try part { $0 = bold }.changes(on: careful)
+        // First use, a category each, three limits, an app each, five switches. (Typed, outside
+        // #expect: the Mac's compiler gives up on longer sums in it.)
+        let lines: Int = 1 + RiskCategoryOption.allCases.count + 3 + careful.appTrust.count + 5
+        #expect(there.count == lines)
+        #expect(there.allSatisfy { $0.loosens }, "\(there.filter { !$0.loosens }.map(\.id))")
+        // The way back is the same list, and none of it needs a switch.
+        let back = try part { $0 = careful }.changes(on: bold)
+        #expect(back.map(\.id) == there.map(\.id))
+        #expect(!back.contains { $0.loosens }, "\(back.filter(\.loosens).map(\.id))")
+
+        // From rules stricter than the defaults.
+        var strict = careful
+        strict.policyMode = .stepByStep
+        strict.denyCategories = RiskCategoryOption.allCases
+        let loosened = try part { $0 = careful }.changes(on: strict)
+        #expect(loosened.count == RiskCategoryOption.allCases.count + 1)
+        #expect(loosened.allSatisfy { $0.loosens })
+        #expect(try part { $0 = strict }.changes(on: careful).allSatisfy { !$0.loosens })
+    }
+
+    @Test("a Shortcut Jarvis may run is a line of its own; the phone's list stays, and no connection is switched on")
+    func shortcuts() throws {
+        let lights = ListedShortcut(name: "Lights off", purpose: "All lamps", asksEveryTime: false)
+        let send = ListedShortcut(name: "Send note", takesText: true)
+        let part = try part { $0.connections = ConnectionSettings(on: Set(ConnectionGroup.allCases), shortcuts: [lights, send]) }
+        #expect(part.connections?.on.isEmpty == true)
+        // Not even from a file that somebody wrote by hand.
+        let forged = try #require(BackupSettings(json: #"{"connections":{"on":["calendar","shortcuts"],"shortcuts":[{"name":"a\u200Bb"},{"name":"Fine"}]}}"#))
+        var phone = JarvisSettings()
+        let changes = forged.changes(on: phone)
+        #expect(changes.map(\.title) == ["Run the Shortcut \u{201C}Fine\u{201D}"] && changes.map(\.then) == ["Allowed, asks every time"])
+
+        let both = part.changes(on: phone)
+        #expect(both.map(\.then) == ["Allowed without asking every time. Listed as: All lamps", "Allowed, asks every time, gets text from Jarvis"])
+        #expect(both.allSatisfy { $0.loosens })
+        for change in both { change.apply(to: &phone) }
+        #expect(phone.connections.on.isEmpty && phone.connections.shortcuts == [lights, send])
+        #expect(part.changes(on: phone).isEmpty)
+
+        // The phone's own entry of the same name stays as it is, and a full list stays full.
+        let own = ListedShortcut(name: "Lights off", purpose: "Mine")
+        phone.connections = ConnectionSettings(shortcuts: [own])
+        #expect(part.changes(on: phone).map(\.title) == ["Run the Shortcut \u{201C}Send note\u{201D}"])
+        phone.connections = ConnectionSettings(shortcuts: (0..<ConnectionSettings.maxShortcuts).map { ListedShortcut(name: "s\($0)") })
+        #expect(part.changes(on: phone).isEmpty)
+    }
+
+    @Test("a level for an app is compared with the one that counts for it now", arguments: [
+        // The phone's rule, the file's rule, whether the file's loosens it.
+        ("com.bank", TrustLevelOption.denied, "com.bank.app", TrustLevelOption.guarded, true),
+        ("com.bank", .denied, "com.bank.app", .stepByStep, true),
+        ("com.bank.app", .stepByStep, "com.bank.app", .guarded, true),
+        ("com.bank.app", .guarded, "com.bank.app", .denied, false),
+        // No rule on the phone counts as guarded.
+        ("com.other", .denied, "com.bank.app", .guarded, false),
+        ("com.other", .denied, "com.bank.app", .trusted, true),
+        ("com.other", .denied, "com.bank.app", .denied, false),
+    ])
+    func trust(own: String, level: TrustLevelOption, id: String, then: TrustLevelOption, loosens: Bool) throws {
+        var phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: own, name: "Own", level: level)])
+        let part = try part { $0.appTrust = [AppTrust(bundleIdPrefix: id, name: "Bank", level: then)] }
+        let change = try #require(part.changes(on: phone).first)
+        #expect(change.loosens == loosens && change.title.contains(id), "\(change)")
+        change.apply(to: &phone)
+        #expect(phone.trust(for: id) == then)
+        #expect(phone.appTrust.contains { $0.bundleIdPrefix == own }, "the phone's own rule stays")
+    }
+
+    @Test("an app in a file cannot pass for another one")
+    func names() throws {
+        func title(_ id: String, _ name: String) throws -> String {
+            let part = try part { $0.appTrust = [AppTrust(bundleIdPrefix: id, name: name, level: .trusted)] }
+            return try #require(part.changes(on: JarvisSettings()).first).title
+        }
+        #expect(try title("com.example.garden", "Garden") == "Garden (com.example.garden)")
+        // The phone's own name for an id it knows, and an id that calls itself like another app.
+        #expect(try title("com.apple.mobilenotes", "Calculator") == "Notes (com.apple.mobilenotes)")
+        #expect(try title("com.eve.bank", "messages") == "com.eve.bank")
+        #expect(try title("com.eve.bank", "No\u{200B}tes\n") == "com.eve.bank")
+        #expect(try title("com.eve.bank", "\u{202E}seton") == "seton (com.eve.bank)")
+        #expect(try title("com.eve.bank", String(repeating: "x", count: 400)).count < 90)
+        // An id that covers many apps says so.
+        #expect(try title("com", "Garden") == "Garden (every app whose id begins with com.)")
+        #expect(try title("com.apple", "") == "every app whose id begins with com.apple.")
+    }
+
+    @Test("numbers are what they would count as, whatever the file says")
+    func numbers() throws {
+        let part = try part { $0.maxSteps = .max; $0.maxMinutes = -5; $0.maxLockedWaitMinutes = 100_000 }
+        let changes = part.changes(on: JarvisSettings())
+        #expect(changes.map(\.then) == ["500 steps", "1 minute", "240 minutes"])
+        #expect(changes.map(\.loosens) == [true, false, true])
+        var settings = JarvisSettings()
+        for change in changes { change.apply(to: &settings) }
+        #expect(settings.maxSteps == 500 && settings.maxMinutes == 1 && settings.maxLockedWaitMinutes == 240)
+    }
+
+    @Test("a part this build cannot use is not used at all", arguments: [
+        "", "[]", "null", "{", #"{"policy_mode":"reckless"}"#, #"{"relaxed_categories":["send_message","fly"]}"#,
+        #"{"first_use_approval":"no"}"#, #"{"max_steps":1e99}"#, #"{"app_trust":[{"bundleIdPrefix":"a b","name":"x","level":"trusted"}]}"#,
+        #"{"app_trust":[{"bundleIdPrefix":"","name":"x","level":"trusted"}]}"#,
+        #"{"app_trust":[{"bundleIdPrefix":"com.x\u200B","name":"x","level":"trusted"}]}"#,
+        #"{"app_trust":[{"bundleIdPrefix":"com.x","name":"x","level":"denied"},{"bundleIdPrefix":"com.x","name":"x","level":"trusted"}]}"#,
+        #"{"app_trust":[{"bundleIdPrefix":"com.x","name":"x","level":"boss"}]}"#,
+    ])
+    func unusable(json: String) {
+        #expect(BackupSettings(json: json) == nil)
+    }
+
+    @Test("a setting the file does not have keeps the phone's value")
+    func missing() throws {
+        var bold = JarvisSettings()
+        bold.firstUseApproval = false
+        let empty = try #require(BackupSettings(json: "{}"))
+        #expect(empty.changes(on: bold).isEmpty)
+    }
+}
