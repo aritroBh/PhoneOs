@@ -48,8 +48,8 @@ public enum RiskCategoryOption: String, Codable, CaseIterable, Sendable, Identif
         case .publicPost: "Posting publicly"
         case .accountChange: "Changing an account"
         case .systemSetting: "Changing a system setting"
-        case .credential: "Entering credentials"
-        case .unverified: "Unreadable controls"
+        case .credential: "Using a password or code"
+        case .unverified: "Tapping something it cannot read"
         case .call: "Placing a call"
         }
     }
@@ -66,8 +66,8 @@ public func riskCategoryTitle(_ category: RiskCategory) -> String {
     case .publicPost: "Public post"
     case .accountChange: "Account change"
     case .systemSetting: "System setting"
-    case .credential: "Credentials"
-    case .unverified: "Unreadable control"
+    case .credential: "Password or code"
+    case .unverified: "Control it cannot read"
     case .call: "Phone call"
     case .firstUse: "First time in this app"
     }

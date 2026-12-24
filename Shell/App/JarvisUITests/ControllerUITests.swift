@@ -85,12 +85,13 @@ final class ControllerUITests: QATestCase {
         tab("Control", in: app).tap()
         push(app.buttons["control.remote"], "the Remote control row", in: app)
 
-        // The phone side: remote control on and listening (its status line; the
+        // The phone side: remote control on and ready (its status line; the
         // connection details row depends on the transport's addresses, not needed here).
+        // Was "Listening", which read as if the microphone were on.
         switchOn(app.switches["remote.enabled"], "the Remote control switch", in: app)
         let remoteStatus = app.descendants(matching: .any)["remote.status"].firstMatch
         require(remoteStatus, "the Remote control status line", timeout: 10, in: app)
-        expectation(for: NSPredicate(format: "label CONTAINS %@", "Listening"), evaluatedWith: remoteStatus)
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "Ready for your devices"), evaluatedWith: remoteStatus)
         waitForExpectations(timeout: 15)
 
         // The controller: pair with this phone. The code is handed over in-process; the

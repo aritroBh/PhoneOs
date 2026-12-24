@@ -150,6 +150,12 @@ func withMotion(_ animation: Animation, _ change: () -> Void) {
     if UIAccessibility.isReduceMotionEnabled { change() } else { withAnimation(animation, change) }
 }
 
+/// Has VoiceOver read `text` when something changed that it would not read by itself.
+@MainActor
+func announce(_ text: String) {
+    UIAccessibility.post(notification: .announcement, argument: text)
+}
+
 extension Color {
     /// A palette colour that turns to its stronger form while Increase Contrast is on.
     init(_ color: PaletteColor) {

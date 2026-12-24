@@ -508,7 +508,7 @@ struct WorkflowDetailView: View {
     }
 }
 
-/// Problems that will fail a step when the workflow runs (the core's lines).
+/// What will make a step fail when the workflow runs.
 struct WarningList: View {
     var warnings: [String]
     var identifier: String
@@ -533,13 +533,15 @@ struct WarningList: View {
 
 // MARK: - Editor
 
-/// Create or edit a workflow. Every rule is the core's: Save sends the draft and the core's
-/// message appears next to what it is about; warnings about skills show as you edit.
+/// Create or edit a workflow. Every rule is the core's: Save sends the draft, and what the core
+/// refuses appears next to what it is about; warnings about skills show as you edit.
 struct WorkflowEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: WorkflowDraft
     @State private var error: WorkflowLibraryError?
+    /// How often Save was refused: each time the form shows where.
+    @State private var refusals = 0
 
     init(initial: WorkflowDraft) {
         _draft = State(initialValue: initial)
@@ -547,65 +549,61 @@ struct WorkflowEditorView: View {
 
     private func message(for field: WorkflowField) -> String? {
         guard let error, error.field == field else { return nil }
-        return error.description
+        return error.ownerText
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let general = message(for: .general) {
-                        InlineError(text: general, identifier: "workflow.edit.error.general")
-                    }
-                    EditorSection(title: "Name") {
-                        EditorField(label: "Name", placeholder: "Evening commute", text: $draft.name, identifier: "workflow.edit.name")
-                        if let m = message(for: .name) { InlineError(text: m, identifier: "workflow.edit.error.name") }
-                    }
-                    EditorSection(title: "When") {
-                        triggerEditor
-                        if let m = message(for: .trigger) { InlineError(text: m, identifier: "workflow.edit.error.trigger") }
-                    }
-                    EditorSection(title: "Steps") {
-                        ForEach(Array(draft.steps.enumerated()), id: \.element.id) { index, _ in
-                            StepEditor(draft: $draft, index: index, error: message(for: .step(index)))
-                        }
-                        Button {
-                            draft.steps.append(StepDraft(kind: .notify))
-                        } label: {
-                            Label {
-                                Text("Add a step")
-                            } icon: {
-                                Image.decorative(.plus, size: Theme.iconCompact)
-                            }
-                            .font(Theme.meta.weight(.semibold))
-                            .foregroundStyle(Theme.textSoft)
-                            .frame(minHeight: Theme.minTarget)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("workflow.edit.addStep")
-                        if let m = message(for: .steps) { InlineError(text: m, identifier: "workflow.edit.error.steps") }
-                    }
-                    EditorSection(title: "If a step fails") {
-                        HStack(spacing: Theme.gapSmall) {
-                            ChoiceChip(title: "Stop", selected: draft.onFailure == .stop, identifier: "workflow.edit.onFailure.stop") {
-                                draft.onFailure = .stop
-                            }
-                            ChoiceChip(title: "Go on", selected: draft.onFailure == .continue, identifier: "workflow.edit.onFailure.continue") {
-                                draft.onFailure = .continue
-                            }
-                        }
-                        Text("If you stop a step, your rules block it, or the phone stays locked, the workflow always ends.")
-                            .font(Theme.meta)
-                            .foregroundStyle(Theme.textTertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    let warnings = model.workflowWarnings(draft)
-                    if !warnings.isEmpty {
-                        WarningList(warnings: warnings, identifier: "workflow.edit.warnings")
-                    }
+            EditorPage(refusals: refusals, problem: error?.ownerText) {
+                if let general = message(for: .general) {
+                    InlineError(text: general, identifier: "workflow.edit.error.general")
                 }
-                .padding(.horizontal, Theme.gutter)
-                .padding(.vertical, 20)
+                EditorSection(title: "Name") {
+                    EditorField(label: "Name", placeholder: "Evening commute", text: $draft.name, identifier: "workflow.edit.name")
+                    if let m = message(for: .name) { InlineError(text: m, identifier: "workflow.edit.error.name") }
+                }
+                EditorSection(title: "When") {
+                    triggerEditor
+                    if let m = message(for: .trigger) { InlineError(text: m, identifier: "workflow.edit.error.trigger") }
+                }
+                EditorSection(title: "Steps") {
+                    ForEach(Array(draft.steps.enumerated()), id: \.element.id) { index, _ in
+                        StepEditor(draft: $draft, index: index, error: message(for: .step(index)))
+                    }
+                    Button {
+                        draft.steps.append(StepDraft(kind: .notify))
+                    } label: {
+                        Label {
+                            Text("Add a step")
+                        } icon: {
+                            Image.decorative(.plus, size: Theme.iconCompact)
+                        }
+                        .font(Theme.meta.weight(.semibold))
+                        .foregroundStyle(Theme.textSoft)
+                        .frame(minHeight: Theme.minTarget)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workflow.edit.addStep")
+                    if let m = message(for: .steps) { InlineError(text: m, identifier: "workflow.edit.error.steps") }
+                }
+                EditorSection(title: "If a step fails") {
+                    HStack(spacing: Theme.gapSmall) {
+                        ChoiceChip(title: "Stop", selected: draft.onFailure == .stop, identifier: "workflow.edit.onFailure.stop") {
+                            draft.onFailure = .stop
+                        }
+                        ChoiceChip(title: "Go on", selected: draft.onFailure == .continue, identifier: "workflow.edit.onFailure.continue") {
+                            draft.onFailure = .continue
+                        }
+                    }
+                    Text("If you stop a step, your rules block it, or the phone stays locked, the workflow always ends.")
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                let warnings = model.workflowWarnings(draft)
+                if !warnings.isEmpty {
+                    WarningList(warnings: warnings, identifier: "workflow.edit.warnings")
+                }
             }
             // A step added while the keyboard is up can appear under it: dragging the form
             // down puts the keyboard away.
@@ -689,6 +687,7 @@ struct WorkflowEditorView: View {
             dismiss()
         case .failure(let failure):
             withMotion(Theme.fast) { error = failure }
+            refusals += 1
         }
     }
 }

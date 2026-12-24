@@ -196,10 +196,13 @@ struct LoadIssuesBanner: View {
     }
 }
 
-/// A red message next to a field: the core's words.
+/// A red message next to a field: what is wrong and what to do.
 struct InlineError: View {
     var text: String
     var identifier: String
+
+    /// What a form finds its one message by (`EditorPage`).
+    static let scrollID = "inline.error"
 
     var body: some View {
         Label {
@@ -210,6 +213,7 @@ struct InlineError: View {
         .foregroundStyle(Theme.errorText)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
+        .id(Self.scrollID)
     }
 }
 
@@ -595,13 +599,15 @@ struct FlowLayout: Layout {
 
 // MARK: - Editor
 
-/// Create or edit a Written skill. Every rule is the core's: Save sends the draft and the
-/// core's message appears next to the field it is about.
+/// Create or edit a Written skill. Every rule is the core's: Save sends the draft, and what the
+/// core refuses appears next to the field it is about.
 struct SkillEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: SkillDraft
     @State private var error: SkillLibraryError?
+    /// How often Save was refused: each time the form shows where.
+    @State private var refusals = 0
 
     init(initial: SkillDraft) {
         _draft = State(initialValue: initial)
@@ -609,129 +615,125 @@ struct SkillEditorView: View {
 
     private func message(for field: SkillField) -> String? {
         guard let error, error.field == field else { return nil }
-        return error.description
+        return error.ownerText
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let general = message(for: .general) {
-                        InlineError(text: general, identifier: "skill.edit.error.general")
-                    }
-
-                    EditorSection(title: "Name") {
-                        EditorField(label: "Name", placeholder: "Leaving work", text: $draft.name, identifier: "skill.edit.name")
-                        if let m = message(for: .name) { InlineError(text: m, identifier: "skill.edit.error.name") }
-                    }
-
-                    EditorSection(title: "Say") {
-                        ForEach(draft.triggers.indices, id: \.self) { index in
-                            HStack(spacing: Theme.gapSmall) {
-                                EditorField(label: "Phrase \(index + 1)", placeholder: index == 0 ? "I'm leaving work" : "Another phrase",
-                                            text: Binding(
-                                                // Guarded: a removed row can be read once more.
-                                                get: { draft.triggers.indices.contains(index) ? draft.triggers[index] : "" },
-                                                set: { if draft.triggers.indices.contains(index) { draft.triggers[index] = $0 } }
-                                            ),
-                                            identifier: "skill.edit.trigger.\(index)")
-                                if draft.triggers.count > 1 {
-                                    Button {
-                                        draft.triggers.remove(at: index)
-                                    } label: {
-                                        Image.decorative(.close, size: Theme.iconCompact)
-                                            .foregroundStyle(Theme.textTertiary)
-                                            .frame(width: Theme.minTarget, height: Theme.minTarget)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Remove phrase \(index + 1)")
-                                    .accessibilityIdentifier("skill.edit.removeTrigger.\(index)")
-                                }
-                            }
-                        }
-                        Button {
-                            draft.triggers.append("")
-                        } label: {
-                            Label {
-                                Text("Add a phrase")
-                            } icon: {
-                                Image.decorative(.plus, size: Theme.iconCompact)
-                            }
-                            .font(Theme.meta.weight(.semibold))
-                            .foregroundStyle(Theme.textSoft)
-                            .frame(minHeight: Theme.minTarget)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("skill.edit.addTrigger")
-                        Text("Put what changes in braces: “text {person} {message}”. Jarvis takes it from your words, or asks.")
-                            .font(Theme.meta)
-                            .foregroundStyle(Theme.textTertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let m = message(for: .triggers) { InlineError(text: m, identifier: "skill.edit.error.triggers") }
-                    }
-
-                    EditorSection(title: "What it is for") {
-                        EditorField(label: "What it is for", placeholder: "One line, if you like", text: $draft.summary, identifier: "skill.edit.summary")
-                        if let m = message(for: .summary) { InlineError(text: m, identifier: "skill.edit.error.summary") }
-                    }
-
-                    EditorSection(title: "How to do it") {
-                        TextEditor(text: $draft.instructions)
-                            .font(Theme.body)
-                            .foregroundStyle(Theme.textPrimary)
-                            .scrollContentBackground(.hidden)
-                            .frame(minHeight: 110)
-                            .padding(8)
-                            .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusElement, stroke: Theme.fieldBezel))
-                            .accessibilityLabel("How to do it")
-                            .accessibilityIdentifier("skill.edit.instructions")
-                        Text("In your own words, as you would tell a person. Your rules always come first.")
-                            .font(Theme.meta)
-                            .foregroundStyle(Theme.textTertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let m = message(for: .instructions) { InlineError(text: m, identifier: "skill.edit.error.instructions") }
-                    }
-
-                    EditorSection(title: "Apps") {
-                        VStack(spacing: 0) {
-                            ForEach(Array(model.skillAppChoices.enumerated()), id: \.element.id) { index, app in
-                                if index > 0 { Divider().overlay(Theme.bezel) }
-                                Toggle(isOn: Binding(
-                                    get: { draft.apps.contains(app.bundleId) },
-                                    set: { on in
-                                        draft.apps.removeAll { $0 == app.bundleId }
-                                        if on { draft.apps.append(app.bundleId) }
-                                    }
-                                )) {
-                                    Text(app.name).font(Theme.body).foregroundStyle(Theme.textPrimary)
-                                }
-                                .tint(Theme.connected)
-                                .padding(.horizontal, Theme.gutter)
-                                .frame(minHeight: 48)
-                                .accessibilityIdentifier("skill.edit.app.\(app.bundleId)")
-                            }
-                        }
-                        .card()
-                        Toggle(isOn: $draft.confineToApps) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Stay inside these apps").font(Theme.body).foregroundStyle(Theme.textPrimary)
-                                Text("While this skill runs, Jarvis does nothing in any other app.")
-                                    .font(Theme.meta)
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .tint(Theme.connected)
-                        .padding(.horizontal, Theme.gutter)
-                        .padding(.vertical, 10)
-                        .card()
-                        .accessibilityIdentifier("skill.edit.confine")
-                        if let m = message(for: .apps) { InlineError(text: m, identifier: "skill.edit.error.apps") }
-                        if let m = message(for: .tools) { InlineError(text: m, identifier: "skill.edit.error.tools") }
-                    }
+            EditorPage(refusals: refusals, problem: error?.ownerText) {
+                if let general = message(for: .general) {
+                    InlineError(text: general, identifier: "skill.edit.error.general")
                 }
-                .padding(.horizontal, Theme.gutter)
-                .padding(.vertical, 20)
+
+                EditorSection(title: "Name") {
+                    EditorField(label: "Name", placeholder: "Leaving work", text: $draft.name, identifier: "skill.edit.name")
+                    if let m = message(for: .name) { InlineError(text: m, identifier: "skill.edit.error.name") }
+                }
+
+                EditorSection(title: "Say") {
+                    ForEach(draft.triggers.indices, id: \.self) { index in
+                        HStack(spacing: Theme.gapSmall) {
+                            EditorField(label: "Phrase \(index + 1)", placeholder: index == 0 ? "I'm leaving work" : "Another phrase",
+                                        text: Binding(
+                                            // Guarded: a removed row can be read once more.
+                                            get: { draft.triggers.indices.contains(index) ? draft.triggers[index] : "" },
+                                            set: { if draft.triggers.indices.contains(index) { draft.triggers[index] = $0 } }
+                                        ),
+                                        identifier: "skill.edit.trigger.\(index)")
+                            if draft.triggers.count > 1 {
+                                Button {
+                                    draft.triggers.remove(at: index)
+                                } label: {
+                                    Image.decorative(.close, size: Theme.iconCompact)
+                                        .foregroundStyle(Theme.textTertiary)
+                                        .frame(width: Theme.minTarget, height: Theme.minTarget)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove phrase \(index + 1)")
+                                .accessibilityIdentifier("skill.edit.removeTrigger.\(index)")
+                            }
+                        }
+                    }
+                    Button {
+                        draft.triggers.append("")
+                    } label: {
+                        Label {
+                            Text("Add a phrase")
+                        } icon: {
+                            Image.decorative(.plus, size: Theme.iconCompact)
+                        }
+                        .font(Theme.meta.weight(.semibold))
+                        .foregroundStyle(Theme.textSoft)
+                        .frame(minHeight: Theme.minTarget)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("skill.edit.addTrigger")
+                    Text("Put what changes in braces: “text {person} {message}”. Jarvis takes it from your words, or asks.")
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let m = message(for: .triggers) { InlineError(text: m, identifier: "skill.edit.error.triggers") }
+                }
+
+                EditorSection(title: "What it is for") {
+                    EditorField(label: "What it is for", placeholder: "One line, if you like", text: $draft.summary, identifier: "skill.edit.summary")
+                    if let m = message(for: .summary) { InlineError(text: m, identifier: "skill.edit.error.summary") }
+                }
+
+                EditorSection(title: "How to do it") {
+                    TextEditor(text: $draft.instructions)
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.textPrimary)
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: 110)
+                        .padding(8)
+                        .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusElement, stroke: Theme.fieldBezel))
+                        .accessibilityLabel("How to do it")
+                        .accessibilityIdentifier("skill.edit.instructions")
+                    Text("In your own words, as you would tell a person. Your rules always come first.")
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let m = message(for: .instructions) { InlineError(text: m, identifier: "skill.edit.error.instructions") }
+                }
+
+                EditorSection(title: "Apps") {
+                    VStack(spacing: 0) {
+                        ForEach(Array(model.skillAppChoices.enumerated()), id: \.element.id) { index, app in
+                            if index > 0 { Divider().overlay(Theme.bezel) }
+                            Toggle(isOn: Binding(
+                                get: { draft.apps.contains(app.bundleId) },
+                                set: { on in
+                                    draft.apps.removeAll { $0 == app.bundleId }
+                                    if on { draft.apps.append(app.bundleId) }
+                                }
+                            )) {
+                                Text(app.name).font(Theme.body).foregroundStyle(Theme.textPrimary)
+                            }
+                            .tint(Theme.connected)
+                            .padding(.horizontal, Theme.gutter)
+                            .frame(minHeight: 48)
+                            .accessibilityIdentifier("skill.edit.app.\(app.bundleId)")
+                        }
+                    }
+                    .card()
+                    Toggle(isOn: $draft.confineToApps) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Stay inside these apps").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                            Text("While this skill runs, Jarvis does nothing in any other app.")
+                                .font(Theme.meta)
+                                .foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .tint(Theme.connected)
+                    .padding(.horizontal, Theme.gutter)
+                    .padding(.vertical, 10)
+                    .card()
+                    .accessibilityIdentifier("skill.edit.confine")
+                    if let m = message(for: .apps) { InlineError(text: m, identifier: "skill.edit.error.apps") }
+                    if let m = message(for: .tools) { InlineError(text: m, identifier: "skill.edit.error.tools") }
+                }
             }
             .screenBackground()
             .navigationTitle(draft.id == nil ? "New skill" : "Edit skill")
@@ -751,12 +753,39 @@ struct SkillEditorView: View {
     }
 
     private func save() {
+        // Empty rows are not saved. Without them a message's "Phrase 2" is the second row here too.
+        let filled = draft.triggers.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        draft.triggers = filled.isEmpty ? [""] : filled
         switch model.saveSkill(draft) {
         case .success:
             error = nil
             dismiss()
         case .failure(let failure):
             withMotion(Theme.fast) { error = failure }
+            refusals += 1
+        }
+    }
+}
+
+/// The page of a form. When Save is refused it scrolls to the message, which can be far from
+/// where the owner is, and VoiceOver reads it.
+struct EditorPage<Content: View>: View {
+    /// Goes up by one each time Save is refused.
+    var refusals: Int
+    var problem: String?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollViewReader { page in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) { content }
+                    .padding(.horizontal, Theme.gutter)
+                    .padding(.vertical, 20)
+            }
+            .onChange(of: refusals) { _, _ in
+                withMotion(Theme.fast) { page.scrollTo(InlineError.scrollID, anchor: .center) }
+                if let problem { announce(problem) }
+            }
         }
     }
 }

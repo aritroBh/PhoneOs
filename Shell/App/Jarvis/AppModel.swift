@@ -542,7 +542,7 @@ final class AppModel: ObservableObject {
             finishChoice(.task(text, context))
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
@@ -811,7 +811,7 @@ final class AppModel: ObservableObject {
             try skills.setEnabled(enabled, id: id)
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
@@ -821,7 +821,7 @@ final class AppModel: ObservableObject {
             _ = try skills.remove(id: id)
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
@@ -883,7 +883,7 @@ final class AppModel: ObservableObject {
             try workflows.setEnabled(enabled, id: id)
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
@@ -893,12 +893,17 @@ final class AppModel: ObservableObject {
             _ = try workflows.remove(id: id)
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
-    func workflowWarnings(_ draft: WorkflowDraft) -> [String] { workflows.warnings(for: draft) }
-    func workflowWarnings(_ workflow: Workflow) -> [String] { workflows.warnings(for: workflow) }
+    /// What will make a step fail when the workflow runs, in the owner's words.
+    func workflowWarnings(_ draft: WorkflowDraft) -> [String] { ownerWarnings(workflows.warnings(for: draft)) }
+    func workflowWarnings(_ workflow: Workflow) -> [String] { ownerWarnings(workflows.warnings(for: workflow)) }
+
+    private func ownerWarnings(_ lines: [String]) -> [String] {
+        lines.map { line in FormProblem.warning(line) { id in skillList.first { $0.id == id }?.name } }
+    }
 
     /// "Run now", a phrase on Ask or a schedule: starts workflow `id`. Returns why it did
     /// not start.

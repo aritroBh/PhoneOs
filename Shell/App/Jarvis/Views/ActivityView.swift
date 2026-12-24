@@ -114,7 +114,7 @@ struct ActivityView: View {
                     case .success(let skill):
                         promoteMessage = ("Saved “\(skill.name)”. Say “\(skill.triggers.first ?? record.task)” on Ask to run it.", false)
                     case .failure(let error):
-                        promoteMessage = (error.description, true)
+                        promoteMessage = (error.ownerText, true)
                     }
                 }
             }
