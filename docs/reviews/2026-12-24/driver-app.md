@@ -11,8 +11,8 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | APP-5 | medium | "Wait for an unlock up to" does not work above about 65 minutes: the driver's effect cap ends the wait and reports "Cancelled by the owner." | reported |
 | APP-6 | medium | "Try one" on Ask offers a finished workflow by its name; tapping it gives the name to the model as a task instead of running the workflow | reported |
 | APP-7 | low | A question nobody answers ends the task as "Cancelled by the owner." | reported |
-| APP-8 | low | The result card says "Saved as a learned flow. Next run skips the model" after runs that saved nothing | reported |
-| APP-9 | low | A typed request disappears when its start is refused | reported |
+| APP-8 | low | The result card says "Saved as a learned flow. Next run skips the model" after runs that saved nothing | fixed in `c3a41f8` |
+| APP-9 | low | A typed request disappears when its start is refused | fixed in `c3a41f8` |
 
 ## APP-1. After a damaged rules file, the next launch forgets that the owner must review the rules: tasks run under the defaults without a word
 
