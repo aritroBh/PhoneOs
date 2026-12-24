@@ -33,6 +33,7 @@ public struct RemoteAuditRecord: Codable, Sendable, Equatable, Identifiable {
 public final class RemoteAuditLog: Sendable {
     public let fileURL: URL?
     public let capacity: Int
+    private let files: any FileLayer
     private let now: @Sendable () -> Date
 
     private struct State {
@@ -44,8 +45,13 @@ public final class RemoteAuditLog: Sendable {
 
     private let state: Mutex<State>
 
-    public init(fileURL: URL? = nil, capacity: Int = 300, now: @escaping @Sendable () -> Date = Date.init) {
+    public convenience init(fileURL: URL? = nil, capacity: Int = 300, now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(fileURL: fileURL, capacity: capacity, files: DiskFiles(), now: now)
+    }
+
+    init(fileURL: URL?, capacity: Int = 300, files: any FileLayer, now: @escaping @Sendable () -> Date = Date.init) {
         self.fileURL = fileURL
+        self.files = files
         self.capacity = max(1, capacity)
         self.now = now
         self.state = Mutex(State(unread: fileURL != nil))
@@ -82,7 +88,7 @@ public final class RemoteAuditLog: Sendable {
             _ = syncIfUnread(&s)
             guard !s.unread else { return }
             s.records = []
-            if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
+            if let fileURL { try? files.remove(fileURL) }
         }
     }
 
@@ -90,7 +96,7 @@ public final class RemoteAuditLog: Sendable {
     /// in memory. Returns whether the merged list must be written.
     private func syncIfUnread(_ s: inout State) -> Bool {
         guard s.unread, let fileURL else { return false }
-        let read = StoredFile.read(fileURL, now: now) { data in
+        let read = StoredFile.read(fileURL, files: files, now: now) { data in
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             return try decoder.decode([RemoteAuditRecord].self, from: data)
@@ -143,7 +149,7 @@ public final class RemoteAuditLog: Sendable {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(records) else { return }
-        try? StoredFile.write(data, to: fileURL)
+        try? StoredFile.write(data, to: fileURL, files: files)
     }
 }
 
