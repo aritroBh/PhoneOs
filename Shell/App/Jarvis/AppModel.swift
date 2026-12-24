@@ -560,7 +560,10 @@ final class AppModel: ObservableObject {
             settings.remoteControlEnabled = true
         }
         if launch.gallery.demoPictures { settings.liveViewScreenshots = true }
-        if settings.remoteControlEnabled { remote.setEnabled(true) }
+        if settings.remoteControlEnabled {
+            // (A device seeded for a UI test pairs at once.)
+            if launch.seedRemoteDevice { remote.setEnabled(true) } else { startRemoteControl() }
+        }
         if let runnerKeyProblem { setupError = runnerKeyProblem }
         if launch.playground && launch.seedRemoteDevice { seedRemoteDevice() }
         refreshNotificationAccess()
@@ -1174,6 +1177,17 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - Remote control
+
+    /// At launch, when it is on. It reads its devices from the Keychain and lists the skills and
+    /// workflows, which are being read: it waits for them away from the main thread, and Ask is
+    /// drawn meanwhile. (`reloadSettings` may be quicker.)
+    private func startRemoteControl() {
+        Task { [weak self, stores] in
+            await Task.detached(priority: .userInitiated) { _ = stores.value }.value
+            guard let self, self.settings.remoteControlEnabled, !self.remote.isOn else { return }
+            self.remote.setEnabled(true)
+        }
+    }
 
     private func mirrorRemote() {
         // While remote control is on this runs every second.
