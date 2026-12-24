@@ -86,8 +86,9 @@ struct LaunchOptions {
         seedDamagedSkills = arguments.contains("-jarvis-seed-damaged-skills")
         seedAmbiguousSkills = arguments.contains("-jarvis-seed-ambiguous-skills")
         seedScheduledWorkflow = arguments.contains("-jarvis-seed-scheduled-workflow")
-        workflowWhen = arguments.firstIndex(of: "-jarvis-workflow-when")
-            .flatMap { playground && arguments.indices.contains($0 + 1) ? WorkflowMoment(rawValue: arguments[$0 + 1]) : nil }
+        if playground, let option = arguments.firstIndex(of: "-jarvis-workflow-when"), arguments.indices.contains(option + 1) {
+            workflowWhen = WorkflowMoment(rawValue: arguments[option + 1])
+        }
         seedRemoteDevice = arguments.contains("-jarvis-seed-remote-device")
         voiceScripted = arguments.contains("-jarvis-voice-scripted")
         voiceScriptedLong = arguments.contains("-jarvis-voice-scripted-long")
