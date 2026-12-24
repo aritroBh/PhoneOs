@@ -29,16 +29,17 @@ public struct PhoneTestWord: Sendable, Hashable, ExpressibleByStringLiteral, Cus
     public var description: String { text }
 }
 
-/// A version or model number the system gives ("27.1", "iPhone18,2", "24B5055e"). Anything of
-/// another form is not taken.
+/// A version or model number the system gives ("27.1", "iPhone18,2", "24B5055e"), or the commit a
+/// build was made from ("e7bf508+"). Anything of another form is not taken.
 public struct PhoneTestVersion: Sendable, Hashable, CustomStringConvertible {
     public let text: String
 
-    /// `nil` unless `text` is letters, digits, full stops and commas, at most 16, with a digit.
+    /// `nil` unless `text` is letters, digits, full stops, commas and plus signs, at most 16, with
+    /// a digit.
     public init?(_ text: String) {
         let bytes = Array(text.utf8)
         guard (1...16).contains(bytes.count), bytes.contains(where: isDigit),
-              bytes.allSatisfy({ isDigit($0) || isSmallLetter($0) || isCapital($0) || $0 == UInt8(ascii: ".") || $0 == UInt8(ascii: ",") })
+              bytes.allSatisfy({ isDigit($0) || isSmallLetter($0) || isCapital($0) || ".,+".utf8.contains($0) })
         else { return nil }
         self.text = text
     }

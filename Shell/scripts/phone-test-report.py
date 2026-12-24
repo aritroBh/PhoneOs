@@ -244,9 +244,11 @@ def new_threads(r):
     step = r.step("limit_new")
     if step.get("survived"):
         return change("Yes: a new thread every 20 s, one after another without a pause for 150 s, and Jarvis lived.",
-                      "The engine: compute every step on a thread that ends with it; then only heat limits it")
+                      "The engine's pacing: 30 s for every call instead of one budget for all; each has a thread of its own "
+                      "(core/jarvis-llm/src/calls.rs), so only heat limits the calls together")
     if step.state == "ended" and step.cause == "processor":
-        return keep("No: Jarvis was ended although no thread was busy for more than 20 s.", "The engine: threads that stay, and one budget for all")
+        return keep("No: Jarvis was ended although no thread was busy for more than 20 s.",
+                    "The engine's pacing: one budget for all calls, although each has a thread of its own")
     raise Unanswered(step.why_not() if per_thread(r) is not False else "not needed: all threads count together")
 
 
@@ -260,7 +262,8 @@ def held(r):
     if share > 0.8:
         return keep("It takes the call, and nothing changes (%.0f %% instead of 50 %%)." % (share * 100), "The engine's own pacing stays alone")
     return change("Yes: a thread asked to stay at 50 %% got %.0f %%." % (share * 100),
-                  "The engine: call proc_setthread_cpupercent(70, 60000) on threads that end with the step, as a net under its own pacing")
+                  "core/jarvis-llm/src/calls.rs, on_own_thread: call proc_setthread_cpupercent(70, 60000) at the start of a call's thread, "
+                  "as a net under the engine's own pacing")
 
 
 @question(6, "The memory iOS gives this installation")
@@ -285,36 +288,46 @@ def memory(r):
     return change(said, *todo) if todo else keep(said)
 
 
+def step_seconds(step, threads):
+    """What one step of a task costs without pauses, by the installed model's speed: about 1,000 new
+    tokens are read and 60 written (docs/MODEL-EVAL.md). None when no model was measured."""
+    prompt, reply = step.number("prompt_%d" % threads), step.number("reply_%d" % threads)
+    return 1000 / prompt + 60 / reply if prompt and reply else None
+
+
 @question(7, "The speed of the engine")
 def speed(r):
     front, behind = r.step("speed_front"), r.step("speed_behind")
-    one, two, four = front.need("rate_1", "rate_2", "rate_4")
-    with_model = front.get("works_with") == "model"
-    unit = "tokens a second" if with_model else "units of the fixed load"
-    said = "In front %.0f, %.0f and %.0f %s with 1, 2 and 4 threads." % (one, two, four, unit)
+    speeds = dict(zip((1, 2, 4), front.need("rate_1", "rate_2", "rate_4")))
+    steps = {threads: step_seconds(front, threads) for threads in speeds}
+    if all(steps.values()):
+        # Reading and writing gain differently from a thread: what counts is the whole step.
+        speeds = {threads: 1 / seconds for threads, seconds in steps.items()}
+        said = "In front a step takes about %.0f, %.0f and %.0f s with 1, 2 and 4 threads." % tuple(steps.values())
+    else:
+        unit = "tokens a second" if front.get("works_with") == "model" else "units of the fixed load"
+        said = "In front %.0f, %.0f and %.0f %s with 1, 2 and 4 threads." % (*speeds.values(), unit)
     if front.get("model"):
         said += " The installed model was not used (%s)." % str(front.get("model")).replace("_", " ")
     todo, threads = [], 2
-    if four >= 1.4 * two and per_thread(r):
+    if speeds[4] >= 1.4 * speeds[2] and per_thread(r):
         threads = 4
-    elif two < 1.15 * one:
+    elif speeds[2] < 1.15 * speeds[1]:
         threads = 1
     if threads != 2:
-        todo.append("The engine's threads: %d (LocalModelRuntime.load, LocalModelOptions.threads)" % threads)
+        todo.append("The engine's threads: PHONE_CHOSEN from 2 to %d (core/jarvis-llm/src/processor.rs)" % threads)
     if behind.number("rate_2") and behind.get("works_with") == front.get("works_with"):
-        share = behind.number("rate_2") / two
-        said += " Behind another app %.0f %% of it." % (share * 100)
+        share = behind.number("rate_2") / front.number("rate_2")
+        said += " Behind another app %.0f %% of the speed." % (share * 100)
         if share < 1 / 1.5:
-            todo.append("No 4B model behind another app: too slow there")
-    # What a step costs: about 1,000 new tokens are read and 60 written (docs/MODEL-EVAL.md).
-    source = behind if behind.number("prompt_%d" % threads) else front
-    prompt, reply = source.number("prompt_%d" % threads), source.number("reply_%d" % threads)
-    if prompt and reply:
-        seconds = 1000 / prompt + 60 / reply
-        said += " A step takes about %.0f s without pauses." % seconds
-        # The pacing lets the model work for half of the time.
-        if seconds * 2 > 60:
-            todo.append("DriverConfiguration.inferTimeout (180 s) to %d s, or a smaller model" % max(180, round(seconds * 6 / 10) * 10))
+            todo.append("No 4B model behind another app: too slow there (LocalModelCatalog.standard)")
+    seconds = step_seconds(behind, threads)
+    if seconds:
+        said += " There a step takes about %.0f s without pauses." % seconds
+    seconds = seconds or steps[threads]
+    # The pacing lets the model work for half of the time.
+    if seconds and seconds * 2 > 60:
+        todo.append("DriverConfiguration.inferTimeout (180 s) to %d s, or a smaller model" % max(180, round(seconds * 6 / 10) * 10))
     return change(said, *todo) if todo else keep(said)
 
 
@@ -453,11 +466,12 @@ def chip(r):
     has = {name: step.need(name) for name in ("dotprod", "i8mm", "sme", "sme2")}
     said = "%s cores and %s small ones; %s." % (step.get("fast_cores"), step.get("small_cores"),
                                                 ", ".join("%s %s" % (name, "yes" if there else "no") for name, there in has.items()))
-    todo = ["Build the engine without %s: it would crash" % name for name in ("dotprod", "i8mm") if not has[name]]
+    todo = ["core/jarvis-ffi/scripts/build-xcframework.sh: phone_arch without %s, or this iPhone runs no model" % name
+            for name in ("dotprod", "i8mm") if not has[name]]
     if step.get("engine") is False:
-        said += " This build has no engine."
+        todo.append("This build has no engine: build it with JARVIS_LLM=1 (core/jarvis-ffi/scripts/build-xcframework.sh) and repeat the test with a model")
     if has["sme2"]:
-        todo.append("SME2 is there (%s bits wide): a KleidiAI build of the engine is worth measuring" % step.get("sme_bits"))
+        said += " Its matrix unit is %s bits wide; Accelerate uses it by itself." % step.get("sme_bits")
     return change(said, *todo) if todo else keep(said)
 
 
@@ -640,9 +654,10 @@ def answer(report):
 
 def show(report, everything=False):
     phone = report.step("phone")
-    print("Phone test of %s on %s with iOS %s, Jarvis %s%s" % (
+    commit = phone.get("commit")
+    print("Phone test of %s on %s with iOS %s, Jarvis %s%s%s" % (
         report.started, phone.get("model") or "an iPhone", phone.get("ios") or "?", phone.get("jarvis") or "?",
-        "" if report.finished else " (not finished)"))
+        " (commit %s)" % commit if commit else "", "" if report.finished else " (not finished)"))
     if phone.get("debugger"):
         print("Xcode was attached: iOS's limits are off then. The answers to 3, 4, 5, 25 and 27 mean nothing.")
     results = answer(report)

@@ -110,7 +110,7 @@ class Answers(unittest.TestCase):
         # As expected: every thread by itself.
         self.check(4, reader.CHANGE, "Per thread", "for each thread")
         self.check(5, reader.KEEP, "80 % over 60 s", "One busy thread ended Jarvis after 47 s")
-        self.check(27, reader.CHANGE, "thread that ends with it")
+        self.check(27, reader.CHANGE, "30 s for every call", "calls.rs")
         # All together.
         self.check(4, reader.KEEP, "after 42 s", "all threads together", steps=together)
         self.check(5, reader.KEEP, "ended for it", steps=together)
@@ -122,7 +122,7 @@ class Answers(unittest.TestCase):
         self.check(27, reader.KEEP, "one budget for all", steps={"limit_new": ended})
         unticked = {name: {"state": "missing"} for name in ("limit_two", "limit_new", "limit_one")}
         self.check(4, reader.OPEN, "not ticked", steps=unticked)
-        self.check(28, reader.CHANGE, "51 %", "proc_setthread_cpupercent")
+        self.check(28, reader.CHANGE, "51 %", "on_own_thread", "proc_setthread_cpupercent")
         self.check(28, reader.KEEP, "does not take the call", steps={"chip": {"held_share": "none"}})
         self.check(28, reader.KEEP, "nothing changes", steps={"chip": {"held_share": 0.98}})
 
@@ -139,19 +139,38 @@ class Answers(unittest.TestCase):
         self.check(6, reader.CHANGE, "has no effect", steps={"memory": {"entitlement": True}})
         self.check(6, reader.CHANGE, "smaller of the two", steps={"speed_behind": {"limit_mb": 2000}})
         self.check(6, reader.KEEP, steps={"memory": {"raised_limit_mb": "none", "entitlement": "unknown"}})
-        self.check(7, reader.KEEP, "units of the fixed load", "90 % of it")
-        self.check(7, reader.CHANGE, "threads: 4", steps={"speed_front": {"rate_4": 300}})
-        self.check(7, reader.CHANGE, "threads: 1", steps={"speed_front": {"rate_2": 105, "rate_4": 110}})
+        self.check(7, reader.KEEP, "units of the fixed load", "90 % of the speed")
+        self.check(7, reader.CHANGE, "PHONE_CHOSEN from 2 to 4", steps={"speed_front": {"rate_4": 300}})
+        self.check(7, reader.KEEP, steps={"speed_front": {"rate_4": 300}, "limit_two": {"state": "missing"}})
+        self.check(7, reader.CHANGE, "PHONE_CHOSEN from 2 to 1", steps={"speed_front": {"rate_2": 105, "rate_4": 110}})
         self.check(7, reader.CHANGE, "No 4B model", steps={"speed_behind": {"rate_2": 100}})
-        model = {"works_with": "model", "prompt_2": 20, "reply_2": 5}
-        self.check(7, reader.CHANGE, "about 62 s", "inferTimeout (180 s) to 370 s", steps={"speed_front": model, "speed_behind": model})
-        fast = {"works_with": "model", "prompt_2": 200, "reply_2": 15}
-        self.check(7, reader.KEEP, "about 9 s", steps={"speed_front": fast, "speed_behind": fast})
+
+    def test_the_speed_of_a_model_is_judged_by_a_whole_step(self):
+        def model(*rates):
+            """Prompt and reply tokens a second with 1, 2 and 4 threads."""
+            named = zip((1, 2, 4), rates)
+            return {"works_with": "model", **{"%s_%d" % (name, n): rate for n, pair in named for name, rate in zip(("prompt", "reply"), pair)}}
+
+        slow = model((12, 3), (20, 5), (24, 6))
+        self.check(7, reader.CHANGE, "103, 62 and 52 s", "about 62 s", "inferTimeout (180 s) to 370 s", steps={"speed_front": slow, "speed_behind": slow})
+        fast = model((180, 9), (200, 15), (210, 18))
+        self.check(7, reader.KEEP, "12, 9 and 8 s", "about 9 s", steps={"speed_front": fast, "speed_behind": fast})
+        # The prompt gains nothing from a second thread and the reply very little: the total rate,
+        # which was 100 and 200 in the example, does not count.
+        matrix_unit = model((200, 14), (200, 15), (200, 15))
+        self.check(7, reader.CHANGE, "PHONE_CHOSEN from 2 to 1", steps={"speed_front": matrix_unit, "speed_behind": matrix_unit})
+        # Behind another app it was not measured: the speed in front is all there is.
+        gone = {"state": "skipped", "problem": "no_runner"}
+        self.check(7, reader.KEEP, "12, 9 and 8 s", steps={"speed_front": fast, "speed_behind": gone})
+        self.check(7, reader.CHANGE, "inferTimeout (180 s) to 370 s", steps={"speed_front": slow, "speed_behind": gone})
+
+    def test_heat_and_the_chip(self):
         self.check(13, reader.KEEP, "100 % of the speed")
         self.check(13, reader.CHANGE, "60 % of the cool speed", "20 s in any 60",
                    steps={"work": {"speed": [100, 90, 80, 75, 70, 65, 62, 61, 60, 60], "serious_after_s": 400}})
-        self.check(14, reader.CHANGE, "KleidiAI")
-        self.check(14, reader.CHANGE, "without i8mm", steps={"chip": {"i8mm": False}})
+        self.check(14, reader.KEEP, "512 bits wide")
+        self.check(14, reader.CHANGE, "JARVIS_LLM=1", steps={"chip": {"engine": False}})
+        self.check(14, reader.CHANGE, "phone_arch without i8mm", steps={"chip": {"i8mm": False}})
 
     def test_touching_typing_reading(self):
         self.check(8, reader.KEEP, "0 of 200")
@@ -207,6 +226,7 @@ class Reading(unittest.TestCase):
         done = self.read(TEXT)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertIn("Phone test of 2026-", done.stdout)
+        self.assertIn("Jarvis 0.1.0 (commit 1a2b3c4)\n", done.stdout)
         self.assertLess(done.stdout.index("CHANGE"), done.stdout.index("KEEP"))
         self.assertIn("Q26: --all says why", done.stdout)
         self.assertIn("the step night was not part of this test", self.read(TEXT, "--all").stdout.lower())

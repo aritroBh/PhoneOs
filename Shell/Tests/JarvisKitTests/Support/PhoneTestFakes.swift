@@ -586,15 +586,15 @@ private final class LifeParts: PhoneTestFacts, PhoneTestScreen, PhoneTestSound, 
     func installation() async -> [PhoneTestReading] {
         [
             PhoneTestReading("model", version: "iPhone18,2"), PhoneTestReading("ios", version: "27.1"), PhoneTestReading("build", version: "24B83"),
-            PhoneTestReading("jarvis", version: "0.1.0"), PhoneTestReading("release", true), PhoneTestReading("debugger", false),
-            PhoneTestReading("id_form", "as_built"), PhoneTestReading("keychain", true), PhoneTestReading("extension", false),
+            PhoneTestReading("jarvis", version: "0.1.0"), PhoneTestReading("commit", version: "1a2b3c4"), PhoneTestReading("release", true),
+            PhoneTestReading("debugger", false), PhoneTestReading("id_form", "as_built"), PhoneTestReading("keychain", true), PhoneTestReading("extension", false),
             PhoneTestReading("days_left", 6.4), PhoneTestReading("notifications", (phone?.traits.noticesAllowed ?? false) ? "allowed" : "denied"),
         ]
     }
 
     func chip() -> [PhoneTestReading] {
         [PhoneTestReading("dotprod", true), PhoneTestReading("i8mm", true), PhoneTestReading("sme", true), PhoneTestReading("sme2", true),
-         PhoneTestReading("sme_bits", 512), PhoneTestReading("fast_cores", 2), PhoneTestReading("small_cores", 4), PhoneTestReading("engine", false)]
+         PhoneTestReading("sme_bits", 512), PhoneTestReading("fast_cores", 2), PhoneTestReading("small_cores", 4), PhoneTestReading("engine", true)]
     }
 
     func memoryLimits() -> [PhoneTestReading] {

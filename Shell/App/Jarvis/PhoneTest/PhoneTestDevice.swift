@@ -28,12 +28,15 @@ final class PhoneTestDevice: PhoneTestFacts, PhoneTestScreen {
         #else
         let isRelease = true
         #endif
+        let jarvis = JarvisBuild(info: Bundle.main.infoDictionary)
         let extensions = Bundle.main.builtInPlugInsURL.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
         return [
             PhoneTestReading("model", version: Self.text("hw.machine")),
             PhoneTestReading("ios", version: "\(system.majorVersion).\(system.minorVersion)\(patch)"),
             PhoneTestReading("build", version: Self.text("kern.osversion")),
-            PhoneTestReading("jarvis", version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""),
+            PhoneTestReading("jarvis", version: jarvis.version),
+            // Which defaults this build has: the reader's advice is about them.
+            PhoneTestReading("commit", version: jarvis.commit),
             PhoneTestReading("release", isRelease),
             // With Xcode attached iOS's limits are off, and half of the answers mean nothing.
             PhoneTestReading("debugger", Self.isDebugged),

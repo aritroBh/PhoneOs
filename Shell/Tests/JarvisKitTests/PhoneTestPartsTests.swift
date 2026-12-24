@@ -18,7 +18,7 @@ struct PhoneTestPartsTests {
         for text in ["", "Mum", "hello world", "1a", "_a", "ä", "a-b", String(repeating: "a", count: 41)] {
             #expect(PhoneTestWord(stored: text) == nil, "\(text)")
         }
-        for version in ["27.1", "iPhone18,2", "24B5055e", "0.1.0"] { #expect(PhoneTestVersion(version) != nil) }
+        for version in ["27.1", "iPhone18,2", "24B5055e", "0.1.0", "e7bf508+"] { #expect(PhoneTestVersion(version) != nil) }
         for text in ["", "iPhone", "27.1 beta", "Alex's 2", "1234567890.123456"] { #expect(PhoneTestVersion(text) == nil, "\(text)") }
 
         let values: [PhoneTestValue] = [.number(1.5), .numbers([1, 2.25]), .numbers([]), .flag(true), .word("ok"), .version(PhoneTestVersion("27.1")!)]
