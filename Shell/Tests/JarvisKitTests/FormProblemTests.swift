@@ -135,6 +135,26 @@ struct FormProblemTests {
         ])
     }
 
+    @Test("a question that decides nothing, and waits that leave no time: the line says what to do about it")
+    func warningsOfAnAnswer() {
+        let library = WorkflowLibrary(fileURL: scratchDirectory("form-answers").appendingPathComponent("workflows.json"),
+                                      skills: SkillLibrary(fileURL: scratchDirectory("form-answers").appendingPathComponent("skills.json")))
+        func lines(_ steps: [StepDraft]) -> [String] {
+            library.warnings(for: WorkflowDraft(name: "W", steps: steps)).map { FormProblem.warning($0) { _ in nil } }
+        }
+        let ask = StepDraft(kind: .askOwner, text: "Text Sam that I walk?"), task = StepDraft(kind: .runTask, text: "Text Sam")
+        #expect(lines([ask, task]) == [
+            "Step 1: the next task runs also when you answer No. Add “Only continue if” with “You said yes” below this question.",
+        ])
+        #expect(lines([ask, ask, StepDraft(kind: .stopUnless, condition: .ownerSaidYes), task]) == [
+            "Step 1: Jarvis asks the next question also when you answer No. Add “Only continue if” with “You said yes” below this question.",
+        ])
+        #expect(lines([ask, StepDraft(kind: .stopUnless, condition: .ownerSaidYes), task]).isEmpty)
+        #expect(lines([StepDraft(kind: .wait, waitSeconds: 1_740), task, StepDraft(kind: .wait, waitSeconds: 1_740)]) == [
+            "Step 3: The waits take 58 of the 60 minutes a workflow has, too much for its other steps.",
+        ])
+    }
+
     @Test("other refusals: a sentence, and nothing is left out of a message that is not known")
     func others() {
         #expect(FormProblem.text("no item with id \"x\"") == "It is not there any more.")

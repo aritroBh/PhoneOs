@@ -121,11 +121,16 @@ private final class FakeOpener: JarvisOpener {
     }
 }
 
-/// The app's end: adopts the key from a launch environment, as `AppModel` does, and talks to
-/// the port with the real client.
+/// The app's end, one process of it: adopts the key from a launch environment, as `AppModel`
+/// does, and talks to the port with the real client. `store`: the app's Keychain.
 private struct AppSide: Sendable {
-    let store = InMemorySecretStore()
-    var keys: ProvisionedRunnerKeySource { ProvisionedRunnerKeySource(store: store) }
+    let store: any SecretStore
+    let keys: ProvisionedRunnerKeySource
+
+    init(store: any SecretStore = InMemorySecretStore()) {
+        self.store = store
+        keys = ProvisionedRunnerKeySource(store: store)
+    }
 
     /// Both processes read one clock on the phone, so both ends read the rig's here.
     func client(_ port: any RunnerConnector, _ time: SleepingClock) -> JarvisRunnerClient {
@@ -266,6 +271,7 @@ struct RunnerHostTests {
         #expect(first.journal.all.contains("launch org.example.helper"), "the first start has to hand the key over")
         let app = AppSide()
         try app.keys.adopt(environment: first.opener.environments.withLock { $0[0] })
+        #expect(try await app.client(first.port, first.time).lockState() == .unlocked)
         firstTask.cancel()
         await firstTask.value
 
@@ -280,18 +286,23 @@ struct RunnerHostTests {
         await secondTask.value
     }
 
-    @Test("a runner with a kept key starts a Jarvis that does not have it again, with that key")
+    /// The rule changed: every start of Jarvis gets a key of its own (before: the same one again,
+    /// which was the lasting key and stood in the record of every launch).
+    @Test("a runner with a kept key starts a Jarvis that does not have it again, with a new launch key")
     func startedAgainAndJarvisLostTheKey() async throws {
         let secrets = InMemorySecretStore()
         let first = Rig(secrets: secrets)
         let firstTask = try await first.start()
+        let app = AppSide()
+        try app.keys.adopt(environment: first.opener.environments.withLock { $0[0] })
+        #expect(try await app.client(first.port, first.time).lockState() == .unlocked)
         firstTask.cancel()
         await firstTask.value
 
         let second = Rig(secrets: secrets) // this Jarvis comes to the front and never uses the runner
         let secondTask = try await second.start()
         #expect(second.journal.all.suffix(3) == ["activate org.example.helper", "launch org.example.helper", "serving"])
-        #expect(second.opener.environments.withLock { $0 } == first.opener.environments.withLock { $0 })
+        #expect(second.opener.environments.withLock { $0[0] } != first.opener.environments.withLock { $0[0] })
         #expect(second.time.slept.withLock { $0.reduce(0, +) } >= RunnerHost.answerWait.wholeMilliseconds)
         secondTask.cancel()
         await secondTask.value
@@ -310,14 +321,17 @@ struct RunnerHostTests {
             let rig = Rig(secrets: secrets)
             let task = try await rig.start()
             #expect(rig.journal.all.suffix(2) == ["launch org.example.helper", "serving"])
+            let app = AppSide()
+            try app.keys.adopt(environment: rig.opener.environments.withLock { $0[0] })
+            #expect(try await app.client(rig.port, rig.time).lockState() == .unlocked)
             task.cancel()
             await task.value
         }
-        // What was damaged is replaced, so the next start has a key to keep.
-        #expect(try ProvisionedRunnerKeySource(store: damaged).runnerKey() != nil)
+        // What was damaged is replaced, so the next start has a key.
+        #expect(ProvisionedRunnerKeySource(store: damaged).runnerKeys()?.lasting != nil)
     }
 
-    /// Without a place to keep it (Xcode started the runner, or the Keychain refuses).
+    /// Without a place to keep it (the Keychain refuses).
     @Test("a runner that keeps no key has a new one at every start: the old one stops working, and the app goes on with the one it is given")
     func startedAgain() async throws {
         let first = Rig()
@@ -399,14 +413,15 @@ struct RunnerHostTests {
         await task.value
     }
 
-    @Test("a touch on Open Jarvis starts a Jarvis without the key again, with the same key, after waiting for it to look")
+    /// The rule changed: a new launch key each time (before: the same key, the lasting one).
+    @Test("a touch on Open Jarvis starts a Jarvis without the key again, with a new launch key, after waiting for it to look")
     func openGivesKeyAgain() async throws {
         let rig = Rig()
         let task = try await rig.start()
         await rig.host.openJarvis()
         #expect(rig.journal.count("activate org.example.helper") == 1)
         #expect(rig.journal.count("launch org.example.helper") == 2)
-        #expect(rig.opener.environments.withLock { $0.count == 2 && $0[0] == $0[1] })
+        #expect(rig.opener.environments.withLock { $0.count == 2 && $0[0] != $0[1] })
         // It waited as long as Jarvis needs to look for its runner once, by the fake clock.
         let waited = rig.time.slept.withLock { $0.reduce(0, +) }
         #expect(waited >= RunnerHost.answerWait.wholeMilliseconds && waited < 2 * RunnerHost.answerWait.wholeMilliseconds)
@@ -493,6 +508,452 @@ struct RunnerHostTests {
         try rig.permission.checking {}
         for _ in 0..<50 { await Task.yield() }
         #expect(await rig.host.state == .stopped)
+    }
+}
+
+/// A key handed over in a launch environment may stand in a record of that launch. So it is good
+/// for one handshake, and either app may be ended at any moment of it.
+@Suite("The key of one start of Jarvis", .timeLimit(.minutes(1)))
+struct LaunchKeyTests {
+    /// The port of one phone: whichever server listens there now. `between` stands between the two
+    /// ends of a new connection.
+    private final class Port: RunnerConnector {
+        struct Refused: Error {}
+        let server = Mutex<RunnerServer?>(nil)
+        let between = Mutex<(@Sendable (InMemoryRunnerStream) -> any RunnerByteStream)?>(nil)
+
+        func connect() async throws -> any RunnerByteStream {
+            guard let server = server.withLock({ $0 }) else { throw Refused() }
+            let (near, far) = InMemoryRunnerPipe.make()
+            await server.accept(far)
+            return between.withLock { $0 }?(near) ?? near
+        }
+    }
+
+    /// Jarvis's end of a connection in which something happens at its `n`th write.
+    private struct Tripwire: RunnerByteStream {
+        let inner: InMemoryRunnerStream
+        let writes = Counter()
+        let at: Int
+        /// `false`: the bytes do not leave, and the connection ends there.
+        let goesOn: Bool
+        let trip: @Sendable () async -> Void
+
+        final class Counter: Sendable {
+            let n = Mutex(0)
+            func next() -> Int { n.withLock { $0 += 1; return $0 } }
+        }
+
+        func write(_ bytes: Data) async throws {
+            guard writes.next() == at else { return try await inner.write(bytes) }
+            if goesOn { try await inner.write(bytes) }
+            await trip()
+            await inner.close()
+            throw RunnerStreamClosed()
+        }
+        func read() async throws -> Data? { try await inner.read() }
+        func close() async { await inner.close() }
+        var isKnownClosed: Bool { inner.isKnownClosed }
+    }
+
+    /// The runner app's process. `keychain`: what the next one finds.
+    private static func runner(
+        _ port: Port, _ keychain: any SecretStore, _ time: SleepingClock = SleepingClock(), onEvent: @escaping @Sendable (RunnerServer.Event) -> Void = { _ in }
+    ) -> RunnerServer {
+        let keys = ProvisionedRunnerKeySource(store: keychain)
+        let server = RunnerServer(runner: PlainRunner(), key: keys.runnerKeys()?.lasting, random: GeneratorRandomSource(),
+                                  onNewKey: { keys.keep($0) }, onEvent: onEvent, clock: time.clock)
+        port.server.withLock { $0 = server }
+        return server
+    }
+
+    /// Starts Jarvis with a launch key, as the runner does.
+    private func launch(_ runner: RunnerServer, _ keychain: any SecretStore) async throws -> (AppSide, environment: [String: String]) {
+        let environment = ProvisionedRunnerKeySource.environment(for: try RunnerKey.generate(GeneratorRandomSource()))
+        await runner.expect(launchKey: try RunnerKey.fromText(environment.values.first!))
+        let app = AppSide(store: keychain)
+        try app.keys.adopt(environment: environment)
+        return (app, environment)
+    }
+
+    private func look(_ app: AppSide, _ port: Port, _ time: SleepingClock = SleepingClock()) async -> RunnerReadiness {
+        let client = app.client(port, time)
+        let status = await RunnerWatch(probe: { _ = try await client.frontBundleId() }).look()
+        await client.disconnect()
+        return status
+    }
+
+    /// A client moved by hand: it has the runner's proof, and its own stays back until `prove`.
+    private struct ByHand {
+        let near: InMemoryRunnerStream
+        let channel: JarvisRunnerClientChannel
+        let proof: Data
+
+        init(_ runner: RunnerServer, lasting: String? = nil, launch: [String: String] = [:]) async throws {
+            let (near, far) = InMemoryRunnerPipe.make()
+            await runner.accept(far)
+            channel = try .withKeys(lasting: lasting.flatMap { Data(base64Encoded: $0) }, launch: launch.values.first.flatMap { Data(base64Encoded: $0) },
+                                    entropy: GeneratorRandomSource().bytes(count: 32))
+            try await near.write(try channel.start())
+            var proof = Data()
+            for event in try channel.receive(bytes: try #require(try await near.read())) {
+                if case .send(let bytes) = event { proof = bytes }
+            }
+            (self.near, self.proof) = (near, proof)
+        }
+
+        /// Sends the proof and a question; whether the runner answers.
+        func prove() async throws -> Bool {
+            let question = try channel.request(request: .lockState, notAfterMs: .max)
+            try await near.write(proof + question.bytes)
+            return try await near.read() != nil
+        }
+    }
+
+    /// The runner has several connections open at a time, each set up with the keys of that
+    /// moment, and what one of them proves changes the keys for all.
+    @Test("connections side by side: a launch key counts for the first that proves it, a lasting key not after it was replaced, a launch key not after the next start")
+    func sideBySide() async throws {
+        let (port, inRunner) = (Port(), InMemorySecretStore())
+        let runner = Self.runner(port, inRunner)
+        func kept() throws -> String { try #require(try inRunner.read(ProvisionedRunnerKeySource.secretKey)) }
+
+        let (_, launched) = try await launch(runner, InMemorySecretStore())
+        let (first, second) = (try await ByHand(runner, launch: launched), try await ByHand(runner, launch: launched))
+        #expect(try await first.prove())
+        let key = try kept()
+        #expect(try await !second.prove(), "one launch key opened two connections")
+        #expect(try kept() == key)
+
+        let old = try await ByHand(runner, lasting: key)
+        let (jarvis, _) = try await launch(runner, InMemorySecretStore())
+        #expect(await look(jarvis, port) == .ready)
+        #expect(try kept() != key)
+        #expect(try await !old.prove(), "a lasting key that was replaced still opens a connection")
+
+        let (_, before) = try await launch(runner, InMemorySecretStore())
+        let early = try await ByHand(runner, launch: before)
+        let (next, _) = try await launch(runner, InMemorySecretStore())
+        #expect(try await !early.prove(), "the key of an earlier start still opens a connection")
+        #expect(await look(next, port) == .ready)
+
+        let last = try await ByHand(runner, lasting: kept())
+        let (another, _) = try await launch(runner, InMemorySecretStore())
+        #expect(try await last.prove())
+        #expect(await look(another, port) == .ready, "the Jarvis before it used up the key of the next start")
+    }
+
+    @Test("it opens one handshake; the key that comes out of it is another one, the same in both Keychains, and outlives both processes")
+    func once() async throws {
+        let (port, inRunner, inJarvis) = (Port(), InMemorySecretStore(), InMemorySecretStore())
+        let runner = Self.runner(port, inRunner)
+        let (jarvis, environment) = try await launch(runner, inJarvis)
+        #expect(await look(jarvis, port) == .ready)
+        let kept = try #require(try inRunner.read(ProvisionedRunnerKeySource.secretKey))
+        #expect(try inJarvis.read(ProvisionedRunnerKeySource.secretKey) == kept)
+        #expect(kept != environment.values.first)
+
+        // Whoever has the environment of that start: refused by this runner and by the next one.
+        for server in [runner, Self.runner(port, inRunner)] {
+            port.server.withLock { $0 = server }
+            let reader = AppSide()
+            try reader.keys.adopt(environment: environment)
+            #expect(await look(reader, port) == .wrongKey)
+            #expect(await look(AppSide(store: inJarvis), port) == .ready)
+        }
+    }
+
+    /// Nothing was sent when Jarvis had stored the key: the runner still waits for the launch key.
+    @Test("Jarvis ended after it stored the key and before the runner heard of it: the runner starts it again; a Jarvis that lives on needs nothing")
+    func endedBeforeTheRunnerKnew() async throws {
+        let (port, inRunner, inJarvis) = (Port(), InMemorySecretStore(), InMemorySecretStore())
+        let runner = Self.runner(port, inRunner)
+        let (jarvis, _) = try await launch(runner, inJarvis)
+        // The first write is the hello, the second the proof that tells the runner.
+        port.between.withLock { $0 = { Tripwire(inner: $0, at: 2, goesOn: false, trip: {}) } }
+        #expect(await look(jarvis, port) != .ready)
+        port.between.withLock { $0 = nil }
+        #expect(try inJarvis.read(ProvisionedRunnerKeySource.secretKey) != nil)
+        #expect(try inRunner.read(ProvisionedRunnerKeySource.secretKey) == nil)
+
+        // Opened by its icon, Jarvis has a key the runner never got. It says so, and the next
+        // start by the runner ("Open Jarvis") puts it right.
+        #expect(await look(AppSide(store: inJarvis), port) == .wrongKey)
+        // The process that did not end has the launch key still.
+        #expect(await look(jarvis, port) == .ready)
+        #expect(await look(AppSide(store: inJarvis), port) == .ready)
+    }
+
+    @Test("the same, and Jarvis is gone for good: started again by the runner it is connected")
+    func startedAgainAfterThat() async throws {
+        let (port, inRunner, inJarvis) = (Port(), InMemorySecretStore(), InMemorySecretStore())
+        let runner = Self.runner(port, inRunner)
+        let (first, _) = try await launch(runner, inJarvis)
+        port.between.withLock { $0 = { Tripwire(inner: $0, at: 2, goesOn: false, trip: {}) } }
+        #expect(await look(first, port) != .ready)
+        port.between.withLock { $0 = nil }
+        let (second, _) = try await launch(runner, inJarvis)
+        #expect(await look(second, port) == .ready)
+        #expect(await look(AppSide(store: inJarvis), port) == .ready)
+    }
+
+    @Test("Jarvis ended after the runner heard of the key and before its first answer: both have it")
+    func endedBeforeTheAnswer() async throws {
+        let (port, inRunner, inJarvis) = (Port(), InMemorySecretStore(), InMemorySecretStore())
+        let runner = Self.runner(port, inRunner)
+        let (jarvis, environment) = try await launch(runner, inJarvis)
+        port.between.withLock { $0 = { near in
+            Tripwire(inner: near, at: 2, goesOn: true, trip: {
+                try? await eventually("the runner stored the key") { (try? inRunner.read(ProvisionedRunnerKeySource.secretKey)) != nil }
+            })
+        } }
+        #expect(await look(jarvis, port) != .ready)
+        port.between.withLock { $0 = nil }
+        #expect(await look(AppSide(store: inJarvis), port) == .ready)
+        // Used up, although Jarvis never had an answer.
+        let reader = AppSide()
+        try reader.keys.adopt(environment: environment)
+        #expect(await look(reader, port) == .wrongKey)
+    }
+
+    @Test("the runner ended before Jarvis looked: the key of that start is worth nothing for the next runner, and Jarvis goes on with the lasting one")
+    func runnerEndedFirst() async throws {
+        let (port, inRunner, inJarvis) = (Port(), InMemorySecretStore(), InMemorySecretStore())
+        let (jarvis, _) = try await launch(Self.runner(port, inRunner), inJarvis)
+        _ = Self.runner(port, inRunner)
+        #expect(await look(jarvis, port) == .wrongKey)
+
+        // Later, with a key both have: a start by a runner that ended at once changes nothing.
+        let (again, _) = try await launch(Self.runner(port, inRunner), inJarvis)
+        #expect(await look(again, port) == .ready)
+        let (third, _) = try await launch(Self.runner(port, inRunner), inJarvis)
+        _ = Self.runner(port, inRunner)
+        #expect(await look(third, port) == .ready)
+    }
+
+    @Test("two starts in quick succession: the first key is worth nothing once there is a second, also when it is proved at that very moment")
+    func twoStarts() async throws {
+        let (port, inRunner, inJarvis) = (Port(), InMemorySecretStore(), InMemorySecretStore())
+        let runner = Self.runner(port, inRunner)
+        let (_, first) = try await launch(runner, inJarvis)
+        let (second, _) = try await launch(runner, inJarvis)
+        let reader = AppSide()
+        try reader.keys.adopt(environment: first)
+        #expect(await look(reader, port) == .wrongKey)
+        #expect(await look(second, port) == .ready)
+
+        // Jarvis is started again while the process before it proves its key.
+        let other = InMemorySecretStore()
+        let (third, _) = try await launch(runner, other)
+        let started = Mutex<AppSide?>(nil)
+        port.between.withLock { $0 = { near in
+            Tripwire(inner: near, at: 2, goesOn: false, trip: {
+                let (fourth, _) = (try? await launch(runner, other)) ?? (AppSide(), [:])
+                started.withLock { $0 = fourth }
+            })
+        } }
+        #expect(await look(third, port) != .ready)
+        port.between.withLock { $0 = nil }
+        #expect(await look(try #require(started.withLock { $0 }), port) == .ready)
+        #expect(await look(third, port) == .wrongKey)
+    }
+
+    @Test("an environment of an earlier start comes back: Jarvis goes on with the lasting key")
+    func oldEnvironment() async throws {
+        let (port, inRunner, inJarvis) = (Port(), InMemorySecretStore(), InMemorySecretStore())
+        let runner = Self.runner(port, inRunner)
+        let (first, old) = try await launch(runner, inJarvis)
+        #expect(await look(first, port) == .ready)
+        let kept = try inJarvis.read(ProvisionedRunnerKeySource.secretKey)
+
+        let again = AppSide(store: inJarvis)
+        try again.keys.adopt(environment: old)
+        #expect(await look(again, port) == .ready)
+        #expect(try inJarvis.read(ProvisionedRunnerKeySource.secretKey) == kept)
+        #expect(again.keys.runnerKeys()?.launch == nil, "the old key is still there for whoever plays the runner")
+    }
+
+    /// Jarvis may have the lasting key after all, and did not show it in time.
+    @Test("a Jarvis that is started again although it has the lasting key keeps that one, and the launch key is used up all the same")
+    func notNeeded() async throws {
+        let (port, inRunner, inJarvis) = (Port(), InMemorySecretStore(), InMemorySecretStore())
+        let runner = Self.runner(port, inRunner)
+        #expect(await look(try await launch(runner, inJarvis).0, port) == .ready)
+        let kept = try inJarvis.read(ProvisionedRunnerKeySource.secretKey)
+
+        let (again, environment) = try await launch(runner, inJarvis)
+        #expect(await look(again, port) == .ready)
+        #expect(try inJarvis.read(ProvisionedRunnerKeySource.secretKey) == kept)
+        #expect(try inRunner.read(ProvisionedRunnerKeySource.secretKey) == kept)
+        let reader = AppSide()
+        try reader.keys.adopt(environment: environment)
+        #expect(await look(reader, port) == .wrongKey)
+    }
+
+    @Test("a launch key that nobody proved is good for ten minutes, by the runner's clock")
+    func runsOut() async throws {
+        let (port, time) = (Port(), SleepingClock())
+        let runner = Self.runner(port, InMemorySecretStore(), time)
+        let (early, _) = try await launch(runner, InMemorySecretStore())
+        time.now.withLock { $0 += LaunchKey.lifetime.wholeMilliseconds - 1 }
+        #expect(await look(early, port, time) == .ready)
+        let (late, _) = try await launch(runner, InMemorySecretStore())
+        time.now.withLock { $0 += LaunchKey.lifetime.wholeMilliseconds }
+        #expect(await look(late, port, time) == .wrongKey)
+    }
+
+    /// It was "Not running" for a runner without any key: opening it again does not help then.
+    @Test("a runner that has no key at all answers like one with another key")
+    func noKeyAtAll() async throws {
+        let port = Port()
+        _ = Self.runner(port, InMemorySecretStore())
+        #expect(await look(AppSide(store: InMemorySecretStore([ProvisionedRunnerKeySource.secretKey: Data(repeating: 1, count: 32).base64EncodedString()])), port) == .wrongKey)
+    }
+
+    /// The order both sides rely on, whichever of them ends.
+    @Test("Jarvis stores the key before it proves the launch key, the runner before it answers anything")
+    func order() async throws {
+        struct Noting: SecretStore {
+            let journal: Journal
+            let line: String
+            func read(_ key: String) throws -> String? { nil }
+            func write(_ key: String, _ value: String) throws { journal.add(line) }
+            func delete(_ key: String) throws {}
+        }
+        struct Sending: RunnerByteStream {
+            let inner: InMemoryRunnerStream
+            let journal: Journal
+            func write(_ bytes: Data) async throws {
+                journal.add("Jarvis sends")
+                try await inner.write(bytes)
+            }
+            func read() async throws -> Data? {
+                let bytes = try await inner.read()
+                if bytes != nil { journal.add("Jarvis hears") }
+                return bytes
+            }
+            func close() async { await inner.close() }
+            var isKnownClosed: Bool { inner.isKnownClosed }
+        }
+        let (port, journal) = (Port(), Journal())
+        let runner = Self.runner(port, Noting(journal: journal, line: "the runner stores"))
+        port.between.withLock { $0 = { Sending(inner: $0, journal: journal) } }
+        let (jarvis, _) = try await launch(runner, Noting(journal: journal, line: "Jarvis stores"))
+        #expect(await look(jarvis, port) == .ready)
+        let lines = journal.all
+        // Hello, the runner's proof; then the key; then Jarvis's proof.
+        #expect(Array(lines.prefix(4)) == ["Jarvis sends", "Jarvis hears", "Jarvis stores", "Jarvis sends"], "\(lines)")
+        let stored = try #require(lines.firstIndex(of: "the runner stores"))
+        let answered = try #require(lines.indices.filter { lines[$0] == "Jarvis hears" }.dropFirst().first)
+        #expect(stored < answered, "\(lines)")
+        #expect(lines.count { $0.hasSuffix("stores") } == 2)
+    }
+
+    /// The next attempt may already have made another key with the runner.
+    @Test("an attempt to connect that was given up keeps no key, however late the runner's answer comes")
+    func givenUp() async throws {
+        /// The runner's answer reaches Jarvis only when `release` is called.
+        struct Late: RunnerByteStream {
+            let inner: InMemoryRunnerStream
+            let latch: Latch
+            func write(_ bytes: Data) async throws { try await inner.write(bytes) }
+            func read() async throws -> Data? {
+                let bytes = try await inner.read()
+                await latch.hang()
+                return bytes
+            }
+            func close() async {}
+        }
+        let (port, latch) = (Port(), Latch())
+        let runner = Self.runner(port, InMemorySecretStore())
+        let (jarvis, _) = try await launch(runner, InMemorySecretStore())
+        port.between.withLock { $0 = { Late(inner: $0, latch: latch) } }
+        let pending = JarvisRunnerClient.PendingStream()
+        let kept = Mutex(0)
+        let keys = try #require(jarvis.keys.runnerKeys())
+        let attempt = Task {
+            _ = try await JarvisRunnerClient.open(
+                connector: port, keys: keys, keep: { _ in kept.withLock { $0 += 1 } }, random: GeneratorRandomSource(), pending: pending,
+                clock: RunnerUptimeClock.nowMs, helloNotAfterMs: .max
+            )
+        }
+        try await eventually("the runner's answer is on its way") { latch.entered == 1 }
+        _ = pending.abandon()
+        latch.release()
+        await #expect(throws: CancellationError.self) { try await attempt.value }
+        #expect(kept.withLock { $0 } == 0)
+    }
+
+    @Test("a connection that was let go gives the runner no key, however late its proof is read")
+    func lostItsPlace() async throws {
+        /// The runner's end of a connection whose second message (Jarvis's proof) is read only when
+        /// `latch` is released; the runner knows by then that Jarvis is gone.
+        final class Slow: RunnerByteStream {
+            let inner: InMemoryRunnerStream
+            let latch = Latch()
+            let reads = Mutex(0)
+            init(_ inner: InMemoryRunnerStream) { self.inner = inner }
+            func write(_ bytes: Data) async throws { try await inner.write(bytes) }
+            func read() async throws -> Data? {
+                let bytes = try await inner.read()
+                if reads.withLock({ $0 += 1; return $0 }) == 2 { await latch.hang() }
+                return bytes
+            }
+            func close() async {}
+            var isKnownClosed: Bool { latch.entered > 0 }
+        }
+        let (port, inRunner, journal) = (Port(), InMemorySecretStore(), Journal())
+        let runner = Self.runner(port, inRunner, onEvent: { journal.add("\($0)") })
+        let (_, environment) = try await launch(runner, InMemorySecretStore())
+
+        let (near, far) = InMemoryRunnerPipe.make()
+        let slow = Slow(far)
+        await runner.accept(slow)
+        let channel = try JarvisRunnerClientChannel.withKeys(
+            lasting: nil, launch: Data(base64Encoded: environment.values.first!), entropy: GeneratorRandomSource().bytes(count: 32)
+        )
+        try await near.write(try channel.start())
+        for event in try channel.receive(bytes: try #require(try await near.read())) {
+            if case .send(let proof) = event { try await near.write(proof) }
+        }
+        try await eventually("the proof is there, not read yet") { slow.latch.entered == 1 }
+
+        // Jarvis itself comes next, with the same launch key: nobody has used it.
+        let jarvis = AppSide()
+        try jarvis.keys.adopt(environment: environment)
+        #expect(await look(jarvis, port) == .ready)
+        let kept = try #require(try inRunner.read(ProvisionedRunnerKeySource.secretKey))
+        slow.latch.release()
+        // One connection was let go when the next one came, the other when Jarvis was done.
+        try await eventually("both connections are over") { journal.all.filter { $0.hasPrefix("closed") }.count == 2 }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(try inRunner.read(ProvisionedRunnerKeySource.secretKey) == kept)
+        #expect(await look(jarvis, port) == .ready)
+    }
+
+    /// It never looked, so a touch on "Open Jarvis" started it again, with whatever ran in it.
+    @Test("a Jarvis whose tasks use the other runner shows its own that it has the key, and is not started again")
+    func otherRunnerChosen() async throws {
+        let app = AppSide()
+        let journal = Journal()
+        let port = FakePort(journal)
+        let time = SleepingClock()
+        let client = Mutex<JarvisRunnerClient?>(nil)
+        let opener = FakeOpener(journal, inFront: {
+            await RunnerWatch(probe: { _ = try await client.withLock { $0 }?.frontBundleId() }, sleep: time.sleep).showItself()
+        })
+        let host = RunnerHost(ids: ids, runningAs: ids.runner, runner: PlainRunner(), port: port, opener: opener, secrets: InMemorySecretStore(),
+                              random: GeneratorRandomSource(), onState: { _ in }, clock: time.clock, sleep: time.sleep)
+        let life = Task { await host.run() }
+        try await eventually("the runner serves") { await host.state == .serving }
+        try app.keys.adopt(environment: opener.environments.withLock { $0[0] })
+        client.withLock { $0 = app.client(port, time) }
+
+        await host.openJarvis()
+        #expect(journal.count("activate org.example.helper") == 1)
+        #expect(journal.count("launch org.example.helper") == 1, "Jarvis was started again although it has the key")
+        life.cancel()
+        await life.value
     }
 }
 
@@ -608,8 +1069,17 @@ struct RunnerReadinessTests {
         }
     }
 
-    private func look(_ connector: any RunnerConnector, key: Data? = key, connectTimeout: Duration = .seconds(5)) async -> RunnerReadiness {
-        let store = InMemorySecretStore()
+    /// A Keychain that refuses, as that of an app signed without the right to one does.
+    private struct Refusing: SecretStore {
+        struct Refused: Error {}
+        func read(_ key: String) throws -> String? { throw Refused() }
+        func write(_ key: String, _ value: String) throws { throw Refused() }
+        func delete(_ key: String) throws { throw Refused() }
+    }
+
+    private func look(
+        _ connector: any RunnerConnector, key: Data? = key, store: any SecretStore = InMemorySecretStore(), connectTimeout: Duration = .seconds(5)
+    ) async -> RunnerReadiness {
         if let key { try? store.write(ProvisionedRunnerKeySource.secretKey, key.base64EncodedString()) }
         let client = JarvisRunnerClient(
             connector: connector, keySource: ProvisionedRunnerKeySource(store: store), random: GeneratorRandomSource(),
@@ -626,6 +1096,9 @@ struct RunnerReadinessTests {
     func cases() async {
         #expect(await look(server()) == .ready)
         #expect(await look(server(), key: nil) == .neverStarted)
+        // It was "Not running" (the first run on iOS 27): the runner may well run, it has to give
+        // Jarvis a key.
+        #expect(await look(server(), store: Refusing()) == .neverStarted)
         #expect(await look(Nobody()) == .notRunning)
         #expect(await look(MuteConnector(), connectTimeout: .milliseconds(100)) == .silent)
         #expect(await look(HangsUp(), connectTimeout: .milliseconds(100)) == .busy)
@@ -732,6 +1205,20 @@ struct RunnerReadinessTests {
         task.cancel()
         await task.value
         #expect(seen.statuses.withLock { $0 } == [.notRunning, .notRunning, .notRunning, .ready])
+    }
+
+    @Test("for a Jarvis whose tasks use the other runner: looks until it has found its own, no longer than that waits", arguments: [
+        (3, 3), (1, 1), (100, 4),
+    ])
+    func showsItself(foundAt: Int, looks: Int) async {
+        let time = SleepingClock()
+        let seen = Seen()
+        await RunnerWatch(probe: {
+            let n = seen.looks.withLock { l -> Int in l += 1; return l }
+            if n < foundAt { throw JarvisRunnerError.unreachable("refused") }
+        }, sleep: time.sleep).showItself()
+        #expect(seen.looks.withLock { $0 } == looks)
+        #expect(time.slept.withLock { $0 } == Array(repeating: 3_000, count: looks - 1))
     }
 
     @Test("a look cut short by leaving the app reports nothing")

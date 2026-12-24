@@ -27,6 +27,8 @@
 //!   is all that can be checked. Another number of dots says nothing.
 //! - **Placeholders.** Some runners report an empty field's placeholder as its value; a
 //!   value equal to the placeholder is read as empty.
+//! - **Long texts.** iOS gives back only the beginning of a long value ([`READ_UNITS`]): a
+//!   reading that ends there has to be the beginning of what the field should hold.
 //! - **Unknown values.** A field that reports no value at all after typing cannot be
 //!   checked ([`TypedVerdict::Unverifiable`]): retyping on a guess could double the text.
 //!   Secure fields never expose their value, so the session never checks them (and never
@@ -37,6 +39,21 @@
 //! What to do about a mismatch is [`repair`]'s: text that stopped half-way is typed on from
 //! there, and only text whose end is wrong is deleted, back to where it is still right. What
 //! the field held before is never touched.
+
+/// The longest value iOS gives back, in UTF-16 units; the rest of a longer one is missing
+/// without a sign (measured by others on a phone: `docs/research/iphone/xcuitest-speed.md`).
+const READ_UNITS: usize = 512;
+
+/// Whether `value` may be only the beginning of what the field holds. One unit less than the
+/// limit counts too: half an emoji is left out.
+pub(crate) fn may_go_on(value: &str) -> bool {
+    (READ_UNITS - 1..=READ_UNITS).contains(&value.encode_utf16().count())
+}
+
+/// Whether `text` begins with `read`, a reading of a field that ends at the limit.
+pub(crate) fn begins_like(text: &str, read: &str) -> bool {
+    norm(text).starts_with(norm(read).trim_end_matches('\u{FFFD}'))
+}
 
 /// How a field's content differs from what was typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,8 +97,8 @@ pub enum TypedVerdict {
         /// that was unchanged), as the field shows it.
         found: String,
     },
-    /// The field reports no value (or only dots, and not as many as were typed), so nothing
-    /// can be said.
+    /// The field reports no value (or only dots, and not as many as were typed), or what was
+    /// typed is behind the part of it that can be read, so nothing can be said.
     Unverifiable,
 }
 
@@ -109,6 +126,14 @@ pub fn check_typed(
     let prior = norm(prior_raw);
     if cur == want || same_when_formatted(typed, after_raw) {
         return TypedVerdict::Match;
+    }
+    if may_go_on(after_raw) {
+        if cur == prior {
+            return TypedVerdict::Unverifiable;
+        }
+        if begins_like(&format!("{prior_raw}{typed}"), after_raw) {
+            return TypedVerdict::Match;
+        }
     }
     let (got, got_raw) = match cur.strip_prefix(prior.as_str()) {
         Some(rest) if !prior.is_empty() => {

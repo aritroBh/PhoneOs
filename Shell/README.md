@@ -316,15 +316,17 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `workflow-schedule.json`, so a relaunch catches up once); per workflow the latest fired UTC
   minute and the latest fired local slot (local date + minute, `LocalTime.localDay`) are kept,
   never pruned by age (only workflows that no longer exist are dropped): a fire whose local
-  slot already fired is refused (01:30 on the night the clocks go back, flying west), and a
-  clock that ran ahead and was set back cannot re-fire a minute. The window is real time: when
+  slot already fired is refused (01:30 on the night the clocks go back, flying west), and an
+  ordinary correction of the clock cannot re-fire a minute. A recorded minute more than an hour
+  ahead of now comes from a clock that was set wrong: it counts as fired up to now, and the
+  next run is not lost. The window is real time: when
   the clocks go forward inside it, it is widened on the wall clock by the skipped minutes, so a
   02:30 schedule on the spring-forward night fires once at the first check after the gap
   (03:00…03:14), never twice; minutes that ended before the
   workflow was saved are skipped; while something runs it waits for the next check. A workflow
   that something else starts in its minute (`heard` gets every start: an automation, a
   phrase, Run now, a paired device) has had that minute's run, and an automation that comes
-  just after the schedule started it is told so (`externalRefusal`). iOS does
+  within two minutes after the schedule started it is told so (`externalRefusal`). iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from
   a Shortcuts automation calling `RunJarvisWorkflowIntent`.
 - **`RemoteControlService`** (main actor) over `JarvisRemoteHub`: every hub call goes through
@@ -414,7 +416,7 @@ and removes it as soon as the question is resolved or the phone locks.
 `ApprovalPreview.make(prompt:target:frames:appActive:)` binds the picture to the pending
 confirmation and the open question, and shows the screenshot ("Screen when Jarvis asked") only
 under exactly the evaluated key, with the screen's aspect ratio (±2%) and the app active; else
-the wireframe ("Outline of the screen" / "Outline, less certain") or "No picture
+the wireframe ("Drawing of the screen" / "Drawing, less certain") or "No picture
 of this screen". Nothing of it reaches the encoded timeline, the history or a paired device
 (tested in `ApprovalPreviewTests`).
 
@@ -616,15 +618,20 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
     typing on the simulator ("Measured" in the summary).
 - Pictures of every screen: `ScreenGalleryUITests` walks through the lists in
   `ScreenGalleryScreens.swift` (one line per screen, sheet or state; `GalleryStep` explains the
-  steps) three times, at the normal text size, at the largest one, and with Bold Text and
-  Increase Contrast, and checks what is on each: Xcode's accessibility audit and the rules in
-  `ScreenChecks` (a name, 44 points, nothing past the edge or on top of something else).
-  Launch arguments put the app into states that are hard to reach (`GalleryStates`). The
-  `ios27` workflow runs it on a large iPhone with iOS 27 (artifact `gallery-<run>-large`), the
-  `gallery` workflow at the normal text size on an iPhone SE with iOS 26 (`gallery-<run>-small`).
-  Each artifact holds `contact-sheet.html` (all pictures on one page, opens anywhere),
-  `gallery/<screen>.<page>.<look>.png`, `gallery-checks.txt` and `gallery-reading.txt` (what
-  VoiceOver says on each screen, in its order).
+  steps) and pictures each in three looks: at the normal text size, at the largest one, and with
+  Bold Text and Increase Contrast. Test and app are two processes; they agree by signals
+  (`GallerySignal`, `GalleryRemote`), so the app changes its look and scrolls while it runs and
+  is started once per line, not once per look. Launch arguments put the app into states that are
+  hard to reach (`GalleryStates`).
+  What is on each picture is checked: Xcode's accessibility audit and the rules in
+  `ScreenChecks` (a name, 44 points, nothing past the edge, on something else or behind the tab
+  bar). A finding fails the test; `ScreenChecks.accepted` lists the few that are right as they
+  are, with the reason.
+  The `ios27` workflow runs it on a large iPhone with iOS 27 (artifact `gallery-<run>-large`), the
+  `gallery` workflow a short list (`onSmallPhone`) on an iPhone SE with iOS 26
+  (`gallery-<run>-small`). Each artifact holds `contact-sheet.html` (all pictures on one page,
+  opens anywhere), `gallery/<screen>.<page>.<look>.png`, `gallery-checks.txt` and
+  `gallery-reading.txt` (what VoiceOver says on each screen, in its order).
 - A run that starts while a sheet is open (a schedule, a paired device, Siri, "Hey Jarvis"): iOS
   shows the run view only when the sheet is gone. `.runBehindSheet()` on the sheet's content puts a
   bar with Stop at its foot and brings Jarvis's questions up over it.
@@ -634,7 +641,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   tested in `ScreenDecisionTests` and `ListsForScreensTests`.
 - Colours, their contrast and the text sizes: `Palette` (JarvisKit; `PaletteTests` computes
   4.5:1 for text and 3:1 for icons and edges) and `Theme` (text styles only, so all text
-  follows the phone's setting). The app icon is drawn by `design/icon.py`.
+  follows the phone's setting; `SourceRulesTests` finds a font or a colour of its own in a
+  screen). The app icon is drawn by `design/icon.py`.
 - Texts for the owner: `OwnerText` (counts, durations, how a run ended), `FormProblem` (why a
   form was refused) and `RemoteAuditText`. The core and the libraries keep their own words for
   logs and paired devices; these turn them into sentences for the person holding the phone.

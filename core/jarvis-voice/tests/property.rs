@@ -34,7 +34,9 @@
 //!   streams whose every transcript was heard in the stop context. Right after the wake-word
 //!   engine heard the wake phrase there (the recogniser runs in Idle), a stop phrase at the
 //!   start of the transcript is one with the wake phrase before it.
-//! - One stop acts once: after a stop, the same words again on that stream stop nothing.
+//! - One stop acts once: after a stop, the same words again on that stream stop nothing. Once
+//!   its text has become another one (the recogniser started it over after a pause), they are
+//!   words said again.
 //!
 //! Task events travel as the shell sends them: most with the latest request's id (the task
 //! the shell started for it), others with none (a task started elsewhere) or a wrong id.
@@ -268,6 +270,8 @@ struct Model {
     interrupted: bool,
     /// The current listening stream heard a transcript outside a stop context.
     stream_dirty: bool,
+    /// When the words of the current stream's partials last changed.
+    stream_at: u64,
     /// The words that made the current stream's latest stop, once one acted.
     stream_stop_words: Option<Vec<String>>,
     /// The current stream's latest partial words.
@@ -419,14 +423,24 @@ fn random_sequences_keep_every_safety_property() {
                     not_active_heard += 1;
                 }
                 if stop_context && !model.stream_dirty {
-                    let words = &u.words;
+                    // A final without words says only that the utterance is over: its words
+                    // are those of the last partial. (Before: it had none, and a "Jarvis,
+                    // stop" heard just before it was lost.)
+                    let words = if *is_final && u.words.is_empty() {
+                        &model.stream_partial
+                    } else {
+                        &u.words
+                    };
                     let wake_stop =
                         wake_then_stop(words).is_some() || (window && stop_follows(words));
                     let only = only_stop_words(words);
-                    let repeated = model
-                        .stream_stop_words
-                        .as_ref()
-                        .is_some_and(|w| w.len() >= words.len() && w.starts_with(words));
+                    // Before: also a part of them however late, and whatever was heard in
+                    // between. That was the defect: after one stop, "Jarvis, stop" said again
+                    // to a recogniser that starts its text over was never heard.
+                    let repeated = model.stream_stop_words.as_ref().is_some_and(|w| {
+                        w == words
+                            || (w.starts_with(words) && now.saturating_sub(model.stream_at) < 1_000)
+                    });
                     if repeated {
                         repeats += 1;
                         assert!(!stopped, "{ctx}: one stop acted twice: {out:?}");
@@ -459,7 +473,19 @@ fn random_sequences_keep_every_safety_property() {
                 model.stream_stop_words = Some(words);
             }
             if let Some((u, false)) = &heard {
-                model.stream_partial = u.words.clone();
+                if !u.words.is_empty() {
+                    let started_over = model
+                        .stream_stop_words
+                        .as_ref()
+                        .is_some_and(|w| !u.words.starts_with(w) && !w.starts_with(&u.words));
+                    if started_over && !stopped {
+                        model.stream_stop_words = None;
+                    }
+                    if model.stream_partial != u.words {
+                        model.stream_at = now;
+                    }
+                    model.stream_partial = u.words.clone();
+                }
             }
             // A stop context that began or ended over a stream that heard something: what it
             // heard is read for the next context (never read as its stop).
