@@ -137,7 +137,7 @@ def rustup(args):
 
 
 def xcrun(args):
-    if args[0] in ("llvm-objdump", "nm"):
+    if args[0] == "llvm-objdump":
         for line in read(args[-1]).splitlines():
             if line.startswith("has "):
                 print("0:\t" + line[4:])

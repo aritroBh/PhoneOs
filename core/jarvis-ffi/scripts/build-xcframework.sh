@@ -162,6 +162,7 @@ build_lib() {
     cargo rustc -p jarvis-ffi --lib --release --no-default-features ${features[@]+"${features[@]}"} \
     --target "$1" --crate-type staticlib >&2
   [ -f "$(lib_path "$1")" ] || die "$(lib_path "$1") was not built"
+  if [ ${#features[@]} -gt 0 ]; then log_options "$1"; fi
   log "$1: $(du -h "$(lib_path "$1")" | cut -f1 | tr -d ' ')"
 }
 
@@ -190,12 +191,22 @@ check_speed() {
   case "$found" in
     0\ * | *\ 0) die "the phone's library was built without them (wanted: $phone_arch)" ;;
   esac
-  # Accelerate's name for it carries a suffix (new interface, 64-bit sizes).
-  xcrun nm -u "$1" 2>/dev/null | awk '/cblas_sgemm/ { found = 1 } END { exit !found }' \
+  # The names a library calls and defines stand in it as plain text. (nm gives up on archives
+  # with parts it cannot read.)
+  LC_ALL=C grep -q cblas_sgemm "$1" \
     || die "the phone's library does not call Accelerate (cblas_sgemm)"
-  if xcrun nm "$1" 2>/dev/null | awk '/ggml_backend_metal/ { found = 1 } END { exit !found }'; then
+  if LC_ALL=C grep -q ggml_backend_metal "$1"; then
     die "the phone's library has llama.cpp's Metal code: iOS refuses GPU work in the background"
   fi
+}
+# Logs what CMake decided for target $1: the first thing to look at when a check fails.
+log_options() {
+  local cache
+  for cache in "$target_dir/$1"/release/build/llama-cpp-sys-2*/out/build/CMakeCache.txt \
+    "$target_dir/$1"/release/build/llama-cpp-sys-2*/*/out/build/CMakeCache.txt; do
+    [ -f "$cache" ] || continue
+    log "$1: $(grep -E '^(GGML_(BLAS|BLAS_VENDOR|ACCELERATE|METAL|CPU_KLEIDIAI|CPU_ARM_ARCH)|CMAKE_PROJECT_INCLUDE|BLAS_Accelerate_LIBRARY):' "$cache" | sed 's/:[A-Z]*=/=/' | tr '\n' ' ')"
+  done
 }
 for slice in "${slices[@]}"; do
   case "$slice" in

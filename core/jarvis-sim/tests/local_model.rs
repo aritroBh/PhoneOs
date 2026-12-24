@@ -8,7 +8,7 @@
     clippy::indexing_slicing
 )]
 
-use jarvis_agent::parse_model_output;
+use jarvis_agent::{parse_model_output, ParseError};
 use jarvis_sim::cli::main_with;
 use serde_json::Value;
 
@@ -73,8 +73,8 @@ const SYSTEM_PROMPT: u64 = 500;
 
 /// Three scripted tasks with a real model, through everything there is but the phone: the
 /// session's prompts, the engine, the grammar, the parser. A model this small may fail a task;
-/// what must hold is that each reply parses, that nothing evaluates the system prompt twice,
-/// and that nothing aborts.
+/// what must hold is that each reply has the form the parser reads, that nothing evaluates the
+/// system prompt twice, and that nothing aborts.
 ///
 /// ```text
 /// JARVIS_LLM_MODELS=DIR cargo test --release -p jarvis-sim --features jarvis-llm/llama \
@@ -121,7 +121,12 @@ fn three_tasks_through_the_engine() {
             for (step, (call, reply)) in calls.iter().zip(replies).enumerate() {
                 let reply = reply.as_str().unwrap();
                 println!("  {call} {reply}");
-                parse_model_output(reply).unwrap_or_else(|e| panic!("{e}: {reply}"));
+                // A text copied from the prompt's example ("text":"<text>") has the right form;
+                // no grammar can keep a model from writing it, and the parser refuses it.
+                match parse_model_output(reply) {
+                    Ok(_) | Err(ParseError::Placeholder { .. }) => {}
+                    Err(e) => panic!("{e}: {reply}"),
+                }
                 let count = |what: &str| call[what].as_u64().unwrap();
                 let reused = count("prompt_tokens") - count("evaluated_tokens");
                 if step == 0 {
