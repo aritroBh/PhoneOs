@@ -585,6 +585,7 @@ name = "jarvis-llm"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "libc",
  "llama-cpp-sys-2",
  "rustix",
  "thiserror",

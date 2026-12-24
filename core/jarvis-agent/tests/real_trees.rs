@@ -33,7 +33,7 @@ use common::*;
 use jarvis_memory::MemoryStore;
 use jarvis_observe::{compact_view, render, CompactView, UNPLACED_MARKER};
 use jarvis_proto::{
-    Action, AppInfo, CompactScreen, Direction, ParamKind, Policy, RiskCategory, Role,
+    Action, AppInfo, CompactScreen, Direction, ParamKind, Policy, Rect, RiskCategory, Role,
     RunnerCommand, Screen, Tier, ToolParam, ToolSpec, UiNode,
 };
 use jarvis_safety::{
@@ -54,6 +54,8 @@ const EDIT_MENU: &str = include_str!("fixtures/ios26_probes/edit_menu.txt");
 const CONTEXT_MENU: &str = include_str!("fixtures/ios26_probes/context_menu.txt");
 const HOME_ICON_MENU: &str = include_str!("fixtures/ios26_probes/home_icon_menu.txt");
 const SHARE_SHEET: &str = include_str!("fixtures/ios26_probes/share_sheet.txt");
+const SETTINGS_GENERAL: &str =
+    include_str!("../../jarvis-observe/tests/fixtures/ios26/settings_general.txt");
 const SAFARI_VC: &str = include_str!("fixtures/ios26_probes/safari_view_controller.txt");
 const BANNER_FRONT: &str = include_str!("fixtures/ios26_probes/banner_front_settings.txt");
 const BANNER_HOME: &str = include_str!("fixtures/ios26_probes/banner_springboard.txt");
@@ -516,6 +518,81 @@ fn the_real_share_sheet_is_recognised_by_its_identifiers() {
     });
     let vn = compact_view(&none);
     assert!(!places_of(&none, &vn).share_sheet());
+}
+
+/// Settings › General. The simulator has no AirDrop, so its row is added where a phone has it.
+fn settings_general(with_airdrop_row: bool) -> Screen {
+    let mut s = parse(SETTINGS_GENERAL);
+    if with_airdrop_row {
+        edit(&mut s.root, &mut |n| {
+            if n.role == Role::Cell && n.label.as_deref() == Some("Dictionary") {
+                n.label = Some("AirDrop".into());
+                n.identifier = Some("AIRDROP".into());
+            }
+        });
+    }
+    s
+}
+
+/// Apple's introduction on Settings › General names AirDrop ("… CarPlay, AirDrop, and more."),
+/// and on a phone a row of it is called so: a setting, not a share sheet. Every row and Back
+/// asked "[SendMessage] Tap "About" in Settings", in the middle of the first task a new owner
+/// starts (fails on the old code).
+#[test]
+fn settings_general_is_not_a_share_sheet() {
+    for with_airdrop_row in [false, true] {
+        let s = settings_general(with_airdrop_row);
+        let v = compact_view(&s);
+        assert!(!places_of(&s, &v).share_sheet());
+        for label in ["Settings", "About", "Keyboard", "Language & Region"] {
+            let d = decide(&default_policy(), &tap(&v.screen, label), &s);
+            assert!(
+                matches!(d, Decision::Allow),
+                "{label} (AirDrop row: {with_airdrop_row}): {d:?}"
+            );
+        }
+    }
+}
+
+/// A share sheet over the same page still is one: every press on it asks, phone only,
+/// with the raw tree and from the list alone.
+#[test]
+fn a_share_sheet_over_settings_still_asks() {
+    let mut s = settings_general(true);
+    let rows = [
+        ("AirDrop", 420.0),
+        ("Mallory\u{2019}s iPhone", 520.0),
+        ("Copy", 620.0),
+    ];
+    s.root.children.push(
+        UiNode::new(Role::Sheet, Rect::new(0.0, 400.0, 440.0, 556.0)).with_children(
+            rows.iter()
+                .map(|(label, y)| {
+                    UiNode::new(Role::Cell, Rect::new(16.0, *y, 408.0, 60.0)).with_label(*label)
+                })
+                .collect(),
+        ),
+    );
+    let v = compact_view(&s);
+    assert!(places_of(&s, &v).share_sheet());
+    for (label, _) in rows {
+        let on_sheet = v
+            .screen
+            .elements
+            .iter()
+            .rfind(|e| e.label == label)
+            .unwrap();
+        let press = Action::Tap {
+            element: on_sheet.index,
+        };
+        for policy in [relaxed(), default_policy()] {
+            let d = decide(&policy, &press, &s);
+            assert!(asks_phone_only(&d), "{label}: {d:?}");
+        }
+        assert!(jarvis_safety::share_sheet_control(
+            &press, &v.screen, None, None
+        ));
+    }
 }
 
 /// The rows' frames are local to the remote container ("Reminders" at `{24, 107}` while the

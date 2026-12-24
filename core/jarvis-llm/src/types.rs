@@ -201,6 +201,10 @@ pub struct Reply {
     pub reply_ms: u64,
     /// Milliseconds waited in both because of a [`CpuLimit`].
     pub waited_ms: u64,
+    /// How often the process had to wait for storage meanwhile because a page was not in
+    /// memory. Hundreds in every reply mean that the system takes the mapped weights away
+    /// because memory is short; a model is then many times slower.
+    pub page_reads: u64,
     /// Why the reply ended.
     pub stop: Stop,
 }
