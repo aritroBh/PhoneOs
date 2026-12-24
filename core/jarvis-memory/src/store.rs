@@ -216,9 +216,7 @@ impl FlowStore {
     fn from_flows(flows: Vec<Flow>) -> Self {
         let mut flows: Vec<Flow> = flows
             .into_iter()
-            .filter(|f| {
-                !f.intent_key.is_empty() && !f.steps.is_empty() && f.steps.len() <= MAX_STEPS
-            })
+            .filter(|f| !f.steps.is_empty() && f.steps.len() <= MAX_STEPS)
             .map(|mut f| {
                 f.intent_key = renormalize_key(&f.intent_key);
                 f.id = flow_id(&f.intent_key, &f.app_bundle_id);
@@ -227,6 +225,8 @@ impl FlowStore {
                 }
                 f
             })
+            // Only now: a key of spaces is empty once it is normalised.
+            .filter(|f| !f.intent_key.is_empty())
             .collect();
         flows.sort_by(|a, b| a.id.cmp(&b.id).then(b.last_used_ms.cmp(&a.last_used_ms)));
         flows.dedup_by(|b, a| a.id == b.id);
