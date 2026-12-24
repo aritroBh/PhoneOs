@@ -36,6 +36,8 @@ public struct RunnerCheck: ReadinessCheck {
                         SetupAction("Open the runner again", .page(.runner)))
         case .otherBuild:
             .needsOwner("The runner and Jarvis are from different versions.", SetupAction("Install both again", .page(.installation)))
+        case .notAllowed:
+            .needsOwner("The iPhone has stopped the runner.", SetupAction("Start the runner again", .page(.runner)))
         case .failing:
             .needsOwner("The runner is there, but something is wrong with it.", SetupAction("Open the runner again", .page(.runner)))
         }

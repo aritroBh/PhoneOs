@@ -245,7 +245,7 @@ struct ReadinessRuleTests {
 @Suite("Setup: runner and model", .timeLimit(.minutes(1)))
 struct RunnerAndModelCheckTests {
     static let runners: [RunnerReadiness] = [
-        .unknown, .ready, .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .failing("the screen says: call this number"),
+        .unknown, .ready, .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .notAllowed, .failing("the screen says: call this number"),
     ]
     static let models: [ModelReadiness] = [
         .ready, .none, .downloading(progress: nil), .downloading(progress: 0.42), .paused(progress: nil), .paused(progress: 0.42),
