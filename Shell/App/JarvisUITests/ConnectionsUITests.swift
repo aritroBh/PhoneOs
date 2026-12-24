@@ -1,115 +1,28 @@
 import XCTest
 
-/// Connections: what Jarvis may do without the screen. In playground mode with a phone in
-/// memory (`NativeToolsDemo`): iOS asks nothing, says yes to every group but Contacts, and
-/// nothing of the simulator's is read or changed.
-final class ConnectionsUITests: QATestCase {
-    @MainActor
-    private func launch(_ arguments: [String] = []) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments = ["-jarvis-playground", "-jarvis-reset"] + arguments
-        app.launch()
-        return app
-    }
-
-    @MainActor
-    private func openTab(_ title: String, in app: XCUIApplication) {
-        let inBar = app.tabBars.buttons[title]
-        (inBar.waitForExistence(timeout: 5) ? inBar : app.buttons[title].firstMatch).tap()
-    }
-
-    @MainActor
-    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
-    }
-
-    /// Scrolls until `element` can be touched (the screen is about three pages long).
-    @MainActor
-    private func bringIntoReach(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<10 where !element.isHittable {
-            if element.frame.midY < app.frame.midY { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
-        }
-    }
-
-    @MainActor
-    private func tap(_ identifier: String, in app: XCUIApplication, line: UInt = #line) {
-        let button = app.buttons[identifier].firstMatch
-        require(button, identifier, in: app, line: line)
-        bringIntoReach(button, in: app)
-        button.tap()
-    }
-
-    @MainActor
-    private func openConnections(in app: XCUIApplication) {
-        openTab("Control", in: app)
-        tap("control.connections", in: app)
-        require(app.staticTexts["connections.title"], "the Connections screen", in: app)
-    }
-
-    /// Touches the switch of `group` and waits until it stands at `wanted` ("1" is on).
-    @MainActor
-    private func turn(_ group: String, to wanted: String, in app: XCUIApplication, line: UInt = #line) {
-        let toggle = app.switches["connections.\(group)"].firstMatch
-        require(toggle, "the switch of \(group)", in: app, line: line)
-        bringIntoReach(toggle, in: app)
-        // The switch stands at the row's right end; a touch on its name does not move it.
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        let there = app.switches.matching(NSPredicate(format: "identifier == %@ AND value == %@", "connections.\(group)", wanted)).firstMatch
-        require(there, "\(group) at \(wanted)", in: app, line: line)
-    }
-
-    @MainActor
-    private func ask(_ task: String, in app: XCUIApplication) {
-        openTab("Ask", in: app)
-        let composer = app.textFields["ask.composer"]
-        require(composer, "the composer", in: app)
-        composer.tap()
-        composer.typeText(task)
-        app.buttons["ask.send"].tap()
-    }
-
-    /// Approves the question whose title contains `text`.
-    @MainActor
-    private func approve(_ text: String, in app: XCUIApplication, line: UInt = #line) {
-        let title = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "confirm.title", text)).firstMatch
-        require(title, "the question \"\(text)\"", timeout: 30, in: app, line: line)
-        app.buttons["confirm.approve"].tap()
-    }
-
-    /// Waits for the end of the run and returns what it says.
-    @MainActor
-    private func result(in app: XCUIApplication, line: UInt = #line) -> String {
-        let result = element("run.result", in: app)
-        require(result, "the run's result", timeout: 30, in: app, line: line)
-        return result.label
-    }
-
-    /// Nothing is on at first. Calendar is turned on, and the task is one call to it: the owner
-    /// is asked about the event, then about working in Calendar at all.
+/// Connections: what Jarvis may do without the screen. With a phone in memory
+/// (`NativeToolsDemo`): iOS asks nothing, says yes to every group but Contacts, and nothing of
+/// the simulator's is read or changed.
+final class ConnectionsUITests: ConnectionsTestCase {
+    /// Nothing is on at first. With Calendar on the task is one call to it: the owner is asked
+    /// about the event, then about working in Calendar at all.
     @MainActor
     func testAnEventIsAddedOnceCalendarIsOn() {
         let app = launch()
+        let before = run("Add dinner with Sam on Friday at 7", in: app)
+        XCTAssertFalse(before.said.contains("Added to the calendar"), before.said)
+        XCTAssertEqual(before.asked, [], "a tool that is off was asked about")
+
         openConnections(in: app)
         for group in ["calendar", "reminders", "contacts", "alarms", "music", "location", "device", "shortcuts"] {
-            XCTAssertEqual(app.switches["connections.\(group)"].firstMatch.value as? String, "0", "\(group) is on before anyone touched it")
+            XCTAssertEqual(switchOf(group, in: app).value as? String, "0", "\(group) is on before anyone touched it")
         }
-        turn("calendar", to: "1", in: app)
+        touchSwitch("calendar", in: app)
+        waitForSwitch("calendar", at: "1", in: app)
 
-        ask("Add dinner with Sam on Friday at 7", in: app)
-        approve("Add this event to your calendar?", in: app)
-        approve("Calendar", in: app)
-        let said = result(in: app)
-        XCTAssertTrue(said.contains("Added to the calendar") && said.contains("Dinner with Sam"), said)
-    }
-
-    /// With the group off the same task finds no tool, and nobody is asked anything.
-    @MainActor
-    func testWithCalendarOffThereIsNoTool() {
-        let app = launch()
-        ask("Add dinner with Sam on Friday at 7", in: app)
-        let said = result(in: app)
-        XCTAssertFalse(said.contains("Added to the calendar"), said)
-        XCTAssertFalse(app.buttons["confirm.approve"].exists, "a question came up")
+        let after = run("Add dinner with Sam on Friday at 7", in: app)
+        XCTAssertTrue(after.said.contains("Added to the calendar") && after.said.contains("Dinner with Sam"), after.said)
+        XCTAssertEqual(after.asked, ["Add this event to your calendar?", "Let Jarvis act in Calendar?"])
     }
 
     /// iOS says no: the switch goes back, with the reason and the way to Settings.
@@ -117,14 +30,11 @@ final class ConnectionsUITests: QATestCase {
     func testARefusedPermissionLeavesTheSwitchOff() {
         let app = launch()
         openConnections(in: app)
-        let toggle = app.switches["connections.contacts"].firstMatch
-        require(toggle, "the switch of Contacts", in: app)
-        bringIntoReach(toggle, in: app)
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        touchSwitch("contacts", in: app)
         let notice = element("connections.contacts.notice", in: app)
         require(notice, "why Contacts stays off", in: app)
         XCTAssertTrue(notice.label.contains("Allow it in Settings"), notice.label)
-        XCTAssertEqual(app.switches["connections.contacts"].firstMatch.value as? String, "0")
+        XCTAssertEqual(switchOf("contacts", in: app).value as? String, "0")
         require(app.buttons["connections.contacts.settings"], "the way to Settings", in: app)
     }
 
@@ -137,20 +47,22 @@ final class ConnectionsUITests: QATestCase {
         let taken = element("connections.reminders.notice", in: app)
         require(taken, "what is wrong with Reminders", in: app)
         XCTAssertTrue(taken.label.contains("Switched off for Jarvis in Settings"), taken.label)
-        XCTAssertEqual(app.switches["connections.reminders"].firstMatch.value as? String, "1")
+        XCTAssertEqual(switchOf("reminders", in: app).value as? String, "1")
         XCTAssertFalse(element("connections.calendar.notice", in: app).exists, "Calendar is allowed and says something is wrong")
 
         tap("connections.location.askAgain", in: app)
         XCTAssertTrue(element("connections.location.notice", in: app).waitForNonExistence(timeout: 10), "Location still says that iOS wants to ask")
     }
 
-    /// A Shortcut is added to the list, tried once, and run by a task after one question. One
-    /// that is not on the list does not exist for Jarvis.
+    /// A Shortcut is added to the list, tried once, and run by a task after one question; its
+    /// answer comes back through iOS, by the link of that run. One that is not on the list does
+    /// not exist for Jarvis.
     @MainActor
     func testOnlyAListedShortcutRuns() {
         let app = launch()
         openConnections(in: app)
-        turn("shortcuts", to: "1", in: app)
+        touchSwitch("shortcuts", in: app)
+        waitForSwitch("shortcuts", at: "1", in: app)
         tap("connections.addShortcut", in: app)
         let name = app.textFields["shortcut.edit.name"]
         require(name, "the field for the name", in: app)
@@ -165,14 +77,46 @@ final class ConnectionsUITests: QATestCase {
         require(row, "the Shortcut in the list", in: app)
         XCTAssertTrue(row.label.contains("Log water") && row.label.contains("Asks every time"), row.label)
 
-        ask("Run my Movie night shortcut", in: app)
-        let refused = result(in: app)
-        XCTAssertFalse(refused.contains("ran"), refused)
-        XCTAssertFalse(app.buttons["confirm.approve"].exists, "a Shortcut that is not listed was asked about")
-        app.buttons["run.newTask"].tap()
+        let refused = run("Run my Movie night shortcut", in: app)
+        XCTAssertFalse(refused.said.contains("Its answer"), refused.said)
+        XCTAssertEqual(refused.asked, [], "a Shortcut that is not listed was asked about")
+        let listed = run("Run my Log water shortcut", in: app)
+        XCTAssertTrue(listed.said.contains("Its answer: 250 ml"), listed.said)
+        XCTAssertEqual(listed.asked, ["Run the Shortcut “Log water”?"])
+    }
 
-        ask("Run my Log water shortcut", in: app)
-        approve("Run the Shortcut “Log water”?", in: app)
-        XCTAssertTrue(result(in: app).contains("Its answer: 250 ml"), result(in: app))
+    /// Links that another app could open, in the scheme Jarvis registers: none of them starts
+    /// anything.
+    @MainActor
+    func testALinkFromOutsideDoesNothing() {
+        let app = launch()
+        require(app.textFields["ask.composer"], "the composer", in: app)
+        let token = String(repeating: "0123456789abcdef", count: 4)
+        for link in ["jarvis-return://shortcut/\(token)/ran?result=done", "jarvis-return://ask?task=Turn%20off%20Wi-Fi", "jarvis-return://type"] {
+            XCUIDevice.shared.press(.home)
+            XCUIDevice.shared.system.open(URL(string: link)!)
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "\(link) did not bring Jarvis to the front")
+            XCTAssertFalse(element("run.status", in: app).waitForExistence(timeout: 3), "\(link) started something")
+            XCTAssertFalse(app.buttons["confirm.approve"].exists, "\(link) brought a question up")
+            XCTAssertTrue(app.textFields["ask.composer"].isHittable, "\(link) changed the screen")
+        }
+    }
+
+    /// Alarms Jarvis set are listed under their switch, where the owner can cancel them.
+    @MainActor
+    func testTheOwnerCancelsAnAlarmOfJarvis() {
+        let app = launch()
+        openConnections(in: app)
+        touchSwitch("alarms", in: app)
+        waitForSwitch("alarms", at: "1", in: app)
+        let set = run("Call timer_set: length=00:45:00; title=Bread", in: app)
+        XCTAssertTrue(set.said.contains("Timer started: 45 minutes"), set.said)
+
+        openConnections(in: app)
+        let alarm = element("connections.alarm.0", in: app)
+        require(alarm, "the timer in the list", in: app)
+        XCTAssertTrue(alarm.label.contains("Bread") && alarm.label.contains("Timer, rings on"), alarm.label)
+        tap("connections.alarm.0.cancel", in: app)
+        XCTAssertTrue(alarm.waitForNonExistence(timeout: 10), "the timer is still listed")
     }
 }

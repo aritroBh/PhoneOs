@@ -5,7 +5,7 @@ import AppIntents
 import CoreLocation
 @preconcurrency import EventKit
 import Foundation
-import MapKit
+@preconcurrency import MapKit
 @preconcurrency import MediaPlayer
 import SwiftUI
 import UIKit
@@ -330,31 +330,50 @@ private struct PhoneContacts: ContactsPort {
 
 // MARK: - Alarms
 
-/// Jarvis's own alarms, which iOS rings and shows like those of Clock.
+/// Jarvis's own alarms and timers, which iOS rings and shows like those of Clock.
 private struct PhoneAlarms: AlarmsPort {
-    /// iOS wants a type for what an alarm carries along; Jarvis's carry nothing.
-    private struct Nothing: AlarmMetadata {}
+    private typealias Configuration = AlarmManager.AlarmConfiguration<JarvisTimer>
 
     private static let weekdays: [Locale.Weekday] = [.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
 
+    /// The extension that draws a countdown is part of this installation. Some ways of installing
+    /// leave extensions out, and without it iOS may drop a timer that has a countdown before it
+    /// rings: such a timer is then an alarm at the moment it ends.
+    private static let drawsCountdowns: Bool = {
+        guard let folder = Bundle.main.builtInPlugInsURL else { return false }
+        return FileManager.default.fileExists(atPath: folder.appendingPathComponent("JarvisActivity.appex").path)
+    }()
+
     func schedule(id: UUID, title: String, when: AlarmWhen) async throws {
         try PhoneRefusal.unless(PhonePermissions.alarms, "alarms")
-        let schedule: Alarm.Schedule = switch when {
-        case .once(let moment):
-            .fixed(moment)
-        case .weekly(let hour, let minute, let days):
-            .relative(.init(time: .init(hour: hour, minute: minute), repeats: .weekly(days.sorted().map { Self.weekdays[$0] })))
-        }
-        let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: Self.alert(title)), metadata: Nothing(), tintColor: .orange)
         do {
-            _ = try await AlarmManager.shared.schedule(id: id, configuration: AlarmManager.AlarmConfiguration<Nothing>.alarm(
-                schedule: schedule, attributes: attributes, stopIntent: nil, secondaryIntent: nil, sound: .default
-            ))
+            _ = try await AlarmManager.shared.schedule(id: id, configuration: Self.configuration(title, when))
         } catch AlarmManager.AlarmError.maximumLimitReached {
             throw PhoneRefusal("iOS takes no more alarms from Jarvis; cancel one first")
         } catch {
             throw PhoneRefusal(error.localizedDescription)
         }
+    }
+
+    private static func configuration(_ title: String, _ when: AlarmWhen) -> Configuration {
+        let schedule: Alarm.Schedule
+        switch when {
+        case .after(let seconds) where drawsCountdowns:
+            // No pause: Jarvis says when it rings, and that has to stay true.
+            let presentation = AlarmPresentation(alert: alert(title), countdown: AlarmPresentation.Countdown(title: "Jarvis timer"))
+            return .timer(duration: TimeInterval(seconds), attributes: attributes(presentation), stopIntent: nil, secondaryIntent: nil, sound: .default)
+        case .after(let seconds):
+            schedule = .fixed(Date(timeIntervalSinceNow: TimeInterval(seconds)))
+        case .once(let moment):
+            schedule = .fixed(moment)
+        case .weekly(let hour, let minute, let days):
+            schedule = .relative(.init(time: .init(hour: hour, minute: minute), repeats: .weekly(days.sorted().map { weekdays[$0] })))
+        }
+        return .alarm(schedule: schedule, attributes: attributes(AlarmPresentation(alert: alert(title))), stopIntent: nil, secondaryIntent: nil, sound: .default)
+    }
+
+    private static func attributes(_ presentation: AlarmPresentation) -> AlarmAttributes<JarvisTimer> {
+        AlarmAttributes(presentation: presentation, metadata: JarvisTimer(), tintColor: .orange)
     }
 
     /// The title and a stop button; from iOS 26.1 on the button is iOS's own.
