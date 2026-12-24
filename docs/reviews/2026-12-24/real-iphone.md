@@ -5,7 +5,7 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | Id | Severity | What | State |
 |---|---|---|---|
 | IPH-1 | high | iOS ends Jarvis when the model computes without pauses: the engine has no limiter | open, engine |
-| IPH-2 | medium | The runner does not start or come back: "Enable UI Automation" and closing iPhone Mirroring are missing from the first steps | open, install, setup |
+| IPH-2 | medium | The runner does not start or come back: "Enable UI Automation" and closing iPhone Mirroring are missing from the first steps | in Jarvis fixed in `25a81c8`; open: `docs/INSTALL.md`, install |
 | IPH-3 | high | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | open, runner |
 | IPH-4 | high | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | open, runner |
 | IPH-5 | high | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | open, runner |
@@ -14,7 +14,7 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-8 | medium | Typed text arrives incomplete and is reported as typed: first character alone, then the rest, else the visible keys | open, typing, runner |
 | IPH-9 | medium | The silent sound stops (call, alarm, Siri, headphones) and iOS suspends Jarvis five seconds later | open, background |
 | IPH-10 | high | iOS 27 keeps counting the memory of an unloaded model: every reload adds up to 500 MB | open, engine |
-| IPH-11 | low | A blocked Apple ID or a runner that is refused: offer the backup with the reminder on day 5 | open, install, backup |
+| IPH-11 | low | A blocked Apple ID or a runner that is refused: offer the backup with the reminder on day 5 | fixed in `25a81c8` |
 | IPH-12 | medium | The runner can be wrong about the app in front for seconds: ask what lies at the point of the tap | open, runner |
 | IPH-13 | medium | The Live Activity stands still while Jarvis works: only a running clock and Stop, questions as notifications | open, background |
 | IPH-14 | medium | The microphone cannot be opened again behind another app: keep its engine running between two listens | open, wake word, voice |
