@@ -6,7 +6,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 |---|---|---|---|
 | UI-1 | high | Every refresh parses the whole memory once per finished task and per learned flow, on the main thread: the app freezes for seconds, and longer with every week of use | fixed in `c6d4917`, as APP-2 |
 | UI-2 | high | A second tap on Stop starts the task again: Run again appears under the finger | in work (screens) |
-| UI-3 | medium | On the controller, Approve answers whatever question is current when the tap lands, so a second question can be approved unread | in work (screens) |
+| UI-3 | medium | On the controller, Approve answers whatever question is current when the tap lands, so a second question can be approved unread | fixed in b35202c |
 | UI-4 | medium | A run that starts while a sheet is open is invisible: no run view, no question, no Stop | reported |
 | UI-5 | medium | The owner's correction of a heard request is silently replaced by the misheard words after leaving Ask | in work (screens) |
 | UI-6 | medium | A swipe down closes the skill and workflow editors and throws away everything typed | in work (screens) |
@@ -20,8 +20,8 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | UI-14 | low | A workflow that starts while a finished run's result is still open is shown as a plain run with New task and Run again | fixed in dea7dee, as WF-1 |
 | UI-15 | low | The workflow's yes/no sheet has one fixed height and no scrolling: a long question hides its beginning and then its buttons | in work (screens) |
 | UI-16 | low | Run now on a skill's page does nothing and says nothing when the start is refused | in work (screens) |
-| UI-17 | low | After Forget on the controller screen the list of phones on this Wi-Fi stays empty until the screen is opened again | in work (screens) |
-| UI-18 | low | An unused pairing code that ran out is reported as Done when another device is already paired | in work (screens) |
+| UI-17 | low | After Forget on the controller screen the list of phones on this Wi-Fi stays empty until the screen is opened again | fixed in b35202c |
+| UI-18 | low | An unused pairing code that ran out is reported as Done when another device is already paired | fixed in b35202c |
 | UI-19 | low | The connection tiles keep saying Connected about the old server after the runner kind or a URL was changed | in work (screens) |
 
 ## UI-1. Every refresh parses the whole memory once per finished task and per learned flow, on the main thread: the app freezes for seconds, and longer with every week of use

@@ -905,8 +905,14 @@ fn every_local_event_converts_and_progress_text_is_built_from_the_redacted_scree
     let screen = p::fixtures::settings_screen();
     let progress = p::Progress::default();
     let events = vec![
-        f::LocalEvent::SessionStarted { task_id: Some(1) },
-        f::LocalEvent::SessionStarted { task_id: None },
+        f::LocalEvent::SessionStarted {
+            task_id: Some(1),
+            device_id: Some("0a".repeat(16)),
+        },
+        f::LocalEvent::SessionStarted {
+            task_id: None,
+            device_id: None,
+        },
         f::LocalEvent::Progress {
             progress: progress.clone().into(),
             screen: Some(screen.clone().into()),

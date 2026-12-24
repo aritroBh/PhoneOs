@@ -332,6 +332,23 @@ public final class WorkflowLibrary: Sendable {
 
     // MARK: - Internals
 
+    /// The snapshot as it would be saved.
+    func snapshotJSON() throws -> String {
+        try state.withLock { s in
+            do { return try s.store.toJson() } catch { throw WorkflowLibraryError(core: error) }
+        }
+    }
+
+    /// As `SkillLibrary.whileReplaced`. `body` may take the skill library's lock (lock order).
+    func whileReplaced<T: Sendable>(_ body: (_ snapshot: String) throws -> T) throws -> T {
+        try state.withLock { s in
+            if let blocked = s.writeBlocked { throw WorkflowLibraryError.io(blocked) }
+            let snapshot = try s.store.toJson()
+            defer { s = Self.load(fileURL: fileURL, files: files, now: now) }
+            return try body(snapshot)
+        }
+    }
+
     private var nowMs: UInt64 {
         UInt64(max(0, (now().timeIntervalSince1970 * 1_000).rounded()))
     }

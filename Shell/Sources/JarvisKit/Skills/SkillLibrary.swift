@@ -435,6 +435,18 @@ public final class SkillLibrary: Sendable {
         try state.withLock { s in try body(s.store) }
     }
 
+    /// For a restored backup, which writes several files as one (`FileSwap`): runs `body` with
+    /// the snapshot while nothing else can read or change this library, then takes the skills
+    /// as the file has them now, whether `body` replaced it or threw.
+    func whileReplaced<T: Sendable>(_ body: (_ snapshot: String) throws -> T) throws -> T {
+        try state.withLock { s in
+            if let blocked = s.writeBlocked { throw SkillLibraryError.io(blocked) }
+            let snapshot = try s.store.toJson()
+            defer { s = Self.load(fileURL: fileURL, files: files, now: now) }
+            return try body(snapshot)
+        }
+    }
+
     /// Enabled skills, for remote control's catalog.
     public var catalog: [CatalogEntry] {
         skills.filter(\.enabled).map { CatalogEntry(id: $0.id, name: $0.name, summary: $0.summary) }

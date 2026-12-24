@@ -34,9 +34,11 @@ public struct JarvisPaths: Sendable, Equatable {
     /// Remote control's audit log (no secrets: the core keeps them out of audit entries).
     public var remoteAudit: URL { directory.appendingPathComponent("remote-audit.json") }
 
-    /// Removes what saves that were killed left behind (they hold the owner's data). For the
-    /// launch, before anything reads or saves.
+    /// Brings a restored backup that was cut off to its end, and removes what saves that were
+    /// killed left behind (they hold the owner's data). For the launch, before anything reads
+    /// or saves.
     public func removeLeftovers() {
+        try? FileSwap.finish(in: self)
         StoredFile.removeLeftovers(in: directory)
         StoredFile.removeLeftovers(in: running)
         StoredFile.removeLeftovers(in: models)
@@ -326,9 +328,11 @@ public final class JarvisCoordinator: Sendable {
     }
 
     /// What is wrong with saving now, in the owner's words: finished tasks that are not in the
-    /// history file, and what the last task learned. Empty when everything is saved.
+    /// history file, what the last task learned, and a restored backup that is not in place
+    /// yet. Empty when everything is saved.
     public var storageProblems: [String] {
-        [ledger.problem, unsavedMemory.withLock { $0 }].compactMap { $0 }
+        let restore = FileSwap.isUnfinished(in: paths, files: files) ? BackupText.unfinished : nil
+        return [ledger.problem, unsavedMemory.withLock { $0 }, restore].compactMap { $0 }
     }
 
     private func noteMemory(_ status: MemorySaveStatus) {
@@ -406,7 +410,9 @@ public final class JarvisCoordinator: Sendable {
                     finishModel = prepared.finish
                 }
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
-                if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
+                if let system = try? systemPrompt(vision: baseModel.capabilities.supportsVision) {
+                    startPromptWarmUp(for: baseModel, system: system)
+                }
                 switch settings.runnerKind {
                 case .textRunner:
                     guard let runnerURL = try? ModelBackendFactory.validURL(settings.runnerBaseURL) else {
@@ -535,6 +541,14 @@ public final class JarvisCoordinator: Sendable {
         ledger.close(TaskRecord(task: task, result: result, apps: apps, skill: skill, origin: origin))
         noteMemory(result.memory)
         return .finished(task, result)
+    }
+}
+
+extension JarvisCoordinator {
+    /// An empty Live view for a run started here (`framesEnabled`: the driver keeps
+    /// real-screen frames for it). Like the model, it shows nothing of Jarvis's own screen.
+    public func makeLiveView(framesEnabled: Bool = false) -> LiveViewModel {
+        LiveViewModel(framesEnabled: framesEnabled, ownApps: agentBundleIds)
     }
 }
 

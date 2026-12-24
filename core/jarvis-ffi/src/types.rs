@@ -1420,8 +1420,13 @@ pub enum HubEffect {
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum LocalEvent {
     /// A session started: `taskId` from the `startTask`/`runSkill`/`runWorkflow` effect it
-    /// carries out, `nil` for a task the owner started on the phone.
-    SessionStarted { task_id: Option<u64> },
+    /// carries out, `nil` for a task the owner started on the phone. `deviceId`: the device
+    /// that asked for it (`nil` for a task of the owner), so that a hub made while the task
+    /// runs knows whose it is.
+    SessionStarted {
+        task_id: Option<u64>,
+        device_id: Option<String>,
+    },
     /// The session made progress. Pass the session's own `progress()` and, if remotes may
     /// see it, the current typed `Screen` (e.g. from `parseRunnerTextToScreen`): Rust
     /// builds the screen text from the redacted screen (secure fields emptied, secrets
@@ -1452,6 +1457,29 @@ pub enum LocalEvent {
         skills: Vec<CatalogEntry>,
         workflows: Vec<CatalogEntry>,
     },
+}
+
+/// Why the phone would refuse a typed task (`remoteTaskProblem(text:)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RemoteTaskProblem {
+    /// Nothing is left of it once invisible characters and spaces are removed.
+    Empty,
+    /// It has `characters` characters; the phone takes at most `limit`.
+    TooLong { characters: u32, limit: u32 },
+}
+
+/// How a device and the phone notice that the other side is gone (`remoteHeartbeat()`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct RemoteHeartbeat {
+    /// A connected device sends a ping this often.
+    pub ping_interval_ms: u64,
+    /// Pings it sends without hearing anything back; when the next is due, the connection
+    /// counts as lost.
+    pub max_unanswered_pings: u32,
+    /// How long it waits for the answer to a command while it hears nothing at all.
+    pub answer_timeout_ms: u64,
+    /// The phone closes a connection that sent nothing for this long.
+    pub phone_idle_timeout_ms: u64,
 }
 
 /// Remote → phone commands (`JarvisRemoteClient.send(message:)`).
