@@ -51,7 +51,8 @@ jobs:
             core/jarvis-llm
             core/jarvis-llm -> target-blas
             core
-          shared-key: llm
+          # cargo does not build llama.cpp again when only that file changes.
+          shared-key: llm-${{ hashFiles('core/jarvis-llm/cmake/jarvis.cmake') }}
           cache-on-failure: true
 
       - uses: actions/cache@v5
@@ -77,14 +78,14 @@ jobs:
         working-directory: core/jarvis-llm
         run: cargo test --locked --features llama
 
-      # On the iPhone a library does the matrix products of a prompt (Accelerate). Here it is
-      # OpenBLAS, switched on in the same way: off for the bindings, on in the file that CMake
-      # reads afterwards.
+      # llama.cpp built as for the iPhone (jarvis.cmake). There a library does the matrix
+      # products of a prompt (Accelerate). Here it is OpenBLAS, switched on in the same way: off
+      # for the bindings, on in the file that CMake reads afterwards.
       - name: Tests with real models, prompts through a matrix library
         working-directory: core/jarvis-llm
         env:
           GGML_BLAS: "OFF"
-          CMAKE_PROJECT_INCLUDE: ${{ github.workspace }}/core/jarvis-llm/cmake/accelerate.cmake
+          CMAKE_PROJECT_INCLUDE: ${{ github.workspace }}/core/jarvis-llm/cmake/jarvis.cmake
           JARVIS_BLAS_VENDOR: OpenBLAS
           RUSTFLAGS: ${{ env.RUSTFLAGS }} -C link-arg=-Wl,--no-as-needed -C link-arg=-lopenblas
           CARGO_TARGET_DIR: target-blas

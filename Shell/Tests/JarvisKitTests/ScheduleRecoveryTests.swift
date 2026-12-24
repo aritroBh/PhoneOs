@@ -71,7 +71,7 @@ struct ScheduleRecoveryTests {
         again.runner.cancel()
     }
 
-    @Test("a clock that ran a year ahead and was set right does not stop a schedule for a year", arguments: [2, 40, 365])
+    @Test("a clock that ran ahead (a day, a year) and was set right does not stop a schedule", arguments: [1, 2, 40, 365])
     func clockRanAhead(days: Int) async throws {
         let h = AppHarness("sched-ahead", libraryNow: { Self.start })
         defer { h.cleanUp() }
@@ -100,6 +100,58 @@ struct ScheduleRecoveryTests {
         #expect(relaunched.due(at: at(1, 7, 30)).count == 1)
     }
 
+    @Test("the date was set ahead by exactly the time to the next run: that run is not lost (WF-22)", arguments: [false, true])
+    func aheadByOneRun(weekly: Bool) async throws {
+        let h = AppHarness("sched-one-run", libraryNow: { Self.start })
+        defer { h.cleanUp() }
+        let days: Set<WeekdayOption> = weekly ? [.mon] : Set(WeekdayOption.allCases), next = weekly ? 7 : 1
+        let w = try h.library.save(WorkflowDraft(name: "Due", trigger: TriggerDraft(kind: .schedule, days: days, hour: 7, minute: 30),
+                                                 steps: [StepDraft(kind: .notify, text: "due")], onFailure: .stop))
+        let url = h.coordinator.paths.workflowSchedule
+        for relaunched in [false, true] {
+            var scheduler = WorkflowScheduler(library: h.library, stateURL: url)
+            // The date is set ahead for a game; the workflow runs; the date is set back.
+            scheduler.markFired(try #require(scheduler.due(at: at(next, 7, 30)).first))
+            if relaunched { scheduler = WorkflowScheduler(library: h.library, stateURL: url) }
+            #expect(scheduler.due(at: at(0, 7, 32)).isEmpty, "ran again two minutes after it ran")
+            #expect(scheduler.due(at: at(next, 7, 30)).map(\.workflow.id) == [w.id], "the next run is lost")
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
+    @Test("Jarvis stayed closed since the clock was set right and is opened in the very minute: it runs, once; opened later it does not guess", arguments: [2, 365])
+    func firstCheckInTheMinute(days: Int) async throws {
+        let h = AppHarness("sched-first-check", libraryNow: { Self.start })
+        defer { h.cleanUp() }
+        _ = try daily(h)
+        let url = h.coordinator.paths.workflowSchedule
+        for (first, count) in [(at(1, 7, 30), 1), (at(1, 7, 31), 0)] {
+            let wrong = WorkflowScheduler(library: h.library, stateURL: url)
+            wrong.markFired(try #require(wrong.due(at: at(days, 7, 30)).first))
+            let scheduler = WorkflowScheduler(library: h.library, stateURL: url)
+            let fires = scheduler.due(at: first)
+            #expect(fires.count == count)
+            fires.forEach { scheduler.markFired($0) }
+            #expect(scheduler.due(at: at(1, 7, 32)).isEmpty)
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
+    @Test("an ordinary correction of the clock (minutes) never makes a minute run twice", arguments: [1, 3, 20, 59])
+    func smallCorrections(minutes: Int) async throws {
+        let h = AppHarness("sched-corrected", libraryNow: { Self.start })
+        defer { h.cleanUp() }
+        _ = try daily(h)
+        let scheduler = WorkflowScheduler(library: h.library, stateURL: h.coordinator.paths.workflowSchedule)
+        scheduler.markFired(try #require(scheduler.due(at: at(0, 7, 30)).first))
+        // Set back by some minutes, the same minute comes again.
+        let back = 7 * 60 + 30 - minutes
+        for minute in back...(7 * 60 + 50) {
+            #expect(scheduler.due(at: at(0, minute / 60, minute % 60)).isEmpty, "ran again at \(minute / 60):\(minute % 60)")
+        }
+        #expect(scheduler.due(at: at(1, 7, 30)).count == 1)
+    }
+
     @Test("a workflow saved while the clock ran ahead runs at its minute once the clock is right, and is not caught up")
     func savedAhead() async throws {
         let ahead = Double(at(365, 9, 0).epochMinute) * 60
@@ -125,6 +177,20 @@ struct ScheduleRecoveryTests {
         #expect(scheduler.due(at: at(1, 7, 30)).count == 1)
     }
 
+    @Test("a record found damaged while the clock was a day ahead does not hold the next day's run back")
+    func damagedOneDayAhead() async throws {
+        let h = AppHarness("sched-damaged-day", libraryNow: { Self.start })
+        defer { h.cleanUp() }
+        _ = try daily(h)
+        let url = h.coordinator.paths.workflowSchedule
+        try Data("{".utf8).write(to: url)
+        // Tuesday 08:00 by the clock; it is Monday 08:00.
+        let ahead = Double(at(1, 8, 0).epochMinute) * 60
+        let scheduler = WorkflowScheduler(library: h.library, stateURL: url, now: { Date(timeIntervalSince1970: ahead) })
+        #expect(scheduler.due(at: at(0, 8, 1)).isEmpty)
+        #expect(scheduler.due(at: at(1, 7, 30)).count == 1, "Tuesday's run waits for the minute the record was found damaged")
+    }
+
     /// Small, seeded, reproducible.
     private struct Generator: RandomNumberGenerator {
         var state: UInt64
@@ -137,7 +203,10 @@ struct ScheduleRecoveryTests {
         }
     }
 
-    @Test("random clocks (jumps of minutes to years, both ways, zones, relaunches): no local minute fires twice in a row, and a day after the last jump every schedule runs again")
+    /// Before WF-22 no local minute ran twice in a row, whatever the clock did. That cost a run
+    /// when the date had been set ahead by exactly the time to it. Now a minute that ran while
+    /// the clock was more than an hour ahead of what it was set back to does not count.
+    @Test("random clocks (jumps of minutes to years, both ways, zones, relaunches): no local minute fires twice in a row unless the clock was set back by more than an hour in between, and a day after the last jump every schedule runs again")
     func randomClocks() throws {
         let zones = ["UTC", "America/New_York", "Asia/Kolkata", "Pacific/Auckland"].map { TimeZone(identifier: $0)! }
         for seed in 1...60 as ClosedRange<UInt64> {
@@ -152,14 +221,19 @@ struct ScheduleRecoveryTests {
             var zone = zones.randomElement(using: &random)!
             var lastSlot: Int64?
             var fires: [Date] = []
+            // The earliest time the clock showed since the last run.
+            var earliest = now
             func check() {
                 var calendar = Calendar(identifier: .gregorian)
                 calendar.timeZone = zone
+                earliest = min(earliest, now)
                 for fire in scheduler.due(at: LocalTime(date: now, calendar: calendar)) {
                     scheduler.markFired(fire)
-                    #expect(fire.localSlot != lastSlot, "seed \(seed): the same local minute fired twice, at \(now)")
+                    let setBack = fires.last.map { $0.timeIntervalSince(earliest) > 3_600 } ?? false
+                    #expect(fire.localSlot != lastSlot || setBack, "seed \(seed): the same local minute fired twice, at \(now)")
                     lastSlot = fire.localSlot
                     fires.append(now)
+                    earliest = now
                 }
             }
             for _ in 0..<6 {

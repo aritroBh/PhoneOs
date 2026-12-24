@@ -316,15 +316,17 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `workflow-schedule.json`, so a relaunch catches up once); per workflow the latest fired UTC
   minute and the latest fired local slot (local date + minute, `LocalTime.localDay`) are kept,
   never pruned by age (only workflows that no longer exist are dropped): a fire whose local
-  slot already fired is refused (01:30 on the night the clocks go back, flying west), and a
-  clock that ran ahead and was set back cannot re-fire a minute. The window is real time: when
+  slot already fired is refused (01:30 on the night the clocks go back, flying west), and an
+  ordinary correction of the clock cannot re-fire a minute. A recorded minute more than an hour
+  ahead of now comes from a clock that was set wrong: it counts as fired up to now, and the
+  next run is not lost. The window is real time: when
   the clocks go forward inside it, it is widened on the wall clock by the skipped minutes, so a
   02:30 schedule on the spring-forward night fires once at the first check after the gap
   (03:00…03:14), never twice; minutes that ended before the
   workflow was saved are skipped; while something runs it waits for the next check. A workflow
   that something else starts in its minute (`heard` gets every start: an automation, a
   phrase, Run now, a paired device) has had that minute's run, and an automation that comes
-  just after the schedule started it is told so (`externalRefusal`). iOS does
+  within two minutes after the schedule started it is told so (`externalRefusal`). iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from
   a Shortcuts automation calling `RunJarvisWorkflowIntent`.
 - **`RemoteControlService`** (main actor) over `JarvisRemoteHub`: every hub call goes through

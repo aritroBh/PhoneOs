@@ -36,8 +36,8 @@
 #                               tests (about 3 minutes each on a 4-core Intel Mac). The result
 #                               serves neither an iPhone nor `swift test` on the Mac.
 #
-# Verified on Linux: the three staticlibs build without any Apple linker and the bindgen
-# steps work on them. NOT verified (needs a Mac): lipo and `xcodebuild -create-xcframework`.
+# Every Mac workflow runs this script. On Linux only its steps can be tried one by one
+# (Shell/scripts/tests/test_build_scripts.py, with stand-ins for Apple's tools).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -119,9 +119,10 @@ case "$llm" in
     # The processor only: iOS refuses GPU work from an app in the background, and that is
     # where Jarvis runs while it drives another app.
     export GGML_METAL=OFF
-    # Apple's Accelerate reads prompts 4 to 9 times faster than llama.cpp's own code. The app
-    # links it (Shell/Package.swift). The file says why it takes a file to switch it on.
-    export CMAKE_PROJECT_INCLUDE="$core/jarvis-llm/cmake/accelerate.cmake"
+    # Apple's Accelerate reads prompts 4 to 9 times faster than llama.cpp's own code (the app
+    # links it, Shell/Package.swift), and the memory of a closed model has to leave the app's
+    # count. The file says why it takes a file for both.
+    export CMAKE_PROJECT_INCLUDE="$core/jarvis-llm/cmake/jarvis.cmake"
     [ -f "$CMAKE_PROJECT_INCLUDE" ] || die "$CMAKE_PROJECT_INCLUDE is missing"
     # Arm's own kernels are a download of their own and slower for this kind of file
     # (docs/research/iphone/cpu-speed.md).
@@ -150,7 +151,8 @@ drop_other_options() {
   for cache in "$target_dir/$1"/release/build/llama-cpp-sys-2*/out/build/CMakeCache.txt \
     "$target_dir/$1"/release/build/llama-cpp-sys-2*/*/out/build/CMakeCache.txt; do
     [ -f "$cache" ] || continue
-    for option in GGML_BLAS=ON GGML_METAL=OFF GGML_CPU_KLEIDIAI=OFF "${2:-GGML_CPU_ARM_ARCH=}"; do
+    for option in GGML_BLAS=ON JARVIS_VM_ALLOCATE=ON GGML_METAL=OFF GGML_CPU_KLEIDIAI=OFF \
+      "${2:-GGML_CPU_ARM_ARCH=}"; do
       if [ "$(sed -n "s/^${option%%=*}:[A-Z]*=//p" "$cache")" != "${option#*=}" ]; then
         log "$1: llama.cpp was built without $option before; building it again"
         cargo clean --release --target "$1" -p llama-cpp-sys-2 >&2
@@ -197,9 +199,9 @@ symbols() {
   xcrun nm "$@" > "$work/symbols.txt" 2> "$work/nm-errors.txt" || true
   [ -s "$work/symbols.txt" ] || die "nm lists no symbols: $(tail -n 1 "$work/nm-errors.txt")"
 }
-# Fails when the phone's library lacks the fast instructions or Accelerate: it would work,
-# only slowly, so nothing else would notice.
-check_speed() {
+# Fails when the phone's library lacks what makes it fast or gives memory back: it would work,
+# only slowly, or until some model too many was opened, so nothing else would notice.
+check_phone_library() {
   local found
   # Not with --macho: that took nine minutes for this library on an Intel Mac instead of seconds.
   found="$(xcrun llvm-objdump -d --mattr=+dotprod,+i8mm --no-show-raw-insn "$1" \
@@ -211,6 +213,9 @@ check_speed() {
   # Accelerate's name for it carries a suffix (new interface, 64-bit sizes).
   symbols -u "$1"
   grep -q cblas_sgemm "$work/symbols.txt" || die "the phone's library does not call Accelerate (cblas_sgemm)"
+  # Only llama.cpp's ggml.c calls it, and only as jarvis.cmake corrects it.
+  grep -q _vm_deallocate "$work/symbols.txt" ||
+    die "the phone's library frees a model's memory in a way iOS 27 goes on counting (no vm_deallocate)"
   symbols "$1"
   if grep -q ggml_backend_metal "$work/symbols.txt"; then
     die "the phone's library has llama.cpp's Metal code: iOS refuses GPU work in the background"
@@ -222,14 +227,14 @@ log_options() {
   for cache in "$target_dir/$1"/release/build/llama-cpp-sys-2*/out/build/CMakeCache.txt \
     "$target_dir/$1"/release/build/llama-cpp-sys-2*/*/out/build/CMakeCache.txt; do
     [ -f "$cache" ] || continue
-    log "$1: $(grep -E '^(GGML_(BLAS|BLAS_VENDOR|ACCELERATE|METAL|CPU_KLEIDIAI|CPU_ARM_ARCH)|CMAKE_PROJECT_INCLUDE|BLAS_Accelerate_LIBRARY):' "$cache" | sed 's/:[A-Z]*=/=/' | tr '\n' ' ')"
+    log "$1: $(grep -E '^(GGML_(BLAS|BLAS_VENDOR|ACCELERATE|METAL|CPU_KLEIDIAI|CPU_ARM_ARCH)|JARVIS_VM_ALLOCATE|CMAKE_PROJECT_INCLUDE|BLAS_Accelerate_LIBRARY):' "$cache" | sed 's/:[A-Z]*=/=/' | tr '\n' ' ')"
   done
 }
 for slice in "${slices[@]}"; do
   case "$slice" in
     ios-arm64)
       make_slice "$work/ios-arm64" aarch64-apple-ios
-      if [ "$llm" = 1 ]; then check_speed "$work/ios-arm64/libjarvis_core_ffi.a"; fi
+      if [ "$llm" = 1 ]; then check_phone_library "$work/ios-arm64/libjarvis_core_ffi.a"; fi
       ;;
     ios-sim) make_slice "$work/ios-sim" "${sim_targets[@]}" ;;
     macos) make_slice "$work/macos" "${mac_targets[@]}" ;;

@@ -90,6 +90,10 @@ fn stop_words_are_the_whole_request() {
         "never mind",
         "Nevermind",
         "OK Jarvis, abort!",
+        // Before: only a single stop phrase counted, and "Jarvis, stop! Stop!" with nothing
+        // to stop started a task of that name.
+        "Jarvis, stop! Stop!",
+        "Hey Jarvis, stop. Jarvis, stop.",
     ] {
         assert!(parse_utterance(text).is_stop(), "{text}");
     }
@@ -98,6 +102,7 @@ fn stop_words_are_the_whole_request() {
         "don't stop",
         "cancel my meeting",
         "stopped",
+        "stop stopping",
         "Jarvis",
         "yes",
     ] {

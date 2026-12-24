@@ -259,24 +259,25 @@ struct JarvisOwnBundlesTests {
         #expect(code.contains("@objc(JarvisRunnerStart)\nfinal class JarvisRunnerStart: NSObject {"))
     }
 
-    /// No Swift file of the app, the runner or JarvisKit names the default id: under another id
-    /// it would look for an app that is not there. (Comments may name it as an example.)
-    @Test("no source file names the default id")
+    /// No Swift file of the app, the runner or JarvisKit looks for the default id: under another id
+    /// it would look for an app that is not there. (Comments may name it as an example.) One line
+    /// names it now, to refuse it on an iPhone; before, none did.
+    @Test("no source file names the default id, but for the line that refuses it")
     func noLiteral() throws {
-        var offenders: [String] = []
+        var named: [String] = []
         for folder in ["App", "Sources/JarvisKit"] {
             let root = Self.shell.appendingPathComponent(folder)
             let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
             for case let file as URL in files where file.pathExtension == "swift" {
                 let text = try String(contentsOf: file, encoding: .utf8)
-                for (n, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                for line in text.split(separator: "\n") {
                     let code = line.trimmingCharacters(in: .whitespaces)
                     if code.hasPrefix("//") || !code.contains("dev.jarvis.app") { continue }
-                    offenders.append("\(file.lastPathComponent):\(n + 1)")
+                    named.append("\(file.lastPathComponent): \(code)")
                 }
             }
         }
-        #expect(offenders.isEmpty, "\(offenders)")
+        #expect(named == [#"JarvisBundleIds.swift: static let publicId = "dev.jarvis.app""#])
     }
 
     // MARK: - Through the core
