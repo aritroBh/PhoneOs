@@ -53,6 +53,31 @@ struct PhoneCheckTests {
         for voice in VoiceReadiness.allCases { Words.expectWellFormed(VoiceCheck.state(voice)) }
     }
 
+    /// The switch is Jarvis's and the permission is iOS's: either can change without the other.
+    @Test("connections: only what is switched on counts, and the button leads where it can be changed")
+    func connections() {
+        func state(_ on: [ConnectionGroup: ConnectionPermission]) -> ReadinessState {
+            let state = ConnectionsCheck.state(on)
+            Words.expectWellFormed(state)
+            return state
+        }
+        #expect(state([:]).isReady)
+        #expect(state([.calendar: .allowed, .contacts: .partly, .device: .notNeeded, .shortcuts: .notNeeded]).isReady)
+
+        let refused = state([.calendar: .denied, .contacts: .denied, .music: .allowed])
+        #expect(refused.sentence == "This iPhone does not let Jarvis use your calendar and your contacts.")
+        #expect(refused.action?.kind == .systemSettings)
+        // Only the switch on the page makes iOS ask again.
+        #expect(state([.location: .notAsked]).action?.kind == .page(.connections))
+        #expect(state([.location: .notAsked, .calendar: .denied]).action?.kind == .page(.connections))
+        // The owner cannot allow it, so there is nothing to tap.
+        #expect(state([.contacts: .restricted, .calendar: .allowed]) == .unavailable("Screen Time or a profile does not let Jarvis use your contacts."))
+        #expect(state([.contacts: .restricted, .calendar: .denied]).action?.kind == .systemSettings)
+        for group in ConnectionGroup.allCases {
+            for permission in ConnectionPermission.allCases { #expect(state([group: permission]).isReady == permission.allows, "\(group) \(permission)") }
+        }
+    }
+
     @Test("the network, the background and Away mode")
     func others() {
         for network in LocalNetworkReadiness.allCases { Words.expectWellFormed(LocalNetworkCheck.state(network)) }
@@ -74,7 +99,7 @@ struct PhoneCheckTests {
     }
 
     /// The table of what needs what, for the checks as they are.
-    @Test("which checks hold back a task, the voice and remote control")
+    @Test("which checks hold back a task, the voice, a tool and remote control")
     func rule() async {
         let list = await ReadinessList(checks: [
             RunnerCheck(read: { .ready }, start: {}),
@@ -84,15 +109,17 @@ struct PhoneCheckTests {
             NotificationsCheck(read: { .allowed }, ask: {}),
             BackgroundCheck(read: { .possible }),
             VoiceCheck(read: { .ready }, ask: {}),
+            ConnectionsCheck(read: { [:] }),
             LocalNetworkCheck(read: { .notUsed }),
             AwayCheck(explained: { true }),
         ])
         let report = await list.report
         #expect(report.required(for: .task).map(\.id) == [.runner, .room, .model])
         #expect(report.required(for: .voice).map(\.id) == [.runner, .room, .model, .voice])
+        #expect(report.required(for: .tool("connections")).map(\.id) == [.connections])
         #expect(report.required(for: .remoteControl).map(\.id) == [.localNetwork])
         #expect(report.rows(in: .better).map(\.id) == [.installation, .notifications, .background])
-        #expect(report.rows(in: .onlyWhenUsed).map(\.id) == [.voice, .localNetwork, .away])
+        #expect(report.rows(in: .onlyWhenUsed).map(\.id) == [.voice, .connections, .localNetwork, .away])
         for row in report.rows {
             #expect(row.purpose.text.hasSuffix("."))
             #expect(!row.purpose.text.dropLast().contains(". "), "the purpose is one sentence: \(row.purpose)")

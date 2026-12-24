@@ -355,7 +355,9 @@ fn dropped_characters_are_corrected_on_the_retry() {
         .filter(|c| matches!(c, RunnerCommand::TypeText { .. }))
         .collect();
     assert_eq!(typed.len(), 2);
-    // "running late" minus every third character is "runig at": 8 characters arrived.
+    // "running late" minus every third character is "runig at": the first three characters are
+    // right, the five behind them go. (Before RUN-7: all eight went, and the whole text was
+    // typed again.)
     let deletes = r
         .commands
         .iter()
@@ -369,7 +371,7 @@ fn dropped_characters_are_corrected_on_the_retry() {
             )
         })
         .count();
-    assert_eq!(deletes, "running late".chars().count() - 4);
+    assert_eq!(deletes, "ig at".chars().count());
     assert!(r
         .final_state
         .check("messages.thread[\"Mom\"].last == \"running late\"")
@@ -377,10 +379,43 @@ fn dropped_characters_are_corrected_on_the_retry() {
     assert_eq!(r.counts.model_calls, 4);
 }
 
+/// (Before RUN-14 there was one correction, and a second loss was left to the model.)
 #[test]
-fn characters_dropped_twice_are_reported_to_the_model_which_decides() {
+fn characters_dropped_twice_are_corrected_twice() {
     let r = run(
         &with_faults(drop_every_third(2)),
+        "messages",
+        "Text Mom that I'm running late",
+        &[
+            tap("Cell:Mom"),
+            type_into("TextView:Message", "running late"),
+            tap("Button:Send"),
+            done("Sent"),
+        ],
+    );
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Success,
+        "{}",
+        r.transcript()
+    );
+    assert!(r
+        .final_state
+        .check("messages.thread[\"Mom\"].last == \"running late\"")
+        .unwrap());
+    assert_eq!(r.counts.model_calls, 4);
+}
+
+/// SETUP CHANGED with RUN-14: the first five typings lose every second character (before: two
+/// lost every third, which is corrected now).
+#[test]
+fn characters_that_keep_getting_lost_are_reported_to_the_model_which_decides() {
+    let every_second = Faults {
+        drop_chars: Some(DropChars { every: 2, times: 5 }),
+        ..Faults::default()
+    };
+    let r = run(
+        &with_faults(every_second),
         "messages",
         "Text Mom that I'm running late",
         &[
@@ -400,7 +435,7 @@ fn characters_dropped_twice_are_reported_to_the_model_which_decides() {
     );
     let told = &r.requests[2].user;
     assert!(
-        told.contains("did not arrive intact (characters were dropped): expected \"running late\", the field shows \"runig at\"; it was typed again once"),
+        told.contains("did not arrive intact (characters were dropped): expected \"running late\", the field shows \"runninglt\"; it was typed again 4 times"),
         "{told}"
     );
     assert!(r

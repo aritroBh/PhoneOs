@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::app::{AlertDef, AppDef, Effect, ElementDef, Look};
 use crate::expr::{display, eval_bool, render, render_string, Env};
+use crate::input::{reported, InputDef};
 
 /// Screen width in points (iPhone 15, portrait).
 pub const SCREEN_W: f64 = 393.0;
@@ -103,6 +104,8 @@ pub struct Hit {
     pub on_submit: Vec<Effect>,
     /// State variable a text input edits.
     pub bind: Option<String>,
+    /// How that input treats what is typed.
+    pub input: InputDef,
     /// Whether taps do anything.
     pub enabled: bool,
     /// The `for_each` scope its effects run in.
@@ -246,10 +249,6 @@ fn shift(node: &mut UiNode, dy: f64) {
     for c in &mut node.children {
         shift(c, dy);
     }
-}
-
-fn bullets(s: &str) -> String {
-    "\u{2022}".repeat(s.chars().count())
 }
 
 /// Reads a dotted path (`thread.Mom`) from a value; missing is `null`.
@@ -484,14 +483,7 @@ impl<'a> Builder<'a> {
             node = node.with_placeholder(self.text(p, scope));
         }
         let value = match &def.bind {
-            Some(b) => {
-                let v = display(&get_path(&self.rt.state, b));
-                match (v.is_empty(), def.secure || role == Role::SecureTextField) {
-                    (true, _) => None,
-                    (false, true) => Some(bullets(&v)),
-                    (false, false) => Some(v),
-                }
-            }
+            Some(b) => reported(def, &role, &display(&get_path(&self.rt.state, b))),
             None => def
                 .value
                 .as_deref()
@@ -518,6 +510,7 @@ impl<'a> Builder<'a> {
                 on_tap: def.on_tap.clone(),
                 on_submit: def.on_submit.clone(),
                 bind: def.bind.clone(),
+                input: def.input.clone(),
                 enabled,
                 scope: scope.clone(),
             });
@@ -573,6 +566,7 @@ impl<'a> Builder<'a> {
                 on_tap: vec![Effect::Toggle { var }],
                 on_submit: Vec::new(),
                 bind: None,
+                input: InputDef::default(),
                 enabled: true,
                 scope: scope.clone(),
             });
@@ -670,6 +664,7 @@ impl<'a> Builder<'a> {
                 on_tap: vec![Effect::Back],
                 on_submit: Vec::new(),
                 bind: None,
+                input: InputDef::default(),
                 enabled: true,
                 scope: Value::Null,
             });
@@ -699,6 +694,7 @@ impl<'a> Builder<'a> {
             on_tap: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
+            input: InputDef::default(),
             enabled: true,
             scope: Value::Null,
         });
@@ -740,6 +736,7 @@ impl<'a> Builder<'a> {
                 on_tap: effects,
                 on_submit: Vec::new(),
                 bind: None,
+                input: InputDef::default(),
                 enabled: true,
                 scope: scope.clone(),
             });
@@ -758,6 +755,7 @@ impl<'a> Builder<'a> {
             on_tap: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
+            input: InputDef::default(),
             enabled: true,
             scope: Value::Null,
         });
@@ -777,6 +775,7 @@ impl<'a> Builder<'a> {
                 on_tap: Vec::new(),
                 on_submit: Vec::new(),
                 bind: None,
+                input: InputDef::default(),
                 enabled: true,
                 scope: Value::Null,
             });

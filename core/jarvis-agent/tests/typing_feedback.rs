@@ -12,7 +12,8 @@
 //!    number: the core took it for another field and typed nothing.
 //! 2. A model that was only told "field now "Nadia"" did not see that its search had listed
 //!    results, and searched again.
-//! 3. Typing adds to what a field holds, so the second search was for "NadiaNadia".
+//! 3. Typing adds to what a field holds, so the second search was for "NadiaNadia" (what Jarvis
+//!    itself typed is looked after in `typing.rs`; here: whatever the field holds).
 
 mod common;
 
@@ -48,6 +49,13 @@ fn field(label: &str, (focused, value): Field, frame: Rect) -> UiNode {
     f
 }
 
+/// The keyboard of a search field, whose Return key says so by its identifier.
+fn search_keyboard() -> UiNode {
+    let mut k = keyboard("search");
+    k.children.last_mut().unwrap().identifier = Some("Search".into());
+    k
+}
+
 /// A mail list whose search field stands at the bottom, and over the keyboard while it has
 /// the focus. A search leaves the rows that match.
 fn mail(search: Field) -> Screen {
@@ -60,7 +68,7 @@ fn mail(search: Field) -> Screen {
     let y = if focused { 450.0 } else { 770.0 };
     kids.push(field("Search", search, Rect::new(16.0, y, 361.0, 44.0)));
     if focused {
-        kids.push(keyboard("search"));
+        kids.push(search_keyboard());
     }
     app("com.apple.mobilemail", "Mail", kids, focused)
 }
@@ -182,8 +190,21 @@ fn a_twin_under_the_new_number_gets_nothing() {
     assert!(u.contains("the focus was not in that field"), "{u}");
 }
 
-/// The same text again: the field keeps what it holds and the model is told what to do next.
-/// Another text is typed as before.
+fn returns(r: &Run) -> usize {
+    let press = |c: &&RunnerCommand| {
+        matches!(
+            c,
+            RunnerCommand::PressKey {
+                key: Key::Return,
+                ..
+            }
+        )
+    };
+    r.acts.iter().filter(press).count()
+}
+
+/// The same text again: the field keeps what it holds, whether Return was asked for or not, and
+/// the model is told. Another text is typed as before.
 #[test]
 fn a_text_the_field_already_holds_is_not_typed_again() {
     let again = index_of(&mail((false, "Nadia")), "Search");
@@ -191,33 +212,50 @@ fn a_text_the_field_already_holds_is_not_typed_again() {
         phone(),
         &[&search(11), &search(again), r#"{"action":"done"}"#],
     );
-    assert_eq!(typed(&r), 1, "{:?}", r.acts);
+    assert_eq!((typed(&r), returns(&r)), (1, 2), "{:?}", r.acts);
     let u = r.last_user();
     assert!(
-        u.contains("not done: the field already holds exactly this text"),
+        u.contains("the text was in the field already, so it was not typed again"),
         "{u}"
     );
-    // Nothing was asked for it either: one question for the search, none for its repetition.
-    let once = go(phone(), &[&search(11), r#"{"action":"done"}"#]);
-    assert_eq!(r.confirms.len(), once.confirms.len(), "{:#?}", r.confirms);
+
+    let only_typed = |number: u32| search(number).replace("true", "false");
+    let up = index_of(&mail((true, "Nadia")), "Search");
+    let twice = [&*only_typed(11), &*only_typed(up), r#"{"action":"done"}"#];
+    let r = go(phone(), &twice);
+    assert_eq!((typed(&r), returns(&r)), (1, 0), "{:?}", r.acts);
+    let u = r.last_user();
+    assert!(u.contains("-> ok; the text is in the field already"), "{u}");
 
     let more = search(again).replace("Nadia", "Rahman");
     let r = go(phone(), &[&search(11), &more, r#"{"action":"done"}"#]);
     assert_eq!(typed(&r), 2, "{:?}", r.acts);
 }
 
-/// A model that typed without Return and then wants Return repeats the step with `submit`. The
-/// text would stand there twice; it is told how to enter it instead.
+/// The field holds the text before Jarvis typed anything (the last search is still there): it
+/// is entered, not doubled.
 #[test]
-fn a_typed_text_that_is_not_entered_yet_can_still_be() {
-    let now = index_of(&mail((true, "Nadia")), "Search");
-    let typed_only = search(11).replace("true", "false");
-    let r = go(
-        phone(),
-        &[&typed_only, &search(now), r#"{"action":"done"}"#],
-    );
-    assert_eq!(typed(&r), 1, "{:?}", r.acts);
+fn a_text_that_was_there_before_is_entered_as_it_is() {
+    let mut p = phone();
+    p.screen = mail((false, "Nadia"));
+    let number = index_of(&p.screen, "Search");
+    let r = go(p, &[&search(number), r#"{"action":"done"}"#]);
+    assert_eq!((typed(&r), returns(&r)), (0, 1), "{:?}", r.acts);
+}
+
+/// The list follows the typing, so Return only puts the keyboard away. A search for a word the
+/// owner did not say is asked first, and was then told as a message that was not sent ("tap
+/// the send button").
+#[test]
+fn a_search_is_not_told_as_an_unsent_message() {
+    let other = search(11).replace("Nadia", "Rahman");
+    let r = go(phone(), &[&other, r#"{"action":"done"}"#]);
+    assert_eq!((typed(&r), returns(&r)), (1, 1), "{:?}", r.acts);
+    assert!(!r.confirms.is_empty(), "the word is not the owner's");
     let u = r.last_user();
-    let said = "to press Return, clear the field and type it again with submit:true";
-    assert!(u.contains(said), "{u}");
+    assert!(!u.contains("sent"), "{u}");
+    assert!(
+        u.contains("-> ok; field now \"Rahman\"; the list changed: 0 new, 8 gone"),
+        "{u}"
+    );
 }

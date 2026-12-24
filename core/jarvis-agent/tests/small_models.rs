@@ -276,7 +276,9 @@ fn an_unknown_icon_asks_first_with_its_label() {
         first_use_config(),
         "Search for weather",
         MemoryStore::new(),
-        Phone::still(search),
+        // The search field shows what is typed (it stayed empty before: that a search field
+        // shows no text now means that nothing arrived, and Return is not pressed).
+        Phone::typing(search),
         Script::model(&[submit, "{\"action\":\"fail\"}"]).decisions(&[true, false]),
     );
     // Eighteenth review (E6, rule changed): the Spotlight screen is a read and a search's

@@ -46,6 +46,7 @@ use crate::engine::{
     get_path, reveal_shift, AppRuntime, Hit, HitAction, Rendered, ScrollRegion, SwipeRow, Wheel,
 };
 use crate::expr::{display, eval, eval_bool, render_string, truthy, Env};
+use crate::input::{reported, InputDef};
 
 /// Screen width in points (iPhone 17 Pro Max, portrait).
 pub const SCREEN_W: f64 = 440.0;
@@ -195,10 +196,6 @@ fn flag_off_screen(node: &mut UiNode) {
     }
 }
 
-fn bullets(s: &str) -> String {
-    "\u{2022}".repeat(s.chars().count())
-}
-
 fn empty_scope() -> Value {
     Value::Object(serde_json::Map::new())
 }
@@ -277,6 +274,7 @@ impl<'a> Builder<'a> {
             on_tap: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
+            input: InputDef::default(),
             enabled: true,
             scope: Value::Null,
         });
@@ -292,6 +290,7 @@ impl<'a> Builder<'a> {
             on_tap,
             on_submit: Vec::new(),
             bind: None,
+            input: InputDef::default(),
             enabled: true,
             scope: scope.clone(),
         });
@@ -511,14 +510,8 @@ impl<'a> Builder<'a> {
         }
         let value = match &def.bind {
             Some(b) => {
-                let v = display(&get_path(&self.rt.state, &self.text(b, scope)));
-                if v.is_empty() {
-                    None
-                } else if def.secure || role == Role::SecureTextField {
-                    Some(bullets(&v))
-                } else {
-                    Some(v)
-                }
+                let held = display(&get_path(&self.rt.state, &self.text(b, scope)));
+                reported(def, &role, &held)
             }
             // A web page's text carries its text as its value too.
             None if self.web && role == Role::StaticText => Some(label.clone()),
@@ -541,6 +534,7 @@ impl<'a> Builder<'a> {
                 on_tap: def.on_tap.clone(),
                 on_submit: def.on_submit.clone(),
                 bind: def.bind.as_deref().map(|b| self.text(b, scope)),
+                input: def.input.clone(),
                 enabled,
                 scope: scope.clone(),
             });
@@ -682,6 +676,7 @@ impl<'a> Builder<'a> {
                 on_tap: def.on_tap.clone(),
                 on_submit: Vec::new(),
                 bind: None,
+                input: InputDef::default(),
                 enabled,
                 scope: scope.clone(),
             });
@@ -1353,6 +1348,7 @@ impl<'a> Builder<'a> {
             on_tap: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
+            input: InputDef::default(),
             enabled: true,
             scope: Value::Null,
         });
