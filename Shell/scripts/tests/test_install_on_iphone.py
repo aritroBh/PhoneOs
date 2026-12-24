@@ -403,6 +403,45 @@ class ThePhone(Mac):
         self.assertEqual(self.code, 0, self.said)
 
 
+class NewNames(Mac):
+    """Xcode 27 calls the three sections of a device deprecated and writes `properties` beside them."""
+
+    def moved(self, a_phone):
+        """The same iPhone as a later Xcode may write it, without the old sections."""
+        hardware, link = a_phone["hardwareProperties"], a_phone["connectionProperties"]
+        return {"identifier": a_phone["identifier"], "properties": {
+            # The first three and the state are known (NEW_PLACES in lib/iphone.py).
+            "hardware": {"udid": hardware["udid"], "productFamily": hardware["deviceType"], "fidelity": hardware["reality"], "platform": "iOS"},
+            "connection": {"state": link["tunnelState"], "pairingState": link["pairingState"], "transportType": link["transportType"]},
+            # Where these stand is not known; they are looked for by name.
+            "device": {"details": a_phone["deviceProperties"]},
+        }}
+
+    def test_without_the_old_names(self):
+        self.scenario(devices=[self.moved(phone())])
+        self.run_script()
+        self.assertEqual(self.code, 0, self.said)
+        self.says("My iPhone, iOS 27.1")
+        self.assertEqual(len(self.calls("xcrun devicectl device install app --device " + UDID)), 2)
+        for a_phone, words in ((phone(pairing="unpaired"), "does not trust this Mac yet"), (phone(mode="disabled"), "Developer Mode is off"),
+                               (phone(tunnel="unavailable"), "not connected"), (phone(kind="iPad"), "no iPhone is connected")):
+            shutil.rmtree(os.path.join(self.shell, "build"), ignore_errors=True)
+            self.scenario(devices=[self.moved(a_phone)])
+            self.run_script()
+            self.stops(words)
+
+    def test_both_names(self):
+        """Simulators are in the list too; a real iPhone may come without a word that it is one."""
+        simulated = phone("Simulator", "SIM")
+        simulated["hardwareProperties"]["reality"] = "simulated"
+        simulated, real = ({**self.moved(p), **p} for p in (simulated, phone()))
+        del real["hardwareProperties"]["reality"], real["properties"]["hardware"]["fidelity"]
+        self.scenario(devices=[simulated, real])
+        self.run_script()
+        self.assertEqual(self.code, 0, self.said)
+        self.says("My iPhone, iOS 27.1")
+
+
 class Clean(unittest.TestCase):
     def test_a_log_without_names_and_without_control_characters(self):
         """The owner is asked to send it, and the terminal shows its last lines."""

@@ -228,20 +228,21 @@ find_iphone() {
       return 0
     fi
     IFS="$tab" read -r state id name <<<"$other" || true
+    local another="For another iPhone: $me --device \"NAME\"."
     if [ "$state" = unpaired ]; then
+      if [ -z "$names" ]; then another=""; else another=" $another"; fi
       stop "the iPhone \"$name\" does not trust this Mac yet." \
-           "Unlock it, tap Trust and enter your passcode.${names:+ For another iPhone: $me --device \"NAME\".} If it does not ask: xcrun devicectl manage pair --device $(printf '%q' "$id")"
+           "Unlock it, tap Trust and enter your passcode.$another If it does not ask: xcrun devicectl manage pair --device $(printf '%q' "$id")"
     elif [ -n "$known" ]; then
-      stop "the iPhone Jarvis was installed on from this Mac, \"$known_name\", is not connected." \
-           "Connect it with a cable and unlock it. For another iPhone: $me --device \"NAME\""
+      stop "the iPhone Jarvis was installed on from this Mac, \"$known_name\", is not connected." "Connect it with a cable and unlock it. $another"
     elif [ "$state" = away ]; then
       stop "the iPhone \"$name\" is known to this Mac but not connected." "Connect it with a cable and unlock it."
     elif [ -n "$wanted_device" ]; then
       stop "no iPhone called \"$wanted_device\" is connected." "Connected:${names:- none}
 Use one of these names, or connect the iPhone and unlock it."
     fi
-    stop "no iPhone is connected with a cable." \
-         "Connect it to this Mac, unlock it, and tap Trust when it asks.${near:+ (On the same Wi-Fi:$near. Such a one is only used when you name it: --device \"NAME\")}"
+    if [ -n "$near" ]; then near=" (On the same Wi-Fi:$near. Such a one is only used when you name it: --device \"NAME\")"; fi
+    stop "no iPhone is connected with a cable." "Connect it to this Mac, unlock it, and tap Trust when it asks.$near"
   fi
   [ "$ready_count" -eq 1 ] || stop "more than one iPhone is connected:$names" "Say which one, by its name or by the id in brackets: $me --device \"NAME\""
 
