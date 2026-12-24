@@ -43,9 +43,9 @@ None was wrong. WF-2, WF-14 and the store's half of WF-8 were fixed by the work 
 | WF-15 | `nextRun` | |
 | WF-16 | `localDays` (ten calendars, two years) | |
 
-Near them, each with a test that failed before, except the first, whose old code was in the app and has only a test of the new texts:
+Near them, each with a test that failed before, except the first and the last two, whose old code was in the app (the first has a test of the new texts, the last two have UI tests):
 
-- Siri can start a workflow on a locked phone, and its answer (the workflow's name, the task's result) stood on the lock screen. It now says only whether something ran and went well (`ExternalAnswerTests`). Not seen on a phone yet.
+- Siri can start a workflow on a locked phone, and its answer (the workflow's name, the task's result, the name nobody has) stood on the lock screen. It now says only whether something ran and went well (`ExternalAnswerTests`). Not seen on a phone yet.
 - A step that was refused in the middle of a run (the rules could not be read any more) was shown as done when the workflow goes on after failures (`refusedStep`).
 - A condition that nothing before it can fulfil ("only continue if you said yes" without a question) stopped every run and was saved without a word: the form names it (`conditions_that_can_never_hold_are_warned_about`).
 - A workflow renamed to something else was still found under its old name before the one that has that name now (`find`).

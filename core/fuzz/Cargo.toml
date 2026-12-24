@@ -35,6 +35,7 @@ jarvis-remote = { path = "../jarvis-remote" }
 jarvis-runner = { path = "../jarvis-runner" }
 jarvis-viewer = { path = "../jarvis-viewer" }
 jarvis-voice = { path = "../jarvis-voice" }
+jarvis-wake = { path = "../jarvis-wake" }
 jarvis-sim = { path = "../jarvis-sim" }
 jarvis-testkit = { path = "../jarvis-testkit" }
 jarvis-ffi = { path = "../jarvis-ffi", default-features = false }
@@ -169,6 +170,14 @@ required-features = ["libfuzzer"]
 [[bin]]
 name = "phone"
 path = "fuzz_targets/phone.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "wake"
+path = "fuzz_targets/wake.rs"
 test = false
 doc = false
 bench = false
