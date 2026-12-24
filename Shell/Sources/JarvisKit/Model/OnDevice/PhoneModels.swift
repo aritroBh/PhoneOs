@@ -85,7 +85,8 @@ public struct PreparedModel: Sendable {
 
 /// What "Try it" showed.
 public struct ModelTrial: Sendable, Equatable {
-    /// From the request to the whole reply.
+    /// From the request to the whole reply, without the engine's rests (it takes them only
+    /// when Jarvis is behind another app).
     public let milliseconds: Int
     /// The reply as the model wrote it.
     public let reply: String
@@ -129,6 +130,7 @@ public final class PhoneModels {
         self.clock = clock
         library.isInUse = { [runtime] in runtime.isInUse($0) }
         library.letGo = { [runtime] in await runtime.letGo($0) }
+        library.memoryNeed = { [runtime] in try runtime.memoryNeed(path: $0, options: $1) }
     }
 
     /// Where the owner finds all of this.
@@ -255,7 +257,8 @@ public final class PhoneModels {
             let started = clock.nowMs()
             if let local = prepared.provider as? LocalModelProvider {
                 let reply = try await local.reply(to: request)
-                return .success(ModelTrial(milliseconds: Int(clamping: clock.nowMs() - started), reply: reply.text,
+                let took = clock.nowMs() - started
+                return .success(ModelTrial(milliseconds: Int(clamping: took - min(reply.waitedMs, took)), reply: reply.text,
                                            counts: .init(promptTokens: Int(reply.promptTokens), replyTokens: Int(reply.replyTokens))))
             }
             let reply = try await prepared.provider.generate(request)

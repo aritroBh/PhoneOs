@@ -10,7 +10,7 @@ public enum BackupText {
 
     /// For the installation screen (docs/INSTALL.md says the same).
     public static let beforeNewAccount: SetupText =
-        "To iOS a Jarvis signed with another Apple ID is a new app: it starts without your skills, workflows, learned routines, rules and past tasks. Once this Jarvis no longer opens, nothing can be taken out of it any more."
+        "To iOS a Jarvis signed with another Apple ID is a new app: it starts without your skills, workflows, learned tasks, rules and past tasks. Once this Jarvis no longer opens, nothing can be taken out of it any more."
 
     /// Above the way to a backup on the first page of the first run.
     public static let usedBefore: SetupText = "You used Jarvis before?"
@@ -28,7 +28,7 @@ public enum BackupText {
         Absent(what: "Connections to Calendar, Contacts and other apps", why: "iOS asks you for each one when you switch it on."),
         Absent(what: "Remote control", why: "It opens the phone to your network, so you switch it on yourself."),
         Absent(what: "The model, and the addresses of a model or runner on a computer", why: "They belong to this phone and this network."),
-        Absent(what: "Passwords, codes and card numbers", why: "A skill, workflow or routine that seems to hold one is left out."),
+        Absent(what: "Passwords, codes and card numbers", why: "A skill, workflow or learned task that seems to hold one is left out."),
         Absent(what: "Pictures of the screen", why: "Jarvis never stores them."),
     ]
 
@@ -42,7 +42,7 @@ public enum BackupText {
 
     /// Before a file without a passphrase.
     public static let openWarning: SetupText =
-        "Anyone who gets this file can read your skills, workflows, routines and rules, and change them before you restore it. If you lose a passphrase, nobody can open the file. Still without one?"
+        "Anyone who gets this file can read your skills, workflows, learned tasks and rules, and change them before you restore it. If you lose a passphrase, nobody can open the file. Still without one?"
 
     /// Before a file is opened, and above what it holds.
     public static let fromAnybody: SetupText =
@@ -55,7 +55,7 @@ public enum BackupText {
         "With these settings Jarvis asks less or may do more than now. Each one changes only if you switch it on here."
 
     public static let routines: SetupText =
-        "A learned routine runs without the model when you ask for a task in these words. Jarvis still asks before every risky step."
+        "When you ask for a learned task in these words, Jarvis repeats its steps instead of finding its own way. It still asks before every risky step."
 
     /// After a restore.
     public static let afterwards: SetupText =
@@ -99,19 +99,19 @@ public enum BackupText {
         case .settings: "settings"
         case .skills: "skills"
         case .workflows: "workflows"
-        case .routines: "learned routines"
+        case .routines: "learned tasks"
         case .history: "past tasks"
         }
     }
 
     // MARK: - Counts
 
-    /// "1 skill", "no learned routines".
+    /// "1 skill", "no learned tasks".
     public static func count(_ count: Int, _ kind: BackupPartKind) -> String {
         "\(count == 0 ? "no" : String(count)) \(count == 1 ? String(name(kind).dropLast()) : name(kind))"
     }
 
-    /// "Your settings, 4 skills, 1 workflow and 7 learned routines."
+    /// "Your settings, 4 skills, 1 workflow and 7 learned tasks."
     public static func holds(_ contents: BackupContents) -> String {
         "Your settings, \(count(contents.skills, .skills)), \(count(contents.workflows, .workflows)) and \(count(contents.routines, .routines))."
     }
@@ -153,7 +153,7 @@ public enum BackupText {
         let what = switch item.kind {
         case .skills: "The skill"
         case .workflows: "The workflow"
-        case .routines: "The learned routine"
+        case .routines: "The learned task"
         case .settings, .history: "An entry"
         }
         let name = item.name.isEmpty ? "without a readable name" : "\u{201C}\(oneLine(item.name, most: 60))\u{201D}"
@@ -171,6 +171,22 @@ public enum BackupText {
         if let count = backup.history?.refused, count > 0 { refused.append((.history, count)) }
         for (kind, count) in refused { notes.append("Not valid, and left out: \(count) of the \(name(kind)).") }
         return notes
+    }
+
+    /// Skills and workflows of the file that take the place of one this phone cannot read. All
+    /// else on the phone stays.
+    static func replaced(_ plan: BackupPlan) -> [String] {
+        func note(_ names: [String], _ kind: BackupPartKind) -> String? {
+            if names.isEmpty { return nil }
+            let shown = names.prefix(5).map { "\u{201C}\(oneLine($0, most: 60))\u{201D}" }.joined(separator: ", ")
+            let more = names.count > 5 ? " and \(names.count - 5) more" : ""
+            let place = names.count == 1 ? "takes its place" : "take their place"
+            return "Jarvis cannot read \(count(names.count, kind)) on this phone any more. From the file, \(shown)\(more) \(place)."
+        }
+        return [
+            note(plan.skills.filter(\.replacesUnreadable).map(\.skill.name), .skills),
+            note(plan.workflows.filter(\.replacesUnreadable).map(\.workflow.name), .workflows),
+        ].compactMap { $0 }
     }
 
     // MARK: - Text from a file
