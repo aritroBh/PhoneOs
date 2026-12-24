@@ -264,11 +264,11 @@ extension BackupSettings {
         }
         // On, the lock screen shows more to whoever looks at it.
         if let on = liveActivity {
-            add("live_activity", "Live Activity", now: settings.liveActivity, then: on,
+            add("live_activity", "Show tasks on the lock screen", now: settings.liveActivity, then: on,
                 loosens: on, .liveActivity(on))
         }
         if let on = liveActivityAppName {
-            add("live_activity_app_name", "Show the app\u{2019}s name in the Live Activity", now: settings.liveActivityAppName, then: on,
+            add("live_activity_app_name", "Show the app\u{2019}s name on the lock screen", now: settings.liveActivityAppName, then: on,
                 loosens: on, .liveActivityAppName(on))
         }
         if let on = awayProximity {

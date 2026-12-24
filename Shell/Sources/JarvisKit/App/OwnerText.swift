@@ -17,6 +17,32 @@ public enum OwnerText {
     /// "2 steps · 4 seconds".
     public static func stepsAndTime(steps count: Int, ms: Int) -> String { "\(steps(count)) · \(duration(ms: ms))" }
 
+    /// The steps a task took, as the owner saw them. The core also counts the model's last word, that
+    /// the task is done: a list of two steps then stood under "3 steps". A task that Jarvis
+    /// repeats from memory ends without that word.
+    public static func stepsTaken(_ steps: Int, succeeded: Bool, modelCalls: Int) -> Int {
+        succeeded && modelCalls > 0 ? max(0, steps - 1) : steps
+    }
+
+    /// "Done · Settings · 2 steps". A line that is too long breaks after a dot, not before it.
+    public static func line(_ parts: [String]) -> String { parts.joined(separator: "\u{00A0}· ") }
+
+    /// What a kind of control is called on a screen for the owner; the model reads the names of
+    /// the accessibility tree.
+    public static func control(_ role: String) -> String {
+        switch role {
+        case "Cell": "Row"
+        case "StaticText": "Text"
+        case "TextField", "TextView": "Text field"
+        case "SecureTextField": "Password field"
+        case "SearchField": "Search field"
+        case "Image": "Picture"
+        case "NavigationBar": "Title bar"
+        case "TabBar": "Tabs"
+        default: role
+        }
+    }
+
     /// The Live view's caption. A tool in use is said by what it does, not by its name in the
     /// core ("Using calendar_add").
     public static func caption(_ text: String) -> String {

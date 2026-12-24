@@ -187,7 +187,7 @@ struct VoiceReviewFixTests {
         let result = RunResult(outcome: Outcome(status: .success, summary: "ok", steps: 1, durationMs: 1),
                                endReason: .sessionFinished, memory: .saved, effectCount: 1, modelCalls: 1)
         let voice = TaskRecord(task: spec, result: result, origin: .voice)
-        #expect(voice.heardByVoice == true && voice.requesterText == "Voice")
+        #expect(voice.heardByVoice == true && voice.requesterText == "by voice")
         let remote = TaskRecord(task: spec, result: result,
                                 origin: .remote(taskId: 1, deviceId: "d", deviceName: "Voice"))
         #expect(remote.heardByVoice == nil && remote.requesterText == "from Voice")

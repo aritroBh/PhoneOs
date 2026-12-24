@@ -81,6 +81,6 @@ struct VoiceBreakIt2Tests {
         let records = h.app.history
         #expect(records.first { $0.id == h.specs[0].id }?.heardByVoice == nil)
         #expect(records.first { $0.id == h.specs[1].id }?.heardByVoice == true)
-        #expect(records.first { $0.id == h.specs[1].id }?.requesterText == "Voice")
+        #expect(records.first { $0.id == h.specs[1].id }?.requesterText == "by voice")
     }
 }

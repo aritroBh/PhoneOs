@@ -313,7 +313,7 @@ private struct DeviceCard: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { error = model.renameDevice(device.id, to: newName) }
         }
-        .confirmationDialog("Remove \(device.name)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+        .alert("Remove \(device.name)?", isPresented: $confirmingRemove) {
             Button("Remove", role: .destructive) { error = model.removeDevice(device.id) }
                 .accessibilityIdentifier("\(prefix).confirmRemove")
             Button("Cancel", role: .cancel) {}
@@ -338,7 +338,7 @@ private struct DeviceCard: View {
             .padding(.horizontal, Theme.gutter)
             .frame(minHeight: 52)
             .accessibilityIdentifier("\(prefix).watchScreen")
-            Text("Shows this device what Jarvis is doing: outlines of the screen, where it taps, and step captions. Never pictures of the screen, passwords or the lock screen.")
+            Text("Shows this device what Jarvis is doing: a drawing of the screen, where it taps, and each step in words. Never pictures of the screen, passwords or the lock screen.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

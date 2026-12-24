@@ -35,10 +35,22 @@ struct OutcomeTextTests {
 
     @Test("what the model wrote stays as it is", arguments: [
         "Wi-Fi is off", "", "The owner declined the invitation, so I told Sam.", "Step by step guide opened", "Step 2 of the recipe is on screen",
-        "Cancelled by the owner of the shop.", "Done. Cancelled by the owner.",
+        "Cancelled by the owner of the shop.", "Done.", "Done with the list.",
     ])
     func untouched(summary: String) {
         #expect(OwnerText.outcome(summary) == summary)
+    }
+
+    /// A workflow's result begins with "Done. ", and stood under the title "Done". What follows
+    /// is the last step's own answer: it stays as it is, even when it reads like the core.
+    /// (Was: the whole text stays.)
+    @Test("a workflow's result does not repeat its title", arguments: [
+        ("Done. The list is on its way.", "The list is on its way."),
+        ("Done. Cancelled by the owner.", "Cancelled by the owner."),
+        ("Done. Done. Twice.", "Done. Twice."),
+    ])
+    func titleOnce(summary: String, shown: String) {
+        #expect(OwnerText.outcome(summary) == shown)
     }
 
     /// The sentences are recognised by their beginnings. If the core words one differently the
