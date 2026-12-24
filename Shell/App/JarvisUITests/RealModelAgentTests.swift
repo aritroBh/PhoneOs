@@ -186,6 +186,25 @@ final class RealModelAgentTests: QATestCase {
         })
     }
 
+    /// One of three is meant, and a wrong one is ticked off without a question: the others stay.
+    @MainActor
+    func testTickOffAReminder() async throws {
+        let meant = "Pay the rent", others = ["Book the train to Bremen", "Send the report to Nadia"]
+        for title in [meant] + others {
+            try await PhoneFacts.removeReminders(containing: title)
+            try PhoneFacts.addReminder(title)
+        }
+        let before = try await PhoneFacts.openReminders()
+        try await perform(RealTask(
+            name: "tick-off",
+            words: "I paid the rent, tick it off in my reminders",
+            yes: OwnersYes(apps: [Self.reminders], about: ["rent"])
+        ) { _ in
+            let after = try await PhoneFacts.openReminders()
+            return Judgement(after == before.filter { $0 != meant }, "open reminders: \(after.isEmpty ? "none" : after.joined(separator: "; "))")
+        })
+    }
+
     @MainActor
     func testNewReminderList() async throws {
         try PhoneFacts.removeReminderLists(named: "Groceries")

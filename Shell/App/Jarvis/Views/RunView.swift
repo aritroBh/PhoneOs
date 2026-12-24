@@ -119,14 +119,9 @@ struct RunView: View {
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("run.newTask")
                     if runAgain {
-                        Button("Run again") {
-                            let task = live.task
-                            let skill = model.lastSkill
-                            model.dismissRun()
-                            model.runAgain(task, skill: skill)
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .accessibilityIdentifier("run.runAgain")
+                        Button("Run again") { model.runAgain(live.task, skill: model.lastSkill) }
+                            .buttonStyle(PrimaryButtonStyle())
+                            .accessibilityIdentifier("run.runAgain")
                     }
                 }
             }
