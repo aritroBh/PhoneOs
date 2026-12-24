@@ -672,17 +672,20 @@ fn ambiguous_or_foreign_nested_controls_keep_the_wrapper_frame() {
         .with_children(vec![button("Add", 300.0, 183.0, 63.0, 28.0)]);
     let other_value = switch_row(vec![inner_switch().with_value("1")]);
     let other_id = switch_row(vec![inner_switch().with_identifier("toggles.other")]);
-    for (name, node) in [
-        ("two", two),
-        ("outside", outside),
-        ("hidden", hidden),
-        ("flat", flat),
-        ("card", card),
-        ("other value", other_value),
-        ("other id", other_id),
+    // With the controls listed. (Until the review of 2026-12-24 always one: a control inside
+    // a listed control was never listed, so nothing could tap it; OBS-1. The one sticking
+    // out says nothing, neither a name nor a state.)
+    for (name, node, listed) in [
+        ("two", two, 3),
+        ("outside", outside, 1),
+        ("hidden", hidden, 1),
+        ("flat", flat, 1),
+        ("card", card, 2),
+        ("other value", other_value, 2),
+        ("other id", other_id, 2),
     ] {
         let c = compacted(vec![node]);
-        assert_eq!(c.elements.len(), 1, "{name}: {:?}", labels(&c));
+        assert_eq!(c.elements.len(), listed, "{name}: {:?}", labels(&c));
         assert_eq!(c.elements[0].frame, row, "{name}");
     }
 }

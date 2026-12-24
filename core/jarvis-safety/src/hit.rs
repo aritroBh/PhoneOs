@@ -43,11 +43,12 @@
 //! Nothing else contests: unlabelled `Other` nodes, windows, scroll/table/collection/web
 //! views, unlabelled cells and bars never cover a point by themselves.
 //!
-//! * **What gives way** (review of 2026-12-24, OBS-1, OBS-2, OBS-4). A node never contests
-//!   a target that is, or is inside, the raw node it yields to ([`RawNode::yields_to`]): the
-//!   full-screen control that closes a popover lies behind that popover, a scroll indicator
-//!   takes no tap from what its scroll view shows. For every other target it contests by the
-//!   rule above: what the popover hides stays covered.
+//! * **What gives way** (review of 2026-12-24, OBS-1, OBS-2, OBS-4, OBS-20). A node never
+//!   contests a target that is, or is inside, the raw node it yields to
+//!   ([`RawNode::yields_to`]): the full-screen control that closes a popover lies behind that
+//!   popover, a scroll indicator takes no tap from what its scroll view shows, the text field
+//!   that fills a button is the button's title. For every other target it contests by the
+//!   rules above and below: what the popover hides stays covered.
 //! * **Bar precedence** (ninth review). iOS draws navigation, tab and bottom tool bars
 //!   above the page content that scrolls under them, and that is the one thing a bar's
 //!   precedence is for. A *system bar* is a raw `NavigationBar`, `TabBar` or `Toolbar` node
@@ -579,15 +580,15 @@ fn contests(
             // The target itself, or an ancestor of it.
             return false;
         }
-        if tree.node_inside(n.node, t) {
-            // Inside the target: only a nested control contests (rule v3), never the
-            // target's own refined inner control.
-            return rule == OccluderRule::LabelledNested && control && !refined_inner(n, target);
-        }
         if n.yields_to
             .is_some_and(|y| t == y || tree.node_inside(t, y))
         {
             return false;
+        }
+        if tree.node_inside(n.node, t) {
+            // Inside the target: only a nested control contests (rule v3), never the
+            // target's own refined inner control.
+            return rule == OccluderRule::LabelledNested && control && !refined_inner(n, target);
         }
     }
     // 2. The keyboard: its subtree and the prediction bar's, either order.

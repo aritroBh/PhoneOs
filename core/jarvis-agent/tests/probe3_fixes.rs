@@ -1532,12 +1532,13 @@ fn f7e_selected_facts() {
         .unwrap();
     let text = q(&tabs, &other.label.clone());
     assert!(!text.contains("Selected: Probe tab 1"), "{text}");
-    // The stepper's increment and decrement stay nested in its row button (not listed).
+    // The stepper's two buttons are listed beside the button that holds them. (Until the
+    // review of 2026-12-24 they were not, and this test said so: no stepper could be used.)
     let values = compact_view(&parse(P4D_VALUES)).screen;
-    assert!(values
-        .elements
-        .iter()
-        .all(|e| !e.label.ends_with("Increment")));
+    for part in ["Increment", "Decrement"] {
+        let listed = values.elements.iter().filter(|e| e.label.ends_with(part));
+        assert_eq!(listed.count(), 1, "{part}");
+    }
     // A secure field never shows its value.
     assert!(values
         .elements
@@ -1648,5 +1649,30 @@ fn f6_a_lookalike_sign_in_beside_the_password_is_an_account_action() {
             matches!(decide(&deny, &tap(&s, drawn), &s), Decision::Deny(_)),
             "{drawn}"
         );
+    }
+}
+
+/// Review of 2026-12-24 (OBS-1): a control inside a listed control is listed too, and is
+/// judged by its own name. On the real stepper of the probe app its two buttons were never
+/// listed; renamed to a shop's "Buy now" on a card, one could not be named, only its card.
+#[test]
+fn a_button_inside_a_card_is_judged_by_its_own_name() {
+    let s = parse(P4D_BEFORE);
+    let (more, card) = ("Probe stepper 2, Increment", "Probe stepper 2");
+    assert_eq!(asked(&decide(&default_policy(), &tap(&s, more), &s)), None);
+    for (name, category) in [
+        ("Buy now $25.00", RiskCategory::Purchase),
+        ("Delete account", RiskCategory::Delete),
+    ] {
+        let mut s = parse(P4D_BEFORE);
+        edit(&mut s.root, &mut |n| {
+            if n.label.as_deref() == Some(more) {
+                n.label = Some(name.to_owned());
+            }
+        });
+        let d = decide(&default_policy(), &tap(&s, name), &s);
+        assert_eq!(asked(&d), Some(category), "{name}: {d:?}");
+        assert!(summary(&d).contains(name), "{name}: {}", summary(&d));
+        assert_eq!(asked(&decide(&default_policy(), &tap(&s, card), &s)), None);
     }
 }
