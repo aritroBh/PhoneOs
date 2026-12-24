@@ -11,6 +11,9 @@ public enum AudioClaim: String, Sendable, CaseIterable {
     /// The microphone: push to talk, the wake word, the stop words while a voice task runs.
     /// Speech is covered too.
     case voiceListening
+    /// The microphone with the owner's setting to listen while other apps are used: their
+    /// sound goes on.
+    case voiceListeningBesideOthers
     /// Jarvis says something while nothing listens.
     case voiceSpeaking
     /// iOS must not suspend Jarvis (`KeepAlive`).
@@ -35,6 +38,9 @@ public struct AudioSessionConfiguration: Sendable, Equatable {
         public static let duckOthers = Options(rawValue: 1 << 1)
         /// With `playAndRecord`: the loudspeaker, not the receiver at the ear.
         public static let defaultToSpeaker = Options(rawValue: 1 << 2)
+        /// With `playAndRecord`: sound may go to Bluetooth headphones. Without it other apps'
+        /// music leaves them for the loudspeaker as long as Jarvis listens.
+        public static let allowBluetoothA2DP = Options(rawValue: 1 << 3)
     }
 
     public var category: Category
@@ -73,6 +79,7 @@ public struct AudioSessionConfiguration: Sendable, Equatable {
     /// | Claims | Category | Other apps' sound |
     /// |---|---|---|
     /// | listening (with anything) | play and record, loudspeaker | stops |
+    /// | listening beside other apps | play and record, loudspeaker or headphones | goes on unchanged |
     /// | speaking (without listening) | playback | goes on, lowered |
     /// | staying awake alone | playback | goes on unchanged |
     ///
@@ -85,6 +92,11 @@ public struct AudioSessionConfiguration: Sendable, Equatable {
         if claims.contains(.voiceListening) {
             return AudioSessionConfiguration(category: .playAndRecord, options: [.defaultToSpeaker], isActive: true,
                                              playsSilence: awake)
+        }
+        if claims.contains(.voiceListeningBesideOthers) {
+            return AudioSessionConfiguration(category: .playAndRecord,
+                                             options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers],
+                                             isActive: true, playsSilence: awake)
         }
         if claims.contains(.voiceSpeaking) {
             return AudioSessionConfiguration(category: .playback, options: [.duckOthers], isActive: true,
@@ -393,12 +405,18 @@ public actor AudioSessionCoordinator {
 /// Voice's audio port over the coordinator: voice activates and deactivates as if it were
 /// alone, and the coordinator keeps the session active for the others.
 public final class CoordinatedVoiceAudio: AudioSessionControlling {
+    private static let claims: Set<AudioClaim> = [.voiceListening, .voiceListeningBesideOthers, .voiceSpeaking]
+
     private let coordinator: AudioSessionCoordinator
     private let stream: AsyncStream<AudioSessionEvent>
     private let reader: Task<Void, Never>
+    private let beforeGivingUp: (@Sendable () -> Void)?
 
-    public init(coordinator: AudioSessionCoordinator) {
+    /// `beforeGivingUp` is called each time voice is about to give the session back: the
+    /// microphone's hardware stops first.
+    public init(coordinator: AudioSessionCoordinator, beforeGivingUp: (@Sendable () -> Void)? = nil) {
         self.coordinator = coordinator
+        self.beforeGivingUp = beforeGivingUp
         let (stream, sink) = AsyncStream.makeStream(of: AudioSessionEvent.self)
         self.stream = stream
         let events = coordinator.events()
@@ -410,7 +428,7 @@ public final class CoordinatedVoiceAudio: AudioSessionControlling {
             for await event in events {
                 switch event {
                 case .interruptionBegan(let ended):
-                    guard !ended.isDisjoint(with: [.voiceListening, .voiceSpeaking]) else { continue }
+                    guard !ended.isDisjoint(with: Self.claims) else { continue }
                     told = true
                     sink.yield(.interruptionBegan)
                 case .interruptionEnded(let resume):
@@ -420,7 +438,7 @@ public final class CoordinatedVoiceAudio: AudioSessionControlling {
                 case .routeChanged:
                     sink.yield(.routeChanged)
                 case .lost(let ended):
-                    guard !ended.isDisjoint(with: [.voiceListening, .voiceSpeaking]) else { continue }
+                    guard !ended.isDisjoint(with: Self.claims) else { continue }
                     // An interruption that ended without "go on": voice listens again when
                     // the owner acts (the mic button, the settings, back in Jarvis).
                     sink.yield(.interruptionBegan)
@@ -438,10 +456,22 @@ public final class CoordinatedVoiceAudio: AudioSessionControlling {
     public func activate() async throws { try await activate(for: .listening) }
 
     public func activate(for use: VoiceAudioUse) async throws {
-        try await coordinator.claim(use == .listening ? .voiceListening : .voiceSpeaking)
+        switch use {
+        case .speaking:
+            try await coordinator.claim(.voiceSpeaking)
+        // One way to listen at a time; the new one is held before the old one goes, so the
+        // session never drops in between.
+        case .listening:
+            try await coordinator.claim(.voiceListening)
+            await coordinator.release(.voiceListeningBesideOthers)
+        case .listeningBesideOthers:
+            try await coordinator.claim(.voiceListeningBesideOthers)
+            await coordinator.release(.voiceListening)
+        }
     }
 
     public func deactivate() async {
-        await coordinator.release(.voiceListening, .voiceSpeaking)
+        beforeGivingUp?()
+        await coordinator.release(.voiceListening, .voiceListeningBesideOthers, .voiceSpeaking)
     }
 }

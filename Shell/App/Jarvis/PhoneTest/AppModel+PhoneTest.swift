@@ -173,7 +173,7 @@ private struct MissingRunner: PhoneRunner {
 
 private struct MissingAppleModel: AppleModelSource {
     func availability() -> AppleModelAvailability { .notSupported }
-    func makeProvider() -> any ModelProvider { AppleModelProvider() }
+    func makeProvider() -> any ModelProvider { AppleModel().makeProvider() }
 }
 
 /// What RootView passes on: where Jarvis is, and the test's own screen over everything while it

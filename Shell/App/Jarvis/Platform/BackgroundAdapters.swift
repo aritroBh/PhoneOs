@@ -77,11 +77,16 @@ final class SystemAudioSession: AudioSessionPort, @unchecked Sendable {
         if options.contains(.mixWithOthers) { system.insert(.mixWithOthers) }
         if options.contains(.duckOthers) { system.insert(.duckOthers) }
         if options.contains(.defaultToSpeaker) { system.insert(.defaultToSpeaker) }
+        if options.contains(.allowBluetoothA2DP) { system.insert(.allowBluetoothA2DP) }
         let name: AVAudioSession.Category = switch category {
         case .playback: .playback
         case .playAndRecord: .playAndRecord
         }
-        try AVAudioSession.sharedInstance().setCategory(name, mode: .default, options: system)
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(name, mode: .default, options: system)
+        // Otherwise iOS mutes haptics and system sounds, the listening cue among them, as long
+        // as the microphone is on.
+        if category == .playAndRecord { try? session.setAllowHapticsAndSystemSoundsDuringRecording(true) }
     }
 
     func activate() throws {
