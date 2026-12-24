@@ -307,10 +307,12 @@ struct GuidedSchemaTests {
         }
         #expect(names.count == 16 && Set(names).count == 16 && !names.contains("?"))
         let tap = try #require(actions.first { "\($0)".contains("constant(\"tap\")") })
+        // Five digits: the core's schema names a largest element number, the same as its
+        // grammar and its parser (it had none before).
         #expect(tap == .object([
             .init(name: "thought", schema: .text, isOptional: true),
             .init(name: "action", schema: .constant("tap"), isOptional: false),
-            .init(name: "element", schema: .integer(minimum: 1, maximum: nil), isOptional: false),
+            .init(name: "element", schema: .integer(minimum: 1, maximum: 99_999), isOptional: false),
         ]))
         // The field is named before the text that goes into it.
         let type = try #require(actions.first { "\($0)".contains("constant(\"type\")") })
