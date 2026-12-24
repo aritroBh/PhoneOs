@@ -157,10 +157,9 @@ public final class WorkflowRunner {
             case .workflowRunning(let name): return .failure(.alreadyRunning(name))
             case .settingsUnavailable(let why): return .failure(.settingsUnavailable(why))
             case .modelUnavailable(let why): return .failure(.modelUnavailable(why))
-            case .emptyTask, .busy: return .failure(.busy(refusal.description))
+            case .emptyTask, .taskTooLong, .busy: return .failure(.busy(refusal.description))
             }
         }
-        if !looksFirst { begin(slot) }
         let before = progress
         progress = Progress(runId: slot.runId, workflow: workflow, origin: origin, current: nil,
                             states: Array(repeating: .pending, count: workflow.steps.count), activity: .starting,
@@ -176,9 +175,13 @@ public final class WorkflowRunner {
                     self.refused(slot, block, before: before)
                     return WorkflowOutcome(status: .failed, stepsRun: 0, summary: block.sentence.text, failedStep: nil)
                 }
-                self.begin(slot)
                 self.center.announceWorkflow(slot)
             }
+            // From here on it runs, and the history has to know if Jarvis is closed meanwhile.
+            // Not before the look: a workflow that was refused never ran, and the next launch
+            // would tell of it as interrupted. (Not on the main thread: a file is written.)
+            let (ledger, entry) = (self.center.coordinator.ledger, TaskRecord.unfinished(workflowRun: slot.runId, name: slot.name, origin: origin, at: self.wallClock()))
+            await Task.detached { ledger.open(entry) }.value
             let outcome = await self.drive(run, slot: slot, untilMs: started &+ limits.maxTotalMs)
             await self.finish(slot, outcome: outcome, startedMs: started)
             return outcome
@@ -288,11 +291,6 @@ public final class WorkflowRunner {
         } else {
             try await Task.sleep(for: duration)
         }
-    }
-
-    /// The run begins: from here on the history says so, whatever stops Jarvis.
-    private func begin(_ slot: TaskCenter.WorkflowSlot) {
-        center.coordinator.ledger.open(.unfinished(workflowRun: slot.runId, name: slot.name, origin: slot.origin, at: wallClock()))
     }
 
     /// The run did not begin: nothing in the history, and what there was to show before it is

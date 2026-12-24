@@ -576,10 +576,12 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   so a stale notify state cannot hold a run in its unlock wait. Every change of the readings
   goes into the notes and `lockSignalHistory` (every reading with
   `noteLockSignalsEveryObservation`, on in the lock test). After every command the runner
-  reads the notify state again (cheap, no snapshot): a command that "succeeded" while the
-  phone locked under it is reported as `RunnerFailure.deviceLocked`
-  (`RunnerResult.checkedAfterCommand`), so the core does not trust it and looks again after
-  the unlock; live runs wrap `LoopCtrlRunner` in `LockCheckingRunner` for the same check over
+  reads the notify state again (cheap, no snapshot): a command that failed on a phone that is
+  locked now is reported as `RunnerFailure.deviceLocked` (`RunnerResult.checkedAfterCommand`),
+  so the core waits for the unlock and decides again. One that was carried out stays carried
+  out (until 2026-12-24 it was reported as refused too, and was sent a second time after the
+  unlock): the look after it meets the lock, and the model is told that the result could not
+  be checked. Live runs wrap `LoopCtrlRunner` in `LockCheckingRunner` for the same check over
   `device_info`, which also reads the lock state *before* each command (not waits): model
   inference sits between the observation and the command, so when the phone locked meanwhile
   the command is not sent and the result is the runner's locked refusal
