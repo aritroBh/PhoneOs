@@ -2,7 +2,7 @@ name: ios-build
 
 # Builds the app and Jarvis's own runner for a real iPhone (arm64, unsigned) and keeps both as
 # .ipa files. Two purposes: the quickest answer to "does the Mac-only code compile" (no
-# simulator, no tests; a newer push cancels it), and something to install: sign the .ipa files
+# simulator, no tests), and something to install: sign the .ipa files
 # with your own Apple ID (docs/INSTALL.md).
 on:
   push:
@@ -12,9 +12,11 @@ on:
       - ".github/workflows/ios-build.yml"
   workflow_dispatch:
 
+# A build in flight is finished: with several people pushing, cancelling it for each newer push
+# would leave nobody with an answer. The newest push waits, older waiting ones are dropped.
 concurrency:
   group: ios-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read

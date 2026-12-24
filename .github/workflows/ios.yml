@@ -17,7 +17,7 @@ on:
 # `if` skips lands in its own group, so it cannot disturb a simulator run in flight.
 # A run takes longer than the gap between pushes, so a run in flight is never cancelled: a
 # newer push waits (GitHub keeps only the newest waiting run). For a quick answer to "does it
-# compile on the Mac" see ios-build.yml, which does cancel.
+# compile on the Mac" see ios-build.yml.
 concurrency:
   group: ios-${{ github.ref }}-${{ github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch' }}
   cancel-in-progress: false
