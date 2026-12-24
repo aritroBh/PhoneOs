@@ -110,6 +110,21 @@ pub fn wake_then_stop(words: &[String]) -> Option<usize> {
     })
 }
 
+/// Words before a stop phrase that [`stop_follows`] still reads as the rest of the wake
+/// phrase or a small word: the recogniser may have caught its end and made words of it
+/// ("Travis, stop", "hey service stop").
+const LEFT_OF_WAKE: usize = 2;
+
+/// The stop grammar right after the wake-word engine heard the wake phrase: a stop phrase at
+/// the start of `words`, or after at most two others ("stop the music", "please stop").
+pub fn stop_follows(words: &[String]) -> bool {
+    (0..=LEFT_OF_WAKE).any(|at| {
+        words
+            .get(at..)
+            .is_some_and(|rest| phrase_len(rest, STOP_PHRASES) > 0)
+    })
+}
+
 /// The stop grammar's second form, read on words: `words` is made only of stop phrases and
 /// wake phrases, in any order and number, with at least one stop phrase ("Stop, stop!",
 /// "Stop, Jarvis!", "Cancel, cancel"). Acts only where a bare stop does.

@@ -49,6 +49,13 @@
 //!    ([`VoiceEvent::RequestTask`]) is the voice task. A start without it is another task
 //!    (never spoken for, never listened for); a late start of an earlier request is
 //!    stopped.
+//! 10. With [`VoiceSettings::listen_in_background`] the wake phrase also works while other
+//!     apps are used. Never while the phone is locked, never while the audio session is
+//!     interrupted; the origin, the one-task rule and the stop words are the same.
+//! 11. The wake-word engine reports the phrase without words ([`VoiceEvent::WakeDetected`]).
+//!     Then the recogniser hears what follows. While a task started elsewhere runs, or
+//!     Jarvis speaks, only the stop words are read from it, for at most
+//!     [`LISTEN_NO_SPEECH_MS`].
 //!
 //! See `docs/ARCHITECTURE.md`, section *Voice*, for the state machine and the residuals.
 
@@ -70,7 +77,7 @@ mod session;
 mod types;
 
 pub use parse::{
-    contains_wake_word, only_stop_words, parse_utterance, wake_then_stop, Utterance,
+    contains_wake_word, only_stop_words, parse_utterance, stop_follows, wake_then_stop, Utterance,
     MAX_PARSE_CHARS, MAX_TRANSCRIPT_CHARS, STOP_PHRASES, WAKE_PHRASES,
 };
 pub use phrases::{answer_line, clean_spoken, MAX_SPOKEN_ANSWER_CHARS};
