@@ -3,7 +3,7 @@
 //! the same step again, which apps the owner's rules name.
 
 use super::*;
-use jarvis_proto::{AppRule, Policy, Rect, Role, TrustLevel};
+use jarvis_proto::{AppRule, ModelProfile, Policy, Rect, Role, TrustLevel};
 
 /// A change made to a screen, and its name.
 type Change<'a, T> = (&'a str, &'a dyn Fn(&mut T));
@@ -295,15 +295,25 @@ fn typing_follows_a_tap_only_in_a_field() {
 /// password field shows nothing, and without text there is nothing to look for.
 #[test]
 fn only_typed_text_that_can_be_seen_is_checked() {
-    let field = |secure: bool| {
-        let mut c = with_element(|e| {
+    let mut session = Session::new(
+        SessionConfig {
+            policy: Policy::default(),
+            tools: Vec::new(),
+            model: ModelProfile::default(),
+            known_apps: Vec::new(),
+            agent_bundle_ids: Vec::new(),
+            drive_own_app: false,
+            skill: None,
+        },
+        TaskSpec::new("t", "Type hello"),
+        MemoryStore::new(),
+    );
+    let mut checked = |text: &str, secure: bool, types: bool| {
+        session.current = with_element(|e| {
             e.role = Role::TextField;
             e.secure = secure;
             e.focused = true;
         });
-        Arc::make_mut(&mut c.screen).clone()
-    };
-    let checked = |text: &str, secure: bool, types: bool| {
         let action = Action::Type {
             element: None,
             text: text.into(),
@@ -317,7 +327,7 @@ fn only_typed_text_that_can_be_seen_is_checked() {
         } else {
             vec![RunnerCommand::Wait { ms: 100 }]
         };
-        type_check(&action, &field(secure), queue.into()).1
+        session.read_back(&action, queue.into()).1
     };
     let check = checked("hello", false, true).expect("checked");
     assert_eq!((check.typed.as_str(), check.field), ("hello", Some(7)));
