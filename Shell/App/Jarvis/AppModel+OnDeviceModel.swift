@@ -61,14 +61,34 @@ extension AppModel {
         let library = phoneModels.library
         library.onChange = { [weak self] in self?.mirrorModels() }
         library.onInstalled = { [weak self] in self?.modelInstalled($0) }
-        memoryWarningObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.phoneModels.runtime.memoryWarning() }
+        modelObservers = [
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.phoneModels.runtime.memoryWarning() }
+            },
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.restIfBehindAnotherApp() }
+            },
+        ]
+        _ = center.observe { [weak self] event in
+            switch event {
+            case .sessionFinished, .sessionRefused, .workflowFinished, .workflowRefused: self?.restIfBehindAnotherApp()
+            case .sessionStarted, .session, .workflowStarted: break
+            }
         }
-        refreshAppleModel()
-        mirrorModels()
+        // What the screens show of the models comes with the library's first report and, for
+        // Apple's model, when Jarvis is in front: Ask is drawn without either.
         Task { await library.start() }
+    }
+
+    /// Behind another app with nothing left to do, Jarvis is suspended in a moment: the loaded
+    /// model goes first. Between two steps of a workflow it stays (`isBusy`).
+    private func restIfBehindAnotherApp() {
+        guard UIApplication.shared.applicationState == .background, !center.isBusy, modelTrial == nil else { return }
+        phoneModels.runtime.restsBehindAnotherApp()
     }
 
     /// Jarvis is in front again: the owner may have unlocked the phone, or switched Apple
@@ -91,7 +111,10 @@ extension AppModel {
         if apple != modelScreen.apple { modelScreen.apple = apple }
     }
 
-    private func mirrorModels() {
+    /// Not while Jarvis is in the background (a download goes on there and reports every
+    /// megabyte): `sceneIsVisible` calls it when Jarvis can be seen again.
+    func mirrorModels() {
+        guard isVisible else { return }
         let library = phoneModels.library
         var screen = modelScreen
         screen.items = library.items
@@ -100,8 +123,10 @@ extension AppModel {
         screen.isImporting = library.isImporting
         screen.chosenName = phoneModels.name(for: settings)
         screen.refusal = phoneModels.refusal(for: settings)
-        // Only a change redraws the screens (a download reports many times a second).
+        // Only a change redraws the screens (a download reports many times a second), and the
+        // name of the model only those that show no more than that.
         if screen != modelScreen { modelScreen = screen }
+        if screen.chosenName != chosenModelName { chosenModelName = screen.chosenName }
         setupModelsChanged()
         if !launch.playground, let status = phoneModels.status(for: settings), status != modelStatus { modelStatus = status }
     }
@@ -218,7 +243,7 @@ extension AppModel {
 
     /// A file in iCloud Drive or another app's storage may have to be fetched first: iOS does
     /// that before it lets a coordinated reader in.
-    private nonisolated static func bringOntoPhone(_ file: URL) async throws {
+    nonisolated static func bringOntoPhone(_ file: URL) async throws {
         let coordinator = NSFileCoordinator()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             coordinator.coordinate(with: [NSFileAccessIntent.readingIntent(with: file)], queue: OperationQueue()) { error in
@@ -249,6 +274,7 @@ extension AppModel {
             }
             modelTrial = nil
             modelScreen.isTrying = false
+            restIfBehindAnotherApp()
             switch result {
             case .success(let trial): modelScreen.trial = trial
             case .failure(let why): modelScreen.trialProblem = why.description

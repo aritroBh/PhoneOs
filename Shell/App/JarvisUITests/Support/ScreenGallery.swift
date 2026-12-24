@@ -26,6 +26,7 @@ enum GalleryStep {
     /// The first element whose identifier starts with this (rows named by an id made up at run time).
     case tapFirst(String)
     case turnOn(String)
+    case turnOff(String)
     /// Touches a switch that does not have to go on.
     case tapSwitch(String)
     case type(String, into: String)
@@ -35,6 +36,8 @@ enum GalleryStep {
     case bar(String)
     /// Until the element is there.
     case wait(String)
+    /// Until the control is there and can be used (Approve cannot for a moment).
+    case ready(String)
     /// Until the element is there, then scrolls to it.
     case show(String)
     /// Until something with this name is there (system alerts and dialogs take no identifiers).
@@ -136,13 +139,9 @@ final class GalleryWalk {
             let first = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
             try tap(first, prefix + "…")
         case .turnOn(let identifier):
-            let toggle = app.switches[identifier].firstMatch
-            guard toggle.waitForExistence(timeout: patience) else { throw NotReached(why: "\(identifier) did not appear") }
-            try bringIntoReach(toggle, identifier)
-            if (toggle.value as? String) != "1" { toggle.tap() }
-            // Some rows only toggle when the switch at their trailing edge is hit.
-            if (toggle.value as? String) != "1" { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
-            guard (toggle.value as? String) == "1" else { throw NotReached(why: "\(identifier) did not turn on") }
+            try turn(identifier, to: "1")
+        case .turnOff(let identifier):
+            try turn(identifier, to: "0")
         case .tapSwitch(let identifier):
             let toggle = app.switches[identifier].firstMatch
             guard toggle.waitForExistence(timeout: patience) else { throw NotReached(why: "\(identifier) did not appear") }
@@ -169,6 +168,9 @@ final class GalleryWalk {
             try bringIntoReach(element(identifier), identifier)
         case .wait(let identifier):
             guard element(identifier).waitForExistence(timeout: patience) else { throw NotReached(why: "\(identifier) did not appear") }
+        case .ready(let identifier):
+            guard element(identifier).waitForExistence(timeout: patience) else { throw NotReached(why: "\(identifier) did not appear") }
+            try waitUntilUsable(element(identifier), identifier)
         case .waitText(let identifier, let text):
             let wanted = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", identifier, text)).firstMatch
@@ -181,7 +183,26 @@ final class GalleryWalk {
     private func tap(_ element: XCUIElement, _ what: String) throws {
         guard element.waitForExistence(timeout: patience) else { throw NotReached(why: "\(what) did not appear") }
         try bringIntoReach(element, what)
+        try waitUntilUsable(element, what)
         element.tap()
+    }
+
+    /// Some controls can be used only a moment after they appeared (`strayTapGuard`).
+    private func waitUntilUsable(_ element: XCUIElement, _ what: String) throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !element.isEnabled, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        guard element.isEnabled else { throw NotReached(why: "\(what) cannot be used") }
+    }
+
+    /// Sets a switch (`"1"` is on).
+    private func turn(_ identifier: String, to value: String) throws {
+        let toggle = app.switches[identifier].firstMatch
+        guard toggle.waitForExistence(timeout: patience) else { throw NotReached(why: "\(identifier) did not appear") }
+        try bringIntoReach(toggle, identifier)
+        if (toggle.value as? String) != value { toggle.tap() }
+        // Some rows only toggle when the switch at their trailing edge is hit.
+        if (toggle.value as? String) != value { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
+        guard (toggle.value as? String) == value else { throw NotReached(why: "\(identifier) did not turn \(value == "1" ? "on" : "off")") }
     }
 
     /// Scrolls towards an element that is off the screen or under a bar, up to a dozen times

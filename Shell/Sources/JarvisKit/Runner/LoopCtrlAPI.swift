@@ -72,6 +72,9 @@ public enum LoopCtrlAPI {
         static let activateApp = "activate_app"   // [source] name; body unseen
         static let openURL = "open_url"           // [source]
         static let wait = "wait"                  // [source]
+        /// Clears what the runner keeps between calls: the screen's size and its references to
+        /// elements, which Jarvis does not use [source].
+        static let reset = "reset"
     }
 
     // MARK: Parameters
@@ -86,18 +89,18 @@ public enum LoopCtrlAPI {
         static let toY = "to_y"                   // [source]
         static let text = "text"                  // [source] type{text*, clear, submit}
         static let submit = "submit"              // [source] name; "presses Return" [unverified]
-        static let bundleID = "bundle_id"         // [source] launch_app / activate_app
+        static let bundleID = "bundle_id"         // [source] launch_app / activate_app / page_source
         static let url = "url"                    // [source] open_url{url*}
         static let visibleOnly = "visible_only"   // [source] page_source param
         static let maxChildren = "max_children"   // [source] page_source param
     }
 
     /// `page_source{visible_only: true, max_children: 50}`, the documented on-screen read
-    /// [readme: RUNNER.md section 4, item 4].
-    static let pageSourceParams: [String: JSONValue] = [
-        Param.visibleOnly: true,
-        Param.maxChildren: 50,
-    ]
+    /// [readme: RUNNER.md section 4, item 4], of one app: without `bundle_id` the runner reads
+    /// whichever is in front by then, with it an app that is not in front is an error [source].
+    static func pageSourceParams(app: String) -> [String: JSONValue] {
+        [Param.visibleOnly: true, Param.maxChildren: 50, Param.bundleID: .string(app)]
+    }
 
     // MARK: Result keys
 
@@ -132,6 +135,10 @@ public enum LoopCtrlAPI {
     /// Words in a JSON-RPC business error that mean "refused: the device is locked"
     /// [unverified: the refusal text was never seen]. Matched case-insensitively.
     static let lockedRefusalWords = ["locked", "lock screen", "passcode"]
+
+    /// Words in an error that mean "gave up waiting", which says nothing about whether the
+    /// command was carried out [unverified: the text was never seen]. Case-insensitive.
+    static let timeoutWords = ["timed out", "timeout", "time-out", "time out"]
 
     /// Orientation strings we accept [unverified]: snake_case and camelCase of UIKit names.
     static let orientations: [String: Orientation] = [

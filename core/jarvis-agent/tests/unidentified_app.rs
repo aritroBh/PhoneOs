@@ -479,6 +479,7 @@ fn a_swipe_planned_on_the_home_screen_is_not_sent_once_the_layer_changed() {
                 ok: true,
                 output: String::new(),
                 error: None,
+                unanswered: false,
             }),
             Effect::Confirm(req) => {
                 confirms.push(req.summary.clone());

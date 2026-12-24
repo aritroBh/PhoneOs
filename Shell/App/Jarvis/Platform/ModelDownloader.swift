@@ -89,8 +89,8 @@ final class PhoneNetwork: ModelNetworkReading {
     func changes() -> AsyncStream<ModelNetwork> { stream }
 }
 
-/// How much memory iOS lets this process have before it ends it. Not measured yet: whether
-/// the limit is the same while Jarvis is behind another app.
+/// How much memory iOS lets this process have before it ends it. Behind another app it is the
+/// same, by other people's measurements (docs/research/iphone/memory.md).
 struct ProcessMemory: ModelMemoryReading {
     func availableBytes() -> Int64? { read()?.left }
 
@@ -98,6 +98,10 @@ struct ProcessMemory: ModelMemoryReading {
 
     /// What it has now and what it may still take.
     private func read() -> (used: Int64, left: Int64)? {
+        #if targetEnvironment(simulator)
+        // No limit there. (It says that 0 is left, which on a phone means what it says.)
+        return nil
+        #else
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
         let result = withUnsafeMutablePointer(to: &info) { pointer in
@@ -105,8 +109,8 @@ struct ProcessMemory: ModelMemoryReading {
                 task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
             }
         }
-        // 0 where there is no limit (the simulator).
-        guard result == KERN_SUCCESS, info.limit_bytes_remaining > 0 else { return nil }
+        guard result == KERN_SUCCESS else { return nil }
         return (Int64(clamping: info.phys_footprint), Int64(clamping: info.limit_bytes_remaining))
+        #endif
     }
 }

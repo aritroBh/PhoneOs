@@ -22,10 +22,11 @@ pub fn action_gbnf() -> Result<String, JarvisError> {
 }
 
 /// The fixed system prompt (also sent in every `ModelRequest.system`), e.g. for warming a
-/// model's prompt cache.
-#[uniffi::export]
-pub fn system_prompt() -> Result<String, JarvisError> {
-    guarded("system_prompt", || Ok(jarvis_agent::system_prompt()))
+/// model's prompt cache. `vision` as in the session's `ModelProfile.supports_vision`: a model
+/// that cannot see gets a shorter one.
+#[uniffi::export(default(vision = false))]
+pub fn system_prompt(vision: bool) -> Result<String, JarvisError> {
+    guarded("system_prompt", || Ok(jarvis_agent::system_prompt(vision)))
 }
 
 /// The version of the Rust core (the crate version), for logs and bug reports. A

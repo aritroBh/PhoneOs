@@ -29,6 +29,15 @@ public struct WorkflowDraft: Sendable, Equatable {
                   onFailure: workflow.onFailure)
     }
 
+    /// The workflow for the form. Values that a step's skill no longer asks for are left out:
+    /// the form has no field to clear them in, and the step would fail on them.
+    public init(workflow: Workflow, skills: [Skill]) {
+        self.init(workflow: workflow)
+        for index in steps.indices {
+            if let skill = skills.first(where: { $0.id == steps[index].skillId }) { steps[index].choose(skill) }
+        }
+    }
+
     /// Moves the step at `index` up (`offset` -1) or down (+1); out of range does nothing.
     public mutating func moveStep(at index: Int, by offset: Int) {
         let target = index + offset
@@ -239,6 +248,12 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
                 conditionText = t
             }
         }
+    }
+
+    /// The step runs `skill`. Only the values this skill asks for stay.
+    public mutating func choose(_ skill: Skill) {
+        skillId = skill.id
+        args = args.filter { value in skill.params.contains { $0.name == value.key } }
     }
 
     /// Equality ignores the row identity.

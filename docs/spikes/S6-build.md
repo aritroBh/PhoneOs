@@ -6,15 +6,16 @@ Do this first; S1 needs the installed apps. The guide is `docs/INSTALL.md`; foll
 
 ## Part A: from the Mac
 
-1. Before anything else, save what this Mac says: `Shell/scripts/device-facts.sh > ~/Desktop/device-facts.txt`.
-2. Run `Shell/scripts/install-on-iphone.sh`. Each time it stops, copy the text after "Stopped:", do what it says, run it again.
+1. After `git clone`, before anything else, save what this Mac says: `~/PhoneOs/Shell/scripts/device-facts.sh > ~/Desktop/device-facts.txt`.
+2. Run `~/PhoneOs/Shell/scripts/install-on-iphone.sh`. Each time it stops, copy the text after "Stopped:", do what it says, run it again.
 3. Write down the table below. Then run it once more without changing anything: does it say "Nothing changed since the last build" and end well?
 4. On the day after, run it with `--refresh`. Write down both "Signed until" dates: a new one, or the old one again?
 
 | Write down | Result |
 |---|---|
 | iPhone model, iOS version, Xcode version | |
-| Every "Stopped:" text, in order | |
+| Every "Stopped:" text, in order (the guide expects four) | |
+| How long the first build took | |
 | Did a step ask for something the script did not mention? | |
 | Bundle ids it chose (`Shell/Config/Local.xcconfig`; leave the team id out) | |
 | Both apps on the Home Screen; what are they called under their icons? | |

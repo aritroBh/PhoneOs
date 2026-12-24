@@ -10,8 +10,9 @@ import Synchronization
 /// - **Checked, then opened.** A file is compared with its record right before it is opened,
 ///   and must still be the same file right after.
 /// - **Kept between tasks.** A loaded model stays for `idleRelease` after the last task, so
-///   that the next one starts at once. It goes earlier when the system is short of memory or
-///   another model was chosen, but never while a task uses it.
+///   that the next one starts at once. It goes earlier when the system is short of memory,
+///   another model was chosen, or Jarvis is behind another app with nothing to do, but never
+///   while a task uses it.
 /// - **A stop reaches the model.** Cancelling the Swift task that waits for a reply (the
 ///   owner's Stop, the driver's deadline, a lock) returns at once and ends the reply that is
 ///   being written, and only that one.
@@ -65,6 +66,7 @@ public final class LocalModelRuntime: Sendable {
     }
 
     public var isBuiltIn: Bool { engine.isBuiltIn }
+    public var suitsProcessor: Bool { engine.suitsProcessor }
 
     /// Whether a task holds the model `id`.
     public func isInUse(_ id: String) -> Bool { state.withLock { $0.leases.values.contains(id) } }
@@ -115,8 +117,9 @@ public final class LocalModelRuntime: Sendable {
         unload()
         try stop.check()
         if let available = memory.availableBytes(), available < entry.memoryBytes {
-            // Said before: iOS ends an app that takes more than it may, without a word.
-            throw ModelUnavailable("There is not enough free memory for \(entry.name): it needs \(ModelSize.words(entry.memoryBytes)), and Jarvis may use \(ModelSize.words(available)) now. Close other apps, or choose a smaller model in Control, On-device model.")
+            // Said before: iOS ends an app that takes more than it may, without a word. Other
+            // apps do not change this number, Jarvis's own use does.
+            throw ModelUnavailable("Jarvis has too little memory left for \(entry.name): it needs \(ModelSize.words(entry.memoryBytes)), and iOS leaves \(ModelSize.words(available)). Close Jarvis in the app switcher and open it again, or choose a smaller model in Control, On-device model.")
         }
         let stamp = try model.check(stop: stop)
         let opened = try engine.open(path: model.file.path, options: LocalModelOptions(
@@ -164,6 +167,11 @@ public final class LocalModelRuntime: Sendable {
 
     /// The system is short of memory: a model nobody uses goes.
     public func memoryWarning() { releaseIfIdle() }
+
+    /// Another app is in front and Jarvis has nothing left to do: a model nobody uses goes.
+    /// iOS suspends Jarvis in a moment (the five minutes would never end), and a suspended app
+    /// that holds memory makes it run short sooner.
+    public func restsBehindAnotherApp() { releaseIfIdle() }
 
     /// The owner chose `id` (or another way to run tasks: nil): any other loaded model goes,
     /// at the latest when the task that uses it has ended.

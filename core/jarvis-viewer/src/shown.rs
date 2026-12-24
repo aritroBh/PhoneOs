@@ -1,0 +1,182 @@
+//! What the Live view takes from an observed screen: no more of it than the model is shown,
+//! and the control a touch lands on as the core's own hit test finds it.
+//!
+//! The runner sends a screen whole. The session shows the model less of some screens, and
+//! the Live view (which streams to paired devices) follows it exactly:
+//!
+//! - the Home Screen without what its widgets show (`jarvis_safety::home_view`: a widget is
+//!   a box without words);
+//! - nothing of the Home Screen in edit mode, the App Library or an open folder (the session
+//!   reads those as a screen it cannot read, `jarvis_safety::home_screen_mode`);
+//! - nothing of Jarvis's own screens while the run does not drive them (they show the task
+//!   in the owner's words, its steps with whole links, the approval sheet).
+//!
+//! A step's target is looked up on the list the core makes of that screen, with
+//! `jarvis_safety::control_at`, which is what the core itself asks where a point lands. The
+//! deepest node of the tree under the point is another thing: under a tab bar it is the row
+//! scrolled behind it.
+
+use jarvis_observe::{compact_view, CompactView};
+use jarvis_proto as p;
+use jarvis_safety::{control_at, home_screen_mode, home_view, ScreenTree};
+
+/// How much of an observed screen the view shows.
+#[derive(Debug, Clone)]
+enum Part {
+    /// All of it.
+    Whole,
+    /// The Home Screen, its widgets without their words.
+    Home(Box<p::Screen>),
+    /// Nothing.
+    Nothing,
+}
+
+/// The current (unlocked) screen.
+#[derive(Debug, Clone)]
+pub(crate) struct CurrentScreen {
+    /// As observed: what a question's digest is of.
+    raw: p::Screen,
+    part: Part,
+    /// The number of the effect that observed it.
+    pub observation: u64,
+    /// A typed tree (else the runner's text, parsed): only a typed tree gives a step its
+    /// target.
+    pub typed: bool,
+    /// The core's list of it, made at the first step on it.
+    list: Option<Box<List>>,
+}
+
+impl CurrentScreen {
+    /// `own_apps`: Jarvis's own bundle ids while the run does not drive them, matched
+    /// exactly, as the session does.
+    pub fn new(raw: p::Screen, observation: u64, typed: bool, own_apps: &[String]) -> Self {
+        let own = own_apps
+            .iter()
+            .any(|id| !id.is_empty() && *id == raw.app_bundle_id);
+        let part = match home_view(&raw) {
+            _ if own => Part::Nothing,
+            Some(_) if home_screen_mode(&raw.root).is_some() => Part::Nothing,
+            Some(home) => Part::Home(Box::new(home)),
+            None => Part::Whole,
+        };
+        CurrentScreen {
+            raw,
+            part,
+            observation,
+            typed,
+            list: None,
+        }
+    }
+
+    /// The screen as observed.
+    pub fn raw(&self) -> &p::Screen {
+        &self.raw
+    }
+
+    /// The screen as the model is shown it; `None` when it is shown nothing of it.
+    pub fn shown(&self) -> Option<&p::Screen> {
+        match &self.part {
+            Part::Whole => Some(&self.raw),
+            Part::Home(home) => Some(home),
+            Part::Nothing => None,
+        }
+    }
+
+    /// The control a touch at `point` lands on, on a typed screen.
+    pub fn touched(&mut self, point: p::Point) -> Option<Touched> {
+        if !self.typed {
+            return None;
+        }
+        if self.list.is_none() {
+            let list = List::of(self.shown()?);
+            self.list = Some(Box::new(list));
+        }
+        self.list.as_ref()?.at(point)
+    }
+}
+
+/// A listed control, as the view outlines and names it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Touched {
+    pub role: p::Role,
+    /// The visible part of it.
+    pub frame: p::Rect,
+    pub secure: bool,
+    /// The words on it, not yet redacted; `None` when it has none.
+    pub words: Option<String>,
+}
+
+/// The core's list of a screen.
+#[derive(Debug, Clone)]
+struct List {
+    /// The list the session acts on.
+    seen: CompactView,
+    /// The list of the same tree without values and identifiers, for the names. The core
+    /// names a row without a label by the texts in it, by their values if they have no
+    /// label, and a control without any words by its identifier. The Live view keeps no
+    /// value, and an identifier is nothing the screen shows (a folder's holds its name).
+    /// Neither decides how nodes are counted, so a node has the same number in both.
+    words: CompactView,
+}
+
+impl List {
+    fn of(screen: &p::Screen) -> List {
+        let mut bare = screen.clone();
+        without_values(&mut bare.root);
+        List {
+            seen: compact_view(screen),
+            words: compact_view(&bare),
+        }
+    }
+
+    fn at(&self, point: p::Point) -> Option<Touched> {
+        let v = &self.seen;
+        let tree = ScreenTree {
+            sources: &v.sources,
+            parents: &v.parents,
+            ends: &v.ends,
+            bars: &v.bars,
+            nodes: &v.nodes,
+            inputs: &v.inputs,
+        };
+        let element = match control_at(point, &v.screen, Some(&tree)) {
+            Ok(Some(control)) => control,
+            // No control there: what the model tapped is a text or a picture of its list.
+            Ok(None) => v
+                .screen
+                .elements
+                .iter()
+                .filter(|e| e.frame.contains(point))
+                .min_by(|a, b| a.frame.area().total_cmp(&b.frame.area()))?,
+            // On the keyboard, or on something drawn over a control: the core taps neither.
+            Err(_) => return None,
+        };
+        Some(Touched {
+            role: element.role.clone(),
+            frame: element.frame,
+            secure: element.secure,
+            words: self.words_of(element),
+        })
+    }
+
+    fn words_of(&self, element: &p::Element) -> Option<String> {
+        let at = |list: &CompactView, index: u32| {
+            let i = usize::try_from(index).ok()?.checked_sub(1)?;
+            list.sources.get(i).copied()
+        };
+        let node = at(&self.seen, element.index)?;
+        let i = self.words.sources.iter().position(|n| *n == node)?;
+        let label = &self.words.screen.elements.get(i)?.label;
+        (!label.trim().is_empty()).then(|| label.clone())
+    }
+}
+
+/// Removes every value and identifier. Iterative: a deep tree cannot overflow the stack here.
+fn without_values(root: &mut p::UiNode) {
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        node.value = None;
+        node.identifier = None;
+        stack.extend(node.children.iter_mut());
+    }
+}

@@ -49,6 +49,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test --workspace --all-features
+      - name: Licence list of the app
+        run: python3 ../tools/open-source.py --check
       - name: Check iOS target
         run: cargo check -p jarvis-ffi --target aarch64-apple-ios --no-default-features
       - name: Simulator eval (scripted)

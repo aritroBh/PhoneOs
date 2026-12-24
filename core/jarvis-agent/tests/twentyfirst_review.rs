@@ -249,6 +249,12 @@ fn drive(
                 }
                 Transition::Fail(e) => Event::ActResult(RunnerResult::err(e)),
                 Transition::Unanswered(_) => unreachable!("not scripted here"),
+                Transition::Reply(after, result) => {
+                    if let Some(s) = after {
+                        phone.screen = s;
+                    }
+                    Event::ActResult(result)
+                }
             },
             Effect::Confirm(req) => {
                 change(confirms.len(), &req, &mut phone.screen);

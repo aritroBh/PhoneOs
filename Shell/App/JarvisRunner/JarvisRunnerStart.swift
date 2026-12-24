@@ -20,6 +20,8 @@ final class JarvisRunnerStart: NSObject {
     /// The runner's screen, there from the first moment: the owner reads why the iPhone asks for
     /// the passcode while it asks.
     @MainActor static let screen = RunnerScreen()
+    /// Whether iOS still lets the runner see the screen and tap.
+    static let permission = AutomationPermission()
 
     @MainActor private static var begun = false
     @MainActor private static var leaving: Task<Void, Never>?

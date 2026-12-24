@@ -12,6 +12,25 @@ struct ExampleDataTests {
         FileManager.default.temporaryDirectory.appendingPathComponent("jarvis-examples-\(UUID().uuidString)")
     }
 
+    @Test("the example backup opens with its passphrase and has something for every part of the restore sheet")
+    @MainActor
+    func exampleBackup() async throws {
+        let phone = BackupPhone()
+        defer { phone.cleanUp() }
+        let restore = BackupRestore(service: phone.service) {}
+        await restore.open(.success(try await ExampleBackup.make()))
+        #expect(restore.step == .passphrase)
+        await restore.unlock(ExampleBackup.passphrase)
+        guard case .preview(let preview) = restore.step else { Issue.record("\(restore.step)"); return }
+        #expect(preview.skills.count == 4 && preview.workflows.count == 4 && preview.routines.count == 2)
+        #expect(preview.pastTasks == ExampleData.history(now: Date()).count && preview.notes.isEmpty)
+        let settings = try #require(preview.settings)
+        #expect(Set(settings.filter { !$0.loosens }.map(\.id)) == ["never.payment", "never.purchase", "max_minutes"])
+        #expect(settings.filter(\.loosens).count == 3, "\(settings.map(\.id))")
+        restore.restore()
+        #expect({ if case .done = restore.step { true } else { false } }(), "\(restore.step) \(restore.problem ?? "")")
+    }
+
     @Test("the core accepts every example: skills of each kind, workflows of each trigger, every result in the history")
     func examplesLoad() throws {
         let paths = JarvisPaths(directory: tempDirectory())
@@ -37,6 +56,22 @@ struct ExampleDataTests {
         #expect(Set(history.map(\.status)) == [.success, .failed, .cancelled, .blocked, .interrupted])
         let run = try #require(history.first { $0.isWorkflow == true })
         #expect(run.sessionIds?.allSatisfy { id in history.contains { $0.id == id && $0.isWorkflowSession } } == true)
+    }
+
+    @Test("the longest texts are as long as the core allows")
+    func longTexts() throws {
+        let paths = JarvisPaths(directory: tempDirectory())
+        defer { try? FileManager.default.removeItem(at: paths.directory) }
+        try ExampleData.writeLongTexts(to: paths)
+        let library = WorkflowLibrary(fileURL: paths.workflows, skills: SkillLibrary(fileURL: paths.skills))
+        #expect(library.workflows.map(\.name) == [ExampleData.longTexts.name])
+        // One character more in the question or the name and the core refuses it.
+        var longer = ExampleData.longTexts
+        longer.steps[0].text += "!"
+        #expect(throws: WorkflowLibraryError.self) { try library.save(longer) }
+        longer = ExampleData.longTexts
+        longer.name += "!"
+        #expect(throws: WorkflowLibraryError.self) { try library.save(longer) }
     }
 
     @Test("a demo task that starts with \"Ask me\" asks its question in words, then goes on")

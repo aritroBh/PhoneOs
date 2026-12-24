@@ -16,6 +16,7 @@ struct AppsView: View {
             VStack(alignment: .leading, spacing: 24) {
                 ScreenTitle(title: "Apps", subtitle: "Jarvis works in an app through its screen, as you do. Some apps also offer quicker ways.",
                             identifier: "apps.title")
+                UnsavedRulesNote()
 
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     WaysLegend()
@@ -103,7 +104,7 @@ struct AppsView: View {
     }
 
     private var modelDetail: String {
-        model.launch.playground ? "Scripted demo model" : model.modelScreen.chosenName
+        model.launch.playground ? "Scripted demo model" : model.chosenModelName
     }
 
     private var endpoints: some View {

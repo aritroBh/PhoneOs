@@ -1,0 +1,212 @@
+import Foundation
+import JarvisCore
+import Testing
+@testable import JarvisKit
+
+/// What the screens show, decided here so that it can be tested without a phone. The numbers
+/// are those of docs/reviews/2026-12-24/views.md.
+@Suite("What the screens decide", .timeLimit(.minutes(1)))
+struct ScreenDecisionTests {
+    // MARK: UI-7, UI-11: which records Ask and Activity show
+
+    private func record(_ task: String, id: String? = nil, workflow: Bool? = nil, run: String? = nil, sessions: [String]? = nil,
+                        device: String? = nil, voice: Bool? = nil) -> TaskRecord {
+        TaskRecord(id: id ?? task, task: task, status: .success, summary: "", steps: 1, modelCalls: 1, durationMs: 1, finishedAt: Date(),
+                   isWorkflow: workflow, workflowRunId: run, workflowName: nil, sessionIds: sessions, requestedBy: device, heardByVoice: voice)
+    }
+
+    @Test("Ask offers the owner's own tasks again, each once; no workflow, no device's words, nothing heard")
+    func suggestions() {
+        let history = [
+            record("Evening commute", workflow: true, run: "r1"), record("Turn off Wi-Fi", id: "s1", run: "r1"),
+            record("Send the code 4711 to Tom", device: "iPad"), record("Play music", voice: true),
+            record("Water the plants"), record("Water the plants", id: "again"), record("Call Anna"), record("Open Notes"), record("One more"),
+        ]
+        #expect(AskSuggestion.recent(history, routines: [], memoryJSON: "").map(\.task) == ["Water the plants", "Call Anna", "Open Notes"])
+    }
+
+    @Test("what a workflow's steps did stands under its entry, first to last")
+    func workflowEntry() {
+        let entry = record("Evening", id: "r1", workflow: true, run: "r1", sessions: ["a", "b"])
+        let history = [entry, record("second", id: "b", run: "r1"), record("a task"), record("first", id: "a", run: "r1")]
+        let rows = ActivityList(history).days.flatMap(\.rows)
+        #expect(rows.map(\.record.task) == ["Evening", "a task"])
+        #expect(rows.map { $0.sessions.map(\.task) } == [["first", "second"], []])
+    }
+
+    @Test("a workflow that was cut off still shows what its steps did")
+    func cutOffWorkflow() {
+        // The entry the next launch writes for such a run names no sessions.
+        let entry = TaskRecord.unfinished(workflowRun: "r1", name: "Evening", origin: .owner, at: Date())
+        let sent = record("Send 'On my way' to Anna", id: "a", run: "r1")
+        let rows = ActivityList([entry, sent]).days.flatMap(\.rows)
+        #expect(rows.map(\.record) == [entry] && rows.first?.sessions == [sent])
+        // Without any entry the step stands on its own.
+        #expect(ActivityList([sent]).days.flatMap(\.rows).map(\.record) == [sent])
+    }
+
+    // MARK: UI-5, UI-10: a heard request before Start
+
+    private func heard(_ text: String) -> VoiceService.Transcript {
+        VoiceService.Transcript(text: text, isFinal: true, needsConfirm: true, endpointed: false)
+    }
+
+    @Test("the owner's correction stays when the row comes back to the screen")
+    func correctionStays() {
+        var draft = TranscriptDraft()
+        draft.show(heard("Tell Anna I land at five"))
+        #expect(draft.text == "Tell Anna I land at five")
+        draft.text = "Tell Anna I land at nine"
+        draft.show(heard("Tell Anna I land at five"))
+        #expect(draft.text == "Tell Anna I land at nine")
+        draft.show(heard("Turn off Wi-Fi"))
+        #expect(draft.text == "Turn off Wi-Fi", "a new request takes the row")
+    }
+
+    @Test("Start works up to the core's limit, counted as the core counts")
+    @MainActor
+    func limit() async throws {
+        var draft = TranscriptDraft()
+        #expect(draft.maxLength == Int(voiceTimings().maxRequestChars))
+        #expect(!draft.canStart, "nothing to start")
+        draft.text = String(repeating: "a", count: draft.maxLength)
+        #expect(draft.canStart)
+        // One character to a reader, seven to the core.
+        let family = "👨‍👩‍👧‍👦"
+        draft.text = String(repeating: "a", count: draft.maxLength - 1) + family
+        #expect(draft.text.count == draft.maxLength && draft.isTooLong && !draft.canStart)
+    }
+
+    // MARK: UI-8: another skill for a workflow's step
+
+    @Test("a step keeps only the values its skill asks for")
+    func stepValues() throws {
+        let dir = scratchDirectory("step-values")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let skills = SkillLibrary(fileURL: dir.appendingPathComponent("skills.json"))
+        let text = try skills.save(SkillDraft(name: "Text someone", triggers: ["text {who} hello"]))
+        let leaving = try skills.save(SkillDraft(name: "Leaving work", triggers: ["leaving work"]))
+        let library = WorkflowLibrary(fileURL: dir.appendingPathComponent("workflows.json"), skills: skills)
+
+        var step = StepDraft(kind: .runSkill)
+        step.choose(text)
+        step.args["who"] = "Sam"
+        step.choose(text)
+        #expect(step.args == ["who": "Sam"], "the same skill again keeps them")
+        step.choose(leaving)
+        #expect(step.core == .runSkill(skillId: leaving.id, args: [:]))
+        #expect(library.warnings(for: WorkflowDraft(name: "W", steps: [step])).isEmpty)
+
+        // A value that the skill no longer asks for, in a workflow saved before.
+        let saved = try library.save(WorkflowDraft(name: "Old", steps: [StepDraft(kind: .runSkill, skillId: leaving.id, args: ["who": "Sam"])]))
+        #expect(!library.warnings(for: saved).isEmpty)
+        #expect(library.warnings(for: WorkflowDraft(workflow: saved, skills: skills.skills)).isEmpty)
+    }
+
+    // MARK: UI-12: whose words "Run again" starts
+
+    @Test("a run says when its words are not the owner's")
+    func runAgain() {
+        var live = LiveRun(requestedBy: "Anna's iPad")
+        live.apply(.update(.started(TaskSpec(id: "t", text: "Write to Tom", remote: true))))
+        #expect(live.requestedBy == "Anna's iPad")
+        #expect(live.runAgainMark == "Asked for by Anna's iPad. If you tap Run again, Jarvis takes the words as yours.")
+        var unnamed = LiveRun()
+        unnamed.apply(.update(.started(TaskSpec(id: "t", text: "Write to Tom", remote: true))))
+        #expect(unnamed.runAgainMark?.contains("a paired device") == true)
+        var own = LiveRun(requestedBy: "an earlier device")
+        own.apply(.update(.started(TaskSpec(id: "t", text: "Write to Tom"))))
+        #expect(own.requestedBy == nil && own.runAgainMark == nil)
+    }
+
+    // MARK: UI-4: a run behind an open sheet
+
+    @Test("the bar in a sheet says what runs behind it, what it waits for, and how it ended")
+    @MainActor
+    func runBar() async throws {
+        func bar(_ status: LiveRun.Status, isRunning: Bool, workflow: WorkflowRunner.Progress? = nil) -> RunBarText {
+            var live = LiveRun(task: "Turn off Wi-Fi")
+            live.status = status
+            return RunBarText(isRunning: isRunning, live: live, workflow: workflow)
+        }
+        #expect(bar(.driving, isRunning: true).title == "Jarvis is working")
+        #expect(bar(.replaying, isRunning: true).detail == "Turn off Wi-Fi")
+        #expect(bar(.needsYou, isRunning: true).title == "Jarvis needs you")
+        #expect(bar(.locked, isRunning: true).title == "Unlock to continue")
+        #expect(bar(.done, isRunning: false).title == "Jarvis is done")
+        #expect(bar(.done, isRunning: false).detail == "Turn off Wi-Fi. Close this to see the result.")
+        #expect(bar(.stopped, isRunning: false).title == "Jarvis has stopped")
+
+        // A workflow by its name, also between its steps, when no task runs.
+        let app = AppHarness("run-bar")
+        defer { app.cleanUp() }
+        let evening = try app.library.save(WorkflowDraft(name: "Evening", steps: [StepDraft(kind: .notify, text: "Good night")]))
+        guard case .success(let task) = app.runner.start(id: evening.id) else { Issue.record("refused"); return }
+        _ = try await value(of: task, "the workflow")
+        let ended = try #require(app.runner.progress)
+        var between = ended
+        between.outcome = nil
+        #expect(bar(.standingBy, isRunning: true, workflow: between) == RunBarText(isRunning: true, live: LiveRun(), workflow: between))
+        #expect(bar(.standingBy, isRunning: true, workflow: between).title == "Jarvis is working")
+        #expect(bar(.standingBy, isRunning: false, workflow: ended).title == "Jarvis is done")
+        #expect(bar(.standingBy, isRunning: false, workflow: ended).detail == "Evening. Close this to see the result.")
+    }
+
+    // MARK: UI-22: a rule that could not be saved
+
+    @Test("a rule that could not be saved is said until it is, and saved once there is room")
+    @MainActor
+    func unsavedRule() throws {
+        let dir = scratchDirectory("unsaved-rule")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let files = FaultyFiles()
+        let url = dir.appendingPathComponent("settings.json")
+        let gate = SettingsGate(store: SettingsStore(fileURL: url, files: files))
+        try gate.save(JarvisSettings(maxSteps: 20))
+        #expect(gate.unsavedMessage == nil)
+
+        files.setFault { _, call in if case .write = call { .full } else { nil } }
+        #expect(throws: (any Error).self) { try gate.save(JarvisSettings(maxSteps: 5)) }
+        #expect(gate.unsavedMessage?.hasPrefix("Your change could not be saved") == true)
+        gate.saveAgain()
+        #expect(gate.unsavedMessage != nil, "there is still no room")
+        files.setFault { _, _ in nil }
+        gate.saveAgain()
+        #expect(gate.unsavedMessage == nil)
+        #expect(SettingsGate(store: SettingsStore(fileURL: url)).settings.maxSteps == 5)
+    }
+
+    @Test("a change made while the rules could not be read never replaces them")
+    @MainActor
+    func unreadRules() throws {
+        let dir = scratchDirectory("unread-rules")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("settings.json")
+        try SettingsStore(fileURL: url).save(JarvisSettings(maxSteps: 7))
+        let files = FaultyFiles { _, call in if case .read = call { .ioError } else { nil } }
+        let gate = SettingsGate(store: SettingsStore(fileURL: url, files: files))
+        #expect(throws: (any Error).self) { try gate.save(JarvisSettings(maxSteps: 99)) }
+        // The phone is unlocked and the file can be read: the rules in it apply, whichever
+        // comes first.
+        files.setFault { _, _ in nil }
+        gate.saveAgain()
+        #expect(gate.refresh())
+        gate.saveAgain()
+        #expect(gate.settings.maxSteps == 7 && gate.unsavedMessage == nil)
+        #expect(SettingsGate(store: SettingsStore(fileURL: url)).settings.maxSteps == 7)
+    }
+
+    // MARK: UI-27: the apps of a skill's form
+
+    @Test("a skill's form lists the apps the skill names, also those that were denied since")
+    func skillApps() {
+        func app(_ id: String, _ trust: TrustLevelOption?) -> AppAccess {
+            AppAccess(bundleId: id, name: id, trust: trust, deniedByCore: false, appActions: [], directTools: [])
+        }
+        let apps = [app("notes", .trusted), app("bank", .denied), app("wallet", .denied), app("maps", nil)]
+        #expect(AppAccess.forSkill(apps, naming: []).map(\.bundleId) == ["notes", "maps"])
+        let listed = AppAccess.forSkill(apps, naming: ["bank", "com.gone.app"])
+        #expect(listed.map(\.bundleId) == ["notes", "bank", "maps", "com.gone.app"])
+        #expect(listed.first { $0.bundleId == "bank" }?.screen == false, "the form says that it is denied")
+    }
+}

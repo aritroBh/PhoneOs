@@ -779,7 +779,7 @@ fn any_event(rng: &mut Rng, last_id: u64) -> VoiceEvent {
             },
         },
         8 | 9 => VoiceEvent::Tick,
-        10 => VoiceEvent::Task(match rng.below(7) {
+        10 => VoiceEvent::Task(match rng.below(8) {
             0 => TaskEvent::Started,
             1 => TaskEvent::StartRefused {
                 busy: rng.below(2) == 0,
@@ -790,6 +790,7 @@ fn any_event(rng: &mut Rng, last_id: u64) -> VoiceEvent {
                 answer: Some(words(rng)),
             },
             5 => TaskEvent::Failed,
+            6 => TaskEvent::NotReady,
             _ => TaskEvent::Stopped,
         }),
         11 => VoiceEvent::LockChanged {

@@ -89,6 +89,8 @@ def xcodebuild(args, mode):
         tests = app + "/PlugIns/JarvisRunner.xctest"
         write(tests + "/Info.plist", info(OWN + ".runner", "JarvisRunner", JarvisBuiltBundleId=OWN))
         write(tests + "/JarvisRunner", program(signed=APPLE, **TESTS))
+        write(tests + ".dSYM/Contents/Info.plist", info("com.apple.xcode.dsym." + OWN + ".runner", "JarvisRunner"))
+        write(tests + ".dSYM/Contents/Resources/DWARF/JarvisRunner", program())
 
 
 def stand_in(tool, args):
@@ -153,7 +155,7 @@ class DeviceBuild(unittest.TestCase):
         # From the inside out: signing an app first would break its signature with what follows.
         self.assertEqual(self.signed(), ["JarvisActivity.appex", "Jarvis.app", "JarvisRunner.xctest", "JarvisRunner-Runner.app"])
         with zipfile.ZipFile(os.path.join(self.out, "JarvisRunner-unsigned.ipa")) as z:
-            self.assertFalse([n for n in z.namelist() if "Frameworks" in n])
+            self.assertFalse([n for n in z.namelist() if "Frameworks" in n or "dSYM" in n])
             tests = plistlib.loads(z.read("Payload/JarvisRunner-Runner.app/PlugIns/JarvisRunner.xctest/Info.plist"))
         self.assertEqual(tests["CFBundleIdentifier"], OWN + ".runner.xctrunner.tests")
 
