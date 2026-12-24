@@ -39,6 +39,10 @@
 //!   [VoiceEffect]`, `status()`, `settings()`), plus `voiceTimings()` and
 //!   `defaultVoiceSettings()` ([`JarvisVoice`]; the logic is the `jarvis-voice` crate,
 //!   records carry a `Voice` prefix).
+//! - `LocalModel.open(path:options:) throws`: a language model running inside the app
+//!   (`info`, `warmUp(system:)`, `generate(request:)`, `cancel`), plus
+//!   `localModelsBuiltIn()` and its own error enum `LocalModelError` ([`LocalModel`]; the
+//!   logic is the `jarvis-llm` crate, threads and cancelling in `llm.rs`).
 //! - Free functions: `actionJsonSchema()`, `actionGbnf()`, `systemPrompt()`,
 //!   `coreVersion()`, `parseRunnerTextToScreen(snapshot:)`, `defaultPolicy()`,
 //!   `defaultModelProfile()`, `defaultSessionConfig()`, and for the Live view
@@ -46,7 +50,7 @@
 //!   ([`api`]; kept for the shell's Swift Live view until it uses `JarvisViewer`).
 //! - Mirrors of every type in the `Event`/`Effect` graph as records and enums
 //!   ([`types`]), converted to and from `jarvis-proto` in `convert.rs` (`From`/`TryFrom`).
-//! - One error enum, [`JarvisError`].
+//! - One error enum, [`JarvisError`], for everything but `LocalModel`.
 //!
 //! Panic containment is described in `guard.rs`; the parse-failure behaviour of the
 //! runner-text event in `runner.rs`.
@@ -73,6 +77,7 @@ mod convert;
 mod error;
 mod guard;
 mod live_remote;
+mod llm;
 mod remote;
 mod runner;
 mod runner_channel;
@@ -85,6 +90,10 @@ mod workflows;
 
 pub use error::JarvisError;
 pub use live_remote::{CoreDeltaApplied, CoreResyncReason, CoreViewerFed};
+pub use llm::{
+    local_models_built_in, LocalModel, LocalModelError, LocalModelInfo, LocalModelOptions,
+    LocalModelTemplate, LocalReply, LocalRequest, LocalStop, PrefixReuse,
+};
 pub use remote::{
     never_remote_approve, new_device_remote_permissions, remote_min_entropy_len,
     remote_protocol_version, remotely_approvable, JarvisRemoteClient, JarvisRemoteHub,
