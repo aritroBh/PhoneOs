@@ -113,6 +113,8 @@ public final class KeepAlive {
     private var waiting: (dueMs: UInt64, moveAtMs: UInt64)?
     /// The owner was told (or iOS did it): not again before Jarvis was opened.
     private var told = false
+    /// This Jarvis has posted the notification, waiting or shown.
+    private var posted = false
     /// A suspension was found; the owner is told at this time unless Jarvis is in front.
     private var tellAtMs: UInt64?
     private var suspensionsSeen = 0
@@ -191,7 +193,7 @@ public final class KeepAlive {
         if let tell = tellAtMs, now >= tell {
             tellAtMs = nil
             if scene != .front, !told, !reasons.isEmpty {
-                (waiting, told) = (nil, true)
+                (waiting, told, posted) = (nil, true, true)
                 notices.post(.interrupted)
             }
         }
@@ -307,14 +309,17 @@ public final class KeepAlive {
     /// on in time, gone otherwise.
     private func followNotice() {
         guard scene == .background, !reasons.isEmpty else {
-            waiting = nil
-            notices.remove(.interrupted)
+            // In the background only its own: one that iOS showed for a Jarvis it had ended in the
+            // middle of a run stays until the owner opens Jarvis.
+            if posted || scene != .background { notices.remove(.interrupted) }
+            (waiting, posted) = (nil, false)
             return
         }
         guard !told, tellAtMs == nil else { return }
         let now = clock.nowMs()
         if let waiting, now < waiting.moveAtMs { return }
         waiting = (now &+ Self.noticeAfter.wholeMilliseconds, now &+ Self.noticeEvery.wholeMilliseconds)
+        posted = true
         notices.post(.interrupted, after: Self.noticeAfter)
     }
 }

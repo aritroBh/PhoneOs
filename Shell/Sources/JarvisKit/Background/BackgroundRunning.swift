@@ -62,14 +62,16 @@ public final class BackgroundRunning {
     }
 
     /// At launch: takes away what a Jarvis that was closed in the middle of a run left behind
-    /// (nothing runs now), then follows what runs.
+    /// (nothing runs now), then follows what runs. That it was interrupted may stay to be read:
+    /// `KeepAlive` takes that away when Jarvis is opened.
     public func start() {
         guard observer == nil else { return }
         observer = center.observe { [weak self] event in self?.taskEvent(event) }
         Task { [audio] in await audio.start() }
         activity.isOn = settings().liveActivity
         activity.start()
-        OwnerNotice.allCases.forEach(notices.remove)
+        notices.remove(.needsYourOK)
+        if keepAlive.scene != .background { notices.remove(.interrupted) }
         follow()
     }
 
