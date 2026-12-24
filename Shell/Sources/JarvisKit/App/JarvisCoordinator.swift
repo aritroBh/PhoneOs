@@ -195,6 +195,8 @@ public final class JarvisCoordinator: Sendable {
     public let ledger: TaskLedger
     /// Why what the last run learned was not saved.
     private let unsavedMemory = Mutex<String?>(nil)
+    /// The memory as it was last parsed for the screens, with the text it was parsed from.
+    private let parsedMemory = Mutex<(json: String, snapshot: MemorySnapshot)?>(nil)
     /// The Live view's real-screen frames (memory only; emptied when a run starts). Filled
     /// only while `JarvisSettings.liveViewScreenshots` is on.
     public let viewerFrames: ViewerFrameStore
@@ -310,9 +312,16 @@ public final class JarvisCoordinator: Sendable {
     }
 
     /// The memory as the Activity tab reads it.
-    public func memorySnapshot() async -> MemorySnapshot {
-        let json = (try? await FileMemoryStore(fileURL: memoryURL, files: files).load()) ?? ""
-        return MemorySnapshot(json: json)
+    public func memorySnapshot() async -> MemorySnapshot { await memory().snapshot }
+
+    /// The memory as saved with what the screens read in it. The file is read every time (a run
+    /// may have saved a new one) and parsed only when its text is another one than last time.
+    public func memory() async -> (json: String, snapshot: MemorySnapshot) {
+        let json = await memoryJSON()
+        if let parsed = parsedMemory.withLock({ $0 }), parsed.json == json { return parsed }
+        let parsed = (json: json, snapshot: MemorySnapshot(json: json))
+        parsedMemory.withLock { $0 = parsed }
+        return parsed
     }
 
     /// What is wrong with saving now, in the owner's words: finished tasks that are not in the
