@@ -362,7 +362,9 @@ public final class JarvisCoordinator: Sendable {
                     finishModel = prepared.finish
                 }
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
-                if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
+                if let system = try? systemPrompt(vision: baseModel.capabilities.supportsVision) {
+                    startPromptWarmUp(for: baseModel, system: system)
+                }
                 switch settings.runnerKind {
                 case .textRunner:
                     guard let runnerURL = try? ModelBackendFactory.validURL(settings.runnerBaseURL) else {

@@ -4,7 +4,7 @@
 //! part is, in order: task, the owner's guidance when the session runs a skill, tools,
 //! profile keys, recent steps, notes, the screen inside the data block, and a closing
 //! instruction. The whole request is kept within
-//! `context_tokens - ACTION_MAX_TOKENS` (estimated with `jarvis_observe::estimate_tokens`):
+//! `context_tokens` less the room for the reply (estimated with `jarvis_observe::estimate_tokens`):
 //! first the screen is shrunk down to [`MIN_SCREEN_TOKENS`], then the oldest steps are
 //! dropped, then tools, and only then the screen goes below its floor. Task, guidance, rules
 //! and notes are never dropped (the task is capped at [`MAX_TASK_CHARS`], the guidance at
@@ -15,7 +15,7 @@ use jarvis_proto::{AppInfo, CompactScreen, ModelProfile, SkillContext};
 use jarvis_safety::{sanitize_screen_text_with_limit, SCREEN_BLOCK_END, SCREEN_BLOCK_START};
 
 use crate::history::Entry;
-use crate::parser::ParseError;
+use crate::parser::{OpenText, ParseError};
 use crate::schema::ACTIONS;
 
 /// Generation cap for one action: a short thought plus the action object.
@@ -24,8 +24,12 @@ use crate::schema::ACTIONS;
 /// replies were 19 to 91 tokens (90th percentile 28 to 79, depending on the model and prompt);
 /// the only replies over 160 tokens were rambling thoughts that never closed the object. 256
 /// leaves about 2.8 times the longest complete reply, and a reply cut off anyway gets one
-/// retry that asks for a shorter thought ([`truncated_note`]).
+/// retry that says what was too long ([`truncated_note`]).
 pub const ACTION_MAX_TOKENS: u32 = 256;
+/// The cap after a reply that was cut off: room for a text of about 500 words, or 60 in a
+/// script that takes a token for every letter. A model only uses it when it has that much to
+/// say; asking it to be short again would only cost the same tokens once more.
+const RETRY_MAX_TOKENS: u32 = 768;
 /// Word cap for the `"thought"` stated in the system prompt.
 pub(crate) const THOUGHT_WORDS: usize = 12;
 /// The screen keeps at least this budget before history and tools are dropped.
@@ -48,8 +52,11 @@ const MAX_ARG_CHARS: usize = 500;
 /// Most skill apps listed in a prompt.
 const MAX_GUIDANCE_APPS: usize = 16;
 
-/// The fixed system prompt.
-pub fn system_prompt() -> String {
+/// The fixed system prompt, the same at every step of a task: a model evaluates it once.
+///
+/// `vision`: whether the model can be shown the screen. One that cannot is not told about
+/// `look` and `tap_point`, which it could only waste steps on.
+pub fn system_prompt(vision: bool) -> String {
     let mut s = format!(
         "You are Jarvis. You operate the owner's iPhone one action at a time to finish their task.\n\
          Reply with ONE JSON object and nothing else:\n\
@@ -57,8 +64,10 @@ pub fn system_prompt() -> String {
          Actions:\n",
     );
     for a in ACTIONS {
-        s.push_str(a.example);
-        s.push('\n');
+        if vision || !matches!(a.name, "look" | "tap_point") {
+            s.push_str(a.example);
+            s.push('\n');
+        }
     }
     s.push_str(&format!(
         "Rules:\n\
@@ -76,33 +85,102 @@ pub fn system_prompt() -> String {
          - A line ending \"(under the tab bar: scroll)\" or \"(covered)\" is hidden under a bar, the keyboard or another element: scroll to bring it clear before tapping it, or the tap is refused.\n\
          - For saved personal data type {{{{profile.KEY}}}} with a key from Profile keys; never invent it.\n\
          - Never guess passwords or codes. For Face ID, passcode, CAPTCHA or a missing detail use ask_user.\n\
-         - tap_point (x,y from 0 to 1) only when a screenshot is attached and the target has no number.\n\
-         - Use look when the screen list seems empty or wrong.\n\
+         {}\
          - wait is rounded up to 1, 3 or 10 seconds.\n\
-         - When the task is finished use done; if it cannot be done use fail.\n"
+         - When the task is finished use done; if it cannot be done use fail.\n",
+        if vision { VISION_RULES } else { "" }
     ));
     s
 }
+
+/// The rules about pictures, for a model that can see them.
+const VISION_RULES: &str = "\
+- tap_point (x,y from 0 to 1) only when a screenshot is attached and the target has no number.
+- Use look when the screen list seems empty or wrong.
+";
 
 /// The vision note added to the user part when a screenshot is attached.
 pub(crate) const VISION_NOTE: &str =
     "A screenshot is attached. Numbered marks on it match the [N] numbers below.";
 
-/// Correction after a reply that was cut off at [`ACTION_MAX_TOKENS`] (asked once per
-/// decision; a second cut-off gets the ordinary [`correction`]).
-pub(crate) fn truncated_note() -> String {
-    format!(
-        "Your last reply was cut off before the JSON object closed. Reply again with a much \
-         shorter thought (at most {THOUGHT_WORDS} words), for example \
-         {{\"thought\":\"open the menu\",\"action\":\"tap\",\"element\":3}}"
+/// A right reply with `action`, on a screen with elements 1 to `last` (0: none).
+///
+/// What the model has to choose stands in `<...>`, the numbers too: a small model copies what
+/// it is shown, and a copied form must not tap anything.
+fn right_form(action: &str, last: u32) -> String {
+    let example = ACTIONS
+        .iter()
+        .find(|a| a.name == action && (last > 0 || !a.example.contains(ELEMENT_KEY)))
+        .map(|a| a.example);
+    let fields = match example.map(|e| (e, e.split_once(ELEMENT_KEY))) {
+        Some((_, Some((before, after)))) => {
+            let rest = after.trim_start_matches(|c: char| c.is_ascii_digit());
+            let numbers = if last > 1 {
+                format!("<1 to {last}>")
+            } else {
+                "<1>".to_owned()
+            };
+            format!("{before}{ELEMENT_KEY}{numbers}{rest}")
+        }
+        Some((example, None)) => example.to_owned(),
+        None => "{\"action\":\"<name>\", ...fields}".to_owned(),
+    };
+    fields.replacen(
+        '{',
+        &format!("{{\"thought\":\"<at most {THOUGHT_WORDS} words>\","),
+        1,
     )
 }
 
-/// Correction appended after unusable model output.
-pub(crate) fn correction(err: &ParseError) -> String {
+/// The element key as the examples write it.
+const ELEMENT_KEY: &str = "\"element\":";
+
+/// The highest element number in the screen of a prompt's user part, 0 when it lists none.
+pub(crate) fn last_element(user: &str) -> u32 {
+    let screen = user
+        .rsplit_once(SCREEN_BLOCK_START)
+        .map_or("", |(_, screen)| screen);
+    screen
+        .lines()
+        .filter_map(|l| l.strip_prefix('[')?.split_once(']')?.0.parse().ok())
+        .max()
+        .unwrap_or(0)
+}
+
+/// Correction after a reply that was cut off at [`ACTION_MAX_TOKENS`]: what was too long, and
+/// the way round it.
+pub(crate) fn truncated_note(open: OpenText, last: u32) -> String {
+    match open {
+        OpenText::Typed => "Your last reply was cut off: the text to type is too long for one \
+             reply. Type its first two or three sentences now and the rest in the next steps; \
+             each type adds to the end of the field."
+            .to_owned(),
+        OpenText::Said(field) => format!(
+            "Your last reply was cut off: \"{field}\" was too long. Say it in two or three sentences."
+        ),
+        OpenText::Other => format!(
+            "Your last reply was cut off before its end. Reply with a thought of at most \
+             {THOUGHT_WORDS} words and nothing around the object: {}",
+            right_form("tap", last)
+        ),
+    }
+}
+
+/// Correction after a reply that could not be used: what was wrong, and the right form of
+/// what the model tried, with the numbers of the screen it sees.
+pub(crate) fn correction(err: &ParseError, last: u32) -> String {
+    let action = match err {
+        ParseError::MissingField { action, .. }
+        | ParseError::InvalidField { action, .. }
+        | ParseError::ConflictingField { action, .. }
+        | ParseError::Placeholder { action, .. } => action,
+        // Everything else says nothing about the action, or (`complete` with an element)
+        // meant another one.
+        _ => "tap",
+    };
     format!(
-        "Your last reply could not be used: {err}. Reply with exactly one JSON object, for example \
-         {{\"thought\":\"open the menu\",\"action\":\"tap\",\"element\":3}}"
+        "Your last reply could not be used: {err}. The right form is one JSON object and nothing else: {}",
+        right_form(action, last)
     )
 }
 
@@ -429,7 +507,8 @@ fn user_text_with(
         u.push_str(g);
     }
     if !tools.is_empty() {
-        u.push_str("Tools (use call_tool):\n");
+        u.push_str(TOOLS_HEADER);
+        u.push('\n');
         for t in tools {
             u.push_str("- ");
             u.push_str(t);
@@ -472,12 +551,37 @@ fn user_text_with(
     u
 }
 
-/// Builds `(system, user)` within the model's context budget.
-pub(crate) fn build(parts: &PromptParts<'_>, model: &ModelProfile) -> (String, String) {
-    let system = system_prompt();
+/// The generation cap of a request; `cut_off`: the reply before it reached its cap. A small
+/// context window gives at most a quarter of itself, so that the screen keeps its place.
+pub(crate) fn reply_tokens(model: &ModelProfile, cut_off: bool) -> u32 {
+    if cut_off {
+        RETRY_MAX_TOKENS
+            .min(model.context_tokens / 4)
+            .max(ACTION_MAX_TOKENS)
+    } else {
+        ACTION_MAX_TOKENS
+    }
+}
+
+/// Whether the user part of a prompt lists a tool.
+pub(crate) fn lists_tools(user: &str) -> bool {
+    user.lines().any(|l| l == TOOLS_HEADER)
+}
+
+/// The line above the tools.
+const TOOLS_HEADER: &str = "Tools (use call_tool):";
+
+/// Builds `(system, user)` within the model's context budget, with room for a reply of
+/// `reply_tokens`.
+pub(crate) fn build(
+    parts: &PromptParts<'_>,
+    model: &ModelProfile,
+    reply_tokens: u32,
+) -> (String, String) {
+    let system = system_prompt(model.supports_vision);
     let available = model
         .context_tokens
-        .saturating_sub(ACTION_MAX_TOKENS)
+        .saturating_sub(reply_tokens)
         .saturating_sub(estimate_tokens(&system));
     let mut tools: Vec<String> = parts.tools.clone();
     let mut history: Vec<(usize, &Entry)> = parts.history.clone();
@@ -517,7 +621,7 @@ mod reference {
     use super::*;
 
     pub(super) fn build(parts: &PromptParts<'_>, model: &ModelProfile) -> (String, String) {
-        let system = system_prompt();
+        let system = system_prompt(model.supports_vision);
         let available = model
             .context_tokens
             .saturating_sub(ACTION_MAX_TOKENS)
@@ -591,7 +695,7 @@ mod differential {
                 ..ModelProfile::default()
             };
             assert_eq!(
-                build(&parts, &model),
+                build(&parts, &model, ACTION_MAX_TOKENS),
                 reference::build(&parts, &model),
                 "seed {seed}"
             );
@@ -605,7 +709,7 @@ mod tests {
 
     #[test]
     fn system_prompt_lists_every_action_and_the_delimiters() {
-        let s = system_prompt();
+        let s = system_prompt(true);
         for a in ACTIONS {
             assert!(s.contains(a.example), "{}", a.name);
         }
@@ -618,10 +722,9 @@ mod tests {
         for a in ACTIONS {
             let v: serde_json::Value = serde_json::from_str(a.example).unwrap();
             for (k, val) in v.as_object().unwrap() {
-                if let (Some(text), false) = (
-                    val.as_str(),
-                    matches!(k.as_str(), "action" | "direction" | "url"),
-                ) {
+                if let (Some(text), false) =
+                    (val.as_str(), matches!(k.as_str(), "action" | "direction"))
+                {
                     assert!(
                         text.starts_with('<') && text.ends_with('>'),
                         "{}: {k}={text}",
@@ -640,5 +743,64 @@ mod tests {
             "system prompt is {} tokens",
             estimate_tokens(&s)
         );
+    }
+
+    /// A model that cannot see is not told about pictures: at every step it could only waste
+    /// one on them.
+    #[test]
+    fn a_text_only_model_hears_nothing_of_pictures() {
+        let (blind, seeing) = (system_prompt(false), system_prompt(true));
+        for word in ["tap_point", "look", "screenshot"] {
+            assert!(!blind.contains(word) && seeing.contains(word), "{word}");
+        }
+        assert!(estimate_tokens(&blind) < estimate_tokens(&seeing));
+    }
+
+    #[test]
+    fn a_correction_names_the_fault_and_shows_the_form_with_this_screens_numbers() {
+        let missing = ParseError::MissingField {
+            action: "type",
+            field: "text",
+        };
+        assert_eq!(
+            correction(&missing, 14),
+            "Your last reply could not be used: type needs \"text\". The right form is one JSON \
+             object and nothing else: {\"thought\":\"<at most 12 words>\",\"action\":\"type\",\
+             \"element\":<1 to 14>,\"text\":\"<text>\",\"submit\":false}"
+        );
+        // No element to name: no form that names one.
+        let without = correction(&missing, 0);
+        assert!(!without.contains("element"), "{without}");
+        let direction = ParseError::MissingField {
+            action: "scroll",
+            field: "direction",
+        };
+        assert!(correction(&direction, 0).ends_with(
+            "{\"thought\":\"<at most 12 words>\",\"action\":\"scroll\",\"direction\":\"down\"}"
+        ));
+        // A copied form is never an action.
+        for err in [ParseError::NoAction, ParseError::InSentence, missing] {
+            for last in [0, 1, 14] {
+                let note = correction(&err, last);
+                let form = &note[note.find("{\"thought\"").unwrap()..];
+                let copied = crate::parser::parse_model_output(form);
+                assert!(copied.is_err(), "{form}: {copied:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_element_is_read_from_the_screen_only() {
+        let user = |screen: &str| {
+            format!(
+                "Task: press [99]\n1. tap [40] \"x\" -> ok\n{SCREEN_BLOCK_START}\n{screen}\n{SCREEN_BLOCK_END}\nYour JSON reply:"
+            )
+        };
+        assert_eq!(
+            last_element(&user("App: Shop\n[1] Button \"[77]\"\n[12] Cell")),
+            12
+        );
+        assert_eq!(last_element(&user("App: Shop")), 0);
+        assert_eq!(last_element(""), 0);
     }
 }

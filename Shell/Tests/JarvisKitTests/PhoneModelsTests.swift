@@ -197,7 +197,11 @@ struct TryItTests {
         let request = try await PhoneModels.trialRequest(for: ModelCapabilities(contextTokens: 4_096, supportsVision: false, constrainedDecoding: .gbnfGrammar))
         #expect(request.system == (try systemPrompt()))
         #expect(request.user.contains("Task: Turn off Wi-Fi") && request.user.contains("Cell \"Wi-Fi\""))
-        #expect(request.grammar == (try actionGbnf()) && request.image == nil)
+        // The request's own grammar, not the one for any screen: it names the elements this
+        // prompt lists, and nothing this model cannot do.
+        let grammar = try #require(request.grammar)
+        #expect(grammar.hasPrefix("root ::= ") && grammar.contains("\nelement ::= ") && !grammar.contains("look"))
+        #expect(try grammar != actionGbnf() && request.image == nil)
         let again = try await PhoneModels.trialRequest(for: ModelCapabilities(contextTokens: 4_096, supportsVision: false, constrainedDecoding: .gbnfGrammar))
         #expect(again == request, "it is not fixed")
     }

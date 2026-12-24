@@ -6,11 +6,11 @@ Somebody who did not write `model-io.md` ran or traced each of its findings and 
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| MODEL-11 | medium | A thinking model on a default llama-server can fail every task: the thinking uses up the reply and the text stays empty | reported |
-| MODEL-12 | medium | The owner's answer to a question is cut at 300 characters and disappears from the prompt after 8 more steps | reported |
-| MODEL-13 | low | The owner's own words are changed on the way into the prompt (`<`, `[`, a backtick, three equal signs in a row) | reported |
+| MODEL-11 | medium | A thinking model on a default llama-server can fail every task: the thinking uses up the reply and the text stays empty | in work (model replies) |
+| MODEL-12 | medium | The owner's answer to a question is cut at 300 characters and disappears from the prompt after 8 more steps | in work (model replies) |
+| MODEL-13 | low | The owner's own words are changed on the way into the prompt (`<`, `[`, a backtick, three equal signs in a row) | in work (model replies) |
 | MODEL-14 | medium | Unquoted numbers in tool arguments are changed before the tool is called | reported |
-| MODEL-15 | low | The two retries after a failed model call are sent at once, without a pause | reported |
+| MODEL-15 | low | The two retries after a failed model call are sent at once, without a pause | in work (model replies) |
 | MODEL-16 | low | Schema and grammar allow what validation then refuses (long waits, line breaks in a text), and the prompt does not say so | reported |
 | MODEL-17 | low | Up to 40 raw characters of an unknown action name go into the next prompt outside the data block | reported |
 
