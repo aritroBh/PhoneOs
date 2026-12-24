@@ -88,6 +88,7 @@ impl Voice {
                 if matches!(
                     e,
                     TaskEvent::StartRefused { .. }
+                        | TaskEvent::NotReady
                         | TaskEvent::FinishedOk { .. }
                         | TaskEvent::Failed
                         | TaskEvent::Stopped

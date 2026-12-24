@@ -158,6 +158,8 @@ struct SetupProgressBar: View {
 /// The card on Ask: what a task lacks now, or that the installation ends soon, in one sentence
 /// with one button.
 struct SetupCard: View {
+    /// Its name for scrolling to it.
+    static let place = "ask.setup.card"
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
