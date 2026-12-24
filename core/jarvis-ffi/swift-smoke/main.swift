@@ -1246,5 +1246,32 @@ do {
     check("local model: open throws NotBuiltIn", false, "\(error)")
 }
 
+// MARK: - Backup file
+
+do {
+    let stores = BackupStores(
+        skillsJson: #"{"skills":[{"id":"garden","name":"Garden","triggers":["water it"],"enabled":true}]}"#,
+        workflowsJson: "", memoryJson: "")
+    let empty = BackupStores(skillsJson: "", workflowsJson: "", memoryJson: "")
+    let entropy = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })
+    let file = try makeBackup(stores: stores, settingsJson: "{}", historyJson: nil, appVersion: "0.1.0", nowMs: 1,
+                              passphrase: "four plain words here", entropy: entropy)
+    check("backup: an encrypted file asks for its passphrase", try backupNeedsPassphrase(file: file))
+    do {
+        _ = try JarvisBackup.open(file: file, passphrase: "another passphrase")
+        check("backup: a wrong passphrase is refused", false, "it opened")
+    } catch BackupFileError.WrongPassphrase {
+        check("backup: a wrong passphrase is refused", true)
+    }
+    let backup = try JarvisBackup.open(file: file, passphrase: "four plain words here")
+    let plan = try backup.plan(stores: empty, nowMs: 2)
+    check("backup: a skill arrives switched off", plan.skills.map(\.skill.enabled) == [false] && plan.skills.map(\.wasOn) == [true])
+    let merged = try backup.merge(stores: empty, take: BackupTake(skills: true, workflows: true, routines: true), nowMs: 2)
+    check("backup: only what is in the file changes a store",
+          merged.skillsJson != nil && merged.workflowsJson == nil && merged.memoryJson == nil)
+} catch {
+    check("backup checks", false, "\(error)")
+}
+
 print("\(failures == 0 ? "PASS" : "FAIL") swift smoke: \(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
