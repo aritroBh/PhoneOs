@@ -99,7 +99,7 @@ public struct SetAsideNotices: Sendable {
         case paths.history.lastPathComponent:
             (what, then) = ("The list of past tasks", "A new list was started.")
         case paths.memory.lastPathComponent, paths.demoMemory.lastPathComponent:
-            (what, then) = ("What Jarvis had learned (its routines and the apps you allowed)",
+            (what, then) = ("What Jarvis had learned (tasks, and the apps you allowed)",
                             "Jarvis learns again, and asks again before it acts in an app.")
         case paths.skills.lastPathComponent:
             (what, then) = ("The file with your skills", "Skills you had are not in the list now.")

@@ -206,6 +206,8 @@ public final class JarvisCoordinator: Sendable {
     public let approvalFrames: ApprovalFrameStore
     /// Test seam: the runner of a demo run (default `DemoPhone(delay:lockedPolls:)`).
     private let demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?
+    /// Test seam: the model of a demo run for the task's text (default `ScriptedModel`).
+    private let demoModel: (@Sendable (String) -> any ModelProvider)?
     /// Jarvis's own runner for a live run with `JarvisSettings.runnerKind == .jarvis`: the
     /// app passes a factory building `JarvisRunnerClient` over its loopback connector;
     /// `nil` from it (or no factory) means no runner key is set up, and the run does not
@@ -247,7 +249,8 @@ public final class JarvisCoordinator: Sendable {
         )
     }
 
-    /// The designated initialiser; `demoRunner` replaces the demo phone (tests).
+    /// The designated initialiser; `demoRunner` and `demoModel` replace the demo phone and its
+    /// model (tests).
     init(
         paths: JarvisPaths,
         selection: BackendSelection,
@@ -262,6 +265,7 @@ public final class JarvisCoordinator: Sendable {
         viewerFrames: ViewerFrameStore,
         approvalFrames: ApprovalFrameStore,
         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?,
+        demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
         jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil,
         phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)? = nil,
         files: any FileLayer = DiskFiles()
@@ -272,6 +276,7 @@ public final class JarvisCoordinator: Sendable {
         self.phoneModel = phoneModel
         self.approvalFrames = approvalFrames
         self.demoRunner = demoRunner
+        self.demoModel = demoModel
         self.jarvisRunner = jarvisRunner
         self.viewerFrames = viewerFrames
         self.selection = selection
@@ -364,7 +369,8 @@ public final class JarvisCoordinator: Sendable {
     /// Runs `text` to the end, under `skill` when given (from `WorkflowLibrary.resolve`,
     /// `SkillLibrary.context(…)`; the core puts its guidance in the prompt and, when
     /// confined, refuses actions outside its apps). `origin` only tags the history record.
-    /// `onEvent` is called from the driver's context.
+    /// `beforeLeaving` is waited for before the first thing that can bring another app to the
+    /// front. `onEvent` is called from the driver's context.
     ///
     /// Apps call this through `TaskCenter.start`, the one entry every request takes (Ask,
     /// Siri, Run now, a workflow step, a paired device), so all of them get the same policy,
@@ -376,6 +382,7 @@ public final class JarvisCoordinator: Sendable {
         origin: TaskOrigin = .owner,
         human: any HumanGate,
         attention: any OwnerAttention = NoOwnerAttention(),
+        beforeLeaving: (@Sendable () async -> Void)? = nil,
         onEvent: @escaping @Sendable (RunEvent) -> Void
     ) async -> TaskRunOutcome {
         // Fifteenth review (R2): a task a paired device asked for is not the owner's words for
@@ -394,7 +401,7 @@ public final class JarvisCoordinator: Sendable {
             runner = demoRunner?(demoDelay, demoLockedPolls)
                 ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture,
                              page: text == TryIt.task ? .general : .home)
-            baseModel = ScriptedModel(steps: Self.demoScript(for: text))
+            baseModel = demoModel?(text) ?? ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
             do {
@@ -491,7 +498,7 @@ public final class JarvisCoordinator: Sendable {
         let deps = DriverDependencies(
             runner: runner, model: model, tools: tools, human: human, memory: memory, screenshots: screenshots,
             attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames,
-            onUpdate: { line.yield(.update($0)) }
+            onUpdate: { line.yield(.update($0)) }, beforeLeaving: beforeLeaving
         )
         var configuration = self.configuration
         configuration.viewerScreenshots = settings.liveViewScreenshots

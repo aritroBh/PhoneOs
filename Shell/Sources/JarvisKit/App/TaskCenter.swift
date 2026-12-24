@@ -112,6 +112,8 @@ public final class TaskCenter {
     /// Why a start was refused.
     public enum Refusal: Error, Sendable, Equatable, CustomStringConvertible {
         case emptyTask
+        /// More characters than the model is shown of a task.
+        case taskTooLong(Int, limit: Int)
         case busy
         case workflowRunning(String)
         /// The owner's rules cannot be used yet (unreadable before the first unlock, or
@@ -124,6 +126,8 @@ public final class TaskCenter {
         public var description: String {
             switch self {
             case .emptyTask: "There is nothing to do."
+            case .taskTooLong(let characters, let limit):
+                "That is too long for one task: \(characters) characters, and Jarvis reads at most \(limit). Ask for less at once."
             case .busy: "Jarvis is already running a task."
             case .workflowRunning(let name): "The workflow \u{201C}\(name)\u{201D} is running."
             case .settingsUnavailable(let why), .modelUnavailable(let why): why
@@ -145,6 +149,9 @@ public final class TaskCenter {
     /// The last session and the last workflow run the observers were told of.
     private var announcedSession: UUID?
     private var announcedWorkflow: String?
+    /// Waited for by every run before the first thing that can bring another app to the front
+    /// (`BackgroundRunning` sets it).
+    var beforeLeaving: (@MainActor @Sendable () async -> Void)?
     private var observers: [UUID: @MainActor (Event) -> Void] = [:]
     private var observerOrder: [UUID] = []
 
@@ -226,7 +233,13 @@ public final class TaskCenter {
                       voiceRequest: UInt64? = nil)
         -> Result<Task<TaskRunOutcome, Never>, Refusal> {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .failure(.emptyTask) }
+        // One rule for whoever asks, the one a paired device's text has: something visible, and
+        // not more than the model gets to read (the rest was cut off without a word).
+        switch try? remoteTaskProblem(text: trimmed) {
+        case .empty?: return .failure(.emptyTask)
+        case .tooLong(let characters, let limit)?: return .failure(.taskTooLong(Int(clamping: characters), limit: Int(clamping: limit)))
+        case nil: break
+        }
         if let why = settingsProblem() { return .failure(.settingsUnavailable(why)) }
         guard session == nil else { return .failure(.busy) }
         if let workflow, origin.workflow?.runId != workflow.runId {
@@ -270,9 +283,10 @@ public final class TaskCenter {
         let broker = broker
         let attention = attention
         let settings = settings()
+        let beforeLeaving = beforeLeaving
         return Task { @MainActor [weak self] () -> TaskRunOutcome in
             let outcome = await coordinator.run(task: current.text, settings: settings, skill: current.skill, origin: current.origin,
-                                                human: broker, attention: attention) { _ = sink.yield($0) }
+                                                human: broker, attention: attention, beforeLeaving: beforeLeaving) { _ = sink.yield($0) }
             sink.finish()
             await consumer.value
             self?.sessionEnded(current, outcome)

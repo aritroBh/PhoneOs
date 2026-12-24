@@ -38,37 +38,52 @@ public struct SetupGuide: Sendable, Equatable {
     public static func on(_ page: SetupPage) -> SetupGuide? {
         switch page {
         case .runner: runner
+        case .runnerAgain: runnerAgain
         case .room: room
         case .installation: installation
         default: nil
         }
     }
 
-    static let all: [SetupGuide] = [runner, room, installation]
+    static let all: [SetupGuide] = [runner, runnerAgain, room, installation]
 
     public static let runner = SetupGuide(
         title: "Start the runner",
         intro: "The runner is the second app you installed with Jarvis. iOS lets no app tap in other apps, so the runner does it for Jarvis. It has to be started once after every restart of this iPhone.",
         parts: [
-            Part(steps: [
-                Step("Open the app JarvisRunner-Runner on your Home Screen."),
-                Step("If this iPhone asks for your passcode, enter it there within a minute.",
-                     note: "iOS asks, not Jarvis: it allows the runner to see the screen and to tap. Jarvis never asks for your passcode and never sees it."),
-                Step("Wait until Jarvis opens by itself.", note: "If the runner stays in front, go to the Home Screen and wait half a minute."),
-                Step("Leave the runner open in the background.", note: "Closing it in the app switcher stops it."),
-            ]),
+            Part(steps: [open] + whileItStarts + [leaveItOpen]),
             Part("If it opens and closes again", steps: [
-                Step("Connect this iPhone to your Mac and unlock it.",
-                     note: "A restart usually removes the developer files that the runner needs; the Mac puts them back."),
-                Step("On the Mac, in the folder of Jarvis, run this command.", command: "Shell/scripts/install-on-iphone.sh --start"),
+                Step("Connect this iPhone to your computer and unlock it.",
+                     note: "A restart usually removes the developer files that the runner needs; the computer puts them back."),
+                Step("If you installed Jarvis from a Mac, run this line there in Terminal.", note: "It starts the runner as well.",
+                     command: "~/PhoneOs/Shell/scripts/install-on-iphone.sh --start"),
+                Step("If you installed it with iloader, run this line on the computer.", note: "In Terminal, on Windows in PowerShell.",
+                     command: "pymobiledevice3 mounter auto-mount"),
+                Step("Open the runner again."),
             ]),
+            Part("If Jarvis does not open", steps: [
+                allowAutomation,
+                Step("Close iPhone Mirroring on your Mac, if it is open."),
+            ] + closeAndOpen),
             Part("If iOS says that it is no longer available", steps: [
                 Step("Renew Jarvis and the runner.", note: "The seven days of the installation are over. The line Installation in Setup shows how."),
             ]),
-            Part("While the runner works", ordered: false, steps: [
-                Step("iOS shows “Automation Running” on the screen."),
-                Step("Holding both volume buttons stops the runner at any time."),
+            whileItWorks,
+        ]
+    )
+
+    /// For a runner that is still open and cannot be used: opening an app that runs only shows
+    /// it, so it has to be closed first.
+    public static let runnerAgain = SetupGuide(
+        title: "Start the runner again",
+        intro: "The runner is open, but Jarvis cannot use it. That happens when you hold both volume buttons, and sometimes by itself. Closing the runner and opening it again puts it right.",
+        parts: [
+            Part(steps: closeAndOpen + whileItStarts + [leaveItOpen]),
+            Part("If this comes back", steps: [
+                allowAutomation,
+                Step("If that does not help, install both apps again.", note: "The line Installation in Setup shows how."),
             ]),
+            whileItWorks,
         ]
     )
 
@@ -87,27 +102,27 @@ public struct SetupGuide: Sendable, Equatable {
 
     public static let installation = SetupGuide(
         title: "Renew Jarvis",
-        intro: "You signed Jarvis yourself with a free Apple ID. Apple lets such an app run for seven days; then iOS opens neither Jarvis nor the runner until you renew them. Renew them with the same Apple ID: then your settings, skills and history stay.",
+        intro: "You signed Jarvis yourself with an Apple ID. With a free one it runs for seven days; then iOS opens neither Jarvis nor the runner until you renew them. Use the same Apple ID again: then your settings, skills and history stay. Renewing also helps when Jarvis and the runner are from different versions.",
         parts: [
-            Part("From your Mac", steps: [
-                Step("Connect this iPhone to the Mac and unlock it.", note: "It has to be online: iOS checks the new signature with Apple."),
-                Step("On the Mac, in the folder of Jarvis, run this command.", command: "Shell/scripts/install-on-iphone.sh --refresh"),
-                Step("Look at the runner's line in Setup, and start the runner if it is not running."),
-            ]),
-            Part("With SideStore", steps: [
-                Step("Switch on the VPN that SideStore uses."),
-                Step("Open SideStore and refresh all apps.",
-                     note: "Signed this way with a free Apple ID, Jarvis gets less memory from iOS, and only small models run."),
-            ]),
-            Part("If Jarvis and the runner are from different versions", steps: [
-                Step("Connect this iPhone to the Mac and unlock it."),
-                Step("On the Mac, in the folder of Jarvis, run this command.", command: "Shell/scripts/install-on-iphone.sh"),
-            ]),
+            Part("If you installed it from a Mac", steps: [
+                connectOnline,
+                Step("On the Mac, run this line in Terminal.", note: "When it stops, it says why and what to do.",
+                     command: "~/PhoneOs/Shell/scripts/install-on-iphone.sh --refresh"),
+            ] + whileItStarts),
+            Part("If you installed it with iloader", steps: [
+                connectOnline,
+                Step("Install Jarvis-unsigned.ipa again with iloader."),
+                Step("Install JarvisRunner-unsigned.ipa again with iloader.", note: "Both files have to come from the same download."),
+                open,
+            ] + whileItStarts),
             Part("With another Apple ID", steps: [
                 Step("First make a backup in this Jarvis: tap Control, then Backup.", note: BackupText.beforeNewAccount),
                 Step("Save the file in Files or on a computer."),
-                Step("Install Jarvis and the runner with the new Apple ID."),
-                Step("In the new Jarvis tap Control, Backup, Restore a backup, and choose the file."),
+                Step("Delete Jarvis and the runner from this iPhone.",
+                     note: "iOS allows three apps signed with a free Apple ID, so the old two have to go first. What is not in the backup is gone then."),
+                Step("Install both with the new Apple ID.",
+                     note: "You need one when your computer says “Profile is banned”: Apple has then blocked the Apple ID you signed with."),
+                Step("In the new Jarvis tap Restore a backup on the first page, and choose the file."),
             ]),
             Part("What is different on this iPhone since you installed Jarvis", ordered: false, steps: [
                 Step("Developer Mode is on.",
@@ -117,6 +132,37 @@ public struct SetupGuide: Sendable, Equatable {
             ]),
         ]
     )
+
+    // MARK: - What several guides share
+
+    private static let connectOnline = Step(
+        "Connect this iPhone to the computer and unlock it.", note: "It has to be online: iOS checks the new signature with Apple.")
+
+    private static let open = Step("Open the app JarvisRunner-Runner on your Home Screen.")
+
+    private static let closeAndOpen = [
+        Step("Open the app switcher.", note: "Swipe up from the bottom edge and hold until you see the open apps."),
+        Step("Swipe JarvisRunner-Runner up to close it."),
+        Step("Open it again on your Home Screen."),
+    ]
+
+    /// From the runner's start until Jarvis is in front again.
+    private static let whileItStarts = [
+        Step("If this iPhone asks for your passcode, enter it there within a minute.",
+             note: "iOS asks, not Jarvis: it allows the runner to see the screen and to tap. Jarvis never asks for your passcode and never sees it."),
+        Step("Wait until Jarvis opens by itself.", note: "If the runner stays in front, go to the Home Screen and wait half a minute."),
+    ]
+
+    private static let leaveItOpen = Step("Leave the runner open in the background.", note: "Closing it in the app switcher stops it.")
+
+    private static let allowAutomation = Step(
+        "In the Settings app, under Developer, switch on Enable UI Automation.",
+        note: "It lets apps you signed yourself, like the runner, and a computer you trust see and tap on this iPhone. When you no longer use Jarvis, switch it off there.")
+
+    private static let whileItWorks = Part("While the runner works", ordered: false, steps: [
+        Step("iOS shows “Automation Running” on the screen."),
+        Step("Holding both volume buttons stops the runner at any time."),
+    ])
 }
 
 /// The words of the first run.

@@ -1,5 +1,5 @@
-//! Deterministic fault injection for the simulated phone: locks, unreadable screens and
-//! dropped keystrokes.
+//! Deterministic fault injection for the simulated phone: locks, unreadable screens, dropped
+//! and cut-off keystrokes, answers that never come.
 //!
 //! Everything is keyed to counters or the simulated clock, never to randomness, so a run
 //! with the same faults replays exactly.
@@ -59,6 +59,32 @@ impl DropChars {
     }
 }
 
+/// Typing that stops after its first characters and reports success, as text entry on a real
+/// phone is known to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct CutTyping {
+    /// Characters that arrive.
+    pub after: usize,
+    /// How many `TypeText` commands are affected (the first ones).
+    pub times: usize,
+}
+
+/// How long the shell waits for the runner's answer to one command before it reports that
+/// nobody knows what became of it.
+pub const ANSWER_TIMEOUT_MS: u64 = 16_000;
+
+/// A runner command whose answer does not come within [`ANSWER_TIMEOUT_MS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NoAnswer {
+    /// The n-th runner command (0-based, counted as in [`LockSpec::before_act`]).
+    pub act: usize,
+    /// The phone carries it out this long after it was sent: within the time-out (only the
+    /// answer was late) or after it (the runner hung). `None`: it never does.
+    pub done_after_ms: Option<u64>,
+}
+
 /// Stale-screen guard: the screen changes while the model thinks (between the observation
 /// a plan is made on and the plan's first command).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -96,6 +122,10 @@ pub struct Faults {
     pub observe_fail: Option<ObserveFault>,
     /// Dropped characters.
     pub drop_chars: Option<DropChars>,
+    /// Typing that stops after a few characters.
+    pub cut_typing: Option<CutTyping>,
+    /// Commands without an answer.
+    pub no_answer: Vec<NoAnswer>,
     /// Screens that change while the model thinks.
     pub screen_changes: Vec<ScreenChange>,
     /// Wrong autocorrections.
@@ -111,6 +141,8 @@ impl Faults {
         self.locks.is_empty()
             && self.observe_fail.is_none()
             && self.drop_chars.is_none()
+            && self.cut_typing.is_none()
+            && self.no_answer.is_empty()
             && self.screen_changes.is_empty()
             && self.autocorrect.is_empty()
     }

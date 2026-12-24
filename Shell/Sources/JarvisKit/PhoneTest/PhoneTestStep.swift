@@ -101,7 +101,7 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
         case .dark: [23]
         case .lock: [11]
         case .soundAgain: [18]
-        case .work: [2, 3, 13, 17]
+        case .work: [2, 3, 13, 17, 31]
         case .limitTwo: [4, 24]
         case .limitNew: [27]
         case .limitOne: [5, 24]
@@ -229,7 +229,7 @@ public struct PhoneTestTimes: Sendable, Equatable {
 
     public static let quick = PhoneTestTimes(
         counts: .quick, speedPiece: .milliseconds(200), waitForRunner: .seconds(180), waitForLock: .seconds(120), appleEvery: .milliseconds(500),
-        appleCalls: 2, dark: .seconds(2), work: .seconds(12), workTurn: .seconds(4), limitTwo: .seconds(4), limitNew: .seconds(4),
+        appleCalls: 2, dark: .seconds(2), work: .seconds(12), workTurn: .seconds(2), limitTwo: .seconds(4), limitNew: .seconds(4),
         limitOne: .seconds(4), runnerBusy: .seconds(4), night: .seconds(6), nightEvery: .seconds(2),
         nightRestFrom: .seconds(3), nightRest: .seconds(2)
     )

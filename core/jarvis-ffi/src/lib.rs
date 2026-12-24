@@ -45,6 +45,9 @@
 //!   `localModelsBuiltIn()`, `localModelMemory(path:options:)`, `localModelStrictLimit()` and
 //!   its own error enum `LocalModelError` ([`LocalModel`]; the logic is the `jarvis-llm`
 //!   crate).
+//! - `JarvisWake()`: the wake phrase in the microphone's sound (`feed(pcm:) throws ->
+//!   [WakeDetection]`, `reset()`, `work()`) ([`JarvisWake`];
+//!   the engine is the `jarvis-wake` crate).
 //! - The owner's backup file: `backupSummary(stores:)`, `makeBackup(…)`,
 //!   `backupNeedsPassphrase(file:)` and `JarvisBackup.open(file:passphrase:)` (`info`,
 //!   `plan(stores:nowMs:)`, `merge(stores:take:nowMs:)`), with its own error enum
@@ -94,6 +97,7 @@ mod skills;
 pub mod types;
 mod viewer;
 mod voice;
+mod wake;
 mod workflows;
 
 pub use backup::{
@@ -138,6 +142,7 @@ pub use voice::{
     VoiceEffect, VoiceEvent, VoicePhase, VoiceScene, VoiceSettings, VoiceSpeakAnswers, VoiceStatus,
     VoiceTaskEvent, VoiceTaskOrigin, VoiceTimings, VoiceUtteranceKind,
 };
+pub use wake::{JarvisWake, WakeDetection, WakeWork};
 pub use workflows::{
     default_run_limits, resolve_utterance, schedule_is_due, schedule_minutes_since_last,
     schedule_minutes_until_next, weekday_from_index, JarvisWorkflowRun, JarvisWorkflows,
