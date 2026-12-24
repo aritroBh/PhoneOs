@@ -20,7 +20,7 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-14 | medium | The microphone cannot be opened again behind another app: keep its engine running between two listens | open, wake word, voice |
 | IPH-15 | medium | The model turns ten times slower when memory is short: log page-ins and speed at every step | open, engine |
 | IPH-16 | note | A model of this size fails half of the tasks by tapping: native tools and learned routines come first | open, everyday tasks |
-| IPH-17 | low | Two documents disagree on whether llama.cpp takes over when Apple's model stops answering | open, on-device model |
+| IPH-17 | low | Two documents disagree on whether llama.cpp takes over when Apple's model stops answering | fixed in 35262cd: nothing takes over |
 | IPH-18 | medium | Some apps show almost nothing to the element list: read the picture's text then | open, open |
 | IPH-19 | medium | Heat: nothing reads the phone's temperature state | open, engine, background |
 | IPH-20 | medium | The iPhone locks itself while the model thinks, because reading the screen is no touch | open, runner |
