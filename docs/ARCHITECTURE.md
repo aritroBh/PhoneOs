@@ -763,7 +763,9 @@ A file the owner brings from Files is "your own file": Jarvis records its size, 
 
 **Network use.** The only one of this feature is the download the owner touches: `huggingface.co` and the storage server it names, over HTTPS, without cookies or an account. They see the phone's internet address, the name "Jarvis" and which file is fetched. The server under Advanced is contacted only when it is chosen.
 
-**Not measured yet**: anything on a real iPhone. The memory each model needs was measured with the built-in engine on a Linux computer; how long the check before loading takes, the speed, the heat, and whether iOS lets Jarvis have the memory are unknown. Apple's model has not been evaluated on the test tasks.
+**Measured on a Linux computer** (24 December 2026, the shipped library, runtime and provider with the built-in engine): Qwen3.5 4B, Qwen3 4B and a Gemma 4 E2B file brought from outside each turned Wi-Fi off on the demo phone, in two taps and three replies held to the grammar. A stop returned within 3 ms, also in the middle of a long prompt, and the next reply came after 1.4 to 1.8 s. Loaded, Qwen3.5 4B held 343 MiB of its own (414 with the window nearly full, which is what the catalog's number comes from); after it was given back 55 to 85 MiB stayed, over four rounds. The speed of that computer says nothing about a phone.
+
+**Not measured yet**: anything on a real iPhone: how long the check before loading takes, the speed, the heat, and whether iOS lets Jarvis have the memory. Apple's model has not been evaluated on the test tasks.
 
 ## Background running and Live Activity
 
