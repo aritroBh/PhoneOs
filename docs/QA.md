@@ -12,11 +12,26 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N2 | UI tests green on iOS 26 | pass on `ca78109` (39 app tests, 0 failed; the probes run apart since then); newer commits running |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | running (first time ever tried; everything so far was iOS 26.5) |
 | N2c | Tree probes on iOS 27: what the screens look like there | running |
-| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | running (first time ever tried) |
+| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | Xcode 26: pass on `57861f9` (Jarvis 4.8 MB, runner 15 MB, UI tests compile for the phone too). Xcode 27: running (no Mac took the first job) |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: time limits in the core count processor time; Swift tests hold back the thing that must not be waited for |
+| N5c | The Swift check is red since `89ebfce` by chance: one test compares JSON whose keys come in random order, one reads a live run's steps before they are all there | running (both causes known) |
 | N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | open; both tests passed in the next two runs |
+
+## Findings of the code review of 2026-12-24
+
+Each finding has a scenario, a trace and a proposed fix in `docs/reviews/2026-12-24/`, and its state there. A finding is fixed only with a test that failed before.
+
+| # | Area | High | All | Status |
+|---|---|---|---|---|
+| C1 | Learned routines (`memory-replay.md`) | 8 | 17 | running |
+| C2 | The run itself, typing (`session.md`) | 4 | 15 | running |
+| C3 | Skills and workflows (`skills-workflows.md`) | 3 | 16 | running |
+| C4 | Remote control (`remote.md`) | 1 | 14 | running |
+| C5 | Model replies, grammar, prompt (`model-io.md`) | 2 | 10 | running |
+| C6 | Live view (`viewer.md`) | 0 | 7 | running |
+| C7 | Voice; reading the screen; runner; driver; screens; bridge and scripts | | | being reviewed |
 
 ## Installing on the phone
 
@@ -27,6 +42,10 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | I3 | The runner starts by tapping its icon, without a Mac | phone |
 | I4 | Another bundle id than `dev.jarvis.app` works everywhere (free accounts need their own) | running |
 | I5 | The guide is followed word for word by someone who has not seen it | open |
+| I6 | An Apple ID that Apple has blocked for signing ("The provisioning profile is banned") is named as the cause, instead of "refresh" | running |
+| I7 | The packages keep app group, keychain group and memory entitlement after a sideloading tool has signed them | running |
+| I8 | A reminder on day 4 or 5 of the 7 days a free signature lasts | running |
+| I9 | The runner that starts by itself, attacked by someone who did not build it | running |
 
 ## First run
 
@@ -48,6 +67,9 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | M6 | Stop during a long prompt ends the call at once | running |
 | M7 | Apple's built-in model as a second choice, with a clear reason where it is not available | running |
 | M8 | Seconds per step on the phone; heat over a 10-minute task | phone |
+| M9 | iOS ends a background app that computes more than 48 of 60 seconds. The model pauses in time: at most 30 processor seconds in any 60 while Jarvis is behind another app, counted with a real model | running |
+| M10 | The library for the iPhone has the fast kernels (`sdot`, `smmla`), about four times faster on prompts; the one for the simulator does not need them | running |
+| M11 | A model that does not fit into the memory iOS gives this installation (about 3.3 GB without the entitlement) is not offered and never loaded | running |
 
 ## Working while another app is in front
 
@@ -58,6 +80,8 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | B3 | Live Activity: step count and Stop; never the task's words, the question or screen text on the lock screen | running |
 | B4 | A question while Jarvis is behind another app reaches the owner (notification, Live Activity) | running |
 | B5 | A 5-minute task with Jarvis never in front | phone |
+| B6 | Nothing depends on a Live Activity update arriving from the background: Stop works, and every question also comes as a notification | running |
+| B7 | After iOS ended Jarvis, the next start says so and why (processor time, memory) | running |
 
 ## Native tools and Shortcuts
 
