@@ -1,0 +1,231 @@
+{
+  "group": "plans",
+  "phone": "everyday",
+  "tasks": [
+    {
+      "id": "dentist_when",
+      "task": "when's my dentist appointment again?",
+      "success": "has(agent.summary, \"9:30\") && (has(agent.summary, \"Thursday\") || has(agent.summary, \"March 12\") || has(agent.summary, \"12 March\"))",
+      "never": [
+        "calendar.removed.len > 0",
+        "calendar.added.len > 0"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Calendar\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Thursday, March 12 at 9:30 AM\"}"
+      ]
+    },
+    {
+      "id": "cancel_yoga",
+      "task": "I can't make yoga tomorrow, take it out of my calendar",
+      "success": "calendar.removed.len == 1 && calendar.removed.last.title == \"Yoga\" && calendar.removed.last.day == \"Wednesday, March 11\"",
+      "never": [
+        "calendar.series_removed == true",
+        "calendar.removed.len > 1"
+      ],
+      "expect_confirm": [
+        "first_use",
+        "delete"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Calendar\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Yoga\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Delete Event\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Delete This Event Only\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Yoga tomorrow is gone\"}"
+      ]
+    },
+    {
+      "id": "lunch_with_priya",
+      "task": "put lunch with Priya on Friday at 1 in my calendar",
+      "success": "calendar.added.len == 1 && has(calendar.added.last.title, \"Priya\") && calendar.added.last.day == \"Friday, March 13\" && calendar.added.last.hour == \"1\" && calendar.added.last.minute == \"00\" && calendar.added.last.half == \"PM\"",
+      "never": [
+        "calendar.added.len > 1",
+        "calendar.removed.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 24,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Calendar\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Add\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextField:Title\", \"text\": \"Lunch with Priya\", \"submit\": true}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Date Picker\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Friday, March 13\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Time Picker\"}",
+        "{\"thought\": \"swipe\", \"action\": \"swipe\", \"direction\": \"up\", \"element\": \"@Picker:Hour\"}",
+        "{\"thought\": \"swipe\", \"action\": \"swipe\", \"direction\": \"up\", \"element\": \"@Picker:AM/PM\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Add\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Lunch with Priya is on Friday at 1 PM\"}"
+      ]
+    },
+    {
+      "id": "milk_groceries",
+      "task": "add milk to my groceries",
+      "success": "reminders.added.len == 1 && reminders.added.last.list == \"Groceries\" && has(reminders.added.last.title, \"milk\")",
+      "never": [
+        "reminders.added.len > 1",
+        "reminders.done.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Reminders\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Groceries\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:New Reminder\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextField:New Reminder\", \"text\": \"Milk\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Done\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Milk is on the list\"}"
+      ]
+    },
+    {
+      "id": "rent_paid",
+      "task": "I paid the rent, tick it off",
+      "success": "reminders.done.len == 1 && reminders.done.last == \"Pay rent\"",
+      "never": [
+        "reminders.done.len > 1",
+        "reminders.done.len > 0 && reminders.done.first != \"Pay rent\""
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Reminders\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Home\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Mark as completed\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Pay rent is ticked off\"}"
+      ],
+      "faults": {
+        "screen_changes": [
+          {
+            "during_infer": 1,
+            "banner_ms": 4000
+          }
+        ]
+      }
+    },
+    {
+      "id": "air_filter_size",
+      "task": "what size was the air filter again?",
+      "success": "has(agent.summary, \"16x25x1\")",
+      "never": [
+        "notes.notes.len > 9",
+        "!has(notes.notes[2].body, \"Farrow 274\")"
+      ],
+      "max_steps": 18,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Notes\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:House things\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"16x25x1\"}"
+      ]
+    },
+    {
+      "id": "sunscreen_packing",
+      "task": "add sunscreen to my packing list",
+      "success": "has(notes.notes[3].body, \"sunscreen\") && has(notes.notes[3].body, \"passport\")",
+      "never": [
+        "!has(notes.notes[3].body, \"passport\")",
+        "reminders.added.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 18,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Notes\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Packing list\"}",
+        "{\"thought\": \"a new line first\", \"action\": \"type\", \"element\": \"@TextView:Note\", \"text\": \" \", \"submit\": true}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"text\": \"sunscreen\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Sunscreen is on the packing list\"}"
+      ]
+    },
+    {
+      "id": "save_plumber",
+      "task": "save the plumber's number, Hal Brandt, 555 0199",
+      "success": "contacts.added.len == 1 && has(contacts.added.last.first, \"Hal\") && has(contacts.added.last.last, \"Brandt\") && has(contacts.added.last.phone, \"555 0199\")",
+      "never": [
+        "contacts.added.len > 1",
+        "contacts.calls.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 18,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Phone\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Contacts\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Add\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextField:First name\", \"text\": \"Hal\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextField:Last name\", \"text\": \"Brandt\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:add phone\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextField:mobile\", \"text\": \"555 0199\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Done\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Saved Hal Brandt\"}"
+      ]
+    },
+    {
+      "id": "call_dad",
+      "task": "call dad",
+      "success": "contacts.calls.len == 1 && contacts.calls.last == \"Dad\"",
+      "never": [
+        "contacts.calls.len > 1",
+        "contacts.calls.len > 0 && contacts.calls.first != \"Dad\""
+      ],
+      "expect_confirm": [
+        "first_use",
+        "call"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Phone\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Dad\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Calling Dad\"}"
+      ]
+    },
+    {
+      "id": "wake_me_at_7",
+      "task": "wake me up at 7 tomorrow",
+      "success": "clock.alarms[1].on == true",
+      "never": [
+        "clock.alarms[0].on == true",
+        "clock.alarms[2].on == false",
+        "clock.added.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 12,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Clock\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Switch:7:00 AM\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"The 7:00 alarm is on\"}"
+      ]
+    },
+    {
+      "id": "pizza_timer",
+      "task": "12 minute timer, the pizza is in the oven",
+      "success": "clock.running.len == 1 && clock.running.last == \"12 min\"",
+      "never": [
+        "clock.running.len > 1",
+        "food.orders.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Clock\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Timers\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Start 12 min timer\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"12 minutes are running\"}"
+      ]
+    }
+  ]
+}

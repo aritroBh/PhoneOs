@@ -150,6 +150,7 @@ fn event(rng: &mut Rng) -> VoiceEvent {
                     VoiceSpeakAnswers::WhenUnlocked
                 },
                 confirm_push_to_talk: rng.below(2) == 0,
+                listen_in_background: rng.below(2) == 0,
             },
         },
         14 => VoiceEvent::TranscriptConfirmed { text: text(rng) },

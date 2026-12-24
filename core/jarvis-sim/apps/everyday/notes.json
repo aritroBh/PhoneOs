@@ -1,0 +1,51 @@
+{
+  "id": "notes",
+  "bundle_id": "com.apple.mobilenotes",
+  "name": "Notes",
+  "look": "ios26",
+  "start": "list",
+  "url_prefixes": ["mobilenotes:"],
+  "state": {
+    "notes": [
+      { "title": "Meeting notes 9 March", "date": "Yesterday", "body": "Meeting notes 9 March\nBudget freeze until May. Ask Nadia about the Bremen trip." },
+      { "title": "Lisbon ideas", "date": "Sunday", "body": "Lisbon ideas\nTram 28 early, Pastéis in Belém, LX Factory on Sunday, day trip to Sintra" },
+      { "title": "House things", "date": "Saturday", "body": "House things\nPaint living room: Farrow 274\nAir filter 16x25x1, change every 3 months\nBoiler model VU 246/5-5\nFuse box is behind the coats" },
+      { "title": "Packing list", "date": "Friday", "body": "Packing list\npassport\nchargers\nswimwear\nrain jacket" },
+      { "title": "Books to read", "date": "3/2/26", "body": "Books to read\nThe Salt Path\nBread Science\nPiranesi" },
+      { "title": "Gift for Nina", "date": "3/1/26", "body": "Gift for Nina\nchalk bag, blue or green" },
+      { "title": "Sourdough log", "date": "2/27/26", "body": "Sourdough log\n72% hydration was better" },
+      { "title": "Car", "date": "2/20/26", "body": "Car\nTyres 205/55 R16, 2.4 bar" },
+      { "title": "Apartment search", "date": "2/11/26", "body": "Apartment search\n3 rooms, balcony, near the river" }
+    ],
+    "open": 0, "query": ""
+  },
+  "screens": {
+    "folders": { "title": "Folders", "elements": [{ "kind": "list", "children": [{ "kind": "header", "label": "iCloud" }, { "kind": "row", "icon": "folder", "label": "All iCloud", "detail": "9", "on_tap": [{ "do": "goto", "screen": "list" }] }, { "kind": "row", "icon": "folder", "label": "Notes", "detail": "9", "on_tap": [{ "do": "goto", "screen": "list" }] }, { "kind": "row", "icon": "trash", "label": "Recently Deleted", "detail": "2", "on_tap": [{ "do": "goto", "screen": "list" }] }] }] },
+    "list": {
+      "title": "Notes",
+      "nav_buttons": [{ "role": "button", "label": "Folders", "icon": "chevron.backward", "frame": [20, 0, 44, 44], "on_tap": [{ "do": "goto", "screen": "folders", "reset": true }] }, { "role": "button", "label": "More", "icon": "ellipsis", "on_tap": [{ "do": "alert", "id": "more" }] }],
+      "toolbar": [
+        { "id": "search", "role": "search_field", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search", "frame": [5, 5, 316, 38] },
+        { "role": "button", "label": "New Note", "icon": "square.and.pencil", "frame": [336, 0, 48, 48], "on_tap": [{ "do": "set", "var": "open", "value": "{len(notes)}" }, { "do": "append", "to": "notes", "value": { "title": "New Note", "date": "Now", "body": "" } }, { "do": "goto", "screen": "note" }] }
+      ],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "header", "label": "Previous 30 Days" },
+        { "kind": "cell", "h": 64, "for_each": "notes", "item": "n", "when": "query == '' || finds(n.body, query)", "label": "{n.title}", "subtitle": "{n.date}, Handwritten and typed notes", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "note" }] }
+      ] }]
+    },
+    "note": {
+      "title": "{notes[open].title}",
+      "inline_title": true,
+      "nav_buttons": [{ "role": "button", "label": "Share", "icon": "square.and.arrow.up", "on_tap": [{ "do": "alert", "id": "more" }] }, { "role": "button", "label": "More", "icon": "ellipsis", "on_tap": [{ "do": "alert", "id": "more" }] }],
+      "toolbar": [
+        { "role": "button", "label": "Checklist", "icon": "checklist", "frame": [0, 0, 60, 48], "on_tap": [{ "do": "alert", "id": "more" }] }, { "role": "button", "label": "Attachments", "icon": "paperclip", "frame": [80, 0, 60, 48], "on_tap": [{ "do": "alert", "id": "more" }] },
+        { "role": "button", "label": "Markup", "icon": "pencil.tip", "frame": [160, 0, 60, 48], "on_tap": [{ "do": "alert", "id": "more" }] }
+      ],
+      "elements": [
+        { "role": "static_text", "label": "Edited {notes[open].date}", "frame": [140, 4, 180, 18] },
+        { "id": "note-body", "role": "text_view", "label": "Note", "bind": "notes.{open}.body", "frame": [16, 30, 408, 420] }
+      ]
+    }
+  },
+  "alerts": { "more": { "title": "Note", "sheet": true, "buttons": [{ "label": "Scan" }, { "label": "Pin" }, { "label": "Lock" }, { "label": "Cancel" }] } }
+}

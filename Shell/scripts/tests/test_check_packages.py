@@ -27,13 +27,30 @@ def text_command(command, text):
     return struct.pack("<3I", command, 12 + len(body), 12) + body
 
 
-def program(cpu=ARM64, platform=IOS, signed=False, libraries=(), rpaths=()):
+def blob(magic, body):
+    return struct.pack(">2I", magic, 8 + len(body)) + body
+
+
+def signature(asks_for=None, ad_hoc=True):
+    """What codesign writes: a list of parts, each with its place."""
+    parts = [blob(0xFADE0C02, struct.pack(">2I", 0x20400, 0x2 if ad_hoc else 0) + b"directory"), blob(0xFADE0C01, b"\0\0\0\0"),
+             blob(0xFADE0B01, b"" if ad_hoc else b"certificates")]
+    if asks_for is not None:
+        parts.append(blob(0xFADE7171, plistlib.dumps(asks_for)))
+    at, index = 12 + 8 * len(parts), b""
+    for i, part in enumerate(parts):
+        index += struct.pack(">2I", i, at)
+        at += len(part)
+    return blob(0xFADE0CC0, struct.pack(">I", len(parts)) + index + b"".join(parts))
+
+
+def program(cpu=ARM64, platform=IOS, signed=signature(), libraries=(), rpaths=()):
     commands = [struct.pack("<6I", 0x32, 24, platform, 0x1A0000, 0x1A0000, 0)] if platform else []
     commands += [text_command(0xC, l) for l in libraries] + [text_command(0x8000001C, r) for r in rpaths]
+    size = sum(map(len, commands)) + (16 if signed else 0)
     if signed:
-        commands.append(struct.pack("<4I", 0x1D, 16, 0, 0))
-    body = b"".join(commands)
-    return struct.pack("<8I", 0xFEEDFACF, cpu, 0, 2, len(commands), len(body), 0, 0) + body
+        commands.append(struct.pack("<4I", 0x1D, 16, 32 + size, len(signed)))
+    return struct.pack("<8I", 0xFEEDFACF, cpu, 0, 2, len(commands), size, 0, 0) + b"".join(commands) + (signed or b"")
 
 
 def fat(*parts):
@@ -60,7 +77,7 @@ def runner_files():
     root = "Payload/JarvisRunner-Runner.app/"
     tests = root + "PlugIns/JarvisRunner.xctest/"
     return {root + "Info.plist": info(ID + ".runner.xctrunner", "JarvisRunner-Runner"), root + "JarvisRunner-Runner": program(),
-            tests + "Info.plist": info(ID + ".runner", "JarvisRunner", JarvisBuiltBundleId=ID), tests + "JarvisRunner": program(**TESTS)}
+            tests + "Info.plist": info(ID + ".runner.xctrunner.tests", "JarvisRunner", JarvisBuiltBundleId=ID), tests + "JarvisRunner": program(**TESTS)}
 
 
 class Packages(unittest.TestCase):
@@ -69,6 +86,13 @@ class Packages(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         self.project = os.path.join(self.dir, "project.yml")
         self.write_project("")
+
+    def asks_for(self, target, text):
+        """The target's entitlements, as they stand next to project.yml."""
+        folder = os.path.join(self.dir, "App", target)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, target + ".entitlements"), "w", encoding="utf-8") as f:
+            f.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>%s</dict></plist>\n" % text)
 
     def write_project(self, more):
         with open(self.project, "w", encoding="utf-8") as f:
@@ -121,10 +145,41 @@ class Packages(unittest.TestCase):
         self.assertIn("2 architectures", self.said)
         self.refuses("cannot be read as a program", app={**app_files(), "Payload/Jarvis.app/x": program()[:40]})
 
-    def test_leftover_signatures(self):
-        self.refuses("still has a signature inside", runner=self.changed(runner_files(), **{"JarvisRunner-Runner": program(signed=True)}))
-        self.refuses("a signature was left", app={**app_files(), "Payload/Jarvis.app/_CodeSignature/CodeResources": b"x"})
+    def test_signatures(self):
+        self.refuses("still has a signature of Xcode's inside",
+                     runner=self.changed(runner_files(), **{"JarvisRunner-Runner": program(signed=signature(ad_hoc=False))}))
+        self.refuses("has no signature; it has to be ad hoc signed", app=self.changed(app_files(), Jarvis=program(signed=None)))
+        self.refuses("has no signature; it has to be ad hoc signed",
+                     runner=self.changed(runner_files(), JarvisRunner=program(signed=None, **TESTS)))
         self.refuses("a signature was left", app={**app_files(), "Payload/Jarvis.app/embedded.mobileprovision": b"x"})
+        self.refuses("cannot be read as a program", app={**app_files(), "Payload/Jarvis.app/x": program(signed=signature()[:30])})
+        # What an ad hoc signature of a bundle consists of besides the program.
+        self.assertEqual(self.check(app={**app_files(), "Payload/Jarvis.app/_CodeSignature/CodeResources": b"x"}), 0, self.said)
+
+    def test_entitlements(self):
+        """A sideloading tool gives an app only what its program asks for, so it must ask."""
+        self.asks_for("Jarvis", "<key>memory</key><true/><key>groups</key><array><string>group.$(JARVIS_BUNDLE_ID)</string></array>"
+                                "<key>keychain</key><string>$(AppIdentifierPrefix)$(JARVIS_BUNDLE_ID)</string>")
+        wanted = {"memory": True, "groups": ["group." + ID], "keychain": "AAAAAAAAAA." + ID}
+        good = self.changed(app_files(), Jarvis=program(signed=signature(wanted)))
+        self.assertEqual(self.check(app=good), 0, self.said)
+        self.refuses("Jarvis.app asks for nothing, expected")
+        self.refuses("Jarvis.app asks for {'memory': True}, expected", app=self.changed(app_files(), Jarvis=program(signed=signature({"memory": True}))))
+        self.refuses("JarvisRunner-Runner.app asks for {'memory': True}, expected nothing", app=good,
+                     runner=self.changed(runner_files(), **{"JarvisRunner-Runner": program(signed=signature({"memory": True}))}))
+        # An extension asks for its own.
+        appex = "Payload/Jarvis.app/PlugIns/JarvisActivity.appex/"
+        self.asks_for("JarvisActivity", "<key>groups</key><true/>")
+        both = {**good, appex + "Info.plist": info(ID + ".activity", "JarvisActivity"), appex + "JarvisActivity": program(signed=signature({"groups": True}))}
+        self.assertEqual(self.check(app=both), 0, self.said)
+        self.refuses("JarvisActivity.appex asks for nothing", app={**both, appex + "JarvisActivity": program()})
+
+    def test_a_folder_that_signing_tools_refuse(self):
+        self.refuses("Extensions folder", app={**app_files(), "Payload/Jarvis.app/Extensions/X.appex/Info.plist": b"x"})
+
+    def test_debug_symbols(self):
+        symbols = "Payload/JarvisRunner-Runner.app/PlugIns/JarvisRunner.xctest.dSYM/Contents/Info.plist"
+        self.refuses("debug symbols were left", runner={**runner_files(), symbols: b"x"})
 
     def test_ids(self):
         app, root = app_files(), "Payload/Jarvis.app/"
@@ -161,7 +216,9 @@ class Packages(unittest.TestCase):
         self.refuses("does not look for libraries in /System/Developer/usr/lib",
                      runner={**runner_files(), tests + "JarvisRunner": program(libraries=["@rpath/libXCTestSwiftSupport.dylib"], rpaths=PHONE[:2])})
         self.refuses("must hold one test bundle, found 0", runner={k: v for k, v in runner_files().items() if ".xctest/" not in k})
-        self.refuses("would not find each other", runner={**runner_files(), tests + "Info.plist": info(ID + ".runner", "JarvisRunner")})
+        self.refuses("would not find each other", runner={**runner_files(), tests + "Info.plist": info(ID + ".runner.xctrunner.tests", "JarvisRunner")})
+        self.refuses("JarvisRunner.xctest has the id dev.jarvis.app.runner, expected dev.jarvis.app.runner.xctrunner.tests",
+                     runner={**runner_files(), tests + "Info.plist": info(ID + ".runner", "JarvisRunner", JarvisBuiltBundleId=ID)})
 
     def test_not_a_package(self):
         with open(os.path.join(self.dir, "x.ipa"), "wb") as f:

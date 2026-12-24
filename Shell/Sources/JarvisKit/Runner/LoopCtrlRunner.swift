@@ -50,6 +50,13 @@ public final class LoopCtrlRunner: PhoneRunner {
         }
     }
 
+    /// The largest tree that is read, in lines: the bound of Jarvis's own runner
+    /// (`jarvis_runner::MAX_TREE_NODES`). A tree of a million lines takes the core seconds and
+    /// more than a gigabyte (measured on a server), which on a phone is the end of the app in
+    /// the middle of a task. Refused, not cut: this format has no way to say that something is
+    /// missing.
+    static let maxTreeLines = 100_000
+
     private let configuration: Configuration
     private let client: LoopCtrlRPCClient
     private let learnedSize = Mutex<Size?>(nil)
@@ -138,6 +145,10 @@ public final class LoopCtrlRunner: PhoneRunner {
         }
         guard let source = sourceValue.stringValue else {
             throw LoopCtrlError.unexpectedValue(method: method, field: K.source, found: sourceValue.typeName)
+        }
+        // One element per line. The count stops one past the limit, so it costs nothing.
+        guard source.utf8.lazy.filter({ $0 == UInt8(ascii: "\n") }).prefix(Self.maxTreeLines + 1).count <= Self.maxTreeLines else {
+            throw LoopCtrlError.unexpectedValue(method: method, field: K.source, found: "more than \(Self.maxTreeLines) elements")
         }
         switch page[K.format] {
         case .string(K.textFormat)?:

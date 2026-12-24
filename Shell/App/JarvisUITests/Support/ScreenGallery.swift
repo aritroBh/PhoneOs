@@ -26,6 +26,8 @@ enum GalleryStep {
     /// The first element whose identifier starts with this (rows named by an id made up at run time).
     case tapFirst(String)
     case turnOn(String)
+    /// Touches a switch that does not have to go on.
+    case tapSwitch(String)
     case type(String, into: String)
     /// The back button.
     case back
@@ -141,6 +143,12 @@ final class GalleryWalk {
             // Some rows only toggle when the switch at their trailing edge is hit.
             if (toggle.value as? String) != "1" { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
             guard (toggle.value as? String) == "1" else { throw NotReached(why: "\(identifier) did not turn on") }
+        case .tapSwitch(let identifier):
+            let toggle = app.switches[identifier].firstMatch
+            guard toggle.waitForExistence(timeout: patience) else { throw NotReached(why: "\(identifier) did not appear") }
+            try bringIntoReach(toggle, identifier)
+            // At the row's trailing edge, where the switch itself stands.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         case .type(let text, let identifier):
             let field = element(identifier)
             try tap(field, identifier)

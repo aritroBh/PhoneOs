@@ -497,16 +497,10 @@ fn task_text_fills_the_first_fillable_trigger() {
 }
 
 fn flow(key: &str, app: &str) -> Flow {
-    Flow {
-        id: String::new(),
-        app_bundle_id: app.into(),
-        intent_key: key.into(),
-        request: String::new(),
-        context: None,
-        takes: BTreeMap::new(),
-        asks: false,
-        end: None,
-        steps: vec![FlowStep {
+    Flow::new(
+        key.into(),
+        app.into(),
+        vec![FlowStep {
             fingerprint: Some(1),
             role: Some(Role::Switch),
             seen: None,
@@ -515,12 +509,7 @@ fn flow(key: &str, app: &str) -> Flow {
             screen_hash_before: 0,
             place: None,
         }],
-        successes: 2,
-        failures: 0,
-        misses: 0,
-        last_used_ms: 5,
-        retired: false,
-    }
+    )
 }
 
 #[test]

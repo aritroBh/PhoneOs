@@ -289,6 +289,48 @@ fn endless_waiting_is_hinted_then_stuck() {
     );
 }
 
+/// A model that asks the owner the same thing for ever, whatever the answer: the owner
+/// answered 40 times before the step budget ended it.
+#[test]
+fn the_same_question_is_not_asked_for_ever() {
+    let mut c = config();
+    c.policy.max_consecutive_failures = 20;
+    let ask = r#"{"action":"ask_user","question":"Which one?"}"#;
+    let run = run(
+        c,
+        "Open General",
+        MemoryStore::new(),
+        Phone::still(settings_screen()),
+        Script::model(&[ask; 8]).answers(&["The first", "The first one", "General!", "4", "5"]),
+    );
+    assert_eq!(run.outcome.status, OutcomeStatus::Failed);
+    assert!(
+        run.outcome.summary.starts_with("Stuck"),
+        "{}",
+        run.outcome.summary
+    );
+    assert_eq!(run.questions.len(), 2, "{:?}", run.questions);
+    assert_eq!(run.infers(), 4);
+
+    // Different questions, and the same one on another screen, are asked as before.
+    let other = r#"{"action":"ask_user","question":"Dark or light?"}"#;
+    let done = r#"{"action":"done","summary":"General is listed"}"#;
+    let run = common::run(
+        config(),
+        "Open General",
+        MemoryStore::new(),
+        Phone::still(settings_screen()),
+        Script::model(&[ask, other, ask, other, done]).answers(&["1", "2", "3", "4"]),
+    );
+    assert_eq!(run.questions.len(), 4);
+    assert_eq!(
+        run.outcome.status,
+        OutcomeStatus::Success,
+        "{}",
+        run.outcome.summary
+    );
+}
+
 #[test]
 fn step_budget_ends_the_session() {
     let mut c = config();

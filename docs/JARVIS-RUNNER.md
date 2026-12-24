@@ -20,12 +20,13 @@ The core trusts a typed UI tree: roles, frames and flags. The safety gate decide
 | `RunnerServer`: any `PhoneRunner` on any stream | `.../RunnerServer.swift` | Linux |
 | `JarvisRunnerClient`: a `PhoneRunner` | `.../JarvisRunnerClient.swift` | Linux |
 | `RunnerKeySource`, `ProvisionedRunnerKeySource` | `.../RunnerKeySource.swift` | Linux |
-| `RunnerHost`: the runner from the start of its process on (key, port, opening Jarvis, what its screen says) | `.../RunnerHost.swift` | Linux |
+| `RunnerHost`: the runner from the start of its test on (key, port, opening Jarvis, what its screen says) | `.../RunnerHost.swift` | Linux |
+| `RunnerBackgrounding`: the runner leaves the front while XCTest starts | `.../RunnerBackgrounding.swift` | Linux |
 | `RunnerReadiness`, `RunnerWatch`: where the runner stands, for the owner; the app finds it by itself | `.../RunnerReadiness.swift` | Linux |
 | `JarvisBundleIds`: which app is Jarvis, which is its runner, from facts of the running package | `Shell/Sources/JarvisKit/Support/JarvisBundleIds.swift` | Linux |
 | Setting `runner_kind` (`jarvis` default, `text_runner`), coordinator choice | `JarvisSettings`, `JarvisCoordinator` | Linux |
-| NWListener / NWConnection streams | `Shell/App/RunnerNetwork/NWRunnerTransport.swift` | simulator QA |
-| The serving UI test | `Shell/App/JarvisRunner/JarvisRunnerServeTests.swift`, target and scheme `JarvisRunner` | `Shell/scripts/runner-alone-sim.sh` (simulator) |
+| NWListener / NWConnection streams, the Keychain | `Shell/App/RunnerNetwork/` | simulator QA |
+| The runner's first code and the serving UI test | `Shell/App/JarvisRunner/`, target and scheme `JarvisRunner` | `Shell/scripts/runner-alone-sim.sh` (simulator) |
 | XCUITest runner, the runner's screen, opening Jarvis (shared by both test bundles) | `Shell/App/RunnerXCUITest/` | simulator QA |
 | Simulator proofs: both ends in one process; the hand-over between two | `Shell/App/JarvisUITests/JarvisRunnerLoopbackTests.swift`, `RunnerHandoverTests.swift` | simulator QA |
 | App wiring (key adoption, client, watch, Apps screen) | `AppModel.swift`, `AppsView.swift` | simulator QA |
@@ -90,7 +91,7 @@ nonce = direction (0x43 c→s, 0x53 s→c) || 0 0 0 || counter     aad = "JRUN" 
   - **Traffic analysis.** Frame sizes are visible to nothing on loopback but the two processes and the kernel.
 - **Accepted design limits.**
   - There is no forward secrecy beyond the per-connection keys (no DH): a leaked key decrypts recorded loopback traffic. Recording loopback traffic needs privileges another app does not have.
-  - The key lives in the app's Keychain (this device only, after first unlock) and in the runner's memory. It is never logged and never put in a URL, a file, an error or `Debug` output.
+  - The key lives in the Keychain of both apps (this device only, after first unlock) and does not change by itself. It is never logged and never put in a URL, a file, an error or `Debug` output.
 
 ## 4a. Twenty-first review (adversarial, 2026-11-24)
 
@@ -106,11 +107,16 @@ Result: no HIGH, one MED, four LOW; all fixed or accepted here, the reviewer's 1
 
 Until 2026-12-24 the runner served only when Xcode's scheme told it to. On an iPhone it now serves whenever its process runs: started by its icon, by `devicectl` or by Xcode. (In the simulator it still needs `JARVIS_RUNNER_SERVE=1`.) Does that open a new hole?
 
-**The order** (`RunnerHost`): a new 32-byte key from the system's random source; then the port; then Jarvis, opened by the runner with the key in its launch environment. From its first moment the port answers only to a client that proves that key. There is no time in which the runner serves without one.
+**The order.**
+
+1. XCTest loads the runner's code and makes a `JarvisRunnerStart`. It turns off XCTest's recordings, shows the runner's screen, and gets the app out of the front (`RunnerBackgrounding`): after 2 s in front with nothing over it, as if the owner had swiped up, for as long as XCTest starts (at most 90 s). XCTest runs UI tests from the background only and ends a runner that is still in front after 30 s; on iOS 27 its own way out often does nothing. While something covers the app, the runner stays: that is iOS asking for the passcode, and leaving would cancel the question.
+2. The test begins (`RunnerHost`): the runner takes its key, which it keeps in its own Keychain. The first time it makes one: 32 bytes from the system's random source.
+3. Then the port. From its first moment it answers only to a client that proves the key. There is no time in which the runner serves without one.
+4. Then Jarvis. With a new key, the runner opens Jarvis with the key in its launch environment. With a key from before, it brings Jarvis to the front as it is, and hands the key over only when Jarvis does not use the runner within 8 s. The difference matters: an app can only be given an environment when it is started, so a running Jarvis is ended for it, with its loaded model and whatever it was doing.
 
 **Who can give Jarvis a key?** Only a process that can set another app's launch environment. On an iPhone that is the test framework's system service, on behalf of a runner app whose UI automation the owner allowed with the passcode, or a Mac this iPhone trusts. An ordinary app can open another one through a URL; that carries no environment. Another UI-automation runner the owner installed (LoopCtrl, iCTRL) could do it: such an app already reads every screen and taps every button, so it gains nothing. *Device check: R2 (b).*
 
-**Who can start the runner?** The owner; a trusted Mac; and perhaps another app: the runner declares no URL scheme, but SideStore gives every app it signs one of its own (`sidestore-<id>`). An app that uses it to start a runner that is not running makes the runner open Jarvis afresh: whatever Jarvis was doing without a runner is interrupted. An app that uses it while the runner runs only brings the runner's screen to the front: nothing starts over, and Jarvis is not touched. It gets no key and no answer either way. Accepted: a nuisance, no more than opening any app is.
+**Who can start the runner?** The owner; a trusted Mac; and perhaps another app: the runner declares no URL scheme, but SideStore gives every app it signs one of its own (`sidestore-<id>`). An app that uses it to start a runner that is not running makes Jarvis come to the front, no more. An app that uses it while the runner runs brings the runner's screen to the front: nothing starts over, and Jarvis is not touched. It gets no key and no answer either way. Accepted: a nuisance, no more than opening any app is.
 
 **What can a third app do between the start and the hand-over?**
 
@@ -120,11 +126,13 @@ Until 2026-12-24 the runner served only when Xcode's scheme told it to. On an iP
 | take the port beside a running runner | Refused by the system: the runner does not share its port (`allowLocalEndpointReuse` is off, for this reason). |
 | connect to the runner before Jarvis does | It has no key: closed at the first wrong proof, or after 5 s of silence. |
 | be opened in Jarvis's place and receive the key | It would need exactly the bundle id the runner works out from its own signed package (`JarvisBundleIds`): the id it was built with, or that id with the signer's own team id added. Both are registered to the account that signed the runner, so no app from a store can have them. For any other id the runner hands out no key and serves nothing. |
-| read the key | Another app sees neither Jarvis's environment nor its Keychain. The key is in no log, file, URL or error, and Jarvis removes it from its environment once it has it. |
+| read the key | Another app sees neither Jarvis's environment nor the Keychain of either app. The key is in no log, file, URL or error, and Jarvis removes it from its environment once it has it. One exception, for everything Jarvis keeps in the Keychain: an app signed with the same Apple ID can ask for Jarvis's part of it, and sideloading tools grant what an app asks for. So sign nothing you do not trust with the Apple ID that signs Jarvis. |
 
-**Later.** The key stays the same for the life of the runner's process. "Open Jarvis" on the runner's screen first brings Jarvis to the front as it is; only when Jarvis then does not use the runner within 8 s (it was installed again and has no key) is it opened afresh with the key. A runner that is started again has a new key, and Jarvis gets it by being opened with it; the old one is worth nothing from then on.
+**Later.** The key stays the same until one side loses it. "Open Jarvis" on the runner's screen works as step 4 does with a key from before. Jarvis looks for its runner once each time it comes to the front, also in the middle of a task, so that the runner does not take a model that thinks for half a minute for a Jarvis without a key. A runner that Xcode started keeps no key: what Xcode records on the Mac about the launch of Jarvis is not known (R7), and a key for that one run is worth nothing afterwards.
 
-**What is on the screen is not kept.** XCTest films UI tests by default. The runner turns that off, and its own log holds kinds of events only.
+**The owner's stop.** Holding both volume buttons ends UI automation on the whole iPhone, whatever Jarvis or the runner do. Nothing starts the runner again but the owner: neither app has code for it, and every start may ask for the passcode.
+
+**What is on the screen is not kept.** XCTest films UI tests by default. The runner turns that off before the first test, and its own log holds kinds of events only.
 
 **Left as it is:** a third app can keep the port busy, or hold the one connection for 5 s at a time. Then Jarvis has no runner and says so (section 4, denial of service).
 
@@ -135,12 +143,27 @@ Unverified items the review listed (added as spikes R6 and R7 below):
 - whether `NWListener` with `requiredLocalEndpoint` = 127.0.0.1 binds loopback only on a device;
 - whether XCTest records `launchEnvironment`, and so the runner key, in Mac-side logs or the result bundle.
 
+## 4c. Compared with the research of 2026-12-24
+
+`docs/research/iphone/runner-alone.md` lists what other projects had to do for a runner without a Mac. Its points 1, 2, 4, 7 to 10, 14 and 16 are built, and so is the first half of 13: each look of Jarvis at its runner asks the test service for the app in front, so a runner whose service hangs does not count as connected. Point 20 is in `docs/INSTALL.md`; point 12 (processor time) belongs to `XCUITestPhoneRunner`. Not taken:
+
+| Proposal | Why not |
+|---|---|
+| 3: Jarvis hands the key over by a URL of the runner's | A URL goes to whichever app claims its scheme. A challenge afterwards cannot tell a thief from Jarvis, because the thief has the key by then. The launch environment reaches one app, named by its id. Its price, starting Jarvis again, is now paid only when Jarvis has no key. |
+| A Keychain group that both apps share | It would save that one start too. But it hangs on an entitlement that every signing tool has to keep in both packages, and nobody has shown it for a runner's app. The way to go if R2 (a) fails. |
+| 5: starting the runner through the iPhone's developer services, in the background from the first moment | The most reliable start others report, and `devicectl` cannot ask for it. Jarvis would need a connection to the services of its own phone: a pairing file, and a VPN or the way without one that is two days old. The next step if the start by the icon fails (R1). |
+| 17 to 19, 21, 22: Jarvis mounts the disk image | The same connection, and Apple's signing server. Until then a restart needs a computer. |
+| 11: silent audio in the runner | The longest runs reported (10 hours) went without. The runner's Info.plist is Xcode's; a change means signing it again. The first thing to add if S1 shows that iOS puts the runner to sleep. |
+| 13, second half: starting a hung runner again | Each start may ask for the passcode, and only the owner can start it. Jarvis says that the runner does not answer. |
+| 24: not starting beside another test runner | The runner cannot see one, and the reports disagree whether two disturb each other. |
+| 27: automation inside Jarvis itself | One app instead of two, and no key to hand over. But a crash or a full memory in the model would take the runner along, and it rests on more private calls. The plan if the runner app fails altogether. |
+
 ## 5. What is not proven, and the device spikes
 
 Proven here:
 
 - Rust: 33 new tests, plus 19 review probes and 7 expiry tests (twenty-first review).
-- Shell, Swift Testing on Linux: 15 new tests over in-memory pipes with the real core channels, plus 11 for the twenty-first review (runner-side stale check, timeouts, leaked connections, idle timeout, expiry), plus 19 for the runner that starts by itself (order of the start, a taken port, a port the system closed, a new key, an unknown installation, the statuses, finding it again).
+- Shell, Swift Testing on Linux: 15 new tests over in-memory pipes with the real core channels, plus 11 for the twenty-first review (runner-side stale check, timeouts, leaked connections, idle timeout, expiry), plus 31 for the runner that starts by itself (leaving the front, order of the start, a kept key and a lost one, a running task left alone, a taken port, a port the system closed, an unknown installation, the statuses, finding it again).
 - `cargo check` for `aarch64-apple-ios`.
 - The Swift smoke test of the bindings.
 - Simulator: `JarvisRunnerLoopbackTests` (both ends in one process).
@@ -152,20 +175,20 @@ Not proven:
 
 Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 
-- **R1: starting and keeping the runner alive without a Mac.** A UI-test bundle is normally started by Xcode (`xcodebuild test`) and lives while that test runs. What is known from others (sources in `docs/spikes/S1-runner.md`): a runner app without its own copy of Apple's test libraries can be started on its own while the developer disk image is mounted. Started that way it is in front, and the test framework gives it 30 s to get to the background; with the disk image of Xcode 27 that failed on iOS 26.5 to 26.7 and worked on iOS 27.0; one report from iOS 27.2, of a runner that never answers, has no diagnosis. The open questions:
-  - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, with a free Apple ID?
-  - If it stays in front and closes after half a minute: does it get through when the owner swipes to the Home Screen at once?
-  - How long does it live? LoopCtrl adds `SilentAudioKeepAlive` (not done here).
-  - What survives a reboot (the DDI must be mounted again)?
-  - Measure each. Record whether the 3-app free-ID limit holds with Jarvis, `JarvisRunner-Runner` and SideStore.
-- **R2: key provisioning.** The candidate implemented here works like this:
-  - The runner makes a fresh key on each start and launches Jarvis (`XCUIApplication().launch()`) with `JARVIS_RUNNER_KEY` (base64) in the launch environment.
+- **R1: starting and keeping the runner alive without a Mac.** A UI-test bundle is normally started by Xcode (`xcodebuild test`) and lives while that test runs. What is known from others (sources in `docs/spikes/S1-runner.md` and `docs/research/iphone/runner-alone.md`): a runner app without its own copy of Apple's test libraries can be started on its own while the developer disk image is mounted, also with a free Apple ID. It is then in front and has to get out of the way; the runner now does that by itself (section 4b). The open questions:
+  - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, and does it get to the background? Its log says when: "leaving the front", then "the test has begun".
+  - How long does it live?
+  - What survives a restart (the disk image may have to be mounted again)?
+  - Measure each, and how many of a free Apple ID's three app slots are used.
+- **R2: key provisioning.** What is built:
+  - The runner makes a key once, keeps it in its own Keychain, and launches Jarvis with `JARVIS_RUNNER_KEY` (base64) in the launch environment when Jarvis does not have it.
   - The app adopts the key into its Keychain at launch (`ProvisionedRunnerKeySource`).
   
   To check:
   - (a) the launch environment reaches the app on a device;
   - (b) no other app can launch Jarvis with an environment (expected: only XCTest and debuggers can);
-  - (c) whether the variable shows up anywhere persistent (sysdiagnose, crash logs).
+  - (c) whether the variable shows up anywhere persistent (sysdiagnose, crash logs);
+  - (d) both Keychains work under a free signature: after closing and opening the runner, Jarvis stays as it was.
   
   Alternatives, if (a) fails or (c) is bad:
   - a shared Keychain access group, or an App Group, between the app and `JarvisRunner-Runner` with a free Apple ID (both need entitlements; untested);
@@ -191,9 +214,9 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 
 ## 6. Using it
 
-Installing both apps and starting the runner: `docs/INSTALL.md`. Started, the runner opens Jarvis with a fresh key and serves on 127.0.0.1:47831.
+Installing both apps and starting the runner: `docs/INSTALL.md`. Started, the runner goes to the background, serves on 127.0.0.1:47831 and opens Jarvis.
 
-A fresh install uses this runner. Apps → Connections says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
+A fresh install uses this runner. Apps → Runner and model says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
 
 For developers: the `JarvisRunner` scheme runs it from Xcode, on an iPhone or in the simulator.
 

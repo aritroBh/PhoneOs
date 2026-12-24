@@ -624,6 +624,7 @@ impl From<p::RunnerFailure> for RunnerFailure {
         match v {
             p::RunnerFailure::DeviceLocked => RunnerFailure::DeviceLocked,
             p::RunnerFailure::Stale => RunnerFailure::Stale,
+            p::RunnerFailure::Unanswered => RunnerFailure::Unanswered,
             p::RunnerFailure::Other => RunnerFailure::Other,
         }
     }
@@ -634,6 +635,7 @@ impl From<RunnerFailure> for p::RunnerFailure {
         match v {
             RunnerFailure::DeviceLocked => p::RunnerFailure::DeviceLocked,
             RunnerFailure::Stale => p::RunnerFailure::Stale,
+            RunnerFailure::Unanswered => p::RunnerFailure::Unanswered,
             RunnerFailure::Other => p::RunnerFailure::Other,
         }
     }

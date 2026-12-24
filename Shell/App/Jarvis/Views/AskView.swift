@@ -37,6 +37,16 @@ struct AskView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(isPresented: $showingActivity) { ActivityView() }
         }
+        .onChange(of: model.unstartedText, initial: true) { _, words in takeBack(words) }
+        .task { await model.setup.watch() }
+    }
+
+    /// The words of a task that did not start because something is missing come back into the
+    /// field, unless the owner is already writing something else.
+    private func takeBack(_ words: String?) {
+        guard let words else { return }
+        if text.isEmpty { text = words }
+        model.unstartedText = nil
     }
 
     private var content: some View {
@@ -91,7 +101,7 @@ struct AskView: View {
                         .accessibilityIdentifier("ask.setupError")
                     }
                     StorageCard()
-                    // [setup] card
+                    SetupCard()
                     if !suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")
@@ -218,11 +228,12 @@ struct AskView: View {
     }
 
     private func send() {
-        let task = text
-        guard !task.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        // The keyboard goes in any case: the reason for a refusal is on the page behind it.
         composerFocused = false
-        text = ""
-        model.ask(task)
+        let answer = model.ask(text)
+        if !answer.keepsWords { text = "" }
+        if case .refused(let why?) = answer { announce(why) }
     }
 }
 

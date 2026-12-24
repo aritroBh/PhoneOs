@@ -246,6 +246,9 @@ pub(crate) const RESULT_RETURN_LOCKED: &str =
 /// focused.
 pub(crate) const RESULT_NO_FOCUSED_FIELD: &str =
     "no field is focused; tap a field first (or give the field's element number)";
+/// History result: the runner never answered the command (`RunnerFailure::Unanswered`).
+pub(crate) const RESULT_UNANSWERED: &str =
+    "interrupted: no answer from the phone's runner; it may or may not have happened, check the screen";
 /// Stale-screen guard: the note for the next request when a fresh look before acting
 /// showed that the screen changed after the model chose its action (`why`: a fixed phrase,
 /// never screen text). The action was not done and is not counted as a step.

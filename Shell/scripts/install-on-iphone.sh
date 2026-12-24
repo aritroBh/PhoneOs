@@ -29,7 +29,7 @@ logs="$out/logs"
 derived="$out/DerivedData"
 local_config="$shell/Config/Local.xcconfig"
 app="$derived/Build/Products/Release-iphoneos/Jarvis.app"
-runner="$derived/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app"
+runner="$derived/Build/Products/Release-iphoneos/JarvisRunner-Runner.app"
 
 tab=$'\t'
 
@@ -98,7 +98,7 @@ if [ -n "$bundle_id" ] && ! [[ "$bundle_id" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$
 fi
 
 # ---------------------------------------------------------------- 1. this Mac
-missing=""
+missing="" xcode_major=0
 lacks() { missing="$missing
   - $1
       $2"; }
@@ -110,13 +110,13 @@ check_mac() {
   command -v python3 >/dev/null 2>&1 \
     || stop "the Xcode command line tools are missing." "Run: xcode-select --install"
   # One list with everything, so the owner does not meet the gaps one by one.
-  local version major sdk installed t
+  local version sdk installed t
   if ! version="$(xcodebuild -version 2>/dev/null)"; then
     lacks "Xcode (free, from the App Store; open it once after installing)" \
           "sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"
   else
-    major="$(printf '%s\n' "$version" | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
-    if [ "${major:-0}" -lt 26 ]; then
+    xcode_major="$(printf '%s\n' "$version" | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
+    if [ "${xcode_major:-0}" -lt 26 ]; then
       lacks "Xcode 26 or newer (this is $(printf '%s\n' "$version" | head -n 1))" "update it in the App Store"
     else
       xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 \
@@ -194,6 +194,9 @@ find_iphone() {
   if [ "${device_os%%.*}" != "-" ] && [ "${device_os%%.*}" -lt 26 ]; then
     blocked "Jarvis needs iOS 26 or newer; this iPhone has $device_os." "Update it: Settings > General > Software Update."
   fi
+  if [ "$xcode_major" -ge 26 ] && [ "${device_os%%.*}" != "-" ] && [ "${device_os%%.*}" -gt "$xcode_major" ]; then
+    say "Note: this Xcode ($xcode_major) is older than the iPhone's iOS. If the runner does not start, install Xcode ${device_os%%.*}. (Xcode 27 needs a Mac with Apple silicon and macOS 26.6.)"
+  fi
   if [ "$mode_status" = disabled ]; then
     blocked "Developer Mode is off on this iPhone, so it does not start apps you signed yourself." "$developer_mode_steps"
   fi
@@ -253,9 +256,15 @@ explain() {
   # devicectl says is short, and the reason is in the lines after its "ERROR:".
   if grep -q '^Command line invocation:' "$log" 2>/dev/null; then text="$(grep -iE 'error|errSec|failed' "$log" || true)"; else text="$(cat "$log")"; fi
   matches() { grep -qiE "$1" <<<"$text"; }
-  if matches 'explicitly trusted by the user|invalid code signature, inadequate entitlements'; then
+  if matches '0xe8008024|provisioning profile is banned'; then
+    stop "Apple has blocked this Apple ID for signing apps (\"The provisioning profile is banned\"). Signing again does not help, on this Mac or with another tool." \
+         "Use another Apple ID, best one made only for this: add it in Xcode > Settings > Accounts, then $me --team TEAM --bundle-id ID with its team and an id you have not used. Jarvis is then a new app with empty settings." "$log"
+  elif matches '0xe8008018|identity used to sign the executable is no longer valid'; then
+    stop "the certificate that signed Jarvis is no longer valid. Another tool or Mac that signs with the same Apple ID replaces it." \
+         "Run $me --refresh, and sign with this Apple ID on this Mac only. If it stays: Apple may have blocked the Apple ID for signing; use another one." "$log"
+  elif matches 'explicitly trusted by the user|invalid code signature, inadequate entitlements'; then
     stop "the iPhone does not trust your Apple ID as a developer yet." \
-         "With the iPhone online: Settings > General > VPN & Device Management > your Apple ID under \"Developer App\" > Trust." "$log"
+         "With the iPhone online: Settings > General > VPN & Device Management > your Apple ID under \"Developer App\" > Trust. If you did that already: tap Verify App there; if this stays, Apple may have blocked the Apple ID for signing (docs/INSTALL.md)." "$log"
   elif matches 'developer mode( is)? (disabled|not enabled|off)|enable developer mode'; then
     stop "Developer Mode is off on the iPhone." "$developer_mode_steps" "$log"
   elif matches 'could not be, unlocked|device (is|was) locked|passcode protected|DeviceLocked'; then
@@ -314,20 +323,34 @@ lasts() {
   [ "${ends%%.*}" -ge 1 ]
 }
 
+# The right to more memory than iOS gives an app by itself: the model on the phone needs it. Not
+# every Apple ID gets it, and Jarvis must not fail to install for that reason.
+memory_right=com.apple.developer.kernel.increased-memory-limit
+# What the app asks for on this Mac when the Apple ID was refused that right; empty: everything.
+less=""
+
 xcode_build() { # xcode_build NAME ARGS...
   local name="$1"
   shift
   [ "$dry_run" -eq 1 ] || say "Building $name ..."
-  quietly "$name" xcodebuild -project "$shell/Jarvis.xcodeproj" -destination "platform=iOS,id=$udid" \
-    -derivedDataPath "$derived" -skipPackagePluginValidation \
-    -allowProvisioningUpdates -allowProvisioningDeviceRegistration COMPILER_INDEX_STORE_ENABLE=NO "$@" \
-    || explain "$logs/$name.log" "Xcode could not build and sign $name."
+  if quietly "$name" xcodebuild -project "$shell/Jarvis.xcodeproj" -destination "platform=iOS,id=$udid" \
+    -derivedDataPath "$derived" -skipPackagePluginValidation -allowProvisioningUpdates \
+    -allowProvisioningDeviceRegistration COMPILER_INDEX_STORE_ENABLE=NO ${less:+"JARVIS_ENTITLEMENTS=$less"} "$@"; then
+    return 0
+  fi
+  if [ -z "$less" ] && grep -qE "error:.*(Increased Memory Limit|$memory_right)" "$logs/$name.log"; then
+    say "Apple does not give this Apple ID the right to more memory. Jarvis goes without it: iOS then gives it about 3 GB, enough for small models only."
+    less="$out/$team.entitlements"
+    read_mac without "$shell/App/Jarvis/Jarvis.entitlements" "$memory_right" "$less"
+    xcode_build "$name" "$@"
+  else
+    explain "$logs/$name.log" "Xcode could not build and sign $name."
+  fi
 }
 
 # The iPhone has its own copy of Apple's test libraries. A runner that carries another one can
-# only be started by Xcode, so they must not be inside (project.yml leaves them out; a newer
-# Xcode may add one it does not know). Taking them out breaks the signature: it is made again,
-# by the same certificate and with the same rights.
+# only be started by Xcode, and Xcode 26 puts one in. Taking it out breaks the signature, so it is
+# made again, by the same certificate and with the same rights.
 strip_runner() {
   local certificates identity
   if [ "$dry_run" -eq 1 ]; then return 0; fi
@@ -367,10 +390,13 @@ build() {
       if [ "$dry_run" -eq 1 ]; then show mv "$old" "$out/old-profiles/"; else mv "$old" "$out/old-profiles/"; fi
     done < <(read_mac profiles "$bundle_id" "$(runner_id)" "$bundle_id.activity")
   fi
+  # Refused in an earlier run: not asked for again.
+  if [ -f "$out/$team.entitlements" ]; then less="$out/$team.entitlements"; fi
   quietly bootstrap "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
   quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
   xcode_build Jarvis -scheme Jarvis -configuration Release build
-  xcode_build JarvisRunner -scheme JarvisRunner -configuration Debug build-for-testing
+  # Release as well: the runner reads whole screens for days, and the app in it is built already.
+  xcode_build JarvisRunner -scheme JarvisRunner -configuration Release build-for-testing
   strip_runner
   if [ "$dry_run" -eq 0 ]; then printf '%s\n' "$wanted" > "$out/built"; fi
 }
@@ -405,7 +431,7 @@ pid() {
 
 start_through_xcode() {
   say "Starting the runner as a test run by Xcode. Leave this window open and the iPhone connected for as long as you use Jarvis. Control-C stops the runner."
-  local command=(xcodebuild test-without-building -project "$shell/Jarvis.xcodeproj" -scheme JarvisRunner
+  local command=(xcodebuild test-without-building -project "$shell/Jarvis.xcodeproj" -scheme JarvisRunner -configuration Release
     -destination "platform=iOS,id=$udid" -derivedDataPath "$derived")
   if [ "$dry_run" -eq 1 ]; then show "${command[@]}"; return 0; fi
   [ -d "$runner" ] || stop "there is no build of the runner on this Mac." "Run $me without --start: it builds, installs and starts."
@@ -427,20 +453,23 @@ start_runner() {
     start_through_xcode
     return 0
   fi
-  local before="" now="" running="" seen=0 waited=0
+  local before="" now="" running="" seen=0 waited=0 alive=0
   if list_processes; then before="$(pid Jarvis.app/Jarvis)"; fi
   say "If the iPhone asks for your passcode, enter it: it allows the runner to see the screen and tap for Jarvis."
   quietly launch xcrun devicectl device process launch --device "$udid" --terminate-existing "$(runner_id)" \
     || explain "$logs/launch.log" "The runner could not be started."
-  # The runner's first act is to open Jarvis, so a new Jarvis process shows that it works.
+  # The runner's first act is to open Jarvis, so a new Jarvis process shows that it works. A
+  # Jarvis that was open already stays as it is; then a runner that is still there after
+  # start_wait shows it: iOS ends one that does not get through its start much sooner.
   while [ "$waited" -lt "$start_wait" ]; do
     sleep "$poll"
     waited=$((waited + poll))
     list_processes || continue
+    alive=0
     running="$(pid JarvisRunner-Runner.app/JarvisRunner-Runner)"
     now="$(pid Jarvis.app/Jarvis)"
     if [ -n "$running" ]; then
-      seen=1
+      seen=1 alive=1
       if [ -n "$now" ] && [ "$now" != "$before" ]; then say "The runner is running and has opened Jarvis."; return 0; fi
     elif [ "$seen" -eq 1 ] || [ "$waited" -ge 15 ]; then
       say "The runner closed again before it could open Jarvis. Some versions of iOS and Xcode do that to a runner started this way."
@@ -448,6 +477,10 @@ start_runner() {
       return 0
     fi
   done
+  if [ -n "$before" ] && [ "$alive" -eq 1 ]; then
+    say "The runner is running. In Jarvis, Apps > Runner and model says whether the two have found each other."
+    return 0
+  fi
   stop "the runner is open on the iPhone but has not opened Jarvis." \
        "Look at the iPhone: enter the passcode if it asks; if the runner's screen is in front, swipe up to go to the Home Screen and wait half a minute. If nothing changes: $me --start --through-xcode"
 }

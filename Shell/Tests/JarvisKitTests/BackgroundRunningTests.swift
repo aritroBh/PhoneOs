@@ -24,9 +24,9 @@ final class BackgroundHarness {
 
     /// `delay`: every call to iOS takes this long.
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), delay: Duration = .zero,
-         settingsProblem: @escaping @MainActor () -> String? = { nil },
+         settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil) {
-        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, demoRunner: demoRunner)
+        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner)
         notices = SimulatedNotices(delay: delay)
         screen = SimulatedRunActivity(delay: delay)
         let app = app
@@ -98,6 +98,37 @@ final class BackgroundHarness {
     }
 
     func cleanUp() { app.cleanUp() }
+}
+
+@Suite("Background running: at launch", .timeLimit(.minutes(1)))
+@MainActor
+struct BackgroundLaunchTests {
+    /// What the Jarvis before left behind when iOS ended it with a question open.
+    @Test("the question's notification and the activity go; that it was interrupted stays unless Jarvis is in front",
+          arguments: [AppScene.front, .covered, .background])
+    func leftBehind(scene: AppScene) async throws {
+        let app = AppHarness("launch-\(scene)")
+        defer { app.cleanUp() }
+        let (notices, screen) = (SimulatedNotices(), SimulatedRunActivity())
+        await notices.post(.needsYourOK, after: .zero)
+        await notices.post(.interrupted, after: .zero)
+        try await screen.start(run: "before", since: Date(), RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
+        let running = BackgroundRunning(
+            center: app.center,
+            ports: BackgroundPorts(audio: AudioSessionCoordinator(port: SimulatedAudioSession()), time: SimulatedBackgroundTime(),
+                                   notices: notices, activity: screen),
+            settings: { JarvisSettings() }, stopRun: {}, clock: ManualClock(), beats: false
+        )
+        running.setScene(scene)
+        running.start()
+        try await eventually("the question's notification to go") { !notices.now.shown.contains(.needsYourOK) }
+        try await eventually("the activity to go") { screen.now.up == nil && running.activity.isSettled }
+        if scene == .background {
+            #expect(notices.now.shown == [.interrupted])
+            running.setScene(.front)
+        }
+        try await eventually("the other notification to go") { notices.now.shown.isEmpty }
+    }
 }
 
 /// A phone whose every read fails.

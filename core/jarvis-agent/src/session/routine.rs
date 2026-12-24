@@ -243,9 +243,10 @@ impl Session {
         }
         let flows = &mut self.memory.flows;
         let stamp = flows.next_stamp();
-        // A lock that left a step's result unknown makes the recording unreliable (it may
-        // lack a step that did happen): nothing is learned from this session.
-        let learned = if status == OutcomeStatus::Success && !self.lock_uncertain {
+        // A lock, or a runner that never answered, that left a step's result unknown makes the
+        // recording unreliable (it may lack a step that did happen): nothing is learned from
+        // this session.
+        let learned = if status == OutcomeStatus::Success && !self.result_unknown {
             recorder.ended_on(&self.current.look(), summary);
             recorder.finish(true, stamp)
         } else {

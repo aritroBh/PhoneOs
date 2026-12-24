@@ -248,6 +248,27 @@ fn is_zero(n: &u32) -> bool {
 }
 
 impl Flow {
+    /// A flow of these steps that worked once, of which nothing else is known: the model
+    /// looks at its end.
+    pub fn new(intent_key: String, app_bundle_id: String, steps: Vec<FlowStep>) -> Self {
+        Self {
+            id: flow_id(&intent_key, &app_bundle_id),
+            app_bundle_id,
+            intent_key,
+            request: String::new(),
+            context: None,
+            takes: BTreeMap::new(),
+            asks: false,
+            steps,
+            end: None,
+            successes: 1,
+            failures: 0,
+            misses: 0,
+            last_used_ms: 1,
+            retired: false,
+        }
+    }
+
     /// Total recorded runs of this flow.
     pub fn uses(&self) -> u32 {
         self.successes.saturating_add(self.failures)

@@ -22,6 +22,7 @@ TEAM, OTHER = "A1B2C3D4E5", "Z9Y8X7W6V5"
 TOOLS = ["uname", "xcodebuild", "xcrun", "xcodegen", "rustup", "cargo", "defaults", "security", "codesign", "sleep"]
 JARVIS, RUNNER = "Jarvis.app/Jarvis", "JarvisRunner-Runner.app/JarvisRunner-Runner"
 ME = "Shell/scripts/install-on-iphone.sh"
+MEMORY = "com.apple.developer.kernel.increased-memory-limit"
 # Calls that change nothing: what a dry run may make.
 READS = ("uname", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus", "xcrun --sdk iphoneos --show-sdk-version",
          "xcrun devicectl list devices", "rustup target list --installed", "defaults export", "security find-certificate")
@@ -61,10 +62,19 @@ class Mac(unittest.TestCase):
         os.chmod(os.path.join(scripts, "bootstrap.sh"), 0o755)
         with open(os.path.join(self.shell, "project.yml"), "w", encoding="utf-8") as f:
             f.write("name: Jarvis\n")
+        self.rights = os.path.join(self.shell, "App", "Jarvis", "Jarvis.entitlements")
+        os.makedirs(os.path.dirname(self.rights))
+        with open(self.rights, "wb") as f:
+            plistlib.dump({MEMORY: True, "com.apple.security.application-groups": ["group.$(JARVIS_BUNDLE_ID)"]}, f)
         with open(os.path.join(self.root, "repo", ".gitignore"), "w", encoding="utf-8") as f:
             f.write("Shell/build/\nShell/Config/Local.xcconfig\n")
         for tool in TOOLS:
             self.add_tool(tool)
+        # By a way of its own: next to a Mac's git from Homebrew there may be a real cargo.
+        git = os.path.join(self.fake, "bin", "git")
+        with open(git, "w", encoding="utf-8") as f:
+            f.write('#!/bin/sh\nexec "%s" "$@"\n' % shutil.which("git"))
+        os.chmod(git, 0o755)
         self.local = os.path.join(self.shell, "Config", "Local.xcconfig")
         self.git("init", "-q")
         self.commit()
@@ -95,7 +105,7 @@ class Mac(unittest.TestCase):
 
     def run_script(self, *arguments):
         # Only what every Mac has besides the fakes.
-        path = os.path.join(self.fake, "bin") + ":" + os.path.dirname(shutil.which("git")) + ":/usr/bin:/bin"
+        path = os.path.join(self.fake, "bin") + ":/usr/bin:/bin"
         done = subprocess.run(
             ["/bin/bash", os.path.join(self.shell, "scripts", "install-on-iphone.sh"), *arguments], cwd=self.root,
             env={"PATH": path, "HOME": self.home, "FAKE_MAC": self.fake, "LANG": "C.UTF-8", "TZ": "UTC"},
@@ -137,9 +147,9 @@ class WholeWay(Mac):
         derived = os.path.join(self.shell, "build", "iphone", "DerivedData")
         did = [c for c in self.calls() if not c.startswith(READS)]
         steps = ["bootstrap.sh", "xcodegen generate", "-scheme Jarvis -configuration Release build",
-                 "-scheme JarvisRunner -configuration Debug build-for-testing",
+                 "-scheme JarvisRunner -configuration Release build-for-testing",
                  "xcrun devicectl device install app --device " + UDID + " " + derived + "/Build/Products/Release-iphoneos/Jarvis.app",
-                 "xcrun devicectl device install app --device " + UDID + " " + derived + "/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app",
+                 "xcrun devicectl device install app --device " + UDID + " " + derived + "/Build/Products/Release-iphoneos/JarvisRunner-Runner.app",
                  "xcrun devicectl device info processes",
                  "xcrun devicectl device process launch --device " + UDID + " --terminate-existing dev.jarvis.a1b2c3d4e5.runner.xctrunner"]
         for step in steps:
@@ -283,6 +293,16 @@ class ThePhone(Mac):
             self.stops(*words)
             self.assertEqual(self.calls("xcodebuild -project"), [])
 
+    def test_an_xcode_older_than_the_iphone_is_said_and_no_reason_to_stop(self):
+        self.scenario(xcode="26.6")
+        self.run_script()
+        self.assertEqual(self.code, 0, self.said)
+        self.says("this Xcode (26) is older than the iPhone's iOS", "install Xcode 27", "Apple silicon")
+        for xcode, os_version in (("27.2", "27.4"), ("27.2", "26.5"), ("27.2", None)):
+            self.scenario(xcode=xcode, devices=[phone(os_version=os_version)])
+            self.run_script("--dry-run")
+            self.assertNotIn("older than", self.said)
+
     def test_more_than_one(self):
         two = [phone("Ada's \"work\"\tphone", "00008150-0000000000000001"), phone("Zoë", "00008150-0000000000000002"), phone("Old", "x", tunnel="unavailable")]
         self.scenario(devices=two)
@@ -301,6 +321,21 @@ class ThePhone(Mac):
         self.scenario(devices=[None, {}, {"hardwareProperties": None}, {"hardwareProperties": {"platform": "iOS", "deviceType": "iPhone"}}, phone()])
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
+
+
+class Layout(unittest.TestCase):
+    def test_fields_without_what_they_hold(self):
+        """device-facts.sh prints it, and the owner sends that along."""
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"info": {"jsonVersion": 5}, "result": {"devices": [phone(name="Ada's iPhone"), phone(name="Old", tunnel="unavailable")]}}, f)
+        self.addCleanup(os.remove, f.name)
+        said = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "lib", "iphone.py"), "layout", f.name],
+                              stdout=subprocess.PIPE, check=True).stdout.decode()
+        self.assertIn("info.jsonVersion\t5\n", said)
+        self.assertIn("result.devices[].connectionProperties.tunnelState\tdisconnected, unavailable\n", said)
+        self.assertIn("result.devices[].deviceProperties.name\t-\n", said)
+        for private in ("Ada", UDID, "5B1E0000"):
+            self.assertNotIn(private, said)
 
 
 class WhoSigns(Mac):
@@ -389,7 +424,7 @@ class WhoSigns(Mac):
         self.scenario(frameworks=["XCTest.framework", "SomethingNew.framework"])
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
-        runner = os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Debug-iphoneos", "JarvisRunner-Runner.app")
+        runner = os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Release-iphoneos", "JarvisRunner-Runner.app")
         self.assertFalse(os.path.exists(os.path.join(runner, "Frameworks")))
         sha = hashlib.sha1(b"leaf certificate").hexdigest().upper()
         signed = self.calls("codesign --force --sign " + sha)
@@ -403,6 +438,10 @@ class Failures(Mac):
     """Every failure the script claims to know, with the words the tools use for it."""
     BUILD = "Command line invocation:\n    xcodebuild ...\nnote: the device was not found in the cache\n"
     KNOWN = [
+        ("install app", "ERROR: Failed to install the app on the device.\n  Failed to verify code signature of x : 0xe8008024 (The provisioning profile is banned.)",
+         "Apple has blocked this Apple ID for signing", "Use another Apple ID"),
+        ("install app", "ERROR: Failed to install the app on the device.\n  0xe8008018 (The identity used to sign the executable is no longer valid.)",
+         "the certificate that signed Jarvis is no longer valid", "--refresh"),
         ("process launch", "ERROR: The application failed to launch. (com.apple.dt.CoreDeviceError error 10002.)\n  The request was denied by service delegate "
          "(SBMainWorkspace) for reason: Security (\"Unable to launch x because it has an invalid code signature, inadequate entitlements or its profile has "
          "not been explicitly trusted by the user\").", "does not trust your Apple ID", "VPN & Device Management"),
@@ -436,6 +475,35 @@ class Failures(Mac):
         self.run_script()
         self.stops("Xcode could not build and sign Jarvis.", "header 'x.h' was not found", "cannot find 'Bar' in scope", "device-facts.sh", "Jarvis.log")
 
+    def test_an_apple_id_without_the_right_to_more_memory(self):
+        refused = self.BUILD + ("error: Cannot create a iOS App Development provisioning profile for \"x\". Personal development teams, including "
+                                "\"Somebody\", do not support the Increased Memory Limit capability.")
+        self.scenario(build_needs={"JARVIS_ENTITLEMENTS=": refused})
+        self.run_script()
+        self.assertEqual(self.code, 0, self.said)
+        self.says("the right to more memory", "about 3 GB", "The runner is running and has opened Jarvis.")
+        self.assertEqual(len(self.calls("xcodebuild -project")), 3, "the app twice, the runner (which builds the app too) once")
+        less = os.path.join(self.shell, "build", "iphone", TEAM + ".entitlements")
+        self.assertIn("JARVIS_ENTITLEMENTS=" + less, self.calls("xcodebuild -project")[2])
+        with open(less, "rb") as f:
+            self.assertEqual(plistlib.load(f), {"com.apple.security.application-groups": ["group.$(JARVIS_BUNDLE_ID)"]})
+        with open(self.rights, "rb") as f:
+            self.assertIn(MEMORY, plistlib.load(f), "the file in the repository was changed")
+        # Another build does not ask Apple for it again; another Apple ID does.
+        self.scenario(build_needs={"JARVIS_ENTITLEMENTS=": refused})
+        self.run_script("--refresh")
+        self.assertEqual(self.code, 0, self.said)
+        self.assertEqual(len(self.calls("xcodebuild -project")), 2)
+        self.scenario()
+        self.run_script("--team", OTHER)
+        self.assertFalse(any("JARVIS_ENTITLEMENTS" in c for c in self.calls()))
+
+    def test_an_error_about_something_else_is_not_taken_for_the_memory(self):
+        self.scenario(fail={"-scheme Jarvis ": self.BUILD + "note: Increased Memory Limit is on\nerror: something else"})
+        self.run_script()
+        self.stops("something else")
+        self.assertEqual(len(self.calls("xcodebuild -project")), 1)
+
     def test_core_and_project(self):
         self.scenario(fail={"bootstrap.sh": "error: could not compile `jarvis-ffi`"})
         self.run_script()
@@ -462,13 +530,21 @@ class Starting(Mac):
         self.assertEqual(self.code, 0, self.said)
         self.assertEqual(len(self.calls("sleep")), 4)
 
+    def test_a_jarvis_that_stays_open_and_a_runner_that_stays_too(self):
+        """A runner that has its key brings a running Jarvis to the front as it is."""
+        old, both = [[60, JARVIS]], [[60, JARVIS], [70, RUNNER]]
+        self.start(old, both)
+        self.assertEqual(self.code, 0, self.said)
+        self.says("The runner is running.", "Apps > Runner and model")
+        self.assertEqual(self.calls("xcodebuild test-without-building"), [])
+
     def test_a_list_that_cannot_be_read_is_asked_again(self):
         self.start([], None, None, None, [[70, RUNNER]], [[70, RUNNER], [71, JARVIS]])
         self.assertEqual(self.code, 0, self.said)
 
     def test_a_runner_that_closes_is_started_through_xcode(self):
         for answers in ([[], [[70, RUNNER]], [[70, RUNNER]], []], [[], []]):
-            os.makedirs(os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Debug-iphoneos", "JarvisRunner-Runner.app"), exist_ok=True)
+            os.makedirs(os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Release-iphoneos", "JarvisRunner-Runner.app"), exist_ok=True)
             self.start(*answers)
             self.assertEqual(self.code, 0, self.said)
             self.says("The runner closed again", "Leave this window open")
@@ -489,5 +565,19 @@ class Starting(Mac):
         self.assertEqual(self.calls("xcrun devicectl device process"), [])
 
 
+def side_by_side():
+    """Every class in a process of its own: a test mostly waits for the script it runs."""
+    classes = [n for n, c in sorted(globals().items()) if isinstance(c, type) and unittest.defaultTestLoader.getTestCaseNames(c)]
+    running = [(n, subprocess.Popen([sys.executable, os.path.abspath(__file__), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n in classes]
+    failed = False
+    for name, process in running:
+        said = process.communicate()[0].decode("utf-8", "replace")
+        failed = failed or process.returncode != 0
+        print("%s: %s" % (name, said if process.returncode else said.strip().splitlines()[-3]))
+    return 1 if failed else 0
+
+
 if __name__ == "__main__":
-    unittest.main(verbosity=1 if "-v" not in sys.argv else 2)
+    if len(sys.argv) > 1:
+        unittest.main()
+    sys.exit(side_by_side())

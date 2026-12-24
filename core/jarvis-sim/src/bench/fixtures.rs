@@ -51,6 +51,10 @@ pub fn parse_screen(text: &str) -> Result<Screen, String> {
     let mut keyboard = false;
     let mut tree_lines: Vec<&str> = Vec::new();
     for line in text.lines() {
+        // The later probes append the same tree with XCUITest's own type names.
+        if line.starts_with("== raw") {
+            break;
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
