@@ -57,6 +57,8 @@ mod redact;
 mod sanitize;
 mod sets;
 mod shape;
+#[cfg(test)]
+mod strength;
 mod text;
 mod validate;
 
@@ -161,12 +163,6 @@ pub mod reference {
     /// as Latin (`crate::norm::has_intruder`).
     pub fn has_intruder(text: &str) -> bool {
         crate::norm::has_intruder(text)
-    }
-
-    /// Review pass 40: whether `text` may be drawn with its Latin letters or words in
-    /// another order than they are stored (`crate::norm::direction_change`).
-    pub fn direction_change(text: &str) -> bool {
-        crate::norm::direction_change(text)
     }
 
     /// Review pass 40: whether `c` is of Bidi_Class R or AL (`crate::compat::RTL_RANGES`).

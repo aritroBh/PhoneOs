@@ -21,4 +21,8 @@ DEVELOPMENT_TEAM =
 // Apple ID is refused.
 JARVIS_ENTITLEMENTS = App/Jarvis/Jarvis.entitlements
 
+// The commit the app is built from (Control > About): scripts/bootstrap.sh writes it.
+JARVIS_COMMIT =
+
+#include? "Build.xcconfig"
 #include? "Local.xcconfig"

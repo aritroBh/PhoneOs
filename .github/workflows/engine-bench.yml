@@ -12,9 +12,10 @@ on:
       - "tools/engine-bench/*.sh"
       - "tools/engine-bench/*.json"
 
+# A run takes hours: a later push that wants something else measured does not end it.
 concurrency:
-  group: engine-bench-${{ github.ref }}
-  cancel-in-progress: true
+  group: engine-bench-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
