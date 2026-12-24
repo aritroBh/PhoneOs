@@ -13,7 +13,7 @@ publish = false
 [features]
 # Compiles llama.cpp in (C and C++, needs CMake and libclang; minutes the first time). Off by
 # default: the interface is the same without it, and `LocalModel::open` says `NotBuiltIn`.
-llama = ["dep:llama-cpp-sys-2", "dep:cc", "dep:rustix"]
+llama = ["dep:llama-cpp-sys-2", "dep:cc", "dep:libc", "dep:rustix"]
 
 [dependencies]
 thiserror = "2"
@@ -27,6 +27,8 @@ thiserror = "2"
 llama-cpp-sys-2 = { version = "=0.1.161", default-features = false, optional = true }
 # The processor clocks of the process and of a thread.
 rustix = { version = "1", default-features = false, features = ["std", "time"], optional = true }
+# How often the process waited for storage (`getrusage`, which rustix does not have).
+libc = { version = "0.2", optional = true }
 
 [build-dependencies]
 cc = { version = "1", optional = true }
@@ -37,7 +39,8 @@ cc = { version = "1", optional = true }
 opt-level = 1
 
 [lints.rust]
-# Allowed in `src/llama/` only, where llama.cpp is called; each block says why it is sound.
+# Allowed in `src/llama/`, where llama.cpp is called, and for one question each to the system
+# in `src/processor.rs` and `src/clock.rs`; each block says why it is sound.
 unsafe_code = "deny"
 
 [lints.clippy]

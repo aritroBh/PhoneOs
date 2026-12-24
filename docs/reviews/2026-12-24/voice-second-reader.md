@@ -6,9 +6,9 @@ Somebody who did not write `voice.md` ran or traced each of its findings and loo
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| VOICE-15 | medium | A request said while Jarvis is covered starts when it is uncovered | reported |
-| VOICE-16 | medium | A request heard in the 5 seconds after a read answer starts after them | reported |
-| VOICE-17 | medium | A request said while another task runs starts when that task ends | reported |
+| VOICE-15 | medium | A request said while Jarvis is covered starts when it is uncovered | fixed in `c0b927e` |
+| VOICE-16 | medium | A request heard in the 5 seconds after a read answer starts after them | fixed in `c0b927e` |
+| VOICE-17 | medium | A request said while another task runs starts when that task ends | fixed in `c0b927e` |
 | VOICE-18 | medium | A recogniser failure during push to talk throws away words already shown | reported |
 | VOICE-19 | medium | Push to talk with a blank final result clears the whole request | reported |
 | VOICE-20 | medium | Every lasting recogniser failure loops in silence, with 693 audio activations an hour | reported |

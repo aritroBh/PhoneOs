@@ -1,0 +1,109 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: Messages' new message with a recipient and a body: the send button (role, label, identifier), the Return key, the recipient and body nodes
+capture 03 (compose-filled): the raw tree of com.apple.MobileSMS by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 3: com.apple.MobileSMS
+screen 440x956 pt, keyboard hidden
+nodes 97, XCUITest snapshot 182 ms
+types without a core role: Other×75
+note: probe round 3 p5a-messages, capture 03: compose-filled
+note: app state 4, device orientation 0
+
+== typed tree (what the core receives) ==
+Application "Messages" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{-440, -956}, {1320, 2868}}
+      Other(Other) {{0, 62}, {440, 894}}
+        Other(Other) {{0, 62}, {440, 894}}
+          Other(Other) {{0, 62}, {440, 894}}
+            NavigationBar id=CKComposeChat {{0, 82}, {440, 54}}
+              Button "New Message" value="Show Conversation Details" id=ConversationTitle {{151.3, 93.8}, {137.3, 20.3}}
+              Button "Cancel" {{380, 86}, {36, 36}}
+            Other(Other) {{0, 62}, {440, 894}}
+              Other(Other) {{0, 62}, {440, 894}}
+                Other(Other) {{0, 62}, {440, 894}}
+                  Other(Other) {{0, 62}, {440, 894}}
+                    Other(Other) {{20, 146}, {400, 48}}
+                      ScrollView {{20, 146}, {400, 48}}
+                        Other(Other) {{20, 146}, {400, 48}}
+                          TextField "To:" value="No Name, Searching " id=To: {{34, 146}, {377, 48}}
+                            Button "No Name, Searching" {{54.7, 176.7}, {35, 6}}
+                            Other(Other) "Vertical scroll bar, 1 page" value="0%" {{378, 146}, {30, 48}}
+                              Other(Other) {{405, 149}, {3, 42}}
+                            Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{34, 167}, {377, 24}}
+                              Other(Other) {{37, 188}, {411, 3}}
+                          StaticText "To:" {{34, 161}, {20.7, 18}}
+                        Other(Other) "Vertical scroll bar, 1 page" value="0%" {{427, 146}, {30, 48}}
+                          Other(Other) {{454, 184}, {3, 7}} [hidden]
+                        Other(Other) "Vertical scroll bar, 1 page" value="0%" {{427, 146}, {30, 48}}
+                          Other(Other) {{454, 184}, {3, 7}} [hidden]
+                      Other(Other) {{20, 146}, {400, 48}}
+                        Other(Other) {{20, 146}, {400, 48}}
+                          Other(Other) {{20, 146}, {400, 48}}
+                            Other(Other) {{20, 146}, {400, 48}}
+                              Other(Other) {{20, 146}, {400, 48}}
+                                Other(Other) {{20, 146}, {440, 48}}
+                            Other(Other) {{20, 146}, {400, 48}}
+                              Other(Other) {{20, 146}, {440, 48}}
+                  Other(Other) {{0, 62}, {440, 894}}
+                    Other(Other) id=MessageEntryView {{0, 552}, {440, 57}}
+                      Other(Other) {{0, 552}, {440, 57}}
+                        Button "add" {{20, 553}, {40, 40}} [disabled]
+                      Other(Other) {{0, 552}, {440, 57}}
+                        Other(Other) {{0, 552}, {440, 57}}
+                          Other(Other) {{0, 552}, {440, 57}}
+                            Other(Other) {{0, 552}, {440, 57}}
+                              Other(Other) {{0, 552}, {440, 57}}
+                                Other(Other) {{0, 552}, {440, 956}}
+                            Other(Other) {{0, 552}, {440, 57}}
+                              Other(Other) {{0, 552}, {440, 956}}
+                      Other(Other) {{72, 552.7}, {348, 40.3}}
+                        ScrollView {{72, 552.7}, {348, 40.3}}
+                          TextField "Message" value="Probe body 8812" id=messageBodyField {{83, 552.7}, {292.7, 40.3}} [focused]
+                            Other(Other) id=_UITextSelectionRangeAdjustmentContainerView {{83, 552.7}, {0, 0}} [hidden]
+                              Other(Other) id=com.apple.text.grabber.leading {{83, 552.7}, {0, 0}} [hidden]
+                                Other(Other) {{75.8, 539.2}, {16.5, 16.5}}
+                                Other(Other) {{83, 552.7}, {2, 0}} [hidden]
+                              Other(Other) id=com.apple.text.grabber.leading {{83, 552.7}, {0, 0}} [hidden]
+                                Other(Other) {{75.8, 539.2}, {16.5, 16.5}}
+                                Other(Other) {{83, 552.7}, {2, 0}} [hidden]
+                            Other(Other) "Vertical scroll bar, 1 page" value="0%" {{342.7, 552.7}, {30, 40.3}}
+                              Other(Other) {{369.7, 554.0}, {3, 36}}
+                            Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{83, 569.8}, {292.7, 20.2}}
+                              Other(Other) {{86, 587.0}, {282.7, 3}}
+                          Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{72, 552.8}, {343, 20.2}}
+                            Other(Other) {{75, 570.0}, {333, 3}}
+                          Other(Other) "Vertical scroll bar, 1 page" value="0%" {{382, 569.7}, {30, 6.3}}
+                            Other(Other) {{409, 537.0}, {3, 36}}
+                          Other(Other) "Vertical scroll bar, 1 page" value="0%" {{382, 569.7}, {30, 6.3}}
+                            Other(Other) {{409, 537.0}, {3, 36}}
+                          Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{72, 552.8}, {343, 20.2}}
+                            Other(Other) {{75, 570.0}, {333, 3}}
+                        Button "Send" id=sendButton {{375.7, 559}, {38, 28}}
+                  ScrollView {{0, 62}, {440, 894}}
+                    Other(Other) {{0, 62}, {440, 894}}
+                      Other(Other) {{0, 62}, {440, 114}}
+                    Other(Other) {{0, 62}, {440, 894}}
+                    StaticText "Text Message • SMS\n Encrypted" {{0, 216}, {440, 26.3}}
+            Toolbar "Toolbar" id=Toolbar {{0, 62}, {440, 894}}
+              Other(Other) {{0, 62}, {440, 894}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 609}, {440, 347}}
+        Other(Other) id=inputView {{0, 609}, {440, 347}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 609}, {440, 347}}
+        Other(Other) id=UIContinuousPathIntroductionView {{0, 609}, {440, 347}}
+          Other(Other) {{0, 609}, {440, 347}}
+          Other(Other) {{24, 609}, {392, 347}}
+            Other(Other) {{24, 609}, {392, 270}}
+              ScrollView {{24, 609}, {392, 270}}
+                Other(Other) {{24, 609}, {392, 267.3}}
+                  Other(Other) {{64.3, 633}, {311.3, 187}}
+                    Other(Other) {{64.3, 633}, {311.3, 187}}
+                  StaticText "Speed up your typing by sliding your finger across the letters to compose a word." {{24, 836}, {392, 40.3}}
+            Button "Continue" {{82.7, 891}, {274.7, 33}}
+              StaticText "Continue" {{184.7, 897}, {71, 21}}

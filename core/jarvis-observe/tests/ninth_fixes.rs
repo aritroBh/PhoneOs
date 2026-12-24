@@ -175,6 +175,116 @@ fn a_full_screen_or_floating_toolbar_is_no_system_bar() {
     }
 }
 
+/// iOS 27 draws a bottom tool bar as a container the size of the screen whose items float at
+/// the bottom edge, over the list that scrolls under them (Settings, 98 recorded screens). The
+/// bar is the strip those items take: the search field is tapped, the row behind it is not, and
+/// a row above it is as free as ever.
+#[test]
+fn a_full_screen_toolbar_is_a_bar_where_its_items_float() {
+    let size = IPHONE_SIZE.to_rect();
+    let h = size.height;
+    let row = |label: &str, y: f64| node(Role::Button, label, rect(20.0, y, 353.0, 52.0));
+    let wrap = |n: UiNode| UiNode::new(Role::Other("Other".into()), size).with_children(vec![n]);
+    let glass = rect(28.0, h - 76.0, 337.0, 48.0);
+    let field = node(
+        Role::SearchField,
+        "Search",
+        rect(28.0, h - 66.0, 337.0, 28.0),
+    );
+    let items = UiNode::new(Role::Other("Other".into()), glass).with_children(vec![field]);
+    let list = UiNode::new(Role::CollectionView, size)
+        .with_children(vec![row("Camera", h - 150.0), row("Screen Time", h - 73.0)]);
+    let bar = UiNode::new(Role::Toolbar, size).with_children(vec![wrap(wrap(items))]);
+    let s = app(vec![
+        UiNode::new(Role::Window, size).with_children(vec![list, bar])
+    ]);
+    let view = compact_view(&s);
+    let t = tree(&view);
+    assert_eq!(view.bars[0].frame, rect(0.0, h - 76.0, 393.0, 76.0));
+    let field = find(&view, "Search");
+    assert_eq!(
+        tap_spot(field, &view.screen, Some(&t), None),
+        Ok(field.frame.center())
+    );
+    let under = tap_spot(find(&view, "Screen Time"), &view.screen, Some(&t), None);
+    assert!(
+        matches!(&under, Err(c) if matches!(c.by, CoveredBy::Bar(_))),
+        "{under:?}"
+    );
+    let above = find(&view, "Camera");
+    assert_eq!(
+        tap_spot(above, &view.screen, Some(&t), None),
+        Ok(above.frame.center())
+    );
+}
+
+/// The same bar takes touches on the page up to 32 points above it (measured on an iPhone 17
+/// Pro with iOS 27.3: lost up to 19): a row that reaches in there is tapped higher up, one that
+/// lies in there altogether is not tapped, and a menu the bar opened is as free as ever. A bar
+/// with a frame of its own, as on iOS 26, takes nothing above it.
+#[test]
+fn a_floating_bar_takes_touches_on_the_page_just_above_it() {
+    let size = IPHONE_SIZE.to_rect();
+    let top = size.height - 76.0;
+    let own_frame = rect(0.0, top, 393.0, 76.0);
+    let button =
+        |label: &str, y: f64, height: f64| node(Role::Button, label, rect(20.0, y, 353.0, height));
+    // One control above the bar, on the page or in a menu, and where it is tapped.
+    let spot = |bar: jarvis_proto::Rect, control: UiNode, in_menu: bool| {
+        let label = control.label.clone().unwrap_or_default();
+        let field = node(
+            Role::SearchField,
+            "Search",
+            rect(28.0, top + 10.0, 337.0, 28.0),
+        );
+        let items = UiNode::new(Role::Other("Other".into()), rect(28.0, top, 337.0, 48.0))
+            .with_children(vec![field]);
+        let mut page = vec![button("Camera", 200.0, 52.0)];
+        let mut menu = Vec::new();
+        if in_menu {
+            menu.push(control);
+        } else {
+            page.push(control);
+        }
+        let mut windows = vec![UiNode::new(Role::Window, size).with_children(vec![
+            UiNode::new(Role::CollectionView, size).with_children(page),
+            UiNode::new(Role::Toolbar, bar).with_children(vec![items]),
+        ])];
+        if in_menu {
+            let panel = rect(20.0, top - 100.0, 353.0, 98.0);
+            windows.push(UiNode::new(Role::Window, size).with_children(vec![
+                UiNode::new(Role::Other("Menu".into()), panel).with_children(menu),
+            ]));
+        }
+        let view = compact_view(&app(windows));
+        let t = tree(&view);
+        let e = find(&view, &label);
+        (tap_spot(e, &view.screen, Some(&t), None), e.frame.center())
+    };
+    let reaches_in = || button("General", top - 56.0, 52.0);
+    let inside_it = || button("Wi-Fi", top - 30.0, 28.0);
+
+    let (p, center) = spot(size, reaches_in(), false);
+    let p = p.expect("a point above the reach");
+    assert!(
+        center.y >= top - 32.0 && p.y < top - 32.0,
+        "{center:?} {p:?}"
+    );
+    let (p, _) = spot(size, inside_it(), false);
+    assert!(
+        matches!(&p, Err(c) if matches!(c.by, CoveredBy::Bar(_))),
+        "{p:?}"
+    );
+    for (bar, control, in_menu) in [
+        (size, inside_it(), true),
+        (own_frame, reaches_in(), false),
+        (own_frame, inside_it(), false),
+    ] {
+        let (p, center) = spot(bar, control, in_menu);
+        assert_eq!(p, Ok(center), "{bar:?}, in a menu: {in_menu}");
+    }
+}
+
 /// H2: a card is refined to an inner control only when it shows nothing outside it, or the
 /// inner control covers most of it; then the inner control's icon name is part of the
 /// element's label (and of its classification).

@@ -4,16 +4,16 @@ One attacker went through the landing of the install work (`32ecb51..46bd7fe`) a
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| INST-1 | medium | The key that opens the runner for good is written into XCTest's records on the Mac, and perhaps into the iPhone's log | in work (runner attacker) |
+| INST-1 | medium | The key that opens the runner for good is written into XCTest's records on the Mac, and perhaps into the iPhone's log | fixed: the key in a start of Jarvis is good for one handshake and ten minutes; the lasting key comes out of that handshake and leaves neither app (`docs/JARVIS-RUNNER.md`, 4b) |
 | INST-2 | medium | A run by Xcode keeps every text Jarvis types and every address it opens in a log the owner is asked to send | fixed in 702d04e |
-| INST-3 | medium | Another app can get Jarvis started again, with whatever runs in it | in work: a, b and c fixed (a program without the key keeps nobody out, Jarvis looks until it has found the runner, a crowded port restarts nothing); d with the install agent |
+| INST-3 | medium | Another app can get Jarvis started again, with whatever runs in it | fixed: a program without the key keeps nobody out, Jarvis looks until it has found the runner (with the other runner chosen too), a crowded port restarts nothing |
 | INST-4 | medium | The script installs on somebody else's iPhone | fixed in 702d04e |
 | INST-5 | medium | A command to paste holds the iPhone's name unquoted, so a phone's name can run on the Mac | fixed in 702d04e |
 | INST-6 | medium | Logs the owner is asked to send hold their Apple ID | fixed in 702d04e |
 | INST-7 | medium | "The runner is running and has opened Jarvis" when it has not | fixed in 702d04e |
-| INST-8 | medium | A stranger's store app with the id from the source would be handed the runner's key | in work (runner attacker) |
+| INST-8 | medium | A stranger's store app with the id from the source would be handed the runner's key | fixed: a signed runner under that id names no app, and the script does not install under it |
 | INST-9 | medium | No iPhone build could end green: the check refuses the runner's package because of its debug symbols | fixed in 879427e |
-| INST-10 | low | The guide has no line for five messages, and blames the wrong cause for one | in work (runner attacker) |
+| INST-10 | low | The guide has no line for five messages, and blames the wrong cause for one | fixed: a line for every title |
 | INST-11 | low | A runner whose one connection is taken is shown as "Not running" | fixed: Jarvis gets through; when it does not, "Kept busy" |
 | INST-12 | low | Two iPhones with one name cannot be told apart | fixed in 702d04e |
 | INST-13 | low | A changed `Config/Local.xcconfig` is not built | fixed in 702d04e |
