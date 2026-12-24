@@ -307,6 +307,26 @@ struct KeepAliveTests {
         #expect(h.phone.now.keepsRunning)
     }
 
+    /// iOS ended Jarvis in the middle of a run and showed the notification; then a Shortcut starts
+    /// Jarvis in the background before the owner has looked at the phone.
+    @Test("started again in the background, Jarvis leaves what the last one had to say; opened, it goes")
+    func leftByTheLastOne() async throws {
+        let h = await AwakeHarness()
+        await h.notices.post(.interrupted, after: .zero)
+        h.awake.setScene(.background)
+        try await h.settle()
+        #expect(h.notices.now.shown == [.interrupted])
+        // Its own, waiting for a run of its own, goes with that run.
+        try await h.open()
+        #expect(h.notices.now.shown.isEmpty)
+        h.awake.set(.run, true)
+        try await h.leave()
+        #expect(h.notices.now.waiting[.interrupted] != nil)
+        h.awake.set(.run, false)
+        try await h.settle()
+        #expect(h.notices.now.waiting.isEmpty)
+    }
+
     @Test("a suspension when nothing ran is nobody's business")
     func suspendedIdle() async throws {
         let h = await AwakeHarness()

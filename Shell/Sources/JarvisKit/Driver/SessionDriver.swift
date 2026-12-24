@@ -128,6 +128,9 @@ public actor SessionDriver {
     private var strictUnlockWait = false
     private static let shortUnlockWait: Duration = .seconds(1)
     private static let suspectWindow: Duration = .seconds(10)
+    /// A look that failed only after this share (one n-th) of `observeTimeout` is not
+    /// repeated by the driver: a runner that hangs would cost every deadline three times.
+    private static let slowLookShare = 4
     /// The number of the effect being carried out (names the Live view's frames).
     private var currentEffectNumber = 0
     /// A Live view frame of the last observation, kept only once the core's answer to that
@@ -155,6 +158,8 @@ public actor SessionDriver {
     private var suspendedTooLongMs: UInt64?
     private var endingTickIsDue = false
     private let maxSuspendedMs: UInt64
+    /// The memory the run began with, to tell what it added.
+    private let memoryAtStart: String
 
     /// Creates the session. Throws when the core rejects `memoryJSON` (corrupt or from an
     /// incompatible core); quarantine that memory and retry with `""` (fresh memory).
@@ -173,6 +178,7 @@ public actor SessionDriver {
         self.deps = dependencies
         self.configuration = configuration
         self.maxSuspendedMs = config.policy.maxLockedWaitMs
+        self.memoryAtStart = memoryJSON
         let (stream, continuation) = AsyncStream.makeStream(
             of: DriverUpdate.self,
             bufferingPolicy: .bufferingNewest(max(1, configuration.updateBufferSize))
@@ -275,11 +281,12 @@ public actor SessionDriver {
                 : afterSuspension(ofMs: decidedAt.totalMs &- before.totalMs, during: effect, answered: next)
         }
         await endUnlockWait()
-        let memory = await persistMemory()
+        let (memory, learned) = await persistMemory()
         let result = RunResult(
             outcome: outcome ?? Outcome(status: .failed, summary: "No outcome.", steps: 0, durationMs: 0),
             endReason: stopReason ?? .sessionFinished,
             memory: memory,
+            learned: learned,
             effectCount: effectCount,
             modelCalls: modelCalls,
             timing: timing
@@ -325,6 +332,7 @@ public actor SessionDriver {
         let attempts = max(1, configuration.observeAttempts)
         var lastError = "no attempt made"
         for attempt in 1...attempts {
+            let began = wallClock.now
             do {
                 // Exactly what the core asked for, whatever the Live view option says.
                 let observation = try await io(.observe, configuration.observeTimeout) {
@@ -344,7 +352,11 @@ public actor SessionDriver {
                 return .observeFailed(reason: Self.givenUp)
             } catch {
                 lastError = describe(error)
-                let retry = attempt < attempts
+                // Trying again at once helps against a connection that broke. After a look
+                // that took a good part of its deadline to fail it only makes the owner wait
+                // for that deadline again: the core looks again itself, and counts.
+                let slow = wallClock.now - began >= configuration.observeTimeout / Self.slowLookShare
+                let retry = attempt < attempts && !slow
                 emit(.ioFailed(.observe, message: lastError, willRetry: retry))
                 guard retry else { break }
                 let delay = configuration.observeRetryDelay
@@ -399,9 +411,11 @@ public actor SessionDriver {
         } catch let error where error is Suspended || error is CommandOutdated {
             return .actResult(result: RunnerResult(ok: false, error: Self.givenUp))
         } catch {
+            // No answer is not a "no": the command may have reached the phone before the
+            // runner went silent. The core tells the model so and does not count on it.
             let message = describe(error)
             emit(.ioFailed(.act, message: message, willRetry: false))
-            return .actResult(result: RunnerResult(ok: false, error: message))
+            return .actResult(result: .unanswered(message))
         }
     }
 
@@ -418,9 +432,10 @@ public actor SessionDriver {
         } catch is Suspended {
             return .toolResult(result: ToolResult(ok: false, output: "", error: Self.givenUp))
         } catch {
+            // As for a command: a tool that did not answer may have done it.
             let message = describe(error)
             emit(.ioFailed(.tool, message: message, willRetry: false))
-            return .toolResult(result: ToolResult(ok: false, output: "", error: message))
+            return .toolResult(result: ToolResult(ok: false, output: "", error: Self.unansweredTool(message)))
         }
     }
 
@@ -826,12 +841,13 @@ public actor SessionDriver {
     }
 
     /// `finish()` once, then one `save`, in a detached task so a cancelled run still saves.
-    private func persistMemory() async -> MemorySaveStatus {
+    /// `learned`: what was saved holds a routine recorded in this run.
+    private func persistMemory() async -> (status: MemorySaveStatus, learned: Bool) {
         let json: String
         do {
             json = try session.finish()
         } catch {
-            return .unavailable(describe(error))
+            return (.unavailable(describe(error)), false)
         }
         let persister = deps.memory
         let timeout = configuration.memorySaveTimeout
@@ -849,11 +865,16 @@ public actor SessionDriver {
         if case .saveFailed(let message) = status {
             emit(.ioFailed(.saveMemory, message: message, willRetry: false))
         }
-        return status
+        return (status, status == .saved && LearnedRoutine.wasRecorded(from: memoryAtStart, to: json))
     }
 
     private func emit(_ update: DriverUpdate) {
         if let onUpdate = deps.onUpdate { onUpdate(update) } else { continuation.yield(update) }
+    }
+
+    /// What the model is told when a tool got no answer (`message`: why).
+    static func unansweredTool(_ message: String) -> String {
+        "no answer, so it may have happened; check before you do it again (\(message))"
     }
 
     private func describe(_ error: any Error) -> String {

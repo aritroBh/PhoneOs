@@ -1,6 +1,6 @@
 # S6: Build and install
 
-Question: do Jarvis and its runner get onto the iPhone with a free Apple ID: from a Mac with one command, and as `.ipa` files through a sideloading tool?
+Question: do Jarvis and its runner get onto the iPhone with a free Apple ID: from a Mac with one command, and as `.ipa` files with iloader?
 
 Do this first; S1 needs the installed apps. The guide is `docs/INSTALL.md`; follow it word for word and write down where it is wrong. Time: about an hour, most of it waiting.
 
@@ -25,13 +25,14 @@ Do this first; S1 needs the installed apps. The guide is `docs/INSTALL.md`; foll
 
 ## Part B: the `.ipa` files (needs a free slot: delete both apps first)
 
-5. Download `jarvis-iphone` from the newest green `ios-build` run and install both files with SideStore, as in the guide.
+5. Download `jarvis-iphone` from the newest `ios27` run and install both files with iloader, as in the guide. Write down what its buttons are called: the guide does not name them, because its own page does not.
 6. If a file is refused, copy the text. If the runner installs and closes at once, go on with S1 step 2; it may only lack the developer disk image.
 
 | Write down | Result |
 |---|---|
-| SideStore version; both files accepted? | |
-| Bundle id of each app after signing (SideStore > the app > details) | |
+| iloader version; both files accepted? | |
+| Did it ask anything (extensions, memory, ids)? What did you choose? | |
+| Installed again over the first ones (as every 7 days): are Jarvis's settings still there? | |
 | Jarvis opens? | |
 | The runner's screen after opening it: which title? ("This runner cannot find its Jarvis" means the ids do not fit) | |
 

@@ -58,6 +58,18 @@ public enum IOKind: String, Sendable, Equatable, CaseIterable {
     /// The Live view's best-effort screenshot (never reported as an IO failure).
     case viewerScreenshot
 
+    /// Who or what the driver was waiting for, in words for the owner.
+    var awaited: String {
+        switch self {
+        case .observe, .act, .lockState, .viewerScreenshot: "the runner"
+        case .infer: "the model"
+        case .tool: "the tool"
+        case .confirm, .answer, .attention: "the owner"
+        case .saveMemory: "the memory file"
+        case .awaitUnlock: "the lock"
+        }
+    }
+
     /// Whether its result is worth nothing once Jarvis was suspended in between: it is about
     /// the screen as it was. Not the owner's answers: the core looks again after each one
     /// before it acts.
@@ -77,6 +89,8 @@ public struct RunResult: Sendable, Equatable {
     public var endReason: EndReason
     /// What happened to the session's memory.
     public var memory: MemorySaveStatus
+    /// Whether this run taught Jarvis the task: a routine was recorded in it, and saved.
+    public var learned: Bool
     /// Effects the core emitted, including the final `.finished`.
     public var effectCount: Int
     /// `Effect.infer` effects carried out (model calls).
@@ -86,11 +100,12 @@ public struct RunResult: Sendable, Equatable {
 
     /// Creates a result (the driver builds these; apps use it to report a run that could
     /// not start in the same shape).
-    public init(outcome: Outcome, endReason: EndReason, memory: MemorySaveStatus, effectCount: Int, modelCalls: Int,
-                timing: RunTiming = RunTiming()) {
+    public init(outcome: Outcome, endReason: EndReason, memory: MemorySaveStatus, learned: Bool = false, effectCount: Int,
+                modelCalls: Int, timing: RunTiming = RunTiming()) {
         self.outcome = outcome
         self.endReason = endReason
         self.memory = memory
+        self.learned = learned
         self.effectCount = effectCount
         self.modelCalls = modelCalls
         self.timing = timing

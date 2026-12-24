@@ -12,7 +12,6 @@ Shell/
 │                                JarvisUITests, runner JarvisRunner; schemes Jarvis, JarvisRunner
 ├─ scripts/bootstrap.sh          builds the Rust library, generates the bindings
 ├─ Sources/
-│  ├─ JarvisCoreMissing/         stand-in whose #error says "run bootstrap.sh"
 │  ├─ JarvisCore/                generated JarvisCore.swift          (gitignored)
 │  └─ JarvisKit/
 │     ├─ Driver/                 SessionDriver, IORace, DriverUpdate, DriverConfiguration,
@@ -25,12 +24,16 @@ Shell/
 │     │                          LockScreenSignature, LockSignals (lock decision rule)
 │     ├─ Model/                  ModelProvider + ModelCapabilities, OpenAICompatibleModel,
 │     │                          ModelError, ScreenshotAnnotator
+│     │  └─ OnDevice/            LocalModelCatalog, ModelLibrary (+ ModelPorts, ModelFiles, ModelFile,
+│     │                          ModelDownloadSession), LocalModelRuntime + LocalModelProvider,
+│     │                          LocalModelEngine, PhoneModels, GuidedSchema
 │     ├─ Store/                  MemoryPersisting, FileMemoryStore, ScreenshotStore, StoredFile
 │     │                          (StoredFileRead: missing / unreadable / damaged)
 │     ├─ Tools/                  ToolHost, ToolRegistry, ToolSpecs, SampleTools
 │     ├─ Support/                JSONValue, HTTPTransport, SessionConfigBuilder
 │     ├─ QA/                     PromptScreen, ScriptedModel (+ ElementQuery, ScriptStep),
-│     │                          Transcript + RecordingModel, FormCaptureServer, DemoPhone
+│     │                          Transcript + RecordingModel, FormCaptureServer, DemoPhone,
+│     │                          ScriptedModels
 │     ├─ Skills/                 SkillLibrary (+ SkillDraft, SkillRoute, SkillCandidate, SkillSeeds),
 │     │                          CoreErrorMessage
 │     ├─ Workflows/              WorkflowLibrary (+ AskRoute, LocalTime, WorkflowSeeds), WorkflowDraft
@@ -44,7 +47,8 @@ Shell/
 │                                TaskCenter, ModelBackendFactory, ConnectionProbe, AwayMode, AppAccess
 ├─ App/                          Apple-only, outside Sources/ (never in the Linux build)
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
-│  │                             (Keychain, SecRandomCopyBytes, NWListener, notifications)
+│  │                             (Keychain, SecRandomCopyBytes, NWListener, notifications,
+│  │                             background downloads, FoundationModels)
 │  ├─ JarvisActivity/            the extension: Live Activity, controls, Lock Screen widget
 │  ├─ JarvisShared/              what the app and the extension both compile
 │  └─ JarvisUITests/             Runner/ (XCUITestPhoneRunner), Support/ (QA harness), tests
@@ -82,9 +86,8 @@ target links `Generated/lib/libjarvis_core_ffi.a` with `-L<abs path>` (an `unsaf
 setting) plus `linkedLibrary("jarvis_core_ffi")`. The `-L` flag is unsafe, so this path is for
 development and testing only. Only the `.a` file is in that directory, so the link is static.
 
-If the generated files are missing, the manifest compiles `Sources/JarvisCoreMissing`
-instead. `swift build` then fails with:
-`error: JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh …`.
+If the generated files are missing, the manifest itself stops, and `swift build` and Xcode say:
+`JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh, then build again.`
 
 ### On CI
 
@@ -103,16 +106,17 @@ with the code before the crashing call. It also refuses one source pattern befor
   (`freed pointer was not the last allocation`). Linux (Swift 6.4) does not show it. Take an
   optional and do the default in the body, as `WorkflowRunner`'s `sleep` does.
 
-## Bootstrap and test on a Mac (untested: written on Linux)
+## Bootstrap and test on a Mac
 
 ```sh
 cd Shell
-scripts/bootstrap.sh                 # host static lib + core/jarvis-ffi/scripts/build-xcframework.sh
-JARVIS_LINK=host swift test          # tests on macOS link the host static library
+scripts/bootstrap.sh                 # runs core/jarvis-ffi/scripts/build-xcframework.sh
+swift test                           # or scripts/host-test.sh, what CI runs
 ```
 
-- `bootstrap.sh` on macOS also runs `core/jarvis-ffi/scripts/build-xcframework.sh`. That
-  script needs Xcode and the Rust targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+- `bootstrap.sh` on macOS runs `core/jarvis-ffi/scripts/build-xcframework.sh`. That script
+  needs Xcode and the Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim` and
+  `aarch64-apple-darwin`.
   Bootstrap installs the result as **`Shell/Frameworks/JarvisCoreFFI.xcframework`**. It is
   renamed from `JarvisCore.xcframework` so the binary target is named after the C module it
   provides and does not clash with the Swift target `JarvisCore`. The Swift bindings are
@@ -120,8 +124,10 @@ JARVIS_LINK=host swift test          # tests on macOS link the host static libra
 - On Apple hosts, `Package.swift` uses `.binaryTarget(name: "JarvisCoreFFI", path:
   "Frameworks/JarvisCoreFFI.xcframework")` by default, with no unsafe flags. An app target
   that adds `Shell` as a local package gets the iOS device and simulator slices from it.
-- The xcframework has iOS slices only. `swift build` / `swift test` for macOS therefore
-  need `JARVIS_LINK=host`, which selects the Linux-style host static library path.
+- The xcframework has a macOS slice too, so `swift build` and `swift test` need nothing else.
+  `JARVIS_LINK=host`, set for `bootstrap.sh` and for `swift test` alike, takes the way Linux
+  takes: one host library, built in less time. Each of the two ways takes away the library the
+  other one left, so tests never answer for an older core.
 - Platforms: iOS 26, macOS 15. `Synchronization.Mutex` needs iOS 18 / macOS 15.
 
 ## Protocols (the injection points)
@@ -129,7 +135,11 @@ JARVIS_LINK=host swift test          # tests on macOS link the host static libra
 | Protocol | Method(s) | Implementations here |
 |---|---|---|
 | `PhoneRunner` | `snapshot(includeScreenshot:) -> RunnerObservation` (runner text or a typed `UiNode` tree, `ObservedUI`), `perform(RunnerCommand) -> RunnerResult` | `LoopCtrlRunner` (text), `DemoPhone` (typed), `XCUITestPhoneRunner` (typed, UI-test target) |
-| `ModelProvider` | `capabilities: ModelCapabilities`, `generate(ModelRequest) -> String` | `OpenAICompatibleModel`; `ScriptedModel` (QA/demo); wrappers `RecordingModel`, `TappedModel` |
+| `ModelProvider` | `capabilities: ModelCapabilities`, `generate(ModelRequest) -> String` | `LocalModelProvider`, `OpenAICompatibleModel`; `AppleModelProvider` (app); `ScriptedModel` (QA/demo); wrappers `RecordingModel`, `TappedModel` |
+| `LocalModelEngine`, `LoadedModel` | `open(path:options:)`; `warmUp`, `generate(request:)`, `cancel()` (blocking, called on the model's own thread) | `CoreLocalEngine` over the core's `LocalModel` |
+| `ModelTransferring` | `start(_:)`, `stop(model:run:)`, `running()`, `events()` for pieces of model files | `ModelDownloadSession` over a `URLSession` (the app's is a background one) |
+| `ModelStorage`, `ModelNetworkReading`, `ModelMemoryReading` | free space; the kind of network and its changes; memory iOS still allows | `VolumeStorage`; `PhoneNetwork`, `ProcessMemory` (app) |
+| `AppleModelSource` | `availability()`, `makeProvider()` | `AppleModel` (app) |
 | `ToolHost` | `toolSpecs()`, `execute(ToolCall) -> ToolResult` (non-throwing) | `ToolRegistry` (+ `SampleTools.clock_now`, `echo`) |
 | `HumanGate` | `confirm(ConfirmRequest) -> Bool`, `answer(String) -> String` | `HumanPromptBroker` (the app's sheets), `QAOwner` (UI tests) |
 | `MemoryPersisting` | `save(String)` | `FileMemoryStore` |
@@ -141,9 +151,9 @@ JARVIS_LINK=host swift test          # tests on macOS link the host static libra
 `ModelCapabilities` (context tokens, vision, `constrainedDecoding: .none / .gbnfGrammar /
 .jsonSchema`) fills the core's `ModelProfile` through `modelProfile()`. When constrained
 decoding is on, the core puts both the GBNF grammar and the JSON schema in each
-`ModelRequest`, and a backend enforces whichever one its runtime supports. On-device
-runtimes (llama.cpp: GBNF, Foundation Models / LiteRT-LM: schema) implement the same
-protocol. They resolve the image from the shared `ScreenshotStore` by `ImageRef.id`.
+`ModelRequest`, and a backend enforces whichever one its runtime supports (a model file on
+the phone: the grammar; Apple's model and most servers: the schema). A backend with vision
+resolves the image from the shared `ScreenshotStore` by `ImageRef.id`.
 
 `SessionConfigBuilder.make(capabilities:tools:knownApps:agentBundleIds:skill:adjustPolicy:)` starts from
 `defaultSessionConfig()` and mutates it. JarvisKit never calls the memberwise initialiser
@@ -185,7 +195,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   know, also one entry of a list) makes the whole file damaged, so it is set aside and the owner
   must review; the model/runner addresses, context size, prompt caching (`model_prompt_caching`:
   `automatic` / `on` / `off`), Away toggles and the two real-screen
-  options stay lenient; `save` throws `StoredFileError` while the file is unreadable;
+  options stay lenient, and so does the choice of the model (`model_backend`, `on_device_model`:
+  what cannot be read means a model on the phone, never a server); `save` throws `StoredFileError` while the file is unreadable;
   `load()` (defaults for anything but `.loaded`) must not feed a task. **`SettingsGate`** (main
   actor) holds the settings the app runs with and the `problem`; `refresh()` re-reads while
   unreadable, `acknowledgeReview()` ends the damaged state. `TaskCenter(…, settingsProblem:)`
@@ -207,6 +218,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   flows and first-use approvals. Only the core's `InvalidMemory` error sets the memory aside;
   any other driver init error ends the run as not started and leaves the file alone. Stores
   of the same path share one serial queue, so saves land in the order they were asked for.
+- **`ModelLibrary`** (`Models/models.json`): while unreadable no task starts on a model file
+  and nothing is downloaded; `reloadIfBlocked()` reads it again. A damaged list is set aside
+  and the model files are recognised by reading them (`docs/ARCHITECTURE.md`, On-device model).
 - **`SkillLibrary` / `WorkflowLibrary`**: a file unreadable at launch leaves the library empty
   and saving blocked; `reloadIfBlocked()` (called with `AppModel.reloadSettings()`) reads it
   again, so the owner's skills and workflows appear after the first unlock without a
@@ -388,12 +402,12 @@ start and the memory file stays as it is (`JarvisCoordinator.startDriver`). `run
 
 | Effect | IO | Event on success | Event on error / timeout |
 |---|---|---|---|
-| `observe` | `runner.snapshot` | `observedRunnerText` for runner text, `observed` for a typed tree (screenshot put in `ScreenshotStore`, handle passed; `deviceLocked` passed through) | retried `observeAttempts` times, then `observeFailed(reason:)`; the core finishes Failed after `max_consecutive_failures` |
+| `observe` | `runner.snapshot` | `observedRunnerText` for runner text, `observed` for a typed tree (screenshot put in `ScreenshotStore`, handle passed; `deviceLocked` passed through) | retried `observeAttempts` times (once the attempt took a quarter of its deadline: not at all), then `observeFailed(reason:)`; the core finishes Failed after `max_consecutive_failures` |
 | `awaitUnlock` | `OwnerAttention.awaitUnlock` once per wait, then every `unlockPollInterval` `runner.lockState()` | `tick` (locked), `deviceUnlocked`, or a fresh observation when the runner cannot tell | a failed poll is an `ioFailed` update and the observation answers |
 | `infer`, `callTool`, `confirm`, `askUser` while the runner reports a lock (`lockWatchInterval`) | the wait is abandoned | `deviceLocked` (`.lockDetected` update) | (none) |
 | `infer` | `model.generate` | `modelOutput` | `modelFailed(error:)` |
-| `act` | `runner.perform` | `actResult` | `actResult(ok: false, error:)` |
-| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …)` (timeout) |
+| `act` | `runner.perform` | `actResult` | `actResult(.unanswered(…))`: it may have happened, so the core neither calls it a failed step nor learns from the session |
+| `callTool` | `tools.execute` | `toolResult` | `toolResult(ok: false, …)` (timeout; the text says that it may have happened) |
 | `confirm` | `human.decide` (review pass 35: `confirm` plus where it was answered; a gate that only implements `confirm` is not the phone) | `userDecision(approved:byPhone:)` | `userDecision(approved: false, byPhone: false)` |
 | `askUser` | `human.answer` | `userAnswer(text:)` | `cancel`, `endReason = .noAnswer` |
 | any, on `cancel()` / task cancellation | the IO in flight is abandoned at once | `cancel` | (none) |

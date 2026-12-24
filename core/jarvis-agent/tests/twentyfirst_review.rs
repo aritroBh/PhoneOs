@@ -248,6 +248,7 @@ fn drive(
                     Event::ActResult(RunnerResult::ok())
                 }
                 Transition::Fail(e) => Event::ActResult(RunnerResult::err(e)),
+                Transition::Unanswered(_) => unreachable!("not scripted here"),
             },
             Effect::Confirm(req) => {
                 change(confirms.len(), &req, &mut phone.screen);

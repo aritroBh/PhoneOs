@@ -8,30 +8,40 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| N1 | Linux checks green on the newest commit (`core`, `shell`) | running |
+| N1 | Linux checks green on the newest commit (`core`, `shell`) | `core` pass on `77993a9`; `shell` red there for one test that did not know a new limit of the core (fixed `40af506`), newer commits running |
 | N2 | UI tests green on iOS 26 | pass on `ca78109` (39 app tests, 0 failed; the probes run apart since then); newer commits running |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | running (first time ever tried; everything so far was iOS 26.5) |
 | N2c | Tree probes on iOS 27: what the screens look like there | running |
-| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | Xcode 26: pass on `57861f9` (Jarvis 4.8 MB, runner 15 MB, UI tests compile for the phone too). Xcode 27: running (no Mac took the first job) |
+| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | Xcode 26: pass on `57861f9` (Jarvis 4.8 MB, runner 15 MB, UI tests compile for the phone too); newer commits, with the Live Activity extension, running. Xcode 27: first part of the new `ios27` job, waiting for a Mac |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: time limits in the core count processor time; Swift tests hold back the thing that must not be waited for |
-| N5c | The Swift check was red by chance since `89ebfce`: one test compared JSON whose keys come in random order, one reads a live run's steps before they are all there | first fixed (`e2dc5ea`), second running |
+| N5c | The Swift check was red by chance since `89ebfce`: one test compared JSON whose keys come in random order; the other showed a real bug, a prompt could overtake the step before it and the Live view named the wrong control | both fixed (`e2dc5ea`, `0f1cdf7`) |
+| N7 | The core check gives an answer: 19 of 31 runs were cut off by their own time limit (FFI-1) | pass: 4 to 7 minutes instead of 20 (`664c958`, `77993a9`) |
+| N8 | A Mac takes our jobs within minutes. Found on 24 December: 15 outdated Linux runs held the account's places while no Apple-silicon Mac started; and GitHub itself is short of those Macs | outdated runs are cancelled by themselves now, everything on iOS 27 is one job that builds once (`77993a9`); running |
 | N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | open; both tests passed in the next two runs |
 
 ## Findings of the code review of 2026-12-24
 
 Each finding has a scenario, a trace and a proposed fix in `docs/reviews/2026-12-24/`, and its state there. A finding is fixed only with a test that failed before.
 
-| # | Area | High | All | Status |
-|---|---|---|---|---|
-| C1 | Learned routines (`memory-replay.md`) | 8 | 17 | running |
-| C2 | The run itself, typing (`session.md`) | 4 | 15 | running |
-| C3 | Skills and workflows (`skills-workflows.md`) | 3 | 16 | running |
-| C4 | Remote control (`remote.md`) | 1 | 14 | running |
-| C5 | Model replies, grammar, prompt (`model-io.md`) | 2 | 10 | running |
-| C6 | Live view (`viewer.md`) | 0 | 7 | running |
-| C7 | Voice; reading the screen; runner; driver; screens; bridge and scripts | | | being reviewed |
+Twelve areas, each read by one reviewer; a second one ran the findings again (three of 148 were wrong) and found 63 more (`*-second-reader.md`; still missing: learned routines, runner, reading the screen, screens). Every finding has an owner. The table comes from `python3 docs/reviews/status.py`, the open ones from the same with `--open`:
+
+| Area | Findings | High | Fixed | Wrong | Open | High open |
+|---|---|---|---|---|---|---|
+| `driver-app.md` | 15 | 2 | 4 | 0 | 11 | 0 |
+| `ffi-scripts.md` | 7 | 0 | 1 | 0 | 6 | 0 |
+| `memory-replay.md` | 17 | 8 | 0 | 0 | 17 | 8 |
+| `model-io.md` | 17 | 2 | 4 | 0 | 13 | 1 |
+| `observe.md` | 13 | 3 | 0 | 0 | 13 | 3 |
+| `remote.md` | 21 | 1 | 0 | 0 | 21 | 1 |
+| `runner.md` | 9 | 1 | 0 | 0 | 9 | 1 |
+| `session.md` | 29 | 8 | 1 | 0 | 28 | 7 |
+| `skills-workflows.md` | 24 | 4 | 3 | 0 | 21 | 3 |
+| `viewer.md` | 14 | 0 | 0 | 0 | 14 | 0 |
+| `views.md` | 19 | 2 | 0 | 0 | 19 | 2 |
+| `voice.md` | 25 | 3 | 0 | 0 | 25 | 3 |
+| **all** | 210 | 34 | 13 | 0 | 197 | 29 |
 
 ## Installing on the phone
 
@@ -75,7 +85,7 @@ Each finding has a scenario, a trace and a proposed fix in `docs/reviews/2026-12
 
 | # | Check | Status |
 |---|---|---|
-| B1 | Jarvis keeps running in the background for as long as a task runs, and not longer | running |
+| B1 | Jarvis keeps running in the background for as long as a task runs, and not longer | landed (`b5b3099`), first Mac build pending |
 | B2 | A phone call, Siri or another app's sound interrupts: Jarvis goes on afterwards or says that it cannot | running |
 | B3 | Live Activity: step count and Stop; never the task's words, the question or screen text on the lock screen | running |
 | B4 | A question while Jarvis is behind another app reaches the owner (notification, Live Activity) | running |
@@ -157,7 +167,7 @@ Each finding has a scenario, a trace and a proposed fix in `docs/reviews/2026-12
 | Z2 | Tens of thousands of random sessions with random faults: nothing risky without a fresh approval, every one ends | running |
 | Z3 | Swift tests under the thread and address sanitizers | running |
 | Z4 | Mutation testing: does a test fail when a line of the safety gate is broken | running |
-| Z5 | Twelve areas outside the safety gate read by a reviewer, each finding checked by a second one | running |
+| Z5 | Twelve areas outside the safety gate read by a reviewer, each finding checked by a second one | first readings done, second readings done for eight areas |
 | Z6 | Every assumption about a real iPhone looked up and attacked by a second researcher | running |
 
 ## Speed

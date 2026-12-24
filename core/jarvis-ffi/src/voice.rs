@@ -37,6 +37,10 @@ pub struct VoiceSettings {
     /// Push to talk waits for a touch on Start (on by default).
     #[uniffi(default = true)]
     pub confirm_push_to_talk: bool,
+    /// With the wake word on: keep listening for it while other apps are used (off by
+    /// default). Never while the phone is locked or the audio session is interrupted.
+    #[uniffi(default = false)]
+    pub listen_in_background: bool,
 }
 
 /// What the task did (`jarvis_voice::TaskEvent`).
@@ -193,7 +197,8 @@ pub fn voice_timings() -> VoiceTimings {
     }
 }
 
-/// The default voice settings (wake word off, answers never spoken, push to talk confirms).
+/// The default voice settings (wake word off, answers never spoken, push to talk confirms,
+/// nothing listened for in the background).
 #[uniffi::export]
 pub fn default_voice_settings() -> VoiceSettings {
     v::VoiceSettings::default().into()
@@ -208,6 +213,7 @@ impl From<v::VoiceSettings> for VoiceSettings {
                 v::SpeakAnswers::WhenUnlocked => VoiceSpeakAnswers::WhenUnlocked,
             },
             confirm_push_to_talk: s.confirm_push_to_talk,
+            listen_in_background: s.listen_in_background,
         }
     }
 }
@@ -221,6 +227,7 @@ impl From<VoiceSettings> for v::VoiceSettings {
                 VoiceSpeakAnswers::WhenUnlocked => v::SpeakAnswers::WhenUnlocked,
             },
             confirm_push_to_talk: s.confirm_push_to_talk,
+            listen_in_background: s.listen_in_background,
         }
     }
 }
