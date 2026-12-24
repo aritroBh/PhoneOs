@@ -67,6 +67,8 @@ public actor RunnerServer {
     private let configuration: Configuration
     private let onEvent: @Sendable (Event) -> Void
     private let clock: @Sendable () -> UInt64
+    /// What this runner says about itself in every snapshot.
+    private let facts: (@Sendable () -> RunnerFacts)?
     /// A connection that was accepted and not let go yet. Each gets the next number, so a
     /// serving task that ends late never lets a newer one go.
     private struct Open {
@@ -90,16 +92,18 @@ public actor RunnerServer {
     private(set) var crowdedOutMs: UInt64?
 
     /// `clock`: milliseconds of the uptime clock the app reads too (`RunnerUptimeClock.nowMs`;
-    /// tests pass their own).
+    /// tests pass their own). `facts`: added to the notes of every snapshot.
     public init(
         runner: any PhoneRunner,
         key: Redacted<Data>,
         random: any RandomSource,
         configuration: Configuration = Configuration(),
         onEvent: @escaping @Sendable (Event) -> Void = { _ in },
-        clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs
+        clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
+        facts: (@Sendable () -> RunnerFacts)? = nil
     ) {
         self.runner = runner
+        self.facts = facts
         self.key = key
         self.random = random
         self.configuration = configuration
@@ -290,14 +294,15 @@ public actor RunnerServer {
 
     /// Carries out one request against the runner, within its deadline.
     private func answer(_ request: RunnerWireRequest) async -> RunnerWireReply {
-        let runner = runner
+        let (runner, facts) = (runner, facts)
         let name = configuration.runnerName
         switch request {
         case .hello:
             return .hello(protocolVersion: runnerProtocolVersion(), runner: name)
         case .snapshot(let includeScreenshot):
             return await deadlined(.observe, configuration.readDeadline) {
-                let observation = try await runner.snapshot(includeScreenshot: includeScreenshot)
+                var observation = try await runner.snapshot(includeScreenshot: includeScreenshot)
+                if let facts { observation.notes.append(facts().note) }
                 guard let wire = RunnerWireSnapshot(observation) else {
                     return .error(message: "the runner read a text tree; Jarvis's runner serves typed trees only")
                 }

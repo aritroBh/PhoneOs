@@ -45,6 +45,8 @@ Way A does step 1, except the passcode. The iPhone must be online: Apple checks 
 
 Leave the runner open in the background; closing it in the app switcher stops it. **Holding both volume buttons ends it at any time.**
 
+**Then the phone test**, once: Control > Phone test > Start. In about 20 minutes, five of them yours, it measures what this iPhone lets Jarvis do and writes a report to share ([PHONE-TEST.md](PHONE-TEST.md)).
+
 ## Every 7 days, better on day 5
 
 Then the signature runs out and neither app opens. Your settings stay.

@@ -298,6 +298,36 @@ struct RemoteDeviceStateTests {
         }
         #expect(c.state.live == .watching)
     }
+
+    // MARK: - VIEW-8
+
+    /// The run ends at its first look at such an app, before the model is asked; the look has
+    /// been taken all the same. Passwords is denied from the start.
+    @Test("nothing of an app the owner denies reaches a device, not even one that sees and watches everything")
+    func deniedApp() async throws {
+        let passwords = StagedPhone(words: "LOGIN-A", app: "com.apple.Passwords")
+        let r = RemoteHarness("state-denied", demoRunner: { _, _ in passwords })
+        defer { r.cleanUp() }
+        let phone = FedPhoneViewer(r)
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(text: true))
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        try await eventually("the picture") { c.state.live == .watching }
+        #expect(try await value(of: try r.ownerStarts(), "the run").outcome.status == .blocked)
+        try await eventually("the end on the device") { if case .ended = c.state.activity { true } else { false } }
+        try await eventually("the look on the device") {
+            // At most one screen goes out every quarter of a second; the last one waits for this.
+            r.service.tick()
+            return !c.live.model.timeline.screens.isEmpty
+        }
+        #expect(!c.received.contains { String(describing: $0).contains("LOGIN-A") })
+        for viewer in [phone.viewer, c.live.model] {
+            let screens = viewer.timeline.screens.compactMap { viewer.screen(id: $0.id) }
+            #expect(!screens.isEmpty && screens.allSatisfy { $0.elements.isEmpty }, "\(screens)")
+        }
+    }
 }
 
 /// The phone's Live view as the app keeps it: a fresh one per task, every event of a run

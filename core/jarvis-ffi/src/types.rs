@@ -1101,6 +1101,8 @@ pub enum WorkflowEvent {
     WaitElapsed,
     /// The owner stopped the run (accepted in every state).
     Cancel,
+    /// Nobody answered `askOwner` (it timed out or was withdrawn): the run stops there.
+    NotAnswered,
 }
 
 /// The one thing the shell must do next for a workflow run.

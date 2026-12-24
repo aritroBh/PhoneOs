@@ -129,12 +129,15 @@ public actor RunnerHost {
     private let permission: AutomationPermission
     private let random: any RandomSource
     private let clock: @Sendable () -> UInt64
+    private let startedMs: UInt64?
+    private let processorSeconds: @Sendable () -> Double
     private let sleep: @Sendable (Duration) async -> Void
     private let onState: @Sendable (State) -> Void
     private let onEvent: @Sendable (RunnerServer.Event) -> Void
 
     private var key: Redacted<Data>?
     private var server: RunnerServer?
+    private var facts: RunnerFactsBook?
     private var portProblem: String?
     private var opening = false
     private var didNotOpen = false
@@ -146,8 +149,9 @@ public actor RunnerHost {
     /// `ids`: worked out in this process from its own package; `runningAs`: its own id, for the
     /// owner's eyes. `secrets`: where the key is kept between two starts; without one, or when it
     /// does not answer, every start has a new key. `permission`: the one `runner` reports to.
-    /// `onState`: every change, in order. `onEvent`:
-    /// the server's events (kinds only, never a key or a tree).
+    /// `onState`: every change, in order. `onEvent`: the server's events (kinds only, never a key
+    /// or a tree). `startedMs`: when the runner's process was started; with `processorSeconds` it
+    /// goes into `RunnerFacts`.
     public init(
         ids: JarvisBundleIds?,
         runningAs: String,
@@ -160,6 +164,8 @@ public actor RunnerHost {
         onState: @escaping @Sendable (State) -> Void,
         onEvent: @escaping @Sendable (RunnerServer.Event) -> Void = { _ in },
         clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
+        startedMs: UInt64? = nil,
+        processorSeconds: @escaping @Sendable () -> Double = ProcessorTime.used,
         sleep: (@Sendable (Duration) async -> Void)? = nil
     ) {
         self.ids = ids
@@ -173,6 +179,8 @@ public actor RunnerHost {
         self.onState = onState
         self.onEvent = onEvent
         self.clock = clock
+        self.startedMs = startedMs
+        self.processorSeconds = processorSeconds
         self.sleep = sleep ?? { try? await Task.sleep(for: $0) }
     }
 
@@ -193,7 +201,9 @@ public actor RunnerHost {
         } catch {
             return report(.failed(String(describing: error)))
         }
-        let server = RunnerServer(runner: runner, key: key, random: random, onEvent: onEvent, clock: clock)
+        let facts = RunnerFactsBook(RunnerFacts(startedMs: startedMs, begunMs: clock()), processorSeconds: processorSeconds)
+        let server = RunnerServer(runner: runner, key: key, random: random, onEvent: onEvent, clock: clock, facts: { facts.now })
+        self.facts = facts
         self.key = key
         self.server = server
         running = true
@@ -267,11 +277,13 @@ public actor RunnerHost {
         var front = false
         crowdedOut = false
         if asItIs, await opener.activate(app) {
+            facts?.opened(atMs: clock(), afresh: false)
             front = await jarvisUsesRunner(sinceMs: sinceMs)
             if !front, let crowded = await server?.crowdedOutMs { crowdedOut = crowded >= sinceMs }
         }
         if !front, !crowdedOut {
             front = await opener.launch(app, environment: ProvisionedRunnerKeySource.environment(for: key))
+            if front { facts?.opened(atMs: clock(), afresh: true) }
         }
         opening = false
         didNotOpen = !front && !crowdedOut
