@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Prints what this Mac says about putting Jarvis on an iPhone and starting its runner there:
-# the options of `devicectl` that install-on-iphone.sh uses, the test libraries inside the
-# developer disk image (the runner loads them from the phone, not from its own package), and
-# what the built runner links against. It changes nothing and needs no phone.
+# the options of `devicectl` that install-on-iphone.sh uses and the fields of its device list,
+# the test libraries inside the developer disk image (the runner loads them from the phone, not
+# from its own package), and what the built runner links against. It changes nothing and needs no
+# phone. Names and numbers of your devices are not printed.
 #
 #   scripts/device-facts.sh [PRODUCTS_DIR]
 #
 #   PRODUCTS_DIR   where JarvisRunner-Runner.app was built
-#                  (default: Shell/build/DerivedData-device/Build/Products/Debug-iphoneos)
+#                  (default: Shell/build/DerivedData-device/Build/Products/Release-iphoneos)
 #
 # Used by CI (.github/workflows/ios-build.yml), and worth sending along when an installation
 # fails. Every part is best effort: a missing tool or file is said and skipped.
@@ -17,7 +18,7 @@ set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 shell="$(dirname "$here")"
-products="${1:-$shell/build/DerivedData-device/Build/Products/Debug-iphoneos}"
+products="${1:-$shell/build/DerivedData-device/Build/Products/Release-iphoneos}"
 
 [ "$(uname -s)" = "Darwin" ] || { echo "device-facts: macOS only (needs Xcode)" >&2; exit 2; }
 
@@ -39,6 +40,16 @@ for command in "list devices" "device install app" "device process launch" "devi
   xcrun devicectl $command --help 2>&1
   endgroup
 done
+
+group "devicectl list devices: the fields of its JSON"
+list="$(mktemp)"
+if xcrun devicectl list devices --timeout 20 --json-output "$list" >/dev/null 2>&1; then
+  python3 -I "$here/lib/iphone.py" layout "$list"
+else
+  echo "the list could not be read"
+fi
+rm -f "$list"
+endgroup
 
 group "developer disk image: which test libraries the phone gets"
 found=0

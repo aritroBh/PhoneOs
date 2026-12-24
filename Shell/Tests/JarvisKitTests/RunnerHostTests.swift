@@ -155,13 +155,14 @@ struct RunnerHostTests {
 
         init(
             ids: JarvisBundleIds? = ids, refusals: Int = 0, reachesFront: Bool = true, runner: any PhoneRunner = PlainRunner(),
-            random: any RandomSource = GeneratorRandomSource(), inFront: @escaping @Sendable () async -> Void = {}
+            secrets: (any SecretStore)? = nil, random: any RandomSource = GeneratorRandomSource(),
+            inFront: @escaping @Sendable () async -> Void = {}
         ) {
             port = FakePort(journal, refusals: refusals)
             opener = FakeOpener(journal, reachesFront: reachesFront, inFront: inFront)
             let journal = journal
             host = RunnerHost(
-                ids: ids, runningAs: "com.somebody.renamed", runner: runner, port: port, opener: opener, random: random,
+                ids: ids, runningAs: "com.somebody.renamed", runner: runner, port: port, opener: opener, secrets: secrets, random: random,
                 onState: { journal.add("\($0)") }, clock: time.clock, sleep: time.sleep
             )
         }
@@ -248,8 +249,69 @@ struct RunnerHostTests {
         await task.value
     }
 
-    /// The runner app was closed and opened again, or started a second time over the first.
-    @Test("a runner started again has a new key: the old one stops working, and the app goes on with the one it is given")
+    /// The runner app was closed and opened again. Launching Jarvis with a key ends the Jarvis
+    /// that runs, with its loaded model and its task, so that must not happen without need.
+    @Test("a runner started again keeps its key and leaves a running Jarvis alone")
+    func startedAgainWithItsKey() async throws {
+        let secrets = InMemorySecretStore()
+        let first = Rig(secrets: secrets)
+        let firstTask = try await first.start()
+        #expect(first.journal.all.contains("launch org.example.helper"), "the first start has to hand the key over")
+        let app = AppSide()
+        try app.keys.adopt(environment: first.opener.environments.withLock { $0[0] })
+        firstTask.cancel()
+        await firstTask.value
+
+        let client = Mutex<JarvisRunnerClient?>(nil)
+        let second = Rig(secrets: secrets, inFront: { _ = try? await client.withLock({ $0 })?.frontBundleId() })
+        client.withLock { $0 = app.client(second.port, second.time) }
+        let secondTask = try await second.start()
+        #expect(second.journal.all == ["starting", "port 47831 open", "openingJarvis", "activate org.example.helper", "serving"])
+        #expect(second.opener.environments.withLock { $0.isEmpty }, "the key was handed out again without need")
+        #expect(try await client.withLock({ $0 })?.lockState() == .unlocked)
+        secondTask.cancel()
+        await secondTask.value
+    }
+
+    @Test("a runner with a kept key starts a Jarvis that does not have it again, with that key")
+    func startedAgainAndJarvisLostTheKey() async throws {
+        let secrets = InMemorySecretStore()
+        let first = Rig(secrets: secrets)
+        let firstTask = try await first.start()
+        firstTask.cancel()
+        await firstTask.value
+
+        let second = Rig(secrets: secrets) // this Jarvis comes to the front and never uses the runner
+        let secondTask = try await second.start()
+        #expect(second.journal.all.suffix(3) == ["activate org.example.helper", "launch org.example.helper", "serving"])
+        #expect(second.opener.environments.withLock { $0 } == first.opener.environments.withLock { $0 })
+        #expect(second.time.slept.withLock { $0.reduce(0, +) } >= RunnerHost.answerWait.wholeMilliseconds)
+        secondTask.cancel()
+        await secondTask.value
+    }
+
+    @Test("a Keychain that refuses, or that holds something that is no key: a new key, and Jarvis gets it")
+    func keptKeyUnusable() async throws {
+        struct Refusing: SecretStore {
+            struct Refused: Error {}
+            func read(_ key: String) throws -> String? { throw Refused() }
+            func write(_ key: String, _ value: String) throws { throw Refused() }
+            func delete(_ key: String) throws { throw Refused() }
+        }
+        let damaged = InMemorySecretStore([ProvisionedRunnerKeySource.secretKey: "no key"])
+        for secrets in [Refusing() as any SecretStore, damaged] {
+            let rig = Rig(secrets: secrets)
+            let task = try await rig.start()
+            #expect(rig.journal.all.suffix(2) == ["launch org.example.helper", "serving"])
+            task.cancel()
+            await task.value
+        }
+        // What was damaged is replaced, so the next start has a key to keep.
+        #expect(try ProvisionedRunnerKeySource(store: damaged).runnerKey() != nil)
+    }
+
+    /// Without a place to keep it (Xcode started the runner, or the Keychain refuses).
+    @Test("a runner that keeps no key has a new one at every start: the old one stops working, and the app goes on with the one it is given")
     func startedAgain() async throws {
         let first = Rig()
         let firstTask = try await first.start()
@@ -301,6 +363,31 @@ struct RunnerHostTests {
         #expect(rig.journal.count("activate org.example.helper") == 1)
         #expect(rig.journal.count("launch org.example.helper") == 1, "Jarvis was restarted although it had the key")
         #expect(await rig.host.state == .serving)
+        task.cancel()
+        await task.value
+    }
+
+    /// A model on the phone thinks for longer than `answerWait` about one step, so the running
+    /// task may have nothing to ask of the runner in that time.
+    @Test("a Jarvis in the middle of a task is not started again: it looks once when it comes to the front")
+    func openKeepsRunningTask() async throws {
+        let app = AppSide()
+        let client = Mutex<JarvisRunnerClient?>(nil)
+        let rig = Rig(inFront: {
+            // As the app does it (`AppModel.watchRunner`), with a task that is running.
+            let watch = RunnerWatch(probe: { _ = try await client.withLock({ $0 })?.frontBundleId() })
+            let looked = Mutex(false)
+            let looking = Task { await watch.run(skip: { true }, report: { _ in looked.withLock { $0 = true } }) }
+            try? await eventually("Jarvis looks for its runner") { looked.withLock { $0 } }
+            looking.cancel()
+            await looking.value
+        })
+        let task = try await rig.start()
+        try app.keys.adopt(environment: rig.opener.environments.withLock { $0[0] })
+        client.withLock { $0 = app.client(rig.port, rig.time) }
+        await rig.host.openJarvis()
+        #expect(rig.journal.count("activate org.example.helper") == 1)
+        #expect(rig.journal.count("launch org.example.helper") == 1, "Jarvis was restarted in the middle of a task")
         task.cancel()
         await task.value
     }
@@ -442,7 +529,9 @@ struct RunnerReadinessTests {
         #expect(time.slept.withLock { Array($0.prefix(7)) } == [3_000, 3_000, 3_000, 15_000, 15_000, 3_000, 15_000])
     }
 
-    @Test("no look while a task uses the runner; the last status stays")
+    /// The first look is made without asking (it was asked for like the others): the runner
+    /// takes it as the sign that Jarvis has its key.
+    @Test("after the first look, none while a task uses the runner; the last status stays")
     func skipsWhileBusy() async throws {
         let time = SleepingClock()
         let seen = Seen()
@@ -455,8 +544,8 @@ struct RunnerReadinessTests {
         try await eventually("ten rounds") { asked.withLock { $0 } >= 10 }
         task.cancel()
         await task.value
-        #expect(seen.looks.withLock { $0 } == 2)
-        #expect(seen.statuses.withLock { $0 } == [.ready, .ready])
+        #expect(seen.looks.withLock { $0 } == 3)
+        #expect(seen.statuses.withLock { $0 } == [.ready, .ready, .ready])
     }
 
     @Test("a look cut short by leaving the app reports nothing")
@@ -479,5 +568,117 @@ struct RunnerReadinessTests {
         #expect(RunnerWatch.whileReady < JarvisRunnerTiming.clientIdleRetire)
         #expect(RunnerWatch.whileReady < JarvisRunnerTiming.serverIdle)
         #expect(RunnerWatch.whileMissing < RunnerWatch.whileReady)
+    }
+}
+
+@Suite("The runner leaves the front while XCTest starts", .timeLimit(.minutes(1)))
+@MainActor
+struct RunnerBackgroundingTests {
+    /// The app on a phone whose events are written down: from second `at` on it is at `place`.
+    @MainActor
+    private final class Phone {
+        let time = SleepingClock()
+        let start: UInt64
+        private let events: [(at: Double, place: AppPlace)]
+        /// When the app left, in seconds after the start.
+        private(set) var left: [Double] = []
+        /// Whether leaving works, as it does on every iOS so far.
+        var leavingWorks = true
+        /// The second in which the test begins, and what it ends.
+        var testBegins: Double?
+        var leaving: Task<Void, Never>?
+        private var gone = false
+
+        init(_ events: [(at: Double, place: AppPlace)]) {
+            self.events = events
+            start = time.now.withLock { $0 }
+        }
+
+        var now: Double { Double(time.now.withLock { $0 } - start) / 1_000 }
+
+        func place() -> AppPlace {
+            if let testBegins, now >= testBegins { leaving?.cancel() }
+            let current = events.last { $0.at <= now }!
+            // An event after the leaving counts again: the owner opened the app once more.
+            if gone, current.at > left.last! { gone = false }
+            return gone ? .background : current.place
+        }
+
+        func leave() {
+            left.append(now)
+            gone = leavingWorks
+        }
+
+        func run() async {
+            await RunnerBackgrounding(clock: time.clock, sleep: time.sleep).run(place: { place() }, leave: { leave() })
+        }
+    }
+
+    @Test("opened by its icon: it leaves once, after two seconds in front")
+    func icon() async {
+        let phone = Phone([(0, .covered), (0.6, .front)])
+        await phone.run()
+        #expect(phone.left.count == 1)
+        #expect(phone.left[0] >= 2.6 && phone.left[0] < 3.2, "\(phone.left)")
+        #expect(phone.now >= 90, "it stopped looking before XCTest was through")
+    }
+
+    @Test("the question for the passcode is never cancelled, however long the owner takes")
+    func passcode() async {
+        // It comes up a second after the start, is answered after 55 s, and the runner is in front again.
+        let phone = Phone([(0, .front), (1, .covered), (56, .front)])
+        await phone.run()
+        #expect(phone.left.count == 1)
+        #expect(phone.left[0] >= 58 && phone.left[0] < 58.6, "\(phone.left)")
+    }
+
+    @Test("something that covers it for a moment starts the two seconds anew")
+    func flicker() async {
+        let phone = Phone([(0, .front), (1.5, .covered), (2, .front), (3.5, .covered), (4, .front)])
+        await phone.run()
+        #expect(phone.left.count == 1)
+        #expect(phone.left[0] >= 6, "\(phone.left)")
+    }
+
+    @Test("started in the background, by Xcode: nothing to do")
+    func alreadyThere() async {
+        let phone = Phone([(0, .background)])
+        await phone.run()
+        #expect(phone.left.isEmpty)
+    }
+
+    @Test("opened again by the owner while it still starts: it leaves again")
+    func openedAgain() async {
+        let phone = Phone([(0, .front), (10, .front)])
+        await phone.run()
+        #expect(phone.left.count == 2)
+        #expect(phone.left[1] >= 12, "\(phone.left)")
+    }
+
+    @Test("a leaving that does not work is tried again, and all of it ends")
+    func leavingFails() async {
+        let phone = Phone([(0, .front)])
+        phone.leavingWorks = false
+        await phone.run()
+        #expect(phone.left.count > 10 && phone.left.count <= 45, "\(phone.left.count) times")
+        #expect(phone.now < 91)
+    }
+
+    @Test("once the test runs the app stays where the owner puts it")
+    func testBegan() async {
+        let phone = Phone([(0, .front), (10, .front)])
+        phone.testBegins = 5
+        let leaving = Task { await phone.run() }
+        phone.leaving = leaving
+        await leaving.value
+        #expect(phone.left.count == 1, "\(phone.left)")
+        #expect(phone.now < 6)
+    }
+
+    /// XCTest ends a runner that is not in the background after 30 s.
+    @Test("it leaves in time for XCTest, also when the passcode took a minute")
+    func times() {
+        #expect(RunnerBackgrounding.patience < .seconds(30))
+        #expect(RunnerBackgrounding.limit >= .seconds(60 + 30))
     }
 }

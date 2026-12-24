@@ -28,6 +28,8 @@ final class StubHTTPServer: Sendable {
         var contentType: String = "application/json"
         /// Wait this long before answering (for client timeout tests).
         var delay: TimeInterval = 0
+        /// Sent besides the type and the length (a redirect's `Location`).
+        var headers: [String: String] = [:]
 
         static func json(_ value: JSONValue, status: Int = 200, delay: TimeInterval = 0) -> Response {
             Response(status: status, body: (try? value.encoded()) ?? Data(), delay: delay)
@@ -129,6 +131,7 @@ final class StubHTTPServer: Sendable {
             var head = "HTTP/1.1 \(response.status) \(response.status < 400 ? "OK" : "Error")\r\n"
             head += "Content-Type: \(response.contentType)\r\n"
             head += "Content-Length: \(response.body.count)\r\n"
+            for (name, value) in response.headers { head += "\(name): \(value)\r\n" }
             head += "Connection: close\r\n\r\n"
             StubHTTPServer.writeAll(fd, Data(head.utf8) + response.body)
         }

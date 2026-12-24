@@ -28,11 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh
+        run: shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh Shell/scripts/runner-alone-sim.sh
       - name: Installing (dry run, failures, going on)
         run: python3 Shell/scripts/tests/test_install_on_iphone.py
       - name: Package checks
         run: python3 Shell/scripts/tests/test_check_packages.py
+      - name: Making the packages
+        run: python3 Shell/scripts/tests/test_device_build.py
 
   jarviskit:
     runs-on: ubuntu-latest

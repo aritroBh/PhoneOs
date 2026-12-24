@@ -20,6 +20,11 @@ for part, text in scenario.get("fail", {}).items():
     if part in said:
         print(text)
         sys.exit(1)
+# Builds that do not say this fail.
+for part, text in scenario.get("build_needs", {}).items():
+    if tool == "xcodebuild" and "-derivedDataPath" in args and part not in said:
+        print(text)
+        sys.exit(1)
 
 
 def option(name):
@@ -52,7 +57,7 @@ elif tool == "xcodebuild":
         if args[-1] == "build":
             package(os.path.join(products, "Release-iphoneos", "Jarvis.app"), scenario.get("days", 6.99))
         elif args[-1] == "build-for-testing":
-            package(os.path.join(products, "Debug-iphoneos", "JarvisRunner-Runner.app"), scenario.get("days", 6.99),
+            package(os.path.join(products, "Release-iphoneos", "JarvisRunner-Runner.app"), scenario.get("days", 6.99),
                     scenario.get("frameworks", []))
 elif tool == "xcrun":
     if "--show-sdk-version" in args:

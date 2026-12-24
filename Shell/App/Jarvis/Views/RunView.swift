@@ -259,7 +259,7 @@ private struct ResultCard: View {
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .accessibilityIdentifier("run.stepsAndTime")
-            if success && result.modelCalls > 0 {
+            if result.learned {
                 Text("Jarvis has learned this task. Next time it goes faster, and it still asks you at the same points.")
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textSecondary)

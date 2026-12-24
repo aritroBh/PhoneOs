@@ -44,11 +44,11 @@ public enum RunnerKeyError: Error, Equatable, CustomStringConvertible {
 }
 
 /// The first provisioning candidate (unverified on a device; `docs/JARVIS-RUNNER.md`, spike
-/// R2): the runner process makes a fresh key each time it starts and launches the Jarvis
-/// app with it in the launch environment (`JARVIS_RUNNER_KEY`, base64). XCUITest can set a
-/// launched app's environment; another app cannot. The app adopts the key at launch into
-/// its secret store (the Keychain, this device only) and reads it from there afterwards,
-/// so a later launch by the owner (no environment) still finds it while that runner lives.
+/// R2): the runner makes a key, keeps it in its own secret store, and launches the Jarvis app
+/// with it in the launch environment (`JARVIS_RUNNER_KEY`, base64) when Jarvis does not have it
+/// (`RunnerHost`). XCUITest can set a launched app's environment; another app cannot. The app
+/// adopts the key at launch into its secret store (the Keychain, this device only) and reads it
+/// from there afterwards, so a later launch by the owner (no environment) still finds it.
 ///
 /// Why not a shared Keychain group or App Group: whether a free Apple ID can give the app
 /// and the UI-test runner bundle one is a device fact not checked yet; this needs neither.
