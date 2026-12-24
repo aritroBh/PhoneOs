@@ -7,7 +7,7 @@ import JarvisKit
 /// when Jarvis asked with the target outlined (`ApprovalPreview`; the screenshot when "Show
 /// the real screen when Jarvis asks" is on and a checked frame of that very observation was
 /// kept, else its layout), question, the app and the control, warnings, Decline / Approve. The
-/// picture gives way first when the sheet is small, so Decline and Approve stay where they are.
+/// picture gives way first when there is little room, so Decline and Approve stay where they are.
 struct ConfirmationSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
@@ -16,8 +16,8 @@ struct ConfirmationSheet: View {
     var request: ConfirmRequest
     @State private var images = ApprovalImageCache()
     @State private var enlarged = false
-    /// Half the screen, or all of it once the question does not fit in half.
-    @State private var detent = PresentationDetent.medium
+    /// How high the sheet stands; `nil` until it has appeared (`height`).
+    @State private var detent: PresentationDetent?
     @AccessibilityFocusState private var questionFocused: Bool
 
     /// The picture of this very question, while it is the one pending.
@@ -55,6 +55,10 @@ struct ConfirmationSheet: View {
     private var appLine: String { appName == request.app ? appName : "\(appName) (\(request.app))" }
 
     private var wording: ConfirmationWording { ConfirmationWording(request, appName: appName) }
+
+    /// All of the screen when there is a picture: in half of it nothing on the picture could be
+    /// made out. Else half, until the question turns out not to fit (`body`).
+    private var height: PresentationDetent { detent ?? (preview == nil ? .medium : .large) }
 
     var body: some View {
         VStack(spacing: Theme.gap) {
@@ -96,12 +100,16 @@ struct ConfirmationSheet: View {
         .padding(.top, 28)
         .padding(.bottom, 12)
         .accessibilityElement(children: .contain)
-        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDetents([.medium, .large], selection: Binding(get: { height }, set: { detent = $0 }))
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.sheet)
         .presentationCornerRadius(Theme.radiusSheet)
-        // VoiceOver starts at the question, never on a button.
-        .onAppear { questionFocused = true }
+        .onAppear {
+            // Kept from here on: the picture goes with the answer, the sheet must not shrink then.
+            detent = height
+            // VoiceOver starts at the question, never on a button.
+            questionFocused = true
+        }
         // The decoded screenshot goes with the question.
         .onChange(of: preview == nil) { _, gone in
             if gone { images.reset() }
