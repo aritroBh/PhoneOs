@@ -17,9 +17,9 @@ import Synchronization
 /// - **Bounded**: the core bounds the timeline (200 steps, only referenced screens, every
 ///   delta ≤ 48,000 bytes); the model caches at most `LiveViewModel.maxCachedScreens`
 ///   wireframes; this type keeps counters only.
-/// - **Ended**: the phone stopped the stream (`ended(reason)`). When the controller asked for
-///   it, the last picture stays until the next start; when the owner turned the permission
-///   off, the controller drops it (`withoutPicture()`).
+/// - **Ended**: the phone stopped the stream (`ended(reason)`). The controller drops the
+///   picture then, and when it stops watching (`withoutPicture()`): it would not be told
+///   any more when the permission goes.
 ///
 /// What a snapshot does not carry is documented in the core: the screens of older steps
 /// (those steps draw as "not available") and, for a very large wireframe, its least
@@ -111,7 +111,8 @@ public final class RemoteLiveView: Sendable {
         return bytes
     }
 
-    /// The bytes stopping the Live view (write them). The picture stays as it was.
+    /// The bytes stopping the Live view (write them). The picture stays until the caller drops
+    /// it (`withoutPicture()`).
     public func stop(_ client: any JarvisRemoteClientProtocol) throws -> Data {
         let bytes = try client.stopWatching()
         inner.withLock { $0.state = .idle }

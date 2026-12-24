@@ -883,7 +883,7 @@ final class AppModel: ObservableObject {
     /// layout).
     private func showRun(_ event: RunEvent) {
         run.apply(event) { viewer, event in
-            remote.isOn ? remote.feedLiveView(viewer, event) : viewer.apply(event)
+            remote.feedLiveView(viewer, event)
         }
     }
 

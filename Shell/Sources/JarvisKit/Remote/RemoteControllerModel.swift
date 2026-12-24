@@ -513,8 +513,9 @@ public final class RemoteControllerModel {
     private var link: Link?
     private var generation = 0
     private var record: PairedPhone?
-    /// This device asked for a task after the end shown now: the next end is that task's.
-    private var askedSinceTheEnd = false
+    /// The phone may still tell how a task of this device ended: it took one, or this device
+    /// does not know (Jarvis was started again). An end told again after that is no news.
+    private var expectsAnEnd = true
     /// The address the owner typed, until the phone was reached (then its address is stored).
     private var typedAddress: RemotePhoneAddress?
     /// Attempts since the phone was last reached. Only the first goes straight to where the
@@ -712,6 +713,8 @@ public final class RemoteControllerModel {
         refusals = 0
         slowRetries = 0
         live = RemoteLiveView()
+        forgetReceived()
+        expectsAnEnd = true
         state = State()
         changed()
     }
@@ -739,7 +742,6 @@ public final class RemoteControllerModel {
         case nil: break
         }
         try ask(.startTask(text: task), .task(task))
-        askedSinceTheEnd = true
         state.isSendingTask = true
         state.lastRefusal = nil
         state.returnedTask = nil
@@ -794,16 +796,16 @@ public final class RemoteControllerModel {
         changed()
     }
 
-    /// Stops the Live view (the last picture stays).
+    /// Stops the Live view; its picture goes. A device that does not watch is not told when the
+    /// phone's owner takes the permission away, so a picture kept here could outlast it.
     public func stopWatching() throws {
         state.watchWanted = false
-        guard let link, state.isConnected else {
-            state.live = .idle
-            changed()
-            return
+        state.live = .idle
+        if let link, state.isConnected {
+            if let bytes = try? live.stop(link.client) { link.connection.write(bytes) }
+            state.live = live.state
         }
-        if let bytes = try? live.stop(link.client) { link.connection.write(bytes) }
-        state.live = live.state
+        live = live.withoutPicture()
         changed()
     }
 
@@ -849,7 +851,12 @@ public final class RemoteControllerModel {
         }
         state.phase = .connecting(attempt: attempts)
         changed()
-        opening = Task { @MainActor [weak self] in await self?.open(client, intent: .connect, paired: record) }
+        opening = Task { @MainActor [weak self] in
+            // It begins a turn later: Disconnect, Forget or a newer attempt may have come first,
+            // and `open` would take the place of the connection made since.
+            guard !Task.isCancelled else { return }
+            await self?.open(client, intent: .connect, paired: record)
+        }
     }
 
     /// Where the phone paired here is dialled now: at first where it was reached last (or where
@@ -974,6 +981,7 @@ public final class RemoteControllerModel {
             // Removed on the phone, or paused there after failed attempts (any host on the
             // network can cause that): tried again slowly, a bounded number of times.
             let slow = slowRetries < policy.maxNotAcceptedRetries
+            forgetWhatPermissionsShowed()
             state.phase = .disconnected(Disconnect(reason: .notAccepted, retrying: false, attempts: attempts, slowRetry: slow))
             note(.connection, "The phone did not accept this device")
             resume()
@@ -1139,9 +1147,12 @@ public final class RemoteControllerModel {
         switch asked {
         case .task(let text):
             link?.taken = text
+            expectsAnEnd = true
         case .stop:
             guard state.stop == .asked else { break }
-            state.stop = .confirmed
+            // Without a task it knows of, this device is told of no end that would clear it: the
+            // phone refused its own and stopped one it says nothing about.
+            state.stop = state.isBusy || state.isSendingTask ? .confirmed : nil
             note(.task, "The phone is stopping the task")
         case .answer(let requestId, let approved):
             answered = requestId
@@ -1194,6 +1205,7 @@ public final class RemoteControllerModel {
     }
 
     private func giveBackUnconfirmed(_ task: String) {
+        expectsAnEnd = true
         let why = "The connection went before the phone said that the task started. It may be running there: look before you send it again."
         giveBack(task, why)
         note(.refusal, why)
@@ -1229,12 +1241,11 @@ public final class RemoteControllerModel {
             live.receive(received.viewer, client: current.client).forEach(connection.write)
             state.live = live.state
             switch live.state {
-            case .denied, .ended(.permissionRevoked):
+            case .denied, .ended, .incompatible:
+                // The permission is gone, or this device will not hear when it goes.
                 state.watchWanted = false
-                // The picture was shown by a permission this device no longer has.
                 live = live.withoutPicture()
-            case .ended, .incompatible: state.watchWanted = false
-            default: break
+            case .idle, .starting, .watching: break
             }
         }
         for event in received.events {
@@ -1309,6 +1320,12 @@ public final class RemoteControllerModel {
         }
     }
 
+    private func forgetReceived() {
+        received = []
+        receivedSizes = []
+        receivedBytes = 0
+    }
+
     private func handle(_ message: ServerMessage) {
         keep(message)
         switch message {
@@ -1317,9 +1334,7 @@ public final class RemoteControllerModel {
             // next; it is not tried again by itself.
             removedByPhone = true
             state.awaitingConfirmation = nil
-            // It may see nothing of the phone any more, so nothing of it stays here either.
-            apply(RemotePermissions(startTasks: false, seeProgress: false, seeScreenText: false, approve: false))
-            live = live.withoutPicture()
+            forgetWhatPermissionsShowed()
             note(.connection, "The phone's owner removed this device")
         case .awaitingConfirmation:
             // Paired, not yet confirmed on the phone: the phone gives this device nothing.
@@ -1367,7 +1382,8 @@ public final class RemoteControllerModel {
             if !state.isBusy {
                 state.question = nil
                 state.progress = nil
-                state.stop = nil
+                // One that was asked for after what this answers has an answer of its own coming.
+                if state.stop != .asked { state.stop = nil }
             }
             if state.watchWanted, state.live != .watching, state.live != .starting, let link,
                let bytes = try? live.start(link.client) {
@@ -1415,13 +1431,14 @@ public final class RemoteControllerModel {
         case .finished(let status, let summary):
             // Before the welcome the phone tells how this device's own last task ended, and does
             // so on every new connection until it knows that it was heard. The words can differ
-            // each time (the permissions of the moment), so it is known by that alone.
-            let toldAgain = link?.welcomed != true
-            if toldAgain, case .ended = state.activity, !askedSinceTheEnd { break }
+            // each time (the permissions of the moment), and another task can run by now, so
+            // neither says whether this end has been shown.
+            let beforeWelcome = link?.welcomed != true
+            if beforeWelcome, !expectsAnEnd { break }
             // Whether these are the phone's own words is said by the welcome; until then they
             // count as such.
-            let detail = toldAgain || state.permissions?.seeScreenText == true
-            askedSinceTheEnd = false
+            let detail = beforeWelcome || state.permissions?.seeScreenText == true
+            expectsAnEnd = false
             state.activity = .ended(Ended(status: status, summary: summary))
             state.question = nil
             state.progress = nil
@@ -1453,14 +1470,20 @@ public final class RemoteControllerModel {
         }
     }
 
+    /// This device was removed on the phone, or may have been: it may see nothing of the phone any
+    /// more, so nothing of it stays here either.
+    private func forgetWhatPermissionsShowed() {
+        apply(RemotePermissions(startTasks: false, seeProgress: false, seeScreenText: false, approve: false))
+        state.permissions = nil
+        live = live.withoutPicture()
+    }
+
     /// Takes the phone's word for what this device may do: what it may no longer see goes from
     /// the screen, and it subscribes only when it may see progress.
     private func apply(_ permissions: RemotePermissions) {
         if state.permissions?.seeScreenText == true, !permissions.seeScreenText {
             // The messages kept for the tests hold the words too.
-            received = []
-            receivedSizes = []
-            receivedBytes = 0
+            forgetReceived()
         }
         state.permissions = permissions
         state.keepOnlyWhatIsAllowed(permissions)

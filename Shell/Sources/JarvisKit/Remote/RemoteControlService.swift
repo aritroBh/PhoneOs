@@ -226,6 +226,8 @@ public final class RemoteControlService {
     /// The latest screen the running task was given, `nil` before the first one and while
     /// none may be sent.
     private var lastScreen: Screen?
+    /// The phone's Live view, as it was fed last (also while remote control is off).
+    private var liveView: LiveViewModel?
     /// The devices the announcement was last made for.
     private var announcedFor: Set<String>?
     private var lastCatalog: (skills: [CatalogEntry], workflows: [CatalogEntry])?
@@ -286,6 +288,7 @@ public final class RemoteControlService {
         writtenSink = sink
         writtenConsumer = Task { @MainActor [weak self] in
             for await (id, count) in written {
+                guard !Task.isCancelled else { return }
                 self?.reportWritten(id, count)
             }
         }
@@ -297,11 +300,14 @@ public final class RemoteControlService {
         tellHubWhatRuns()
     }
 
-    /// Tells a hub that was just loaded what it cannot know: what a device may run, the task
-    /// that runs and whose it is, and the question on the screen.
+    /// Tells a hub that was just loaded what it cannot know: what a device may run, the Live
+    /// view as it stands, the task that runs and whose it is, and the question on the screen.
     private func tellHubWhatRuns() {
         lastCatalog = nil
         refreshCatalog()
+        // Otherwise a device that watches would see nothing before the next event, which can be
+        // long after (a question is open) or never come (the run is over, its view still there).
+        if let liveView { resetLiveView(to: liveView) }
         let question = desk.pendingConfirmation
         // A question asked later is never taken for a prompt from before.
         boundPromptId = max(boundPromptId, desk.latestPromptId)
@@ -322,6 +328,9 @@ public final class RemoteControlService {
         let events = transport.start(port: storedPort)
         consumer = Task { @MainActor [weak self] in
             for await event in events {
+                // It is handled a turn after it came. Meanwhile another listener may have taken
+                // the place of this one, and that one's connections have the same numbers.
+                guard !Task.isCancelled else { return }
                 self?.handle(event)
                 if case .received(let id, let bytes) = event { transport.consumed(bytes.count, on: id) }
             }
@@ -555,10 +564,14 @@ public final class RemoteControlService {
     /// stream, it is a plain `apply`.
     @discardableResult
     public func feedLiveView(_ viewer: LiveViewModel, _ event: RunEvent) -> Bool {
+        liveView = viewer
         guard let streaming = (hub as? any LiveViewStreamingHub)?.liveViewHub else { return viewer.apply(event) }
         let streamed = viewer.apply(event, streamingTo: streaming, nowMs: clock())
         guard let fed = streamed.fed else { return streamed.changed }
         if let why = fed.hubError {
+            // The next hub gets this view with the next event, not at once: it may be what the
+            // last one failed on.
+            liveView = nil
             handleHubError(JarvisError.Poisoned(message: why))
             changed()
         } else if !fed.effects.isEmpty {
@@ -572,7 +585,7 @@ public final class RemoteControlService {
     /// loses that picture now, and one that starts to watch later never gets it.
     public func resetLiveView(to viewer: LiveViewModel) {
         // An event no viewer takes anything from.
-        if isOn { feedLiveView(viewer, .reply("")) }
+        feedLiveView(viewer, .reply(""))
     }
 
     /// The transport wrote `count` bytes of a connection's frames: reported to the hub

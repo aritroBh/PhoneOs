@@ -277,6 +277,22 @@ struct RemoteListenerRecoveryTests {
         #expect(!r.service.ensureListening())
     }
 
+    /// An event is handled a turn of the main actor after it came; the phone's listeners count
+    /// their connections from 1, each anew.
+    @Test("a connection to an earlier listener is not taken for one to the listener that took its place")
+    func earlierListener() async throws {
+        let r = RemoteHarness("remote-earlier-listener")
+        defer { r.cleanUp() }
+        r.service.setEnabled(true)
+        try await eventually("listening") { if case .listening = r.service.status { true } else { false } }
+        #expect(r.transport.connect() != nil)
+        r.service.setEnabled(false)
+        r.service.setEnabled(true)
+        let device = try await r.pairDevice("Test Mac")
+        defer { device.close() }
+        #expect(try r.probe?.connectionCount() == 1, "one device, one connection")
+    }
+
     @Test("ensureListening does nothing while remote control is off")
     func offStaysOff() async throws {
         let r = RemoteHarness("remote-listener-off")
