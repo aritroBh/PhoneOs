@@ -6,16 +6,16 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 |---|---|---|---|
 | IPH-1 | high | iOS ends Jarvis when the model computes without pauses: the engine has no limiter | open, engine |
 | IPH-2 | medium | The runner does not start or come back: "Enable UI Automation" and closing iPhone Mirroring are missing from the first steps | fixed in the guide and the install script: both stand before the first start, and which update or restart takes the disk image away; the app's setup has had both since it was built |
-| IPH-3 | high | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | open, runner |
-| IPH-4 | high | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | open, runner |
-| IPH-5 | high | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | open, runner |
+| IPH-3 | high | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | in progress, runner: one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`); next the direct request |
+| IPH-4 | high | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | built, its simulator test has not run yet: the switch is set on every application object of the runner (`XCTestHabits`) |
+| IPH-5 | high | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | built, its simulator test has not run yet: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`) |
 | IPH-6 | high | iOS 27: the search field that floats at the bottom is refused, and the rows under it are tapped | in progress: core |
-| IPH-7 | high | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | open, runner |
+| IPH-7 | high | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | in progress, runner |
 | IPH-8 | medium | Typed text arrives incomplete and is reported as typed: first character alone, then the rest, else the visible keys | open, typing, runner |
 | IPH-9 | medium | The silent sound stops (call, alarm, Siri, headphones) and iOS suspends Jarvis five seconds later | fixed in `b0a9167`; left: the model does not pause while the sound is gone (engine), the runner as a rescuer (GAP-23) |
 | IPH-10 | high | iOS 27 keeps counting the memory of an unloaded model: every reload adds up to 500 MB | open, engine |
 | IPH-11 | low | A blocked Apple ID or a runner that is refused: offer the backup with the reminder on day 5 | the guide says a second Apple ID, iloader and the backup before each renewal; the reminder itself: backup |
-| IPH-12 | medium | The runner can be wrong about the app in front for seconds: ask what lies at the point of the tap | open, runner |
+| IPH-12 | medium | The runner can be wrong about the app in front for seconds: ask what lies at the point of the tap | in progress, runner |
 | IPH-13 | medium | The Live Activity stands still while Jarvis works: only a running clock and Stop, questions as notifications | fixed in `cbd5985` and `9c8016f` |
 | IPH-14 | medium | The microphone cannot be opened again behind another app: keep its engine running between two listens | open, wake word, voice |
 | IPH-15 | medium | The model turns ten times slower when memory is short: log page-ins and speed at every step | open, engine |
@@ -23,8 +23,8 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-17 | low | Two documents disagree on whether llama.cpp takes over when Apple's model stops answering | fixed in 35262cd: nothing takes over |
 | IPH-18 | medium | Some apps show almost nothing to the element list: read the picture's text then | open, open |
 | IPH-19 | medium | Heat: nothing reads the phone's temperature state | open, engine, background |
-| IPH-20 | medium | The iPhone locks itself while the model thinks, because reading the screen is no touch | open, runner |
-| IPH-21 | medium | iOS ends the runner for processor time as well: a picture only when somebody asked for one | open, runner |
+| IPH-20 | medium | The iPhone locks itself while the model thinks, because reading the screen is no touch | in progress, runner |
+| IPH-21 | medium | iOS ends the runner for processor time as well: a picture only when somebody asked for one | in progress, runner |
 | IPH-22 | note | HomeKit and Health would be missing in builds signed by iloader (no such tool exists yet) | open, tools |
 
 ## Where each stands in the report
