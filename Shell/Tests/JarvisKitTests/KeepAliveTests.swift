@@ -16,7 +16,7 @@ final class AwakeHarness {
     let awake: KeepAlive
 
     init() async {
-        audio = AudioSessionCoordinator(port: phone)
+        audio = AudioSessionCoordinator(port: phone, clock: clock)
         await audio.start()
         poster = OwnerNotices(port: notices)
         awake = KeepAlive(audio: audio, time: time, notices: poster, clock: clock, beats: false)
@@ -101,6 +101,32 @@ struct KeepAliveTests {
         #expect(await h.audio.claims.isEmpty)
     }
 
+    /// What a run waits for before it leaves the front.
+    @Test("the wait for the silence ends when it plays, when nothing needs it, and after a second without it")
+    func silencePlays() async throws {
+        let h = await AwakeHarness()
+        await h.awake.silencePlays()
+
+        h.awake.set(.run, true)
+        await h.awake.silencePlays()
+        #expect(h.awake.state == .on)
+        #expect(h.phone.now.keepsRunning)
+
+        h.phone.interrupt()
+        try await h.until(.interrupted)
+        let began = h.clock.nowMs()
+        let waiting = Task { @MainActor in
+            await h.awake.silencePlays()
+            return h.clock.nowMs() - began
+        }
+        for _ in 0..<20 {
+            h.clock.advance(by: .milliseconds(100))
+            try await h.settle()
+        }
+        #expect(await waiting.value >= 1_000)
+        #expect(h.awake.state == .interrupted, "the run goes on without it")
+    }
+
     @Test("a new reason in the last seconds keeps the session without a break")
     func handOver() async throws {
         let h = await AwakeHarness()
@@ -132,23 +158,66 @@ struct KeepAliveTests {
         #expect(!h.phone.now.isActive)
     }
 
-    @Test("the switch to the background is covered, and the seconds are given back once the silence plays")
+    /// Before: given back 5 s after the silence took over, and asked for again when a loss of the
+    /// sound was reported. Now: held all the time, because a loss that nobody reports leaves
+    /// about 5 s without them and about 30 s with them.
+    @Test("the granted seconds are held as long as Jarvis is needed and not in front, never older than 10 s")
     func theSwitch() async throws {
         let h = await AwakeHarness()
         h.awake.set(.run, true)
         try await h.until(.on)
+        #expect(h.time.asked == 0, "in front nothing is needed")
         try await h.leave()
-        #expect(h.time.running.count == 1)
-        try await h.run(4)
-        #expect(h.time.running.count == 1)
-        try await h.run(2)
-        #expect(h.time.running.isEmpty, "a background task that is never ended gets the app killed")
+        for second in 1...40 {
+            try await h.run(1)
+            #expect(h.time.running.count == 1, "second \(second)")
+        }
+        #expect(h.time.asked == 1 + 4, "renewed every 10 s")
+        #expect(h.time.mostAtOnce == 1, "given back first: a second one beside the first brings no new time")
         // Only a look at Control Centre: asked for and given back.
         try await h.open()
+        #expect(h.time.running.isEmpty)
         h.awake.setScene(.covered)
+        #expect(h.time.running.count == 1)
         h.awake.setScene(.front)
         #expect(h.time.running.isEmpty)
-        #expect(h.time.asked == 2)
+        // The run is over behind another app: a background task that is never ended gets Jarvis killed.
+        try await h.leave()
+        h.awake.set(.run, false)
+        try await h.run(4)
+        #expect(h.awake.state == .off)
+        #expect(h.time.running.isEmpty)
+    }
+
+    /// Without the silence they are all there is: iOS counts from the loss on.
+    @Test("while the sound is gone the granted seconds are not given back for new ones; refused or used up, they are asked for again")
+    func heldWhileLost() async throws {
+        let h = await AwakeHarness()
+        h.awake.set(.run, true)
+        try await h.until(.on)
+        h.time.refuses = true
+        try await h.leave()
+        #expect(h.time.running.isEmpty)
+        h.time.refuses = false
+        try await h.run(1)
+        let held = h.time.asked
+        #expect(h.time.running.count == 1, "asked for again with the next beat")
+
+        // Old enough to be renewed at the moment the call takes the sound.
+        h.clock.advance(by: .seconds(9))
+        h.phone.interrupt()
+        try await h.until(.interrupted)
+        h.clock.advance(by: .seconds(2))
+        try await h.run(20)
+        #expect(h.time.asked == held, "the same ones for the whole call")
+        h.time.expire()
+        try await h.run(1)
+        #expect(h.time.asked == held + 1)
+        h.phone.endInterruption()
+        try await h.until(.on)
+        try await h.run(12)
+        #expect(h.time.running.count == 1)
+        #expect(h.time.mostAtOnce == 1)
     }
 
     @Test("a run that starts in the background is covered too")
@@ -211,6 +280,25 @@ struct KeepAliveTests {
         try await h.run(1)
         #expect(h.phone.now.keepsRunning)
         #expect(h.toldTimes == 0)
+    }
+
+    /// After headphones or a car were left the player can go on saying that it plays.
+    @Test("a player that only says it plays is replaced within two beats")
+    func deafPlayer() async throws {
+        let h = await AwakeHarness()
+        h.awake.set(.run, true)
+        try await h.until(.on)
+        try await h.leave()
+        try await h.run(3)
+        h.phone.set { $0.log = [] }
+        try await h.run(20)
+        #expect(!h.phone.now.log.contains("silence on"), "one that plays is left alone: \(h.phone.now.log)")
+        h.phone.set { $0.playerIsDeaf = true }
+        #expect(h.phone.isPlayingSilence)
+        try await h.run(2)
+        #expect(h.phone.now.keepsRunning)
+        #expect(h.awake.state == .on)
+        #expect(h.phone.now.log.filter { $0 == "silence on" }.count == 1)
     }
 
     @Test("nothing claims the session back once the run has ended during the call")

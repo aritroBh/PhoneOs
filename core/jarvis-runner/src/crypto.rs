@@ -260,12 +260,11 @@ mod tests {
         );
     }
 
-    // Re-pinned for protocol version 3 (review pass 31; the version byte is in the transcript
-    // and AAD).
+    // Re-pinned for protocol version 4 (the version byte is in the transcript and AAD).
     const KNOWN_ANSWER: &str = concat!(
-        "52bda6314329cc9ab213557f750679587a5887ea0ad26749ba9b7b70a07b14fe|",
-        "f2c91bbd7ecc9fe08c425e691e5c621af81b8554242ee9c5b57903bfae9ee5a8|",
-        "b3dd85088ce8a967172a31b2d4cd77697d87"
+        "f5f0d57643fa6c72515c456e0553212638effff5b13928d88c3b74a102d70e49|",
+        "defebbf03094037cc8ae174ef417839e096a686c7165fa6494a22da053820c87|",
+        "b3ddb5f937076601655a4b16a89afbbc2bbe"
     );
 
     #[test]

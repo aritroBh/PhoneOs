@@ -297,7 +297,9 @@ fn the_merely_unknown_is_not_flagged() {
 /// Measured and printed (not changed by this pass, as decided): in a Trusted app a control
 /// that is merely `Unverified` (a label in another script) under a denial of a category is
 /// allowed unasked — `TRUSTED_ALLOWED` holds `Unverified`, and nothing it reads is denied.
-/// In a guarded app it asks.
+/// In a guarded app it asks. The labels are "delete" in Georgian and "send" in Finnish, which
+/// no table reads. (They were 削除 and "Löschen": read as the `Delete` they are now, so a
+/// denial of Delete refuses them at either level, below.)
 #[test]
 fn measured_a_merely_unverified_control_in_a_trusted_app_under_a_deny() {
     let trusted = Policy {
@@ -310,6 +312,15 @@ fn measured_a_merely_unverified_control_in_a_trusted_app_under_a_deny() {
         ..Policy::default()
     };
     for l in ["\u{524A}\u{9664}", "L\u{F6}schen"] {
+        assert_eq!(tap_as(Role::Button, l), RiskCategory::Delete, "{l:?}");
+        for p in [&trusted, &guarded] {
+            assert!(
+                matches!(decide_as(p, Role::Button, l), Decision::Deny(_)),
+                "{l:?}"
+            );
+        }
+    }
+    for l in ["წაშლა", "L\u{E4}het\u{E4}"] {
         assert_eq!(tap_as(Role::Button, l), RiskCategory::Unverified, "{l:?}");
         let t = decide_as(&trusted, Role::Button, l);
         let g = decide_as(&guarded, Role::Button, l);
@@ -655,6 +666,9 @@ fn other_scripts_cost_bounded_normalisation_work() {
         y: 322.0 / 852.0,
     };
     let tap = Action::Tap { element: 1 };
+    // The tables of other languages are cut into entries once, at the first label read; what
+    // is counted here is the work of a decision after that.
+    let _ = steps_per_char(OTHER, 1, &tap);
     let (o_point, a_point) = (
         steps_per_char(OTHER, 200, &point),
         steps_per_char(ASCII, 200, &point),
