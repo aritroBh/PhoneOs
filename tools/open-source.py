@@ -44,18 +44,48 @@ def rust_version():
     return re.search(r'channel *= *"([^"]+)"', text("core/rust-toolchain.toml")).group(1)
 
 
-# Parts that are no Rust package of the core: name, version, licence, source, text.
-PARTS = [
-    lambda: ("Rust standard library", rust_version(), "MIT", "https://github.com/rust-lang/rust",
-             "Copyright (c) The Rust Project Developers (see https://thanks.rust-lang.org)\n\n"
-             + text("tools/licences/MIT.txt")
-             + "\nIt contains data of the Unicode Character Database:\n\n"
-             + text("tools/licences/Unicode-3.0.txt")),
-]
-
-
 def cargo(*args):
-    return subprocess.run(["cargo", *args], cwd=CORE, check=True, capture_output=True, text=True).stdout
+    done = subprocess.run(["cargo", *args], cwd=CORE, capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(f"open-source: cargo {args[0]} failed\n{done.stderr}")
+    return done.stdout
+
+
+def packages():
+    """The packages cargo knows for the iPhone build, by name and version ("v1.2.3")."""
+    metadata = json.loads(cargo("metadata", "--format-version", "1", "--filter-platform", "aarch64-apple-ios",
+                                "--features", FEATURES))
+    return {(p["name"], "v" + p["version"]): p for p in metadata["packages"]}
+
+
+# What scripts/build-xcframework.sh builds the iPhone's library with.
+FEATURES = "jarvis-llm/llama"
+UNICODE = "\nIt contains data of the Unicode Character Database:\n\n"
+
+
+def rust_library(_):
+    return ("Rust standard library", rust_version(), "MIT", "https://github.com/rust-lang/rust",
+            "Copyright (c) The Rust Project Developers (see https://thanks.rust-lang.org)\n\n"
+            + text("tools/licences/MIT.txt") + UNICODE + text("tools/licences/Unicode-3.0.txt"))
+
+
+def llama_cpp(known):
+    """The C++ sources inside the package llama-cpp-sys-2."""
+    package = next(p for (name, _), p in known.items() if name == "llama-cpp-sys-2")
+    with open(os.path.join(os.path.dirname(package["manifest_path"]), "llama.cpp/LICENSE"), encoding="utf-8") as f:
+        licence = f.read()
+    return ("llama.cpp", "in llama-cpp-sys-2 " + package["version"], "MIT", "https://github.com/ggml-org/llama.cpp",
+            licence + "\nParts of it, under the same licence: Copyright 2024 Mozilla Foundation (sgemm); "
+            "Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng (YaRN).\n"
+            + UNICODE + text("tools/licences/Unicode-3.0.txt"))
+
+
+# Parts that are no Rust package of the core: name, version, licence, source, text.
+PARTS = [rust_library, llama_cpp]
+# Packages that name their licence and come without its text.
+WITHOUT_TEXT = {
+    "llama-cpp-sys-2": ("MIT", "Copyright (c) the authors of llama-cpp-rs\n\n" + text("tools/licences/MIT.txt")),
+}
 
 
 def licence_text(package, licence, mark):
@@ -73,16 +103,18 @@ def licence_text(package, licence, mark):
     return None
 
 
-def rust_packages():
-    tree = cargo("tree", "-p", "jarvis-ffi", "--no-default-features", "--target", "aarch64-apple-ios",
-                 "-e", "normal,no-proc-macro", "--prefix", "none", "--format", "{p}")
+def rust_packages(known):
+    tree = cargo("tree", "-p", "jarvis-ffi", "--no-default-features", "--features", FEATURES,
+                 "--target", "aarch64-apple-ios", "-e", "normal,no-proc-macro", "--prefix", "none", "--format", "{p}")
     # "name v1.2.3", and for our own crates and repeated ones something behind it.
     linked = {tuple(line.split()[:2]) for line in tree.splitlines() if line and "(/" not in line}
-    metadata = json.loads(cargo("metadata", "--format-version", "1", "--filter-platform", "aarch64-apple-ios"))
-    packages = {(p["name"], "v" + p["version"]): p for p in metadata["packages"]}
     problems = []
     for key in sorted(linked):
-        package = packages[key]
+        package = known[key]
+        if key[0] in WITHOUT_TEXT:
+            licence, words = WITHOUT_TEXT[key[0]]
+            yield (package["name"], package["version"], licence, package["repository"], words)
+            continue
         offered = re.split(r"\s+OR\s+|/", (package["license"] or "").strip("()"))
         for licence, mark in LICENCES:
             if licence in offered:
@@ -99,7 +131,8 @@ def rust_packages():
 
 
 def wanted():
-    parts = [part() for part in PARTS] + list(rust_packages())
+    known = packages()
+    parts = [part(known) for part in PARTS] + list(rust_packages(known))
     parts.sort(key=lambda p: (p[0].lower(), p[1]))
     rows = [dict(name=n, version=v, licence=l, source=s, text="\n".join(x.rstrip() for x in t.strip().splitlines()) + "\n")
             for n, v, l, s, t in parts]
