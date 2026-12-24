@@ -28,14 +28,18 @@ final class BlockingWorker: Sendable {
 
     init(name: String) {
         let queue = queue
+        let started = DispatchSemaphore(value: 0)
         let thread = Thread {
-            // Set from inside: on Linux a name given before the start is lost.
+            // Named from inside and once `start` has returned: on Linux a name given before
+            // that is lost, always from outside and now and then from inside.
+            started.wait()
             Thread.current.name = name
             queue.work()
         }
         thread.stackSize = Self.stackBytes
         thread.qualityOfService = .userInitiated
         thread.start()
+        started.signal()
     }
 
     /// The thread ends after the jobs it already has.
@@ -43,6 +47,9 @@ final class BlockingWorker: Sendable {
 
     /// Runs `job` after the ones before it.
     func add(_ job: @escaping @Sendable () -> Void) { queue.add(job) }
+
+    /// How many jobs wait behind the one that runs (tests look at it).
+    var waiting: Int { queue.waiting }
 
     /// Runs `job` on the thread and returns its result. When the calling task is cancelled
     /// the caller gets `CancellationError` at once: a job that has not begun is skipped, and
@@ -120,6 +127,8 @@ private final class JobQueue: Sendable {
     private let state = Mutex(State())
     /// Counts the jobs added, plus one for `close`.
     private let ready = DispatchSemaphore(value: 0)
+
+    var waiting: Int { state.withLock { $0.jobs.count } }
 
     func add(_ job: @escaping @Sendable () -> Void) {
         state.withLock { $0.jobs.append(job) }
