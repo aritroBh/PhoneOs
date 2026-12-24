@@ -2,10 +2,15 @@
 //! resolved through it, two candidates are asked about, an app that is not on the phone is
 //! said so in one sentence, and no prompt grows.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
 mod common;
 
+use std::collections::BTreeSet;
+
 use common::*;
-use jarvis_proto::{CatalogApp, OutcomeStatus, RunnerCommand};
+use jarvis_proto::{AppRule, CatalogApp, OutcomeStatus, Policy, RunnerCommand, TrustLevel};
+use jarvis_safety::check_app;
 use jarvis_sim::{Human, ObserveMode, RunReport, RunSetup};
 
 fn entry(bundle_id: &str, name: &str, aliases: &[&str]) -> CatalogApp {
@@ -133,4 +138,66 @@ fn the_catalog_adds_nothing_to_a_prompt() {
     let with = run(&with_catalog(), "Open Settings", &outputs);
     assert_eq!(prompts(&with), prompts(&without));
     assert_eq!(with.requests[0].system, without.requests[0].system);
+}
+
+/// The shell's catalog, read from its source: `(category, bundle id, name, aliases)`.
+fn shipped() -> Vec<(&'static str, CatalogApp)> {
+    include_str!("../../../Shell/Sources/JarvisKit/App/KnownAppData.swift")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with("//") && l.matches('|').count() == 3)
+        .map(|l| {
+            let f: Vec<&str> = l.split('|').collect();
+            let aliases: Vec<&str> = f[3].split(',').filter(|a| !a.is_empty()).collect();
+            (f[0], entry(f[1], f[2], &aliases))
+        })
+        .collect()
+}
+
+#[test]
+fn the_shipped_catalog_is_unambiguous_and_denies_nothing_by_accident() {
+    let apps = shipped();
+    let third = apps
+        .iter()
+        .filter(|(_, a)| !a.bundle_id.starts_with("com.apple."))
+        .count();
+    assert!(third >= 250, "{third} third-party apps");
+    let mut ids = BTreeSet::new();
+    let mut said = BTreeSet::new();
+    for (_, a) in &apps {
+        assert!(
+            ids.insert(a.bundle_id.to_lowercase()),
+            "{} twice",
+            a.bundle_id
+        );
+        for name in std::iter::once(&a.name).chain(&a.aliases) {
+            assert!(said.insert(name.to_lowercase()), "{name} names two apps");
+        }
+    }
+    // With the levels the shell proposes (password managers and authenticators denied, by
+    // name as well as by id), no other app's name or alias reads as a denied one.
+    let mut policy = Policy::default();
+    let denied = |cat: &str| cat == "passwords" || cat == "authenticators";
+    for (_, a) in apps.iter().filter(|(c, _)| denied(c)) {
+        let mut rule = AppRule::new(a.bundle_id.clone(), TrustLevel::Denied);
+        rule.name = Some(a.name.clone());
+        policy.app_rules.push(rule);
+    }
+    let core_denied = ["com.apple.Passbook", "com.apple.Passwords"];
+    for (_, a) in apps
+        .iter()
+        .filter(|(c, a)| !denied(c) && !core_denied.contains(&a.bundle_id.as_str()))
+    {
+        assert!(
+            !check_app(&policy, &a.bundle_id).is_denied(),
+            "{} is denied",
+            a.bundle_id
+        );
+        for name in std::iter::once(&a.name).chain(&a.aliases) {
+            assert!(
+                !check_app(&policy, name).is_denied(),
+                "{name} reads as denied"
+            );
+        }
+    }
 }

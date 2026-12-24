@@ -77,10 +77,13 @@ struct SettingsTests {
         ])
         var policy = try defaultPolicy()
         settings.apply(to: &policy)
-        #expect(policy.appRules == [
+        // The owner's rules come first; the catalog's suggestions follow them.
+        #expect(Array(policy.appRules.prefix(2)) == [
             AppRule(bundleIdPrefix: "com.examplebank.mobile", level: .denied, name: "My Bank"),
             AppRule(bundleIdPrefix: "com.example.notes", level: .trusted, name: nil),
         ])
+        let suggested = KnownApps.all.filter { $0.suggestedTrust != nil }.map(\.bundleId)
+        #expect(policy.appRules.dropFirst(2).map(\.bundleIdPrefix) == suggested)
         // The generated initializer still accepts rules without a name.
         #expect(AppRule(bundleIdPrefix: "com.example", level: .guarded).name == nil)
     }

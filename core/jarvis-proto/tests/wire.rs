@@ -510,6 +510,7 @@ fn unit_enums_are_snake_case_strings() {
 #[test]
 fn session_config_and_progress_round_trip() {
     let cfg = SessionConfig {
+        catalog: Vec::new(),
         policy: Policy::default(),
         tools: vec![ToolSpec {
             name: "send_message".into(),
