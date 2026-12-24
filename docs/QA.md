@@ -9,12 +9,13 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | # | Check | Status |
 |---|---|---|
 | N1 | Linux checks green on the newest commit (`core`, `shell`) | running |
-| N2 | UI tests green on iOS 26 | running; last green: `ec56065`, 79 passed, 0 failed, 1 skipped |
+| N2 | UI tests green on iOS 26 | pass on `ca78109` (39 app tests, 0 failed; the probes run apart since then); newer commits running |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | running (first time ever tried; everything so far was iOS 26.5) |
 | N2c | Tree probes on iOS 27: what the screens look like there | running |
 | N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | running (first time ever tried) |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
+| N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: time limits in the core count processor time; Swift tests hold back the thing that must not be waited for |
 | N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | open; both tests passed in the next two runs |
 
 ## Installing on the phone

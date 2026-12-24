@@ -159,16 +159,20 @@ struct OpenAICompatibleModelTests {
 
     @Test("a server that does not answer times out")
     func timeout() async throws {
-        let server = try StubHTTPServer { _ in .json(["choices": []], delay: 3) }
+        // No reply until the test is over: only the timeout can end the request.
+        let held = DispatchSemaphore(value: 0)
+        defer { held.signal() }
+        let server = try StubHTTPServer { _ in
+            held.wait()
+            return .json(["choices": []])
+        }
         defer { server.stop() }
-        let started = ContinuousClock.now
         await #expect {
             _ = try await model(server, timeout: 0.3).generate(request())
         } throws: { error in
             if case ModelError.transport = error { return true }
             return false
         }
-        #expect(ContinuousClock.now - started < .seconds(2.5))
     }
 
     @Test("capabilities fill the core's model profile from its defaults")

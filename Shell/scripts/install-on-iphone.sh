@@ -1,0 +1,489 @@
+#!/usr/bin/env bash
+# Puts Jarvis and its runner on your iPhone from a Mac, with a free Apple ID, and starts the
+# runner. The guide that goes with it: docs/INSTALL.md.
+#
+#   scripts/install-on-iphone.sh [--team TEAM] [--bundle-id ID] [--device NAME] [--dry-run]
+#   scripts/install-on-iphone.sh --refresh     sign again, for another 7 days
+#   scripts/install-on-iphone.sh --start       only start the runner (after a restart of the iPhone)
+#
+#   --team TEAM      the ten-character id of the team that signs; needed once, and only when
+#                    Xcode knows none or more than one
+#   --bundle-id ID   the id Jarvis is installed under (default: one made from your team id)
+#   --device NAME    which iPhone, by name or UDID, when more than one is connected
+#   --through-xcode  start the runner as a test run by Xcode, in this window, until you press
+#                    Control-C. The script does it by itself when the runner does not stay open.
+#   --dry-run        print the commands and change nothing
+#
+# Team and id are remembered in Shell/Config/Local.xcconfig, which git ignores. When a step
+# fails, the script says why and what to do; run the same command again afterwards and it goes
+# on from there. Logs: Shell/build/iphone/logs.
+#
+# Written for bash 3.2 (the macOS system bash).
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+shell="$(dirname "$here")"
+me="Shell/scripts/install-on-iphone.sh"
+out="$shell/build/iphone"
+logs="$out/logs"
+derived="$out/DerivedData"
+local_config="$shell/Config/Local.xcconfig"
+app="$derived/Build/Products/Release-iphoneos/Jarvis.app"
+runner="$derived/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app"
+
+tab=$'\t'
+
+team="" bundle_id="" wanted_device="" mode=install dry_run=0 through_xcode=0
+
+# ---------------------------------------------------------------- talking to the owner
+say() { printf '%s\n' "$*"; }
+step() { printf '\n== %s\n' "$*"; }
+
+# stop CAUSE NEXT [LOG]: every way this script ends early says what happened and what to do.
+stop() {
+  {
+    printf '\nStopped: %s\n\nWhat to do: %s\n' "$1" "$2"
+    if [ -n "${3:-}" ]; then printf 'Full log: %s\n' "$3"; fi
+    printf 'Then run the same command again: it goes on from here.\n'
+  } >&2
+  exit 1
+}
+
+# blocked CAUSE NEXT [LOG]: something the owner has to do first. A dry run says it and goes on.
+blocked() {
+  if [ "$dry_run" -eq 0 ]; then stop "$@"; fi
+  printf 'It would stop here: %s\n%s\n' "$1" "$2"
+}
+
+usage_error() { echo "install-on-iphone: $* (see --help)" >&2; exit 2; }
+
+show() { # a command, as it could be typed
+  local word
+  printf '  $'
+  for word in "$@"; do printf ' %q' "$word"; done
+  printf '\n'
+}
+
+# quietly NAME COMMAND...: runs it with its output in a log. In a dry run it is only shown.
+quietly() {
+  local log="$logs/$1.log" rc=0
+  shift
+  if [ "$dry_run" -eq 1 ]; then show "$@"; return 0; fi
+  "$@" > "$log" 2>&1 || rc=$?
+  return "$rc"
+}
+
+read_mac() { python3 -I "$here/lib/iphone.py" "$@"; }
+
+# ---------------------------------------------------------------- arguments
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --team) [ "$#" -ge 2 ] || usage_error "--team needs a team id"; team="$2"; shift 2 ;;
+    --bundle-id) [ "$#" -ge 2 ] || usage_error "--bundle-id needs an id"; bundle_id="$2"; shift 2 ;;
+    --device) [ "$#" -ge 2 ] || usage_error "--device needs a name"; wanted_device="$2"; shift 2 ;;
+    --refresh) mode=refresh; shift ;;
+    --start) mode=start; shift ;;
+    --through-xcode) through_xcode=1; shift ;;
+    --dry-run) dry_run=1; shift ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) usage_error "unknown argument: $1" ;;
+  esac
+done
+if [ -n "$team" ] && ! [[ "$team" =~ ^[A-Z0-9]{10}$ ]]; then
+  usage_error "a team id is ten capital letters and digits, not \"$team\""
+fi
+# What Apple accepts in a bundle id, with at least one full stop, so that it looks like one.
+if [ -n "$bundle_id" ] && ! [[ "$bundle_id" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]; then
+  usage_error "a bundle id is made of letters, digits and hyphens with full stops between them, not \"$bundle_id\""
+fi
+
+# ---------------------------------------------------------------- 1. this Mac
+missing=""
+lacks() { missing="$missing
+  - $1
+      $2"; }
+
+check_mac() {
+  step "Checking this Mac"
+  [ "$(uname -s)" = "Darwin" ] \
+    || stop "this is not a Mac." "Run it on a Mac with Xcode, or install the .ipa files instead (docs/INSTALL.md, way B)."
+  command -v python3 >/dev/null 2>&1 \
+    || stop "the Xcode command line tools are missing." "Run: xcode-select --install"
+  # One list with everything, so the owner does not meet the gaps one by one.
+  local version major sdk installed t
+  if ! version="$(xcodebuild -version 2>/dev/null)"; then
+    lacks "Xcode (free, from the App Store; open it once after installing)" \
+          "sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"
+  else
+    major="$(printf '%s\n' "$version" | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
+    if [ "${major:-0}" -lt 26 ]; then
+      lacks "Xcode 26 or newer (this is $(printf '%s\n' "$version" | head -n 1))" "update it in the App Store"
+    else
+      xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 \
+        || lacks "Xcode's first start (licence and components)" "sudo xcodebuild -license accept && sudo xcodebuild -runFirstLaunch"
+      sdk="$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)"
+      [ -n "$sdk" ] || lacks "Xcode's iOS platform" "xcodebuild -downloadPlatform iOS"
+    fi
+  fi
+  if [ "$mode" != start ]; then
+    command -v xcodegen >/dev/null 2>&1 \
+      || lacks "xcodegen (Homebrew, from https://brew.sh, installs it)" "brew install xcodegen"
+    if ! command -v rustup >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; then
+      lacks "Rust" "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh    (then open a new Terminal window)"
+    else
+      # Inside core/: its rust-toolchain.toml decides which toolchain the targets belong to.
+      installed="$(cd "$shell/../core" && rustup target list --installed 2>/dev/null || true)"
+      for t in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin; do
+        grep -qx "$t" <<<"$installed" || lacks "the Rust target $t" "(cd core && rustup target add $t)"
+      done
+    fi
+  fi
+  if [ -n "$missing" ]; then
+    blocked "this Mac is not ready. Missing:$missing" "Run the commands in the list, from the top, in the folder of the repository."
+  else
+    say "${version%%$'\n'*}: ready."
+  fi
+}
+
+# ---------------------------------------------------------------- 2. the iPhone
+udid="" device_name="your iPhone" device_os=""
+
+developer_mode_steps="On the iPhone: Settings > Privacy & Security > Developer Mode (at the very end), switch it on, tap Restart. After the restart unlock the iPhone, confirm Enable and enter your passcode."
+
+find_iphone() {
+  step "Looking for your iPhone"
+  local list="$out/devices.json" state id name os mode_status
+  local ready="" ready_count=0 other="" names=""
+  if ! xcrun devicectl list devices --timeout 10 --json-output "$list" > "$logs/devices.log" 2>&1; then
+    stop "Xcode could not list the connected devices." "Unplug the iPhone and connect it again. If it stays: restart the Mac." "$logs/devices.log"
+  fi
+  while IFS="$tab" read -r state id name os mode_status; do
+    if [ -n "$wanted_device" ] && [ "$wanted_device" != "$name" ] && [ "$wanted_device" != "$id" ]; then
+      names="$names \"$name\""
+      continue
+    fi
+    if [ "$state" = ready ]; then
+      ready_count=$((ready_count + 1))
+      ready="$id$tab$name$tab$os$tab$mode_status"
+      names="$names \"$name\""
+    else
+      other="$state$tab$name"
+    fi
+  done < <(read_mac phones "$list")
+
+  if [ "$ready_count" -eq 0 ]; then
+    if [ "$dry_run" -eq 1 ]; then
+      say "No iPhone is connected; the commands below say IPHONE-UDID instead."
+      udid=IPHONE-UDID
+      return 0
+    fi
+    case "$other" in
+      unpaired*) stop "the iPhone \"${other#*"$tab"}\" does not trust this Mac yet." \
+                      "Unlock it, tap Trust and enter your passcode. If it does not ask: xcrun devicectl manage pair --device \"${other#*"$tab"}\"" ;;
+      away*) stop "the iPhone \"${other#*"$tab"}\" is known to this Mac but not connected." "Connect it with a cable and unlock it." ;;
+    esac
+    if [ -n "$wanted_device" ]; then
+      stop "no iPhone called \"$wanted_device\" is connected." "Connected:${names:- none}. Use one of these names, or connect the iPhone and unlock it."
+    fi
+    stop "no iPhone is connected." "Connect it to this Mac with a cable, unlock it, and tap Trust when it asks."
+  fi
+  [ "$ready_count" -eq 1 ] || stop "more than one iPhone is connected:$names." "Say which one: $me --device \"NAME\""
+
+  IFS="$tab" read -r udid device_name device_os mode_status <<<"$ready"
+  say "$device_name, iOS $device_os"
+  if [ "${device_os%%.*}" != "-" ] && [ "${device_os%%.*}" -lt 26 ]; then
+    blocked "Jarvis needs iOS 26 or newer; this iPhone has $device_os." "Update it: Settings > General > Software Update."
+  fi
+  if [ "$mode_status" = disabled ]; then
+    blocked "Developer Mode is off on this iPhone, so it does not start apps you signed yourself." "$developer_mode_steps"
+  fi
+}
+
+# ---------------------------------------------------------------- 3. who signs, and the id
+choose_signing() {
+  step "Signing"
+  local remembered_team remembered_id found count
+  remembered_team="$(read_mac setting "$local_config" DEVELOPMENT_TEAM)"
+  remembered_id="$(read_mac setting "$local_config" JARVIS_BUNDLE_ID)"
+  if [ -z "$team" ]; then team="$remembered_team"; fi
+  if [ -z "$team" ]; then
+    found="$(read_mac teams)"
+    count="$(printf '%s' "$found" | grep -c . || true)"
+    if [ "$count" -eq 1 ]; then
+      team="${found%%"$tab"*}"
+    elif [ "$count" -gt 1 ]; then
+      stop "this Mac can sign for more than one team:
+$(printf '%s\n' "$found" | sed 's/^/  /')" "Say which one: $me --team TEAM (the ten characters at the start of a line; a free Apple ID is the \"Personal Team\")"
+    elif [ "$dry_run" -eq 1 ]; then
+      say "No team is known on this Mac yet; the commands below say YOURTEAMID."
+      team=YOURTEAMID
+    else
+      # The project, for the owner to choose the team in: Xcode then makes the certificate.
+      quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
+      stop "Xcode has not signed anything on this Mac yet, so it is not known who signs." \
+           "1. Xcode > Settings > Accounts: press + and add your Apple ID (a free one is enough).
+            2. Open Shell/Jarvis.xcodeproj, choose Jarvis under Targets > Signing & Capabilities, and pick your name under Team."
+    fi
+  fi
+  if [ -z "$bundle_id" ]; then bundle_id="$remembered_id"; fi
+  # A bundle id belongs to the first account that registers it. A team id is unique, so an id
+  # made from it is free, and it names nobody.
+  if [ -z "$bundle_id" ]; then
+    bundle_id="dev.jarvis.$(printf '%s' "$team" | tr '[:upper:]' '[:lower:]')"
+  fi
+  say "Team $team, installed as $bundle_id"
+  if [ -n "$remembered_id" ] && [ "$remembered_id" != "$bundle_id" ]; then
+    say "Until now it was installed as $remembered_id. Under a new id Jarvis is a new app with empty settings: delete the old one and its runner from the iPhone, a free Apple ID allows three apps."
+  fi
+  if [ "$dry_run" -eq 1 ]; then
+    show python3 -I "$here/lib/iphone.py" config "$local_config" "$bundle_id" "$team"
+  elif [ "$remembered_id" != "$bundle_id" ] || [ "$remembered_team" != "$team" ]; then
+    read_mac config "$local_config" "$bundle_id" "$team"
+  fi
+}
+
+runner_id() { printf '%s.runner.xctrunner' "$bundle_id"; }
+
+# ---------------------------------------------------------------- failures this script knows
+# explain LOG WHAT: finds the known cause in the log and stops with it; otherwise it stops with
+# WHAT and the last errors of the log.
+explain() {
+  local log="$1" what="$2" errors text
+  # A build log is long and says much that is not the cause: only its error lines count. What
+  # devicectl says is short, and the reason is in the lines after its "ERROR:".
+  if grep -q '^Command line invocation:' "$log" 2>/dev/null; then text="$(grep -iE 'error|errSec|failed' "$log" || true)"; else text="$(cat "$log")"; fi
+  matches() { grep -qiE "$1" <<<"$text"; }
+  if matches 'explicitly trusted by the user|invalid code signature, inadequate entitlements'; then
+    stop "the iPhone does not trust your Apple ID as a developer yet." \
+         "With the iPhone online: Settings > General > VPN & Device Management > your Apple ID under \"Developer App\" > Trust." "$log"
+  elif matches 'developer mode( is)? (disabled|not enabled|off)|enable developer mode'; then
+    stop "Developer Mode is off on the iPhone." "$developer_mode_steps" "$log"
+  elif matches 'could not be, unlocked|device (is|was) locked|passcode protected|DeviceLocked'; then
+    stop "the iPhone is locked." "Unlock it and leave it unlocked until the script is done." "$log"
+  elif matches 'maximum number of (installed )?apps|free development profiles has been reached|maximum number of apps for free'; then
+    stop "a free Apple ID allows three of your own apps on an iPhone, and they are used up." \
+         "Delete one of them from the iPhone (Jarvis and its runner need two of the three)." "$log"
+  elif matches 'maximum (number of )?App ID|App ID limit'; then
+    stop "a free Apple ID can make ten new app ids in seven days, and they are used up." \
+         "Use the id you had before ($me --bundle-id ID), or wait until the first of them is seven days old." "$log"
+  elif matches 'cannot be registered to your development team|is not available\. Change your bundle identifier'; then
+    stop "the id $bundle_id belongs to another Apple account." "Choose another one: $me --bundle-id dev.jarvis.SOMETHING-OF-YOUR-OWN" "$log"
+  elif matches 'No Accounts?( for Team|: Add| with)|Unable to log in|session (has )?expired|Please sign in again|missing Xcode-Username'; then
+    stop "Xcode is not signed in to the Apple ID of team $team." "Xcode > Settings > Accounts: add the Apple ID, or sign in again. For another team: $me --team TEAM" "$log"
+  elif matches 'License Agreement'; then
+    stop "Apple wants its new developer agreement accepted." "Sign in at https://developer.apple.com/account and accept it." "$log"
+  elif matches 'disk image could not be mounted|DeveloperDiskImage|Personalization of the'; then
+    stop "Xcode could not load its developer files onto the iPhone." \
+         "Check that Mac and iPhone are online (Apple signs these files for your iPhone), then restart the iPhone. After an iOS update, update Xcode too." "$log"
+  elif matches 'errSecInternalComponent|User interaction is not allowed'; then
+    stop "macOS did not let Xcode use your signing key." "Run it in the Terminal app on the Mac itself, and choose Always Allow when macOS asks for your password." "$log"
+  elif matches 'Please download and install the platform|is not installed\. .*Components'; then
+    stop "Xcode has no iOS platform for this iPhone." "Run: xcodebuild -downloadPlatform iOS" "$log"
+  elif matches 'not available because it is|Unable to find a (device|destination)|(specified )?device (was )?not (found|connected)|No such device'; then
+    stop "the iPhone went away or is not ready yet." "Connect it with a cable, unlock it, and wait until Xcode > Window > Devices and Simulators shows it without a message." "$log"
+  elif matches 'could not (connect|be reached)|network connection was lost|appears to be offline|timed out.*apple\.com'; then
+    stop "Apple's servers could not be reached." "Check the internet connection of the Mac." "$log"
+  fi
+  errors="$(grep -E '(^|[[:space:]])(error|ERROR):' "$log" | sort -u | tail -n 12 || true)"
+  [ -n "$errors" ] || errors="$(tail -n 12 "$log")"
+  stop "$what
+$errors" "This one is not in the script's list. Look the message up in docs/INSTALL.md, or send the log and the output of Shell/scripts/device-facts.sh." "$log"
+}
+
+# ---------------------------------------------------------------- 4. build
+# What a finished build was made from: the sources, the signing and the iPhone. The same
+# again means there is nothing to build, so a run after a failed later step gets there at once.
+fingerprint() {
+  # Without git it cannot be told what changed: never the same twice, so it always builds.
+  if ! git -C "$shell" rev-parse HEAD >/dev/null 2>&1; then echo "no git: $(date) $$"; return 0; fi
+  (
+    cd "$shell/.."
+    git rev-parse HEAD
+    git diff HEAD --binary | shasum
+    git ls-files --others --exclude-standard -z | xargs -0 shasum
+    echo "$team $bundle_id $udid"
+    xcodebuild -version
+  ) 2>/dev/null | shasum | cut -d' ' -f1
+}
+
+# Whether the package's signature lasts for another day at least; less would hardly survive the
+# installation.
+lasts() {
+  local ends
+  ends="$(read_mac expiry "$1" 2>/dev/null)" || return 1
+  [ "${ends%%.*}" -ge 1 ]
+}
+
+xcode_build() { # xcode_build NAME ARGS...
+  local name="$1"
+  shift
+  [ "$dry_run" -eq 1 ] || say "Building $name ..."
+  quietly "$name" xcodebuild -project "$shell/Jarvis.xcodeproj" -destination "platform=iOS,id=$udid" \
+    -derivedDataPath "$derived" -skipPackagePluginValidation \
+    -allowProvisioningUpdates -allowProvisioningDeviceRegistration COMPILER_INDEX_STORE_ENABLE=NO "$@" \
+    || explain "$logs/$name.log" "Xcode could not build and sign $name."
+}
+
+# The iPhone has its own copy of Apple's test libraries. A runner that carries another one can
+# only be started by Xcode, so they must not be inside (project.yml leaves them out; a newer
+# Xcode may add one it does not know). Taking them out breaks the signature: it is made again,
+# by the same certificate and with the same rights.
+strip_runner() {
+  local certificates identity
+  if [ "$dry_run" -eq 1 ]; then return 0; fi
+  if [ -z "$(find "$runner/Frameworks" -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1)" ]; then return 0; fi
+  certificates="$(mktemp -d)"
+  if codesign -d --extract-certificates="$certificates/c" "$runner" >"$logs/codesign.log" 2>&1 && [ -f "$certificates/c0" ]; then
+    identity="$(shasum -a 1 "$certificates/c0" | cut -d' ' -f1 | tr '[:lower:]' '[:upper:]')"
+  else
+    identity=""
+  fi
+  rm -rf "$certificates"
+  [ -n "$identity" ] || explain "$logs/codesign.log" "The runner's signature could not be read."
+  rm -rf "$runner/Frameworks"
+  codesign --force --sign "$identity" --preserve-metadata=identifier,entitlements,flags "$runner" >"$logs/codesign.log" 2>&1 \
+    || explain "$logs/codesign.log" "The runner could not be signed again."
+}
+
+build() {
+  step "Building and signing"
+  local wanted=""
+  if [ "$dry_run" -eq 0 ]; then
+    wanted="$(fingerprint)"
+    if [ "$mode" != refresh ] && [ "$(cat "$out/built" 2>/dev/null)" = "$wanted" ] && lasts "$app" && lasts "$runner"; then
+      say "Nothing changed since the last build."
+      return 0
+    fi
+    rm -f "$out/built"
+    say "The first time this takes a while. Logs: $logs"
+  fi
+  if [ "$mode" = refresh ]; then
+    # Xcode keeps using the profile it has until that one runs out. With it out of the way it
+    # asks Apple for a new one, good for another 7 days. Moved aside, not deleted.
+    local old
+    mkdir -p "$out/old-profiles"
+    while IFS= read -r old; do
+      [ -n "$old" ] || continue
+      if [ "$dry_run" -eq 1 ]; then show mv "$old" "$out/old-profiles/"; else mv "$old" "$out/old-profiles/"; fi
+    done < <(read_mac profiles "$bundle_id" "$(runner_id)" "$bundle_id.activity")
+  fi
+  quietly bootstrap "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
+  quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
+  xcode_build Jarvis -scheme Jarvis -configuration Release build
+  xcode_build JarvisRunner -scheme JarvisRunner -configuration Debug build-for-testing
+  strip_runner
+  if [ "$dry_run" -eq 0 ]; then printf '%s\n' "$wanted" > "$out/built"; fi
+}
+
+# ---------------------------------------------------------------- 5. install
+install_apps() {
+  step "Installing on $device_name"
+  local name package
+  for name in Jarvis JarvisRunner; do
+    if [ "$name" = Jarvis ]; then package="$app"; else package="$runner"; fi
+    quietly "install-$name" xcrun devicectl device install app --device "$udid" "$package" \
+      || explain "$logs/install-$name.log" "$name could not be installed."
+    if [ "$dry_run" -eq 0 ]; then say "$name is installed."; fi
+  done
+}
+
+# ---------------------------------------------------------------- 6. start
+# list_processes: reads what runs on the iPhone into `listed`; fails when it cannot be read.
+listed=""
+list_processes() {
+  xcrun devicectl device info processes --device "$udid" --json-output "$out/processes.json" > "$logs/processes.log" 2>&1 || return 1
+  listed="$(read_mac processes "$out/processes.json")"
+}
+
+# pid PATH_END: the process in `listed` whose program ends with PATH_END; nothing when there is none.
+pid() {
+  local number path
+  while IFS="$tab" read -r number path; do
+    case "$path" in */"$1") echo "$number"; return 0 ;; esac
+  done <<<"$listed"
+}
+
+start_through_xcode() {
+  say "Starting the runner as a test run by Xcode. Leave this window open and the iPhone connected for as long as you use Jarvis. Control-C stops the runner."
+  local command=(xcodebuild test-without-building -project "$shell/Jarvis.xcodeproj" -scheme JarvisRunner
+    -destination "platform=iOS,id=$udid" -derivedDataPath "$derived")
+  if [ "$dry_run" -eq 1 ]; then show "${command[@]}"; return 0; fi
+  [ -d "$runner" ] || stop "there is no build of the runner on this Mac." "Run $me without --start: it builds, installs and starts."
+  finish
+  "${command[@]}" > "$logs/through-xcode.log" 2>&1 || explain "$logs/through-xcode.log" "The runner stopped."
+}
+
+# How long the runner may take to open Jarvis. The system gives a test runner 30 seconds to
+# leave the front; the owner has to find and enter a passcode in the same time; Jarvis starts.
+start_wait=120
+poll=3
+
+start_runner() {
+  step "Starting the runner"
+  if [ "$through_xcode" -eq 1 ]; then start_through_xcode; return 0; fi
+  if [ "$dry_run" -eq 1 ]; then
+    show xcrun devicectl device process launch --device "$udid" --terminate-existing "$(runner_id)"
+    say "It then waits until the runner has opened Jarvis. When the runner closes again instead:"
+    start_through_xcode
+    return 0
+  fi
+  local before="" now="" running="" seen=0 waited=0
+  if list_processes; then before="$(pid Jarvis.app/Jarvis)"; fi
+  say "If the iPhone asks for your passcode, enter it: it allows the runner to see the screen and tap for Jarvis."
+  quietly launch xcrun devicectl device process launch --device "$udid" --terminate-existing "$(runner_id)" \
+    || explain "$logs/launch.log" "The runner could not be started."
+  # The runner's first act is to open Jarvis, so a new Jarvis process shows that it works.
+  while [ "$waited" -lt "$start_wait" ]; do
+    sleep "$poll"
+    waited=$((waited + poll))
+    list_processes || continue
+    running="$(pid JarvisRunner-Runner.app/JarvisRunner-Runner)"
+    now="$(pid Jarvis.app/Jarvis)"
+    if [ -n "$running" ]; then
+      seen=1
+      if [ -n "$now" ] && [ "$now" != "$before" ]; then say "The runner is running and has opened Jarvis."; return 0; fi
+    elif [ "$seen" -eq 1 ] || [ "$waited" -ge 15 ]; then
+      say "The runner closed again before it could open Jarvis. Some versions of iOS and Xcode do that to a runner started this way."
+      start_through_xcode
+      return 0
+    fi
+  done
+  stop "the runner is open on the iPhone but has not opened Jarvis." \
+       "Look at the iPhone: enter the passcode if it asks; if the runner's screen is in front, swipe up to go to the Home Screen and wait half a minute. If nothing changes: $me --start --through-xcode"
+}
+
+# ---------------------------------------------------------------- the end
+finished=0
+finish() {
+  if [ "$dry_run" -eq 1 ]; then printf '\nNothing was changed: this was a dry run.\n'; return 0; fi
+  [ "$finished" -eq 0 ] || return 0
+  finished=1
+  step "Jarvis is on $device_name"
+  local ends=""
+  [ ! -d "$app" ] || ends="$(read_mac expiry "$app" 2>/dev/null || true)"
+  if [ -n "$ends" ]; then
+    say "Signed until ${ends#*"$tab"}. Before that: $me --refresh"
+    if [ "$mode" = refresh ] && [ "${ends%%.*}" -lt 6 ]; then
+      say "That is less than the 7 days a new signature has: Apple gave back the old one. Try again when it has run out."
+    fi
+  fi
+  say "After a restart of the iPhone: connect it and run $me --start"
+}
+
+mkdir -p "$logs"
+check_mac
+if [ "$mode" = start ]; then
+  find_iphone
+  bundle_id="${bundle_id:-$(read_mac setting "$local_config" JARVIS_BUNDLE_ID)}"
+  if [ -z "$bundle_id" ]; then
+    blocked "it is not known under which id Jarvis was installed from this Mac." "Run $me without --start first, or say the id: --bundle-id ID"
+    bundle_id=YOUR.BUNDLE.ID
+  fi
+else
+  find_iphone
+  choose_signing
+  build
+  install_apps
+fi
+start_runner
+finish

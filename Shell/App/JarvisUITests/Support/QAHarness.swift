@@ -182,7 +182,7 @@ final class QARun {
         let config = try SessionConfigBuilder.make(
             capabilities: model.capabilities,
             knownApps: knownApps,
-            agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"),
+            agentBundleIds: JarvisOwnBundles.ids(main: QATestCase.appBundleId),
             driveOwnApp: driveOwnApp,
             adjustPolicy: { policy in
                 policy.firstUseApproval = firstUseApproval
@@ -298,7 +298,9 @@ final class InterruptionLog: Sendable {
 
 /// Shared set-up for the agent tests.
 class QATestCase: XCTestCase {
-    static let appBundleId = "dev.jarvis.app"
+    /// The app these tests were built with, under whatever bundle id. When the facts do not
+    /// name one, the words say so in the first failure.
+    static let appBundleId = JarvisUnderTest.ids?.app ?? "no app known for \(JarvisUnderTest.facts)"
     /// Interruption monitor notes go to the transcript of the latest `makeRun`.
     let interruptions = InterruptionLog()
 

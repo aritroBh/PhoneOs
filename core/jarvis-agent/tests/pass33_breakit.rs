@@ -379,22 +379,17 @@ fn s2_grid_signal_cost_is_linear_in_band_cells() {
             false,
         )
     };
-    let mut times = Vec::new();
-    for n in [2_000usize, 10_000] {
-        let s = screen_of(n);
-        let v = compact_view(&s);
-        let t = jarvis_testkit::CpuTimer::now();
-        for _ in 0..3 {
-            let _ = planned_drag(
-                GestureKind::Swipe,
-                Direction::Left,
-                Some(Rect::new(20.0, 400.0, 90.0, 52.0)),
-                &v.screen,
-                Some(&tree(&v)),
-            );
-        }
-        times.push(t.elapsed().as_secs_f64());
-    }
+    let views = [2_000usize, 10_000].map(|n| compact_view(&screen_of(n)));
+    let drag = |v: &CompactView| {
+        planned_drag(
+            GestureKind::Swipe,
+            Direction::Left,
+            Some(Rect::new(20.0, 400.0, 90.0, 52.0)),
+            &v.screen,
+            Some(&tree(v)),
+        )
+    };
+    let times = jarvis_testkit::compare_cpu_time(5, || drag(&views[0]), || drag(&views[1]));
     println!("grid signal: {times:?}");
     assert!(times[1] < times[0] * 8.0 + 0.05, "{times:?}");
 }
