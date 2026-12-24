@@ -118,6 +118,7 @@ private struct ConnectionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let notice = model.connectionNotice(group) { NoticeLine(group: group, notice: notice) }
+            if group == .alarms, !model.connections.alarms.isEmpty { AlarmList() }
         }
         .padding(.horizontal, Theme.gutter)
         .padding(.vertical, Theme.gap)
@@ -156,6 +157,49 @@ private struct NoticeLine: View {
             }
         }
         .padding(.top, 4)
+    }
+}
+
+/// The alarms and timers Jarvis set. They ring whether the switch is on or not, and the Clock app
+/// does not show them: here the owner can cancel them without a task.
+private struct AlarmList: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(model.connections.alarms.enumerated()), id: \.element.id) { index, alarm in
+                Divider().overlay(Theme.bezel)
+                TextAndTrailing {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title(alarm)).font(Theme.body).foregroundStyle(Theme.textPrimary)
+                        Text(when(alarm)).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("connections.alarm.\(index)")
+                } trailing: {
+                    Button("Cancel") { model.cancelAlarm(alarm.id) }
+                        .font(Theme.meta.weight(.semibold))
+                        .foregroundStyle(Theme.errorText)
+                        .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel("Cancel \(title(alarm))")
+                        .accessibilityIdentifier("connections.alarm.\(index).cancel")
+                }
+                .padding(.vertical, 4)
+            }
+            if let problem = model.connections.alarmProblem { InlineError(text: problem, identifier: "connections.alarm.error") }
+        }
+        .padding(.top, 4)
+    }
+
+    private func title(_ alarm: SetAlarm) -> String { alarm.title ?? "An alarm without a name" }
+
+    private func when(_ alarm: SetAlarm) -> String {
+        guard let next = alarm.next else { return "Jarvis no longer knows when it rings" }
+        let time = next.formatted(date: .omitted, time: .shortened)
+        if let days = alarm.days { return "Rings \(days) at \(time)" }
+        return "\(alarm.isTimer ? "Timer, rings" : "Rings") on \(next.formatted(.dateTime.weekday(.wide).day().month(.wide))) at \(time)"
     }
 }
 

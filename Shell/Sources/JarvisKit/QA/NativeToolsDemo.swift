@@ -21,14 +21,17 @@ public enum NativeToolsDemo {
     }
 
     /// The native tools over `phone`, for the app's demo mode; Shortcuts answers every run with
-    /// "250 ml". `used`: as `connections` finds it, some weeks later.
-    public static func toolkit(alarms: URL, used: Bool = false) -> NativeToolkit {
+    /// "250 ml". `used`: as `connections` finds it, some weeks later. `openLink` gets the link
+    /// Shortcuts answers with: the app has iOS open it, so that the way back is the real one;
+    /// without it the link is taken in at once.
+    public static func toolkit(alarms: URL, used: Bool = false, openLink: (@Sendable (URL) -> Void)? = nil) -> NativeToolkit {
         let returns = ShortcutReturns()
+        let open = openLink ?? { returns.receive($0) }
         var state = phone().now
         if used {
             state.permissions = [.calendar: .allowed, .reminders: .denied, .contacts: .partly, .location: .notAsked, .device: .notNeeded, .shortcuts: .notNeeded]
         }
-        let phone = InMemoryNativePhone(state, onOpen: { answer($0, as: "250 ml", to: returns) })
+        let phone = InMemoryNativePhone(state, onOpen: { if let link = answer(to: $0, "250 ml") { open(link) } })
         return NativeToolkit(ports: phone.ports, alarms: alarms, returns: returns)
     }
 
@@ -42,19 +45,22 @@ public enum NativeToolsDemo {
     /// The Shortcut the demo's list holds.
     public static let listed = ListedShortcut(name: "Log water", purpose: "Adds a glass of water to the health log.")
 
-    /// Answers a run of `phone`'s Shortcuts the way the Shortcuts app does: it opens the
-    /// return link of the run it was given.
-    public static func answer(_ link: URL, as text: String, to returns: ShortcutReturns) {
+    /// The link with which the Shortcuts app answers the run that `link` started: the run's own
+    /// return link, with what the Shortcut gave.
+    static func answer(to link: URL, _ text: String) -> URL? {
         let query = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        guard let success = query.first(where: { $0.name == "x-success" })?.value, var back = URLComponents(string: success) else { return }
+        guard let success = query.first(where: { $0.name == "x-success" })?.value, var back = URLComponents(string: success) else { return nil }
         back.queryItems = [URLQueryItem(name: "result", value: text)]
-        if let url = back.url { returns.receive(url) }
+        return back.url
     }
 
-    /// The scripted model's steps for a task about the tools, `nil` for any other task
-    /// (`words` in small letters): "… dinner …" makes a calendar entry on the next Friday at 7,
-    /// "run my … shortcut" runs the Shortcut of that name.
-    static func script(for words: String, time: PhoneClock = PhoneClock()) -> [ScriptStep]? {
+    /// The scripted model's steps for a task about the tools, `nil` for any other task:
+    /// "… dinner …" makes a calendar entry on the next Friday at 7, "Run my … shortcut" runs the
+    /// Shortcut of that name, and "Call contacts_find: name=Kate Bell" any tool with any arguments
+    /// (`; ` between two), for the UI tests that run the real ones.
+    static func script(for task: String, time: PhoneClock = PhoneClock()) -> [ScriptStep]? {
+        let words = task.lowercased()
+        if words.hasPrefix("call ") { return call(task.dropFirst("call ".count)) }
         if words.contains("dinner") {
             let friday = (1...7).lazy.map { time.today.adding($0) }.first { $0.weekday == 5 } ?? time.today
             return [
@@ -69,5 +75,21 @@ public enum NativeToolsDemo {
             return [.callTool("shortcut_run:" + name.prefix(1).uppercased() + name.dropFirst(), arguments: [:]), .reportToolResult]
         }
         return nil
+    }
+
+    private static func call(_ text: Substring) -> [ScriptStep] {
+        // Only the first colon ends the name: times have some of their own.
+        let parts = text.split(separator: ":", maxSplits: 1)
+        var arguments: [String: JSONValue] = [:]
+        for pair in (parts.count > 1 ? parts[1] : "").split(separator: ";") {
+            let sides = pair.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard sides.count == 2 else { continue }
+            arguments[sides[0]] = switch sides[1] {
+            case "true": true
+            case "false": false
+            default: .string(sides[1])
+            }
+        }
+        return [.callTool(parts.first?.trimmingCharacters(in: .whitespaces) ?? "", arguments: arguments), .reportToolResult]
     }
 }
