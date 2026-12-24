@@ -150,6 +150,58 @@ public struct VoiceCheck: ReadinessCheck {
     }
 }
 
+// MARK: - Connections
+
+/// What the owner switched on under Connections, against what iOS allows: either can change
+/// without the other. One line for all of them; the page behind it has each with its own switch,
+/// and a tool that is called says itself what it lacks (`NativeToolkit`).
+public struct ConnectionsCheck: ReadinessCheck {
+    public let id = ReadinessCheckID.connections
+    public let title: SetupText = "Connections"
+    public let noun: SetupText = "a connection"
+    public let purpose: SetupText = "Let a task use your calendar, reminders and contacts directly instead of tapping through their apps."
+    public let needs = ReadinessNeeds(required: [.tool("connections")])
+
+    private let read: @Sendable () async -> [ConnectionGroup: ConnectionPermission]
+
+    /// `read`: iOS's permission for every group that is switched on (`PermissionPort.state`,
+    /// which never asks).
+    public init(read: @escaping @Sendable () async -> [ConnectionGroup: ConnectionPermission]) {
+        self.read = read
+    }
+
+    public func look() async -> ReadinessState { Self.state(await read()) }
+
+    public static func state(_ on: [ConnectionGroup: ConnectionPermission]) -> ReadinessState {
+        guard !on.isEmpty else { return .ready("Not needed while all of them are off.") }
+        let missing = ConnectionGroup.allCases.filter { on[$0]?.allows == false }
+        guard !missing.isEmpty else { return .ready("Jarvis may use everything you switched on.") }
+        let names = SetupText.list(missing.map(\.inASentence))
+        let why = Set(missing.compactMap { on[$0] })
+        // The switches are where iOS can be made to ask again.
+        let open = SetupAction("Open Connections", .page(.connections))
+        if why == [.restricted] { return .unavailable("Screen Time or a profile does not let Jarvis use \(names).") }
+        if why == [.notAsked] { return .needsOwner("This iPhone has to ask you again before Jarvis can use \(names).", open) }
+        return .needsOwner("This iPhone does not let Jarvis use \(names).", why.contains(.notAsked) ? open : .openSettings)
+    }
+}
+
+private extension ConnectionGroup {
+    /// "This iPhone does not let Jarvis use …"
+    var inASentence: SetupText {
+        switch self {
+        case .calendar: "your calendar"
+        case .reminders: "your reminders"
+        case .contacts: "your contacts"
+        case .alarms: "alarms"
+        case .music: "your music"
+        case .location: "your location"
+        case .device: "the battery level"
+        case .shortcuts: "your Shortcuts"
+        }
+    }
+}
+
 // MARK: - Local network
 
 /// Addresses an app can reach without iOS asking about the local network: those of this phone.

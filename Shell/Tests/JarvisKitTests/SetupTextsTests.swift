@@ -73,7 +73,7 @@ struct SetupTextsTests {
                 #expect(!step.text.text.dropLast().contains(". "), "two actions on one line: \(step.text)")
             }
         }
-        let screens: Set<SetupPage> = [.setup, .firstRun, .model, .away, .remoteControl]
+        let screens: Set<SetupPage> = [.setup, .firstRun, .model, .away, .connections, .remoteControl]
         for state in SetupFixture.states.values.joined() {
             guard case .page(let page)? = state.action?.kind else { continue }
             #expect(SetupGuide.on(page) != nil || screens.contains(page), "the button \(state.action!.label) opens nothing")
@@ -109,7 +109,7 @@ struct SetupTextsTests {
     @Test("the fixture holds every state of every check in the app's order")
     func fixture() async {
         let ready = await ReadinessList(checks: SetupFixture.checks(SetupFixture.ready)).look()
-        #expect(ready.rows.map(\.id) == [.runner, .room, .model, .installation, .notifications, .background, .voice, .localNetwork, .away])
+        #expect(ready.rows.map(\.id) == [.runner, .room, .model, .installation, .notifications, .background, .voice, .connections, .localNetwork, .away])
         #expect(ready.rows.allSatisfy { $0.state.isReady })
         #expect(SetupFixture.states[.runner]?.count == RunnerAndModelCheckTests.runners.count)
         #expect(SetupFixture.states[.model]?.count == RunnerAndModelCheckTests.models.count)

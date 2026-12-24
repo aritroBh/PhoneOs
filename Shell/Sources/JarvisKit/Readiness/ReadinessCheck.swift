@@ -30,6 +30,7 @@ public struct ReadinessCheckID: RawRepresentable, Hashable, Sendable, Expressibl
     public static let notifications: Self = "notifications"
     public static let background: Self = "background"
     public static let voice: Self = "voice"
+    public static let connections: Self = "connections"
     public static let localNetwork: Self = "localNetwork"
     public static let away: Self = "away"
 }
@@ -40,7 +41,7 @@ public enum ReadinessUse: Hashable, Sendable {
     case task
     /// Speaking a task.
     case voice
-    /// A native tool inside a task ("calendar").
+    /// Native tools inside a task, by the name their check gives them ("connections").
     case tool(String)
     /// Paired devices reaching this phone.
     case remoteControl
@@ -95,6 +96,7 @@ public struct SetupPage: RawRepresentable, Hashable, Sendable, Identifiable, Exp
     public static let installation: Self = "installation"
     public static let background: Self = "background"
     public static let away: Self = "away"
+    public static let connections: Self = "connections"
     public static let remoteControl: Self = "remoteControl"
 
     /// The check this page is about (a page about none gives an id without a check).

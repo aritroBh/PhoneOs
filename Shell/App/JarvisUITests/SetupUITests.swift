@@ -200,6 +200,10 @@ final class SetupUITests: QATestCase {
             app.buttons["setup.page.done"].tap()
             XCTAssertTrue(app.staticTexts["setup.guide.title"].waitForNonExistence(timeout: 10), "the page about \(check) stayed")
         }
+        reach("setup.fix.connections", in: app)
+        require(app.staticTexts["connections.title"], "the page with the connections", in: app)
+        app.buttons["setup.page.done"].tap()
+        XCTAssertTrue(app.staticTexts["connections.title"].waitForNonExistence(timeout: 10), "the page with the connections stayed")
         reach("setup.fix.away", in: app)
         require(app.staticTexts["setup.away.title"], "the page about Away mode", in: app)
         reach("setup.away.read", in: app)

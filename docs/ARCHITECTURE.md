@@ -861,6 +861,7 @@ The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (
 | Notifications | helps a task | the permission |
 | Working in the background | helps a task | whether this build has the audio background mode |
 | Microphone and speech | voice | both permissions, and whether speech is recognised on the phone |
+| Connections | the tools behind it | iOS's permission for each group the owner switched on; one line for all of them, and a tool that is called says itself what it lacks |
 | Local network | Remote control | what the listener met (iOS tells no app whether it may use the network) |
 | Away mode | nothing | whether the owner has read what it means |
 

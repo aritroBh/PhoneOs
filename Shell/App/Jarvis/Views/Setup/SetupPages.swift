@@ -51,6 +51,7 @@ struct SetupPageView: View {
             switch page {
             case .model: ModelView()
             case .away: SetupAwayView()
+            case .connections: ConnectionsView()
             case .remoteControl: RemoteControlView()
             default: SetupView()
             }

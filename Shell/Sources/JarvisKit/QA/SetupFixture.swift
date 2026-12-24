@@ -48,6 +48,10 @@ public enum SetupFixture {
         .notifications: [NotificationAccess.allowed, .notDetermined, .denied, .unknown].map(NotificationsCheck.state),
         .background: BackgroundReadiness.allCases.map(BackgroundCheck.state),
         .voice: VoiceReadiness.allCases.map(VoiceCheck.state),
+        .connections: ([
+            [:], [.location: .notAsked], [.calendar: .denied], [.calendar: .denied, .reminders: .denied, .contacts: .partly],
+            [.contacts: .restricted], [.alarms: .denied, .location: .notAsked], [.calendar: .allowed, .shortcuts: .notNeeded],
+        ] as [[ConnectionGroup: ConnectionPermission]]).map(ConnectionsCheck.state),
         .localNetwork: LocalNetworkReadiness.allCases.map(LocalNetworkCheck.state),
         .away: [true, false].map { AwayCheck.state(explained: $0) },
     ]
@@ -61,8 +65,8 @@ public enum SetupFixture {
         let real: [any ReadinessCheck] = [
             RunnerCheck(read: { .unknown }, start: {}), RoomCheck(model: { .elsewhere }, room: { PhoneRoom(freeStorage: nil, memoryLimit: nil) }),
             ModelCheck(read: { .none }, start: {}), InstallationCheck(end: { nil }), NotificationsCheck(read: { .unknown }, ask: {}),
-            BackgroundCheck(read: { .notBuiltIn }), VoiceCheck(read: { .notAsked }, ask: {}), LocalNetworkCheck(read: { .notUsed }),
-            AwayCheck(explained: { false }),
+            BackgroundCheck(read: { .notBuiltIn }), VoiceCheck(read: { .notAsked }, ask: {}), ConnectionsCheck(read: { [:] }),
+            LocalNetworkCheck(read: { .notUsed }), AwayCheck(explained: { false }),
         ]
         return real.map { FixedCheck($0, state(of: $0.id, in: name)) }
     }
