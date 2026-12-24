@@ -8,20 +8,13 @@ import Testing
 // Jarvis stays quick with the files of a heavy user (`HeavyUse`). Counted here is work (reads,
 // drawings, what is done on the main thread), never time: machines differ.
 
-/// Marks the main thread's queue, which runs everything of the main actor.
-private let mainMark = DispatchSpecificKey<Bool>()
-
-/// Whether the caller runs on the main actor.
-private func isOnMain() -> Bool { DispatchQueue.getSpecific(key: mainMark) == true }
-
 /// The file calls made on the main thread, while the app does something.
 private final class MainThreadCalls: Sendable {
     private let seen = Mutex<[FaultyFiles.Call]>([])
 
     init(_ files: FaultyFiles) {
-        DispatchQueue.main.setSpecific(key: mainMark, value: true)
         files.before.withLock { hook in
-            hook = { [weak self] call in if isOnMain() { self?.seen.withLock { $0.append(call) } } }
+            hook = { [weak self] call in if MainQueue.isCurrent { self?.seen.withLock { $0.append(call) } } }
         }
     }
 

@@ -4,7 +4,7 @@
 #   scripts/sim-qa.sh [--only-testing ID]... [--skip-testing ID]... [--skip-bootstrap]
 #                     [--sign-in-probes] [--device NAME] [--out DIR]
 #                     [--build-only | --skip-build] [--time-limits DEFAULT MAX]
-#                     [--no-diagnostics]
+#                     [--stop-after MINUTES] [--no-diagnostics]
 #
 #   --only-testing ID   run only this test (repeatable), e.g. JarvisUITests/SomeTests/testFoo
 #   --skip-testing ID   leave this test or class out (repeatable). CI splits the suites over
@@ -23,6 +23,10 @@
 #   --time-limits DEFAULT MAX
 #                       seconds a test may take when it does not say, and at most
 #                       (default: 180 480)
+#   --stop-after MINUTES
+#                       the screen gallery takes no more pictures this long after the tests
+#                       began and says which are missing. Less than the job's own limit: a run
+#                       that is cut off exports nothing (default: no limit)
 #   --no-diagnostics    after a failed test collect no system logs (up to 3 minutes): for runs in
 #                       which a failed test is a result, not a fault (real-model-qa.sh)
 #
@@ -48,6 +52,7 @@ build_only=0
 skip_build=0
 time_default=180
 time_max=480
+stop_after=0
 diagnostics=1
 
 die() { echo "sim-qa: $*" >&2; exit 2; }
@@ -69,6 +74,7 @@ while [ "$#" -gt 0 ]; do
     --skip-build) skip_build=1; skip_bootstrap=1; shift ;;
     --time-limits) [ "$#" -ge 3 ] || die "--time-limits needs two numbers of seconds"
                    time_default="$2"; time_max="$3"; shift 3 ;;
+    --stop-after) [ "$#" -ge 2 ] || die "--stop-after needs a number of minutes"; stop_after="$2"; shift 2 ;;
     --no-diagnostics) diagnostics=0; shift ;;
     -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
@@ -79,6 +85,7 @@ done
 for n in "$time_default" "$time_max"; do
   case "$n" in ''|*[!0-9]*) die "--time-limits takes whole seconds, not '$n'" ;; esac
 done
+case "$stop_after" in ''|*[!0-9]*) die "--stop-after takes whole minutes, not '$stop_after'" ;; esac
 [ "$time_default" -le "$time_max" ] || die "--time-limits: the default ($time_default) is more than the most ($time_max)"
 
 # ---------------------------------------------------------------- 1. tools
@@ -386,6 +393,8 @@ fi
 # never seen to clear) must fail with its diagnostics in minutes, not eat the job timeout.
 group "xcodebuild test-without-building"
 test_rc=0
+# xcodebuild hands variables with this prefix to the tests, without the prefix.
+if [ "$stop_after" -gt 0 ]; then export TEST_RUNNER_JARVIS_STOP_AT="$(($(date +%s) + stop_after * 60))"; fi
 : > "$qa/.test-start"
 run_xcodebuild "$qa/xcodebuild-test.log" test-without-building "${common[@]}" \
   -resultBundlePath "$result" \

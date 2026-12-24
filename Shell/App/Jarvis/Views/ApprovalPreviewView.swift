@@ -4,8 +4,8 @@ import JarvisCore
 import JarvisKit
 
 /// The approval sheet's picture: the screen from when Jarvis asked, phone-shaped, with the
-/// control it will act on outlined in the Live view cursor's colour, and a small label saying
-/// what the picture is (`ApprovalPreview`'s badges). Everything it shows is decided in
+/// control it will act on outlined in the Live view cursor's colour. What the picture is
+/// (`ApprovalPreview`'s badges) stands under it. Everything it shows is decided in
 /// `ApprovalPreview` (JarvisKit) and the core's viewer; this view only draws. Tapping it
 /// opens it full screen with pinch zoom.
 struct ApprovalPreviewThumbnail: View {
@@ -28,7 +28,7 @@ struct ApprovalPreviewThumbnail: View {
     }
 }
 
-/// The phone-shaped picture: backdrop (real screen or wireframe), the mark, the label.
+/// The phone-shaped picture: backdrop (real screen or wireframe) and the mark.
 struct ApprovalScreenPicture: View {
     var preview: ApprovalPreview
     var screen: CoreViewerScreen?
@@ -55,19 +55,6 @@ struct ApprovalScreenPicture: View {
         }
         .aspectRatio(CGFloat(preview.aspectRatio), contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: Theme.viewerScreenRadius, style: .continuous))
-        .overlay(alignment: .topLeading) {
-            Text(preview.badge(screen: screen, drawsScreenshot: image != nil))
-                .font(Theme.meta.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .modifier(Bezeled(fill: Theme.raised.opacity(0.94), radius: Theme.radiusChip))
-                .padding(Theme.gapSmall)
-                // Part of the picture: larger text would cover it (full screen it has a line
-                // of its own).
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .accessibilityIdentifier("confirm.preview.badge")
-        }
         .padding(Theme.viewerBezel)
         .background(RoundedRectangle(cornerRadius: Theme.viewerOuterRadius, style: .continuous).fill(Theme.raisedHigh))
         .overlay(

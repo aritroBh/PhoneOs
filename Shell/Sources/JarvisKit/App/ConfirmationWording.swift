@@ -24,6 +24,7 @@ public struct ConfirmationWording: Sendable, Equatable {
     ///   when the sheet has none (then an app Jarvis knows gets its name here).
     public init(_ request: ConfirmRequest, appName: String) {
         let appName = appName == request.app ? KnownApps.name(of: request.app) ?? appName : appName
+        let place = request.app == Self.springboard ? "on the Home Screen" : "in \(appName)"
         if request.category == .firstUse, request.app == Self.springboard,
            let target = Self.homeScreenTarget(in: request.summary) {
             homeScreenTarget = target
@@ -45,7 +46,7 @@ public struct ConfirmationWording: Sendable, Equatable {
             // Jarvis read elsewhere may be used here. A question with a real category of its
             // own (even with a flow row) keeps that category's wording, below.
             homeScreenTarget = nil
-            subtitle = "In \(appName)"
+            subtitle = place.prefix(1).uppercased() + place.dropFirst()
             title = "Let Jarvis use what it read here?"
             chip = "Use of what was read"
         } else if request.verb == .callTool, let tool = ToolWording(request) {
@@ -56,7 +57,7 @@ public struct ConfirmationWording: Sendable, Equatable {
         } else {
             homeScreenTarget = nil
             subtitle = nil
-            title = request.category == .firstUse ? "Let Jarvis act in \(appName)?" : "Go ahead in \(appName)?"
+            title = request.category == .firstUse ? "Let Jarvis act \(place)?" : "Go ahead \(place)?"
             chip = riskCategoryTitle(request.category)
         }
     }
