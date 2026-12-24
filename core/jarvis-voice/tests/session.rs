@@ -623,7 +623,7 @@ fn stop_before_the_task_has_started() {
 #[test]
 fn a_dedicated_wake_engine_opens_listening() {
     let mut v = Voice::new(wake_on());
-    let out = v.send(VoiceEvent::WakeDetected);
+    let out = v.send(VoiceEvent::WakeDetected { sure: true });
     assert_eq!(
         out,
         [
@@ -634,7 +634,7 @@ fn a_dedicated_wake_engine_opens_listening() {
     );
     // Not armed: a late report is stale.
     let mut v = Voice::new(VoiceSettings::default());
-    assert!(v.send(VoiceEvent::WakeDetected).is_empty());
+    assert!(v.send(VoiceEvent::WakeDetected { sure: true }).is_empty());
 }
 
 #[test]

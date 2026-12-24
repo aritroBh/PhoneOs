@@ -1213,6 +1213,20 @@ do {
     // Starting: barge-in listens; the background stops it.
     let background = try scened.step(nowMs: 9_200, event: .sceneChanged(scene: .background))
     check("voice: the background stops the recogniser", background.contains(.stopRecognizer), "\(background)")
+    // Behind another app: the wake word goes on only with the owner's setting for it.
+    let quiet = JarvisVoice(settings: VoiceSettings(wakeWord: true, speakAnswers: .never, confirmPushToTalk: true))
+    let behind = JarvisVoice(settings: VoiceSettings(wakeWord: true, speakAnswers: .never, confirmPushToTalk: true,
+                                                     listenInBackground: true))
+    for each in [quiet, behind] {
+        _ = try each.step(nowMs: 10, event: .tick)
+        _ = try each.step(nowMs: 20, event: .sceneChanged(scene: .background))
+    }
+    let (quietStatus, behindStatus) = (try quiet.status(), try behind.status())
+    check("voice: behind another app the wake word needs the owner's setting",
+          !quietStatus.wakeArmed && behindStatus.wakeArmed, "\(quietStatus) \(behindStatus)")
+    // The engine reports the phrase; the recogniser hears what follows.
+    let detected = try behind.step(nowMs: 30, event: .wakeDetected(sure: true))
+    check("voice: a detection starts the recogniser", detected.contains(.startRecognizer), "\(detected)")
     voice.debugPanicNextStep()
     do {
         _ = try voice.step(nowMs: 9_200, event: .tick)
@@ -1228,6 +1242,29 @@ do {
     }
 } catch {
     check("voice checks", false, "\(error)")
+}
+
+// MARK: - Wake word
+
+do {
+    let wake = try JarvisWake()
+    // The recording of the engine's own tests: "Hey Jarvis" three times.
+    let recording = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("jarvis-wake/tests/sound/said.wav")
+    let sound = try Data(contentsOf: recording).dropFirst(44)
+    var heard: [WakeDetection] = []
+    for start in stride(from: sound.startIndex, to: sound.endIndex, by: 3_200) {
+        heard += try wake.feed(pcm: Data(sound[start..<min(start + 3_200, sound.endIndex)]))
+    }
+    check("wake word: the engine hears the phrase three times, and is sure of it",
+          heard.count == 3 && heard.allSatisfy(\.sure), "\(heard)")
+    try wake.reset()
+    let silence = try wake.feed(pcm: Data(count: 320_000))
+    let work = try wake.work()
+    check("wake word: silence is nothing, and hardly computed",
+          silence.isEmpty && abs(work.heardSeconds - 10) < 0.02, "\(silence) \(work)")
+} catch {
+    check("wake word checks", false, "\(error)")
 }
 
 // MARK: - Local model

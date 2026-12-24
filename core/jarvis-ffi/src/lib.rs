@@ -43,6 +43,9 @@
 //!   (`info`, `warmUp(system:)`, `generate(request:)`, `cancel`), plus
 //!   `localModelsBuiltIn()` and its own error enum `LocalModelError` ([`LocalModel`]; the
 //!   logic is the `jarvis-llm` crate, threads and cancelling in `llm.rs`).
+//! - `JarvisWake()`: the wake phrase in the microphone's sound (`feed(pcm:) throws ->
+//!   [WakeDetection]`, `reset()`, `work()`) ([`JarvisWake`];
+//!   the engine is the `jarvis-wake` crate).
 //! - Free functions: `actionJsonSchema()`, `actionGbnf()`, `systemPrompt()`,
 //!   `coreVersion()`, `parseRunnerTextToScreen(snapshot:)`, `defaultPolicy()`,
 //!   `defaultModelProfile()`, `defaultSessionConfig()`, and for the Live view
@@ -86,6 +89,7 @@ mod skills;
 pub mod types;
 mod viewer;
 mod voice;
+mod wake;
 mod workflows;
 
 pub use error::JarvisError;
@@ -120,6 +124,7 @@ pub use voice::{
     VoiceEffect, VoiceEvent, VoicePhase, VoiceScene, VoiceSettings, VoiceSpeakAnswers, VoiceStatus,
     VoiceTaskEvent, VoiceTaskOrigin, VoiceTimings, VoiceUtteranceKind,
 };
+pub use wake::{JarvisWake, WakeDetection, WakeWork};
 pub use workflows::{
     default_run_limits, resolve_utterance, schedule_is_due, schedule_minutes_since_last,
     schedule_minutes_until_next, weekday_from_index, JarvisWorkflowRun, JarvisWorkflows,

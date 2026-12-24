@@ -103,7 +103,9 @@ fn text(rng: &mut Rng) -> String {
 
 fn event(rng: &mut Rng) -> VoiceEvent {
     match rng.below(16) {
-        0 => VoiceEvent::WakeDetected,
+        0 => VoiceEvent::WakeDetected {
+            sure: rng.below(2) == 0,
+        },
         1 => VoiceEvent::PushToTalk {
             pressed: rng.below(2) == 0,
         },
