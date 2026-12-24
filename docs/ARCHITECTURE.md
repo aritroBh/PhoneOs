@@ -1036,7 +1036,7 @@ The content is the length of a JSON list (4 bytes), the list, and the parts one 
 
 - **Versions.** A part in a later version than this Jarvis reads is left out and named; so is a kind it does not know. A file of a later format is refused with "made by a newer version". `core/jarvis-backup/tests/files` holds a file of every version, with and without a passphrase; they are never rewritten, and the tests of the core and of the shell open them.
 - **Encryption.** The key comes from the passphrase with Argon2id (64 MiB, 3 passes, 1 lane; stored in the file, so a later Jarvis can ask for more), the content is encrypted with ChaCha20-Poly1305, and the header is authenticated with it. Salt and nonce come from 32 fresh bytes of iOS mixed with the content. One key took 257 ms on a 2.1 GHz Xeon; not measured on an iPhone. The passphrase has at least 10 characters and is not only digits, is typed twice and kept nowhere (the core overwrites its copy after use). Without one a file is made only after a warning that says what it means.
-- **Checked from outside.** A separate reader in another language, written from this description, opened both files of version 1.
+- **Checked from outside.** A separate reader in another language, written from this description, opened both files of version 1. The fuzz target `backup` (`core/fuzz`) builds files that a stranger could make and holds a restore to the rules below.
 
 ### A file is somebody else's until the owner says otherwise
 
