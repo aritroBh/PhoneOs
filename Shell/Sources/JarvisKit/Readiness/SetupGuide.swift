@@ -43,13 +43,14 @@ public struct SetupGuide: Sendable, Equatable {
         case .runnerFirst: runnerFirst
         case .runner: runner
         case .runnerAgain: runnerAgain
+        case .runnerBusy: runnerBusy
         case .room: room
         case .installation: installation
         default: nil
         }
     }
 
-    static let all: [SetupGuide] = [runnerFirst, runner, runnerAgain, room, installation]
+    static let all: [SetupGuide] = [runnerFirst, runner, runnerAgain, runnerBusy, room, installation]
 
     private static let whatTheRunnerIs: SetupText =
         "The runner is the second app you installed with Jarvis. iOS lets no app tap in other apps, so the runner does it for Jarvis. It has to be started once after every restart of this iPhone."
@@ -94,6 +95,18 @@ public struct SetupGuide: Sendable, Equatable {
                 Step("If that does not help, install both apps again.", note: "The line Installation in Setup shows how."),
             ]),
             whileItWorks,
+        ]
+    )
+
+    public static let runnerBusy = SetupGuide(
+        title: "Free the runner",
+        intro: "Another app on this iPhone connects to the runner again and again. It gets nothing from the runner, but Jarvis has to wait. Jarvis goes on trying by itself.",
+        parts: [
+            Part(steps: [
+                openSwitcher,
+                Step("Close every app you do not know.", note: "Leave JarvisRunner-Runner open."),
+                Step("Come back to Jarvis.", note: "The line in Setup changes by itself."),
+            ]),
         ]
     )
 
@@ -157,8 +170,10 @@ public struct SetupGuide: Sendable, Equatable {
 
     private static let open = Step("Open the app JarvisRunner-Runner on your Home Screen.")
 
+    private static let openSwitcher = Step("Open the app switcher.", note: "Swipe up from the bottom edge and hold until you see the open apps.")
+
     private static let closeAndOpen = [
-        Step("Open the app switcher.", note: "Swipe up from the bottom edge and hold until you see the open apps."),
+        openSwitcher,
         Step("Swipe JarvisRunner-Runner up to close it."),
         Step("Open it again on your Home Screen."),
     ]

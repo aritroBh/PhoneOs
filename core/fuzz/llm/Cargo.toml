@@ -1,0 +1,56 @@
+[package]
+name = "jarvis-fuzz-llm"
+description = "Fuzz targets for the engine that runs model files (llama.cpp behind core/jarvis-llm)."
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: compiling llama.cpp takes minutes, and only these targets need it.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+jarvis-llm = { path = "../../jarvis-llm", features = ["fuzz"] }
+
+[profile.release]
+debug = 1
+debug-assertions = true
+overflow-checks = true
+
+[[bin]]
+name = "open"
+path = "fuzz_targets/open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "header"
+path = "fuzz_targets/header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "words"
+path = "fuzz_targets/words.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "grammar"
+path = "fuzz_targets/grammar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reply"
+path = "fuzz_targets/reply.rs"
+test = false
+doc = false
+bench = false

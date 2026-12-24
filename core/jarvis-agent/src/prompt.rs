@@ -9,11 +9,12 @@
 //! dropped, then tools, and only then the screen goes below its floor. Rules, notes and the
 //! owner's words (the task, the guidance, answers) are never dropped or cut: words that do not
 //! fit are refused before anything is done with half of them ([`request_problem`],
-//! [`answer_problem`]).
+//! [`answer_problem`]). When the rest of a prompt still leaves no room for the screen (a long
+//! profile, a small window) it is not sent, and the task ends ([`does_not_fit`]).
 
 use jarvis_observe::{estimate_tokens, render};
 use jarvis_proto::{
-    AppInfo, CompactScreen, ModelProfile, QuestionRow, QuestionRowKind, SkillContext,
+    AppInfo, CompactScreen, ModelProfile, ModelRequest, QuestionRow, QuestionRowKind, SkillContext,
 };
 use jarvis_safety::{SCREEN_BLOCK_END, SCREEN_BLOCK_START};
 
@@ -290,6 +291,10 @@ pub(crate) fn divergence_note(reason: &str) -> String {
 pub(crate) const STUCK_HINT: &str =
     "You chose the same action on the same screen 3 times and nothing changed. Try something different, scroll, go back, or use fail.";
 
+/// The same for an action that worked each time and led back to this screen.
+pub(crate) const STUCK_CIRCLE_HINT: &str =
+    "You chose the same action on the same screen 3 times: it works, but you come back here each time without anything new. Check whether the task is already done; else try something different, or use fail.";
+
 /// The same for `wait`, which is allowed more repetitions (a page may still be loading).
 pub(crate) const STUCK_WAIT_HINT: &str =
     "You waited several times and the screen did not change. Waiting longer will not help. Try something different, scroll, go back, or use fail.";
@@ -310,22 +315,45 @@ pub(crate) fn back_note(did: &[String]) -> String {
 /// History result for an executed step (followed by what changed, see `crate::changes`).
 pub(crate) const RESULT_OK: &str = "ok";
 
-/// First note when the same action on the same control keeps working on a changing screen
-/// (see `Session` repeat detection): what was repeated, how often, and what changed since
-/// the first time.
-pub(crate) fn repeat_note(described: &str, times: u32, change: &str) -> String {
+/// The note when one step works again and again without bringing anything new
+/// (`crate::rounds`): what was repeated, how often, and what changed since the first time.
+/// `last`: the second note, before the next one ends the session as stuck.
+pub(crate) fn repeat_note(described: &str, times: usize, change: &str, last: bool) -> String {
+    let next = if last {
+        "If you choose it once more, the task stops as stuck."
+    } else {
+        "Do it again only if the task needs it again; check whether the task is already done."
+    };
+    format!("You did {described} {times} times in a row; since the first time: {change}. {next}")
+}
+
+/// The same for a round of several steps.
+pub(crate) fn round_note(steps: &[&str], times: usize, change: &str, last: bool) -> String {
+    let next = if last {
+        "If you choose one of them once more, the task stops as stuck."
+    } else {
+        "Do them again only if the task needs it again; check whether the task is already done, or try another way."
+    };
     format!(
-        "You did {described} {times} times in a row; since the first time: {change}. Do it \
-         again only if the task needs it again; check whether the task is already done."
+        "You did the same {} steps {times} times over: {}; since the first time: {change}. {next}",
+        steps.len(),
+        steps_list(steps)
     )
 }
 
-/// Second and last note before a repeated action ends the session as stuck.
-pub(crate) fn repeat_final_note(described: &str, times: u32, change: &str) -> String {
-    format!(
-        "You did {described} {times} times in a row; since the first time: {change}. If you \
-         choose it once more, the task stops as stuck."
-    )
+/// The steps of a round, as many as a note has room for.
+pub(crate) fn steps_list(steps: &[&str]) -> String {
+    const SHOWN: usize = 4;
+    let mut list = steps
+        .iter()
+        .take(SHOWN)
+        .copied()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if let Some(more) = steps.len().checked_sub(SHOWN).filter(|n| *n > 0) {
+        list.push_str(&format!(" and {more} more"));
+    }
+    list
 }
 /// Added to a failed typing whose first pieces were typed.
 pub(crate) const RESULT_TYPED_PART: &str =
@@ -857,6 +885,30 @@ pub(crate) fn reply_tokens<'a>(
         .min(model.context_tokens / 4)
         .min(room)
         .max(ACTION_MAX_TOKENS)
+}
+
+/// Why `request` cannot be sent, in words for the owner; `None` when it can. It must fit the
+/// model's window together with its reply, and show at least one control of a screen that has
+/// any: a model that sees none can only waste steps.
+pub(crate) fn does_not_fit(
+    request: &ModelRequest,
+    screen: &CompactScreen,
+    window: u32,
+) -> Option<String> {
+    let needed = [&request.system, &request.user]
+        .iter()
+        .map(|t| estimate_tokens(t))
+        .fold(request.max_tokens, u32::saturating_add);
+    let blind =
+        request.image.is_none() && !screen.elements.is_empty() && last_element(&request.user) == 0;
+    if needed <= window && !blind {
+        return None;
+    }
+    let needed = needed.saturating_add(if blind { MIN_SCREEN_TOKENS } else { 0 });
+    Some(format!(
+        "The task does not fit the model: it needs about {needed} tokens, the model takes \
+         {window}. Choose a model with a larger window, or remove fields from your profile."
+    ))
 }
 
 /// Whether the user part of a prompt lists a tool.
