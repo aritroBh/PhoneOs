@@ -161,6 +161,7 @@ struct SettingsFileTests {
         #expect(refusal.contains("damaged and has been set aside"))
         #expect(refusal.contains("settings.json.\(setAsideName)"))
         #expect(refusal.contains("back to the defaults until you review them"))
+        #expect(refusal.contains("in Control and in Apps"), "it does not say where the rules are")
         #expect(gate.settings == JarvisSettings())
         #expect(!gate.refresh(), "a refresh must not clear the damaged state")
         #expect(gate.refusal != nil)

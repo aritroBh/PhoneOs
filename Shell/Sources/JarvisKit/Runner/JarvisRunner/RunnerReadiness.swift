@@ -15,6 +15,9 @@ public enum RunnerReadiness: Sendable, Equatable {
     /// Something accepts the connection and then says nothing: the runner's process is there
     /// but asleep, or busy for longer than Jarvis waits.
     case silent
+    /// Something accepts every connection and closes it at once: another app keeps the runner
+    /// busy, or holds its port.
+    case busy
     /// Something answers and cannot prove the key: the runner was started again and Jarvis did
     /// not get its new key, or another app holds the port. Nothing it says is used.
     case wrongKey
@@ -36,6 +39,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .neverStarted: "Not started yet"
         case .notRunning: "Not running"
         case .silent: "Not answering"
+        case .busy: "Kept busy"
         case .wrongKey: "Not recognised"
         case .otherBuild: "Another version"
         case .notAllowed: "Stopped by iOS"
@@ -55,6 +59,8 @@ public enum RunnerReadiness: Sendable, Equatable {
             "\(Self.open) on your Home Screen; if it closes again because the iPhone was restarted, run install-on-iphone.sh --start on the Mac or, without one, mount the developer disk image again (docs/INSTALL.md)."
         case .silent:
             "\(Self.open) on your Home Screen once to wake it, then come back to Jarvis."
+        case .busy:
+            "Another app on this iPhone keeps the runner busy: close apps you do not know in the app switcher; Jarvis goes on trying by itself."
         case .wrongKey:
             "\(Self.open) on your Home Screen and tap Open Jarvis there, so that Jarvis gets its new key; if this comes back, install both apps again from the same build."
         case .otherBuild:
@@ -82,6 +88,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .notProvisioned: self = .neverStarted
         case .unreachable: self = .notRunning
         case .timedOut: self = .silent
+        case .turnedAway: self = .busy
         case .unauthenticated: self = .wrongKey
         case .protocolError: self = .otherBuild
         case .runnerFailed(let why): self = why == AutomationPermission.Missing().description ? .notAllowed : .failing(why)
@@ -118,21 +125,19 @@ public struct RunnerWatch: Sendable {
         }
     }
 
-    /// Looks, reports and waits, until the task is cancelled. `skip` is asked before each look
-    /// but the first: while a task runs it uses the runner itself, and more looks would only get
-    /// in its way. The first one is always made. A runner that brought Jarvis to the front takes
-    /// it as the sign that Jarvis has its key; a Jarvis that stays silent is started again
-    /// (`RunnerHost`), and the task with it.
+    /// Looks, reports and waits, until the task is cancelled. `skip` is asked before a look that
+    /// follows one that found the runner: while a task runs it uses the runner itself, and more
+    /// looks would only get in its way. Without such a look nothing is skipped. A runner that
+    /// brought Jarvis to the front takes a look as the sign that Jarvis has its key; a Jarvis
+    /// that stays silent is started again (`RunnerHost`), and the task with it.
     public func run(
         skip: (@Sendable () async -> Bool)? = nil,
         report: @escaping @Sendable (RunnerReadiness) async -> Void
     ) async {
         var last = RunnerReadiness.unknown
-        var first = true
         while !Task.isCancelled {
             var skipped = false
-            if !first, let skip { skipped = await skip() }
-            first = false
+            if last.isReady, let skip { skipped = await skip() }
             if !skipped {
                 let now = await look()
                 // A look that was cut short because the app left the front says nothing.

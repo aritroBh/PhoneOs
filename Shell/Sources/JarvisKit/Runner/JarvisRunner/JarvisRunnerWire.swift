@@ -9,6 +9,9 @@ public enum JarvisRunnerError: Error, Equatable, Sendable, CustomStringConvertib
     case notProvisioned
     /// Nothing answered, or the connection broke.
     case unreachable(String)
+    /// The runner's port took the connection and closed it before the runner had proved the
+    /// key and answered the hello, again and again. Nothing of a request was sent.
+    case turnedAway
     /// Something answered on the runner's port but could not prove the key: another app
     /// may hold the port. Treated as no runner at all; nothing it said is used.
     case unauthenticated
@@ -25,6 +28,8 @@ public enum JarvisRunnerError: Error, Equatable, Sendable, CustomStringConvertib
             "Jarvis's runner has no key on this phone yet (start the Jarvis runner once)"
         case .unreachable(let why):
             "Jarvis's runner is unreachable: \(why)"
+        case .turnedAway:
+            "Jarvis's runner does not get to answer: its port closes every connection at once"
         case .unauthenticated:
             "the program on the runner's port could not prove it is Jarvis's runner; it was ignored"
         case .timedOut(let operation, let after):

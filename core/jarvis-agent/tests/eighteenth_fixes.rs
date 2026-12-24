@@ -325,7 +325,9 @@ fn home_rows_that_are_not_known_apps_ask_under_confirm_nothing() {
             c,
             "Find my code",
             MemoryStore::new(),
-            Phone::still(spotlight()),
+            // The search field shows what is typed (it stayed empty before: that a search
+            // field shows no text now means that nothing arrived, and Return is not pressed).
+            Phone::typing(spotlight()),
             Script::model(&script),
         )
     };
@@ -401,8 +403,15 @@ fn a_partially_approved_return_does_not_type_again() {
     .focused(true)
     .hittable(true)]));
     let mut shown = screens.into_iter();
-    let phone = Phone::new(long_app(0).1, move |c, _| match c {
+    let phone = Phone::new(long_app(0).1, move |c, s| match c {
         RunnerCommand::Wait { .. } => shown.next().map_or(Transition::Stay, Transition::Go),
+        // The search field shows what is typed (it stayed empty before, which now means that
+        // nothing arrived).
+        RunnerCommand::TypeText { .. } => {
+            let mut typed = s.clone();
+            edit_focused(&mut typed, c);
+            Transition::Go(typed)
+        }
         _ => Transition::Stay,
     });
     let field = index_of(

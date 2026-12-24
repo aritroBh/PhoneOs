@@ -17,6 +17,8 @@ import Synchronization
 ///   connects again. A connection idle for `idleRetire` is replaced before use (the server
 ///   closes idle ones). A call whose connection turns out closed is made once more on a
 ///   fresh connection when that is safe (`mayRetry`): never a `perform` that may have left.
+///   A connection that is closed before the hello was answered is made again every
+///   `reconnectPause` for as long as connecting may take: nothing of the call was sent.
 /// - **The stale-screen check happens at the runner.** `perform(_:expect:)` sends the
 ///   command's `expect`; the runner compares it with the app in front next to the gesture
 ///   (`verifiesFrontApp`).
@@ -26,8 +28,8 @@ import Synchronization
 ///   through unchanged.
 public final class JarvisRunnerClient: PhoneRunner {
     public struct Configuration: Sendable {
-        /// Connect, prove the key both ways and exchange hellos (also bounded by the
-        /// call's own deadline).
+        /// Connect, prove the key both ways and exchange hellos, further tries included (also
+        /// bounded by the call's own deadline).
         public var connectTimeout: Duration
         /// A snapshot, lock read, screenshot or front-app read, connecting included: longer
         /// than the server's own deadline (so its error reply arrives first) and shorter
@@ -37,22 +39,17 @@ public final class JarvisRunnerClient: PhoneRunner {
         public var commandTimeout: Duration
         /// A connection unused this long is replaced before the next call.
         public var idleRetire: Duration
-        /// How often a runner that serves another connection is asked again, 40 ms apart. The
-        /// connection this client let go a moment ago holds the slot for a few milliseconds.
-        public var busyTries: Int
 
         public init(
             connectTimeout: Duration = .seconds(5),
             readTimeout: Duration = JarvisRunnerTiming.clientRead,
             commandTimeout: Duration = JarvisRunnerTiming.clientCommand,
-            idleRetire: Duration = JarvisRunnerTiming.clientIdleRetire,
-            busyTries: Int = 10
+            idleRetire: Duration = JarvisRunnerTiming.clientIdleRetire
         ) {
             self.connectTimeout = connectTimeout
             self.readTimeout = readTimeout
             self.commandTimeout = commandTimeout
             self.idleRetire = idleRetire
-            self.busyTries = busyTries
         }
     }
 
@@ -134,11 +131,15 @@ public final class JarvisRunnerClient: PhoneRunner {
         }
     }
 
+    /// Between two connections when the first one was closed before it could be used.
+    static let reconnectPause: Duration = .milliseconds(200)
+
     private let connector: any RunnerConnector
     private let keySource: any RunnerKeySource
     private let random: any RandomSource
     private let configuration: Configuration
     private let clock: @Sendable () -> UInt64
+    private let sleep: @Sendable (Duration) async -> Void
     private let gate = RunnerAsyncGate()
     private let current = Mutex<Connection?>(nil)
 
@@ -149,13 +150,15 @@ public final class JarvisRunnerClient: PhoneRunner {
         keySource: any RunnerKeySource,
         random: any RandomSource,
         configuration: Configuration = Configuration(),
-        clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs
+        clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
+        sleep: (@Sendable (Duration) async -> Void)? = nil
     ) {
         self.connector = connector
         self.keySource = keySource
         self.random = random
         self.configuration = configuration
         self.clock = clock
+        self.sleep = sleep ?? { try? await Task.sleep(for: $0) }
     }
 
     /// The runner checks `expect` next to the gesture, and a front-app read that throws
@@ -248,19 +251,10 @@ public final class JarvisRunnerClient: PhoneRunner {
         let startedMs = clock()
         let notAfterMs = startedMs &+ limit.wholeMilliseconds
         var retried = false
-        var busy = 0
         while true {
             let connection: Connection
             do {
                 connection = try await self.connection(notAfterMs: notAfterMs)
-            } catch let error as ClosedBeforeProof {
-                // The runner serves one connection and closes others at once, and the one this
-                // client let go a moment ago may still hold the slot there. Nothing of the
-                // request has left yet, so it may be asked again, a command too.
-                busy += 1
-                guard busy <= configuration.busyTries else { throw Self.beforeSending(request, JarvisRunnerError.unreachable(error.description)) }
-                try await Task.sleep(for: Self.busyPause)
-                continue
             } catch {
                 throw Self.beforeSending(request, error)
             }
@@ -292,9 +286,6 @@ public final class JarvisRunnerClient: PhoneRunner {
             }
         }
     }
-
-    /// Between two questions to a runner that serves another connection.
-    private static let busyPause: Duration = .milliseconds(40)
 
     /// `error`, met before any byte of `request` was sent: for a command that is worth
     /// knowing (`CommandNotSent`: it certainly did not happen).
@@ -338,28 +329,45 @@ public final class JarvisRunnerClient: PhoneRunner {
             await drop(existing)
         }
         guard let key = try keySource.runnerKey() else { throw JarvisRunnerError.notProvisioned }
+        let startedMs = clock()
+        let untilMs = min(notAfterMs, startedMs &+ configuration.connectTimeout.wholeMilliseconds)
+        let limit = Duration.milliseconds(Int64(clamping: untilMs &- startedMs))
+        // Counted as well: a clock can stand still (a test's does).
+        var triesLeft = limit / Self.reconnectPause
+        while true {
+            do {
+                let made = try await connect(key, untilMs: untilMs, limit: limit)
+                current.withLock { $0 = made }
+                return made
+            } catch JarvisRunnerError.turnedAway where triesLeft > 1 && clock() < untilMs {
+                triesLeft -= 1
+                await sleep(Self.reconnectPause)
+                try Task.checkCancellation()
+            }
+        }
+    }
+
+    /// One try at a connection. `limit`: how long all tries together may take, for the error.
+    private func connect(_ key: Redacted<Data>, untilMs: UInt64, limit: Duration) async throws -> Connection {
         let pending = PendingStream()
         let connector = connector
         let random = random
         let clock = clock
-        let helloNotAfterMs = min(notAfterMs, clock() &+ configuration.connectTimeout.wholeMilliseconds)
-        let made: Connection
+        let left = Duration.milliseconds(Int64(clamping: untilMs &- min(untilMs, clock())))
         do {
-            made = try await IORace<Connection>().run(kind: .observe, timeout: configuration.connectTimeout) {
+            return try await IORace<Connection>().run(kind: .observe, timeout: left) {
                 try await Self.open(connector: connector, key: key, random: random, pending: pending,
-                                    clock: clock, helloNotAfterMs: helloNotAfterMs)
+                                    clock: clock, helloNotAfterMs: untilMs)
             }
         } catch {
             // Closes a stream already made; one made later closes itself (`keep` fails).
             await pending.abandon()?.close()
-            if error is CancellationError || error is ClosedBeforeProof { throw error }
+            if error is CancellationError { throw error }
             if case DriverIOError.timedOut = error {
-                throw JarvisRunnerError.timedOut(operation: "connect", after: configuration.connectTimeout)
+                throw JarvisRunnerError.timedOut(operation: "connect", after: limit)
             }
             throw Self.mapped(error, authenticated: false)
         }
-        current.withLock { $0 = made }
-        return made
     }
 
     /// Connects, proves the key both ways and exchanges hellos.
@@ -371,6 +379,8 @@ public final class JarvisRunnerClient: PhoneRunner {
         clock: @escaping @Sendable () -> UInt64,
         helloNotAfterMs: UInt64
     ) async throws -> Connection {
+        // First of all: a key that is none is no connection that broke.
+        let channel = try JarvisRunnerClientChannel(key: key.reveal(), entropy: random.bytes(count: 32))
         let stream: any RunnerByteStream
         do {
             stream = try await connector.connect()
@@ -378,39 +388,37 @@ public final class JarvisRunnerClient: PhoneRunner {
             throw JarvisRunnerError.unreachable(String(describing: error))
         }
         // The caller may have given up while the connect was under way: then this stream
-        // is nobody's, and it must not keep the runner's only slot.
+        // is nobody's, and it must not keep a place at the runner.
         guard pending.keep(stream) else {
             await stream.close()
             throw CancellationError()
         }
-        let channel = try JarvisRunnerClientChannel(key: key.reveal(), entropy: random.bytes(count: 32))
+        var authenticated = false
         do {
             try await stream.write(try channel.start())
-        } catch is RunnerStreamClosed {
-            throw ClosedBeforeProof()
-        }
-        var authenticated = false
-        while !authenticated {
-            guard let bytes = try await stream.read() else { throw ClosedBeforeProof() }
-            for event in try channel.receive(bytes: bytes) {
-                switch event {
-                case .send(let out): try await stream.write(out)
-                case .authenticated: authenticated = true
-                case .reply: throw JarvisRunnerError.protocolError("a reply before any request")
+            while !authenticated {
+                guard let bytes = try await stream.read() else { throw RunnerStreamClosed() }
+                for event in try channel.receive(bytes: bytes) {
+                    switch event {
+                    case .send(let out): try await stream.write(out)
+                    case .authenticated: authenticated = true
+                    case .reply: throw JarvisRunnerError.protocolError("a reply before any request")
+                    }
                 }
             }
-        }
-        let connection = Connection(stream: stream, channel: channel, nowMs: clock())
-        let hello: RunnerWireReply
-        do {
-            hello = try await connection.exchange(.hello(protocolVersion: runnerProtocolVersion()), notAfterMs: helloNotAfterMs)
+            let connection = Connection(stream: stream, channel: channel, nowMs: clock())
+            let hello = try await connection.exchange(.hello(protocolVersion: runnerProtocolVersion()), notAfterMs: helloNotAfterMs)
+            guard case .hello(let version, _) = hello, version == runnerProtocolVersion() else {
+                throw JarvisRunnerError.protocolError("the runner speaks another protocol version")
+            }
+            return connection
         } catch {
-            throw mapped(error, authenticated: true)
+            if error is CancellationError { throw error }
+            let meaning = mapped(error, authenticated: authenticated)
+            // The connection ended, and nothing that was said on it was wrong.
+            if case .unreachable = meaning { throw JarvisRunnerError.turnedAway }
+            throw meaning
         }
-        guard case .hello(let version, _) = hello, version == runnerProtocolVersion() else {
-            throw JarvisRunnerError.protocolError("the runner speaks another protocol version")
-        }
-        return connection
     }
 
     /// The client's error for anything thrown while talking to the runner. Before the
@@ -434,12 +442,6 @@ public final class JarvisRunnerClient: PhoneRunner {
         if error is RunnerStreamClosed { return .unreachable(String(describing: error)) }
         return .unreachable(CoreErrorMessage(error).message)
     }
-}
-
-/// The other side closed the connection before it proved the key: a runner that serves another
-/// connection does that, and so does any other program on the port that hangs up.
-struct ClosedBeforeProof: Error, CustomStringConvertible {
-    var description: String { "the connection closed before the runner proved the key" }
 }
 
 /// A request found its connection already closed: no byte of it was sent.
