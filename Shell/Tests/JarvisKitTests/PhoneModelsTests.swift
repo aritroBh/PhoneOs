@@ -302,15 +302,15 @@ struct GuidedSchemaTests {
         let names = actions.map { action -> String in
             guard case .object(let properties) = action, properties.count >= 2, properties[0].name == "thought",
                   case .constant(let name) = properties[1].schema else { return "?" }
-            #expect(properties[0].isOptional && !properties[1].isOptional && properties[1].name == "action")
+            // Both are required: a thought that may be left out is one a model need not think.
+            #expect(!properties[0].isOptional && !properties[1].isOptional && properties[1].name == "action")
             return name
         }
         #expect(names.count == 16 && Set(names).count == 16 && !names.contains("?"))
         let tap = try #require(actions.first { "\($0)".contains("constant(\"tap\")") })
         #expect(tap == .object([
-            .init(name: "thought", schema: .text, isOptional: true),
+            .init(name: "thought", schema: .text, isOptional: false),
             .init(name: "action", schema: .constant("tap"), isOptional: false),
-            // Five digits at most, as the parser and the grammar read them.
             .init(name: "element", schema: .integer(minimum: 1, maximum: 99_999), isOptional: false),
         ]))
         // The field is named before the text that goes into it.
