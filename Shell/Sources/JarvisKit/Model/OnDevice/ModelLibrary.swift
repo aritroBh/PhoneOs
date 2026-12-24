@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 
 /// Where one model stands.
 public enum ModelState: Sendable, Equatable {
@@ -133,6 +134,9 @@ public final class ModelLibrary {
     public var isInUse: @MainActor (String) -> Bool = { _ in false }
     /// Gives a loaded model back before its file goes.
     public var letGo: (@MainActor (String) async -> Void)?
+    /// Asks the engine what a file that nobody has measured needs of the memory, on the thread
+    /// it is called on (`LocalModelEngine.memoryNeed`). Asked once, when the owner brings a file.
+    public var memoryNeed: (@Sendable (_ path: String, _ options: LocalModelOptions) throws -> Int64)?
 
     public let files: ModelFiles
     public let catalog: [LocalModelEntry]
@@ -177,8 +181,7 @@ public final class ModelLibrary {
     /// `models.json`.
     struct Index: Codable, Equatable {
         struct Installed: Codable, Equatable {
-            /// As it was when the file was checked: the file is held to this record, also
-            /// after an update of Jarvis changed the catalog.
+            /// As it was when the file was checked: the file is held to this record.
             var entry: LocalModelEntry
             var modifiedNs: Int64
             var isOwnFile: Bool
@@ -692,7 +695,19 @@ public final class ModelLibrary {
         defer { try? FileManager.default.removeItem(at: copy) }
         let id = Self.ownID(read.sha256)
         guard index.installed[id] == nil else { return .success(id) }
-        let entry = Self.ownEntry(id: id, name: Self.shownName(name), sha256: read.sha256, bytes: read.stamp.bytes)
+        var entry = Self.ownEntry(id: id, name: Self.shownName(name), sha256: read.sha256, bytes: read.stamp.bytes)
+        if let memoryNeed {
+            // One the engine cannot run is not kept. (A file that ends Jarvis here, which the
+            // engine does not rule out, is not kept either: the copy goes at the next start.)
+            do {
+                entry.memoryBytes = try await worker.run { [options = entry.engineOptions] _ in try memoryNeed(copy.path, options) }
+            } catch LocalModelError.NotBuiltIn {
+                // Nobody to ask: `ownEntry` has a number for this.
+            } catch {
+                return .failure(ModelUnavailable((error as? LocalModelError)?.wordsAboutNewFile
+                    ?? "Jarvis could not look into this file (\(error))."))
+            }
+        }
         guard store(copy, read.stamp, as: entry, isOwnFile: true) else {
             return .failure(ModelUnavailable("The file could not be stored on this phone."))
         }
@@ -710,7 +725,7 @@ public final class ModelLibrary {
             url: nil, bytes: bytes, sha256: sha256, licence: nil, licenceURL: nil, template: .fromFile,
             // The window of the evaluation, like the catalog's models.
             contextTokens: 4_096,
-            // Nobody knows before it is loaded: as much as the hungriest of the catalog's.
+            // Until the engine has been asked: as much as the hungriest of the catalog's.
             memoryBytes: LocalModelCatalog.standard.map(\.memoryBytes).max() ?? 0
         )
     }
@@ -729,8 +744,17 @@ public final class ModelLibrary {
     /// What a task needs to open `id`; nil when it is not installed.
     public func usable(_ id: String) -> UsableModel? {
         guard problem == nil, let installed = index.installed[id] else { return nil }
-        return UsableModel(entry: installed.entry, isOwnFile: installed.isOwnFile, file: files.model(id),
+        return UsableModel(entry: entry(of: installed), isOwnFile: installed.isOwnFile, file: files.model(id),
                            modifiedNs: installed.modifiedNs)
+    }
+
+    /// What is known about an installed file: what the catalog says now, as long as it is about
+    /// this very file (an update of Jarvis can know more about it), otherwise the record.
+    private func entry(of installed: Index.Installed) -> LocalModelEntry {
+        let record = installed.entry
+        guard !installed.isOwnFile, let now = catalog.first(where: { $0.id == record.id }),
+              now.sha256 == record.sha256, now.bytes == record.bytes else { return record }
+        return now
     }
 
     /// The file of `id` turned out to be another than the recorded one: it is deleted.
@@ -817,11 +841,7 @@ public final class ModelLibrary {
         guard let limit = memory.limitBytes() else { return nil }
         let room = ModelMemory.room(under: limit)
         guard room < entry.memoryBytes else { return nil }
-        let why = "It needs \(ModelSize.words(entry.memoryBytes)) of memory, and iOS leaves Jarvis \(ModelSize.words(room)) for a model."
-        // Both ways of docs/INSTALL.md sign Jarvis with the right to more memory; other tools
-        // drop it.
-        guard ModelMemory.room(under: ModelMemory.mostCounted) >= entry.memoryBytes else { return why }
-        return why + " Installed with Xcode or iloader, Jarvis gets more, and it would fit."
+        return "It needs \(ModelSize.words(entry.memoryBytes)) of memory, and iOS leaves Jarvis \(ModelSize.words(room)) for a model."
     }
 
     private func writeIndex() throws {
@@ -852,8 +872,7 @@ public final class ModelLibrary {
         var rows = catalog.map { entry in
             let download = index.downloads[entry.id]
             let waits = download?.paused == false && !checking.contains(entry.id) ? download.flatMap(wait(of:)) : nil
-            // An installed file keeps its own record, also when the catalog moved on.
-            let shown = index.installed[entry.id]?.entry ?? entry
+            let shown = index.installed[entry.id].map(self.entry(of:)) ?? entry
             return ModelItem(entry: shown, isOwnFile: false, state: state(of: entry.id),
                              arrivedBytes: download == nil ? 0 : arrived[entry.id] ?? 0, waitsFor: waits, obstacle: obstacle(to: shown))
         }
