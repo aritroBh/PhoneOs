@@ -58,7 +58,8 @@ struct LiveScreenView: View {
             }
             .padding(.horizontal, 6)
 
-            let paused = isPaused(settleTick)
+            // Also when a picture is ready (`images`).
+            let paused = isPaused(settleTick &+ images.ready)
             TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
                 // A paused schedule may hand an old date: draw the present.
                 let now = paused ? Self.now() : context.date.timeIntervalSinceReferenceDate
@@ -359,7 +360,7 @@ private struct PhoneScreen: View {
             .foregroundStyle(Theme.textTertiary)
             .position(x: content.midX, y: content.midY)
         } else if let elements = screen?.elements, !elements.isEmpty {
-            WireframeCanvas(elements: elements, scene: scene)
+            WireframeCanvas(elements: elements, placement: scene.placement).equatable()
             if screen?.info.fromText == true {
                 // The runner's text format is forgeable by on-screen text: say where the
                 // layout came from.
@@ -456,14 +457,20 @@ private struct PhoneScreen: View {
 
 /// The wireframe backdrop: one rounded rectangle per shown element, tinted by kind, with its
 /// label when there is room.
-private struct WireframeCanvas: View {
-    var elements: [CoreViewerElement]
-    var scene: CoreLiveScene
+///
+/// The cursor moves over it at every display frame; the outline is the same for as long as the
+/// screen is, and with some hundred texts it is the expensive part. So it is drawn again only when
+/// another screen is shown or the view has another size.
+private struct WireframeCanvas: View, Equatable {
+    let elements: [CoreViewerElement]
+    let placement: ScreenPlacement
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.placement == b.placement && a.elements == b.elements }
 
     var body: some View {
         Canvas { context, _ in
             for element in elements {
-                guard let mapped = scene.viewRect(element.frame) else { continue }
+                guard let mapped = placement.viewRect(element.frame) else { continue }
                 let rect = mapped.cgRect
                 guard rect.width >= 1, rect.height >= 1 else { continue }
                 let style = WireframeStyle(kind: element.kind)
@@ -596,24 +603,53 @@ private struct CaptionPill: View {
     }
 }
 
-/// The decoded image of the frame being shown (decoding once per frame key, not per
-/// animation frame). A frame that is no longer in the store is not shown.
+/// The decoded image of the frame being shown: decoded once per frame key, away from the main
+/// thread (a picture of the whole screen takes longer than several display frames) and at the
+/// size it is drawn at, which takes a quarter of the memory. Until the new picture is ready the
+/// one before stays. A frame that is no longer in the store is not shown.
 @MainActor
+@Observable
 final class FrameImageCache {
-    private var key: ViewerFrameKey?
-    private var cached: UIImage?
+    /// Counts the pictures that became ready: who reads it is drawn again then.
+    private(set) var ready = 0
+    @ObservationIgnored private var shown: (key: ViewerFrameKey, image: UIImage)?
+    /// The frame asked for last.
+    @ObservationIgnored private var wanted: ViewerFrameKey?
+
+    /// Pixels the longer side is drawn at, at most: `Theme.viewerMaxHeight` at three pixels a
+    /// point.
+    private static let longestSide = Theme.viewerMaxHeight * 3
 
     func image(for key: ViewerFrameKey?, in store: ViewerFrameStore) -> UIImage? {
         guard let key, let frame = store.frame(for: key) else {
-            self.key = nil
-            cached = nil
+            wanted = nil
+            shown = nil
             return nil
         }
-        if key != self.key {
-            self.key = key
-            cached = UIImage(data: frame.data)
+        if wanted != key {
+            wanted = key
+            decode(frame.data, for: key, in: store)
         }
-        return cached
+        guard let shown, store.frame(for: shown.key) != nil else { return nil }
+        return shown.image
+    }
+
+    private func decode(_ data: Data, for key: ViewerFrameKey, in store: ViewerFrameStore) {
+        Task {
+            let image = await Self.decoded(data)
+            // Another one is wanted by now, or this one may not be shown any more.
+            guard wanted == key else { return }
+            shown = image.flatMap { store.frame(for: key) == nil ? nil : (key, $0) }
+            ready &+= 1
+        }
+    }
+
+    private nonisolated static func decoded(_ data: Data) async -> UIImage? {
+        guard let image = UIImage(data: data) else { return nil }
+        let longest = max(image.size.width, image.size.height)
+        guard longest > 0 else { return nil }
+        let scale = min(1, await longestSide / longest)
+        return await image.byPreparingThumbnail(ofSize: CGSize(width: image.size.width * scale, height: image.size.height * scale))
     }
 }
 

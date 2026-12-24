@@ -516,7 +516,7 @@ struct RemoteAuditView: View {
                     Text("Nothing yet.").font(Theme.body).foregroundStyle(Theme.textSecondary)
                         .accessibilityIdentifier("remote.audit.empty")
                 } else {
-                    VStack(spacing: 0) {
+                    LongList(count: model.remoteAudit.count) {
                         ForEach(Array(model.remoteAudit.enumerated()), id: \.element.id) { index, record in
                             if index > 0 { Divider().overlay(Theme.bezel) }
                             row(record).accessibilityIdentifier("remote.audit.row.\(index)")

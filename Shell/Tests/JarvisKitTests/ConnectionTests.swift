@@ -171,14 +171,52 @@ struct ConnectionTests {
         }
     }
 
+    @Test("the owner sees every alarm of Jarvis's that iOS still has, and can cancel each")
+    func alarms() async throws {
+        let kit = NativeKit(settings: ConnectionSettings(on: [.alarms]))
+        #expect(await kit.toolkit.alarmsSet().isEmpty)
+        _ = await kit.said("alarm_set", ["time": "2026-12-25T07:00", "title": "Gym", "repeats": "weekdays"])
+        _ = await kit.said("timer_set", ["length": "00:10:00", "title": "Tea"])
+        // One the list does not know, as after a damaged file.
+        let stray = UUID()
+        try await kit.phone.schedule(id: stray, title: "?", when: .weekly(hour: 6, minute: 0, weekdays: [1]))
+        let set = await kit.toolkit.alarmsSet()
+        #expect(set.map(\.title) == ["Tea", "Gym", nil])
+        #expect(set.map(\.isTimer) == [true, false, false])
+        #expect(set.map(\.days) == [nil, "Monday to Friday", nil])
+        #expect(set.map(\.next) == [kit.date("2026-12-24T20:23"), kit.date("2026-12-25T07:00"), nil])
+        for alarm in set { #expect(await kit.toolkit.cancelAlarm(alarm.id) == nil) }
+        #expect(kit.phone.now.alarms.isEmpty)
+        #expect(await kit.toolkit.alarmsSet().isEmpty)
+        // Without the permission nothing is read, and nothing is said to be there.
+        kit.phone.change { $0.permissions[.alarms] = .denied }
+        #expect(await kit.toolkit.alarmsSet().isEmpty)
+        kit.phone.change { $0.failure = "the alarm service is gone" }
+        #expect(await kit.toolkit.cancelAlarm(stray) == "It could not be cancelled: the alarm service is gone")
+    }
+
+    @Test("a demo task can call any tool with any arguments")
+    func demoCall() async throws {
+        let (phone, result, _, _) = try await run("Call timer_set: length=00:10:00; title=Tea", on: [.alarms])
+        #expect(result.outcome.status == .success, "\(result.outcome.summary)")
+        #expect(phone.now.alarmTitles.values.map { $0 } == ["Tea"])
+        let (_, place, _, _) = try await run("Call location_now: coordinates=true", on: [.location])
+        #expect(place.outcome.summary.contains("37.33182, -122.03118"), "\(place.outcome.summary)")
+        let (_, none, asked, _) = try await run("Call nothing", on: [])
+        #expect(none.outcome.status == .failed && asked.isEmpty)
+    }
+
     @Test("the demo after some use shows a permission that was taken away and one that has run out")
     func demo() async {
-        let toolkit = NativeToolsDemo.toolkit(alarms: URL(fileURLWithPath: "/dev/null"), used: true)
+        let book = FileManager.default.temporaryDirectory.appendingPathComponent("demo-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: book) }
+        let toolkit = NativeToolsDemo.toolkit(alarms: book, used: true)
         let settings = NativeToolsDemo.connections
         #expect(settings.shortcuts.count == 2 && settings.shortcuts.allSatisfy { $0.problem == nil })
         var offered: Set<ConnectionGroup> = []
         for group in ConnectionGroup.allCases where await toolkit.isOffered(group, in: settings) { offered.insert(group) }
-        #expect(offered == [.calendar, .contacts, .shortcuts])
+        #expect(offered == [.calendar, .contacts, .alarms, .shortcuts])
+        #expect(await toolkit.alarmsSet().map(\.title) == ["Gym"])
         // The fresh one has asked for nothing.
         let fresh = NativeToolsDemo.toolkit(alarms: URL(fileURLWithPath: "/dev/null"))
         #expect(await fresh.ports.permissions.state(of: .calendar) == .notAsked)
