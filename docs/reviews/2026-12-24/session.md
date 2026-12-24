@@ -8,7 +8,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | RUN-2 | high | A command that was carried out but answered too late is recorded as failed: the routine learned from it leaves that step out, and a sent message is reported as not sent | fixed in `f5f5572`; the look after it, the question before a second send and tools in `da2b4cd` |
 | RUN-3 | high | `wait` counts as "something worked": after a declined purchase or a failed step the task still ends as Success, and the incomplete routine is learned | fixed in `da2b4cd` |
 | RUN-4 | high | A session in which the owner declined a step still teaches a routine under the same words: the next request "succeeds" without doing anything | reported |
-| RUN-5 | medium | The stuck counter runs over the whole task: a task with three equal rounds fails after two | in work (the run) |
+| RUN-5 | medium | The stuck counter runs over the whole task: a task with three equal rounds fails after two | fixed in `c2fe6eba`, circles of several steps too |
 | RUN-6 | medium | Text that a field formats by itself (phone number, card, date, amount) is deleted, typed again and reported as failed, although the entry is right | fixed in `22ded05` |
 | RUN-7 | medium | The correction of a mistyped text deletes characters the owner wrote | fixed in `22ded05` |
 | RUN-8 | medium | When pressing Return fails after the typing, the model is not told that the text is already in the field; repeating the step sends the text twice in one message | fixed: the message and the Return that did nothing in `da2b4cd`, the second typing in `22ded05` |
