@@ -18,6 +18,7 @@ mod layout;
 mod lookup;
 mod render;
 mod runner_text;
+mod yields;
 
 pub use compact::{compact, compact_view, CompactView};
 pub use diff::{diff, screen_hash, ScreenDiff};
