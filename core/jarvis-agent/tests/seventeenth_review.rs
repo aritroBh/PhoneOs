@@ -584,7 +584,8 @@ fn probe17_one_tool_reaching_many_places_is_one_context() {
                     _ => "balance 4210.17".into(),
                 },
                 error: None,
-            }
+                unanswered: false,
+}
         }),
     );
     assert!(

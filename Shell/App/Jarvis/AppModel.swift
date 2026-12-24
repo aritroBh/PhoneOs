@@ -131,6 +131,7 @@ final class AppModel: ObservableObject {
             } catch {
                 setupError = SettingsGate.unsavedMessage(error)
             }
+            update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
             refreshAppDirectory()
             if settings.liveActivity != oldValue.liveActivity || settings.liveActivityAppName != oldValue.liveActivityAppName {
                 background.settingsChanged()
@@ -138,9 +139,14 @@ final class AppModel: ObservableObject {
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
             modelSettingsChanged(from: oldValue)
             if settings.connections != oldValue.connections { Task { await readToolSpecs() } }
+            // The tiles speak of who was asked; nobody has asked the new runner or server yet.
+            if settings.runnerKind != oldValue.runnerKind || settings.runnerBaseURL != oldValue.runnerBaseURL { runnerStatus = .unknown }
+            if settings.modelBaseURL != oldValue.modelBaseURL, !modelIsOnThisPhone { modelStatus = .unknown }
             if settings.runnerKind != oldValue.runnerKind { watchRunner(appIsActive) }
         }
     }
+    /// Why the last change of the rules is not saved. Stands beside them until it is.
+    private(set) var rulesUnsaved: String?
     /// Why the owner's rules cannot be used yet (tasks are refused with these words).
     private(set) var settingsProblem: String?
     /// The rules file was damaged and set aside: tasks wait for "I have reviewed my rules".
@@ -248,7 +254,7 @@ final class AppModel: ObservableObject {
     var chosenModelName = ""
     /// "Try it", while it runs.
     @ObservationIgnored var modelTrial: Task<Void, Never>?
-    @ObservationIgnored var memoryWarningObserver: NSObjectProtocol?
+    @ObservationIgnored var modelObservers: [any NSObjectProtocol] = []
 
     // Backups (AppModel+Backup.swift)
     @ObservationIgnored private(set) lazy var backups = BackupService(
@@ -516,7 +522,7 @@ final class AppModel: ObservableObject {
         }
         self.coreDeniedApps = (try? defaultPolicy().deniedApps) ?? []
         refreshAppDirectory()
-        if let offers = Self.demoTasks(launch) { suggestions = AskSuggestion.make(offers, routines: []) }
+        if let offers = Self.demoTasks(launch) { suggestions = AskSuggestion.make(offers, routines: [], memoryJSON: "") }
         // `center` first: it puts what an earlier launch did not live to finish into the history.
         center.observe { [weak self] event in self?.taskEvent(event) }
         // The history: read now, shown by the first `refresh`.
@@ -554,7 +560,10 @@ final class AppModel: ObservableObject {
             settings.remoteControlEnabled = true
         }
         if launch.gallery.demoPictures { settings.liveViewScreenshots = true }
-        if settings.remoteControlEnabled { remote.setEnabled(true) }
+        if settings.remoteControlEnabled {
+            // (A device seeded for a UI test pairs at once.)
+            if launch.seedRemoteDevice { remote.setEnabled(true) } else { startRemoteControl() }
+        }
         if let runnerKeyProblem { setupError = runnerKeyProblem }
         if launch.playground && launch.seedRemoteDevice { seedRemoteDevice() }
         refreshNotificationAccess()
@@ -604,8 +613,10 @@ final class AppModel: ObservableObject {
             askedText = trimmed
             update(\.isRunning, to: center.isBusy)
         case .askArguments(let candidate):
+            askedText = trimmed
             skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
         case .choose(let workflows, let candidates):
+            askedText = trimmed
             skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
         case .refused(let why):
             setupError = why
@@ -641,6 +652,8 @@ final class AppModel: ObservableObject {
 
     /// Closes the sheet; the start happens in `skillSheetDismissed`.
     private func finishChoice(_ start: PendingStart) {
+        // A second tap while the sheet is still leaving: the first one counts.
+        guard pendingStart == nil else { return }
         pendingStart = start
         if skillChoice == nil {
             skillSheetDismissed()
@@ -649,14 +662,21 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The sheet is gone (chosen, or swiped away: then nothing runs).
+    /// The sheet is gone (chosen, or swiped away: then nothing runs). Words from Ask that
+    /// started nothing go back to where they were typed.
     func skillSheetDismissed() {
-        guard let start = pendingStart else { return }
+        // The chooser made way for the values sheet.
+        guard skillChoice == nil else { return }
+        let start = pendingStart
         pendingStart = nil
-        switch start {
-        case .task(let text, let skill): startRun(text, skill: skill)
-        case .workflow(let id): startWorkflow(id)
+        let started = switch start {
+        case .task(let text, let skill)?: startRun(text, skill: skill) != nil
+        case .workflow(let id)?: startWorkflow(id) == nil
+        case nil: false
         }
+        guard !started else { return }
+        if let words = askedText { unstartedText = words }
+        askedText = nil
     }
 
     /// Values entered for a skill. Returns the core's reason when it refuses them.
@@ -679,9 +699,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// "Run now" on a skill's page: asks for its parameters first when it has any.
+    /// "Run now" on a skill's page: asks for its parameters first when it has any. Returns why
+    /// it cannot start (the owner's rules cannot be read, something else runs, no model).
     func runNow(_ skill: Skill) -> String? {
-        guard !center.isBusy else { return TaskCenter.Refusal.busy.description }
+        if let refusal = center.workflowRefusal ?? center.modelRefusal { return refusal.description }
         if !skill.params.isEmpty {
             skillChoice = .arguments(task: nil, candidate: nil, skill: skill, params: skill.params)
             return nil
@@ -875,7 +896,7 @@ final class AppModel: ObservableObject {
             lastTask = session.text
             lastSkill = session.skill
             resetRun(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
-                                 heardByVoice: session.origin.isVoice),
+                                 heardByVoice: session.origin.isVoice, requestedBy: session.origin.remoteDeviceName),
                      framesEnabled: settings.liveViewScreenshots)
             if session.origin.workflow == nil { showingRun = true }
         case .session(_, let runEvent):
@@ -1157,6 +1178,17 @@ final class AppModel: ObservableObject {
 
     // MARK: - Remote control
 
+    /// At launch, when it is on. It reads its devices from the Keychain and lists the skills and
+    /// workflows, which are being read: it waits for them away from the main thread, and Ask is
+    /// drawn meanwhile. (`reloadSettings` may be quicker.)
+    private func startRemoteControl() {
+        Task { [weak self, stores] in
+            await Task.detached(priority: .userInitiated) { _ = stores.value }.value
+            guard let self, self.settings.remoteControlEnabled, !self.remote.isOn else { return }
+            self.remote.setEnabled(true)
+        }
+    }
+
     private func mirrorRemote() {
         // While remote control is on this runs every second.
         guard isVisible else { return }
@@ -1370,6 +1402,15 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// QA: the device of `seedRemoteDevice` starts a task.
+    func seededDeviceStarts(_ text: String) {
+        do {
+            try seededRemote?.send(.startTask(text: text))
+        } catch {
+            remoteError = "The QA device could not start a task: \(error)"
+        }
+    }
+
     /// QA: pairs "Test Mac" in-process over the in-memory transport and confirms it, as the
     /// owner would after comparing the check strings (playground only; the confirm step's
     /// own UI test confirms through the Remote control screen instead).
@@ -1405,7 +1446,8 @@ final class AppModel: ObservableObject {
 
     var appAccess: [AppAccess] { appDirectory.apps }
 
-    var skillAppChoices: [AppAccess] { appAccess.filter(\.screen) }
+    /// The apps a skill's form lists; `named`: those the skill names.
+    func skillAppChoices(_ named: [String]) -> [AppAccess] { AppAccess.forSkill(appAccess, naming: named) }
 
     func name(ofApp bundleId: String) -> String { appDirectory.name(of: bundleId) }
 
@@ -1470,6 +1512,8 @@ final class AppModel: ObservableObject {
         appIsActive = active
         if active {
             reloadSettings()
+            settingsGate.saveAgain()
+            update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
             away.appReturnedToForeground()
             checkSchedules()
             // An NWListener often fails while the app is suspended: listen again.
@@ -1659,9 +1703,13 @@ final class AppModel: ObservableObject {
             update(\.runnerStatus, to: .unknown)
             return .unknown
         }
-        let status = await ConnectionProbe().runner(settings.runnerBaseURL)
-        update(\.runnerStatus, to: status)
-        return status.isReachable ? .ready : .notRunning
+        // An answer that comes after the owner chose another runner or typed another address is
+        // not about that one.
+        let asked = settings.runnerBaseURL
+        let found = await ConnectionProbe().runner(asked)
+        guard settings.runnerKind != .jarvis, settings.runnerBaseURL == asked else { return .unknown }
+        update(\.runnerStatus, to: found)
+        return found.isReachable ? .ready : .notRunning
     }
 
     /// One look at the model the owner chose: one on this phone is looked up, a server is asked
@@ -1670,9 +1718,12 @@ final class AppModel: ObservableObject {
     @discardableResult
     func lookAtModelStatus() async -> ConnectionStatus {
         let mayAsk = settings.modelBackend != .openAICompatible || mayLook(at: settings.modelBaseURL)
-        let status = mayAsk ? await modelConnection(ConnectionProbe()) : .unknown
-        update(\.modelStatus, to: status)
-        return status
+        // As with the runner: an answer about the server before a change is dropped.
+        let asked = settings
+        let found = mayAsk ? await modelConnection(ConnectionProbe()) : .unknown
+        if settings.modelBackend == asked.modelBackend, settings.onDeviceModel == asked.onDeviceModel,
+           settings.modelBaseURL == asked.modelBaseURL { update(\.modelStatus, to: found) }
+        return modelStatus
     }
 
     /// One look is one cheap authenticated request: the runner proved the key and answered.

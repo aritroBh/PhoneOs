@@ -45,6 +45,29 @@ def section(value, key):
     return part if isinstance(part, dict) else {}
 
 
+# Xcode 27 writes these values twice: in the three old sections, which Apple's release notes say
+# will go, and below `properties`. Four of the new places are known (another project compared both on
+# Xcode 27.2 and 27.3); any other value is looked for by the name it had.
+NEW_PLACES = {"udid": ("hardware", "udid"), "deviceType": ("hardware", "productFamily"), "reality": ("hardware", "fidelity"),
+              "tunnelState": ("connection", "state")}
+
+
+def known(device, old_section, name):
+    """What the Mac says about a device under this name, in the old section or the new one."""
+    if name in section(device, old_section):
+        return section(device, old_section)[name]
+    properties = section(device, "properties")
+    if name in NEW_PLACES:
+        part, new_name = NEW_PLACES[name]
+        return section(properties, part).get(new_name)
+    places = [properties]
+    for place in places:
+        if name in place:
+            return place[name]
+        places += [p for p in place.values() if isinstance(p, dict)]
+    return None
+
+
 def phones(path):
     """The iPhones in `devicectl list devices --json-output`. State: `ready` (paired and within
     reach), `unpaired` (within reach, this Mac is not trusted yet), `away` (known, not connected).
@@ -52,20 +75,21 @@ def phones(path):
     with open(path, encoding="utf-8") as f:
         devices = section(json.load(f), "result").get("devices")
     for device in devices if isinstance(devices, list) else []:
-        hardware, props = section(device, "hardwareProperties"), section(device, "deviceProperties")
-        link = section(device, "connectionProperties")
-        if hardware.get("platform") != "iOS" or hardware.get("deviceType") != "iPhone" or not hardware.get("udid"):
+        udid = known(device, "hardwareProperties", "udid")
+        if known(device, "hardwareProperties", "platform") not in ("iOS", None) or known(device, "hardwareProperties", "deviceType") != "iPhone" or not udid:
             continue
-        if hardware.get("reality", "physical") != "physical":
+        # Xcode 27.2 was seen to leave this out for a real iPhone.
+        if known(device, "hardwareProperties", "reality") not in ("physical", None):
             continue
-        if link.get("tunnelState") == "unavailable":
+        if known(device, "connectionProperties", "tunnelState") == "unavailable":
             state = "away"
-        elif link.get("pairingState", "paired") != "paired":
+        elif known(device, "connectionProperties", "pairingState") not in ("paired", None):
             state = "unpaired"
         else:
             state = "ready"
-        line(state, hardware["udid"], props.get("name") or hardware.get("marketingName"),
-             props.get("osVersionNumber"), props.get("developerModeStatus"), "wifi" if link.get("transportType") == "localNetwork" else "cable")
+        line(state, udid, known(device, "deviceProperties", "name") or known(device, "hardwareProperties", "marketingName"),
+             known(device, "deviceProperties", "osVersionNumber"), known(device, "deviceProperties", "developerModeStatus"),
+             "wifi" if known(device, "connectionProperties", "transportType") == "localNetwork" else "cable")
 
 
 def processes(path):

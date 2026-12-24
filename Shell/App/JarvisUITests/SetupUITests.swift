@@ -102,11 +102,12 @@ final class SetupUITests: QATestCase {
         require(start, "the first task's button", in: app)
         start.tap()
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use question", timeout: 20, in: app)
+        requireEnabled(approve, "the first-use question", timeout: 20, in: app)
         approve.tap()
         require(app.staticTexts["run.status"], "the result of the first task", timeout: 30, in: app)
         XCTAssertEqual(app.staticTexts["run.status"].label, "Done")
         XCTAssertTrue(element("run.live", in: app).exists, "no Live view to watch the cursor in")
+        requireEnabled(app.buttons["run.newTask"], "New task", in: app)
         app.buttons["run.newTask"].tap()
 
         expect("firstRun.result", says: "It works", in: app)

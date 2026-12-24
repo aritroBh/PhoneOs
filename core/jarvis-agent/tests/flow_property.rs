@@ -1060,6 +1060,7 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
                     ok: true,
                     output: "result".into(),
                     error: None,
+                    unanswered: false,
                 })
             }
             Effect::Confirm(req) => {

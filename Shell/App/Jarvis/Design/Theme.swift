@@ -77,6 +77,8 @@ enum Theme {
     static let heroTile: CGFloat = 56
     static let appMiniTile: CGFloat = 24
     static let filterHeight: CGFloat = 36
+    /// A button at the end of a bar ("Stop"), as wide as its word at the normal text size needs.
+    static let barButtonWidth: CGFloat = 104
     static let dot: CGFloat = 8
 
     // MARK: Icon size roles (Astryx iconography), at the normal text size
@@ -146,6 +148,10 @@ enum Theme {
     static let fast = Animation.easeOut(duration: 0.125)
     static let medium = Animation.easeOut(duration: 0.3)
     static let pulsePeriod: Double = 1.4
+    /// How long `strayTapGuard` holds a new control back. iOS takes two taps for one double tap
+    /// when they are about 0.35 s apart; twice that also covers a slower second tap, and a
+    /// finger that was already on its way.
+    static let strayTapWait: Double = 0.7
 }
 
 /// `withAnimation`, without the movement when the owner turned on Reduce Motion.

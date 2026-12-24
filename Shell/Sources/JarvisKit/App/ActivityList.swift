@@ -1,7 +1,7 @@
 import Foundation
 
-/// The past tasks as Activity lists them: by day, newest first, a workflow's sessions with the
-/// workflow. Made once when the history changed, so drawing and scrolling the list looks
+/// The past tasks as Activity lists them: by day, newest first, what a workflow's steps did with
+/// the workflow. Made once when the history changed, so drawing and scrolling the list looks
 /// nothing up, sorts nothing and formats only the days on the screen.
 public struct ActivityList: Sendable, Equatable {
     /// A task, or a workflow run with its sessions.
@@ -58,14 +58,19 @@ public struct ActivityList: Sendable, Equatable {
     /// entry is, also when an entry stands out of order (a clock that was wrong, a task cut off
     /// by a restart).
     public init(_ history: [TaskRecord], calendar: Calendar = .current) {
-        let sessions = Dictionary(history.lazy.filter(\.isWorkflowSession).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // By the run they belong to, not by the names in its entry: the entry of a run that Jarvis
+        // did not live to finish names none.
+        let sessions = Dictionary(grouping: history.lazy.filter(\.isWorkflowSession), by: { $0.workflowRunId ?? "" })
+        let runs = Set(history.lazy.filter { $0.isWorkflow == true }.map(\.id))
         var days: [Day] = []
         var places: [Date: Int] = [:]
         // The day of the entry before: nearly always the next one's too, and telling that takes
         // two comparisons where the calendar takes microseconds.
         var current: (range: DateInterval, place: Int)?
-        for record in history where !record.isWorkflowSession {
-            let row = Row(record: record, sessions: (record.sessionIds ?? []).compactMap { sessions[$0] })
+        for record in history {
+            // Without its run's entry a session stands on its own: nothing Jarvis did is left out.
+            if record.isWorkflowSession, let run = record.workflowRunId, runs.contains(run) { continue }
+            let row = Row(record: record, sessions: record.isWorkflow == true ? Self.inOrder(sessions[record.id] ?? [], of: record) : [])
             if let day = current, day.range.start <= record.finishedAt, record.finishedAt < day.range.end {
                 days[day.place].rows.append(row)
                 continue
@@ -81,5 +86,14 @@ public struct ActivityList: Sendable, Equatable {
             current = (range, place)
         }
         self.days = days
+    }
+
+    /// The sessions of `run` as they ran: in the order its entry names them, then those it does
+    /// not name, oldest first.
+    private static func inOrder(_ sessions: [TaskRecord], of run: TaskRecord) -> [TaskRecord] {
+        guard sessions.count > 1 else { return sessions }
+        let names = run.sessionIds ?? []
+        let named = names.compactMap { id in sessions.first { $0.id == id } }
+        return named + sessions.reversed().filter { !names.contains($0.id) }
     }
 }

@@ -91,15 +91,24 @@ fn shop() -> Screen {
 }
 
 fn notes() -> Screen {
+    notes_with(None)
+}
+
+/// Notes whose body holds `body`.
+fn notes_with(body: Option<&str>) -> Screen {
+    let mut field = UiNode::new(Role::TextField, rect(16.0, 160.0, 361.0, 40.0))
+        .with_label("Body")
+        .hittable(true);
+    if let Some(body) = body {
+        field = field.with_value(body);
+    }
     scr(
         NOTES,
         "Notes",
         vec![
             text("Groceries", rect(16.0, 60.0, 200.0, 30.0)),
             node(Role::Button, "New note", rect(16.0, 100.0, 120.0, 40.0)),
-            UiNode::new(Role::TextField, rect(16.0, 160.0, 361.0, 40.0))
-                .with_label("Body")
-                .hittable(true),
+            field,
         ],
     )
 }
@@ -168,7 +177,9 @@ fn cfg() -> jarvis_proto::SessionConfig {
     c
 }
 
-/// Messages, whose link opens Shop; every app launches from the table.
+/// Messages, whose link opens Shop; every app launches from the table; what is typed in
+/// Notes is in its body (a task whose steps all changed nothing is no success any more: a
+/// wait used to count as one, review finding RUN-3).
 fn phone(start: Screen) -> Phone {
     Phone::new(start, |cmd, s| {
         if taps(cmd, s, "shop.example/daily") {
@@ -177,6 +188,9 @@ fn phone(start: Screen) -> Phone {
         match cmd {
             RunnerCommand::LaunchApp { bundle_id } if bundle_id == NOTES => Transition::Go(notes()),
             RunnerCommand::LaunchApp { bundle_id } if bundle_id == SHOP => Transition::Go(shop()),
+            RunnerCommand::TypeText { text, .. } if s.app_bundle_id == NOTES => {
+                Transition::Go(notes_with(Some(text)))
+            }
             RunnerCommand::OpenUrl { url } => Transition::Go(page(
                 url.trim_start_matches("https://").trim_end_matches('/'),
             )),
@@ -510,18 +524,24 @@ fn a_tap_on_a_page_keeps_full_for_the_page_and_observe_for_the_chrome() {
 fn partial_approvals_with_mixed_kinds_finish() {
     const LONG_APP: &str = "com.example.longname";
     const LONG_NAME: &str = "Shop $1000.00 $2000.00 $3000.00 $4000.00";
-    let three = scr(
-        LONG_APP,
-        LONG_NAME,
-        vec![
-            node(Role::Button, "Menu", rect(8.0, 50.0, 80.0, 40.0)),
-            UiNode::new(Role::WebView, rect(0.0, 140.0, 393.0, 600.0)).with_children(vec![
-                text("Outer page", rect(16.0, 160.0, 361.0, 30.0)),
-                UiNode::new(Role::WebView, rect(0.0, 400.0, 393.0, 200.0))
-                    .with_children(vec![text("Inner frame", rect(16.0, 420.0, 361.0, 30.0))]),
-            ]),
-        ],
-    );
+    // The button says what it did: the tap has to change something, or the task is no
+    // success (a wait after it used to make it one, review finding RUN-3).
+    let page = |menu: &str| {
+        scr(
+            LONG_APP,
+            LONG_NAME,
+            vec![
+                node(Role::Button, "Menu", rect(8.0, 50.0, 80.0, 40.0)).with_value(menu),
+                UiNode::new(Role::WebView, rect(0.0, 140.0, 393.0, 600.0)).with_children(vec![
+                    text("Outer page", rect(16.0, 160.0, 361.0, 30.0)),
+                    UiNode::new(Role::WebView, rect(0.0, 400.0, 393.0, 200.0))
+                        .with_children(vec![text("Inner frame", rect(16.0, 420.0, 361.0, 30.0))]),
+                ]),
+            ],
+        )
+    };
+    let three = page("closed");
+    let opened = page("open");
     let menu = tap(index_of(&three, "Menu"));
     let mut c = cfg();
     c.known_apps.push(AppInfo::new(LONG_APP, LONG_NAME));
@@ -530,7 +550,10 @@ fn partial_approvals_with_mixed_kinds_finish() {
         c,
         "Look around",
         MemoryStore::new(),
-        Phone::still(three),
+        Phone::new(three, move |cmd, _| match cmd {
+            RunnerCommand::Tap { .. } => Transition::Go(opened.clone()),
+            _ => Transition::Stay,
+        }),
         Script::model(&[&menu, &wait(1000), DONE]).decisions(&[true; 30]),
     );
     assert_quiet(&r);
@@ -639,6 +662,7 @@ fn a_tool_call_is_seen_by_the_app_in_front() {
                 ok: true,
                 output: "12:00".into(),
                 error: None,
+                unanswered: false,
             }),
     );
     assert_quiet(&r);

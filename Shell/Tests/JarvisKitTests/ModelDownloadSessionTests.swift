@@ -101,6 +101,19 @@ struct ModelDownloadSessionTests {
     }
     #endif
 
+    /// The library works out what is missing, and a piece may arrive before the order is here.
+    /// It is on the disk before the system takes its task off the list.
+    @Test("a piece that has arrived since it was asked for is not fetched again")
+    func arrivedMeanwhile() async throws {
+        let s = try Setup("download-arrived")
+        let first = s.request(0, 0..<1_000_000)
+        await s.session.start([first])
+        _ = try await s.events(untilEnded: 1)
+        await s.session.start([first, s.request(1, 1_000_000..<1_200_000)])
+        _ = try await s.events(untilEnded: 1)
+        #expect(s.server.requests.compactMap { $0.headers["range"] } == ["bytes=0-999999", "bytes=1000000-1199999"])
+    }
+
     @Test("a server that sends the whole file instead of a part is cut off, and nothing of it is kept")
     func rangeIgnored() async throws {
         let s = try Setup("download-ignored") { _ in .init(status: 200, body: Setup.content) }

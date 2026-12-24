@@ -16,8 +16,10 @@ public final class ModelDownloadSession: ModelTransferring {
     private let loaded: Loaded<URLSession>
     private var session: URLSession { loaded.value }
     private let reports: Reports
+    private let files: ModelFiles
 
     public init(files: ModelFiles, configuration: URLSessionConfiguration) {
+        self.files = files
         let reports = Reports(files: files)
         self.reports = reports
         // No queue given: the session makes one that calls the delegate in order.
@@ -37,7 +39,8 @@ public final class ModelDownloadSession: ModelTransferring {
 
     public func start(_ pieces: [ModelPieceRequest]) async {
         let known = await running()
-        for piece in pieces where !known.contains(piece.id) {
+        // (In this order: a piece is on the disk before the system takes its task off the list.)
+        for piece in pieces where !known.contains(piece.id) && !files.holds(piece) {
             var request = URLRequest(url: piece.url, cachePolicy: .reloadIgnoringLocalCacheData)
             if let range = piece.rangeHeader { request.setValue(range, forHTTPHeaderField: "Range") }
             // The bytes of the file, not a compressed form of them: a range counts those.
