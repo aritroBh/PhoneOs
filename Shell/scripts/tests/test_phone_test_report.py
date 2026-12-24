@@ -73,7 +73,8 @@ class Answers(unittest.TestCase):
 
     def test_the_example_answers_everything_that_was_ticked(self):
         found = answers(TEXT)
-        self.assertEqual([n for n, (kind, _) in found.items() if kind == reader.OPEN], [26])
+        # No model is installed on the example's iPhone.
+        self.assertEqual([n for n, (kind, _) in found.items() if kind == reader.OPEN], [31, 26])
         for number, (_, said) in found.items():
             self.assertNotIn("None", said, "Q%d" % number)
 
@@ -110,17 +111,17 @@ class Answers(unittest.TestCase):
         together = {"limit_two": ended, "limit_new": {"state": "skipped", "problem": "not_needed"},
                     "limit_one": {"state": "skipped", "problem": "not_needed"}}
         # As expected: every thread by itself.
-        self.check(4, reader.CHANGE, "Per thread", "for each thread")
+        self.check(4, reader.CHANGE, "Per thread", "scope from App to Thread")
         self.check(5, reader.KEEP, "80 % over 60 s", "One busy thread ended Jarvis after 47 s")
         self.check(27, reader.CHANGE, "30 s for every call", "calls.rs")
         # All together.
-        self.check(4, reader.KEEP, "after 42 s", "all threads together", steps=together)
+        self.check(4, reader.KEEP, "after 42 s", "for the whole app", steps=together)
         self.check(5, reader.KEEP, "ended for it", steps=together)
         self.check(27, reader.OPEN, "all threads count together", steps=together)
         # No limit; another limit; not ticked.
         self.check(5, reader.CHANGE, "once more on battery", steps={"limit_one": {"state": "done", "values": {"survived": True, "charging": True}}})
         self.check(5, reader.CHANGE, "can go", steps={"limit_one": {"state": "done", "values": {"survived": True, "charging": False}}})
-        self.check(5, reader.CHANGE, "18 s in any 60", steps={"speed_behind": {"limit_percent": 50}})
+        self.check(5, reader.CHANGE, "cpu_ms 18000, window_ms 60000", steps={"speed_behind": {"limit_percent": 50}})
         self.check(27, reader.KEEP, "one budget for all", steps={"limit_new": ended})
         unticked = {name: {"state": "missing"} for name in ("limit_two", "limit_new", "limit_one")}
         self.check(4, reader.OPEN, "not ticked", steps=unticked)
@@ -154,7 +155,11 @@ class Answers(unittest.TestCase):
             return {"works_with": "model", **{"%s_%d" % (name, n): rate for n, pair in named for name, rate in zip(("prompt", "reply"), pair)}}
 
         slow = model((12, 3), (20, 5), (24, 6))
-        self.check(7, reader.CHANGE, "103, 62 and 52 s", "about 62 s", "inferTimeout (180 s) to 370 s", steps={"speed_front": slow, "speed_behind": slow})
+        self.check(7, reader.CHANGE, "103, 62 and 52 s", "about 62 s", "124 s with its rests", "inferTimeout (180 s) to 370 s",
+                   steps={"speed_front": slow, "speed_behind": slow})
+        # All threads together may work for 30 s in any 60: two busy ones for a quarter of the time.
+        together = {"state": "ended", "ending": {"afterSeconds": 100, "byPulse": "processor"}, "values": {"began_after_s": 58}}
+        self.check(7, reader.CHANGE, "248 s with its rests", "to 740 s", steps={"speed_front": slow, "speed_behind": slow, "limit_two": together})
         fast = model((180, 9), (200, 15), (210, 18))
         self.check(7, reader.KEEP, "12, 9 and 8 s", "about 9 s", steps={"speed_front": fast, "speed_behind": fast})
         # The prompt gains nothing from a second thread and the reply very little: the total rate,
@@ -168,12 +173,20 @@ class Answers(unittest.TestCase):
 
     def test_heat_and_the_chip(self):
         self.check(13, reader.KEEP, "100 % of the speed")
-        self.check(13, reader.CHANGE, "60 % of the cool speed", "20 s in any 60",
+        self.check(13, reader.CHANGE, "60 % of the cool speed", "from 30,000 to 20,000",
                    steps={"work": {"speed": [100, 90, 80, 75, 70, 65, 62, 61, 60, 60], "serious_after_s": 400}})
+        self.check(31, reader.OPEN, "install one")
+        alone = {"works_with": "model", "engine_60": 31.2, "engine_rested_s": 90, "engine_alone_s": 120}
+        self.check(31, reader.KEEP, "at most 31 processor seconds", "75 % of the time", steps={"work": alone})
+        self.check(31, reader.CHANGE, "pace.rs", steps={"work": dict(alone, engine_60=41, engine_alone_s=20)})
+        self.check(31, reader.CHANGE, "no task until", steps={"work": {"state": "ended", "ending": {"byPulse": "processor"}, "values": {"works_with": "model"}}})
         self.check(14, reader.KEEP, "512 bits wide")
         self.check(14, reader.KEEP, "graphics chip behind", steps={"chip": {"gpu_behind": True}})
         self.check(14, reader.CHANGE, "JARVIS_LLM=1", steps={"chip": {"engine": False}})
         self.check(14, reader.CHANGE, "phone_arch without i8mm", steps={"chip": {"i8mm": False}})
+        built = {"engine_dotprod": True, "engine_i8mm": True, "engine_accelerate": True}
+        self.check(14, reader.KEEP, "and Accelerate", steps={"speed_front": built})
+        self.check(14, reader.CHANGE, "built without Accelerate", steps={"speed_front": dict(built, engine_accelerate=False)})
 
     def test_touching_typing_reading(self):
         self.check(8, reader.KEEP, "0 of 200")
