@@ -11,7 +11,8 @@ public protocol LocalModelEngine: Sendable {
     var suitsProcessor: Bool { get }
     /// The memory iOS would count for the file at `path` if it were opened with `options`, in
     /// bytes. Reads what the file says about itself, not its weights; blocks for up to a
-    /// second. Throws what `open` would, and trusts the file as much.
+    /// second. Throws what `open` would, and trusts the file as much. `NotBuiltIn` also from
+    /// an engine that cannot say it.
     func memoryNeed(path: String, options: LocalModelOptions) throws -> Int64
     /// Loads the model file at `path`. Blocks for as long as that takes (seconds). The file
     /// must stay as it is while the model lives.
@@ -20,6 +21,7 @@ public protocol LocalModelEngine: Sendable {
 
 extension LocalModelEngine {
     public var suitsProcessor: Bool { true }
+    public func memoryNeed(path: String, options: LocalModelOptions) throws -> Int64 { throw LocalModelError.NotBuiltIn }
 }
 
 /// One loaded model. `warmUp` and `generate` block their thread until they are done. The

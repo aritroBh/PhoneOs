@@ -20,6 +20,9 @@
     nonisolated public static let openSettingsURLString = "app-settings:"
     nonisolated public static let openNotificationSettingsURLString = "app-settings:notifications"
     nonisolated public static let didReceiveMemoryWarningNotification = Notification.Name("memoryWarning")
+    nonisolated public static let didEnterBackgroundNotification = Notification.Name("didEnterBackground")
+    nonisolated public static let willEnterForegroundNotification = Notification.Name("willEnterForeground")
+    nonisolated public static let didBecomeActiveNotification = Notification.Name("didBecomeActive")
     nonisolated public static let willTerminateNotification = Notification.Name("willTerminate")
     nonisolated public static let protectedDataDidBecomeAvailableNotification = Notification.Name("protectedDataAvailable")
     nonisolated public static let protectedDataWillBecomeUnavailableNotification = Notification.Name("protectedDataUnavailable")
@@ -29,4 +32,8 @@
     public static let current = UIDevice()
     public var name = "iPhone"
     public var isProximityMonitoringEnabled = false
+}
+
+@MainActor public class UITextField {
+    nonisolated public static let textDidEndEditingNotification = Notification.Name("textDidEndEditing")
 }

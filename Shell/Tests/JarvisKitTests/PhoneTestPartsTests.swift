@@ -400,13 +400,51 @@ struct PhoneTestPartsTests {
             #expect(engine.alive == 1)
         }
         #expect(engine.state.withLock { $0.opens.map(\.options.threads) } == [1, 2, 4])
-        // The steps count what they use and pause themselves: the engine must not rest as well.
-        #expect(engine.state.withLock { $0.inFront } == [true, true, true])
         let requests = engine.requests
         #expect(requests[0].user != requests[1].user, "the prompt before would not be read again")
         #expect(engine.threads == [PhoneTestModelLoad.threadName], "\(engine.threads)")
         await load.finish()
         #expect(engine.alive == 0)
+    }
+
+    /// An engine that rests, and says what it was built with.
+    private final class PacedEngine: LocalModelEngine, PhoneTestPacedModel {
+        let isBuiltIn = true
+        /// What it was told, in order: true for "in front".
+        let told = Mutex<[Bool]>([])
+        let words: String
+        init(words: String) { self.words = words }
+
+        func open(path: String, options: LocalModelOptions) throws -> any LoadedModel { self }
+        func warmUp(system: String) throws -> UInt32 { 0 }
+        func generate(request: LocalRequest) throws -> LocalReply {
+            LocalReply(text: "", promptTokens: 100, reusedTokens: 0, replyTokens: 20, promptMs: 1_000, replyMs: 2_000, stop: .endOfReply, waitedMs: 4_500)
+        }
+        func cancel() {}
+        func setInFront(inFront: Bool) { told.withLock { $0.append(inFront) } }
+        func info() -> LocalModelInfo {
+            LocalModelInfo(name: "Mum's model", architecture: "x", parameters: 1, trainedContextTokens: 1, template: .chatMl, prefixReuse: .truncate,
+                           threads: 2, systemInfo: words)
+        }
+    }
+
+    @Test("the engine hears where Jarvis is before it works; its own rests are counted apart, and of its words only three names are taken")
+    func pacedModel() async throws {
+        let dir = try folder("model-paced")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = PacedEngine(words: "CPU : NEON = 1 | DOTPROD = 1 | MATMUL_INT8 = 0 | devices: BLAS, CPU")
+        let load = PhoneTestModelLoad(try usable(dir, modelBytes(2_000)), engine: engine, memory: FakeMemory())
+        #expect(!load.restsByItself && load.facts().isEmpty, "nothing is known before it is open")
+        load.setInFront(true)
+        try await load.prepare(threads: 2)
+        load.setInFront(false)
+        #expect(engine.told.withLock { $0 } == [true, false])
+        let done = try await load.work(threads: 2, for: .seconds(4))
+        #expect(done.seconds == 3 && done.rested == 4.5)
+        #expect(load.restsByItself)
+        #expect(load.facts().flag("engine_dotprod") == true && load.facts().flag("engine_i8mm") == false && load.facts().flag("engine_accelerate") == true)
+        await load.finish()
+        #expect(!load.restsByItself)
     }
 
     @Test("a file that is not the recorded one is never opened, a model without room for it is not loaded, and a build without the engine says so")

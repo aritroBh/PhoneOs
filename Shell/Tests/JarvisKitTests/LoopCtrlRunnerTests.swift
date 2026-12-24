@@ -375,6 +375,25 @@ struct LoopCtrlRunnerTests {
         #expect(try await runner.snapshot(includeScreenshot: false).deviceLocked == false)
     }
 
+    @Test("a refusal that only mentions a lock is a failed step while the phone is unlocked")
+    func refusalThatMentionsALock() async throws {
+        // Both texts are LoopCtrl's own; "blocked" contains "locked". Read as a lock they cost
+        // no step and no failure, and the same command was sent until the time limit.
+        let texts = ["Could not leave 'Shop': a modal alert can hold focus, or the device may be locked (call is_locked).",
+                     "The swipe starts on an anti-bot check; report the step as blocked by verification."]
+        for text in texts {
+            let stub = try LoopCtrlStub(replies(["device_info": { _ in
+                ok(["system": ["foreground_app": "com.example.shop", "screen_locked": false], "orientation": "portrait"])
+            }, "home": { _ in rpcError(-32000, text) }]))
+            let result = try await stub.runner().perform(.pressKey(key: .home))
+            #expect(!result.ok && result.failure == nil, "\(result)")
+            #expect(result.error?.contains(text.prefix(20)) == true)
+        }
+        // A runner that cannot say whether the phone is locked is believed, as before.
+        let silent = try LoopCtrlStub(replies(["home": { _ in rpcError(-32000, "Device is locked") }]))
+        #expect(try await silent.runner().perform(.pressKey(key: .home)).failure == .deviceLocked)
+    }
+
     @Test("no screen_locked key: the lock state is unknown and snapshots are unlocked")
     func lockUnknown() async throws {
         let stub = try LoopCtrlStub(standardReplies)

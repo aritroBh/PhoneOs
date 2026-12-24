@@ -122,6 +122,15 @@ public final class PhoneTestFixedLoad: PhoneTestLoad {
     }
 }
 
+/// What the core's `LocalModel` does beside answering: it rests behind another app, and says what
+/// it was built with.
+public protocol PhoneTestPacedModel: LoadedModel {
+    func setInFront(inFront: Bool)
+    func info() -> LocalModelInfo
+}
+
+extension LocalModel: PhoneTestPacedModel {}
+
 /// The installed model on the engine Jarvis uses, opened with a number of threads of the test's
 /// choice. What a task goes through before a model is opened holds here as well: the file is
 /// compared with its record, and there must be room for it.
@@ -136,6 +145,8 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
 
     private struct State {
         var open: Open?
+        /// A model begins behind another app, as far as it knows.
+        var inFront = false
         /// The file that was compared with its record. Comparing means reading all of it, so it is
         /// done once; that it is still the same file is looked at before and after every opening.
         var checked: FileStamp?
@@ -166,6 +177,26 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
     private static let tokensPerLine = 11.0
     private static let system = "You are shown the list of controls of a screen. Answer with one line of JSON that names the control to tap."
 
+    private var paced: (any PhoneTestPacedModel)? { state.withLock { $0.open?.model as? any PhoneTestPacedModel } }
+
+    public var restsByItself: Bool { paced != nil }
+
+    public func setInFront(_ inFront: Bool) {
+        state.withLock { $0.inFront = inFront }
+        paced?.setInFront(inFront: inFront)
+    }
+
+    /// Of the engine's own words only whether three names are in them: without any of these it is
+    /// several times slower (`LocalModelInfo.systemInfo`).
+    public func facts() -> [PhoneTestReading] {
+        guard let info = paced?.info() else { return [] }
+        return [
+            PhoneTestReading("engine_dotprod", info.systemInfo.contains("DOTPROD = 1")),
+            PhoneTestReading("engine_i8mm", info.systemInfo.contains("MATMUL_INT8 = 1")),
+            PhoneTestReading("engine_accelerate", info.systemInfo.contains("BLAS")),
+        ]
+    }
+
     public func prepare(threads: Int) async throws {
         if state.withLock({ $0.open?.threads }) == threads { return }
         try await worker.run { [self] stop in
@@ -179,9 +210,7 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
                 contextTokens: model.entry.windowTokens, threads: UInt32(max(threads, 1)), template: model.entry.template.core
             ))
             guard model.isStill(stamp) else { throw WrongModelFile() }
-            // The steps decide when it works and when it pauses, also behind another app: the
-            // engine must not rest by itself in between.
-            opened.setInFront(inFront: true)
+            (opened as? any PhoneTestPacedModel)?.setInFront(inFront: state.withLock { $0.inFront })
             _ = try opened.warmUp(system: Self.system)
             state.withLock { $0.open = Open(threads: threads, model: opened) }
         }
@@ -189,7 +218,7 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
 
     public func work(threads: Int, for duration: Duration) async throws -> PhoneTestWork {
         try await prepare(threads: threads)
-        var tokens = 0.0, seconds = 0.0
+        var tokens = 0.0, seconds = 0.0, rested = 0.0
         var prompt = (tokens: 0.0, ms: 0.0), reply = (tokens: 0.0, ms: 0.0)
         repeat {
             guard let (model, call, rate) = state.withLock({ s -> (any LoadedModel, Int, Double?)? in
@@ -216,13 +245,14 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
             reply = (reply.tokens + Double(answer.replyTokens), reply.ms + Double(answer.replyMs))
             tokens += fresh + Double(answer.replyTokens)
             seconds += Double(answer.promptMs + answer.replyMs) / 1_000
+            rested += Double(answer.waitedMs) / 1_000
             if answer.promptMs > 0 { state.withLock { $0.open?.promptRate = fresh * 1_000 / Double(answer.promptMs) } }
             try Task.checkCancellation()
             // An engine that says it took no time would be asked for ever.
             if answer.promptMs + answer.replyMs == 0 { break }
         } while seconds < duration.inSeconds * 0.7
         return PhoneTestWork(
-            units: tokens, seconds: seconds,
+            units: tokens, seconds: seconds, rested: rested,
             promptRate: prompt.ms > 0 ? prompt.tokens * 1_000 / prompt.ms : nil,
             replyRate: reply.ms > 0 ? reply.tokens * 1_000 / reply.ms : nil
         )
