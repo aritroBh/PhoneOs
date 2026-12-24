@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use jarvis_proto::{Point, Rect, Role, Size, UiNode};
 use serde_json::Value;
 
-use crate::app::{AlertDef, AppDef, Effect, ElementDef};
+use crate::app::{AlertDef, AppDef, Effect, ElementDef, Look};
 use crate::expr::{display, eval_bool, render, render_string, Env};
 
 /// Screen width in points (iPhone 15, portrait).
@@ -129,6 +129,23 @@ pub struct ScrollRegion {
     pub frame: Rect,
     /// Total content height.
     pub content_h: f64,
+    /// Where it is scrolled to.
+    pub offset: f64,
+    /// Effects when a scroll reaches the end ([`ElementDef::on_end`]).
+    pub on_end: Vec<Effect>,
+    /// The `for_each` scope its effects run in.
+    pub scope: Value,
+}
+
+/// A picker wheel (iOS 26 look): a vertical drag on it turns it.
+#[derive(Debug, Clone)]
+pub struct Wheel {
+    /// Where it is on screen.
+    pub frame: Rect,
+    /// The state path that holds the chosen value.
+    pub var: String,
+    /// The values it turns through.
+    pub options: Vec<String>,
 }
 
 /// A row with swipe actions ([`ElementDef::reveal`]).
@@ -167,6 +184,8 @@ pub struct Rendered {
     pub rows: Vec<SwipeRow>,
     /// Scroll viewports, bottom to top.
     pub scrolls: Vec<ScrollRegion>,
+    /// Picker wheels, in paint order.
+    pub wheels: Vec<Wheel>,
     /// Whether the keyboard is up.
     pub keyboard: bool,
     /// Whether the focused input exists on this screen.
@@ -617,6 +636,9 @@ impl<'a> Builder<'a> {
             key,
             frame: abs,
             content_h,
+            offset,
+            on_end: def.on_end.clone(),
+            scope: scope.clone(),
         });
         kids
     }
@@ -796,8 +818,25 @@ impl<'a> Builder<'a> {
     }
 }
 
-/// Renders the app's current screen. `focus` is the key of the focused text input.
+/// The size of the phone an app with this look is drawn for.
+pub fn screen_size(look: Look) -> Size {
+    match look {
+        Look::Plain => SCREEN_SIZE,
+        Look::Ios26 => crate::ios26::SCREEN_SIZE,
+    }
+}
+
+/// Renders the app's current screen in its look. `focus` is the key of the focused text
+/// input.
 pub fn render_app(rt: &AppRuntime, focus: Option<&str>) -> Rendered {
+    match rt.def.look {
+        Look::Plain => render_plain(rt, focus),
+        Look::Ios26 => crate::ios26::render_app(rt, focus),
+    }
+}
+
+/// The plain look: one node per element.
+fn render_plain(rt: &AppRuntime, focus: Option<&str>) -> Rendered {
     let mut b = Builder {
         rt,
         focus,
@@ -846,6 +885,7 @@ pub fn render_app(rt: &AppRuntime, focus: Option<&str>) -> Rendered {
         hits: b.hits,
         rows: b.rows,
         scrolls: b.scrolls,
+        wheels: Vec::new(),
         keyboard,
         focus_found: b.focus_found,
     }

@@ -30,7 +30,9 @@ jobs:
     if: github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/sim.yml
     with:
-      image: macos-26
+      # The same image as macos-26 (24 December 2026: macos-26-arm64). This label got a Mac within
+      # four minutes while jobs for macos-26 had waited for 45.
+      image: macos-latest
       shard: app
       # Every class except the probes (probes.yml) and the screen gallery (gallery.yml), so a
       # new test class runs without being listed anywhere.

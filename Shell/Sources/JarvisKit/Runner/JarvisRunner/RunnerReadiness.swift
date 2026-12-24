@@ -110,15 +110,22 @@ public struct RunnerWatch: Sendable {
         }
     }
 
-    /// Looks, reports and waits, until the task is cancelled. `skip` is asked before each look:
-    /// while a task runs it uses the runner itself, and a look would only get in its way.
+    /// Looks, reports and waits, until the task is cancelled. `skip` is asked before each look
+    /// but the first: while a task runs it uses the runner itself, and more looks would only get
+    /// in its way. The first one is always made. A runner that brought Jarvis to the front takes
+    /// it as the sign that Jarvis has its key; a Jarvis that stays silent is started again
+    /// (`RunnerHost`), and the task with it.
     public func run(
         skip: (@Sendable () async -> Bool)? = nil,
         report: @escaping @Sendable (RunnerReadiness) async -> Void
     ) async {
         var last = RunnerReadiness.unknown
+        var first = true
         while !Task.isCancelled {
-            if await skip?() != true {
+            var skipped = false
+            if !first, let skip { skipped = await skip() }
+            first = false
+            if !skipped {
                 let now = await look()
                 // A look that was cut short because the app left the front says nothing.
                 if Task.isCancelled { return }

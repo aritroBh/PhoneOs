@@ -71,6 +71,19 @@ pub struct ScreenChange {
     pub alert: Option<String>,
     /// The app goes to the background: the home screen comes to the front.
     pub home: bool,
+    /// A notification banner comes down over the app and stays this long, in milliseconds.
+    pub banner_ms: Option<u64>,
+}
+
+/// A word the keyboard replaces with another one when the agent types it (a wrong
+/// autocorrection), once.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoCorrect {
+    /// The word as typed.
+    pub from: String,
+    /// What the keyboard makes of it.
+    pub to: String,
 }
 
 /// All faults of one run.
@@ -85,6 +98,8 @@ pub struct Faults {
     pub drop_chars: Option<DropChars>,
     /// Screens that change while the model thinks.
     pub screen_changes: Vec<ScreenChange>,
+    /// Wrong autocorrections.
+    pub autocorrect: Vec<AutoCorrect>,
     /// How often the simulated shell's timer fires while waiting for an unlock
     /// (milliseconds; 0 means 60 s).
     pub unlock_poll_ms: u64,
@@ -97,6 +112,7 @@ impl Faults {
             && self.observe_fail.is_none()
             && self.drop_chars.is_none()
             && self.screen_changes.is_empty()
+            && self.autocorrect.is_empty()
     }
 
     /// The timer interval while waiting for an unlock.

@@ -1,7 +1,8 @@
 name: sim
 
 # One simulator run (Shell/scripts/sim-qa.sh does the real work, so the same command runs on a
-# developer Mac). Called by ios.yml, ios27.yml and probes.yml; never started on its own.
+# developer Mac). Called by ios.yml, gallery.yml and probes.yml; never started on its own. iOS 27
+# has its own job (ios27.yml), which builds once for everything.
 on:
   workflow_call:
     inputs:

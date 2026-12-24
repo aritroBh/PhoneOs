@@ -1,18 +1,25 @@
 name: ios27
 
-# The same UI tests on an iOS 27 simulator with Xcode 27: the owner's phone runs iOS 27, and
-# system screens (alerts, Home Screen, keyboard) can differ from iOS 26.
+# Everything on the version the owner's phone runs (iOS 27, Xcode 27), in one job on one Mac:
+# the packages for a real iPhone, the UI tests, a picture of every screen. One job and not four,
+# because GitHub is short of Apple-silicon Macs (a job waits up to an hour, or is dropped with
+# "not acquired by Runner"), and because the core and the app are then built once.
+#
+# Each part uploads its results the moment it is done (an artifact can be downloaded while the
+# job still runs, its log cannot), and a failed part does not stop the next one. The last step
+# says which part failed. The tree probes stay on their own (probes.yml): they need another
+# build, and run only when the runner or the probes change.
 on:
   push:
     paths:
       - "core/**"
       - "Shell/**"
       - ".github/workflows/ios27.yml"
-      - ".github/workflows/sim.yml"
   workflow_dispatch:
 
+# A run in flight is finished; the newest push waits, older waiting ones are dropped.
 concurrency:
-  group: ios27-${{ github.ref }}-${{ github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch' }}
+  group: ios27-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -20,21 +27,171 @@ permissions:
 
 jobs:
   ios27:
+    name: ios27 (iPhone build, UI tests, pictures)
     if: github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/sim.yml
-    with:
-      image: xcode-27
-      xcode: /Applications/Xcode_27.2.app
-      shard: app
-      cache: ios-27
-      artifact: ios27-qa
-      tests: >-
-        --skip-testing JarvisUITests/TreeFactProbe3Tests
-        --skip-testing JarvisUITests/TreeFactProbeTests
-        --skip-testing JarvisUITests/TreeFactProbe3SystemTests
-        --skip-testing JarvisUITests/TreeFactProbe3UIKitTests
-        --skip-testing JarvisUITests/LockScreenProbeTests
-        --skip-testing JarvisUITests/CredentialProbeTests
-        --skip-testing JarvisUITests/ScreenGalleryUITests
-        --skip-testing JarvisUITests/ScreenGalleryLargestTextUITests
-        --skip-testing JarvisUITests/ScreenGalleryBoldContrastUITests
+    runs-on: xcode-27
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    env:
+      WANTED: /Applications/Xcode_27.2.app
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Environment
+        run: |
+          if [ -d "$WANTED" ]; then echo "DEVELOPER_DIR=$WANTED/Contents/Developer" >> "$GITHUB_ENV"; export DEVELOPER_DIR="$WANTED/Contents/Developer"; fi
+          sw_vers; uname -m; sysctl -n hw.ncpu hw.memsize
+          xcodebuild -version
+          printf '%s\n' /Applications/Xcode*.app
+          xcrun simctl list runtimes
+
+      - name: Rust targets
+        working-directory: core
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: ios-27
+          cache-on-failure: true
+
+      - name: Bootstrap (Rust core, bindings, xcframework)
+        timeout-minutes: 45
+        run: Shell/scripts/bootstrap.sh
+
+      - name: Install xcodegen
+        run: Shell/scripts/install-xcodegen.sh
+
+      # 1. The packages for a real iPhone: first, because it is what the owner installs and the
+      #    quickest answer to "does everything compile with Xcode 27".
+      - name: Build for iPhone (unsigned)
+        id: device
+        continue-on-error: true
+        timeout-minutes: 45
+        run: Shell/scripts/device-build.sh --skip-bootstrap
+
+      - name: Compiler errors of the iPhone build
+        if: steps.device.outcome == 'failure'
+        run: |
+          grep -hE "error:|\*\* (BUILD|TEST BUILD) FAILED" Shell/build/device/*.log | sort -u | head -n 120 || true
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.device.outcome != 'skipped'
+        with:
+          name: jarvis-iphone-${{ github.run_number }}
+          path: |
+            Shell/build/device/*.ipa
+            Shell/build/device/*.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      # 2. One build for everything on the simulator.
+      - name: Build for the simulator
+        id: build
+        continue-on-error: true
+        timeout-minutes: 45
+        run: Shell/scripts/sim-qa.sh --skip-bootstrap --build-only --out Shell/build/qa-build
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.build.outcome == 'failure'
+        with:
+          name: ios27-build-failure-${{ github.run_number }}
+          path: |
+            Shell/build/qa-build/**
+            !Shell/build/qa-build/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      # 3. Every UI test class except the probes (probes.yml) and the pictures (below), so a new
+      #    test class runs without being listed anywhere.
+      - name: UI tests
+        id: tests
+        if: always() && steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 90
+        run: >-
+          Shell/scripts/sim-qa.sh --skip-build --out Shell/build/qa
+          --skip-testing JarvisUITests/TreeFactProbe3Tests
+          --skip-testing JarvisUITests/TreeFactProbeTests
+          --skip-testing JarvisUITests/TreeFactProbe3SystemTests
+          --skip-testing JarvisUITests/TreeFactProbe3UIKitTests
+          --skip-testing JarvisUITests/LockScreenProbeTests
+          --skip-testing JarvisUITests/CredentialProbeTests
+          --skip-testing JarvisUITests/ScreenGalleryUITests
+          --skip-testing JarvisUITests/ScreenGalleryLargestTextUITests
+          --skip-testing JarvisUITests/ScreenGalleryBoldContrastUITests
+
+      # The runner started as an app on its own, the way its icon does it on an iPhone. Until it
+      # has passed once it reports and does not fail the job.
+      - name: Runner started alone (no Xcode around it)
+        id: alone
+        if: always() && steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: Shell/scripts/runner-alone-sim.sh
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.tests.outcome != 'skipped'
+        with:
+          name: ios27-qa-${{ github.run_number }}-app
+          path: |
+            Shell/build/qa/**
+            !Shell/build/qa/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      # 4. The pictures: normal text, largest text, bold and more contrast. contact-sheet.html
+      #    in the artifact shows them all.
+      - name: Pictures of every screen
+        id: gallery
+        if: always() && steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: >-
+          Shell/scripts/sim-qa.sh --skip-build --out Shell/build/qa-gallery
+          --only-testing JarvisUITests/ScreenGalleryUITests
+          --only-testing JarvisUITests/ScreenGalleryLargestTextUITests
+          --only-testing JarvisUITests/ScreenGalleryBoldContrastUITests
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.gallery.outcome != 'skipped'
+        with:
+          name: gallery-${{ github.run_number }}-large
+          path: |
+            Shell/build/qa-gallery/**
+            !Shell/build/qa-gallery/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      # In the log itself: whoever looks into a failure reads job logs first.
+      - name: Which part failed
+        if: always()
+        env:
+          DEVICE: ${{ steps.device.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+          GALLERY: ${{ steps.gallery.outcome }}
+          ALONE: ${{ steps.alone.outcome }}
+        run: |
+          echo "iPhone build: $DEVICE | simulator build: $BUILD | UI tests: $TESTS | pictures: $GALLERY | runner alone (never fails the job): $ALONE"
+          for qa in Shell/build/qa-build Shell/build/qa Shell/build/qa-gallery; do
+            [ -f "$qa/summary.md" ] && { echo "::group::$qa/summary.md"; cat "$qa/summary.md"; echo "::endgroup::"; }
+            for f in "$qa/xcodebuild-build.log" "$qa/xcodebuild-test.log"; do
+              [ -f "$f" ] || continue
+              if grep -qE "error:|Test Case .* failed|\*\* (BUILD|TEST).* FAILED" "$f"; then
+                echo "::group::errors in $f"
+                grep -E "error:|failed|Failing tests|Test Case .* failed|\*\* (BUILD|TEST).* FAILED" "$f" | head -n 100
+                echo "::endgroup::"
+              fi
+            done
+          done
+          for part in "$DEVICE" "$BUILD" "$TESTS" "$GALLERY"; do
+            [ "$part" = success ] || exit 1
+          done

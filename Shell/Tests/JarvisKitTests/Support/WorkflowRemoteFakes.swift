@@ -91,6 +91,7 @@ final class AppHarness {
          clock: any MonotonicClock = SystemMonotonicClock(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
          settingsProblem: @escaping @MainActor () -> String? = { nil },
+         modelProblem: @escaping @MainActor () -> String? = { nil },
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
         // A relaunch: new objects over what the dead process left on the disk.
@@ -104,7 +105,7 @@ final class AppHarness {
             approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, files: self.files
         )
         center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { JarvisSettings() },
-                            settingsProblem: settingsProblem)
+                            settingsProblem: settingsProblem, modelProblem: modelProblem)
         skills = SkillLibrary(fileURL: paths.skills, files: self.files)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
         runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep)

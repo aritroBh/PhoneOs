@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use jarvis_proto::{ModelOutput, ModelRequest};
+use serde::Serialize;
 use serde_json::Value;
 use thiserror::Error;
 
@@ -28,6 +29,35 @@ pub enum ModelError {
     Http(String),
 }
 
+/// Tokens and time of model calls, as the server counts them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct ModelUsage {
+    /// Calls counted here.
+    pub calls: u64,
+    /// Tokens of the prompts.
+    pub prompt_tokens: u64,
+    /// Prompt tokens the server had to evaluate (the rest came from its prefix cache).
+    pub evaluated_tokens: u64,
+    /// Tokens of the replies.
+    pub reply_tokens: u64,
+    /// Milliseconds spent on prompts.
+    pub prompt_ms: u64,
+    /// Milliseconds spent on replies.
+    pub reply_ms: u64,
+}
+
+impl ModelUsage {
+    /// Adds another count to this one.
+    pub fn add(&mut self, other: &ModelUsage) {
+        self.calls += other.calls;
+        self.prompt_tokens += other.prompt_tokens;
+        self.evaluated_tokens += other.evaluated_tokens;
+        self.reply_tokens += other.reply_tokens;
+        self.prompt_ms += other.prompt_ms;
+        self.reply_ms += other.reply_ms;
+    }
+}
+
 /// Anything that can answer a [`ModelRequest`].
 pub trait Model {
     /// Produces the model's raw text for `req`.
@@ -48,7 +78,12 @@ pub trait Model {
         None
     }
 
-    /// The structured-output mode in use (`json_schema`, `json_object`, `none`), for models
+    /// Tokens and time of the last call, when the model reports them.
+    fn take_usage(&mut self) -> Option<ModelUsage> {
+        None
+    }
+
+    /// The structured-output mode in use (`gbnf`, `json_schema`, `json_object`, `none`), for models
     /// that negotiate one with a server; `None` otherwise.
     fn response_format(&self) -> Option<String> {
         None
