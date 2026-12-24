@@ -383,7 +383,7 @@ struct SkillDetailView: View {
             .accessibilityIdentifier("skill.detail.confirmDelete")
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Jarvis forgets its phrases and guidance. Tasks you ran with it stay in Activity.")
+            Text("Jarvis forgets its phrases and how to do it. Tasks you ran with it stay in Activity.")
         }
     }
 

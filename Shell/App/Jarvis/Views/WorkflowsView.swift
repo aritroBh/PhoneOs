@@ -221,11 +221,12 @@ extension StepDraft.Kind {
 }
 
 extension Step {
-    /// The node's second line.
-    var detail: String {
+    /// The node's second line. `skillName` gives the name of the skill with an id.
+    func detail(skillName: (String) -> String?) -> String {
         switch self {
         case .runSkill(let id, let args):
-            return args.isEmpty ? id : "\(id) (" + args.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ") + ")"
+            let name = skillName(id) ?? (id.isEmpty ? "No skill chosen" : "A skill that is not there any more")
+            return args.isEmpty ? name : "\(name) (" + args.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ") + ")"
         case .runTask(let text): return text
         case .askOwner(let question): return question
         case .notify(let text): return text
@@ -326,6 +327,7 @@ struct WorkflowNode: View {
 
 /// The trigger and every step as a chain.
 struct WorkflowChain: View {
+    @EnvironmentObject private var model: AppModel
     var workflow: Workflow
     var states: [WorkflowRunner.StepState]?
     var prefix: String
@@ -335,7 +337,7 @@ struct WorkflowChain: View {
             WorkflowNode(icon: workflow.trigger.icon, title: "When", detail: workflow.trigger.summary, state: nil,
                          isLast: workflow.steps.isEmpty, identifier: "\(prefix).trigger")
             ForEach(Array(workflow.steps.enumerated()), id: \.offset) { index, step in
-                WorkflowNode(icon: step.kind.icon, title: step.kind.title, detail: step.detail,
+                WorkflowNode(icon: step.kind.icon, title: step.kind.title, detail: step.detail { id in model.skillList.first { $0.id == id }?.name },
                              state: states.flatMap { $0.indices.contains(index) ? $0[index] : nil },
                              isLast: index == workflow.steps.count - 1, identifier: "\(prefix).step.\(index)")
             }
@@ -397,7 +399,7 @@ struct WorkflowDetailView: View {
             .accessibilityIdentifier("workflow.detail.confirmDelete")
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Its trigger stops working. Runs it made stay in Activity.")
+            Text("It no longer starts, by hand or by itself. What it did stays in Activity.")
         }
     }
 
