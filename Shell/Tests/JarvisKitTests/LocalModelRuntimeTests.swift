@@ -9,6 +9,7 @@ private final class RuntimeHarness: Sendable {
     let directory: URL
     let model: UsableModel
     let engine: FakeEngine
+    let clock = ManualClock()
     let sleep = ManualSleep()
     let runtime: LocalModelRuntime
 
@@ -17,7 +18,7 @@ private final class RuntimeHarness: Sendable {
         directory = scratchDirectory(name)
         model = try Self.file("small", in: directory)
         engine = FakeEngine(isBuiltIn: isBuiltIn, answer: answer, endless: endless)
-        runtime = LocalModelRuntime(engine: engine, memory: FakeMemory(available: memory), idle: .seconds(300),
+        runtime = LocalModelRuntime(engine: engine, memory: FakeMemory(available: memory), idle: .seconds(300), clock: clock,
                                     sleep: { [sleep] in try await sleep.sleep($0) })
     }
 
@@ -247,19 +248,27 @@ struct LocalModelMemoryTests {
         try await waitUntil { h.engine.alive == 0 }
     }
 
-    @Test("behind another app with nothing to do, an idle model goes at once and one that works stays")
+    // Before, a model went as soon as Jarvis was behind another app with nothing to do. Tasks
+    // end there, so every one of them had to load it again.
+    @Test("behind another app it stays for the next task; time in which iOS suspended Jarvis is not counted")
     func behindAnotherApp() async throws {
         let h = try RuntimeHarness("behind")
         defer { h.cleanUp() }
-        let provider = try await h.runtime.lend(h.model)
-        h.runtime.restsBehindAnotherApp()
-        #expect(try await provider.generate(request()) == "reply")
-        #expect(h.engine.alive == 1)
-        provider.finish()
+        h.runtime.setInFront(false)
+        (try await h.runtime.lend(h.model)).finish()
         try await waitUntil { h.sleep.waiting == 1 }
-        #expect(h.engine.alive == 1, "in front it stays for the next task")
-        h.runtime.restsBehindAnotherApp()
+
+        // Suspended for an hour: the pause ends when Jarvis runs again, and another one begins.
+        h.clock.advance(by: .seconds(3_600))
+        h.sleep.wake()
+        try await waitUntil { h.sleep.asked.count == 2 && h.sleep.waiting == 1 }
+        #expect(h.engine.alive == 1 && h.runtime.loadedID == "small")
+
+        // Five minutes that Jarvis was awake in do count, also when the pause ends a little late.
+        h.clock.advance(by: .seconds(309))
+        h.sleep.wake()
         try await waitUntil { h.engine.alive == 0 }
+        #expect(h.sleep.asked.count == 2)
     }
 
     @Test("another choice gives the old model back: at once, or when its task has ended")
@@ -311,6 +320,44 @@ struct LocalModelMemoryTests {
         #expect(h.engine.alive == 1)
         await h.runtime.letGo("small")
         #expect(h.engine.alive == 0)
+    }
+}
+
+@Suite("On-device model: in front and behind another app", .timeLimit(.minutes(1)))
+struct LocalModelInFrontTests {
+    @Test("the engine is told where Jarvis is: right after loading, and at every change, also during a reply")
+    func told() async throws {
+        let h = try RuntimeHarness("in-front")
+        defer { h.cleanUp() }
+        // Nobody has said anything yet: the engine rests as behind another app.
+        let provider = try await h.runtime.lend(h.model)
+        #expect(h.engine.state.withLock { $0.inFront } == [false])
+        h.engine.gate.close()
+        let reply = Task { try await provider.generate(request()) }
+        try await waitUntil { h.engine.state.withLock { $0.began } == 1 }
+        h.runtime.setInFront(true)
+        h.runtime.setInFront(false)
+        h.runtime.setInFront(true)
+        #expect(h.engine.state.withLock { $0.inFront } == [false, true, false, true], "it had to wait for the reply")
+        h.engine.gate.open()
+        #expect(try await reply.value == "reply")
+
+        // A model that is loaded later begins with the last word.
+        provider.finish()
+        await h.runtime.letGo("small")
+        h.runtime.setInFront(false)
+        h.runtime.setInFront(true)
+        _ = try await h.runtime.lend(h.model)
+        #expect(h.engine.state.withLock { $0.inFront } == [false, true, false, true, true])
+    }
+
+    @Test("a change while a model is being loaded reaches it")
+    func whileLoading() async throws {
+        let h = try RuntimeHarness("in-front-loading")
+        defer { h.cleanUp() }
+        h.engine.state.withLock { $0.duringOpen = { [runtime = h.runtime] in runtime.setInFront(true) } }
+        _ = try await h.runtime.lend(h.model)
+        #expect(h.engine.state.withLock { $0.inFront } == [true])
     }
 }
 
@@ -395,9 +442,9 @@ struct LocalModelLoadTests {
     func notBuiltIn() {
         let engine = CoreLocalEngine()
         #expect(!engine.isBuiltIn)
-        #expect(throws: LocalModelError.NotBuiltIn) {
-            _ = try engine.open(path: "/nonexistent.gguf", options: LocalModelOptions(contextTokens: 4_096, threads: 0, template: .fromFile))
-        }
+        let options = LocalModelOptions(contextTokens: 4_096, threads: 0, template: .fromFile)
+        #expect(throws: LocalModelError.NotBuiltIn) { _ = try engine.open(path: "/nonexistent.gguf", options: options) }
+        #expect(throws: LocalModelError.NotBuiltIn) { _ = try engine.memoryNeed(path: "/nonexistent.gguf", options: options) }
     }
 }
 

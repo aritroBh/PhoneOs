@@ -294,6 +294,13 @@ final class FakeEngine: LocalModelEngine {
     struct State {
         var opens: [(path: String, options: LocalModelOptions)] = []
         var openError: LocalModelError?
+        /// What `memoryNeed` answers, and the files it was asked about.
+        var need: Result<Int64, LocalModelError> = .success(1_000_000)
+        var asked: [(path: String, options: LocalModelOptions)] = []
+        /// What the loaded models were told about Jarvis being in front, in order.
+        var inFront: [Bool] = []
+        /// What every reply says about the engine's rests.
+        var waitedMs: UInt64 = 0
         /// Runs while a file is being opened (on the model's thread).
         var duringOpen: (@Sendable () -> Void)?
         /// Models alive now, and the most there ever were at once.
@@ -335,6 +342,13 @@ final class FakeEngine: LocalModelEngine {
     fileprivate func noteThread() {
         let name = Thread.isMainThread ? "the main thread" : Thread.current.name ?? "a thread without a name"
         state.withLock { _ = $0.threads.insert(name) }
+    }
+
+    func memoryNeed(path: String, options: LocalModelOptions) throws -> Int64 {
+        try state.withLock { s in
+            s.asked.append((path, options))
+            return try s.need.get()
+        }
     }
 
     func open(path: String, options: LocalModelOptions) throws -> any LoadedModel {
@@ -421,9 +435,11 @@ private final class FakeLoadedModel: LoadedModel {
         engine.state.withLock { $0.requests.append(request) }
         return try running(endless: engine.isEndless(request)) {
             LocalReply(text: try engine.reply(to: request), promptTokens: 700, reusedTokens: 600, replyTokens: 20,
-                       promptMs: 1_000, replyMs: 2_000, stop: .endOfReply)
+                       promptMs: 1_000, replyMs: 2_000, stop: .endOfReply, waitedMs: engine.state.withLock { $0.waitedMs })
         }
     }
+
+    func setInFront(inFront: Bool) { engine.state.withLock { $0.inFront.append(inFront) } }
 
     func cancel() {
         let reached = call.withLock { running -> Bool in
