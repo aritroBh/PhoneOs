@@ -133,6 +133,29 @@ struct ControllerConnectionLifeTests {
         #expect(c.state.stop == nil)
     }
 
+    /// Before a task begins the phone looks whether something is missing, which can take
+    /// seconds. The device shows that it starts, not an idle phone, and can take it back.
+    @Test("a task can be stopped from the device before the phone has begun it")
+    func stopBeforeTheStart() async throws {
+        let looking = Latch()
+        let r = RemoteHarness("life-stop-early", gate: StartGate(hang: looking))
+        defer { r.cleanUp(); looking.release() }
+        let c = r.controller()
+        try await r.pair(c)
+        try c.startTask("Turn off Wi-Fi")
+        try await waitUntil { looking.entered == 1 }
+        #expect(c.state.statusTitle == "Starting\u{2026}")
+        #expect(c.state.canStop)
+        try c.stop()
+        try await eventually("the phone's word that it has it") { c.state.stop == .confirmed }
+        #expect(c.state.statusTitle == "Stopping\u{2026}")
+        looking.release()
+        try await eventually("the end") { if case .ended = c.state.activity { true } else { false } }
+        #expect(c.state.statusTitle == "Ended \u{00B7} Stopped", "\(entries(c))")
+        #expect(r.base.history.first?.status == .cancelled)
+        #expect(c.state.returnedTask == nil && c.state.canStartTask)
+    }
+
     @Test("Stop on a phone that no longer answers is shown as not confirmed, never as done")
     func lostStop() async throws {
         let (r, c, line, hold) = try await busyPhone("life-lost-stop", heartbeat: quick(pings: false))
@@ -278,11 +301,20 @@ struct ControllerConnectionLifeTests {
         try await eventually("the loss") { !c.state.isConnected }
         try meanwhile(r, id)
         hold.release()
-        try await eventually("the end on the phone") { !r.base.history.isEmpty }
+        try await eventually("the end on the phone") { r.base.center.session == nil }
         line.cut(false)
-        c.reconnect()
-        try await eventually("the phone again") { c.state.isConnected && c.state.permissions != nil && !c.state.isBusy }
+        try await reconnected(c)
+        #expect(!c.state.isBusy)
         return (r, c)
+    }
+
+    /// Connects again and waits until the phone has said, after everything else, what is true now.
+    private func reconnected(_ c: RemoteControllerModel) async throws {
+        let mark = c.received.count
+        c.reconnect()
+        try await eventually("the phone again") {
+            c.received.dropFirst(mark).contains { if case .welcome = $0 { true } else { false } }
+        }
     }
 
     private func outcomes(_ c: RemoteControllerModel) -> [String] {
@@ -300,10 +332,7 @@ struct ControllerConnectionLifeTests {
         c.dropConnectionForTesting()
         try await eventually("the loss") { !c.state.isConnected }
         let mark = c.received.count
-        c.reconnect()
-        try await eventually("the phone again") {
-            c.received.dropFirst(mark).contains { if case .welcome = $0 { true } else { false } }
-        }
+        try await reconnected(c)
         #expect(c.received.dropFirst(mark).contains { if case .finished = $0 { true } else { false } }, "the scenario")
         #expect(outcomes(c).count == 1, "\(entries(c))")
         #expect(c.state.statusTitle == "Ended \u{00B7} Done")
