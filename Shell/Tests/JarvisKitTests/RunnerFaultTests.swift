@@ -594,7 +594,7 @@ struct HTTPTransportFaultTests {
     func sentences() async throws {
         let refusing = try RefusingPort()
         let transport = URLSessionTransport(timeout: 1)
-        #expect(await failure(transport, URLRequest(url: refusing.baseURL)) == .failed("nothing answers at 127.0.0.1:\(refusing.port)"))
+        #expect(await failure(transport, URLRequest(url: refusing.baseURL)) == .gone("nothing answers at 127.0.0.1:\(refusing.port)"))
 
         let server = try StubHTTPServer { request in
             switch request.path {
