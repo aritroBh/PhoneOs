@@ -95,7 +95,7 @@ public final class WorkflowRunner {
     private var task: Task<WorkflowOutcome, Never>?
     /// Called after every change of `progress`.
     public var onChange: (@MainActor () -> Void)?
-    /// Called with the id of every workflow that starts, whoever started it.
+    /// Called with the id of every workflow that begins to run, whoever started it.
     public var onStart: (@MainActor (String) -> Void)?
     /// How long an "Ask you" step waits, as a task's question does: an open question holds the
     /// phone, and nothing else can start meanwhile.
@@ -158,7 +158,6 @@ public final class WorkflowRunner {
             case .emptyTask, .busy: return .failure(.busy(refusal.description))
             }
         }
-        center.coordinator.ledger.open(.unfinished(workflowRun: slot.runId, name: slot.name, origin: origin, at: wallClock()))
         progress = Progress(runId: slot.runId, workflow: workflow, origin: origin, current: nil,
                             states: Array(repeating: .pending, count: workflow.steps.count), activity: .starting,
                             outcome: nil, sessionIds: [], notes: [])
@@ -175,12 +174,15 @@ public final class WorkflowRunner {
                 }
                 self.center.announceWorkflow(slot)
             }
+            // From here on it runs. Not before the look: a workflow that was refused never ran,
+            // and the next launch would tell of it as interrupted.
+            self.center.coordinator.ledger.open(.unfinished(workflowRun: slot.runId, name: slot.name, origin: origin, at: self.wallClock()))
+            self.onStart?(slot.workflowId)
             let outcome = await self.drive(run, slot: slot)
             self.finish(slot, outcome: outcome, startedMs: started)
             return outcome
         }
         self.task = task
-        onStart?(workflow.id)
         return .success(task)
     }
 

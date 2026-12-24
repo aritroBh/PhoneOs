@@ -27,6 +27,8 @@ enum ShellStep: Equatable, Sendable {
     case runner(Chaos.Trouble, Int), model(Chaos.Trouble, Int)
     /// The next file calls fail.
     case disk(Disk, Int)
+    /// Something a task needs is missing (or no longer); the look for it takes a moment.
+    case missing(Bool), slowLook
     /// The process ends now, or at one of its next file calls; then Jarvis is opened again.
     case kill, killAtFileCall(Int)
     case talk(Bool), hear(String, final: Bool), wake(String), transcript(start: Bool), interruption(Bool)
@@ -34,6 +36,18 @@ enum ShellStep: Equatable, Sendable {
     case remote(Bool), pair, remoteStart(String), remoteStop, remoteAnswer(Bool), remoteDrop, remoteReturn
     /// Lets things go on for a few milliseconds.
     case breathe(Int)
+}
+
+extension [ShellStep] {
+    /// As it can be pasted into a test.
+    var source: String {
+        "[" + map { step in
+            var text = "\(step)"
+            for prefix in ["JarvisKitTests.ShellStep.OwnerAnswer", "JarvisKitTests.ShellStep.Disk", "JarvisKitTests.ShellStep", "JarvisKitTests.Chaos.Trouble",
+                           "JarvisCore.VoiceScene"] { text = text.replacingOccurrences(of: prefix, with: "") }
+            return text.hasPrefix(".") ? text : "." + text
+        }.joined(separator: ", ") + "]"
+    }
 }
 
 /// Runs a list of steps and collects what was wrong.
@@ -52,7 +66,8 @@ final class ShellRun {
     private var diskTrouble = false
     private var killAt: Int?
     private var problems: [String] = []
-    private var wall = Date(timeIntervalSince1970: 1_795_000_000)
+    /// Ten minutes before the daily workflows of the runs are due (2026-11-18, 7:20).
+    private var wall = Date(timeIntervalSince1970: 1_794_986_400)
     private var prompts: Set<Int> = []
     private var fired: Set<String> = []
     private var credentials: Redacted<String>?
@@ -63,7 +78,7 @@ final class ShellRun {
     init(_ name: String) throws {
         self.name = name
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-        world = ShellWorld(name)
+        world = ShellWorld(name, at: LocalTime(date: wall, calendar: calendar))
         let daily = TriggerDraft(kind: .schedule, days: [.mon, .tue, .wed, .thu, .fri, .sat, .sun], hour: 7, minute: 30)
         for draft in [
             WorkflowDraft(name: "Wi-Fi", trigger: daily, steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi"), StepDraft(kind: .notify, text: "off")]),
@@ -125,6 +140,16 @@ final class ShellRun {
             diskTrouble = true
             let from = app.files.calls.count
             app.files.setFault { n, _ in (from..<(from + calls)).contains(n) ? (trouble == .full ? .full : .ioError) : nil }
+        case .missing(let missing):
+            world.gate.block = missing ? StartGateTests.runnerMissing : nil
+        case .slowLook:
+            let (gate, latch) = (world.gate, Latch())
+            gate.hang = latch
+            Task {
+                try? await Task.sleep(for: .milliseconds(15))
+                gate.hang = nil
+                latch.release()
+            }
         case .kill: app.files.kill()
         case .killAtFileCall(let n):
             let at = app.files.calls.count + n
@@ -187,6 +212,7 @@ final class ShellRun {
         // A clock that ran a day or more ahead was wrong: minutes from before may come again.
         if minutes < -1_440 { fired.removeAll() }
         let time = LocalTime(date: wall, calendar: calendar)
+        world.time = time
         let due = world.scheduler.due(at: time)
         guard let id = world.scheduler.tick(at: time, runner: world.app.runner) else { return }
         guard let fire = due.first(where: { $0.workflow.id == id }) else { return problem("a workflow started that was not due") }
@@ -232,7 +258,7 @@ final class ShellRun {
         // As the app does at launch, before anything reads or saves.
         let paths = world.app.coordinator.paths
         paths.removeLeftovers()
-        world = ShellWorld(name, after: world)
+        world = ShellWorld(name, at: LocalTime(date: wall, calendar: calendar), after: world)
         if world.app.center.isBusy || world.app.runner.isRunning || world.app.center.broker.pending != nil { problem("something runs or asks right after the launch") }
         for (what, names) in [("saves", paths.directory), ("running tasks", paths.running)].map({ ($0.0, hidden(in: $0.1)) }) where !names.isEmpty {
             problem("half-written files of \(what) are left: \(names)")
@@ -274,13 +300,11 @@ final class ShellRun {
     /// Everything works again. What runs must end, by the owner's answers or, when nobody is
     /// there, by its own limits; afterwards nothing is left of it.
     private func comeToAnEnd(ownerStays: Bool) async {
-        world.app.files.setFault { _, _ in nil }
-        world.chaos.calm()
-        world.voice.setLocked(false)
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !world.isIdle, ContinuousClock.now < deadline {
-            if ownerStays { owner(.no) }
-            await breathe(1)
+        await calmDown(ownerStays: ownerStays)
+        // A file call that was under way can still have been the one the process died at.
+        if world.app.files.isDead {
+            await relaunch()
+            await calmDown(ownerStays: ownerStays)
         }
         let (app, chaos) = (world.app, world.chaos)
         if !world.isIdle {
@@ -306,10 +330,22 @@ final class ShellRun {
         problems += chaos.problems
     }
 
+    private func calmDown(ownerStays: Bool) async {
+        world.app.files.setFault { _, _ in nil }
+        world.chaos.calm()
+        world.gate.block = nil
+        world.voice.setLocked(false)
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !world.isIdle, ContinuousClock.now < deadline {
+            if ownerStays { owner(.no) }
+            await breathe(1)
+        }
+    }
+
     /// Nothing keeps the shell alive: no timer, no task, no connection.
     private func checkNothingIsLeft() async {
         let (dir, watch) = (world.app.dir, Remains(world))
-        world = ShellWorld("nobody")
+        world = ShellWorld("nobody", at: world.time)
         let last = world.app
         if (try? await eventuallyQuiet(10) { watch.names.isEmpty }) != true { problem("still in memory after the end: \(watch.names)") }
         try? FileManager.default.removeItem(at: dir)
@@ -354,7 +390,7 @@ struct ShellRandomTests {
         case 2: return [.start("Delete my account"), yes, yes, .breathe(r.below(20))]
         case 3: return [.start("Ask me which network"), .whenAsked(r.pick([.text("the second"), .yes])), yes, .breathe(r.below(20))]
         case 4: return [.workflow(r.below(4)), yes, yes, .breathe(r.below(25)), yes]
-        case 5: return [.clock(r.pick([3, 60, 720])), .clock(r.pick([1, 5, 720])), yes, .breathe(r.below(25)), .clock(1)]
+        case 5: return [.clock(r.pick([9, 10, 12, 1_450])), yes, .breathe(r.below(25)), .clock(r.pick([1, 5, 1_440, -1_440])), yes, .breathe(r.below(25)), .clock(1)]
         case 6: return [.talk(true), .breathe(2), .hear("turn off", final: false), .hear("turn off Wi-Fi", final: true), .talk(false),
                         .breathe(2), .transcript(start: true), yes, .breathe(r.below(20)), .voiceTime(2_000)]
         case 7: return [.wake("hey Jarvis turn off Wi-Fi"), .breathe(3), .hear("turn off Wi-Fi", final: true), .voiceTime(3_000), .breathe(3), yes, .voiceTime(60_000)]
@@ -374,11 +410,12 @@ struct ShellRandomTests {
         case 16..<30: .owner(r.pick([.yes, .yes, .no, .text("the second"), .yesToAnOldQuestion]))
         case 30..<34: .workflow(r.below(4))
         case 34..<37: .stopWorkflow
-        case 37..<44: .clock(r.pick([1, 1, 5, 14, 60, 720, 1_430, 1_440, 1_441, -1, -60, -1_440, -4_320, 525_600, -525_600]))
+        case 37..<44: .clock(r.pick([1, 1, 5, 10, 14, 60, 1_430, 1_440, 1_441, -1, -5, -60, -1_440, -4_320, 525_600, -525_600]))
         case 44..<50: .lock(r.chance(50))
         case 50..<56: .runner(r.pick(Chaos.Trouble.allCases), 1 + r.below(6))
         case 56..<62: .model(r.pick(Chaos.Trouble.allCases), 1 + r.below(4))
-        case 62..<67: .disk(r.pick([.full, .ioError]), 1 + r.below(12))
+        case 62..<65: .disk(r.pick([.full, .ioError]), 1 + r.below(12))
+        case 65..<67: r.pick([.missing(true), .missing(false), .slowLook])
         case 67..<75: kills ? (r.chance(40) ? .kill : .killAtFileCall(r.below(14))) : .breathe(3)
         case 75..<87: r.pick([.talk(true), .talk(false), .hear(r.pick(heard), final: false), .hear(r.pick(heard), final: true), .wake("hey Jarvis " + r.pick(heard)),
                               .transcript(start: r.chance(70)), .interruption(r.chance(50)), .scene(r.pick([.active, .inactive, .background])),
@@ -434,6 +471,20 @@ struct ShellRandomTests {
         return best
     }
 
+    /// What the random runs found, as short as it gets.
+    nonisolated static let found: [(String, [ShellStep], ownerStays: Bool)] = [
+        ("a workflow refused because something is missing left its file: the next launch told of it as interrupted", [.missing(true), .workflow(0)], true),
+    ]
+
+    @Test("found by random runs", arguments: found.indices)
+    func foundCases(_ n: Int) async {
+        let (what, steps, stays) = Self.found[n]
+        for _ in 0..<3 {
+            let problems = await Self.play(steps, ownerStays: stays)
+            #expect(problems.isEmpty, "\(what)\n  \(problems.joined(separator: "\n  "))")
+        }
+    }
+
     @Test("random runs: one task at a time, everything ends, nothing acts by itself, the history has every task once, nothing is left")
     func randomRuns() async throws {
         let (runs, first) = (Self.number("JARVIS_SHELL_RUNS", 250), UInt64(Self.number("JARVIS_SHELL_SEED", 1)))
@@ -487,7 +538,7 @@ struct ShellRandomTests {
             queue.finished(ok: problems.isEmpty)
             guard !problems.isEmpty else { continue }
             if shrinks { steps = await shrink(steps, ownerStays: stays) }
-            Issue.record("seed \(seed), the owner \(stays ? "stays" : "goes away"):\n  \(problems.joined(separator: "\n  "))\n  steps: \(steps)")
+            Issue.record("seed \(seed), the owner \(stays ? "stays" : "goes away"):\n  \(problems.joined(separator: "\n  "))\n  steps: \(steps.source)")
         }
     }
 }

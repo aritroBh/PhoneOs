@@ -109,6 +109,8 @@ final class Chaos: Sendable {
         }
     }
 
+    func sessionIs(_ id: UUID) -> Bool { state.withLock { $0.session == id } }
+
     func taskNamed(_ id: String) { state.withLock { $0.task = id } }
     func coreActed() { state.withLock { $0.acts += 1 } }
 
@@ -250,8 +252,11 @@ final class ShellWorld {
     let remote: RemoteControlService
     let transport = InMemoryRemoteTransport()
     let secrets: any SecretStore
+    /// Looks before every start whether something is missing.
+    let gate: StartGate
     var device: InProcessRemote?
-    var remoteTicks: UInt64 = 0
+    /// The wall clock of the run.
+    var time: LocalTime
 
     /// What started and what ended, by the core's task id, in this life.
     private(set) var started: [String] = []
@@ -266,10 +271,12 @@ final class ShellWorld {
         toolTimeout: .milliseconds(60), humanTimeout: .milliseconds(250), unlockPollInterval: .milliseconds(1), lockWatchInterval: .milliseconds(3)
     )
 
-    init(_ name: String, after dead: ShellWorld? = nil) {
+    init(_ name: String, at time: LocalTime, after dead: ShellWorld? = nil) {
+        self.time = time
         let files = FaultyFiles()
         let chaos = Chaos(files)
         self.chaos = chaos
+        gate = StartGate()
         // A Wait step's minute passes at once.
         let clock = ManualClock()
         app = AppHarness(
@@ -278,7 +285,7 @@ final class ShellWorld {
                 try await Task.sleep(for: .milliseconds(2))
                 clock.advance(by: duration)
             },
-            answerLimit: .milliseconds(250), demoRunner: { _, _ in ChaosPhone(chaos) }, demoModel: { ChaosModel($0, chaos) },
+            answerLimit: .milliseconds(250), gate: gate, demoRunner: { _, _ in ChaosPhone(chaos) }, demoModel: { ChaosModel($0, chaos) },
             configuration: Self.limits, maxLockedWaitMs: 250, attention: CountingAttention(chaos: chaos), relaunchOf: dead?.app, files: files
         )
         scheduler = WorkflowScheduler(library: app.library, stateURL: app.coordinator.paths.workflowSchedule, files: app.files)
@@ -291,6 +298,10 @@ final class ShellWorld {
         remote = RemoteControlService(secrets: secrets, random: GeneratorRandomSource(), transport: { transport }, phoneName: "Phone",
                                       center: app.center, runner: app.runner, tickInterval: .seconds(3_600))
         app.center.observe { [weak self] in self?.heard($0) }
+        // As the app: a run at its scheduled time is the scheduled run, whoever started it.
+        app.runner.onStart = { [weak self] id in
+            if let self { self.scheduler.startedElsewhere(id, at: self.time) }
+        }
     }
 
     private func heard(_ event: TaskCenter.Event) {
@@ -322,6 +333,16 @@ final class ShellWorld {
                 notStarted += 1
                 check(why)
             }
+        case .sessionRefused(let session, let block):
+            if open != nil { chaos.problem("a task was refused after a task had started") }
+            if chaos.sessionIs(session.id) { chaos.problem("a refused task had started") }
+            check(block.sentence.text)
+            ShellTally.shared.add("tasks refused")
+        case .workflowRefused(let slot, let block):
+            if workflowOpen != nil { chaos.problem("a workflow was refused after one had started") }
+            if slot.runId.isEmpty { chaos.problem("a refused workflow without a run") }
+            check(block.sentence.text)
+            ShellTally.shared.add("workflows refused")
         case .workflowStarted(let slot):
             if workflowOpen != nil || open != nil { chaos.problem("a workflow started while something runs") }
             workflowOpen = slot
