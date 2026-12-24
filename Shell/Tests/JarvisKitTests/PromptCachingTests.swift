@@ -130,25 +130,35 @@ struct PromptCachingTests {
 
     @Test("warm-up times out without throwing")
     func warmUpTimeout() async throws {
-        let server = try StubHTTPServer { _ in .json(["choices": []], delay: 3) }
+        // No reply until the test is over: only the timeout can end the warm-up.
+        let held = DispatchSemaphore(value: 0)
+        defer { held.signal() }
+        let server = try StubHTTPServer { _ in
+            held.wait()
+            return .json(["choices": []])
+        }
         defer { server.stop() }
-        let started = ContinuousClock.now
         await client(server, .automatic).warmUp(system: "A", force: false, timeout: 0.3)
-        #expect(ContinuousClock.now - started < .seconds(2.5))
+        #expect(server.requests.count == 1)
     }
 
     @Test("a real request is not delayed by a pending warm-up")
     func warmUpDoesNotBlock() async throws {
+        let held = DispatchSemaphore(value: 0)
+        defer { held.signal() }
         let server = try StubHTTPServer { r in
-            (try? r.json())?["max_tokens"] == 1 ? .json(["choices": []], delay: 2) : okReply
+            guard (try? r.json())?["max_tokens"] == 1 else { return okReply }
+            held.wait()
+            return .json(["choices": []])
         }
         defer { server.stop() }
         let model = client(server, .automatic)
-        let warm = Task { await model.warmUp(system: "A") }
+        // The warm-up's reply is held back and its deadline is beyond this suite's time limit:
+        // a request that waited for it would not end.
+        let warm = Task { await model.warmUp(system: "A", force: false, timeout: 600) }
         try await waitUntil { server.requests.count == 1 }
-        let started = ContinuousClock.now
         #expect(try await model.generate(req()) == "{}")
-        #expect(ContinuousClock.now - started < .seconds(1.5))
+        held.signal()
         await warm.value
     }
 

@@ -247,14 +247,8 @@ fn f8_lookalike_readings_multiply_the_cost_of_a_tap_point() {
     // slows down between one page and the other failed this comparison with the code
     // unchanged (on a busy machine and in CI). The bound itself is unchanged.
     let pages = [page(&plain), page(&foldable)];
-    let mut times = [f64::INFINITY; 2];
-    for _ in 0..7 {
-        for (s, best) in pages.iter().zip(times.iter_mut()) {
-            let dt =
-                jarvis_testkit::best_cpu_time(1, || evaluate(&Policy::default(), &at, s, None));
-            *best = best.min(dt.as_secs_f64());
-        }
-    }
+    let decide = |s: &jarvis_proto::CompactScreen| evaluate(&Policy::default(), &at, s, None);
+    let times = jarvis_testkit::compare_cpu_time(7, || decide(&pages[0]), || decide(&pages[1]));
     println!(
         "tap_point over 3000 controls: plain {:.3} s, with readings {:.3} s, ratio {:.2} ({})",
         times[0],

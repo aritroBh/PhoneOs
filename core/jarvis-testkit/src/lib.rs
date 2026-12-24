@@ -37,6 +37,22 @@ pub fn best_cpu_time<T>(runs: usize, mut work: impl FnMut() -> T) -> Duration {
         .unwrap_or_default()
 }
 
+/// The shortest times of two pieces of work that are compared with each other, in seconds.
+/// They run in turn: a machine that slows down between the first and the second (a stalled
+/// virtual machine made a linear cost look quadratic in CI) slows both down.
+pub fn compare_cpu_time<A, B>(
+    runs: usize,
+    mut first: impl FnMut() -> A,
+    mut second: impl FnMut() -> B,
+) -> [f64; 2] {
+    let mut best = [f64::INFINITY; 2];
+    for _ in 0..runs.max(1) {
+        best[0] = best[0].min(best_cpu_time(1, &mut first).as_secs_f64());
+        best[1] = best[1].min(best_cpu_time(1, &mut second).as_secs_f64());
+    }
+    best
+}
+
 fn thread_time() -> Duration {
     let t = clock_gettime(ClockId::ThreadCPUTime);
     Duration::new(
@@ -73,5 +89,13 @@ mod tests {
         let mut calls = 0;
         best_cpu_time(4, || calls += 1);
         assert_eq!(calls, 4);
+        let order = std::cell::RefCell::new(String::new());
+        let t = compare_cpu_time(
+            3,
+            || order.borrow_mut().push('a'),
+            || order.borrow_mut().push('b'),
+        );
+        assert_eq!(order.into_inner(), "ababab");
+        assert!(t.iter().all(|t| t.is_finite()));
     }
 }
