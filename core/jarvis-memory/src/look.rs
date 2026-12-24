@@ -93,6 +93,15 @@ impl Look {
         }
     }
 
+    /// The bytes of text on the listed elements.
+    pub(crate) fn text_len(&self) -> usize {
+        let len = |t: &Option<String>| t.as_ref().map_or(0, String::len);
+        let elements = self.screen.elements.iter();
+        elements
+            .map(|e| e.label.len() + len(&e.value) + len(&e.placeholder))
+            .sum()
+    }
+
     fn row(&self, e: &Element) -> &str {
         usize::try_from(e.index)
             .ok()

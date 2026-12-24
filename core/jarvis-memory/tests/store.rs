@@ -148,3 +148,33 @@ fn slotted_flow_is_found_through_the_store() {
     assert_eq!(f.intent_key, "text mom {1}");
     assert_eq!(b[&1], "I'm stuck in traffic");
 }
+
+/// The shell takes a file with far more values than Jarvis can have written for a damaged one.
+/// However long the learned routines are, a memory stays below that: those used longest ago go.
+#[test]
+fn all_flows_together_hold_no_more_values_than_a_memory_may() {
+    let mut store = FlowStore::new();
+    let wait = FlowStep::new("com.example.a", FlowAction::Wait { ms: 1_000 });
+    for i in 0..200u64 {
+        // 64 steps, each with every word of a long request on its page.
+        let words: Vec<u32> = (0..34).collect();
+        let mut step = serde_json::to_value(&wait).unwrap();
+        step["action"] = serde_json::json!({"type": "tap"});
+        step["seen"] = serde_json::json!({"page": {"words": words}});
+        let step: FlowStep = serde_json::from_value(step).unwrap();
+        let mut flow = Flow::new(
+            format!("task number {i}"),
+            "com.example.a".to_owned(),
+            vec![step; 45],
+        );
+        flow.last_used_ms = i + 1;
+        store.upsert(flow);
+    }
+    let kept: Vec<u64> = store.flows().iter().map(|f| f.last_used_ms).collect();
+    assert!(kept.len() > 50 && kept.len() < 100, "{}", kept.len());
+    let oldest = kept.iter().min().unwrap();
+    assert_eq!(*oldest, 201 - kept.len() as u64, "not the ones used last");
+    let written = serde_json::to_string(&store).unwrap();
+    let values = written.matches([',', '[', '{']).count();
+    assert!(values <= MAX_STORED_VALUES, "{values}");
+}

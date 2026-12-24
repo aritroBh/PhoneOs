@@ -434,3 +434,105 @@ fn profile_placeholders_are_stored_as_profile_slots() {
     let flow = rec.finish(true, 1).unwrap();
     assert!(matches!(flow.steps[1].action, FlowAction::HandBack { .. }));
 }
+
+/// Recovery: names and links come from pages, which can make them as long as they like. The
+/// whole memory is read before every task and written after it, so one page could have made
+/// every later start slow, for good.
+#[test]
+fn a_session_with_more_text_than_a_flow_may_hold_is_not_learned() {
+    let long = |n: usize| "Buy now ".repeat(n / 8);
+    // Every step leads to another page: 64 times the same one would be a counter, which is not
+    // learned any more. (Before, this test pressed "Buy now" 64 times on one page.)
+    let page = |i: usize, name: &str| {
+        let row = format!("The usual, {name}");
+        let elements = vec![
+            el(1, Role::Cell, &row, 11),
+            el(2, Role::Link, &format!("Part {i}"), 1_000 + i as u64),
+            el(3, Role::StaticText, &format!("Page {i}"), 2_000 + i as u64),
+        ];
+        screen("com.example.shop", elements)
+    };
+    let record = |steps: &[(Action, Option<u32>, &str)]| {
+        let mut rec = Recorder::new("open the usual");
+        for (i, (action, element, name)) in steps.iter().enumerate() {
+            rec_step(&mut rec, action.clone(), *element, &page(i, name));
+        }
+        rec
+    };
+    let tap = Action::Tap { element: 1 };
+    let open = |n: usize| Action::OpenUrl {
+        url: format!("https://example.com/?q={}", "a".repeat(n)),
+    };
+
+    // The names real apps give their rows are learned as before, also in a long flow.
+    let row = long(200);
+    let steps = vec![(tap.clone(), Some(1), row.as_str()); 40];
+    let flow = record(&steps).finish(true, 1).unwrap();
+    assert_eq!(flow.steps.len(), 40);
+    let huge = long(5_000_000);
+    for steps in [
+        vec![(tap.clone(), Some(1), huge.as_str())],
+        vec![
+            (open(5_000_000), None, "Buy"),
+            (tap.clone(), Some(1), "Buy"),
+        ],
+        // Each is fine by itself.
+        vec![(open(1_000), None, "Buy"); 20],
+    ] {
+        let rec = record(&steps);
+        assert!(rec.non_recordable_reason().is_some());
+        assert_eq!(rec.finish(true, 1), None);
+    }
+    // The task's own words count too.
+    let mut rec = Recorder::new(long(MAX_FLOW_TEXT + 100));
+    rec_step(&mut rec, tap, Some(1), &page(0, "Buy"));
+    assert_eq!(rec.finish(true, 1), None);
+}
+
+/// Of a page with thousands of switches a step keeps no more than of one with three, and it
+/// still knows when one of them is another way.
+#[test]
+fn what_is_kept_of_a_page_does_not_grow_with_the_page() {
+    let page = |switches: u32, last: &str| {
+        let mut elements = vec![el(1, Role::Button, "Good night", 1)];
+        elements.extend((2..switches + 2).map(|i| {
+            let mut e = el(i, Role::Switch, &format!("Lamp {i}"), u64::from(i) + 100);
+            e.value = Some("0".to_owned());
+            e
+        }));
+        if let Some(e) = elements.last_mut() {
+            e.value = Some(last.to_owned());
+        }
+        screen("com.example.home", elements)
+    };
+    let learned = |switches: u32| {
+        let mut rec = Recorder::new("make it dark");
+        let rows = vec![el(1, Role::Tab, "Scenes", 7), el(2, Role::Tab, "Rooms", 8)];
+        let home = screen("com.example.home", rows);
+        rec_step(&mut rec, Action::Tap { element: 1 }, Some(1), &home);
+        let scenes = page(switches, "0");
+        rec_step(&mut rec, Action::Tap { element: 1 }, Some(1), &scenes);
+        rec.finish(true, 1).unwrap()
+    };
+    let (small, large) = (learned(3), learned(5_000));
+    let len = |f: &Flow| serde_json::to_string(f).unwrap().len();
+    assert_eq!(small.steps.len(), 2);
+    assert_eq!(large.steps.len(), 2);
+    assert!(
+        len(&large) < len(&small) + 50,
+        "{} and {} bytes",
+        len(&small),
+        len(&large)
+    );
+
+    let mut replay = Replayer::new(large, Bindings::new());
+    replay.advance();
+    let next = |last: &str| replay.next(&page(5_000, last));
+    assert!(matches!(next("0"), Next::Action(_)));
+    assert_eq!(
+        next("1"),
+        Next::Diverged {
+            reason: Divergence::StateChanged
+        }
+    );
+}

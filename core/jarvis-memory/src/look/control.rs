@@ -69,6 +69,12 @@ pub struct Seen {
 }
 
 impl Seen {
+    /// At least as many values as this holds when it is stored (`Flow::values`).
+    pub(crate) fn values(&self) -> usize {
+        let mark = self.mark.as_ref().map_or(0, |m| 13 + m.beside.len());
+        2 + self.page.values() + mark
+    }
+
     /// What tells the step's control from others: its name and its row.
     pub(crate) fn control(&self) -> Option<(u64, Option<u64>)> {
         self.mark.as_ref().map(|m| (m.name, m.row))

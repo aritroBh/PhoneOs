@@ -34,7 +34,7 @@ mod request;
 pub mod store;
 pub mod words;
 
-pub use flow::{flow_id, fnv1a64, Bindings, Flow, FlowAction, FlowStep, FlowText};
+pub use flow::{flow_id, fnv1a64, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_FLOW_TEXT};
 pub use intent::{intent_key, match_slotted, renormalize_key, EQUIVALENT_PHRASES, FILLER_PHRASES};
 pub use log::{LogEntry, LogStep, TaskLog};
 pub use look::{Around, Look};
@@ -47,5 +47,5 @@ pub use replayer::{Divergence, Next, Replayer};
 pub use request::Request;
 pub use store::{
     FlowStore, MemoryError, MemoryStore, UpsertOutcome, MAX_APPROVED_APPS, MAX_BUNDLE_ID_LEN,
-    SCHEMA_VERSION,
+    MAX_STORED_VALUES, SCHEMA_VERSION,
 };

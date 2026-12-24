@@ -13,17 +13,22 @@
 //! * **What the end looked like**, so a replay says "done" only at such an end. Where a
 //!   step was refused on the way, or the end cannot be kept, the model looks at it.
 //!
+//! A run whose steps hold more text than a flow may ([`MAX_FLOW_TEXT`]: a control named with a
+//! whole article, a link of megabytes) teaches nothing either.
+//!
 //! `Look`, `Done` and `Fail` are not steps and are ignored. Typing exactly one
 //! `{{profile.KEY}}` placeholder is kept as [`FlowText::Profile`] (the key, never the
 //! value), sensitive fields included; the agent puts the value in at execution time.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use jarvis_proto::{Action, CompactScreen, Element, RiskCategory, Role};
 use jarvis_safety::{classify, credential_like_field, owner_gave_url};
 
 use crate::flow::{
-    flow_id_under, screen_signature, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS,
+    flow_id_under, screen_signature, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_FLOW_TEXT,
+    MAX_STEPS,
 };
 use crate::intent::{find_span, intent_key, literal_count, match_slotted, slotted_key, MAX_SLOTS};
 use crate::look::{
@@ -37,6 +42,11 @@ use crate::request::{
     only_starts_or_closes, tells_a_number, Request,
 };
 use crate::words::{has_number, numbers, tokens};
+
+/// Most text of the screens a recording keeps in the app's memory until the run ends, in
+/// bytes. Real screens hold some ten kilobytes, but a page can hold megabytes, and a run looks at
+/// up to [`MAX_STEPS`] of them.
+const MAX_LOOKS_TEXT: usize = 32 * 1024 * 1024;
 
 /// One successful step handed to the [`Recorder`].
 #[derive(Debug, Clone)]
@@ -106,6 +116,11 @@ pub struct Recorder {
     cut: Option<(usize, Why)>,
     /// Whether a step was refused (see [`Recorder::step_refused`]).
     refused: bool,
+    /// The bytes of text a flow of these steps would hold: the names of the controls, what was
+    /// typed and the links (see [`MAX_FLOW_TEXT`]).
+    text_len: usize,
+    /// The bytes of text on the looks kept (see [`MAX_LOOKS_TEXT`]).
+    looks_len: usize,
     sensitive_values: Vec<String>,
     end: Option<(Look, String)>,
 }
@@ -141,6 +156,8 @@ impl Recorder {
             spoiled: None,
             cut: None,
             refused: false,
+            text_len: 0,
+            looks_len: 0,
             sensitive_values: Vec::new(),
             end: None,
         }
@@ -234,6 +251,24 @@ impl Recorder {
         if self.steps.len() >= MAX_STEPS {
             return self.spoil("too many steps");
         }
+        // A page can name a control with a whole article, or lead to a link of megabytes.
+        let name = target
+            .and_then(|i| screen.get(i))
+            .map_or(0, |e| e.label.len());
+        let written = match &action {
+            Action::Type { text, .. } => text.len(),
+            Action::OpenUrl { url } => url.len(),
+            _ => 0,
+        };
+        self.text_len = self.text_len.saturating_add(name).saturating_add(written);
+        // Steps on an unchanged screen share one look.
+        let last = self.steps.last().map(|s| &s.look.screen);
+        if !last.is_some_and(|s| Arc::ptr_eq(s, &look.screen)) {
+            self.looks_len = self.looks_len.saturating_add(look.text_len());
+        }
+        if self.text_len > MAX_FLOW_TEXT || self.looks_len > MAX_LOOKS_TEXT {
+            return self.spoil("more text than a flow may hold");
+        }
         self.steps.push(Taken {
             action,
             target,
@@ -261,7 +296,8 @@ impl Recorder {
             return None;
         }
         let this = self.without_the_way_back();
-        this.learned(stamp)
+        // With the request's words, which may be long too.
+        this.learned(stamp).filter(Flow::is_small)
     }
 
     /// The steps without the way back from the page the app had been left on (Mum's chat, for

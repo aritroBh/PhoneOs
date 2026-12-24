@@ -9,8 +9,8 @@ Run 51668506539 on `77993a9`: iPhone 18 Pro Max simulator, iOS 27.2, Xcode 27. 7
 | SIM-3 | medium | A look that shows nothing at all counts as something Jarvis has read, so even waiting asks the owner | in progress: core |
 | SIM-4 | medium | A button inside a card loses its own identifier to the card (`testRefusedRequestStaysInTheComposer`) | fixed in `f6989ac` |
 | SIM-5 | low | The runner's tile says "Not reachable, Not running", the test expects "Not started yet" (`testJarvisFindsTheRunnerThatStartedIt`) | open, install |
-| SIM-6 | medium | Stop on the Live Activity: the run goes from the question back to working before it stops (`testStopOnTheLiveActivityStopsTheRunAndJarvisMaySleepAgain`) | open, background |
-| SIM-7 | low | The Live Activity's count of questions stands still at 1 (`testTheRealLiveActivityTellsNothingOfTheTaskAndIsNotLeftBehind`) | open, background |
+| SIM-6 | medium | Stop on the Live Activity: the run goes from the question back to working before it stops (`testStopOnTheLiveActivityStopsTheRunAndJarvisMaySleepAgain`) | fixed in `07b4245` |
+| SIM-7 | low | The Live Activity's count of questions stands still at 1 (`testTheRealLiveActivityTellsNothingOfTheTaskAndIsNotLeftBehind`) | wrong: the number is the step, not a count of questions, and that task asks both its questions at step 1; the test uses another task since `b0a9167` |
 | SIM-8 | low | The Safari test does not know the new first question about a link | open, tools |
 
 ## What was seen

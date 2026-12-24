@@ -13,6 +13,15 @@ use crate::look::{End, Seen};
 
 /// Maximum number of steps in a recordable flow.
 pub const MAX_STEPS: usize = 64;
+/// Most text a flow may hold, in bytes: its key and the request, what it types, the links it
+/// opens, its places, and in files of older versions the names of its controls. Links and names
+/// come from pages and apps, which can make them as long as they like, and the whole memory is
+/// read before every task. Real flows hold a few hundred bytes; 200 flows at the limit are 3 MB.
+pub const MAX_FLOW_TEXT: usize = 16 * 1024;
+/// Most values (texts, numbers, lists...) a flow may hold as it is stored. A step holds about
+/// 20, and as many more as words of the request stand on its page. (For all flows together see
+/// `store::MAX_STORED_VALUES`.)
+pub const MAX_FLOW_VALUES: usize = 3_000;
 
 /// Slot number to the text bound for it from the task (see [`crate::intent::match_slotted`]).
 pub type Bindings = BTreeMap<u32, String>;
@@ -135,6 +144,27 @@ pub enum FlowAction {
 }
 
 impl FlowAction {
+    /// The bytes of text the action holds.
+    fn text_len(&self) -> usize {
+        match self {
+            FlowAction::Type { text, .. } => match text {
+                FlowText::Literal { text } => text.len(),
+                FlowText::Slot { .. } => 0,
+                FlowText::Profile { key } => key.len(),
+            },
+            FlowAction::OpenApp { app } => app.len(),
+            FlowAction::OpenUrl { url } => url.len(),
+            FlowAction::HandBack { reason } => reason.len(),
+            FlowAction::Tap
+            | FlowAction::LongPress { .. }
+            | FlowAction::Clear
+            | FlowAction::Scroll { .. }
+            | FlowAction::Swipe { .. }
+            | FlowAction::PressHome
+            | FlowAction::Wait { .. } => 0,
+        }
+    }
+
     /// True when the step cannot run without a resolved target control.
     pub fn needs_target(&self) -> bool {
         matches!(
@@ -203,6 +233,22 @@ pub struct FlowStep {
 }
 
 impl FlowStep {
+    /// The bytes of text the step holds (see [`MAX_FLOW_TEXT`]).
+    fn text_len(&self) -> usize {
+        self.label.len()
+            + self.called.len()
+            + self.role.as_ref().map_or(0, |r| r.as_str().len())
+            + self.app_bundle_id.len()
+            + self.place.as_ref().map_or(0, String::len)
+            + self.action.text_len()
+    }
+
+    /// At least as many values as the step holds when it is stored: its own fields and those
+    /// of its action, and what is kept of the screen.
+    fn values(&self) -> usize {
+        12 + self.seen.as_ref().map_or(0, Seen::values)
+    }
+
     /// A step of which only the app and the action are known.
     pub fn new(app_bundle_id: impl Into<String>, action: FlowAction) -> Self {
         Self {
@@ -305,6 +351,23 @@ impl Flow {
     /// Total recorded runs of this flow.
     pub fn uses(&self) -> u32 {
         self.successes.saturating_add(self.failures)
+    }
+
+    /// Whether the flow is no larger than one may be ([`MAX_FLOW_TEXT`] and
+    /// [`MAX_FLOW_VALUES`]).
+    pub(crate) fn is_small(&self) -> bool {
+        let text = self.intent_key.len()
+            + self.request.len()
+            + self.app_bundle_id.len()
+            + self.steps.iter().map(FlowStep::text_len).sum::<usize>();
+        text <= MAX_FLOW_TEXT && self.values() <= MAX_FLOW_VALUES
+    }
+
+    /// At least as many values as the flow holds when it is stored.
+    pub(crate) fn values(&self) -> usize {
+        16 + self.takes.len()
+            + self.steps.iter().map(FlowStep::values).sum::<usize>()
+            + self.end.as_ref().map_or(0, End::values)
     }
 
     /// True when the retirement rule applies: at least 3 uses and more failures than
@@ -415,4 +478,56 @@ fn same_steps(a: &[FlowStep], b: &[FlowStep]) -> bool {
                 && a.app_bundle_id == b.app_bundle_id
                 && control(a) == control(b)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    /// The values in `v` as the shell counts them: every one but the outermost, and one more
+    /// for an empty list.
+    fn count(v: &Value) -> usize {
+        match v {
+            Value::Array(items) => items.iter().map(|i| 1 + count(i)).sum::<usize>().max(1),
+            Value::Object(items) => items.values().map(|i| 1 + count(i)).sum::<usize>().max(1),
+            _ => 0,
+        }
+    }
+
+    /// `Flow::values` is counted from the lengths of the lists, not by writing the flow. With
+    /// every field there is, it must not say less than what is written.
+    #[test]
+    fn no_flow_holds_more_values_than_it_says() {
+        let page = json!({
+            "title": 1, "heading": 2, "front": true, "words": [0, 1, 2, 3], "numbers": [4, 5],
+            "values": [1, 2], "states": {"all": 3}, "fields": [1, 2, 3], "texts": 4
+        });
+        let step = json!({
+            "fingerprint": 1, "role": "button", "called": "Send", "starts_here": true,
+            "seen": {"page": page, "mark": {
+                "name": 1, "row": 2, "head": 3, "state": 4, "empty": true, "beside": [1, 2, 3, 4],
+                "opens": true, "place": {"among": 2}, "rivals": 1
+            }},
+            "app_bundle_id": "com.example.a",
+            "action": {"type": "type", "text": {"type": "slot", "slot": 1}, "submit": true},
+            "screen_hash_before": 5, "place": "com.example.a"
+        });
+        let written = json!({
+            "id": "x", "app_bundle_id": "com.example.a", "intent_key": "text {1}",
+            "request": "Text \u{2026}", "context": 7, "takes": {"1": 3}, "asks": true,
+            "steps": [step, step],
+            "end": {
+                "app": "com.example.a", "page": page, "target": 1, "controls": [1, 2, 3],
+                "least": 3, "appeared": {"texts": [1, 2]}, "anywhere": true, "told": true
+            },
+            "successes": 1, "failures": 1, "misses": 1, "last_used_ms": 9, "retired": true
+        });
+        let flow: Flow = serde_json::from_value(written.clone()).unwrap();
+        // Nothing here was misspelt, or it would be missing.
+        assert_eq!(serde_json::to_value(&flow).unwrap(), written);
+        let counted = count(&written);
+        assert!(flow.values() >= counted, "{} < {counted}", flow.values());
+        assert!(flow.values() <= counted + counted / 4, "far more than that");
+    }
 }

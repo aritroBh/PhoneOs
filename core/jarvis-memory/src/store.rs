@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use crate::flow::{flow_id_under, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS};
@@ -19,6 +20,10 @@ use crate::words::{holds, mentions, tokens};
 pub const SCHEMA_VERSION: u32 = 1;
 /// Default cap on stored flows.
 pub const MAX_FLOWS: usize = 200;
+/// Most values (texts, numbers, lists...) of all flows together. The shell takes a memory file
+/// with far more values than Jarvis can have written for a damaged one
+/// (`FileMemoryStore.maxValues`), so there is a most. 200 ordinary flows hold about 40,000.
+pub const MAX_STORED_VALUES: usize = 200_000;
 /// Most approved apps kept and read from one input.
 pub const MAX_APPROVED_APPS: usize = 500;
 /// Longest bundle id accepted into `approved_apps`, in bytes. The same bound for a site (a
@@ -266,27 +271,25 @@ impl FlowStore {
         std::mem::take(&mut self.flows).len()
     }
 
+    /// Keeps the flow `protect` and as many others, the one used last first, as there is room
+    /// for: `max_flows` of them, with [`MAX_STORED_VALUES`] values.
     fn evict(&mut self, protect: Option<&str>) {
-        let excess = self.flows.len().saturating_sub(self.max_flows);
-        if excess == 0 {
-            return;
-        }
-        let mut order: Vec<(u64, &str, usize)> = self
-            .flows
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| Some(f.id.as_str()) != protect)
-            .map(|(i, f)| (f.last_used_ms, f.id.as_str(), i))
-            .collect();
-        order.sort();
-        let doomed: std::collections::BTreeSet<usize> =
-            order.iter().take(excess).map(|(_, _, i)| *i).collect();
-        let mut i = 0usize;
-        self.flows.retain(|_| {
-            let keep = !doomed.contains(&i);
-            i += 1;
-            keep
+        let mut order: Vec<&Flow> = self.flows.iter().collect();
+        order.sort_by_key(|f| {
+            let id = f.id.as_str();
+            (Some(id) != protect, Reverse((f.last_used_ms, id)))
         });
+        let mut values = 0usize;
+        let kept: BTreeSet<String> = order
+            .into_iter()
+            .take(self.max_flows)
+            .take_while(|f| {
+                values = values.saturating_add(f.values());
+                values <= MAX_STORED_VALUES
+            })
+            .map(|f| f.id.clone())
+            .collect();
+        self.flows.retain(|f| kept.contains(&f.id));
     }
 
     /// Records the result of a replay. Updates counters and `last_used_ms`, and retires the
@@ -310,8 +313,8 @@ impl FlowStore {
 
     /// Validates loaded flows: keys re-normalised (spelling variants added since they were
     /// stored), private values removed ([`cleaned`]), ids recomputed, retirement re-applied,
-    /// invalid flows (no key, no steps, too many steps) dropped, duplicates merged, the cap
-    /// enforced.
+    /// invalid flows (no key, no steps, too many steps, more text or values than one may hold)
+    /// dropped, duplicates merged, the cap enforced.
     fn from_flows(flows: Vec<Flow>, sensitive: &[String]) -> Self {
         let mut flows: Vec<Flow> = flows
             .into_iter()
@@ -319,6 +322,8 @@ impl FlowStore {
             .filter(|f| {
                 !f.steps.is_empty() && f.reach().1 <= MAX_STEPS && f.steps.len() <= f.reach().1 + 1
             })
+            // First of all: what comes after reads their texts.
+            .filter(Flow::is_small)
             .map(|mut f| {
                 f.intent_key = renormalize_key(&f.intent_key);
                 f

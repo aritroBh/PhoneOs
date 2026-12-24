@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     hash_words, head_of, is_empty_field, is_false, is_state, name_of, short_hash, Look, Own, Said,
 };
+use crate::flow::fnv1a64;
 use crate::words::{has_number, holds, tokens};
 
 /// What a page looked like: enough to tell it from another page of the app.
@@ -40,11 +41,11 @@ pub struct Sight {
     /// with another text there it would add that.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     fields: BTreeSet<u32>,
-    /// Everything it said, as short hashes, where a routine begins on it with a step that
-    /// does something and neither its title nor the control says for what: the product whose
-    /// "Add to basket" is pressed for "the usual" is told by this alone.
+    /// Hash of everything it said, where a routine begins on it with a step that does
+    /// something and neither its title nor the control says for what: the product whose "Add
+    /// to basket" is pressed for "the usual" is told by this alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    texts: Option<BTreeSet<u32>>,
+    texts: Option<u64>,
 }
 
 /// The filled text fields of a page: for each the hash of its name with what stands in it, and
@@ -94,36 +95,41 @@ pub(crate) enum Reading {
     End,
 }
 
-/// The states of the controls of a page, as short hashes. What was so already when a routine
-/// was learned ("Wi-Fi is on, nothing to do") is no step of it: it has to be so again.
+/// One hash of a set of them, `None` of an empty one: however many controls a page has, a step
+/// keeps one number.
+fn hash_all(hashes: &BTreeSet<u32>) -> Option<u64> {
+    let bytes: Vec<u8> = hashes.iter().flat_map(|h| h.to_le_bytes()).collect();
+    (!bytes.is_empty()).then(|| fnv1a64(&bytes))
+}
+
+/// The states of the controls of a page, as one hash. What was so already when a routine was
+/// learned ("Wi-Fi is on, nothing to do") is no step of it: it has to be so again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum States {
-    /// Of the controls the request names; empty when none of them was on or off.
-    Named(BTreeSet<u32>),
+    /// Of the controls the request names; `None` when none of them was on or off.
+    Named(Option<u64>),
     /// The request names no such control: of every switch and of whatever else is on, off or
     /// selected.
-    All(BTreeSet<u32>),
+    All(u64),
 }
 
 impl Default for States {
     fn default() -> Self {
-        States::Named(BTreeSet::new())
+        States::Named(None)
     }
 }
 
 impl States {
     fn is_none(&self) -> bool {
-        matches!(self, States::Named(s) if s.is_empty())
+        *self == States::Named(None)
     }
 
     fn on(look: &Look, own: &Own, reading: Reading) -> Self {
         let named = Self::named(look, own, reading == Reading::End);
-        let all = Self::all(look, own);
-        if !named.is_empty() || reading == Reading::OnNamed || all.is_empty() {
-            States::Named(named)
-        } else {
-            States::All(all)
+        match Self::all(look, own) {
+            Some(all) if named.is_none() && reading != Reading::OnNamed => States::All(all),
+            _ => States::Named(named),
         }
     }
 
@@ -132,13 +138,13 @@ impl States {
         let named = Self::named(look, own, at_the_end);
         match self {
             States::Named(then) => named == *then,
-            States::All(then) => named.is_empty() && Self::all(look, own) == *then,
+            States::All(then) => named.is_none() && Self::all(look, own) == Some(*then),
         }
     }
 
     /// At the end every value of a control the request names counts ("Wi-Fi: HomeNet"): the
     /// model read it when it said that the task was done.
-    fn named(look: &Look, own: &Own, at_the_end: bool) -> BTreeSet<u32> {
+    fn named(look: &Look, own: &Own, at_the_end: bool) -> Option<u64> {
         let counts = |e: &Element, value: Option<&str>| {
             e.role == Role::Switch || e.selected || value.is_some_and(|v| is_state(v) || at_the_end)
         };
@@ -148,7 +154,7 @@ impl States {
     }
 
     /// A number alone ("1", "2") is a state on a switch only; elsewhere it counts something.
-    fn all(look: &Look, own: &Own) -> BTreeSet<u32> {
+    fn all(look: &Look, own: &Own) -> Option<u64> {
         Self::of(look, own, |e, value| {
             e.role == Role::Switch
                 || e.selected
@@ -156,11 +162,7 @@ impl States {
         })
     }
 
-    fn of(
-        look: &Look,
-        own: &Own,
-        counts: impl Fn(&Element, Option<&str>) -> bool,
-    ) -> BTreeSet<u32> {
+    fn of(look: &Look, own: &Own, counts: impl Fn(&Element, Option<&str>) -> bool) -> Option<u64> {
         let mut out = BTreeSet::new();
         for e in &look.screen.elements {
             if e.role.is_text_input() || e.role == Role::StaticText {
@@ -186,7 +188,7 @@ impl States {
                 &own.button(name),
             ));
         }
-        out
+        hash_all(&out)
     }
 }
 
@@ -226,6 +228,12 @@ impl Shown {
 }
 
 impl Sight {
+    /// At least as many values as this holds when it is stored (`Flow::values`).
+    pub(super) fn values(&self) -> usize {
+        let lists = self.words.len() + self.numbers.len() + self.values.len() + self.fields.len();
+        12 + lists
+    }
+
     /// The page of `look`, read for `reading`; with `strict` its heading counts when it has no
     /// title.
     pub(crate) fn of(look: &Look, own: &Own, strict: bool, reading: Reading) -> Self {
@@ -268,7 +276,8 @@ impl Sight {
 
     /// Keeps everything `look`, this page, says. `false`: that is too much.
     pub(crate) fn keep_texts(&mut self, look: &Look, own: &Own) -> bool {
-        self.texts = Some(all_texts(look, own)).filter(|t| t.len() <= MAX_TEXTS);
+        let texts = all_texts(look, own);
+        self.texts = hash_all(&texts).filter(|_| texts.len() <= MAX_TEXTS);
         self.texts.is_some()
     }
 
@@ -276,7 +285,7 @@ impl Sight {
     pub(crate) fn says_the_same(&self, look: &Look, own: &Own) -> bool {
         self.texts
             .as_ref()
-            .is_none_or(|t| *t == all_texts(look, own))
+            .is_none_or(|t| Some(*t) == hash_all(&all_texts(look, own)))
     }
 
     /// Whether `look` shows what was on, off or selected as it was then.
@@ -308,7 +317,7 @@ impl Sight {
 
     /// Whether the page shows the state of something the request names.
     pub(crate) fn shows_a_named_state(&self) -> bool {
-        matches!(&self.states, States::Named(s) if !s.is_empty())
+        matches!(self.states, States::Named(Some(_)))
     }
 
     /// The request's words and numbers that can be seen on `look`, its title included.

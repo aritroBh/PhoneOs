@@ -172,6 +172,15 @@ impl End {
         self.page.keep_texts(end, own)
     }
 
+    /// At least as many values as this holds when it is stored (`Flow::values`).
+    pub(crate) fn values(&self) -> usize {
+        let texts = match &self.appeared {
+            Appeared::Texts(texts) => texts.len(),
+            Appeared::Page | Appeared::Content => 0,
+        };
+        11 + self.page.values() + self.controls.len() + texts
+    }
+
     /// The app and the title of the page.
     pub(crate) fn place(&self) -> (String, Option<u64>) {
         (self.app.clone(), self.page.title)

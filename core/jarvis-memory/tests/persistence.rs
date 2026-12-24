@@ -303,3 +303,23 @@ fn snapshot_from_before_first_use_approval_loads() {
     let again = MemoryStore::from_json(&m.to_json().unwrap()).unwrap();
     assert_eq!(again, m);
 }
+
+/// A file an earlier version let grow: the flow with a name of megabytes is left out, the
+/// others stay, and the next save is small again. (The file is made by hand: names of controls
+/// are not written any more, which this test relied on before.)
+#[test]
+fn a_flow_with_too_much_text_is_left_out_when_the_file_is_read() {
+    let m = populated();
+    let small = m.to_json().unwrap().len();
+    let mut file: serde_json::Value = serde_json::from_str(&m.to_json().unwrap()).unwrap();
+    let mut huge = file["flows"]["flows"][0].clone();
+    huge["intent_key"] = serde_json::json!("text mom the news");
+    huge["steps"][1]["label"] = serde_json::json!("x".repeat(20_000_000));
+    let flows = file["flows"]["flows"].as_array_mut().unwrap();
+    flows.push(huge);
+    let json = file.to_string();
+    assert!(json.len() > 20_000_000);
+    let back = MemoryStore::from_json(&json).unwrap();
+    assert_eq!(back, populated());
+    assert_eq!(back.to_json().unwrap().len(), small);
+}
