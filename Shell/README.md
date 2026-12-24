@@ -575,6 +575,23 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   and page cue lines, and `ScreenContractTests` pins all of it against the real core's prompt.
   A confirmation for an icon the core cannot name (`FirstUse`, app `com.apple.springboard`)
   is worded by `ConfirmationWording` ("Open "Weather" from the Home Screen?").
+- How the app stays quick with years of use in its files:
+  - `AppModel` is `@Observable`: a view is drawn again when a property it read was set, and only
+    then. A property is set only when its value is another one (`update`); what a view gets from a
+    function of the model must come from its properties. `AppModelSourceTests` looks for the two
+    words that would draw every view.
+  - Nothing is drawn in the background (`sceneIsVisible`): the run (`RunScreen`), workflows,
+    remote control, downloads and finished tasks are taken in and shown in one go on the way back.
+    New features that report often do the same.
+  - What lists show is worked out off the main thread when the files changed (`ScreenNews`,
+    `ActivityList`, `AppDirectory`, `PromotableTasks`), never while drawing. What is kept in memory
+    goes when its file or store changes; for the history that is the file's stamp (`TaskLedger`).
+  - A list that grows with use is a `LongList`.
+  - Files for measuring: `HeavyUse` (`-jarvis-seed-heavy`: 5,000 past tasks, 200 skills, 200
+    routines, 100 workflows). `HeavyUseTests` and `RunScreenTests` count reads and drawings on
+    every host; `tools/app-on-linux/run.sh` compiles the real app model on Linux and fails when
+    its screens are drawn more often; `SpeedUITests` (`ios27.yml`) measures launch, lists and
+    typing on the simulator ("Measured" in the summary).
 - Pictures of every screen: `ScreenGalleryUITests` walks through the lists in
   `ScreenGalleryScreens.swift` (one line per screen, sheet or state; `GalleryStep` explains the
   steps) three times, at the normal text size, at the largest one, and with Bold Text and
