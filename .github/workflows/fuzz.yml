@@ -1,0 +1,89 @@
+name: fuzz
+
+# Random and broken input for everything that reaches the core from outside, whole random
+# sessions, and a search for work that grows faster than its input. What each target checks
+# and what to do with a finding: core/fuzz/README.md.
+#
+# Once a week and by hand (Actions > fuzz > Run workflow). A push that changes this file or
+# the script tries both for a few seconds a target; other pushes start nothing.
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds for each target (four run at a time)
+        type: string
+        default: "300"
+      targets:
+        description: Only these targets, with spaces between (empty = all)
+        type: string
+        default: ""
+  push:
+    paths:
+      - .github/workflows/fuzz.yml
+      - core/fuzz/run.sh
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_FUZZ_VERSION: "0.13.2"
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        # Named, so that a failure before a `|` counts (`pipefail`).
+        shell: bash
+        working-directory: core/fuzz
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/fuzz
+          cache-on-failure: true
+      - uses: actions/cache@v4
+        id: tool
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: cargo-fuzz-${{ runner.os }}-${{ env.CARGO_FUZZ_VERSION }}
+      - name: Install cargo-fuzz
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install cargo-fuzz --locked --version "$CARGO_FUZZ_VERSION"
+      # The inputs earlier runs found worth keeping: a run goes on where the last one stopped.
+      - uses: actions/cache@v4
+        with:
+          path: core/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: Fuzz
+        env:
+          SECONDS_EACH: ${{ inputs.seconds || (github.event_name == 'push' && '20') || '300' }}
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          case "$SECONDS_EACH" in ""|*[!0-9]*) echo "seconds must be a number"; exit 1;; esac
+          read -ra targets <<< "$TARGETS"
+          ./run.sh "$SECONDS_EACH" "${targets[@]}" | tee table.txt
+          { echo '```'; cat table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Work that grows faster than its input
+        if: success() || failure()
+        run: |
+          cargo build --profile timing --no-default-features --features tools --bin growth
+          target/timing/growth shapes
+          target/timing/growth screens 60
+          target/timing/growth texts 60
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-findings
+          path: core/fuzz/artifacts
+          if-no-files-found: ignore

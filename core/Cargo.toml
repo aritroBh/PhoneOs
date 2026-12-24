@@ -11,6 +11,7 @@ members = [
     "jarvis-runner",
     "jarvis-viewer",
     "jarvis-voice",
+    "jarvis-wake",
     "jarvis-backup",
     "jarvis-sim",
     "jarvis-ffi",
@@ -58,6 +59,7 @@ jarvis-viewer = { path = "jarvis-viewer" }
 jarvis-voice = { path = "jarvis-voice" }
 jarvis-backup = { path = "jarvis-backup" }
 jarvis-testkit = { path = "jarvis-testkit" }
+jarvis-wake = { path = "jarvis-wake" }
 
 # Tuned for the iOS static library (jarvis-ffi). `panic = "unwind"` is load-bearing: the
 # FFI layer catches panics with `catch_unwind`, which `abort` would turn into a crash.
@@ -99,4 +101,12 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# jarvis-wake computes all day while the wake word is on: speed over size, and in dev builds too
+# (its tests run whole recordings).
+[profile.release.package.jarvis-wake]
+opt-level = 3
+
+[profile.dev.package.jarvis-wake]
 opt-level = 3
