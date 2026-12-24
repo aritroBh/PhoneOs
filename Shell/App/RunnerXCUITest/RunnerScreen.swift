@@ -22,7 +22,10 @@ final class RunnerScreen {
         // Started in the background (Xcode does), the app has no scene until the owner opens it;
         // made while the app is still opening, it has none yet.
         observers = [UIScene.willEnterForegroundNotification, UIScene.didActivateNotification].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            let inFront = name == UIScene.didActivateNotification
+            return NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                // Read by scripts/runner-alone-sim.sh.
+                if inFront { NSLog("JarvisRunner: its screen is in front") }
                 MainActor.assumeIsolated { self?.attach() }
             }
         }
