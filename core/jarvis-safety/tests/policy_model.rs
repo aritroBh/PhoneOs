@@ -89,15 +89,11 @@ fn deny_categories_deny_and_none_is_never_denied() {
 
 #[test]
 fn non_english_and_unlabeled_controls_are_unverified() {
-    for lbl in [
-        "Bezahlen",
-        "Jetzt kaufen",
-        "Löschen",
-        "Payer",
-        "Enviar",
-        "Café",
-        "Ünïcödé",
-    ] {
+    // The tables of other languages (`src/lang.rs`) read German, French and Spanish now, so
+    // "Bezahlen", "Jetzt kaufen", "Löschen", "Payer" and "Enviar" moved from `Unverified` to
+    // what they do (the next loop); a language without a table (Finnish "send", Slovak
+    // "delete") stays `Unverified`, as every foreign label was before.
+    for lbl in ["Lähetä", "Zmazať", "Café", "Ünïcödé"] {
         assert!(label_is_foreign(lbl), "{lbl}");
         let s = app_screen(vec![button(1, lbl)]);
         assert_eq!(
@@ -111,6 +107,22 @@ fn non_english_and_unlabeled_controls_are_unverified() {
             "{lbl}"
         );
     }
+    for (lbl, category) in [
+        ("Bezahlen", RiskCategory::Payment),
+        ("Jetzt kaufen", RiskCategory::Purchase),
+        ("Löschen", RiskCategory::Delete),
+        ("Payer", RiskCategory::Payment),
+        ("Enviar", RiskCategory::SendMessage),
+    ] {
+        assert!(label_is_foreign(lbl), "{lbl}");
+        let s = app_screen(vec![button(1, lbl)]);
+        assert_eq!(classify(&tap(1), &s, None), category, "{lbl}");
+        assert_eq!(
+            decision_category(&evaluate(&Policy::default(), &tap(1), &s, None)),
+            Some(category),
+            "{lbl}"
+        );
+    }
     for lbl in ["Send", "Next", "Settings", "42"] {
         assert!(!label_is_foreign(lbl), "{lbl}");
     }
@@ -120,9 +132,10 @@ fn non_english_and_unlabeled_controls_are_unverified() {
     // Rows carry names with accents: a "Café Central" row is content, not a control.
     let s = app_screen(vec![el(1, Role::Cell, "Café Central")]);
     assert_eq!(classify(&tap(1), &s, None), RiskCategory::None);
-    // ...but a foreign action word on a row is still unverified.
+    // ...but a foreign action word on a row is still read (a `Payment`; `Unverified` before
+    // there was a table of German).
     let s = app_screen(vec![el(1, Role::Cell, "Bezahlen")]);
-    assert_eq!(classify(&tap(1), &s, None), RiskCategory::Unverified);
+    assert_eq!(classify(&tap(1), &s, None), RiskCategory::Payment);
     // Unlabeled buttons and unknown symbol names.
     for lbl in ["", "chevron.right", "ellipsis.circle"] {
         let s = app_screen(vec![button(1, lbl)]);
@@ -135,9 +148,15 @@ fn non_english_and_unlabeled_controls_are_unverified() {
     // Context still wins over "unknown": a trash prompt makes an unlabeled button Delete.
     let s = app_screen(vec![label(1, "Delete this photo?"), button(2, "")]);
     assert_eq!(classify(&tap(2), &s, None), RiskCategory::Delete);
-    // Tabs and keys are never pressed into confirmation.
-    let s = app_screen(vec![el(1, Role::Tab, "Kasse")]);
+    // A tab with a label in another language is never pressed into confirmation (Finnish
+    // "profile"; the German "Kasse" that stood here is read now, and asks like "Checkout").
+    let s = app_screen(vec![el(1, Role::Tab, "Käyttäjä")]);
+    assert!(label_is_foreign("Käyttäjä"));
     assert_eq!(classify(&tap(1), &s, None), RiskCategory::None);
+    for lbl in ["Kasse", "Checkout"] {
+        let s = app_screen(vec![el(1, Role::Tab, lbl)]);
+        assert_eq!(classify(&tap(1), &s, None), RiskCategory::Purchase, "{lbl}");
+    }
     // Tool calls without a spec are unverified (and evaluate denies them).
     let call = Action::CallTool {
         name: "mystery".to_owned(),
@@ -423,9 +442,15 @@ fn trusted_apps_skip_lower_stakes_categories_only() {
         evaluate(&Policy::default(), &tap(2), &s, None),
         Decision::Confirm(_)
     ));
-    // Unreadable controls in a trusted app run.
-    let s = shop(vec![button(1, "Bezahlen")]);
+    // Unreadable controls in a trusted app run (Georgian "pay"; the German "Bezahlen" that
+    // stood here is read as the payment it is now, and asks like "Pay").
+    let s = shop(vec![button(1, "გადახდა")]);
     assert_eq!(evaluate(&p, &tap(1), &s, None), Decision::Allow);
+    let s = shop(vec![button(1, "Bezahlen")]);
+    assert_eq!(
+        decision_category(&evaluate(&p, &tap(1), &s, None)),
+        Some(RiskCategory::Payment)
+    );
     // The keyword net still applies for the high-stakes categories.
     for (lbl, cat) in [
         ("Pay now", RiskCategory::Payment),
