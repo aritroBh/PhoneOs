@@ -178,13 +178,16 @@ private struct AlarmList: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("connections.alarm.\(index)")
                 } trailing: {
-                    Button("Cancel") { model.cancelAlarm(alarm.id) }
-                        .font(Theme.meta.weight(.semibold))
-                        .foregroundStyle(Theme.errorText)
-                        .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
-                        .contentShape(Rectangle())
-                        .accessibilityLabel("Cancel \(title(alarm))")
-                        .accessibilityIdentifier("connections.alarm.\(index).cancel")
+                    Button { model.cancelAlarm(alarm.id) } label: {
+                        Text("Cancel")
+                            .font(Theme.meta.weight(.semibold))
+                            .foregroundStyle(Theme.errorText)
+                            .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cancel \(title(alarm))")
+                    .accessibilityIdentifier("connections.alarm.\(index).cancel")
                 }
                 .padding(.vertical, 4)
             }

@@ -18,7 +18,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | RUN-12 | medium | A request longer than 600 characters is cut silently: its last instructions never reach the model | in work (recovery) |
 | RUN-13 | medium | A question asked a second time is answered "Done (saved routine)." instead of with the answer | reported |
 | RUN-14 | low | Text typed into a focused field that shows no value is reported as "failed: nothing changed", and the model types it again | in work (the run) |
-| RUN-15 | low | The same tool call or the same question can be repeated 40 times without a warning | questions fixed in `1b2f929`; tool calls in work (the run) |
+| RUN-15 | low | The same tool call or the same question can be repeated 40 times without a warning | fixed: questions in `1b2f929`, tool calls in `a86879f` |
 
 ## RUN-1. A learned routine taps a switch without looking at its state: it does the opposite and reports success
 
