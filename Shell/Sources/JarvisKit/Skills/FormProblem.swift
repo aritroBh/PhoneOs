@@ -46,6 +46,11 @@ public enum FormProblem {
            let max = number(in: quoted.rest, between: " is longer than ", and: " characters") {
             return "Step \(step): “\(quoted.text)” is too long: at most \(max) characters."
         }
+        if problem.hasPrefix("no condition looks at the answer") {
+            let next = problem.hasSuffix(" question") ? "Jarvis asks the next question" : "the next task runs"
+            return "Step \(step): \(next) also when you answer No. "
+                + "Add “\(StepDraft.Kind.stopUnless.title)” with “\(StepDraft.ConditionKind.ownerSaidYes.title)” below this question."
+        }
         return "Step \(step): \(sentence(problem))"
     }
 

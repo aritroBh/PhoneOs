@@ -43,6 +43,7 @@ public struct JarvisBundleFacts: Sendable, Equatable {
 /// it launches, and the app treats the ids listed here as its own. Two ways of signing are
 /// known, and each is one exact comparison of the running id with the id it was built with:
 /// - **as built**: Xcode, and tools that leave ids alone. `<built>`, `<built>.runner.xctrunner`.
+///   Not under the id in the source (`publicId`) once somebody signed the package.
 /// - **the signer's team added at the end**: iloader, SideStore and AltStore sign every app as
 ///   `<id>.<team>`, so the runner becomes `<built>.runner.xctrunner.<team>`. The team is not
 ///   read off the id: it must be the one in the package's own provisioning profile.
@@ -70,6 +71,11 @@ public struct JarvisBundleIds: Sendable, Equatable {
         }
     }
 
+    /// Jarvis's id in the source (`JARVIS_BUNDLE_ID` in Shell/Config/Jarvis.xcconfig). Everybody
+    /// can read it, and whoever registers it first has it, for an app in the store too. So on an
+    /// iPhone nothing says that the app under this id is Jarvis.
+    static let publicId = "dev.jarvis.app"
+
     public let app: String
     public let runner: String
     public let uiTests: String
@@ -81,6 +87,8 @@ public struct JarvisBundleIds: Sendable, Equatable {
         let asBuilt = facts.built + part.ending
         let added: String
         if facts.running == asBuilt {
+            // A package without a team was not signed for an iPhone: the simulator.
+            guard facts.team == nil || facts.built != Self.publicId else { return nil }
             added = ""
         } else if let team = facts.team, facts.running == asBuilt + "." + team {
             added = "." + team

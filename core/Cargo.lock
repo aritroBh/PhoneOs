@@ -802,6 +802,7 @@ dependencies = [
  "jarvis-proto",
  "jarvis-testkit",
  "sha2",
+ "subtle",
  "thiserror",
  "zeroize",
 ]
