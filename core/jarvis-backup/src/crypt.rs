@@ -7,7 +7,7 @@
 //! the content and to the file's first bytes. A passphrase is used for one call and is
 //! overwritten in memory by its owner; it is in no file, no log and no error.
 
-use argon2::{Algorithm, Argon2, Params, Version};
+use argon2::{Algorithm, Argon2, Block, Params, Version};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use sha2::{Digest, Sha256};
@@ -49,8 +49,8 @@ impl Cost {
         lanes: 1,
     };
 
-    /// Most memory a file may ask for: twice the standard, which a phone with the model loaded
-    /// can still give.
+    /// Most memory a file may ask for: twice the standard, so that a later version can ask for
+    /// more and a hostile file cannot ask for all the phone has.
     const MAX_MEMORY_KIB: u32 = 128 * 1024;
     /// Most work a file may ask for, as memory times passes: about five times the standard, so
     /// a hostile file cannot keep the phone busy for minutes.
@@ -135,10 +135,26 @@ fn cipher(
 ) -> Result<ChaCha20Poly1305, BackupError> {
     let params = cost.params().ok_or(BackupError::TooCostly)?;
     let mut key = Zeroizing::new([0u8; KEY_LEN]);
-    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(passphrase.as_bytes(), salt, key.as_mut_slice())
+    derive_key(passphrase.as_bytes(), salt, params, key.as_mut_slice())
         .map_err(|_| BackupError::TooCostly)?;
     Ok(ChaCha20Poly1305::new(Key::from_slice(key.as_slice())))
+}
+
+/// Argon2id. The memory it works in is taken here: the crate's own call for that brings a
+/// format for password files with it that nothing here needs.
+fn derive_key(
+    passphrase: &[u8],
+    salt: &[u8],
+    params: Params,
+    key: &mut [u8],
+) -> Result<(), argon2::Error> {
+    let mut memory = vec![Block::default(); params.block_count()];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params).hash_password_into_with_memory(
+        passphrase,
+        salt,
+        key,
+        &mut memory,
+    )
 }
 
 /// Encrypts `body`. `header` stays readable and is protected against changes too.
@@ -216,13 +232,8 @@ mod tests {
     #[test]
     fn argon2id_is_the_published_function() {
         let mut out = [0u8; 32];
-        Argon2::new(
-            Algorithm::Argon2id,
-            Version::V0x13,
-            Params::new(256, 2, 1, Some(32)).unwrap(),
-        )
-        .hash_password_into(b"password", b"somesalt", &mut out)
-        .unwrap();
+        let params = Params::new(256, 2, 1, Some(32)).unwrap();
+        derive_key(b"password", b"somesalt", params, &mut out).unwrap();
         let hex: String = out.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(
             hex,

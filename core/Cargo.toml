@@ -44,7 +44,7 @@ zeroize = { version = "1.8.1", default-features = false, features = ["alloc", "s
 x25519-dalek = { version = "2.0.1", default-features = false, features = ["static_secrets", "zeroize"] }
 # The slow step from a passphrase to a key, for jarvis-backup (RustCrypto, pure Rust; the salt
 # comes from shell entropy, so no OS RNG feature).
-argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "zeroize"] }
+argon2 = { version = "0.5.3", default-features = false, features = ["zeroize"] }
 
 jarvis-proto = { path = "jarvis-proto" }
 jarvis-observe = { path = "jarvis-observe" }
