@@ -231,12 +231,15 @@ private struct RestorePreview: View {
         .restoreCard()
     }
 
+    private var pastTasksNote: String {
+        guard preview.pastTasks > 0 else { return "Already here, or without room here." }
+        return "\(preview.pastTasks) new. They appear in Activity, marked as from a backup."
+    }
+
     private var pastTasksText: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(BackupText.count(preview.pastTasksInFile, .history)).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-            Text(preview.pastTasks > 0
-                ? "\(preview.pastTasks) new. They appear in Activity, marked as from a backup."
-                : "Already here, or without room here.")
+            Text(pastTasksNote)
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

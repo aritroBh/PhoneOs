@@ -251,12 +251,12 @@ final class AppModel: ObservableObject {
     @ObservationIgnored var memoryWarningObserver: NSObjectProtocol?
 
     // Backups (AppModel+Backup.swift)
-    private(set) lazy var backups = BackupService(
+    @ObservationIgnored private(set) lazy var backups = BackupService(
         coordinator: coordinator, settings: settingsGate, skills: skills, workflows: workflows, random: SecureRandomSource(),
         appVersion: JarvisBuild(info: Bundle.main.infoDictionary).version, isBusy: { [weak self] in self?.center.isBusy ?? true }
     )
     /// A backup another app handed over, until a screen shows it.
-    @Published var openedBackup: BackupRestore?
+    var openedBackup: BackupRestore?
 
     // Background running, the Live Activity, the controls (AppModel+Background.swift)
     /// The one audio session: voice and what keeps Jarvis awake share it.

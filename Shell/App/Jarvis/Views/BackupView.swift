@@ -133,7 +133,7 @@ struct BackupView: View {
     @ViewBuilder private func ready(_ made: MadeBackup) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The backup is ready").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-            Text("\(made.file.lastPathComponent) \u{00B7} \(Int64(made.bytes).formatted(.byteCount(style: .file))) \u{00B7} \(made.isOpen ? "no passphrase" : "encrypted")")
+            Text(facts(made))
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -150,6 +150,11 @@ struct BackupView: View {
         Button("Make another") { startOver() }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("backup.another")
+    }
+
+    private func facts(_ made: MadeBackup) -> String {
+        let size: String = Int64(made.bytes).formatted(.byteCount(style: .file))
+        return [made.file.lastPathComponent, size, made.isOpen ? "no passphrase" : "encrypted"].joined(separator: " \u{00B7} ")
     }
 
     private func look() {
