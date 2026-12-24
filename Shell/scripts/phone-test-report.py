@@ -34,7 +34,8 @@ class Step:
     """One step: what it measured, and how it ended."""
 
     PROBLEMS = {
-        "no_runner": "the runner did not answer", "not_in_this_build": "this version of Jarvis cannot do it yet",
+        "no_runner": "the runner did not answer", "permission_gone": "iOS no longer let the runner see the screen",
+        "not_in_this_build": "this version of Jarvis cannot do it yet",
         "not_allowed": "not allowed on this iPhone", "not_needed": "an earlier step answered it", "stopped": "the test was stopped",
         "left_out": "the owner left it out", "took_too_long": "it took too long", "not_there": "what it needs was not on the screen",
         "refused": "the runner could not do it", "fell_asleep": "iOS had put Jarvis to sleep", "too_little_memory": "too little memory",
@@ -184,8 +185,17 @@ def runner_stays(r):
     if minutes < 1:
         raise Unanswered("the runner never answered")
     said = "Connected over %.0f minutes, lost %d times" % (minutes, losses) + (" (%s explains one each)" % ", ".join(explained) if explained else "")
+    # After a lock and at night it is an answer to those questions.
+    blinded = [name for name, step in r.steps.items() if step.get("permission_gone") and name not in ("lock", "night")]
+    todo = []
     if losses > len(explained):
-        return change(said + ".", "Give the runner silent audio of its own (docs/JARVIS-RUNNER.md, section 4c, point 11)")
+        todo.append("Give the runner silent audio of its own (docs/JARVIS-RUNNER.md, section 4c, proposal 24)")
+    if blinded:
+        said += "; iOS took its permission to see the screen away in the step %s" % blinded[0]
+        todo.append("The permission does not last through ordinary use: start the runner through the developer services "
+                    "(docs/JARVIS-RUNNER.md, section 4c, proposal 8), and say in docs/INSTALL.md how long a task may take")
+    if todo:
+        return change(said + ".", *todo)
     return keep(said + ".") if minutes >= 5 else keep(said + ". Short: the night is the better test.")
 
 
@@ -422,6 +432,10 @@ def lock(r):
         todo.append("LockJudge: the notification alone counts for 12 s; the lock screen is seen later than that")
     if goes_on:
         said += " It goes on %.0f s after unlocking." % (step.number("goes_on_after_s") or 0)
+    elif step.get("permission_gone"):
+        said += " After unlocking the runner is there, and iOS lets it see nothing any more."
+        todo.append("Every lock ends the runner's work until it is started again (\"Stopped by iOS\"): long tasks need an iPhone that stays "
+                    "unlocked, and docs/INSTALL.md has to say so")
     else:
         said += " After unlocking the runner is gone."
         todo.append("RunnerReadiness: say after a lock that the runner has to be started again; long tasks need an iPhone that stays unlocked")
@@ -472,6 +486,8 @@ def chip(r):
         todo.append("This build has no engine: build it with JARVIS_LLM=1 (core/jarvis-ffi/scripts/build-xcframework.sh) and repeat the test with a model")
     if has["sme2"]:
         said += " Its matrix unit is %s bits wide; Accelerate uses it by itself." % step.get("sme_bits")
+    if step.get("gpu_behind"):
+        said += " iOS would lend an app the graphics chip behind another one (with an entitlement of Apple's, docs/research/iphone/continued-task.md)."
     return change(said, *todo) if todo else keep(said)
 
 
@@ -631,12 +647,19 @@ def night(r):
     said = "%.1f hours, %d gaps, the runner was silent %d times" % (hours, gaps, silences)
     if step.number("silent_after_h") is not None:
         said += ", first after %.1f hours" % step.number("silent_after_h")
+    notes = []
+    if step.number("gone_after_h") is not None:
+        said += "; after %.1f hours iOS let it see nothing any more" % step.number("gone_after_h")
+        notes.append("After a night the runner has to be started again: say so where the owner plans a workflow for the night")
+    rested, saw = step.number("rested_h"), step.get("saw_after_rest")
+    if rested is not None and saw is not None:
+        said += "; %.1f hours without use before that" % rested if not saw else "; it saw the screen after %.1f hours without use" % rested
     before, after = step.number("battery_before"), step.number("battery_after")
     if before is not None and after is not None:
         said += "; battery %.0f %% to %.0f %%" % (before * 100, after * 100)
-    if hours >= 7.5 and not gaps and not silences:
+    if hours >= 7.5 and not gaps and not silences and not step.number("blind"):
         return change(said + ".", "Listening, Away mode and workflows at night may be promised, on the charger")
-    return keep(said + ".", "Nothing is promised for the night")
+    return keep(said + ".", "Nothing is promised for the night", *notes)
 
 
 # ---- printing

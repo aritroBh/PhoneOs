@@ -208,28 +208,35 @@ public struct PhoneTestTimes: Sendable, Equatable {
     public var limitOne: Duration
     public var runnerBusy: Duration
     public var night: Duration
-    /// Between two looks at the runner at night.
+    /// Between two questions to the runner at night.
     public var nightEvery: Duration
+    /// In the middle of the night nobody uses the runner for so long, beginning this long after
+    /// its start.
+    public var nightRestFrom: Duration
+    public var nightRest: Duration
 
     /// Four seconds are long enough for a steady speed, and all three numbers of threads together
     /// (4 + 8 + 16 processor seconds) stay under the 30 in any 60 that are safe behind another
     /// app. The limit steps are 2.5 and 1.5 times the 60 seconds iOS looks at: at the end of them
-    /// iOS has had a full minute to act on.
+    /// iOS has had a full minute to act on. Runners were reported blind after an hour and a half
+    /// without use; the rest at night is an hour longer.
     public static let standard = PhoneTestTimes(
         counts: .standard, speedPiece: .seconds(4), waitForRunner: .seconds(180), waitForLock: .seconds(120), appleEvery: .seconds(4), appleCalls: 15,
         dark: .seconds(10), work: .seconds(600), workTurn: .seconds(10), limitTwo: .seconds(150), limitNew: .seconds(150),
-        limitOne: .seconds(90), runnerBusy: .seconds(120), night: .seconds(8 * 60 * 60), nightEvery: .seconds(60)
+        limitOne: .seconds(90), runnerBusy: .seconds(120), night: .seconds(8 * 60 * 60), nightEvery: .seconds(60),
+        nightRestFrom: .seconds(3 * 60 * 60), nightRest: .seconds(150 * 60)
     )
 
     public static let quick = PhoneTestTimes(
         counts: .quick, speedPiece: .milliseconds(200), waitForRunner: .seconds(180), waitForLock: .seconds(120), appleEvery: .milliseconds(500),
         appleCalls: 2, dark: .seconds(2), work: .seconds(12), workTurn: .seconds(4), limitTwo: .seconds(4), limitNew: .seconds(4),
-        limitOne: .seconds(4), runnerBusy: .seconds(4), night: .seconds(6), nightEvery: .seconds(2)
+        limitOne: .seconds(4), runnerBusy: .seconds(4), night: .seconds(6), nightEvery: .seconds(2),
+        nightRestFrom: .seconds(3), nightRest: .seconds(2)
     )
 
     public init(counts: Counts, speedPiece: Duration, waitForRunner: Duration, waitForLock: Duration, appleEvery: Duration, appleCalls: Int,
                 dark: Duration, work: Duration, workTurn: Duration, limitTwo: Duration, limitNew: Duration, limitOne: Duration,
-                runnerBusy: Duration, night: Duration, nightEvery: Duration) {
+                runnerBusy: Duration, night: Duration, nightEvery: Duration, nightRestFrom: Duration, nightRest: Duration) {
         self.counts = counts
         self.speedPiece = speedPiece
         self.waitForRunner = waitForRunner
@@ -245,5 +252,7 @@ public struct PhoneTestTimes: Sendable, Equatable {
         self.runnerBusy = runnerBusy
         self.night = night
         self.nightEvery = nightEvery
+        self.nightRestFrom = nightRestFrom
+        self.nightRest = nightRest
     }
 }

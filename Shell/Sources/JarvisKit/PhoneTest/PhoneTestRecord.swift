@@ -84,6 +84,9 @@ public struct PhoneTestRecord: Codable, Sendable, Equatable {
 public enum PhoneTestProblem: String, Codable, Sendable, Error, Equatable {
     /// The runner does not answer.
     case noRunner = "no_runner"
+    /// The runner answers, but iOS no longer lets it see the screen and tap
+    /// (`AutomationPermission`). Only a new start of it helps.
+    case permissionGone = "permission_gone"
     /// This version of Jarvis has no part that could do it yet.
     case notInThisBuild = "not_in_this_build"
     /// The owner or iOS does not allow it (notifications, Live Activities).
@@ -111,6 +114,7 @@ public enum PhoneTestProblem: String, Codable, Sendable, Error, Equatable {
     public var words: String {
         switch self {
         case .noRunner: "the runner did not answer"
+        case .permissionGone: "iOS no longer let the runner see the screen"
         case .notInThisBuild: "this version of Jarvis cannot do it yet"
         case .notAllowed: "it is not allowed on this iPhone"
         case .notNeeded: "an earlier step answered it"

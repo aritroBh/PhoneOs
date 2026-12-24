@@ -104,6 +104,8 @@ public enum PhoneTestInstallation {
             PhoneTestReading("normal_limit_mb", system("kern.max_task_pmem").map(Double.init) ?? .nan),
             PhoneTestReading("raised_limit_mb", system("kern.entitled_max_task_pmem").map(Double.init) ?? .nan),
             raised.map { PhoneTestReading("entitlement", $0) } ?? PhoneTestReading("entitlement", "unknown"),
+            // Apps in the background are written to flash instead of ended.
+            system("kern.memorystatus_swap_all_apps").map { PhoneTestReading("app_swap", $0 != 0) } ?? PhoneTestReading("app_swap", "unknown"),
         ]
     }
 

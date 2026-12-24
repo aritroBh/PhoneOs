@@ -6,6 +6,7 @@ import datetime
 import json
 import os
 import plistlib
+import shutil
 import sys
 
 ROOT = os.environ["FAKE_MAC"]
@@ -18,6 +19,13 @@ said = " ".join([tool] + args)
 
 for part, text in scenario.get("fail", {}).items():
     if part in said:
+        print(text)
+        sys.exit(1)
+# Fails so many times, then no longer.
+for part, (times, text) in scenario.get("fail_first", {}).items():
+    with open(os.path.join(ROOT, "calls.jsonl"), encoding="utf-8") as f:
+        so_far = sum(part in " ".join(json.loads(line)) for line in f)
+    if part in said and so_far <= times:
         print(text)
         sys.exit(1)
 # Builds that do not say this fail.
@@ -86,6 +94,10 @@ elif tool == "xcrun":
             {"processIdentifier": number, "executable": "file:///private/var/containers/Bundle/Application/X/" + path}
             for number, path in now
         ]})
+elif tool == "install-xcodegen.sh":
+    folder = os.path.join(os.environ["RUNNER_TEMP"], "xcodegen-9.9", "xcodegen", "bin")
+    os.makedirs(folder, exist_ok=True)
+    shutil.copy(__file__, os.path.join(folder, "xcodegen"))
 elif tool == "rustup":
     print("\n".join(scenario.get("rust", ["aarch64-apple-ios", "aarch64-apple-ios-sim", "aarch64-apple-darwin"])))
 elif tool == "defaults":

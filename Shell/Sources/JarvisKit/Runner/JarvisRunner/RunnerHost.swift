@@ -47,6 +47,9 @@ public actor RunnerHost {
         /// Serving, but the app did not come to the front.
         case jarvisDidNotOpen(id: String)
         case serving
+        /// iOS has taken the permission to see the screen and tap away (`AutomationPermission`).
+        /// The port still answers, so that Jarvis can tell the owner.
+        case notAllowed
         /// No random key could be made; nothing is served.
         case failed(String)
         case stopped
@@ -59,6 +62,7 @@ public actor RunnerHost {
             case .openingJarvis: "Opening Jarvis…"
             case .jarvisDidNotOpen: "Jarvis did not open"
             case .serving: "The runner is running"
+            case .notAllowed: "iOS has stopped the runner"
             case .failed: "The runner could not start"
             case .stopped: "The runner has stopped"
             }
@@ -78,7 +82,9 @@ public actor RunnerHost {
             case .jarvisDidNotOpen(let id):
                 "Is Jarvis installed on this iPhone, as \(id)? Install both apps with the same tool, then tap Open Jarvis."
             case .serving:
-                "You can go back to Jarvis now. Leave this app open in the background: closing it stops the runner."
+                "Tap Open Jarvis to go back to Jarvis. Leave this app open in the background: closing it stops the runner."
+            case .notAllowed:
+                "It may no longer see the screen or tap. That happens when both volume buttons are held, or when the passcode was not entered in time. Close this app in the app switcher, then open it again."
             case .failed(let why):
                 "Close this app and open it again. (\(why))"
             case .stopped:
@@ -90,7 +96,7 @@ public actor RunnerHost {
         public var canOpenJarvis: Bool {
             switch self {
             case .serving, .jarvisDidNotOpen: true
-            case .starting, .unknownInstallation, .noPort, .openingJarvis, .failed, .stopped: false
+            case .starting, .unknownInstallation, .noPort, .openingJarvis, .notAllowed, .failed, .stopped: false
             }
         }
     }
@@ -113,6 +119,7 @@ public actor RunnerHost {
     private let port: any RunnerPort
     private let opener: any JarvisOpener
     private let secrets: (any SecretStore)?
+    private let permission: AutomationPermission
     private let random: any RandomSource
     private let clock: @Sendable () -> UInt64
     private let startedMs: UInt64?
@@ -127,13 +134,16 @@ public actor RunnerHost {
     private var portProblem: String?
     private var opening = false
     private var didNotOpen = false
+    /// Between the start and the end of `run`, once there is something to serve.
+    private var running = false
     public private(set) var state = State.starting
 
     /// `ids`: worked out in this process from its own package; `runningAs`: its own id, for the
     /// owner's eyes. `secrets`: where the key is kept between two starts; without one, or when it
-    /// does not answer, every start has a new key. `onState`: every change, in order. `onEvent`:
-    /// the server's events (kinds only, never a key or a tree). `startedMs`: when the runner's
-    /// process was started; with `processorSeconds` it goes into `RunnerFacts`.
+    /// does not answer, every start has a new key. `permission`: the one `runner` reports to.
+    /// `onState`: every change, in order. `onEvent`: the server's events (kinds only, never a key
+    /// or a tree). `startedMs`: when the runner's process was started; with `processorSeconds` it
+    /// goes into `RunnerFacts`.
     public init(
         ids: JarvisBundleIds?,
         runningAs: String,
@@ -141,6 +151,7 @@ public actor RunnerHost {
         port: any RunnerPort,
         opener: any JarvisOpener,
         secrets: (any SecretStore)?,
+        permission: AutomationPermission = AutomationPermission(),
         random: any RandomSource,
         onState: @escaping @Sendable (State) -> Void,
         onEvent: @escaping @Sendable (RunnerServer.Event) -> Void = { _ in },
@@ -155,6 +166,7 @@ public actor RunnerHost {
         self.port = port
         self.opener = opener
         self.secrets = secrets
+        self.permission = permission
         self.random = random
         self.onState = onState
         self.onEvent = onEvent
@@ -186,6 +198,8 @@ public actor RunnerHost {
         self.facts = facts
         self.key = key
         self.server = server
+        running = true
+        permission.onChange { [weak self] in Task { await self?.refresh() } }
 
         var retry = Self.portRetry
         var opened = false
@@ -219,6 +233,7 @@ public actor RunnerHost {
             refresh()
             await sleep(.milliseconds(Int64(clamping: retry.listenerFailed(nowMs: clock()))))
         }
+        running = false
         await port.close()
         await server.stop()
         report(.stopped)
@@ -277,7 +292,10 @@ public actor RunnerHost {
     }
 
     private func refresh() {
-        if let portProblem {
+        guard running else { return }
+        if permission.isMissing {
+            report(.notAllowed)
+        } else if let portProblem {
             report(.noPort(portProblem))
         } else if opening {
             report(.openingJarvis)

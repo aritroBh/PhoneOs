@@ -46,6 +46,7 @@ public final class PhoneTest {
     /// Free memory when this process started, before it did anything.
     let memoryAtLaunch: PhoneTestMemory
     var times = PhoneTestTimes.standard
+    private let standard: PhoneTestTimes
     private var loop: Task<Void, Never>?
     /// Where Jarvis is, and since when.
     private(set) var scene = AppScene.front
@@ -65,6 +66,8 @@ public final class PhoneTest {
     var staysInFront = false
     /// The runner did not answer when it was needed last.
     var missedRunner = false
+    /// iOS had taken the runner's permission away when the last step ended.
+    private var permissionGone = false
     /// The pulse's gaps when the step began, for the steps that need Jarvis awake.
     private var gapsBefore: Int?
     /// So often iOS may put Jarvis to sleep behind another app before the steps that need it awake
@@ -74,10 +77,12 @@ public final class PhoneTest {
     enum Behind { case page, home, settings }
 
     /// `ownPulse`: false when somebody else beats the pulse (tests, whose clock is not real).
-    public init(ports: PhoneTestPorts, store: PhoneTestStore, ownPulse: Bool = true) {
+    /// `standard`: the times of a run that is not quick.
+    public init(ports: PhoneTestPorts, store: PhoneTestStore, ownPulse: Bool = true, standard: PhoneTestTimes = .standard) {
         self.ports = ports
         self.store = store
         self.ownPulse = ownPulse
+        self.standard = standard
         pad = PhoneTestPad(clock: ports.clock)
         pulse = PhoneTestPulse(store: store, meters: ports.meters)
         memoryAtLaunch = ports.meters.memory()
@@ -149,7 +154,7 @@ public final class PhoneTest {
             ticked: PhoneTestStepID.choices.map(\.id).filter(ticked.contains), steps: steps
         )
         problem = nil
-        (staysInFront, missedRunner, modelFailed) = (false, false, false)
+        (staysInFront, missedRunner, permissionGone, modelFailed) = (false, false, false, false)
         pulse.goOn(from: nil)
         run()
     }
@@ -204,7 +209,7 @@ public final class PhoneTest {
 
     private func run() {
         guard loop == nil, let record else { return }
-        times = record.quick ? .quick : .standard
+        times = record.quick ? .quick : standard
         phase = .running
         moved(to: ports.screen.scene)
         if ownPulse { pulse.start() }
@@ -263,7 +268,7 @@ public final class PhoneTest {
         } catch let problem as PhoneTestProblem {
             why = problem
             state = switch problem {
-            case .noRunner, .notInThisBuild, .notAllowed, .notNeeded, .stopped, .leftOut: .skipped
+            case .noRunner, .permissionGone, .notInThisBuild, .notAllowed, .notNeeded, .stopped, .leftOut: .skipped
             case .tookTooLong, .notThere, .refused, .fellAsleep, .tooLittleMemory, .failed: .failed
             }
         } catch is CancellationError {
@@ -274,10 +279,14 @@ public final class PhoneTest {
         gapsBefore = nil
         pad.show(.hidden)
         let contact = ports.runner.contact
+        // The step in which iOS took it away, not all those that miss it afterwards.
+        let lost = contact.permissionGone && !permissionGone
+        permissionGone = contact.permissionGone
         change { record in
             record.runnerLosses = contact.losses
             record.runnerMinutes = PhoneTestValue.rounded(contact.minutes)
             record.change(id) {
+                if lost { $0.readings.keep(PhoneTestReading("permission_gone", true)) }
                 $0.state = state
                 $0.problem = why
                 $0.seconds = PhoneTestValue.rounded(Double(ports.clock.nowMs() &- began) / 1_000)

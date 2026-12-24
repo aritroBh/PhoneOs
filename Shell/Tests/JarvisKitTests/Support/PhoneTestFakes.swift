@@ -74,6 +74,14 @@ struct PhoneTraits: Sendable {
     var noticesAllowed = true
     /// The runner is gone after the iPhone was locked.
     var lockEndsRunner = false
+    enum Blinding: Sendable, Equatable {
+        case byLock
+        /// Nobody used it for so long.
+        case byRest(hours: Double)
+    }
+
+    /// iOS takes the runner's permission to see and tap away; its process lives on.
+    var blinds: Blinding?
     /// The owner goes to the Home Screen when asked to.
     var ownerGoesHome = true
     /// The runner is ended after this many reads without a pause; `nil`: never.
@@ -118,10 +126,16 @@ final class TestPhone {
     /// What the runner says about its start.
     private var facts: RunnerFacts?
     private var runnerWorkedMs: UInt64 = 0
+    /// iOS no longer lets the runner see and tap, and what the runner knows about that.
+    private var isBlind = false
+    private var permission = AutomationPermission()
+    private var runnerUsedMs: UInt64 = 0
     /// Called at every step's begin, for a test that ends Jarvis there.
     var atStep: (@MainActor (PhoneTestStepID) -> Void)?
     /// The owner opens Jarvis this long after it ended.
     var opensAgainAfter = 20.0
+    /// How long the parts of a test take that is not quick.
+    var times = PhoneTestTimes.standard
     private var asked: PhoneTestInstruction?
     private var lastStep: PhoneTestStepID?
 
@@ -278,6 +292,7 @@ final class TestPhone {
             at(26) {
                 self.isLocked = false
                 if self.traits.lockEndsRunner { self.runnerRuns = false }
+                if self.traits.blinds == .byLock { self.isBlind = true }
             }
         case .goHome:
             if traits.ownerGoesHome { at(5) { self.front = .home } } else { at(5) { [weak test] in test?.leaveOut() } }
@@ -292,13 +307,30 @@ final class TestPhone {
     private func runnerStarts(afresh: Bool) {
         runnerRuns = true
         runnerWorkedMs = 0
+        isBlind = false
+        permission = AutomationPermission(clock: { [gauges] in gauges.nowMs })
         let now = gauges.nowMs
         facts = RunnerFacts(startedMs: now - 6_000, begunMs: now - 1_500, openedMs: now, openedAfresh: afresh)
     }
 
     private func requireRunner() throws {
         guard runnerRuns else { throw JarvisRunnerError.unreachable("refused") }
+        let now = gauges.nowMs
+        if case .byRest(let hours)? = traits.blinds, runnerUsedMs > 0, Double(now - runnerUsedMs) / 3_600_000 > hours { isBlind = true }
+        runnerUsedMs = now
     }
+
+    /// What XCTest says when iOS refuses.
+    private struct NotAuthorized: Error, CustomStringConvertible {
+        var description: String { "Not authorized for performing UI testing actions." }
+    }
+
+    /// A call to the runner, with the error in the words Jarvis gets it in.
+    private func asRunner<T>(_ call: () throws -> T) throws -> T {
+        do { return try call() } catch let error as AutomationPermission.Missing { throw JarvisRunnerError.runnerFailed(error.description) }
+    }
+
+    private func reachForScreen() throws { if isBlind { throw NotAuthorized() } }
 
     /// Bundle ids and texts no report may hold.
     static let secrets = ["Mum", "Bank card 1234 5678", "Reply to Alex", "com.example.dating"]
@@ -315,6 +347,8 @@ final class TestPhone {
 
     func snapshot() throws -> RunnerObservation {
         try requireRunner()
+        permission.working()
+        try asRunner { try permission.checking(reachForScreen) }
         pass(front == .settings ? 420 : 260)
         runnerWorkedMs += 150
         try requireRunner()
@@ -362,6 +396,11 @@ final class TestPhone {
 
     func perform(_ command: RunnerCommand, expect: CommandExpect?) throws -> RunnerResult {
         try requireRunner()
+        permission.working()
+        if isBlind {
+            permission.heard(NotAuthorized().description)
+            return RunnerResult(ok: false, error: AutomationPermission.Missing().description)
+        }
         commands.append(command)
         expects.append(expect?.bundleId)
         readsInARow = 0
@@ -397,12 +436,14 @@ final class TestPhone {
 
     func lockState() throws -> DeviceLockState {
         try requireRunner()
+        permission.working()
         pass(60)
         return isLocked ? .locked : .unlocked
     }
 
     func frontBundleId() throws -> String? {
         try requireRunner()
+        try asRunner { try permission.prove(by: reachForScreen) }
         pass(40)
         return frontId
     }
@@ -460,7 +501,7 @@ final class Life {
             sound: parts, notices: parts, activity: parts, appleModel: parts, exits: parts, model: { model }, fixedLoad: LifeLoad(self, kind: "fixed_load"),
             page: { URL(string: "http://127.0.0.1:50123/")! }
         )
-        test = PhoneTest(ports: ports, store: PhoneTestStore(folder: phone.folder, reports: phone.folder, files: files), ownPulse: false)
+        test = PhoneTest(ports: ports, store: PhoneTestStore(folder: phone.folder, reports: phone.folder, files: files), ownPulse: false, standard: phone.times)
         test.onChange = { [weak self] in
             guard let self, !self.isDead else { return }
             self.phone.ownerSees(self.test)

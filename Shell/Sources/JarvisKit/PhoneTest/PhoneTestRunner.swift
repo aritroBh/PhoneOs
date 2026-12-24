@@ -138,6 +138,8 @@ public final class PhoneTestRunner: Sendable {
         var lastMs: UInt64?
         /// Up to the last end of Jarvis.
         var earlierMinutes = 0.0
+        /// It said that iOS no longer lets it see the screen and tap, and has not seen it since.
+        var permissionGone = false
 
         var minutes: Double {
             guard let firstMs, let lastMs, lastMs >= firstMs else { return earlierMinutes }
@@ -184,15 +186,29 @@ public final class PhoneTestRunner: Sendable {
 
     // MARK: - Questions
 
-    /// Whether it answers now, and how long the answer took.
-    func answers() async -> Double? {
-        try? await timed { _ = try await $0.frontBundleId() }.milliseconds
+    /// Whether it answers now, and how long the answer took. A runner nobody has used for a while
+    /// looks at the screen before it answers this, so that iOS having taken its permission away
+    /// shows (`AutomationPermission.prove`); the question about the lock says nothing about that.
+    func answers() async -> Double? { try? await ask() }
+
+    /// Whether it still works, asked as `answers` does; `nil`: it does.
+    func trouble() async -> PhoneTestProblem? {
+        do throws(PhoneTestProblem) {
+            _ = try await ask()
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    private func ask() async throws(PhoneTestProblem) -> Double {
+        try await timed { _ = try await $0.frontBundleId() }.milliseconds
     }
 
     /// The time for a new connection and one question over it.
     func connect() async throws(PhoneTestProblem) -> Double {
         await hangUp()
-        return try await timed { _ = try await $0.frontBundleId() }.milliseconds
+        return try await ask()
     }
 
     func lockState() async throws(PhoneTestProblem) -> DeviceLockState {
@@ -201,6 +217,7 @@ public final class PhoneTestRunner: Sendable {
 
     func look() async throws(PhoneTestProblem) -> Look {
         let (seen, milliseconds) = try await timed { try await $0.snapshot(includeScreenshot: false) }
+        state.withLock { $0.contact.permissionGone = false }
         guard let root = seen.root else { throw .failed }
         let place = place(of: seen, root)
         var look = Look(place: place, milliseconds: milliseconds)
@@ -302,7 +319,7 @@ public final class PhoneTestRunner: Sendable {
         }
         if result.ok { return .done(milliseconds: milliseconds) }
         if result.failure == .stale { return .heldBack(milliseconds: milliseconds) }
-        throw .refused
+        throw refusal(result)
     }
 
     /// A command other than a touch; returns how long it took, in milliseconds.
@@ -310,8 +327,18 @@ public final class PhoneTestRunner: Sendable {
         let (result, milliseconds) = try await timed {
             try await $0.perform(command, expect: app.map { CommandExpect(bundleId: $0) })
         }
-        guard result.ok else { throw result.failure == .stale ? .notThere : .refused }
+        guard result.ok else { throw result.failure == .stale ? .notThere : refusal(result) }
         return milliseconds
+    }
+
+    /// What the runner says when iOS no longer lets it see or tap: its one sentence that is
+    /// understood here, as `RunnerReadiness` does.
+    private static let gone = AutomationPermission.Missing().description
+
+    private func refusal(_ result: RunnerResult) -> PhoneTestProblem {
+        guard result.error == Self.gone else { return .refused }
+        state.withLock { $0.contact.permissionGone = true }
+        return .permissionGone
     }
 
     /// Makes one call, times it, and keeps count of the connection.
@@ -333,6 +360,7 @@ public final class PhoneTestRunner: Sendable {
             state.withLock { s in
                 s.searchField = nil
                 s.page = nil
+                if problem == .permissionGone { s.contact.permissionGone = true }
                 guard problem == .noRunner || problem == .tookTooLong else { return }
                 if s.answersNow { s.contact.losses += 1 }
                 s.answersNow = false
@@ -347,7 +375,7 @@ public final class PhoneTestRunner: Sendable {
         return switch error as? JarvisRunnerError {
         case .notProvisioned, .unreachable, .unauthenticated: .noRunner
         case .timedOut: .tookTooLong
-        case .runnerFailed: .refused
+        case .runnerFailed(let why): why == gone ? .permissionGone : .refused
         case .protocolError, nil: .failed
         }
     }

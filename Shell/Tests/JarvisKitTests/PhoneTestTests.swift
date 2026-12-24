@@ -311,6 +311,48 @@ struct PhoneTestTests {
         #expect(readings(record, .settings).numbers("read_ms")?.isEmpty == false, "what was measured before stays")
     }
 
+    @Test("after the lock the runner answers and iOS lets it see nothing: the step says so, and only this one")
+    func lockBlindsRunner() async throws {
+        let phone = TestPhone("blind", traits: PhoneTraits(blinds: .byLock))
+        defer { phone.cleanUp() }
+        phone.open().test.start(ticked: ["runner"])
+        let record = try await phone.untilDone()
+        #expect(readings(record, .lock).flag("goes_on") == false)
+        #expect(record.steps.filter { $0.readings.flag("permission_gone") == true }.map(\.id) == [.lock])
+        #expect(record.runnerLosses == 0, "the connection was there all the time")
+        #expect(record[.runnerBusy]?.problem == .permissionGone, "\(String(describing: record[.runnerBusy]))")
+        #expect(record[.work]?.state == .done, "what does not need the runner goes on")
+        #expect(phone.store.report()?.contains("iOS no longer let the runner see the screen") == true)
+    }
+
+    @Test("a night: the runner is asked once a minute whether it sees the screen, and left alone for some hours in the middle",
+          arguments: [nil, PhoneTraits.Blinding.byRest(hours: 0.125)])
+    func night(blinds: PhoneTraits.Blinding?) async throws {
+        let phone = TestPhone("night-\(blinds == nil)", traits: PhoneTraits(blinds: blinds))
+        defer { phone.cleanUp() }
+        // The night twelve times shorter: eight hours of it take a minute here.
+        let long = PhoneTestTimes.standard
+        phone.times.night = long.night / 12
+        phone.times.nightRestFrom = long.nightRestFrom / 12
+        phone.times.nightRest = long.nightRest / 12
+        phone.open().test.start(ticked: ["night"])
+        let record = try await phone.untilDone(minutes: 90)
+        let night = readings(record, .night)
+        #expect(record[.night]?.state == .done)
+        #expect((0.65...0.7).contains(night.number("hours") ?? 0), "\(night)")
+        #expect((0.2...0.25).contains(night.number("rested_h") ?? 0), "\(night)")
+        #expect(night.number("silences") == 0 && night.number("gaps") == 0)
+        #expect(night.flag("saw_after_rest") == (blinds == nil))
+        #expect(night.flag("permission_gone") == (blinds == nil ? nil : true))
+        if blinds == nil {
+            #expect(night.number("blind") == 0 && (night.number("answers") ?? 0) > 20, "\(night)")
+            #expect(night.number("gone_after_h") == nil)
+        } else {
+            #expect((0.45...0.5).contains(night.number("gone_after_h") ?? 0), "\(night)")
+            #expect((night.number("blind") ?? 0) > 8, "it stays so until the runner is started again: \(night)")
+        }
+    }
+
     @Test("what goes wrong is measured, not hidden: lost characters, a touch beside its mark, a Live Activity that stands still, a banner nobody may show")
     func badPhone() async throws {
         let phone = TestPhone("bad", traits: PhoneTraits(losesEvery: 10, touchIsOff: 7, activityArrives: false, losesFirstTouch: true, noticesAllowed: false))

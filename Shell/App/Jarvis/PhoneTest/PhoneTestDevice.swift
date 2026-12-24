@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Foundation
 import MetricKit
 import UIKit
@@ -48,7 +49,13 @@ final class PhoneTestDevice: PhoneTestFacts, PhoneTestScreen {
         ]
     }
 
-    func chip() -> [PhoneTestReading] { PhoneTestInstallation.chip(engine: localModelsBuiltIn()) }
+    func chip() -> [PhoneTestReading] {
+        // Whether iOS would lend an app the graphics chip behind another one, for a task the owner
+        // started (Apple asks for an entitlement of its own for that; Jarvis has none).
+        PhoneTestInstallation.chip(engine: localModelsBuiltIn())
+            + [PhoneTestReading("gpu_behind", BGTaskScheduler.supportedResources.contains(.gpu))]
+    }
+
     func memoryLimits() -> [PhoneTestReading] { PhoneTestInstallation.memoryLimits(profile: profile) }
     func heldShare(for duration: Duration) async -> Double? { await PhoneTestFixedLoad.heldShare(for: duration) }
 

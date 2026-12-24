@@ -210,6 +210,9 @@ extension PhoneTest {
     private func runnerLink() async throws {
         try await bringJarvis()
         keep(PhoneTestReading("connect_ms", try await runner.connect()))
+        // First a look: a runner that has just been used answers the question at once, as during
+        // a task; one that rested looks at the screen first.
+        let look = try await runner.look()
         var asked: [Double] = []
         for _ in 0..<10 {
             if let ms = await runner.answers() { asked.append(ms) }
@@ -220,7 +223,6 @@ extension PhoneTest {
             PhoneTestReading("ask_ms", median(asked) ?? .nan), PhoneTestReading("ask_max_ms", asked.max() ?? .nan)
         )
         // Something of iOS over Jarvis: its question about the local network would show here.
-        let look = try await runner.look()
         if let facts = look.facts { runnerSays(facts) }
         keep(
             PhoneTestReading("question_up", look.place == .question),
@@ -696,20 +698,41 @@ extension PhoneTest {
         let began = now()
         let gapsBefore = pulse.totals.gaps
         keep(PhoneTestReading("battery_before", ports.screen.battery ?? .nan), PhoneTestReading("charging", ports.screen.isCharging))
-        var answers = 0, silences = 0, silentAfter: Double?
+        // Without an answer, and with the answer that iOS lets it see nothing: other things.
+        var answers = 0, silences = 0, blind = 0, silentAfter: Double?, goneAfter: Double?
+        var lastAskedMs = began, rested: Double?, sawAfterRest: Bool?
+        let rest = times.nightRestFrom.wholeMilliseconds..<(times.nightRestFrom + times.nightRest).wholeMilliseconds
         while now() &- began < times.night.wholeMilliseconds {
             try await pause(times.nightEvery)
-            if (try? await runner.lockState()) != nil {
-                answers += 1
-            } else {
-                silences += 1
-                if silentAfter == nil { silentAfter = seconds(since: began) / 3_600 }
+            let hours = seconds(since: began) / 3_600
+            // Nobody uses the runner for some hours in the middle: other projects report that iOS
+            // takes the permission away then.
+            if !rest.contains(now() &- began) {
+                let trouble = await runner.trouble()
+                try Task.checkCancellation()
+                if now() &- began >= rest.upperBound, rested == nil, silences + blind == 0 {
+                    rested = seconds(since: lastAskedMs) / 3_600
+                    sawAfterRest = trouble == nil
+                }
+                lastAskedMs = now()
+                switch trouble {
+                case nil: answers += 1
+                case .noRunner?, .tookTooLong?:
+                    silences += 1
+                    silentAfter = silentAfter ?? hours
+                case let other?:
+                    blind += 1
+                    if other == .permissionGone { goneAfter = goneAfter ?? hours }
+                }
             }
             keep(
-                PhoneTestReading("hours", seconds(since: began) / 3_600), PhoneTestReading("answers", answers),
+                PhoneTestReading("hours", hours), PhoneTestReading("answers", answers),
                 PhoneTestReading("silences", silences), PhoneTestReading("silent_after_h", silentAfter ?? .nan),
+                PhoneTestReading("blind", blind), PhoneTestReading("gone_after_h", goneAfter ?? .nan),
+                PhoneTestReading("rested_h", rested ?? .nan),
                 PhoneTestReading("gaps", pulse.totals.gaps - gapsBefore), PhoneTestReading("battery_after", ports.screen.battery ?? .nan)
             )
+            if let sawAfterRest { keep(PhoneTestReading("saw_after_rest", sawAfterRest)) }
             // The owner has opened Jarvis: the night is over.
             if isInFront, ports.screen.isUnlocked { break }
         }
@@ -765,7 +788,7 @@ extension PhoneTest {
     }
 
     func needRunner() async throws {
-        if await !runnerAnswers() { throw PhoneTestProblem.noRunner }
+        if await !runnerAnswers() { throw runner.contact.permissionGone ? PhoneTestProblem.permissionGone : .noRunner }
     }
 
     /// A runner that iOS has just let go on needs a moment. One that was missing before gets one

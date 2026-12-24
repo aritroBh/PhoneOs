@@ -22,4 +22,5 @@ Most of it one test in Jarvis measures by itself: Control > Phone test, describe
 ## Rules
 
 - Do not update iOS between two of these: results hold for one version. The report names it.
+- Another tool you install for one of them (iloader, pymobiledevice3, LoopCtrl): write down its version and the date.
 - A failure is a result. Write it down and go on.

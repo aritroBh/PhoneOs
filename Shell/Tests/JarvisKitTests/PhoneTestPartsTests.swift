@@ -542,7 +542,8 @@ struct PhoneTestPartsTests {
         #expect(raised.flag("entitlement") == true && raised.number("normal_limit_mb") == 3_376 && raised.number("raised_limit_mb") == 6_144)
         #expect(PhoneTestInstallation.memoryLimits(profile: profile(""), system: system).flag("entitlement") == false)
         let unknown = PhoneTestInstallation.memoryLimits(profile: Data("x".utf8)) { _ in nil }
-        #expect(unknown.word("entitlement") == "unknown" && unknown.word("normal_limit_mb") == "none")
+        #expect(unknown.word("entitlement") == "unknown" && unknown.word("normal_limit_mb") == "none" && unknown.word("app_swap") == "unknown")
+        #expect(PhoneTestInstallation.memoryLimits(profile: nil) { _ in 1 }.flag("app_swap") == true)
 
         let chip = PhoneTestInstallation.chip(engine: true) { name in
             ["hw.optional.arm.FEAT_DotProd": 1, "hw.optional.arm.FEAT_I8MM": 1, "hw.optional.arm.FEAT_SME": 0, "hw.optional.arm.sme_max_svl_b": 64][name]

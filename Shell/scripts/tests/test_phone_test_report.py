@@ -86,6 +86,8 @@ class Answers(unittest.TestCase):
         self.check(2, reader.CHANGE, "silent audio of its own", totals={"runner_losses": 1})
         self.check(2, reader.KEEP, "lock explains one", totals={"runner_losses": 1}, steps={"lock": {"goes_on": False}})
         self.check(2, reader.OPEN, totals={"runner_minutes": 0})
+        self.check(2, reader.CHANGE, "in the step work", "developer services", steps={"work": {"permission_gone": True}})
+        self.check(2, reader.KEEP, steps={"lock": {"permission_gone": True, "goes_on": False}})
         self.check(12, reader.KEEP)
         self.check(12, reader.CHANGE, "known apps", "FrontProcess", steps={"page": {"named_by": "known_apps"}})
         self.check(25, reader.KEEP, "200 a minute")
@@ -169,6 +171,7 @@ class Answers(unittest.TestCase):
         self.check(13, reader.CHANGE, "60 % of the cool speed", "20 s in any 60",
                    steps={"work": {"speed": [100, 90, 80, 75, 70, 65, 62, 61, 60, 60], "serious_after_s": 400}})
         self.check(14, reader.KEEP, "512 bits wide")
+        self.check(14, reader.KEEP, "graphics chip behind", steps={"chip": {"gpu_behind": True}})
         self.check(14, reader.CHANGE, "JARVIS_LLM=1", steps={"chip": {"engine": False}})
         self.check(14, reader.CHANGE, "phone_arch without i8mm", steps={"chip": {"i8mm": False}})
 
@@ -195,6 +198,7 @@ class Answers(unittest.TestCase):
     def test_lock_live_activity_apple_and_the_installation(self):
         self.check(11, reader.KEEP, "It goes on")
         self.check(11, reader.CHANGE, "the runner is gone", steps={"lock": {"goes_on": False, "goes_on_after_s": "none"}})
+        self.check(11, reader.CHANGE, "see nothing any more", "stays unlocked", steps={"lock": {"goes_on": False, "permission_gone": True}})
         self.check(11, reader.CHANGE, "LockJudge", steps={"lock": {"lock_screen_s": 15}})
         self.check(15, reader.CHANGE, "All 6 updates")
         self.check(15, reader.KEEP, "No update was seen", steps={"home": {"activity": "not_seen", "updates_seen": 0}})
@@ -212,6 +216,10 @@ class Answers(unittest.TestCase):
         self.check(30, reader.CHANGE, "recordings", steps={"runner_link": {"captured": True}})
         self.check(26, reader.CHANGE, "may be promised", steps={"night": {"hours": 8, "gaps": 0, "silences": 0, "silent_after_h": "none"}})
         self.check(26, reader.KEEP, "first after 3.0 hours", steps={"night": {"hours": 8, "gaps": 1, "silences": 9, "silent_after_h": 3}})
+        rested = {"hours": 8, "gaps": 0, "silences": 0, "silent_after_h": "none", "blind": 0, "gone_after_h": "none", "rested_h": 2.5, "saw_after_rest": True}
+        self.check(26, reader.CHANGE, "saw the screen after 2.5 hours without use", steps={"night": rested})
+        self.check(26, reader.KEEP, "after 5.5 hours iOS let it see nothing any more; 2.5 hours without use before that", "started again",
+                   steps={"night": dict(rested, blind=150, gone_after_h=5.5, saw_after_rest=False)})
 
 
 class Reading(unittest.TestCase):
