@@ -27,12 +27,18 @@ public protocol BackgroundTimePort: AnyObject {
 /// Keeps iOS from suspending Jarvis while there is a reason to run, and says so when that
 /// failed.
 ///
+/// - **On before Jarvis leaves the front.** `silencePlays(within:)`: Apple asks apps to start
+///   their sound in front, and may refuse it from behind another app. A run waits for it before
+///   it does the first thing that can bring another app forward.
 /// - **On only for a reason.** `set(_:_:)` holds and drops reasons; the first one claims the
 ///   audio session (`AudioClaim.stayingAwake`), and `linger` after the last one it is given
 ///   back. While nothing needs it there is no timer, no sound and no session. Other features
 ///   that must keep Jarvis running add a `Reason` of their own.
-/// - **The switch to the background** is covered by the seconds iOS grants on request: the
-///   session may still be changing hands there (voice stops listening at that moment).
+/// - **The seconds iOS grants on request** (`BackgroundTimePort`) are held all the time Jarvis
+///   is not in front. They cover the switch to the background, where the session may still be
+///   changing hands (voice stops listening at that moment), and a loss of the sound that nobody
+///   reports: with them Jarvis has about half a minute to get it back, without them iOS
+///   suspends it after some 5 seconds (`docs/research/iphone/audio-keepalive.md`).
 /// - **An interruption** (a call, Siri, another app) takes the session. It is claimed again when
 ///   the interruption ends, when Jarvis comes to the front, and every `retry` until then,
 ///   because iOS does not promise to report the end.
@@ -73,17 +79,24 @@ public final class KeepAlive {
     /// workflow's next step finds the session in place.
     public static let linger: Duration = .seconds(3)
     /// Between two tries to get the session back. iOS suspends Jarvis about half a minute
-    /// after the sound is lost (the seconds asked for at that moment), so this gives some
-    /// fifteen tries; right after an alarm or a call the first ones can fail.
+    /// after the sound is lost (the seconds it holds), so this gives some fifteen tries; right
+    /// after an alarm or a call the first ones can fail.
     public static let retry: Duration = .seconds(2)
-    /// How long the seconds granted at the switch to the background are kept once the silence
-    /// plays.
-    public static let settle: Duration = .seconds(5)
-    /// How far ahead the notification waits; moved on every `noticeEvery`. A minute: iOS lets
-    /// a silent app run for up to about half a minute more, so a short interruption is over
+    /// How old the granted seconds get while the silence plays, before they are given back and
+    /// asked for again. By Apple's code their clock stands still until the sound is lost; no
+    /// phone has shown that yet, and this way at least 20 of the 30 are always left. In that
+    /// order: iOS counts all requests of an app as one, and a second one beside the first
+    /// brings no new time.
+    public static let renewEvery: Duration = .seconds(10)
+    /// How far ahead the notification waits; moved on every `noticeEvery`. A minute: Jarvis
+    /// runs for up to about half a minute without the sound, so a short interruption is over
     /// before the owner is told of it.
     public static let noticeAfter: Duration = .seconds(60)
     static let noticeEvery: Duration = .seconds(20)
+    /// How long a run waits for the silence before it leaves the front. Switching the session on
+    /// takes some hundredths of a second, with wireless headphones it can take much longer; the
+    /// run goes on then, and the granted seconds cover the rest.
+    public static let startLimit: Duration = .seconds(1)
     /// After waking, before the notification is posted: when it is the owner who opened
     /// Jarvis, it is in front by then and there is nothing to tell.
     static let wakeGrace: Duration = .seconds(2)
@@ -109,7 +122,7 @@ public final class KeepAlive {
     private var workAgain = false
     private var loop: Task<Void, Never>?
     private var reader: Task<Void, Never>?
-    /// The seconds granted at the switch to the background, and when they were asked for.
+    /// The seconds iOS granted, and when they were asked for.
     private var granted: (id: Int, atMs: UInt64)?
     /// When the waiting notification is due and when it is moved on, while one waits.
     private var waiting: (dueMs: UInt64, moveAtMs: UInt64)?
@@ -156,31 +169,36 @@ public final class KeepAlive {
             watch.start()
             suspensionsSeen = 0
             startBeating()
-            // Started by a schedule or a paired device while another app is in front: iOS
-            // may suspend Jarvis again before the silence plays.
-            if scene != .front { askForTime() }
         } else if reasons.isEmpty {
             lingerUntilMs = clock.nowMs() &+ Self.linger.wholeMilliseconds
             // What the notification would say is no longer true.
             (tellAtMs, told) = (nil, false)
         }
+        // Started by a schedule or a paired device while another app is in front: iOS may
+        // suspend Jarvis again before the silence plays.
+        holdTime()
         follow()
         onChange?()
     }
 
+    /// Returns as soon as the silence plays or nothing needs it, at the latest after `limit`.
+    public func silencePlays(within limit: Duration = KeepAlive.startLimit) async {
+        let deadline = clock.nowMs() &+ limit.wholeMilliseconds
+        while isNeeded, state != .on, clock.nowMs() < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     public func setScene(_ new: AppScene) {
         guard new != scene else { return }
-        let old = scene
         scene = new
         if new == .front {
             (tellAtMs, told) = (nil, false)
             retryAtMs = 0
-            endGranted()
-        } else if isNeeded, old == .front || new == .background {
-            // On the way out, already when covered: the App Switcher comes before the
-            // background, and once there iOS may leave no time to ask.
-            askForTime()
         }
+        // Already when covered: the App Switcher comes before the background, and once there
+        // iOS may leave no time to ask.
+        holdTime()
         follow()
     }
 
@@ -199,9 +217,7 @@ public final class KeepAlive {
                 notices.post(.interrupted)
             }
         }
-        // The silence has taken over: the granted seconds are given back, unspent ones are
-        // held against the app.
-        if let granted, state == .on, now &- granted.atMs >= Self.settle.wholeMilliseconds { endGranted() }
+        holdTime()
         follow()
         onBeat?()
     }
@@ -211,8 +227,13 @@ public final class KeepAlive {
         case .interruptionBegan(let ended), .lost(let ended):
             guard ended.contains(.stayingAwake) else { return }
             retryAtMs = clock.nowMs() &+ Self.retry.wholeMilliseconds
-            // Without the silence the granted seconds are all there is.
-            if isNeeded, scene != .front { askForTime() }
+            // Before `holdTime`: without the silence the granted seconds are all there is, and
+            // they are not given back for new ones.
+            if state == .on, isNeeded {
+                state = .interrupted
+                onChange?()
+            }
+            holdTime()
         case .interruptionEnded:
             retryAtMs = 0
         case .routeChanged:
@@ -281,11 +302,17 @@ public final class KeepAlive {
         }
     }
 
-    // MARK: - The seconds at the switch
+    // MARK: - The granted seconds
 
-    private func askForTime() {
-        guard granted == nil else { return }
+    /// Held while something needs Jarvis and it is not in front; renewed while the silence
+    /// plays. Refused or used up, they are asked for again with the next beat.
+    private func holdTime() {
+        guard isNeeded, scene != .front else { return endGranted() }
         let now = clock.nowMs()
+        if let granted {
+            guard state == .on, now &- granted.atMs >= Self.renewEvery.wholeMilliseconds else { return }
+            endGranted()
+        }
         if let id = time.begin(expired: { [weak self] in self?.granted = nil }) { granted = (id, now) }
     }
 

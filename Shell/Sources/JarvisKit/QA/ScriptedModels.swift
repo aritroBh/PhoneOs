@@ -150,6 +150,8 @@ struct FixedMemory: ModelMemoryReading {
 /// Opens any file and gives every request the same answer after a moment.
 struct ScriptedEngine: LocalModelEngine {
     var isBuiltIn: Bool { true }
+    /// (No memory is taken: a number like a real model's.)
+    func memoryNeed(path: String, options: LocalModelOptions) throws -> Int64 { 700_000_000 }
     func open(path: String, options: LocalModelOptions) throws -> any LoadedModel { ScriptedLoadedModel() }
 }
 
@@ -163,5 +165,6 @@ private final class ScriptedLoadedModel: LoadedModel {
                           replyTokens: 18, promptMs: 300, replyMs: 200, stop: .endOfReply)
     }
 
+    func setInFront(inFront: Bool) {}
     func cancel() {}
 }
