@@ -1031,22 +1031,24 @@ fn the_same_call_over_and_over_is_stopped() {
         r.requests[3].user
     );
     assert!(r.requests[5].user.contains("the task stops as stuck"));
-    // Another call in between, or other words, is not a repetition.
+    // Another call in between, or other words, is not a repetition; two calls in turn, over and
+    // over, are a circle: there is no sixth round of them.
     let other = call("note", r#"{"text":"list"}"#);
-    let steps: Vec<&str> = [again.as_str(), other.as_str()]
-        .into_iter()
-        .cycle()
-        .take(10)
-        .chain([DONE])
-        .collect();
-    let r = run(
-        no_first_use(cfg(vec![note])),
-        "Write milk on the list",
-        MemoryStore::new(),
-        Phone::still(home_screen()),
-        Script::model(&steps),
-    );
-    assert_eq!(r.tool_calls.len(), 10, "{}", r.outcome.summary);
+    let in_turn = |n: usize| -> Vec<&str> {
+        let both = [again.as_str(), other.as_str()];
+        both.into_iter().cycle().take(n).chain([DONE]).collect()
+    };
+    for (chosen, status) in [(10, OutcomeStatus::Success), (30, OutcomeStatus::Failed)] {
+        let r = run(
+            no_first_use(cfg(vec![note.clone()])),
+            "Write milk on the list",
+            MemoryStore::new(),
+            Phone::still(home_screen()),
+            Script::model(&in_turn(chosen)).tool(|_| said("written")),
+        );
+        assert_eq!(r.tool_calls.len(), 10, "{}", r.outcome.summary);
+        assert_eq!(r.outcome.status, status, "{}", r.outcome.summary);
+    }
     // Only choices: the tools' own "next".
     let mut control = tool(
         "music_control",

@@ -1,0 +1,43 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: With Control Centre (pulled from the top-right edge) up over Settings: what holds SpringBoard's tree?
+capture 08 (control-centre): the raw tree of com.apple.springboard by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 8: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 31, XCUITest snapshot 110 ms
+types without a core role: Other×20, PageIndicator×1, StatusBar×1
+note: probe round 3 p12a-surfaces, capture 08: control-centre
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 142.3}}
+          Button "Add Controls" {{46, 23}, {29, 29}}
+          Button "Power" {{365, 23}, {29, 29}}
+          Button "Services in use" {{210, 50}, {20, 22.7}} [disabled]
+          Other(Other) {{0, 92.3}, {440, 50}}
+            Other(StatusBar) {{46, 92.3}, {348, 50}}
+              Other(Other) {{46, 92.3}, {348, 50}}
+                Other(Other) {{46, 92.3}, {348, 50}}
+                  Other(Other) {{52, 89.7}, {166.7, 12.7}}
+                    Other(Other) "Cellular" value="No signal" {{52, 88.7}, {23, 14.7}}
+                    StaticText "Carrier" {{79, 85.3}, {57, 21.7}}
+                    Other(Other) value="SSID, 3 of 3 Wi-Fi bars" id=3 of 3 Wi-Fi bars {{140, 89.0}, {19, 13.7}}
+                      Image "Wi-Fi" id=wifi {{139, 88}, {21, 16}}
+                  Other(Other) {{222.7, 89.7}, {166.3, 12.7}}
+                    StaticText "100%" {{304.3, 85.3}, {49.7, 21.7}}
+                    Other(Other) "100% battery power" value="Not charging" {{356, 88.3}, {33, 15.3}}
+                  Other(Other) {{52, 114.7}, {166.7, 12.7}}
+                  Other(Other) {{222.7, 114.7}, {166.3, 12.7}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) id=cc-root-folder-view {{0, 0}, {440, 956}}
+                Button {{0, 0}, {0, 0}} [hidden]
+                Other(PageIndicator) value="Page 1 of 1" id=Page control {{394, 455.7}, {46, 49.7}}
