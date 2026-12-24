@@ -53,6 +53,29 @@ struct ConfirmationQuestionTests {
         #expect(Set(question.lines.map(\.id)).count == rows.count)
     }
 
+    @Test("what will happen and the warnings are read apart, and together they are the whole question")
+    func factsAndWarnings() {
+        let rows = [
+            row(.warning, "Warning: x. ", "Warning: x."),
+            row(.action, "Tap 'Pay' in Shop", "Tap 'Pay' in Shop"),
+            row(.amount, ". Amounts on screen: $5.00", "Amounts on screen: $5.00"),
+            row(.notVerified, ". Recipient not verified", "Recipient not verified"),
+        ]
+        let question = ConfirmationQuestion(ConfirmRequest(category: .payment, summary: rows.map(\.text).joined(), app: "a", phoneOnly: false,
+                                                           rows: rows, stage: .whole, verb: .tap, target: nil))
+        #expect(question.facts.map(\.kind) == [.action, .amount])
+        #expect(question.warnings.map(\.kind) == [.warning, .notVerified])
+        #expect(Set((question.facts + question.warnings).map(\.id)) == Set(question.lines.map(\.id)), "no line is lost")
+        #expect(question.spokenFacts == "Tap 'Pay' in Shop\nAmounts: Amounts on screen: $5.00")
+        // On screen a sign and the colour say it is a warning; read aloud, the word does.
+        #expect(question.spokenWarnings.hasPrefix("Warning. "))
+        #expect(question.spokenWarnings.contains("Check the recipient: Recipient not verified"))
+
+        let plain = ConfirmationQuestion(ConfirmRequest(category: .delete, summary: "Delete 3 photos", app: "x"))
+        #expect(plain.facts == plain.lines && plain.warnings.isEmpty)
+        #expect(plain.spokenWarnings.isEmpty, "nothing is announced as a warning when there is none")
+    }
+
     @Test("rows with no display text are left out; none left is the summary")
     func emptyRows() {
         let request = ConfirmRequest(category: .payment, summary: "Pay", app: "a", phoneOnly: false,

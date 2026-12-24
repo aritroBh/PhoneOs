@@ -55,7 +55,8 @@ public enum ModelBackendFactory {
 
         public var description: String {
             switch self {
-            case .invalidBaseURL(let s): "the model base URL \"\(s)\" is not a valid http(s) URL"
+            case .invalidBaseURL(let s):
+                "The address of the model, “\(s)”, cannot be used: it has to start with http:// or https://. You can change it in Apps."
             }
         }
     }
@@ -348,10 +349,14 @@ public final class JarvisCoordinator: Sendable {
             }
             knownApps = self.knownApps
         }
+        // One line for everything the run reports, in the order it happens: a prompt comes from
+        // the model call, an update from the driver, and what is slow here (the history, written
+        // at every step) must not let the one overtake the other.
+        let (events, line) = AsyncStream.makeStream(of: RunEvent.self)
         let model = TappedModel(
             baseModel,
-            onPrompt: { onEvent(.prompt($0.user)) },
-            onReply: { onEvent(.reply($0)) }
+            onPrompt: { line.yield(.prompt($0.user)) },
+            onReply: { line.yield(.reply($0)) }
         )
 
         let config: SessionConfig
@@ -369,7 +374,7 @@ public final class JarvisCoordinator: Sendable {
                 }
             )
         } catch {
-            return .notStarted("the core rejected the configuration: \(error)")
+            return .notStarted("Jarvis could not start with these settings: \(error)")
         }
 
         // The memory holds the learned flows and the apps the owner approved. A run saves it
@@ -398,7 +403,8 @@ public final class JarvisCoordinator: Sendable {
         approvalFrames.isEnabled = settings.approvalScreenshots
         let deps = DriverDependencies(
             runner: runner, model: model, tools: tools, human: human, memory: memory, screenshots: screenshots,
-            attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames
+            attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames,
+            onUpdate: { line.yield(.update($0)) }
         )
         var configuration = self.configuration
         configuration.viewerScreenshots = settings.liveViewScreenshots
@@ -417,8 +423,8 @@ public final class JarvisCoordinator: Sendable {
         let started = ContinuousClock.now
         let forward = Task { [ledger] in
             var entry = entry
-            for await update in driver.updates {
-                if case .progress(let p) = update {
+            for await event in events {
+                if case .update(.progress(let p)) = event {
                     if let app = p.app, !entry.apps.contains(app) { entry.apps.append(app) }
                     // Once per step (at most `maxSteps` times), before anyone hears of it.
                     if Int(p.step) != entry.steps {
@@ -429,7 +435,7 @@ public final class JarvisCoordinator: Sendable {
                         ledger.update(entry)
                     }
                 }
-                onEvent(.update(update))
+                onEvent(event)
             }
             return entry.apps
         }
@@ -438,6 +444,7 @@ public final class JarvisCoordinator: Sendable {
         } onCancel: {
             Task { await driver.cancel() }
         }
+        line.finish()
         let apps = await forward.value
         // Nobody watches this run's Live view (started remotely or by a schedule, or the app
         // is in the background): its real-screen frames go now; the wireframe stays.
@@ -470,7 +477,7 @@ extension JarvisCoordinator {
             return .success(try make(memoryJSON))
         } catch {
             guard CoreErrorMessage(error).isInvalidMemory, !memoryJSON.isEmpty else {
-                return .failure(DriverStartRefusal(text: "the core could not start a session: \(CoreErrorMessage(error).message)"))
+                return .failure(DriverStartRefusal(text: "Jarvis could not start the task: \(CoreErrorMessage(error).message)"))
             }
         }
         // The core rejected the saved memory: set it aside and start fresh.
@@ -482,7 +489,7 @@ extension JarvisCoordinator {
         do {
             return .success(try make(""))
         } catch {
-            return .failure(DriverStartRefusal(text: "the core could not start a session: \(CoreErrorMessage(error).message)"))
+            return .failure(DriverStartRefusal(text: "Jarvis could not start the task: \(CoreErrorMessage(error).message)"))
         }
     }
 }
@@ -507,27 +514,28 @@ public struct ConnectionProbe: Sendable {
         self.transport = transport ?? URLSessionTransport(timeout: timeout)
     }
 
-    /// LoopCtrl answers `/whoami` without pairing [readme]; any HTTP status counts.
+    /// LoopCtrl answers `/whoami` without pairing [readme]; any HTTP status counts, and the
+    /// words do not name it: to the owner "answered HTTP 404" would read as a failure.
     public func runner(_ baseURL: String) async -> ConnectionStatus {
         await probe(baseURL, path: "/whoami", what: "runner")
     }
 
     /// OpenAI-compatible servers list models at `/v1/models`.
     public func model(_ baseURL: String) async -> ConnectionStatus {
-        await probe(baseURL, path: "/v1/models", what: "model server")
+        await probe(baseURL, path: "/v1/models", what: "model")
     }
 
     func probe(_ base: String, path: String, what: String) async -> ConnectionStatus {
         guard let url = try? ModelBackendFactory.validURL(base) else {
-            return .unreachable("\"\(base)\" is not a valid http(s) URL")
+            return .unreachable("“\(base)” is not an address: it has to start with http:// or https://.")
         }
         var request = URLRequest(url: url.appendingPathComponent(String(path.dropFirst())))
         request.httpMethod = "GET"
         do {
-            let (_, response) = try await transport.send(request)
-            return .reachable("\(what) answered HTTP \(response.statusCode)")
+            _ = try await transport.send(request)
+            return .reachable("The \(what) answers.")
         } catch {
-            return .unreachable("\(what) at \(url.absoluteString): \(error)")
+            return .unreachable("The \(what) does not answer at \(base) (\(error)).")
         }
     }
 }

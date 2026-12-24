@@ -1,0 +1,93 @@
+import Foundation
+
+/// How a run ended, said to the person holding this phone.
+///
+/// The core writes its closing sentences for the record and for paired devices, where "the
+/// owner" is somebody else; here that is "you". Only those sentences are reworded, each by its
+/// fixed beginning (`cores`): what the model wrote, and words from a screen inside a sentence,
+/// stay exactly as they are.
+extension OwnerText {
+    public static func outcome(_ summary: String, appName: (String) -> String = { $0 }) -> String {
+        if let known = whole[summary] { return known }
+        if let steps = middle(of: summary, "Step budget used up (", " steps).") {
+            return "Jarvis took \(steps) steps, the most for one task, and was not finished."
+        }
+        if let tries = middle(of: summary, "Gave up after ", " failed actions in a row.") {
+            return "Jarvis gave up: \(tries) steps in a row did not work."
+        }
+        if let app = middle(of: summary, "Stopped: ", " is on the deny list, so Jarvis will not operate it.") {
+            return "Stopped: Jarvis never works in \(appName(app))."
+        }
+        if let kind = middle(of: summary, "Blocked: the owner already declined a ", " action.") {
+            return "Stopped: Jarvis was about to ask again for something you had declined (\(kind.replacingOccurrences(of: "-", with: " ")))."
+        }
+        if let rest = after(summary, "Blocked: the owner ") { return "Stopped: you \(rest)" }
+        if let rest = after(summary, "Not done: the owner declined ") { return "Not done: you declined \(jarvisSaid(rest))" }
+        if summary.hasPrefix("Not confirmed: ") { return jarvisSaid(summary) }
+        if let why = after(summary, "Model error: ") { return "The language model did not answer: \(why)" }
+        if let why = after(summary, "The model's reply could not be understood: ") {
+            return "Jarvis could not use what its language model answered: \(why)"
+        }
+        if let what = middle(of: summary, "Stuck: ", " warnings."), let end = what.range(of: " was chosen again after ") {
+            return "Jarvis got stuck: it kept choosing the same step (\(what[..<end.lowerBound]))."
+        }
+        return workflowOutcome(summary, appName: appName) ?? summary
+    }
+
+    /// The core's sentences that are reworded as a whole.
+    static let whole = [
+        "Cancelled by the owner.": "You stopped it.",
+        "Time budget used up.": "Jarvis ran out of time for this task.",
+        "The agent gave up.": "Jarvis gave up.",
+        "Done (saved routine).": "Done, the way Jarvis had learned it.",
+        "The core did not finish after Cancel.": "You stopped it. Jarvis could not say how far it got.",
+        "No outcome.": "The task ended without a result.",
+        "The workflow is disabled.": "The workflow is switched off.",
+    ]
+
+    /// How the core begins the other sentences that are reworded. `OutcomeTextTests` checks
+    /// that the core still writes them.
+    static let cores = [
+        "Step budget used up (", "Gave up after ", " is on the deny list, so Jarvis will not operate it.",
+        "Blocked: the owner already declined a ", "Not done: the owner declined ", "Not confirmed: ", "(The agent said: ",
+        "Model error: ", "The model's reply could not be understood: ", " was chosen again after ", "Stopped at step ", " did not hold.",
+        "the last step succeeded", "the last result mentions ", "the owner said yes", "was blocked", "was cancelled", "was interrupted",
+    ]
+
+    /// A workflow's sentences: the step, then why, which is a run's own closing sentence.
+    private static func workflowOutcome(_ summary: String, appName: (String) -> String) -> String? {
+        if let stopped = middle(of: summary, "Stopped at step ", " did not hold."), let colon = stopped.range(of: ": ") {
+            let step = stopped[..<colon.lowerBound]
+            let condition = stopped[colon.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            let why = switch condition {
+            case "the last step succeeded": "the step before it did not work"
+            case "the owner said yes": "you did not say yes"
+            default: after(condition, "the last result mentions ").map { "the result did not mention “\($0)”" } ?? "\(condition) did not hold"
+            }
+            return "Stopped at step \(step): \(why)."
+        }
+        guard let rest = after(summary, "Step "), let space = rest.firstIndex(of: " "), Int(rest[..<space]) != nil else { return nil }
+        let step = rest[..<space]
+        for (core, words) in [("failed", "did not work"), ("was blocked", "was stopped"), ("was cancelled", "was stopped"),
+                              ("was interrupted", "could not go on")] {
+            guard let why = after(String(rest[rest.index(after: space)...]), core + ": ") else { continue }
+            // The core puts its full stop after a sentence that has one already.
+            let sentence = why.hasSuffix("..") ? String(why.dropLast()) : why
+            return "Step \(step) \(words): \(outcome(sentence, appName: appName))"
+        }
+        return nil
+    }
+
+    private static func jarvisSaid(_ text: String) -> String {
+        text.replacingOccurrences(of: "(The agent said: ", with: "(Jarvis said: ")
+    }
+
+    private static func after(_ text: String, _ start: String) -> String? {
+        text.hasPrefix(start) ? String(text.dropFirst(start.count)) : nil
+    }
+
+    private static func middle(of text: String, _ start: String, _ end: String) -> String? {
+        guard text.hasPrefix(start), text.hasSuffix(end), text.count >= start.count + end.count else { return nil }
+        return String(text.dropFirst(start.count).dropLast(end.count))
+    }
+}

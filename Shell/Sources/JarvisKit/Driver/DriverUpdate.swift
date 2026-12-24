@@ -33,7 +33,8 @@ public enum DriverUpdate: Sendable, Equatable {
     case lockDetected(IOKind)
     /// A wait for an unlock ended (the next effect is not `awaitUnlock`, or the run ended).
     case unlockWaitEnded
-    /// The effect was carried out and `event` goes back to the core.
+    /// The effect was carried out and `event` goes back to the core (unless Jarvis was
+    /// suspended meanwhile: a `.note` follows, and the core is told to look again instead).
     case effectCompleted(Effect, event: Event)
     /// The run ended.
     case finished(RunResult)
@@ -56,6 +57,16 @@ public enum IOKind: String, Sendable, Equatable, CaseIterable {
     case attention
     /// The Live view's best-effort screenshot (never reported as an IO failure).
     case viewerScreenshot
+
+    /// Whether its result is worth nothing once Jarvis was suspended in between: it is about
+    /// the screen as it was. Not the owner's answers: the core looks again after each one
+    /// before it acts.
+    var isOldAfterSuspension: Bool {
+        switch self {
+        case .observe, .act, .infer, .tool: true
+        case .confirm, .answer, .saveMemory, .lockState, .awaitUnlock, .attention, .viewerScreenshot: false
+        }
+    }
 }
 
 /// How a run ended.

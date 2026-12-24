@@ -101,7 +101,7 @@ struct RootView: View {
             model.voiceSceneChanged(phase)
         }
         // [on-device model] scene
-        // [background] scene
+        .modifier(BackgroundScene(tab: $tab))
         // [native tools] scene
         .setupScreens(tab: $tab)
         // [voice background] scene

@@ -67,16 +67,27 @@ enum JarvisIcon: String, CaseIterable {
     case back = "chevron.left"
     case setup = "checklist"
 
-    /// The symbol as an image (scale it with `.font(.system(size:))`).
+    /// The symbol as an image. Views use `Image.decorative`, which sets its size.
     var image: Image { Image(systemName: rawValue) }
 }
 
 extension Image {
     /// A decorative icon at a size role (hidden from VoiceOver: the adjacent text carries
-    /// the meaning).
+    /// the meaning). Grows with the text size up to `Theme.iconGrowth`.
     static func decorative(_ icon: JarvisIcon, size: CGFloat = Theme.iconStandard) -> some View {
+        DecorativeIcon(icon: icon, size: size)
+    }
+}
+
+private struct DecorativeIcon: View {
+    var icon: JarvisIcon
+    var size: CGFloat
+    /// The body text's growth, in percent of the normal text size.
+    @ScaledMetric(relativeTo: .body) private var growth: CGFloat = 100
+
+    var body: some View {
         icon.image
-            .font(.system(size: size, weight: .semibold))
+            .font(.system(size: size * min(growth / 100, Theme.iconGrowth), weight: .semibold))
             .accessibilityHidden(true)
     }
 }

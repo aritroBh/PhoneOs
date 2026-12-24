@@ -28,7 +28,7 @@ struct ControlView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    ScreenTitle(title: "Control", subtitle: "Limits Jarvis works inside. Only you can change them.",
+                    ScreenTitle(title: "Control", subtitle: "What Jarvis may do. Only you can change it.",
                                 identifier: "control.title")
 
                     if let warning = model.notificationAccess.warning {
@@ -57,7 +57,7 @@ struct ControlView: View {
                         NavigationLink {
                             ActivityView()
                         } label: {
-                            NavRow(icon: .history, title: "Activity", detail: "Everything Jarvis did")
+                            NavRow(icon: .history, title: "Activity", detail: "What Jarvis did")
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.activity")
@@ -73,7 +73,6 @@ struct ControlView: View {
                             .accessibilityIdentifier("control.workflows")
                         }
                         // [on-device model] row
-                        // [background] row
                         // [native tools] row
                         RowDivider()
                         NavigationLink {
@@ -88,7 +87,7 @@ struct ControlView: View {
                         Button {
                             model.requestAway()
                         } label: {
-                            NavRow(icon: .away, title: "Away mode", detail: "Black screen, stays unlocked")
+                            NavRow(icon: .away, title: "Away mode", detail: "Dark, but unlocked")
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.away")
@@ -102,12 +101,12 @@ struct ControlView: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         SectionLabel(text: "Live view")
-                        SwitchRow(title: "Show real screen in Live view", icon: .wayScreen, isOn: Binding(
+                        SwitchRow(title: "Show the real screen in Live view", icon: .wayScreen, isOn: Binding(
                             get: { model.settings.liveViewScreenshots },
                             set: { model.setLiveViewScreenshots($0) }
                         ), identifier: "control.liveView.realScreen")
                         .card()
-                        Text("Uses screenshots kept in memory only. Off: Jarvis draws an outline of the screen instead.")
+                        Text("The pictures are never saved. When this is off, you see an outline of the screen.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -118,7 +117,7 @@ struct ControlView: View {
                             set: { model.setApprovalScreenshots($0) }
                         ), identifier: "control.approval.realScreen")
                         .card()
-                        Text("When Jarvis asks for your OK it shows the screen it looked at, with what it will tap outlined. One screenshot, kept in memory only while it asks. Off: an outline of the screen instead.")
+                        Text("When Jarvis asks for your OK, it shows the screen it looked at and marks what it will tap. The picture is gone once you have answered. When this is off, you see an outline of the screen.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -134,9 +133,9 @@ struct ControlView: View {
                                 set: { model.setVoiceWakeWord($0) }
                             ), identifier: "voice.wakeWord")
                             Divider().overlay(Theme.bezel)
-                            HStack(spacing: Theme.gap) {
+                            TextAndTrailing {
                                 Text("Read answers aloud").font(Theme.body).foregroundStyle(Theme.textPrimary)
-                                Spacer()
+                            } trailing: {
                                 Picker("Read answers aloud", selection: Binding(
                                     get: { model.settings.voiceSpeakAnswers },
                                     set: { model.setVoiceSpeakAnswers($0) }
@@ -152,7 +151,7 @@ struct ControlView: View {
                             .frame(minHeight: 52)
                         }
                         .card()
-                        Text("Only while Jarvis is open in front. Anything the phone or the room plays can say \u{201C}Hey Jarvis\u{201D}: a task started by voice asks before typing your words, and approvals are always a tap on the phone, never spoken. Answers are never read aloud while the phone is locked.")
+                        Text("Jarvis only listens while it is open in front of you. A video or another person can also say \u{201C}Hey Jarvis\u{201D}, so a task started by voice asks before it types anything, and only a tap can approve. A locked phone never reads answers aloud.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -167,15 +166,15 @@ struct ControlView: View {
                     }
 
                     // [on-device model] section
-                    // [background] section
+                    BackgroundSection()
                     // [native tools] section
                     // [voice background] section
                     VStack(alignment: .leading, spacing: 8) {
                         SectionLabel(text: "How careful")
-                        HStack(spacing: 2) {
+                        AdaptiveStack(spacing: 2) {
                             ForEach(PolicyModeOption.allCases) { mode in
                                 ModeSegment(mode: mode, selected: model.settings.policyMode == mode) {
-                                    withAnimation(Theme.fast) { model.settings.policyMode = mode }
+                                    withMotion(Theme.fast) { model.settings.policyMode = mode }
                                 }
                             }
                         }
@@ -221,11 +220,11 @@ struct ControlView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionLabel(text: "Hard limits")
                         VStack(spacing: 0) {
-                            HStack(spacing: Theme.gap) {
-                                Text("Never enter passwords").font(Theme.body).foregroundStyle(Theme.textPrimary)
-                                Spacer()
+                            TextAndTrailing {
+                                Text("Enter passwords").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                            } trailing: {
                                 Label {
-                                    Text("Always")
+                                    Text("Never")
                                 } icon: {
                                     Image.decorative(.lock, size: Theme.iconCompact)
                                 }
@@ -233,6 +232,7 @@ struct ControlView: View {
                                 .foregroundStyle(Theme.textTertiary)
                             }
                             .padding(.horizontal, Theme.gutter)
+                            .padding(.vertical, 10)
                             .frame(minHeight: 52)
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("rules.noPasswords")
@@ -243,11 +243,11 @@ struct ControlView: View {
                             StepperRow(title: "Stop a task after", value: $model.settings.maxSteps, range: 5...200, step: 5,
                                        unit: "steps", identifier: "rules.maxSteps")
                             Divider().overlay(Theme.bezel)
-                            StepperRow(title: "or after", value: $model.settings.maxMinutes, range: 1...60, step: 1,
-                                       unit: "min", identifier: "rules.maxMinutes")
+                            StepperRow(title: "Stop a task after", value: $model.settings.maxMinutes, range: 1...60, step: 1,
+                                       unit: "minutes", identifier: "rules.maxMinutes")
                             Divider().overlay(Theme.bezel)
-                            StepperRow(title: "Wait for an unlock up to", value: $model.settings.maxLockedWaitMinutes,
-                                       range: 1...240, step: 5, unit: "min", identifier: "rules.maxLockedWait")
+                            StepperRow(title: "Wait for you to unlock", value: $model.settings.maxLockedWaitMinutes,
+                                       range: 1...240, step: 5, unit: "minutes", identifier: "rules.maxLockedWait")
                         }
                         .card()
                     }
@@ -273,15 +273,28 @@ struct NavRow: View {
                 .foregroundStyle(Theme.textSoft)
                 .frame(width: Theme.rowTile, height: Theme.rowTile)
                 .modifier(Bezeled(fill: Theme.raisedHigh, radius: Theme.radiusElement))
-            Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-            Spacer(minLength: 8)
-            if let detail {
-                Text(detail).font(Theme.meta).foregroundStyle(Theme.textSecondary).lineLimit(1)
+            // The detail goes under the title where the two do not fit side by side: on a
+            // small phone, or with larger text.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.gapSmall) {
+                    Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    Spacer(minLength: 8)
+                    if let detail { Text(detail).font(Theme.meta).foregroundStyle(Theme.textSecondary) }
+                }
+                .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    if let detail { Text(detail).font(Theme.meta).foregroundStyle(Theme.textSecondary) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .multilineTextAlignment(.leading)
             Image.decorative(.chevronRight, size: Theme.iconCompact)
                 .foregroundStyle(Theme.textTertiary)
         }
         .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .frame(minHeight: 60)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -319,6 +332,39 @@ private struct ModeSegment: View {
     }
 }
 
+/// What is seen of a run outside Jarvis, and what it costs that Jarvis works there.
+private struct BackgroundSection: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "While Jarvis works")
+            VStack(spacing: 0) {
+                SwitchRow(title: "Live Activity", icon: .runner, isOn: $model.settings.liveActivity,
+                          identifier: "background.liveActivity")
+                Divider().overlay(Theme.bezel)
+                SwitchRow(title: "Show the app\u{2019}s name in the Live Activity", icon: nil,
+                          isOn: $model.settings.liveActivityAppName, identifier: "background.appName")
+                    .disabled(!model.settings.liveActivity)
+            }
+            .card()
+            footnote("The lock screen shows the step Jarvis is at and a Stop button, never what the task is about.",
+                     "background.activity.footnote")
+            footnote("While a task runs Jarvis plays silence, because iOS stops an app in the background that makes no sound; the iPhone does not sleep meanwhile, which uses battery, and it ends a few seconds after the task.",
+                     "background.audio.footnote")
+        }
+    }
+
+    private func footnote(_ text: String, _ identifier: String) -> some View {
+        Text(text)
+            .font(Theme.meta)
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
+            .accessibilityIdentifier(identifier)
+    }
+}
+
 private struct SwitchRow: View {
     var title: String
     var icon: JarvisIcon?
@@ -336,6 +382,7 @@ private struct SwitchRow: View {
         }
         .tint(Theme.connected)
         .padding(.horizontal, Theme.gutter)
+        .padding(.vertical, 8)
         .frame(minHeight: 52)
         .accessibilityIdentifier(identifier)
     }
@@ -351,13 +398,14 @@ private struct StepperRow: View {
 
     var body: some View {
         Stepper(value: $value, in: range, step: step) {
-            HStack {
+            TextAndTrailing {
                 Text(title).font(Theme.body).foregroundStyle(Theme.textPrimary)
-                Spacer()
-                Text("\(value) \(unit)").font(Theme.mono).foregroundStyle(Theme.textSoft)
+            } trailing: {
+                Text("\(value) \(unit)").font(Theme.meta).foregroundStyle(Theme.textSoft)
             }
         }
         .padding(.horizontal, Theme.gutter)
+        .padding(.vertical, 8)
         .frame(minHeight: 52)
         .accessibilityIdentifier(identifier)
     }

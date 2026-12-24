@@ -34,6 +34,18 @@ class ScreenGalleryUITests: XCTestCase {
     @MainActor func testControlAnotherPhone() { walk(GalleryScreens.controller) }
     @MainActor func testActivityAndAway() { walk(GalleryScreens.activityAndAway) }
 
+    /// The approval sheet, heard instead of seen: what will happen, where, the warning, then the
+    /// buttons, and Approve last. The picture stands above the question, so the order on the
+    /// screen is not the order it is read in.
+    @MainActor
+    func testApprovalSheetIsReadInOrder() throws {
+        let app = try GalleryWalk(test: self, look: look).open("approval-delete")
+        let order = ScreenChecks.order(of: app, identifiersStartingWith: "confirm.")
+        let wanted = ["confirm.title", "confirm.summary", "confirm.app", "confirm.category", "confirm.decline", "confirm.approve"]
+        XCTAssertEqual(order.filter(wanted.contains), wanted, "the whole order: \(order)")
+        XCTAssertEqual(order.first, "confirm.title", "VoiceOver would not start at the question")
+    }
+
     /// A name used twice would show one picture in the other's place.
     func testEveryScreenHasItsOwnName() {
         let names = GalleryScreens.all.map(\.name)
