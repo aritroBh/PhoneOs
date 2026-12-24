@@ -754,10 +754,6 @@ public final class RemoteControllerModel {
         changed()
     }
 
-    /// How long a question stands on the screen before it can be answered: the next question
-    /// can take the place of the last within a moment, under a finger that taps again.
-    public static let timeToRead: Duration = .milliseconds(700)
-
     /// Answers question `requestId`, only where the phone said this device may (never a
     /// payment, purchase, credentials, account change, delete, unreadable control or any
     /// phone-only question: those are answered on the phone). Only the question that was on

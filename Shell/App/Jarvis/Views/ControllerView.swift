@@ -555,9 +555,6 @@ private struct QuestionCard: View {
     @EnvironmentObject private var model: AppModel
     var question: RemoteControllerModel.Question
     @Binding var error: String?
-    /// The card has been there long enough to be read: a second tap meant for the question
-    /// before never answers this one.
-    @State private var canBeRead = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
@@ -577,7 +574,10 @@ private struct QuestionCard: View {
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("controller.approve")
                 }
-                .disabled(!canBeRead || question.isAnswered)
+                .disabled(question.isAnswered)
+                // The next question can take the place of the last within a moment: a second tap
+                // meant for that one never answers this one.
+                .strayTapGuard()
             } else {
                 Label {
                     Text("Answer on the phone")
@@ -595,9 +595,5 @@ private struct QuestionCard: View {
         .card(fill: Theme.raised)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("controller.question")
-        .task {
-            try? await Task.sleep(for: RemoteControllerModel.timeToRead)
-            canBeRead = true
-        }
     }
 }
