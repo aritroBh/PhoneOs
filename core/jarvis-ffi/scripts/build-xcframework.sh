@@ -127,8 +127,9 @@ done
 #    strip symbols from the libraries before this step. The output is identical for all
 #    targets (checked on Linux: byte-identical Swift for ios and ios-sim).
 log "building uniffi-bindgen-swift"
-cargo build -p jarvis-ffi --bin uniffi-bindgen-swift >&2
 bindgen="$target_dir/debug/uniffi-bindgen-swift"
+rm -f "$bindgen" # an old one never passes for the one built now
+cargo build -p jarvis-ffi --bin uniffi-bindgen-swift >&2
 [ -x "$bindgen" ] || die "$bindgen was not built"
 # The header and a plain (non-framework) module map sit at the root of Headers/, which is
 # where SwiftPM looks for a binary target's module map. (`--xcframework` would emit
@@ -150,7 +151,7 @@ libraries=()
 for slice in "${slices[@]}"; do
   libraries+=(-library "$work/$slice/libjarvis_core_ffi.a" -headers "$headers")
 done
-xcodebuild -create-xcframework "${libraries[@]}" -output "$out/JarvisCore.xcframework" >&2
+xcodebuild -create-xcframework ${libraries[@]+"${libraries[@]}"} -output "$out/JarvisCore.xcframework" >&2
 cp "$work/swift/JarvisCore.swift" "$out/JarvisCore.swift"
 
 log "slices in $out/JarvisCore.xcframework:"
