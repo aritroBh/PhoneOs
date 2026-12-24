@@ -98,7 +98,7 @@ def curl(args):
 
 
 def sysctl(args):
-    print(3 if "hw.ncpu" in args else 1)
+    print((3 if os.environ["FAKE_ARCH"] == "arm64" else 4) if "hw.ncpu" in args else 1)
 
 
 def xcrun(args):
@@ -159,8 +159,8 @@ def llama_server(args):
 
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
-            if stuck:
-                time.sleep(60)
+            # Two threads are the fastest here.
+            time.sleep(60 if stuck else 0 if "--threads" in args and after(args, "--threads") == "2" else 0.3)
             slow = 2.0 if "--gpu-layers" in args else 1.0  # the GPU is the slower one here
             self.answer({
                 "choices": [{"message": {"content": '{"thought":"x","action":"done","summary":"y"}'}, "finish_reason": "stop"}],
@@ -269,9 +269,9 @@ class RealModelScript(unittest.TestCase):
         for service in ("contacts", "calendar", "reminders"):
             self.assertIn(f"xcrun simctl privacy {UDID} grant {service} {RUNNER}", self.calls("xcrun"))
         self.run_script("prepare", "--part", "measure")
-        # Both ways to run the model are timed, and the faster one is taken.
+        # Both ways to run the model are timed, neither on every processor, and the faster is taken.
         self.assertEqual(["--gpu-layers" in c for c in self.calls("llama-server")], [False, True])
-        self.assertEqual(read(os.path.join(self.out, "backend.txt")).strip(), "cpu")
+        self.assertEqual(read(os.path.join(self.out, "backend.txt")).strip(), "cpu-2")
 
         said = self.run_script("run", "--name", "first", "--minutes", "25", "--only-testing", "testReadAPage",
                                "--only-testing", "RealModelProductTests/testAFormFromAskToHistory")
@@ -290,14 +290,15 @@ class RealModelScript(unittest.TestCase):
     def test_a_gpu_that_does_not_answer_costs_no_task(self):
         self.run_script("prepare", "--skip-bootstrap", FAKE_GPU_STUCK="1", JARVIS_MEASURE_LIMIT="1")
         self.assertIn("metal: not usable, no reply within 1 s", read(os.path.join(self.out, "measure.txt")))
-        self.assertEqual(read(os.path.join(self.out, "backend.txt")).strip(), "cpu")
+        self.assertEqual(read(os.path.join(self.out, "backend.txt")).strip(), "cpu-2")
         self.assert_no_server()
 
     def test_intel_builds_the_server_once(self):
         self.run_script("prepare", "--skip-bootstrap", arch="x86_64")
         self.assertEqual(len(self.calls("cmake")), 2)  # configure and build
         self.assertEqual(len(self.calls("curl")), 1, "Intel has no release file to fetch")
-        self.assertEqual(read(os.path.join(self.out, "backend.txt")).strip(), "cpu")
+        self.assertEqual([after(c.split(), "--threads") for c in self.calls("llama-server")], ["2", "3"])
+        self.assertEqual(read(os.path.join(self.out, "backend.txt")).strip(), "cpu-2")
         self.run_script("run", "--rounds", "2", arch="x86_64")
         self.assertEqual(len(self.calls("cmake")), 2)
         self.assertEqual(len(self.calls("tests")), 2)

@@ -24,11 +24,24 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 shell="$(dirname "$here")"
 
+# quoted WORD: the word as it can be pasted into a command. Not by printf %q: with the bash of
+# macOS that tears characters such as Japanese ones apart.
+quoted() {
+  local word="$1"
+  case "$word" in
+    "" | *[!A-Za-z0-9_./:=,@%+-]*)
+      word=$(printf '%s' "$word" | LC_ALL=C tr '\000-\037\177' '?' | LC_ALL=C sed "s/'/'\\\\''/g")
+      word="'$word'"
+      ;;
+  esac
+  printf '%s' "$word"
+}
+
 # typed PATH: the path as it can be typed in any Terminal window, whatever folder it is in.
 typed() {
   # The ~ is for whoever reads it.
   # shellcheck disable=SC2088
-  case "$1" in "$HOME"/*) printf '~/%q' "${1#"$HOME"/}" ;; *) printf '%q' "$1" ;; esac
+  case "$1" in "$HOME"/*) printf '~/%s' "$(quoted "${1#"$HOME"/}")" ;; *) quoted "$1" ;; esac
 }
 
 me="$(typed "$here/install-on-iphone.sh")"
@@ -68,7 +81,7 @@ usage_error() { echo "install-on-iphone: $* (see --help)" >&2; exit 2; }
 show() { # a command, as it could be typed
   local word
   printf '  $'
-  for word in "$@"; do printf ' %q' "$word"; done
+  for word in "$@"; do printf ' %s' "$(quoted "$word")"; done
   printf '\n'
 }
 
@@ -187,7 +200,7 @@ check_mac() {
 # ---------------------------------------------------------------- 2. the iPhone
 udid="" device_name="your iPhone" device_os=""
 
-developer_mode_steps="On the iPhone: Settings > Privacy & Security > Developer Mode (at the very end), switch it on, tap Restart. After the restart unlock the iPhone, confirm Enable and enter your passcode."
+developer_mode_steps="On the iPhone: Settings > Privacy & Security > Developer Mode (at the very end), switch it on, tap Restart. After the restart unlock the iPhone, confirm Enable and enter your passcode. Then Settings > Developer: switch on Enable UI Automation."
 
 # The iPhone Jarvis was installed on from this Mac: its id and its name.
 remembered_phone="$out/phone"
@@ -236,7 +249,7 @@ find_iphone() {
     if [ "$state" = unpaired ]; then
       if [ -z "$names" ]; then another=""; else another=" $another"; fi
       stop "the iPhone \"$name\" does not trust this Mac yet." \
-           "Unlock it, tap Trust and enter your passcode.$another If it does not ask: xcrun devicectl manage pair --device $(printf '%q' "$id")"
+           "Unlock it, tap Trust and enter your passcode.$another If it does not ask: xcrun devicectl manage pair --device $(quoted "$id")"
     elif [ -n "$known" ]; then
       stop "the iPhone Jarvis was installed on from this Mac, \"$known_name\", is not connected." "Connect it with a cable and unlock it. $another"
     elif [ "$state" = away ]; then
@@ -303,6 +316,9 @@ $(printf '%s\n' "$found" | sed 's/^/  /')" "Say which one: $me --team TEAM (the 
   # made from it is free, and it names nobody.
   if [ -z "$bundle_id" ]; then
     bundle_id="dev.jarvis.$(printf '%s' "$team" | tr '[:upper:]' '[:lower:]')"
+  fi
+  if [ "$bundle_id" = "$(read_mac setting "$shell/Config/Jarvis.xcconfig" JARVIS_BUNDLE_ID)" ]; then
+    stop "$bundle_id is the id in the source: anybody can use it, so the runner gives no app of that id a key." "Choose one of your own: $me --bundle-id dev.jarvis.SOMETHING-OF-YOUR-OWN"
   fi
   say "Team $team, installed as $bundle_id"
   if [ -n "$remembered_id" ] && [ "$remembered_id" != "$bundle_id" ]; then
@@ -413,8 +429,8 @@ lasts() {
   [ "${ends%%.*}" -ge 1 ]
 }
 
-# The right to more memory than iOS gives an app by itself: the model on the phone needs it. Not
-# every Apple ID gets it, and Jarvis must not fail to install for that reason.
+# The right to more memory than iOS gives an app by itself: room beside the model on the phone,
+# which works without it. Not every Apple ID gets it, and Jarvis must not fail to install for that.
 memory_right=com.apple.developer.kernel.increased-memory-limit
 # What the app asks for on this Mac when the Apple ID was refused that right; empty: everything.
 less=""
@@ -429,7 +445,7 @@ xcode_build() { # xcode_build NAME ARGS...
     return 0
   fi
   if [ -z "$less" ] && grep -qE "error:.*(Increased Memory Limit|$memory_right)" "$logs/$name.log"; then
-    say "Apple does not give this Apple ID the right to more memory. Jarvis goes without it: iOS then gives it about 3 GB, enough for small models only."
+    say "Apple does not give this Apple ID the right to more memory. Jarvis goes without it: iOS then ends it at 3.4 GB instead of 6 GB. Its models fit into that too."
     less="$out/$team.entitlements"
     read_mac without "$shell/App/Jarvis/Jarvis.entitlements" "$memory_right" "$less"
     xcode_build "$name" "$@"
@@ -565,7 +581,10 @@ start_runner() {
     sleep "$poll"
   done
   [ -n "$before" ] || before="$(pid Jarvis.app/Jarvis)"
-  say "If the iPhone asks for your passcode, enter it: it allows the runner to see the screen and tap for Jarvis."
+  if pgrep -f "iPhone Mirroring.app/Contents/MacOS/iPhone Mirroring" >/dev/null 2>&1; then
+    say "iPhone Mirroring is open on this Mac. Quit it now (Command-Q): it takes the question for the passcode away from the iPhone."
+  fi
+  say "If the iPhone asks for your passcode, enter it within a minute: it allows the runner to see the screen and tap for Jarvis. (Settings > Developer > Enable UI Automation has to be on for that.)"
   on_iphone launch "The runner could not be started." xcrun devicectl device process launch --device "$udid" --terminate-existing "$(runner_id)"
   # The runner's first act is to open Jarvis, so a new Jarvis process shows that it works. A
   # Jarvis that was open already stays as it is; then a runner that is still there after
@@ -592,7 +611,7 @@ start_runner() {
     return 0
   fi
   stop "the runner is open on the iPhone but has not opened Jarvis." \
-       "Look at the iPhone: enter the passcode if it asks; if the runner's screen is in front, swipe up to go to the Home Screen and wait half a minute. If nothing changes: $me --start --through-xcode"
+       "Look at the iPhone: enter the passcode if it asks; if the runner's screen is in front, swipe up to go to the Home Screen and wait half a minute. Is Settings > Developer > Enable UI Automation on, and iPhone Mirroring closed? If nothing changes: $me --start --through-xcode"
 }
 
 # ---------------------------------------------------------------- the end
@@ -611,7 +630,7 @@ finish() {
       say "That is less than the 7 days a new signature has: Apple gave back the old one. Try again when it has run out."
     fi
   fi
-  say "After a restart of the iPhone: connect it and run $me --start"
+  say "If the runner closes again at once one day (after an iOS update or a restart): connect the iPhone and run $me --start"
 }
 
 mkdir -p "$logs"
