@@ -157,6 +157,9 @@ public final class BackgroundRunning {
         keepAlive.set(.unlock, tracker.awaitingUnlock && center.isBusy)
         followQuestion()
         guard let run = tracker.run, let state = tracker.state(asking: asking, appName: appName) else { return }
+        // A stop takes the question away before the run has ended. What the activity showed stays
+        // until then: "Working" in between would tell the owner that the stop did not work.
+        if center.isStopping, tracker.ended == nil { return }
         activity.show(state, for: run, since: tracker.startedAt)
     }
 

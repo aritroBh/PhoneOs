@@ -24,17 +24,20 @@ tools = []
 libfuzzer-sys = { version = "0.4", optional = true }
 serde = "1"
 serde_json = "1"
+sha2 = "0.10"
 
 jarvis-proto = { path = "../jarvis-proto", features = ["test-util"] }
 jarvis-observe = { path = "../jarvis-observe" }
 jarvis-safety = { path = "../jarvis-safety" }
 jarvis-memory = { path = "../jarvis-memory" }
+jarvis-backup = { path = "../jarvis-backup" }
 jarvis-agent = { path = "../jarvis-agent" }
 jarvis-skills = { path = "../jarvis-skills" }
 jarvis-remote = { path = "../jarvis-remote" }
 jarvis-runner = { path = "../jarvis-runner" }
 jarvis-viewer = { path = "../jarvis-viewer" }
 jarvis-voice = { path = "../jarvis-voice" }
+jarvis-wake = { path = "../jarvis-wake" }
 jarvis-sim = { path = "../jarvis-sim" }
 jarvis-testkit = { path = "../jarvis-testkit" }
 jarvis-ffi = { path = "../jarvis-ffi", default-features = false }
@@ -97,6 +100,14 @@ required-features = ["libfuzzer"]
 [[bin]]
 name = "stored"
 path = "fuzz_targets/stored.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "backup"
+path = "fuzz_targets/backup.rs"
 test = false
 doc = false
 bench = false
@@ -169,6 +180,14 @@ required-features = ["libfuzzer"]
 [[bin]]
 name = "phone"
 path = "fuzz_targets/phone.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "wake"
+path = "fuzz_targets/wake.rs"
 test = false
 doc = false
 bench = false
