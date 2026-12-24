@@ -245,6 +245,9 @@ public final class JarvisCoordinator: Sendable {
         }
     }
 
+    /// How long a question waits for the owner (`DriverConfiguration.humanTimeout`).
+    var humanTimeout: Duration? { configuration.humanTimeout }
+
     public var memoryURL: URL { selection == .demo ? paths.demoMemory : paths.memory }
 
     /// The apps the agent knows by name for this selection.

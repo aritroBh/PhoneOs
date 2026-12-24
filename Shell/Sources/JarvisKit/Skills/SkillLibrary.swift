@@ -294,12 +294,18 @@ public final class SkillLibrary: Sendable {
             for trigger in triggers {
                 for slot in SkillDraft.slots(in: trigger) where !slotNames.contains(slot) { slotNames.append(slot) }
             }
-            // Slots in the triggers become parameters; ones the owner declared before keep
-            // their description and requiredness, and declared parameters without a slot stay.
-            var params = slotNames.map { name in
-                existing?.params.first { $0.name == name } ?? SkillParam(name: name, description: "", required: true)
+            // Slots in the triggers become parameters; ones declared before keep their
+            // description and requiredness. A parameter that no slot fills any more goes with its
+            // slot: the skill would ask for it at every use, and no screen could remove it.
+            // Earlier versions kept such ones, so one that looks as it is made here (written
+            // skill, no description, required) goes too. Others were declared on purpose.
+            let made = { (name: String) in SkillParam(name: name, description: "", required: true) }
+            let oldSlots = Set((existing?.triggers ?? []).flatMap(SkillDraft.slots(in:)))
+            var params = slotNames.map { name in existing?.params.first { $0.name == name } ?? made(name) }
+            for p in existing?.params ?? [] where !slotNames.contains(p.name) && !oldSlots.contains(p.name) {
+                if existing?.kind == .written && p == made(p.name) { continue }
+                params.append(p)
             }
-            for p in existing?.params ?? [] where !params.contains(where: { $0.name == p.name }) { params.append(p) }
             let skill = Skill(
                 id: id, name: draft.name, summary: draft.summary, kind: existing?.kind ?? .written,
                 triggers: triggers, instructions: draft.instructions,
@@ -405,18 +411,25 @@ public final class SkillLibrary: Sendable {
 
     /// The id of the learned flow in `memoryJSON` that a finished task `text` would replay
     /// (`flowIDs` to consider, e.g. `MemorySnapshot.flows`), `nil` when none. The core
-    /// decides: each flow is promoted into a scratch store and the task text is matched
-    /// against it, so its intent-key folding ("turn off wi-fi" → "disable wifi") applies.
+    /// decides (`learnedFlows`): each flow is matched as the skill it would become, so its
+    /// intent-key folding ("turn off wi-fi" → "disable wifi") applies.
     public static func learnedFlowID(forTask text: String, memoryJSON: String, flowIDs: [String]) -> String? {
-        guard !memoryJSON.isEmpty, let scratch = try? JarvisSkills(json: "") else { return nil }
-        var flowForSkill: [String: String] = [:]
-        for flowID in flowIDs {
-            if let skillID = try? scratch.promoteFlow(memoryJson: memoryJSON, flowId: flowID, name: "flow", nowMs: 0) {
-                flowForSkill[skillID] = flowID
-            }
-        }
-        guard let best = (try? scratch.matchTask(text: text))?.matches.first, best.exact else { return nil }
-        return flowForSkill[best.skillId]
+        guard !memoryJSON.isEmpty else { return nil }
+        return (try? learnedFlows(memoryJson: memoryJSON, flowIds: flowIDs, tasks: [text]))?[text]
+    }
+
+    /// Finished tasks whose learned flow can become a skill: task text → flow id. Only
+    /// successful tasks (not workflows), and flows that are not a skill yet.
+    ///
+    /// Parses the whole memory (once, whatever the number of tasks) and matches every task:
+    /// not for the main thread.
+    public static func promotable(history: [TaskRecord], flows: [MemorySnapshot.LearnedFlow], skills: [Skill],
+                                  memoryJSON: String) -> [String: String] {
+        let promoted = Set(skills.flatMap(\.flowKeys))
+        let open = flows.filter { !promoted.contains($0.intentKey) }.map(\.id)
+        let tasks = Set(history.filter { $0.status == .success && $0.isWorkflow != true }.map(\.task))
+        guard !open.isEmpty, !tasks.isEmpty, !memoryJSON.isEmpty else { return [:] }
+        return (try? learnedFlows(memoryJson: memoryJSON, flowIds: open, tasks: Array(tasks))) ?? [:]
     }
 
     // MARK: - Internals

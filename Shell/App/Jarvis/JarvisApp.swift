@@ -62,20 +62,22 @@ struct RootView: View {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
-        // The run view covers the tabs (the tab bar is hidden while Jarvis acts).
-        .fullScreenCover(isPresented: $model.showingRun) {
-            RunView()
-                .environmentObject(model)
-                .preferredColorScheme(.dark)
-        }
-        // A workflow run: the step chain, with the session inside.
+        // The run view covers the tabs (the tab bar is hidden while Jarvis acts): a task's, or a
+        // workflow's (the step chain, with the session inside). One cover for both: where a
+        // workflow starts over a task's open result only its content changes, while a second
+        // cover could not come up as long as the first is being dismissed.
         .fullScreenCover(isPresented: Binding(
-            get: { model.showingWorkflowRun && !model.showingRun },
-            set: { presented in if !presented { model.dismissWorkflowRun() } }
+            get: { model.covers.shown != nil },
+            set: { presented in if !presented { model.dismissCover() } }
         )) {
-            WorkflowRunView()
-                .environmentObject(model)
-                .preferredColorScheme(.dark)
+            Group {
+                switch model.covers.last {
+                case .task: RunView()
+                case .workflow: WorkflowRunView()
+                }
+            }
+            .environmentObject(model)
+            .preferredColorScheme(.dark)
         }
         .ownerPrompts(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off)
         // Away mode: the explanation the first time, then the black screen.

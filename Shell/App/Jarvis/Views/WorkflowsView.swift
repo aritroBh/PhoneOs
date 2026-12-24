@@ -8,6 +8,8 @@ import JarvisKit
 struct WorkflowsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var editing: WorkflowDraft?
+    /// Why a workflow could not be switched on or off.
+    @State private var switchError: String?
     /// Pushed from Control (playground builds): keep the bar for the back button.
     var pushed = false
 
@@ -43,6 +45,9 @@ struct WorkflowsView: View {
                 if !model.workflowIssues.isEmpty {
                     LoadIssuesBanner(issues: model.workflowIssues, what: "workflows")
                 }
+                if let switchError {
+                    InlineError(text: switchError, identifier: "workflows.switchError")
+                }
                 if let error = model.setupError, !model.showingWorkflowRun {
                     InlineError(text: error, identifier: "workflows.error")
                 }
@@ -50,7 +55,7 @@ struct WorkflowsView: View {
                     emptyState
                 }
                 ForEach(model.workflowList, id: \.id) { workflow in
-                    WorkflowCard(workflow: workflow)
+                    WorkflowCard(workflow: workflow) { switchError = $0 }
                 }
                 if hasSchedules {
                     ScheduleNote().padding(.top, 4)
@@ -94,7 +99,7 @@ struct WorkflowsView: View {
 struct ScheduleNote: View {
     var body: some View {
         Label {
-            Text("Schedules run while Jarvis is open. For exact times, add a Shortcuts automation that runs “Run Jarvis workflow”.")
+            Text("Schedules run while Jarvis is open. For exact times, add a Shortcuts automation that runs “Run Jarvis workflow”: with both, it still runs once.")
                 .font(Theme.meta)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -119,6 +124,8 @@ private struct EditingWorkflow: Identifiable {
 private struct WorkflowCard: View {
     @EnvironmentObject private var model: AppModel
     var workflow: Workflow
+    /// Told after every switch: why it did not take effect, `nil` when it did.
+    var switched: (String?) -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: Theme.gap) {
@@ -148,7 +155,7 @@ private struct WorkflowCard: View {
             .accessibilityIdentifier("workflows.row.\(workflow.id)")
             Toggle(isOn: Binding(
                 get: { workflow.enabled },
-                set: { on in _ = model.setWorkflowEnabled(on, id: workflow.id) }
+                set: { on in switched(model.setWorkflowEnabled(on, id: workflow.id)) }
             )) {
                 Text("\(workflow.name) is on")
             }
@@ -160,17 +167,6 @@ private struct WorkflowCard: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
-    }
-}
-
-/// "today 5:30 PM", "tomorrow 7:00 AM", "Friday 8:00 AM".
-enum NextRunText {
-    static func format(minutes: UInt32, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let date = now.addingTimeInterval(Double(minutes) * 60)
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDate(date, inSameDayAs: now) { return "today \(time)" }
-        if calendar.isDateInTomorrow(date) { return "tomorrow \(time)" }
-        return "\(date.formatted(.dateTime.weekday(.wide))) \(time)"
     }
 }
 
@@ -879,7 +875,7 @@ struct WorkflowRunView: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         .screenBackground()
-        .ownerPrompts(active: model.showingWorkflowRun && !model.showingRun)
+        .ownerPrompts(active: model.covers.shown == .workflow)
     }
 
     @ViewBuilder private func content(_ progress: WorkflowRunner.Progress) -> some View {

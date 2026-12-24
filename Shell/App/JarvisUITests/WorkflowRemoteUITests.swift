@@ -199,6 +199,29 @@ final class WorkflowRemoteUITests: QATestCase {
         XCTAssertEqual(status.label, "Done")
     }
 
+    /// A workflow without a task starts while a finished task's result is still on screen (a
+    /// schedule, an automation, a paired device): its run view comes up, and the owner gets
+    /// back to the tabs. Before, the result was replaced by an empty view with only Stop.
+    @MainActor
+    func testWorkflowOverAnOpenResultCanBeLeft() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-scheduled-workflow", "-jarvis-workflow-after-task"])
+        tab("Ask", in: app).tap()
+        type("Turn off Wi-Fi", into: "ask.composer", in: app)
+        app.buttons["ask.send"].tap()
+        let approve = app.buttons["confirm.approve"]
+        require(approve, "the first-use confirmation", timeout: 20, in: app)
+        approve.tap()
+
+        let done = app.buttons["workflow.run.done"]
+        require(done, "the workflow's outcome over the task's result", timeout: 40, in: app)
+        XCTAssertEqual(app.staticTexts["workflow.run.title"].label, "Morning note")
+        XCTAssertEqual(app.staticTexts["workflow.run.status"].label, "Done")
+        done.tap()
+        require(app.textFields["ask.composer"], "Ask after the workflow's view was left", in: app)
+        XCTAssertTrue(app.buttons["run.stop"].waitForNonExistence(timeout: 5), "an empty run view is still there")
+        XCTAssertTrue(tab("Skills", in: app).isHittable, "the tabs are still covered")
+    }
+
     /// A scheduled workflow shows its next run and the note that schedules need Jarvis open.
     @MainActor
     func testScheduledWorkflowShowsNextRun() {

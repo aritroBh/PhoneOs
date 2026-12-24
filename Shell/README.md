@@ -32,12 +32,12 @@ Shell/
 │     │                          CoreErrorMessage
 │     ├─ Workflows/              WorkflowLibrary (+ AskRoute, LocalTime, WorkflowSeeds), WorkflowDraft
 │     │                          (TriggerDraft, StepDraft, WorkflowField), WorkflowRunner,
-│     │                          WorkflowScheduler
+│     │                          WorkflowScheduler, NextRunText, ExternalAnswer
 │     ├─ Remote/                 RemoteControlService, RemotePorts (SecretStore, RandomSource,
 │     │                          RemoteTransport, Redacted), InMemoryRemoteTransport + InProcessRemote,
 │     │                          RemoteAuditLog
 │     └─ App/                    JarvisSettings (+ Codable mirrors), SettingsStore, SettingsGate, TaskHistory,
-│                                MemorySnapshot, HumanPromptBroker, LiveRun, JarvisCoordinator,
+│                                MemorySnapshot, HumanPromptBroker, LiveRun, RunCovers, JarvisCoordinator,
 │                                TaskCenter, ModelBackendFactory, ConnectionProbe, AwayMode, AppAccess
 ├─ App/                          Apple-only, outside Sources/ (never in the Linux build)
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
@@ -216,11 +216,13 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   unchanged, and a file it refuses as a whole (not JSON, newer schema) is renamed to
   `skills.json.corrupt-<ms>` and reported, never deleted; if it cannot be renamed, saving is
   blocked. API: `skills`, `skill(id:)`, `loadIssues`, `save(SkillDraft)` (new drafts become
-  Written skills with an id from the name; `{slot}`s in the phrases become parameters),
+  Written skills with an id from the name; `{slot}`s in the phrases become parameters, and one
+  that no phrase holds any more goes),
   `setEnabled`, `remove`, `recordRun`, `promote(flowId:memoryJSON:name:)`, `route(text)`,
   `context(for:values:)`, `context(skillId:values:)`, `taskText(skillId:values:)`, and
   `learnedFlowID(forTask:memoryJSON:flowIDs:)` (which flow a finished task would replay, decided
-  by the core: each flow is promoted into a scratch store and the task is matched against it).
+  by the core's `learnedFlows`: each flow is matched as the skill it would become). `promotable`
+  asks for all finished tasks at once and reads the memory once; not for the main thread.
 - **Errors**: `CoreErrorMessage` matches the generated `JarvisError` (it is `public`; the
   generator prints `public` and `enum JarvisError` on separate lines) and gives the case name
   and the core's words; remote cases get fixed texts that echo no input.
@@ -257,13 +259,16 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `SkillLibrary` (atomic, protected, damaged entries kept, a refused file set aside), sharing
   the live `JarvisSkills` for warnings and runs (lock order: workflows, then skills).
   `save(WorkflowDraft)`, `setEnabled`, `remove`, `recordRun`, `warnings(for:)`,
-  `forExternal(key:)`, `find(key)` (key, id, then name), `due(at:windowMinutes:)`,
+  `forExternal(key:)`, `find(key)` (key, name, then id; only workflows that are on),
+  `due(at:windowMinutes:)`,
   `minutesUntilNextRun(of:at:)`, `catalog`, and `resolve(text) -> AskRoute` over
   `resolveUtterance` (Ask no longer calls `matchTask` directly). `WorkflowField` routes a core
-  message (`name`, `trigger…`, `steps[i]…`) to its place on the form.
+  message (`name`, `trigger…`, `steps[i]…`) to its place on the form. A draft may hold values
+  of a skill chosen earlier; saving (and `warnings`) leaves out those the chosen skill does not take.
 - **`WorkflowRunner`** (main actor): drives one `JarvisWorkflowRun` — `startSession` →
   `TaskCenter.run` (origin `.workflow`), `askOwner` → the broker's yes/no prompt
-  (`HumanPrompt.yesNo`), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
+  (`HumanPrompt.yesNo`; at most `askLimit`, as a question inside a task, then `notAnswered` and
+  the run stops), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
   monotonic clock, `finished` → `recordRun` plus an Activity entry (`TaskRecord.isWorkflow`,
   `sessionIds`; sessions carry `workflowRunId`). A second start is refused with the running
   workflow's name; `cancel()` stops the session, withdraws a question, ends a wait.
@@ -278,7 +283,10 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   the clocks go forward inside it, it is widened on the wall clock by the skipped minutes, so a
   02:30 schedule on the spring-forward night fires once at the first check after the gap
   (03:00…03:14), never twice; minutes that ended before the
-  workflow was saved are skipped; while something runs it waits for the next check. iOS does
+  workflow was saved are skipped; while something runs it waits for the next check. A workflow
+  that something else starts in its minute (`follow` hears every start: an automation, a
+  phrase, Run now, a paired device) has had that minute's run, and an automation that comes
+  just after the schedule started it is told so (`externalRefusal`). iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from
   a Shortcuts automation calling `RunJarvisWorkflowIntent`.
 - **`RemoteControlService`** (main actor) over `JarvisRemoteHub`: every hub call goes through

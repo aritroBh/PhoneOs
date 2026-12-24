@@ -86,7 +86,8 @@ struct RunView: View {
     }
 
     @ViewBuilder private var controls: some View {
-        if live.isRunning || live.result == nil {
+        switch live.controls(isBusy: model.isRunning) {
+        case .stop:
             Button {
                 model.stop()
             } label: {
@@ -98,7 +99,7 @@ struct RunView: View {
             }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("run.stop")
-        } else {
+        case .leave(let runAgain):
             VStack(alignment: .leading, spacing: Theme.gapSmall) {
                 if let mark = live.voiceMark {
                     // "Run again" on a voice-started run starts the same words as the
@@ -113,14 +114,16 @@ struct RunView: View {
                     Button("New task") { model.dismissRun() }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("run.newTask")
-                    Button("Run again") {
-                        let task = live.task
-                        let skill = model.lastSkill
-                        model.dismissRun()
-                        model.runAgain(task, skill: skill)
+                    if runAgain {
+                        Button("Run again") {
+                            let task = live.task
+                            let skill = model.lastSkill
+                            model.dismissRun()
+                            model.runAgain(task, skill: skill)
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .accessibilityIdentifier("run.runAgain")
                     }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("run.runAgain")
                 }
             }
         }

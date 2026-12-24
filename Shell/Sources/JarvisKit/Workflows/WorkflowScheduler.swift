@@ -34,6 +34,11 @@ public struct ScheduledFire: Sendable, Equatable {
 /// ended before the workflow was last saved or switched on is not caught up. While
 /// something else runs, a due workflow waits for the next check (inside the window).
 ///
+/// One run for one scheduled minute, whoever starts it: a workflow that something else starts
+/// while its minute is due (the Shortcuts automation the app recommends, a phrase, Run now, a
+/// paired device; `follow`) has had that minute's run. The other way round, an automation that
+/// comes just after the schedule started the workflow is told so (`externalRefusal`).
+///
 /// A clock that ran ahead does not block a schedule either: a recorded minute more than a day
 /// from now has not been, so it counts as fired up to now and the next ones run as usual
 /// (`believedAheadMinutes`). The local slot stays, whatever the clock said when it fired. A
@@ -71,6 +76,9 @@ public final class WorkflowScheduler: Sendable {
         /// Workflow id → the local slot of that fire (`LocalTime.localMinute`). Absent in
         /// files written before it existed.
         var firedSlot: [String: Int64] = [:]
+        /// Workflow id → the last scheduled minute that the schedule itself started, not
+        /// something else at that minute. Absent in files written before it existed.
+        var ownStart: [String: Int64] = [:]
         /// Minutes up to this one count as fired for every workflow (set when a damaged
         /// state file was set aside).
         var firedThrough: Int64?
@@ -81,12 +89,13 @@ public final class WorkflowScheduler: Sendable {
             self.firedThrough = firedThrough
         }
 
-        enum CodingKeys: String, CodingKey { case fired, firedSlot, firedThrough }
+        enum CodingKeys: String, CodingKey { case fired, firedSlot, ownStart, firedThrough }
 
         init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             fired = try c.decode([String: Int64].self, forKey: .fired)
             firedSlot = try c.decodeIfPresent([String: Int64].self, forKey: .firedSlot) ?? [:]
+            ownStart = try c.decodeIfPresent([String: Int64].self, forKey: .ownStart) ?? [:]
             firedThrough = try c.decodeIfPresent(Int64.self, forKey: .firedThrough)
         }
 
@@ -116,6 +125,8 @@ public final class WorkflowScheduler: Sendable {
         var issue: String?
         /// The record could not be saved the last time a workflow was due.
         var unsaved: String?
+        /// `state` knows of a start that is not on the disk yet: written at the next check.
+        var behind = false
     }
 
     private let guarded: Mutex<Guarded>
@@ -182,36 +193,42 @@ public final class WorkflowScheduler: Sendable {
         let current = guarded.withLock { g -> State? in
             loadIfNeeded(&g)
             guard var state = g.state else { return nil }
-            if state.correct(now: time.epochMinute) {
+            if state.correct(now: time.epochMinute) || g.behind {
                 g.state = state
-                // Not written: the next launch corrects it again.
-                try? persist(state)
+                // Not written: a correction is made again at the next launch, a start that is
+                // not on the disk is tried again at the next check.
+                if (try? persist(state)) != nil { g.behind = false }
             }
             return state
         }
         guard let state = current else { return [] }
-        let candidates = library.due(at: time, windowMinutes: wallWindow(at: time))
-        return candidates.compactMap { workflow in
-            guard case .schedule(let schedule) = workflow.trigger,
-                  let since = try? scheduleMinutesSinceLast(schedule: schedule, weekday: time.weekday, minuteOfDay: time.minuteOfDay)
-            else { return nil }
-            let minute = time.epochMinute - Int64(since)
-            let slot = time.localMinute - Int64(since)
-            if let last = state.fired[workflow.id], last >= minute { return nil }
+        return candidates(at: time).filter { fire in
+            let workflow = fire.workflow, minute = fire.scheduledMinute
+            if let last = state.fired[workflow.id], last >= minute { return false }
             // The same local date and minute fired already (clocks went back, flew west).
-            if let lastSlot = state.firedSlot[workflow.id], lastSlot == slot { return nil }
+            if let lastSlot = state.firedSlot[workflow.id], lastSlot == fire.localSlot { return false }
             if let through = state.firedThrough, through >= minute,
-               through <= time.epochMinute + Self.believedAheadMinutes { return nil }
+               through <= time.epochMinute + Self.believedAheadMinutes { return false }
             // Saved or switched on after that minute ended: not a missed run. "Saved" later
             // than now is a clock that ran ahead then: no telling, so only the minute itself.
             let savedMs = Int64(clamping: workflow.updatedMs)
-            if savedMs >= (time.epochMinute + 1) * 60_000 {
-                if since != 0 { return nil }
-            } else if savedMs >= (minute + 1) * 60_000 {
-                return nil
-            }
-            return ScheduledFire(workflow: workflow, scheduledMinute: minute, localSlot: slot)
+            if savedMs >= (time.epochMinute + 1) * 60_000 { return minute == time.epochMinute }
+            return savedMs < (minute + 1) * 60_000
         }
+    }
+
+    /// The scheduled minutes inside the window at `time`, fired or not, ordered by workflow id.
+    private func candidates(at time: LocalTime) -> [ScheduledFire] {
+        library.due(at: time, windowMinutes: wallWindow(at: time)).compactMap { workflow in
+            guard let since = Self.minutesSince(workflow, at: time) else { return nil }
+            return ScheduledFire(workflow: workflow, scheduledMinute: time.epochMinute - Int64(since),
+                                 localSlot: time.localMinute - Int64(since))
+        }
+    }
+
+    private static func minutesSince(_ workflow: Workflow, at time: LocalTime) -> UInt32? {
+        guard case .schedule(let schedule) = workflow.trigger else { return nil }
+        return try? scheduleMinutesSinceLast(schedule: schedule, weekday: time.weekday, minuteOfDay: time.minuteOfDay)
     }
 
     /// The catch-up window on the wall clock: `catchUpMinutes`, plus the minutes the clocks
@@ -229,7 +246,16 @@ public final class WorkflowScheduler: Sendable {
     /// state file cannot be read it is kept in memory and merged into the file once it can be
     /// read. Entries of workflows that no longer exist are dropped (never by age).
     @discardableResult
-    public func markFired(_ fire: ScheduledFire) -> Bool {
+    public func markFired(_ fire: ScheduledFire) -> Bool { record(fire, startedBy: .schedule) }
+
+    private enum Starter {
+        /// The schedule is about to start it, and does so only when that is on the disk.
+        case schedule
+        /// Something else has started it: true whether the disk can say so or not.
+        case others
+    }
+
+    private func record(_ fire: ScheduledFire, startedBy starter: Starter) -> Bool {
         // Read before taking this scheduler's lock (the library has its own).
         let existing = Set(library.workflows.map(\.id))
         return guarded.withLock { g -> Bool in
@@ -239,20 +265,59 @@ public final class WorkflowScheduler: Sendable {
                 return false
             }
             s.mark(fire.workflow.id, minute: fire.scheduledMinute, slot: fire.localSlot)
+            if starter == .schedule { s.ownStart[fire.workflow.id] = fire.scheduledMinute }
             let keep = existing.union([fire.workflow.id])
             s.fired = s.fired.filter { keep.contains($0.key) }
             s.firedSlot = s.firedSlot.filter { keep.contains($0.key) }
+            s.ownStart = s.ownStart.filter { keep.contains($0.key) }
             do {
                 try persist(s)
             } catch {
+                if starter == .others {
+                    g.state = s
+                    g.behind = true
+                    return false
+                }
                 g.unsaved = "Scheduled workflows are on hold: Jarvis cannot save which of them ran "
                     + "(\(StoredFile.describe(error))), and could run one twice."
                 return false
             }
             g.unsaved = nil
+            g.behind = false
             g.state = s
             return true
         }
+    }
+
+    /// Hears of every workflow that `center` starts, whoever asked for it, so that one started
+    /// while its scheduled minute is due is not started again for that minute.
+    @MainActor
+    public func follow(_ center: TaskCenter, time: @escaping @MainActor () -> LocalTime = { LocalTime(date: Date()) }) {
+        center.observe { [weak self] event in
+            guard let self, case .workflowStarted(let slot) = event,
+                  let fire = self.candidates(at: time()).first(where: { $0.workflow.id == slot.workflowId }),
+                  !self.hasFired(fire) else { return }
+            _ = self.record(fire, startedBy: .others)
+        }
+    }
+
+    private func hasFired(_ fire: ScheduledFire) -> Bool {
+        guarded.withLock { $0.state?.fired[fire.workflow.id] == fire.scheduledMinute }
+    }
+
+    /// Why a Shortcuts automation does not run `workflow` now, in the owner's words: the
+    /// schedule started it for the minute that is just due, and an automation set to the same
+    /// time (as the app recommends) comes seconds after it. `nil` when it may run, also when
+    /// something else had that minute's run: a second request is then the owner's wish.
+    public func externalRefusal(_ workflow: Workflow, at time: LocalTime) -> String? {
+        guard let since = Self.minutesSince(workflow, at: time), since < wallWindow(at: time) else { return nil }
+        let minute = time.epochMinute - Int64(since)
+        let started = guarded.withLock { g -> Bool in
+            loadIfNeeded(&g)
+            return g.state?.ownStart[workflow.id] == minute
+        }
+        guard started else { return nil }
+        return "\u{201C}\(workflow.name)\u{201D} was already started by its schedule for this time. Run now on its page in Jarvis starts it again."
     }
 
     private func persist(_ state: State) throws {
