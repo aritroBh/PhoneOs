@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds and tests the Swift package on this host (Linux or macOS). When the test run fails
-# or the test process crashes, it reruns every suite on its own and, on macOS, prints the
-# newest crash report, so the job log names the suite and the crashing frames. A crash of the
-# whole runner otherwise leaves only "exited with unexpected signal code 6".
+# Builds and tests the Swift package on this host (Linux or macOS). The tests run in groups
+# (swift-tests.py says why). When a group fails or its process crashes, its suites run again on
+# their own and, on macOS, the newest crash report is printed, so the job log names the suite and
+# the crashing frames. A crash otherwise leaves only "exited with unexpected signal code 6".
 #
 #   scripts/host-test.sh
 #
@@ -24,11 +24,11 @@ if grep -rnE '\)[[:space:]]*async[^=]*=[[:space:]]*\{' Sources App --include='*.
   exit 1
 fi
 
-swift build || exit 1
+swift build --build-tests || exit 1
 
 log="$(mktemp)"
-swift test 2>&1 | tee "$log"
-rc=${PIPESTATUS[0]}
+python3 -I "$here/swift-tests.py" --failed "$log.suites"
+rc=$?
 if [ "$rc" = 0 ] && [ "${JARVIS_HOST_TEST_DIAGNOSE:-0}" != 1 ]; then
   rm -f "$log"
   exit 0
@@ -37,7 +37,8 @@ fi
 echo
 echo "::group::per-suite rerun (the whole run exited $rc)"
 swift --version 2>&1 | head -n 2
-swift test list --skip-build 2>/dev/null \
+# The suites of the failed groups; all of them when there are none (a diagnosis asked for).
+[ -s "$log.suites" ] || swift test list --skip-build 2>/dev/null \
   | sed -n 's/^\(JarvisKitTests\.[A-Za-z0-9_]*\).*/\1/p' | sort -u > "$log.suites"
 echo "suites: $(wc -l < "$log.suites" | tr -d ' ')"
 while IFS= read -r suite; do
