@@ -5,24 +5,24 @@ One attacker went through the landing of the install work (`32ecb51..46bd7fe`) a
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | INST-1 | medium | The key that opens the runner for good is written into XCTest's records on the Mac, and perhaps into the iPhone's log | in work (runner attacker) |
-| INST-2 | medium | A run by Xcode keeps every text Jarvis types and every address it opens in a log the owner is asked to send | in work (install) |
+| INST-2 | medium | A run by Xcode keeps every text Jarvis types and every address it opens in a log the owner is asked to send | fixed in 702d04e |
 | INST-3 | medium | Another app can get Jarvis started again, with whatever runs in it | in work (runner attacker) |
-| INST-4 | medium | The script installs on somebody else's iPhone | in work (install) |
-| INST-5 | medium | A command to paste holds the iPhone's name unquoted, so a phone's name can run on the Mac | in work (install) |
-| INST-6 | medium | Logs the owner is asked to send hold their Apple ID | in work (install) |
-| INST-7 | medium | "The runner is running and has opened Jarvis" when it has not | in work (install) |
+| INST-4 | medium | The script installs on somebody else's iPhone | fixed in 702d04e |
+| INST-5 | medium | A command to paste holds the iPhone's name unquoted, so a phone's name can run on the Mac | fixed in 702d04e |
+| INST-6 | medium | Logs the owner is asked to send hold their Apple ID | fixed in 702d04e |
+| INST-7 | medium | "The runner is running and has opened Jarvis" when it has not | fixed in 702d04e |
 | INST-8 | medium | A stranger's store app with the id from the source would be handed the runner's key | in work (runner attacker) |
 | INST-9 | medium | No iPhone build could end green: the check refuses the runner's package because of its debug symbols | fixed in 879427e |
 | INST-10 | low | The guide has no line for five messages, and blames the wrong cause for one | in work (runner attacker) |
 | INST-11 | low | A runner whose one connection is taken is shown as "Not running" | in work (runner attacker) |
-| INST-12 | low | Two iPhones with one name cannot be told apart | in work (install) |
-| INST-13 | low | A changed `Config/Local.xcconfig` is not built | in work (install) |
-| INST-14 | low | Sources from a .zip inside another git folder are never built again | in work (install) |
-| INST-15 | low | A settings file in another encoding ends the script with a bare Python line | in work (install) |
-| INST-16 | low | Control characters go from a log to the terminal | in work (install) |
-| INST-17 | low | The package check accepts packages that cannot start | in work (install) |
+| INST-12 | low | Two iPhones with one name cannot be told apart | fixed in 702d04e |
+| INST-13 | low | A changed `Config/Local.xcconfig` is not built | fixed in 702d04e |
+| INST-14 | low | Sources from a .zip inside another git folder are never built again | fixed in 702d04e |
+| INST-15 | low | A settings file in another encoding ends the script with a bare Python line | fixed in 702d04e |
+| INST-16 | low | Control characters go from a log to the terminal | fixed in 702d04e |
+| INST-17 | low | The package check accepts packages that cannot start | fixed in 702d04e |
 | INST-18 | low | A full screenshot at every look, thrown away when nobody asked | in work (runner attacker) |
-| INST-19 | low | The simulator check of a runner without Xcode can pass although Jarvis was started again | in work (install) |
+| INST-19 | low | The simulator check of a runner without Xcode can pass although Jarvis was started again | fixed: the check waits for the runner's screen, then watches both apps for 12 s |
 | INST-20 | low | "Not recognised" does not say that the runner's Open Jarvis button gives the key | in work (runner attacker) |
 | INST-21 | low | The new script tests did not run in CI | fixed in 879427e |
 
