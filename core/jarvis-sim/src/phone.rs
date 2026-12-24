@@ -17,7 +17,8 @@ use crate::engine::{
 };
 use crate::error::SimError;
 use crate::expr::{display, eval, eval_bool, number, render_json, render_string, truthy, Env};
-use crate::faults::Faults;
+use crate::faults::{Faults, ANSWER_TIMEOUT_MS};
+use crate::input::{caret_at, InputDef};
 use crate::ios26;
 use crate::runner_text::to_runner_text;
 use crate::tools::{failed, SimTool};
@@ -159,6 +160,8 @@ pub struct SimPhone {
     apps: BTreeMap<String, AppRuntime>,
     foreground: String,
     focus: Option<String>,
+    /// Characters of the focused input in front of the caret (`None`: all of them).
+    caret: Option<usize>,
     mode: ObserveMode,
     now_ms: u64,
     costs: ClockCosts,
@@ -173,6 +176,8 @@ pub struct SimPhone {
     stale_refusals: usize,
     /// Effects waiting for their time ([`Effect::After`]), in the order they were set.
     timers: Vec<Timer>,
+    /// Commands a runner that hung carries out at this time (`crate::faults::NoAnswer`).
+    late: Vec<(u64, RunnerCommand)>,
     /// Apps that have been in front ([`AppDef::on_launch`]).
     launched: BTreeSet<String>,
     /// When the notification banner on screen goes.
@@ -284,6 +289,7 @@ fn check_element(def: &AppDef, el: &ElementDef) -> Result<(), SimError> {
     }
     check_effects(def, &el.on_tap)?;
     check_effects(def, &el.on_submit)?;
+    check_effects(def, &el.input.on_full)?;
     check_effects(def, &el.on_end)?;
     check_effects(def, &el.on_full_swipe)?;
     el.children
@@ -345,6 +351,7 @@ impl SimPhone {
             apps,
             foreground: HOME_APP.to_owned(),
             focus: None,
+            caret: None,
             mode: ObserveMode::Structured,
             now_ms: 0,
             costs: ClockCosts::default(),
@@ -358,6 +365,7 @@ impl SimPhone {
             changed: BTreeSet::new(),
             stale_refusals: 0,
             timers: Vec::new(),
+            late: Vec::new(),
             launched: BTreeSet::new(),
             banner_until: None,
             corrected: BTreeSet::new(),
@@ -710,11 +718,16 @@ impl SimPhone {
             .unwrap_or_default()
     }
 
-    /// Runs the effects whose time has come, in the order they were set.
+    /// Runs the effects and the held-up commands whose time has come, in the order they were
+    /// set.
     fn run_timers(&mut self) {
         while let Some(i) = self.timers.iter().position(|t| t.due <= self.now_ms) {
             let t = self.timers.remove(i);
             self.run_effects(&t.app, &t.effects, &t.scope, &mut Vec::new(), 0);
+        }
+        while let Some(i) = self.late.iter().position(|(due, _)| *due <= self.now_ms) {
+            let (_, cmd) = self.late.remove(i);
+            self.carry_out(usize::MAX, &cmd);
         }
     }
 
@@ -848,11 +861,36 @@ impl SimPhone {
     // Runner commands.
     // ---------------------------------------------------------------------------------
 
-    /// Carries out one runner command. While locked every command is refused with
-    /// `RunnerResult::device_locked` and nothing happens.
+    /// One runner command as the shell sees it: carried out and answered, or without an
+    /// answer (`crate::faults::NoAnswer`): then the shell has waited, and nobody knows.
     pub fn act(&mut self, cmd: &RunnerCommand) -> ActOutcome {
         let n = self.act_count;
         self.act_count += 1;
+        let silent = self.faults.no_answer.iter().find(|f| f.act == n).copied();
+        let Some(silent) = silent else {
+            return self.carry_out(n, cmd);
+        };
+        let sent = self.now_ms;
+        let note = match silent.done_after_ms {
+            Some(ms) if ms <= ANSWER_TIMEOUT_MS => self.carry_out(n, cmd).note,
+            Some(ms) => {
+                self.late.push((sent.saturating_add(ms), cmd.clone()));
+                format!("{}: carried out {ms} ms after it was sent", cmd.name())
+            }
+            None => format!("{}: never carried out", cmd.name()),
+        };
+        // The wait for the answer; a `Wait` has used up part of it.
+        let waited = self.now_ms.saturating_sub(sent);
+        self.advance(ANSWER_TIMEOUT_MS.saturating_sub(waited));
+        ActOutcome {
+            result: RunnerResult::unanswered("the runner did not answer in time"),
+            note: format!("NO ANSWER: {note}"),
+        }
+    }
+
+    /// Carries out one runner command, the `n`-th. While locked every command is refused with
+    /// `RunnerResult::device_locked` and nothing happens.
+    fn carry_out(&mut self, n: usize, cmd: &RunnerCommand) -> ActOutcome {
         self.apply_schedule();
         self.run_timers();
         if !self.lock.locked {
@@ -994,7 +1032,10 @@ impl SimPhone {
                 good(format!("{at}: {note}"))
             }
             HitAction::Effects => {
-                if hit.bind.is_some() {
+                if let Some(bind) = &hit.bind {
+                    let text = self.held(bind);
+                    let lines = hit.role == jarvis_proto::Role::TextView;
+                    self.caret = Some(caret_at(&text, hit.frame, lines, p));
                     self.focus.clone_from(&hit.key);
                     self.reveal_focus();
                 }
@@ -1231,12 +1272,39 @@ impl SimPhone {
             .find(|h| h.bind.is_some() && h.key.as_deref() == Some(focus))
     }
 
-    fn edit_bound(&mut self, bind: &str, f: impl FnOnce(String) -> String) {
-        let Some(rt) = self.apps.get_mut(&self.foreground) else {
-            return;
+    /// The text of the input that edits the state variable `bind`.
+    fn held(&self, bind: &str) -> String {
+        self.fg()
+            .map(|rt| display(&get_path(&rt.state, bind)))
+            .unwrap_or_default()
+    }
+
+    /// Changes the text of the focused input `hit` at the caret. An input that is full now
+    /// runs its effects (true: the keyboard may be somewhere else then).
+    fn edit(
+        &mut self,
+        hit: &crate::engine::Hit,
+        notes: &mut Vec<String>,
+        change: impl FnOnce(&InputDef, &str, usize) -> (String, usize),
+    ) -> bool {
+        let Some(bind) = &hit.bind else {
+            return false;
         };
-        let cur = display(&get_path(&rt.state, bind));
-        set_path(&mut rt.state, bind, Value::String(f(cur)));
+        let before = self.held(bind);
+        let len = before.chars().count();
+        let at = self.caret.map_or(len, |c| c.min(len));
+        let (after, caret) = change(&hit.input, &before, at);
+        self.caret = (caret < after.chars().count()).then_some(caret);
+        let full = |text: &str| hit.input.max.is_some_and(|m| hit.input.held(text) >= m);
+        let filled = !full(&before) && full(&after);
+        if let Some(rt) = self.apps.get_mut(&self.foreground) {
+            set_path(&mut rt.state, bind, Value::String(after));
+        }
+        if filled {
+            let app = self.foreground.clone();
+            self.run_effects(&app, &hit.input.on_full, &hit.scope, notes, 0);
+        }
+        filled
     }
 
     /// Types into the focused field; `agent` typing is subject to dropped characters.
@@ -1244,27 +1312,34 @@ impl SimPhone {
         let Some(hit) = self.focused_hit() else {
             return fail("no text field has keyboard focus".to_owned());
         };
-        let Some(bind) = hit.bind.clone() else {
-            return fail("focused element is not a text input".to_owned());
-        };
         let n = self.lock.typed;
         if agent {
             self.lock.typed += 1;
         }
-        let t = match self.faults.drop_chars {
-            Some(d) if agent && n < d.times => d.apply(text),
-            _ if agent && hit.role != jarvis_proto::Role::SecureTextField => self.autocorrect(text),
+        let secure = hit.role == jarvis_proto::Role::SecureTextField;
+        let t = match (self.faults.cut_typing, self.faults.drop_chars) {
+            (Some(c), _) if agent && n < c.times => text.chars().take(c.after).collect(),
+            (_, Some(d)) if agent && n < d.times => d.apply(text),
+            _ if agent && !secure => self.autocorrect(text),
             _ => text.to_owned(),
         };
-        self.edit_bound(&bind, |cur| cur + &t);
-        let shown = if hit.role == jarvis_proto::Role::SecureTextField {
+        let mut notes = Vec::new();
+        let mut to = Some(hit.clone());
+        for c in t.chars() {
+            let Some(input) = &to else { break };
+            if self.edit(input, &mut notes, |i, text, at| i.insert(text, at, c)) {
+                to = self.focused_hit();
+            }
+        }
+        let shown = if secure {
             format!("{} characters", text.chars().count())
         } else if t != text {
             format!("\"{text}\" but \"{t}\" arrived")
         } else {
             format!("\"{text}\"")
         };
-        good(format!("typed {shown} into {}", hit.describe()))
+        notes.insert(0, format!("typed {shown} into {}", hit.describe()));
+        good(notes.join("; "))
     }
 
     /// What the keyboard makes of typed text: every word the faults list a correction for is
@@ -1296,6 +1371,7 @@ impl SimPhone {
         });
         if let Some(h) = secure {
             self.focus.clone_from(&h.key);
+            self.caret = None;
         }
         self.type_text(text, false)
     }
@@ -1304,23 +1380,19 @@ impl SimPhone {
         let Some(hit) = self.focused_hit() else {
             return "no focused field".to_owned();
         };
-        let Some(bind) = hit.bind.clone() else {
-            return "no focused field".to_owned();
-        };
+        let mut notes = Vec::new();
         match label {
             "delete" => {
-                self.edit_bound(&bind, |mut s| {
-                    s.pop();
-                    s
-                });
+                self.edit(&hit, &mut notes, |input, text, at| input.delete(text, at));
                 "deleted a character".to_owned()
             }
             "return" => {
-                let mut notes = Vec::new();
                 let app = self.foreground.clone();
                 if self.look() == Look::Ios26 {
                     if hit.role == jarvis_proto::Role::TextView && hit.on_submit.is_empty() {
-                        self.edit_bound(&bind, |cur| cur + "\n");
+                        self.edit(&hit, &mut notes, |input, text, at| {
+                            input.insert(text, at, '\n')
+                        });
                         return "return; a new line".to_owned();
                     }
                     // A single-line input gives the keyboard back.
@@ -1331,10 +1403,13 @@ impl SimPhone {
                 format!("return; {}", notes.join("; "))
             }
             other => {
-                let c = if other == "space" { " " } else { other };
-                let c = c.to_owned();
-                self.edit_bound(&bind, |cur| cur + &c);
-                format!("typed {c:?}")
+                let keys = if other == "space" { " " } else { other };
+                self.edit(&hit, &mut notes, |input, text, at| {
+                    keys.chars().fold((text.to_owned(), at), |(text, at), c| {
+                        input.insert(&text, at, c)
+                    })
+                });
+                format!("typed {keys:?}")
             }
         }
     }
@@ -1480,6 +1555,12 @@ impl SimPhone {
                     } else {
                         notes.push(format!("cannot launch unknown app {target}"));
                     }
+                }
+                Effect::Focus { id } => {
+                    let id = env_text(id, rt);
+                    notes.push(format!("the keyboard goes to {id}"));
+                    self.focus = Some(id);
+                    self.caret = None;
                 }
                 Effect::After { ms, then } => {
                     notes.push(format!("in {ms} ms: {} effects", then.len()));

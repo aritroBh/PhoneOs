@@ -1,7 +1,7 @@
 import XCTest
 
 /// The steps that the tests of Connections share: the ones with a phone in memory
-/// (`ConnectionsUITests`) and those on the simulator's own data (`RealToolsUITests`).
+/// (`ConnectionsUITests`) and those on the simulator's own data (`RealToolsProbeTests`).
 class ConnectionsTestCase: QATestCase {
     @MainActor
     func launch(_ arguments: [String] = []) -> XCUIApplication {
