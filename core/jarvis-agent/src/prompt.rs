@@ -6,17 +6,19 @@
 //! instruction. The whole request is kept within
 //! `context_tokens` less the room for the reply (estimated with `jarvis_observe::estimate_tokens`):
 //! first the screen is shrunk down to [`MIN_SCREEN_TOKENS`], then the oldest steps are
-//! dropped, then tools, and only then the screen goes below its floor. Task, guidance, rules
-//! and notes are never dropped (the task is capped at [`MAX_TASK_CHARS`], the guidance at
-//! [`MAX_GUIDANCE_CHARS`]).
+//! dropped, then tools, and only then the screen goes below its floor. Rules, notes and the
+//! owner's words (the task, the guidance, answers) are never dropped or cut: words that do not
+//! fit are refused before anything is done with half of them ([`request_problem`],
+//! [`answer_problem`]).
 
 use jarvis_observe::{estimate_tokens, render};
 use jarvis_proto::{
     AppInfo, CompactScreen, ModelProfile, QuestionRow, QuestionRowKind, SkillContext,
 };
-use jarvis_safety::{sanitize_screen_text_with_limit, SCREEN_BLOCK_END, SCREEN_BLOCK_START};
+use jarvis_safety::{SCREEN_BLOCK_END, SCREEN_BLOCK_START};
 
-use crate::history::Entry;
+use crate::history::{clean, Entry};
+use crate::owner::show;
 use crate::parser::{OpenText, ParseError};
 use crate::schema::ACTIONS;
 
@@ -32,18 +34,25 @@ pub const ACTION_MAX_TOKENS: u32 = 256;
 /// script that takes a token for every letter. A model only uses it when it has that much to
 /// say; asking it to be short again would only cost the same tokens once more.
 const RETRY_MAX_TOKENS: u32 = 768;
+/// What a reply has besides a text to type: the longest complete one without a long text was
+/// 91 tokens (see [`ACTION_MAX_TOKENS`]).
+const AROUND_TEXT_TOKENS: u32 = 100;
 /// Word cap for the `"thought"` stated in the system prompt.
 pub(crate) const THOUGHT_WORDS: usize = 12;
 /// The screen keeps at least this budget before history and tools are dropped.
 pub(crate) const MIN_SCREEN_TOKENS: u32 = 600;
-/// Longest task text placed in a prompt.
-pub(crate) const MAX_TASK_CHARS: usize = 600;
+/// What the last steps get before a reply has more room than [`ACTION_MAX_TOKENS`].
+const STEPS_TOKENS: u32 = 300;
+/// Longest request, answer or skill instruction, in characters: what a paired device may send
+/// and what a skill may hold (`jarvis-remote`, `jarvis-skills`), and the longest text that can
+/// be typed.
+const MAX_OWNER_CHARS: usize = 2_000;
+/// The owner's words up to this size are taken whatever the model's window is.
+const SMALL_REQUEST_TOKENS: u32 = 150;
+/// Characters of a question repeated beside the owner's answer.
+const MAX_QUESTION_SHOWN: usize = 100;
 /// Longest note placed in a prompt.
 pub(crate) const MAX_NOTE_CHARS: usize = 300;
-/// Longest skill guidance (the owner's instructions) placed in a prompt, in characters.
-pub(crate) const MAX_GUIDANCE_CHARS: usize = 2_000;
-/// Most guidance lines placed in a prompt.
-const MAX_GUIDANCE_LINES: usize = 24;
 /// Longest skill name in a prompt.
 const MAX_SKILL_NAME_CHARS: usize = 60;
 /// Most skill arguments in a prompt.
@@ -186,6 +195,74 @@ pub(crate) fn correction(err: &ParseError, last: u32) -> String {
     )
 }
 
+/// About how many tokens a text of the owner has. `estimate_tokens` counts four bytes to a
+/// token, which fits English; other scripts take about a token for a character (measured: 285
+/// tokens for 279 characters of Hindi, Qwen2 vocabulary).
+fn owner_tokens(text: &str) -> u32 {
+    let other = text.chars().filter(|c| !c.is_ascii()).count();
+    let ascii = text.chars().count() - other;
+    let by_character = u32::try_from(other + ascii.div_ceil(4)).unwrap_or(u32::MAX);
+    estimate_tokens(text).max(by_character)
+}
+
+/// Whether the owner's words fit into a prompt beside the reply and a screen that can still
+/// be read.
+fn fits(words: impl IntoIterator<Item = u32>, model: &ModelProfile) -> bool {
+    let words = words.into_iter().fold(0, u32::saturating_add);
+    let room = model
+        .context_tokens
+        .saturating_sub(estimate_tokens(&system_prompt(model.supports_vision)))
+        .saturating_sub(ACTION_MAX_TOKENS)
+        .saturating_sub(MIN_SCREEN_TOKENS);
+    words <= room.max(SMALL_REQUEST_TOKENS)
+}
+
+/// Why the model cannot be given a request as a whole, as a sentence for the owner; `None`
+/// when it can. Asked before the first look, so that nothing is done on half a request. (The
+/// shell refuses more than 2,000 characters where the owner wrote them.)
+pub(crate) fn request_problem(
+    task: &str,
+    skill: Option<&SkillContext>,
+    model: &ModelProfile,
+) -> Option<String> {
+    let instructions = skill.map_or("", |s| s.instructions.as_str());
+    for (what, text) in [
+        ("This request is", task),
+        ("The skill's instructions are", instructions),
+    ] {
+        let n = text.chars().count();
+        if n > MAX_OWNER_CHARS {
+            return Some(format!(
+                "{what} too long: {n} characters, at most {MAX_OWNER_CHARS}. Shorten the text and start again."
+            ));
+        }
+    }
+    let guidance = skill.and_then(|s| guidance(s, &[])).unwrap_or_default();
+    (!fits([owner_tokens(task), owner_tokens(&guidance)], model)).then(|| {
+        "This request is too long for the model in use, which has to read the screen beside it. \
+         Shorten the text and start again."
+            .to_owned()
+    })
+}
+
+/// Why the owner's answer cannot be given to the model as a whole; `None` when it can.
+/// `before` is everything the owner wrote for the task until now.
+pub(crate) fn answer_problem<'a>(
+    answer: &str,
+    before: impl IntoIterator<Item = &'a str>,
+    model: &ModelProfile,
+) -> Option<String> {
+    let n = answer.chars().count();
+    if n > MAX_OWNER_CHARS {
+        return Some(format!(
+            "Your answer is too long: {n} characters, at most {MAX_OWNER_CHARS}."
+        ));
+    }
+    let words = before.into_iter().map(owner_tokens);
+    let words = words.chain([owner_tokens(answer)]);
+    (!fits(words, model)).then(|| "Your answer is too long for the model in use.".to_owned())
+}
+
 /// Note when a learned flow stops and the model takes over.
 pub(crate) fn divergence_note(reason: &str) -> String {
     format!(
@@ -228,6 +305,9 @@ pub(crate) fn repeat_final_note(described: &str, times: u32, change: &str) -> St
          choose it once more, the task stops as stuck."
     )
 }
+/// Added to a failed typing whose first pieces were typed.
+pub(crate) const RESULT_TYPED_PART: &str =
+    "; the first part of the text is in the field, check what it holds";
 /// History result when verification saw no change.
 pub(crate) const RESULT_NO_CHANGE: &str = "failed: nothing changed on screen";
 /// History result when a scroll changed nothing.
@@ -368,6 +448,8 @@ pub(crate) fn tried_note(typing: bool) -> QuestionRow {
         .to_owned(),
     }
 }
+/// History result for a question the owner answered: the answer stands beside the task.
+pub(crate) const RESULT_ANSWERED: &str = "owner answered, see above";
 /// History result for a declined confirmation.
 pub(crate) const RESULT_DECLINED: &str =
     "not done: the owner declined. Do not try this again; find another way or use fail";
@@ -516,11 +598,23 @@ pub(crate) const RESULT_RETURN_STALE: &str =
 pub(crate) const RESULT_LOCK_SCREEN_CHANGED: &str =
     "not done: the phone locked while waiting for the owner's approval, and the screen changed";
 
+/// What the owner answered to a question of the model. It stands beside the task until the
+/// task ends: a step of the history is gone after [`crate::history::MAX_SHOWN`] more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Answer {
+    /// The question (the model's words).
+    pub question: String,
+    /// The answer as the owner wrote it.
+    pub text: String,
+}
+
 /// What goes into one request.
 #[derive(Debug, Clone)]
 pub(crate) struct PromptParts<'a> {
-    /// The task text (raw; neutralised here).
+    /// The task text as the owner wrote it.
     pub task: &'a str,
+    /// The owner's answers so far, oldest first.
+    pub answers: &'a [Answer],
     /// Tool lines, most relevant first (already sanitised).
     pub tools: Vec<String>,
     /// What the tools' date parameters look like (already sanitised); shown with the tools.
@@ -540,52 +634,38 @@ pub(crate) struct PromptParts<'a> {
     pub guidance: Option<&'a str>,
 }
 
-/// Neutralises user-provided text (the task, answers): trusted as intent, but it must not
-/// be able to open or close the data block.
-pub(crate) fn neutralize_user_text(text: &str, max_chars: usize) -> String {
-    sanitize_screen_text_with_limit(text, max_chars)
+/// A short text of the owner (a name, a value) as the prompt shows it, cut at `max_chars`.
+fn shown(text: &str, max_chars: usize) -> String {
+    let text = show(text).text();
+    if text.chars().count() <= max_chars {
+        return text;
+    }
+    let mut cut: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
 }
 
 /// The "Owner's guidance" block for a session that runs `skill`, or `None` when the skill
 /// carries nothing to say.
 ///
-/// The instructions are the owner's own words and trusted as intent, but they pass through
-/// the same neutralisation as the task (no data-block delimiters, chat-template tokens or
-/// fake `[N]` element numbers survive) and every line is prefixed with `| `, so no line can
-/// pose as another part of the prompt (`Task:`, `Current screen`...). Capped at
-/// [`MAX_GUIDANCE_CHARS`] characters of instructions and a fixed number of lines, args and
-/// apps.
+/// The instructions are the owner's own words and trusted as intent, but they are shown like
+/// the task (`crate::owner`: no data-block delimiters, chat-template tokens or fake `[N]`
+/// element numbers survive) and every line is prefixed with `| `, so no line can pose as
+/// another part of the prompt (`Task:`, `Current screen`...). Every line is there: a skill
+/// that says more than fits is refused before the run ([`request_problem`]).
 pub(crate) fn guidance(skill: &SkillContext, known_apps: &[AppInfo]) -> Option<String> {
-    let name = neutralize_user_text(&skill.name, MAX_SKILL_NAME_CHARS);
-    let mut lines: Vec<String> = Vec::new();
-    let mut budget = MAX_GUIDANCE_CHARS;
-    let capped: String = skill
+    let name = shown(&skill.name, MAX_SKILL_NAME_CHARS);
+    let lines: Vec<String> = skill
         .instructions
-        .chars()
-        .take(MAX_GUIDANCE_CHARS)
+        .lines()
+        .map(|l| show(l).text())
+        .filter(|l| !l.is_empty())
         .collect();
-    for raw in capped.lines() {
-        if lines.len() >= MAX_GUIDANCE_LINES || budget == 0 {
-            break;
-        }
-        let line = neutralize_user_text(raw, budget);
-        if line.is_empty() {
-            continue;
-        }
-        budget = budget.saturating_sub(line.chars().count());
-        lines.push(line);
-    }
     let args: Vec<String> = skill
         .args
         .iter()
         .take(MAX_GUIDANCE_ARGS)
-        .map(|(k, v)| {
-            format!(
-                "{} = {}",
-                neutralize_user_text(k, 24),
-                neutralize_user_text(v, MAX_ARG_CHARS)
-            )
-        })
+        .map(|(k, v)| format!("{} = {}", shown(k, 24), shown(v, MAX_ARG_CHARS)))
         .filter(|a| !a.starts_with(" ="))
         .collect();
     if lines.is_empty() && args.is_empty() && !skill.confine_to_apps {
@@ -610,12 +690,12 @@ pub(crate) fn guidance(skill: &SkillContext, known_apps: &[AppInfo]) -> Option<S
             .iter()
             .take(MAX_GUIDANCE_APPS)
             .map(|id| {
-                let id = neutralize_user_text(id, 100);
+                let id = shown(id, 100);
                 match known_apps
                     .iter()
                     .find(|a| a.bundle_id.eq_ignore_ascii_case(&id))
                 {
-                    Some(a) => format!("{} ({id})", neutralize_user_text(&a.name, 40)),
+                    Some(a) => format!("{} ({id})", shown(&a.name, 40)),
                     None => id,
                 }
             })
@@ -630,6 +710,21 @@ pub(crate) fn guidance(skill: &SkillContext, known_apps: &[AppInfo]) -> Option<S
         ));
     }
     Some(g)
+}
+
+/// Everything in a prompt that the owner wrote.
+fn owner_words<'a>(parts: &'a PromptParts<'_>) -> impl Iterator<Item = &'a str> {
+    let answers = parts.answers.iter().map(|a| a.text.as_str());
+    [parts.task, parts.guidance.unwrap_or_default()]
+        .into_iter()
+        .chain(answers)
+}
+
+/// The tokens by which `estimate_tokens` is too low for the owner's words.
+fn beyond_estimate(parts: &PromptParts<'_>) -> u32 {
+    owner_words(parts)
+        .map(|t| owner_tokens(t).saturating_sub(estimate_tokens(t)))
+        .fold(0, u32::saturating_add)
 }
 
 fn user_text(
@@ -648,12 +743,14 @@ fn user_text_with(
     history: &[(usize, &Entry)],
     screen: &str,
 ) -> String {
-    let mut u = format!(
-        "Task: {}\n",
-        neutralize_user_text(parts.task, MAX_TASK_CHARS)
-    );
+    let mut u = format!("Task: {}\n", show(parts.task).text());
     if let Some(g) = parts.guidance {
         u.push_str(g);
+    }
+    for a in parts.answers {
+        let question = clean(&a.question, MAX_QUESTION_SHOWN);
+        let answer = show(&a.text).text();
+        u.push_str(&format!("The owner answered \"{question}\": {answer}\n"));
     }
     if !tools.is_empty() {
         u.push_str(TOOLS_HEADER);
@@ -700,16 +797,37 @@ fn user_text_with(
     u
 }
 
-/// The generation cap of a request; `cut_off`: the reply before it reached its cap. A small
-/// context window gives at most a quarter of itself, so that the screen keeps its place.
-pub(crate) fn reply_tokens(model: &ModelProfile, cut_off: bool) -> u32 {
-    if cut_off {
-        RETRY_MAX_TOKENS
-            .min(model.context_tokens / 4)
-            .max(ACTION_MAX_TOKENS)
-    } else {
-        ACTION_MAX_TOKENS
-    }
+/// The generation cap of a request; `cut_off`: the reply before it reached its cap.
+///
+/// A model that is to type a text of the owner copies it, so there is room for the longest of
+/// `texts`: the first reply to a message of 1,200 characters used to be cut off at 256 tokens.
+/// It is never more than a quarter of the context window, and leaves the screen and the last
+/// steps their place; what does not fit is typed in parts ([`truncated_note`]).
+pub(crate) fn reply_tokens<'a>(
+    model: &ModelProfile,
+    cut_off: bool,
+    texts: impl IntoIterator<Item = &'a str>,
+) -> u32 {
+    let texts: Vec<u32> = texts.into_iter().map(owner_tokens).collect();
+    let longest = texts.iter().copied().max().unwrap_or(0);
+    // A quarter more than estimated: German has 3 characters to a token, not 4.
+    let copy = longest
+        .saturating_add(longest / 4)
+        .saturating_add(AROUND_TEXT_TOKENS);
+    let wanted = if cut_off { RETRY_MAX_TOKENS } else { 0 };
+    let room = texts
+        .into_iter()
+        .chain([
+            estimate_tokens(&system_prompt(model.supports_vision)),
+            MIN_SCREEN_TOKENS,
+            STEPS_TOKENS,
+        ])
+        .fold(model.context_tokens, u32::saturating_sub);
+    wanted
+        .max(copy)
+        .min(model.context_tokens / 4)
+        .min(room)
+        .max(ACTION_MAX_TOKENS)
 }
 
 /// Whether the user part of a prompt lists a tool.
@@ -731,6 +849,7 @@ pub(crate) fn build(
     let available = model
         .context_tokens
         .saturating_sub(reply_tokens)
+        .saturating_sub(beyond_estimate(parts))
         .saturating_sub(estimate_tokens(&system));
     let mut tools: Vec<String> = parts.tools.clone();
     let mut history: Vec<(usize, &Entry)> = parts.history.clone();
@@ -774,6 +893,7 @@ mod reference {
         let available = model
             .context_tokens
             .saturating_sub(ACTION_MAX_TOKENS)
+            .saturating_sub(beyond_estimate(parts))
             .saturating_sub(estimate_tokens(&system));
         let mut tools: Vec<String> = parts.tools.clone();
         let mut history: Vec<(usize, &Entry)> = parts.history.clone();
@@ -824,8 +944,15 @@ mod differential {
                 .collect();
             let tools: Vec<String> = (0..r.below(10)).map(|_| random_text(&mut r)).collect();
             let guidance = r.chance(20).then(|| random_text(&mut r));
+            let answers: Vec<Answer> = (0..r.below(3))
+                .map(|_| Answer {
+                    question: random_text(&mut r),
+                    text: random_text(&mut r),
+                })
+                .collect();
             let parts = PromptParts {
                 task: "Order the usual \"coffee\"",
+                answers: &answers,
                 tools,
                 tools_note: r.chance(50).then(|| random_text(&mut r)),
                 profile_keys: (0..r.below(4)).map(|_| random_text(&mut r)).collect(),

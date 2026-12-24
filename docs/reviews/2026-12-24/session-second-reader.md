@@ -14,7 +14,7 @@ Somebody who did not write `session.md` ran or traced each of its findings and l
 | RUN-21 | medium | A routine whose last tap leads to an error message still reports success | fixed in 4d0dfbd |
 | RUN-22 | medium | The time the owner needs to answer uses up the task's 10 minutes: a purchase is carried out and then reported as failed | fixed in `da2b4cd` |
 | RUN-23 | medium | Long final answers fail or are cut at 300 characters | reported |
-| RUN-24 | medium | Two more silent cuts of the owner's words: answers after 300 characters, skill instructions after 24 lines | in work (model replies) |
+| RUN-24 | medium | Two more silent cuts of the owner's words: answers after 300 characters, skill instructions after 24 lines | fixed in `9c4b2ca` |
 | RUN-25 | medium | A harmless tool call after a decline turns the result into Success | fixed in `da2b4cd` (a tool that declares no risk counts as reading) |
 | RUN-26 | medium | `clear` of a short text with blank lines leaves characters and reports ok | fixed in `22ded05` |
 | RUN-27 | medium | In a text view with several lines `type` writes into the middle and `clear` keeps the last line, both reported as ok (rests on where iOS puts the caret) | fixed in `22ded05` |

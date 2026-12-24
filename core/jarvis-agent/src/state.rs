@@ -318,6 +318,8 @@ pub(crate) enum Late {
     },
     /// `AskUser`: an answer that arrives is recorded.
     Answer {
+        /// The question as the owner saw it.
+        question: String,
         /// History description of the question.
         described: String,
     },
@@ -561,6 +563,8 @@ pub(crate) enum State {
     },
     /// `Effect::AskUser` is outstanding.
     AwaitingAnswer {
+        /// The question as the owner sees it.
+        question: String,
         /// History description of the question.
         described: String,
     },
