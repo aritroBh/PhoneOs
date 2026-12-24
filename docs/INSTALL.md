@@ -7,7 +7,7 @@ Jarvis is two apps. **Jarvis** is the one you use. **JarvisRunner-Runner** ("the
 ## What you need
 
 - An iPhone with iOS 26 or newer, its passcode, and a cable.
-- **A second Apple ID, only for signing** (made at account.apple.com; the iPhone itself keeps yours): since July 2026 Apple blocks some free ones. A free one signs for **7 days** at a time and allows **three** such apps on an iPhone; Jarvis needs two. Use it with one tool on one computer: a second one makes the apps of the first stop opening.
+- **A second Apple ID, only for signing** (made at account.apple.com; the iPhone itself keeps yours): since July 2026 Apple blocks some free ones. A free one signs for **7 days** at a time and allows **three** such apps on an iPhone; Jarvis needs two. Use it with one tool on one computer: a second one makes the apps of the first stop opening. Under another Apple ID, Jarvis is a new app and starts empty: [make a backup first](#before-you-change-the-apple-id).
 - Way A: a Mac with Xcode. For iOS 27: Xcode 27, on a Mac with an Apple chip (M1 or newer) and macOS 26.6.
 - Way B: any computer with [pymobiledevice3](https://doronz88.github.io/pymobiledevice3/latest/installation/) (a free tool, typed into a Terminal window), and a GitHub account.
 
@@ -52,6 +52,16 @@ Then the signature runs out and neither app opens. Your settings stay.
 - **Way A:** connect and unlock the iPhone. In Terminal: `~/PhoneOs/Shell/scripts/install-on-iphone.sh --refresh`.
 - **Way B:** connect the iPhone, install both files again with iloader, open the runner.
 
+## Before you change the Apple ID
+
+To iOS, a Jarvis signed with another Apple ID is another app: it starts without your skills, workflows, learned routines, settings and past tasks. Take them along while the old one still opens:
+
+1. In the old Jarvis: Control > **Backup**. Choose a passphrase, tap **Make the backup**, save the file in Files or on a computer.
+2. Sign and install both apps with the new Apple ID.
+3. In the new Jarvis: Control > Backup > **Restore a backup**, or "You used Jarvis before?" on its first page. Skills and workflows arrive switched off; the list after the restore has a switch for each.
+
+**Make one now and then, also without a reason.** Once Jarvis no longer opens (the 7 days are over and Apple has blocked the account, or the phone broke), nothing can be taken out of it. What is not in the file, and why, stands on the same page: which apps you allowed, paired devices, the model.
+
 ## After a restart of the iPhone
 
 Open the runner. If it closes at once, the restart has removed the "developer disk image" it needs:
@@ -63,7 +73,7 @@ Open the runner. If it closes at once, the restart has removed the "developer di
 
 | You see | It means | Do this |
 |---|---|---|
-| "Profile is banned", 0xe8008024 | Apple blocked this Apple ID for signing | Delete both apps, sign with another; Jarvis starts empty |
+| "Profile is banned", 0xe8008024 | Apple blocked this Apple ID for signing | If Jarvis still opens, [make a backup](#before-you-change-the-apple-id). Then delete both apps and sign with another |
 | An app closes at once, "no longer available" | 7 days are over, or the Apple ID signed elsewhere (0xe8008018) | Every 7 days |
 | The runner closes again | No developer disk image, or iOS has ended it | After a restart. If it stays, way A: add `--through-xcode` to that command; way B: no remedy yet |
 | The runner stays in front | iOS has not allowed it to work | Swipe up to the Home Screen, wait half a minute. Else switch on Settings > Developer > Enable UI Automation, close iPhone Mirroring on the Mac, open the runner again |

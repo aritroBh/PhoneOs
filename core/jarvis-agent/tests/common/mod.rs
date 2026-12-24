@@ -41,6 +41,9 @@ pub enum Transition {
     /// No answer came. The phone shows this now, or what it showed (the command did not
     /// happen).
     Unanswered(Option<Screen>),
+    /// The runner answered this, whatever the command did: the screen after it, if it
+    /// changed (a command that was carried out and answered too late, for example).
+    Reply(Option<Screen>, RunnerResult),
 }
 
 /// A scripted phone.
@@ -101,6 +104,7 @@ impl Script {
                 ok: true,
                 output: "ok".into(),
                 error: None,
+                unanswered: false,
             }),
             answerer: None,
         }
@@ -291,6 +295,15 @@ pub fn run_spec(
                             phone.screen = s;
                         }
                         Event::ActResult(RunnerResult::unanswered("timed out after 20 s"))
+                    }
+                    Transition::Reply(after, result) => {
+                        if let Some(s) = after {
+                            phone.screen = s;
+                            if let Some(p) = tapped {
+                                focus_tapped(&mut phone.screen, p);
+                            }
+                        }
+                        Event::ActResult(result)
                     }
                 }
             }

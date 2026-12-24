@@ -181,6 +181,10 @@ public final class JarvisRunnerClient: PhoneRunner {
 
     /// Sends `command` with `expect`: the runner refuses it as `stale` (nothing done) when
     /// another app is in front, or none can be read, at the moment of the gesture.
+    ///
+    /// Throws `CommandNotSent` when no byte of the command left this process (no key, no
+    /// connection, a program that could not prove the key). After any other error the runner
+    /// may have carried it out: it goes on with what it began when the answer comes too late.
     public func perform(_ command: RunnerCommand, expect: CommandExpect?) async throws -> RunnerResult {
         var limit = configuration.commandTimeout
         if case .wait(let ms) = command { limit += .milliseconds(Int64(clamping: ms)) }
@@ -248,11 +252,16 @@ public final class JarvisRunnerClient: PhoneRunner {
         let notAfterMs = startedMs &+ limit.wholeMilliseconds
         var retried = false
         while true {
-            let connection = try await connection(notAfterMs: notAfterMs)
+            let connection: Connection
+            do {
+                connection = try await self.connection(notAfterMs: notAfterMs)
+            } catch {
+                throw Self.beforeSending(request, error)
+            }
             let remaining = limit - .milliseconds(Int64(clamping: clock() &- startedMs))
             guard remaining > .zero else {
                 await drop(connection)
-                throw JarvisRunnerError.timedOut(operation: request.operationName, after: limit)
+                throw Self.beforeSending(request, JarvisRunnerError.timedOut(operation: request.operationName, after: limit))
             }
             let clock = clock
             do {
@@ -272,9 +281,17 @@ public final class JarvisRunnerClient: PhoneRunner {
                     retried = true
                     continue
                 }
-                throw Self.mapped(error, authenticated: true)
+                let mapped = Self.mapped(error, authenticated: true)
+                throw error is RequestNotSent ? Self.beforeSending(request, mapped) : mapped
             }
         }
+    }
+
+    /// `error`, met before any byte of `request` was sent: for a command that is worth
+    /// knowing (`CommandNotSent`: it certainly did not happen).
+    private static func beforeSending(_ request: RunnerWireRequest, _ error: any Error) -> any Error {
+        guard case .perform = request, !(error is CancellationError), !(error is CommandOutdated) else { return error }
+        return CommandNotSent(error)
     }
 
     /// Whether a call that failed with `error` may be made again on a fresh connection:

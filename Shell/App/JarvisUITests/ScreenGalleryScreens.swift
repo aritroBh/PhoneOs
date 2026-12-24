@@ -11,6 +11,7 @@
 enum GalleryScreens {
     private static let slow = "-jarvis-demo-slow"
     private static let examples = "-jarvis-seed-examples"
+    private static let longTexts = "-jarvis-seed-long-texts"
     /// What the setup finds (`SetupFixture`), and the first run on top.
     private static func setup(_ fixture: String) -> [String] { ["-jarvis-setup", fixture] }
     private static let firstRunFlag = "-jarvis-first-run"
@@ -26,7 +27,7 @@ enum GalleryScreens {
     ]
 
     static let run: [GalleryScreen] = [
-        .start("approval-first-use", with: [slow], .tap("ask.suggestion.0"), .wait("confirm.approve")),
+        .start("approval-first-use", with: [slow], .tap("ask.suggestion.0"), .ready("confirm.approve")),
         .then("run-working", .tap("confirm.approve"), .wait("run.step.1")),
         .then("run-done", pages: true, .wait("run.status")),
         .then("run-done-elements", .tap("run.view.elements"), .wait("run.sight")),
@@ -39,7 +40,7 @@ enum GalleryScreens {
     ]
 
     static let questions: [GalleryScreen] = [
-        .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete")),
+        .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete"), .ready("confirm.approve")),
         .then("approval-full-screen", .tap("confirm.preview"), .wait("confirm.preview.close")),
         .then("run-declined", .tap("confirm.preview.close"), .tap("confirm.decline"), .wait("run.status")),
         .start("question", .type("Ask me which network to turn off", into: "ask.composer"), .tap("ask.send"), .wait("question.text")),
@@ -61,9 +62,11 @@ enum GalleryScreens {
         .start("workflows-none", .tab("Workflows"), .wait("workflows.empty")),
         .start("workflows", with: [examples], pages: true, .tab("Workflows"), .wait("workflows.row.goodnight")),
         .then("workflow-details", pages: true, .tap("workflows.row.goodnight"), .wait("workflow.detail.name")),
-        .then("workflow-question", .tap("workflow.detail.run"), .wait("yesno.yes")),
-        .then("workflow-approval", .tap("yesno.yes"), .wait("confirm.approve")),
+        .then("workflow-question", .tap("workflow.detail.run"), .ready("yesno.yes")),
+        .then("workflow-approval", .tap("yesno.yes"), .ready("confirm.approve")),
         .then("workflow-done", pages: true, .tap("confirm.approve"), .wait("workflow.run.status")),
+        .start("workflow-long-question", with: [longTexts], .tab("Workflows"), .tapFirst("workflows.row."), .tap("workflow.detail.run"), .ready("yesno.yes")),
+        .then("workflow-long-notification", pages: true, .tap("yesno.yes"), .wait("workflow.run.status")),
         .start("workflow-warning", with: [examples], pages: true, .tab("Workflows"), .tap("workflows.row.weekly-review"), .wait("workflow.detail.warnings")),
     ]
 
@@ -111,6 +114,24 @@ enum GalleryScreens {
         .start("model-mobile-data", with: ["-jarvis-model-mobile-data"], .tab("Control"), .tap("control.model"), .tap("model.download.\(model)"), .waitName("Use mobile data?")),
         .start("model-too-large", with: ["-jarvis-model-little-memory"], .tab("Control"), .tap("control.model"), .show("model.obstacle.\(model)")),
         .start("ask-no-model", with: ["-jarvis-model-needed"], .tap("ask.suggestion.0"), .wait("ask.setupError")),
+    ]
+
+    private static let handedOver = "-jarvis-open-backup"
+    /// `ExampleBackup.passphrase`.
+    private static let passphrase = "four plain words"
+
+    static let backup: [GalleryScreen] = [
+        .start("backup", with: [examples], pages: true, .tab("Control"), .tap("control.backup"), .wait("backup.contents")),
+        .then("backup-weak-passphrase", .type("12345678901", into: "backup.passphrase"), .wait("backup.hint")),
+        .start("backup-no-passphrase", with: [examples], .tab("Control"), .tap("control.backup"), .tap("backup.open"), .waitName("Without a passphrase?")),
+        .start("backup-ready", with: [examples], .tab("Control"), .tap("control.backup"), .type(passphrase, into: "backup.passphrase"),
+               .type(passphrase, into: "backup.again"), .tap("backup.make"), .wait("backup.ready")),
+        .start("restore-passphrase", with: [handedOver], .wait("restore.passphrase")),
+        .then("restore-wrong-passphrase", .type("three plain words", into: "restore.passphrase"), .tap("restore.unlock"), .wait("restore.error")),
+        .start("restore-preview", with: [handedOver], pages: true, .type(passphrase, into: "restore.passphrase"), .tap("restore.unlock"), .wait("restore.made")),
+        .then("restore-list", .tap("restore.list.workflows"), .show("restore.workflows.0")),
+        .then("restore-done", pages: true, .tap("restore.restore"), .wait("restore.done")),
+        .start("restore-damaged", with: ["-jarvis-open-damaged-backup"], .wait("restore.ended")),
     ]
 
     static let remote: [GalleryScreen] = [
@@ -169,5 +190,5 @@ enum GalleryScreens {
 
     /// Every list, in the order of the contact sheet.
     static let all: [GalleryScreen] = firstRun + setupNotices + setupPages + ask + run + questions + skills + workflows + workflowEditor + apps + control
-        + connections + models + remote + controller + activityAndAway
+        + connections + models + backup + remote + controller + activityAndAway
 }

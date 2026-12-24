@@ -769,6 +769,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
     // MARK: - Commands (main actor)
 
     private func act(_ command: RunnerCommand, expect: CommandExpect?) -> RunnerResult {
+        // The checks before this one can wait for a hung app. The caller may have given up
+        // meanwhile and reported that nobody knows what became of the command: then nothing
+        // may start any more (review finding TAP-8).
+        if let refusal = givenUp(command) { return refusal }
         // Stale-screen check next to the gesture: the top layer is read in this same
         // main-actor step, with no suspension before `execute` acts on it.
         let (decision, layers) = topNow()
@@ -870,7 +874,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             point(app, from.x, from.y).press(forDuration: 0.05, thenDragTo: point(app, to.x, to.y))
             return ok
         case .typeText(let text):
-            if let refusal = typingRefusal(app) { return refusal }
+            if let refusal = typingRefusal(app) ?? givenUp(command) { return refusal }
             eventStarted = ContinuousClock.now
             app.typeText(text)
             return ok
@@ -944,6 +948,14 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let limit = Rect.coordinateLimit
         return app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
             .withOffset(CGVector(dx: x.finiteClamped(limit), dy: y.finiteClamped(limit)))
+    }
+
+    /// The refusal of a command whose caller has given up (`nil`: it is still waited for).
+    private func givenUp(_ command: RunnerCommand) -> RunnerResult? {
+        guard Task.isCancelled else { return nil }
+        let refusal = fail("not carried out: \(Transcript.describe(command)) was given up before it began")
+        onCommand?(command, refusal)
+        return refusal
     }
 
     private var ok: RunnerResult { RunnerResult(ok: true, error: nil) }

@@ -139,8 +139,7 @@ public final class ModelLibrary {
     private let transfer: any ModelTransferring
     private let storage: any ModelStorage
     private let network: any ModelNetworkReading
-    /// The most memory iOS lets Jarvis have (the same for as long as it runs); nil: unknown.
-    private let memoryLimit: Int64?
+    private let memory: any ModelMemoryReading
     private let pieceBytes: Int64
     /// An injected pause (tests); nil sleeps on the continuous clock.
     private let sleep: (@Sendable (Duration) async throws -> Void)?
@@ -215,7 +214,7 @@ public final class ModelLibrary {
         self.transfer = transfer
         self.storage = storage
         self.network = network
-        memoryLimit = memory.limitBytes()
+        self.memory = memory
         self.pieceBytes = pieceBytes
         self.sleep = sleep
         (orders, orderSink) = AsyncStream.makeStream(of: Order.self)
@@ -504,6 +503,12 @@ public final class ModelLibrary {
             underway[piece] = bytes
             publish()
         case .finished(let piece, let status):
+            guard index.downloads[piece.model]?.run == piece.run else {
+                // Of a download that is over, and nobody else would delete it before the next
+                // start: the list was lost with it, and the system had gone on.
+                try? FileManager.default.removeItem(at: files.run(piece.model, piece.run))
+                return
+            }
             guard isCurrent(piece), let download = index.downloads[piece.model] else { return }
             let id = piece.model
             underway[piece] = nil
@@ -577,6 +582,8 @@ public final class ModelLibrary {
     private func check(_ id: String) {
         guard let download = index.downloads[id], checking.insert(id).inserted else { return }
         retries.removeValue(forKey: id)?.cancel()
+        // Every piece is here: what still runs is a second request for one of them.
+        orderSink.yield(.stop(model: id, run: download.run))
         publish()
         let staging = staging(download)
         let whole = staging.whole
@@ -703,8 +710,8 @@ public final class ModelLibrary {
             url: nil, bytes: bytes, sha256: sha256, licence: nil, licenceURL: nil, template: .fromFile,
             // The window of the evaluation, like the catalog's models.
             contextTokens: 4_096,
-            // The catalog's models take up to 1.45 GB more than their file.
-            memoryBytes: bytes + 1_450_000_000
+            // Nobody knows before it is loaded: as much as the hungriest of the catalog's.
+            memoryBytes: LocalModelCatalog.standard.map(\.memoryBytes).max() ?? 0
         )
     }
 
@@ -805,10 +812,16 @@ public final class ModelLibrary {
         return "There is not enough free space. \(name) needs \(ModelSize.words(need)), and \(ModelSize.words(free)) is free."
     }
 
-    /// Why `entry` can never run here; nil when it may.
+    /// Why `entry` cannot run here, as Jarvis is installed; nil when it may.
     private func obstacle(to entry: LocalModelEntry) -> String? {
-        guard let memoryLimit, memoryLimit < entry.memoryBytes else { return nil }
-        return "It needs \(ModelSize.words(entry.memoryBytes)) of memory, and iOS gives Jarvis \(ModelSize.words(memoryLimit)) here."
+        guard let limit = memory.limitBytes() else { return nil }
+        let room = ModelMemory.room(under: limit)
+        guard room < entry.memoryBytes else { return nil }
+        let why = "It needs \(ModelSize.words(entry.memoryBytes)) of memory, and iOS leaves Jarvis \(ModelSize.words(room)) for a model."
+        // Both ways of docs/INSTALL.md sign Jarvis with the right to more memory; other tools
+        // drop it.
+        guard ModelMemory.room(under: ModelMemory.mostCounted) >= entry.memoryBytes else { return why }
+        return why + " Installed with Xcode or iloader, Jarvis gets more, and it would fit."
     }
 
     private func writeIndex() throws {

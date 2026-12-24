@@ -374,9 +374,9 @@ struct RunnerKeyBreakItTests {
                     try? await soon { await port.server?.isServing == false }
                 }
                 let guess = [ProvisionedRunnerKeySource.environmentVariable: Data(repeating: 1, count: 32).base64EncodedString()]
-                await #expect(throws: JarvisRunnerError.unauthenticated) {
-                    try await client(port, time, launchedWith: guess).perform(.tap(x: 1, y: 1))
-                }
+                #expect(await whyNotSent {
+                    _ = try await client(port, time, launchedWith: guess).perform(.tap(x: 1, y: 1))
+                } == .unauthenticated)
                 try? await soon { await port.server?.isServing == false }
             }
         }
