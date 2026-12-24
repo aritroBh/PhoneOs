@@ -83,7 +83,7 @@
 //! or not, either order. The rules the fixture sweep measured side by side are the other
 //! [`OccluderRule`] variants ([`tap_spot_under`]); acting always uses [`OCCLUDER_RULE`].
 
-use jarvis_proto::{BarNode, CompactScreen, Element, Point, RawNode, Role};
+use jarvis_proto::{BarNode, CompactScreen, CoverKind, Element, Point, RawNode, Role};
 
 use crate::classify::is_pressable;
 use crate::evaluate::ScreenTree;
@@ -289,16 +289,27 @@ pub fn takes_taps(role: &Role) -> bool {
         | Role::SecureTextField
         | Role::TextView
         | Role::SearchField => true,
-        Role::Other(name) => {
-            let n: String = name
-                .chars()
-                .filter(|c| c.is_alphanumeric())
-                .flat_map(char::to_lowercase)
-                .collect();
-            is_pressable(role) && CONTROL_OTHER_NAMES.contains(&n.as_str())
-        }
+        Role::Other(name) => plain_name_is(name, CONTROL_OTHER_NAMES) && is_pressable(role),
         _ => false,
     }
+}
+
+/// Whether `name`, in lower case and without anything but letters and digits, is one of
+/// `names` (written that way, none of them empty).
+///
+/// Asked for every drawn node at every candidate point of a tap, and most nodes of a real
+/// tree are `Other`: no string is built, and most names differ in their first letter.
+fn plain_name_is(name: &str, names: &[&str]) -> bool {
+    let plain = || {
+        name.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+    };
+    plain().next().is_some_and(|first| {
+        names
+            .iter()
+            .any(|n| n.starts_with(first) && plain().eq(n.chars()))
+    })
 }
 
 /// Whether `a` and `b` are the same raw node or one holds the other in the raw tree.
@@ -414,12 +425,17 @@ fn other_name(role: &Role) -> Option<String> {
 pub(crate) fn is_scroller(role: &Role) -> bool {
     match role {
         Role::ScrollView | Role::Table | Role::CollectionView | Role::WebView => true,
-        _ => other_name(role).is_some_and(|n| {
-            matches!(
-                n.as_str(),
-                "scrollview" | "table" | "tableview" | "collectionview" | "webview"
-            )
-        }),
+        Role::Other(name) => plain_name_is(
+            name,
+            &[
+                "scrollview",
+                "table",
+                "tableview",
+                "collectionview",
+                "webview",
+            ],
+        ),
+        _ => false,
     }
 }
 
@@ -504,17 +520,17 @@ fn is_container(role: &Role) -> bool {
         | Role::Toolbar
         | Role::Alert
         | Role::Sheet => true,
-        Role::Other(name) => {
-            let n: String = name
-                .chars()
-                .filter(|c| c.is_alphanumeric())
-                .flat_map(char::to_lowercase)
-                .collect();
-            matches!(
-                n.as_str(),
-                "webview" | "scrollview" | "table" | "tableview" | "collectionview" | "window"
-            )
-        }
+        Role::Other(name) => plain_name_is(
+            name,
+            &[
+                "webview",
+                "scrollview",
+                "table",
+                "tableview",
+                "collectionview",
+                "window",
+            ],
+        ),
         _ => false,
     }
 }
@@ -580,7 +596,7 @@ fn contests(
             .unwrap_or(0);
         n.node >= end
     });
-    if !n.text || is_container(&n.role) || n.role == Role::Keyboard || !after {
+    if !n.text || !after || n.role == Role::Keyboard || is_container(&n.role) {
         return false;
     }
     let own_label = own.is_some_and(|t| {
@@ -653,8 +669,8 @@ fn blocker(
     tree: Option<&ScreenTree<'_>>,
     rule: OccluderRule,
 ) -> Option<CoveredBy> {
-    blocker_among(p, target, screen, tree, rule, tree.map(|t| t.nodes.iter()))
-        .map(|b| b.cover(target, tree))
+    let all = tree.map(|t| t.nodes.iter());
+    blocker_among(p, target, screen, tree, rule, all, Ask::Which).map(|b| b.cover(target, tree))
 }
 
 /// What [`blocker`] found, before a contesting raw node is named as a cover (which looks
@@ -676,6 +692,16 @@ impl Blocker<'_> {
     }
 }
 
+/// What is asked about a point.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// Which node takes it: the rule's order decides among all that contest.
+    Which,
+    /// Whether one of the nodes given takes it, all of them known to contest: the first one
+    /// found will do.
+    Whether,
+}
+
 /// [`blocker`], looking only at `drawn` among the tree's drawn nodes: every drawn node that
 /// could contain `p`, in node order (all of them, or the ones [`near`] a set of points).
 /// The rule and its order are [`blocker`]'s: with drawn nodes in the tree, a contesting
@@ -688,6 +714,7 @@ fn blocker_among<'n>(
     tree: Option<&ScreenTree<'_>>,
     rule: OccluderRule,
     drawn: Option<impl Iterator<Item = &'n RawNode>>,
+    ask: Ask,
 ) -> Option<Blocker<'n>> {
     // Precedence holds only where the bar is drawn: a control the tree puts inside a bar but
     // that lies outside the bar's frame at `p` is ordinary content there.
@@ -711,16 +738,20 @@ fn blocker_among<'n>(
         drawn,
     ) {
         let own = t.source(target);
-        return drawn
-            .filter(|n| n.frame.contains(p) && contests(n, target, own, t, rule))
-            .filter(|n| n.keyboard || yields(n.node, t))
-            .min_by(|a, b| {
+        let mut found = drawn
+            .filter(|n| n.frame.contains(p))
+            .filter(|n| ask == Ask::Whether || contests(n, target, own, t, rule))
+            .filter(|n| n.keyboard || yields(n.node, t));
+        return match ask {
+            Ask::Whether => found.next(),
+            Ask::Which => found.min_by(|a, b| {
                 b.keyboard
                     .cmp(&a.keyboard)
                     .then(a.frame.area().total_cmp(&b.frame.area()))
                     .then(a.node.cmp(&b.node))
-            })
-            .map(Blocker::Node);
+            }),
+        }
+        .map(Blocker::Node);
     }
     screen
         .elements
@@ -738,10 +769,10 @@ fn blocker_among<'n>(
         .map(|e| Blocker::Cover(CoveredBy::Control(e.index)))
 }
 
-/// The drawn nodes of `tree` that could contain any of `points`, in node order: those whose
+/// Those of `drawn` that could contain any of `points`, in the same order: those whose
 /// frame reaches the points' bounding box (a node that contains a point reaches every box
 /// holding the point, so none is left out).
-fn near<'t>(tree: &ScreenTree<'t>, points: &[Point]) -> Vec<&'t RawNode> {
+fn near<'n>(drawn: impl Iterator<Item = &'n RawNode>, points: &[Point]) -> Vec<&'n RawNode> {
     let Some(first) = points.first() else {
         return Vec::new();
     };
@@ -752,8 +783,7 @@ fn near<'t>(tree: &ScreenTree<'t>, points: &[Point]) -> Vec<&'t RawNode> {
         y0 = y0.min(p.y);
         y1 = y1.max(p.y);
     }
-    tree.nodes
-        .iter()
+    drawn
         .filter(|n| {
             let f = n.frame;
             !(f.x > x1 || f.max_x() <= x0 || f.y > y1 || f.max_y() <= y0)
@@ -784,6 +814,52 @@ pub fn tap_spot_under(
     tree: Option<&ScreenTree<'_>>,
     preferred: Option<Point>,
 ) -> Result<Point, Covered> {
+    let all = tree.map(|t| t.nodes.iter());
+    spot_among(rule, target, screen, tree, preferred, all).map_err(|by| Covered {
+        target: target.index,
+        by: by.map_or(CoveredBy::Control(target.index), |b| b.cover(target, tree)),
+    })
+}
+
+/// What a tap on `target` would be refused for, by kind: `None` exactly when [`tap_spot`]
+/// finds a point for it (default preference). For the marker of the screen text, which asks
+/// about every control of a screen.
+///
+/// `near` holds positions in `tree.nodes`, ascending: at least those of every drawn node
+/// whose frame reaches the target's. No other node contains one of the target's points, so
+/// leaving them out changes only how long the answer takes.
+pub fn cover_near(
+    target: &Element,
+    screen: &CompactScreen,
+    tree: &ScreenTree<'_>,
+    near: &[u32],
+) -> Option<CoverKind> {
+    let drawn = near
+        .iter()
+        .filter_map(|i| usize::try_from(*i).ok().and_then(|i| tree.nodes.get(i)));
+    let by = spot_among(OCCLUDER_RULE, target, screen, Some(tree), None, Some(drawn)).err()?;
+    Some(match by {
+        Some(Blocker::Cover(CoveredBy::Bar(bar))) => match bar {
+            Bar::Navigation => CoverKind::NavigationBar,
+            Bar::Tab => CoverKind::TabBar,
+            Bar::Tool => CoverKind::Toolbar,
+        },
+        Some(Blocker::Node(n)) if n.keyboard => CoverKind::Keyboard,
+        _ => CoverKind::Other,
+    })
+}
+
+/// The first usable point for `target`, or what takes the first candidate (`None` when the
+/// frame has no point to try), among `drawn`: drawn nodes in node order, at least every one
+/// whose frame reaches the target's.
+fn spot_among<'n>(
+    rule: OccluderRule,
+    target: &Element,
+    screen: &CompactScreen,
+    tree: Option<&ScreenTree<'_>>,
+    preferred: Option<Point>,
+    drawn: Option<impl Iterator<Item = &'n RawNode> + Clone>,
+) -> Result<Point, Option<Blocker<'n>>> {
     let f = target.frame;
     let first = preferred
         .filter(|p| f.contains(*p))
@@ -795,30 +871,30 @@ pub fn tap_spot_under(
         .chain(grid)
         .filter(|p| f.contains(*p));
     let Some(p0) = candidates.next() else {
-        return Err(Covered {
-            target: target.index,
-            by: CoveredBy::Control(target.index),
-        });
+        return Err(None);
     };
-    // The first candidate against every drawn node; it is the one a refusal names.
-    let all = tree.map(|t| t.nodes.iter());
-    let Some(first_blocker) = blocker_among(p0, target, screen, tree, rule, all) else {
+    // The first candidate against every node; it is the one a refusal names.
+    let taker = blocker_among(p0, target, screen, tree, rule, drawn.clone(), Ask::Which);
+    let Some(taker) = taker else {
         return Ok(p0);
     };
-    // The others (up to 25, inside the target's frame) only against the drawn nodes that
-    // reach them: the same nodes in the same order as a scan of all would find.
+    // The others (up to 25, inside the target's frame) only against the nodes that reach
+    // them and contest (which no point changes, so it is asked once), and only until one of
+    // those is found on the point.
     let rest: Vec<Point> = candidates.collect();
-    let reach = tree.map(|t| near(t, &rest)).unwrap_or_default();
+    let reach = drawn.zip(tree).map(|(d, t)| {
+        let own = t.source(target);
+        let mut reach = near(d, &rest);
+        reach.retain(|n| contests(n, target, own, t, rule));
+        reach
+    });
     for p in rest {
-        let drawn = tree.map(|_| reach.iter().copied());
-        if blocker_among(p, target, screen, tree, rule, drawn).is_none() {
+        let drawn = reach.as_ref().map(|r| r.iter().copied());
+        if blocker_among(p, target, screen, tree, rule, drawn, Ask::Whether).is_none() {
             return Ok(p);
         }
     }
-    Err(Covered {
-        target: target.index,
-        by: first_blocker.cover(target, tree),
-    })
+    Err(Some(taker))
 }
 
 /// Whether the drag or press starting at `p` on `target` is uncontested (no point is

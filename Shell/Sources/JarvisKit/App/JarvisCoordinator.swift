@@ -334,9 +334,11 @@ public final class JarvisCoordinator: Sendable {
     public static let memoryUnreadable =
         "Jarvis cannot read what it has learned yet, so it did not start. Unlock the phone and try again; nothing was changed."
 
-    /// The demo script for a task text: the Delete-account task, a task that asks the owner a
-    /// question first ("Ask me …"), one for the native tools, or the Wi-Fi task.
+    /// The demo script for a task text: the first task (`TryIt`), the Delete-account task, a
+    /// task that asks the owner a question first ("Ask me …"), one for the native tools, or the
+    /// Wi-Fi task.
     public static func demoScript(for text: String) -> [ScriptStep] {
+        if text == TryIt.task { return DemoPhone.versionScript }
         let words = text.lowercased()
         if words.hasPrefix("ask me") { return DemoPhone.askOwnerScript }
         if let steps = NativeToolsDemo.script(for: text) { return steps }
@@ -374,7 +376,8 @@ public final class JarvisCoordinator: Sendable {
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
-                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture)
+                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture,
+                             page: text == TryIt.task ? .general : .home)
             baseModel = ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:

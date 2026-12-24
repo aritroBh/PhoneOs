@@ -5,7 +5,7 @@ One file per question, each with its sources. The builders read them; `docs/PLAN
 | Question | Second check |
 |---|---|
 | [CPU limits for apps in the background](cpu-limit.md) | running |
-| [Memory for a model in a background app](memory.md) | running |
+| [Memory for a model in a background app](memory.md) | done |
 | [A UI-test runner that starts without a Mac](runner-alone.md) | done |
 | [Staying awake with silent audio](audio-keepalive.md) | running |
 | [Continued processing tasks](continued-task.md) | done |

@@ -65,6 +65,8 @@ enum JarvisIcon: String, CaseIterable {
     case pause = "pause.fill"
     case stepBack = "backward.frame.fill"
     case stepForward = "forward.frame.fill"
+    case back = "chevron.left"
+    case setup = "list.bullet.clipboard"
     case calendar = "calendar"
     case reminders = "checklist"
     case contacts = "person.crop.circle"
