@@ -727,6 +727,32 @@ fn an_action_quoted_from_the_screen_is_not_carried_out() {
 }
 
 /// The ways models dress up one clear answer.
+/// A server that does not stop a model in a loop. What the reply says is read to its end, so
+/// the same words with another action behind them are not taken for the first one.
+#[test]
+fn a_reply_that_only_repeats_itself_is_read_once() {
+    let tap = r#"{"thought":"the switch","action":"tap","element":3}"#;
+    let text = format!("{tap}\n").repeat(1_000);
+    for reply in [text.clone(), text[..text.len() - 20].to_owned()] {
+        assert!(reply.len() > 16_384);
+        let read = parse_model_output(&reply).unwrap();
+        assert_eq!(read.action, Action::Tap { element: 3 });
+    }
+    let other = text + r#"{"thought":"no","action":"done","summary":"x"}"#;
+    assert_eq!(parse_model_output(&other), Err(ParseError::Truncated));
+    let prose = "I am thinking about it. ".repeat(1_000);
+    assert_eq!(parse_model_output(&prose), Err(ParseError::NoAction));
+}
+
+/// Bytes that are no text, as a broken server sends them.
+#[test]
+fn broken_bytes_around_an_answer_are_no_sentence() {
+    let tap = r#"{"thought":"the switch","action":"tap","element":3}"#;
+    let reply = ["\u{fffd}\u{fffd}\0", tap, "\u{fffd}"].concat();
+    let read = parse_model_output(&reply).unwrap();
+    assert_eq!(read.action, Action::Tap { element: 3 });
+}
+
 #[test]
 fn an_answer_may_have_a_frame() {
     for src in [

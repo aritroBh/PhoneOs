@@ -13,9 +13,9 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | RUN-7 | medium | The correction of a mistyped text deletes characters the owner wrote | in work (the run) |
 | RUN-8 | medium | When pressing Return fails after the typing, the model is not told that the text is already in the field; repeating the step sends the text twice in one message | in work (the run) |
 | RUN-9 | medium | Return alone can never be pressed: `type` with an empty text and submit is always refused | in work (the run) |
-| RUN-10 | medium | A text longer than about 230 tokens can never be typed: the reply is cut at 256 tokens and the model is told that its thought was too long | reported |
+| RUN-10 | medium | A text longer than about 230 tokens can never be typed: the reply is cut at 256 tokens and the model is told that its thought was too long | see MODEL-6: in part 21febef, the rest in work (model replies) |
 | RUN-11 | medium | `clear` reports "ok" while text is left in the field, so the new text is added to the old one | in work (the run) |
-| RUN-12 | medium | A request longer than 600 characters is cut silently: its last instructions never reach the model | in work (recovery) |
+| RUN-12 | medium | A request longer than 600 characters is cut silently: its last instructions never reach the model | in work (recovery: refused at the input; model replies: the whole request in the prompt) |
 | RUN-13 | medium | A question asked a second time is answered "Done (saved routine)." instead of with the answer | reported |
 | RUN-14 | low | Text typed into a focused field that shows no value is reported as "failed: nothing changed", and the model types it again | in work (the run) |
 | RUN-15 | low | The same tool call or the same question can be repeated 40 times without a warning | questions fixed in `1b2f929`; tool calls in work (the run) |

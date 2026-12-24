@@ -18,7 +18,8 @@
 //! Never guessed: two *different* actions anywhere in the output are ambiguous; a reply that
 //! was cut off is refused, whatever it holds; a key that may say where the action goes is not
 //! dropped; a placeholder copied from the prompt is no value. A reply over
-//! [`MAX_INPUT_CHARS`] counts as cut off; nothing here can panic.
+//! [`MAX_INPUT_CHARS`] that does not only repeat itself counts as cut off; nothing here can
+//! panic.
 
 use jarvis_proto::{Action, Direction};
 use thiserror::Error;
@@ -30,8 +31,8 @@ use crate::schema::{
     ActionSpec, FieldKind, FieldSpec, Need, ACTIONS, ELEMENT_ALIASES, THOUGHT_KEYS,
 };
 
-/// Longest reply read. A reply has a few hundred tokens; what comes after this is not looked
-/// at, so a longer one is refused.
+/// Longest reply read. A reply has a few hundred tokens; a longer one is refused, but for one
+/// that is the same short text over and over.
 pub const MAX_INPUT_CHARS: usize = 16_384;
 /// Longest thought kept, in characters.
 const MAX_THOUGHT_KEEP: usize = 500;
@@ -142,7 +143,10 @@ pub fn parse_model_output(text: &str) -> Result<Parsed, ParseError> {
         return Err(ParseError::Empty);
     }
     if chars.len() > MAX_INPUT_CHARS {
-        return Err(ParseError::Truncated);
+        return match one_copy(text.trim_start()) {
+            Some(copy) => parse_model_output(copy),
+            None => Err(ParseError::Truncated),
+        };
     }
     // One object and nothing else: all that a server which enforces the format can send.
     // Nothing in it has to be weighed, whatever its texts hold.
@@ -188,6 +192,16 @@ pub fn parse_model_output(text: &str) -> Result<Parsed, ParseError> {
         return Err(ParseError::InSentence);
     }
     Ok(answer)
+}
+
+/// The first copy in a reply that says the same thing again and again to its end: a model that
+/// does not find its end, on a server that does not stop it. The last copy may be cut off.
+fn one_copy(text: &str) -> Option<&str> {
+    let start: usize = text.chars().take(16).map(char::len_utf8).sum();
+    let again = text.get(start..)?.find(text.get(..start)?)? + start;
+    let (rest, bytes) = (text.get(again..)?.as_bytes(), text.as_bytes());
+    let copies = again <= MAX_INPUT_CHARS && bytes.starts_with(rest);
+    copies.then(|| text.get(..again)).flatten()
 }
 
 /// The one action in `found`; several copies of it are one.

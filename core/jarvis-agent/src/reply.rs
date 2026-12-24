@@ -361,7 +361,7 @@ fn announces_answer(label: &str) -> bool {
 }
 
 /// What is left of a line without the frame of an answer: spaces, code and bold marks, list
-/// marks, tags.
+/// marks, tags, bytes that were no text.
 fn outside_frame(line: &[char]) -> String {
     let mut out = String::new();
     let mut i = 0usize;
@@ -372,7 +372,7 @@ fn outside_frame(line: &[char]) -> String {
                 continue;
             }
         }
-        if !matches!(c, '`' | '*' | '#' | '\u{feff}') {
+        if !(matches!(c, '`' | '*' | '#' | '\u{feff}' | '\u{fffd}') || c.is_control()) {
             out.push(c);
         }
         i += 1;
