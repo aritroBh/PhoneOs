@@ -37,8 +37,8 @@ use crate::error::JarvisError;
 use crate::guard::guarded;
 use crate::runner::snapshot_to_observation;
 use crate::types::{
-    Action, AppInfo, ConfirmRequest, Effect, Event, OutcomeStatus, Point, Rect, SessionProgress,
-    Size,
+    Action, AppInfo, ConfirmRequest, Effect, Event, OutcomeStatus, Point, Policy, Rect,
+    SessionProgress, Size,
 };
 
 // ---------------------------------------------------------------------------------------
@@ -61,6 +61,9 @@ pub struct CoreViewerConfig {
     /// Empty when the run drives them (`SessionConfig.driveOwnApp`), and on a controller,
     /// which only draws what it is sent.
     pub own_apps: Vec<String>,
+    /// The owner's rules for the run (`SessionConfig.policy`): nothing of an app they deny is
+    /// kept or streamed either. `nil`: the core's own (Passwords and Wallet are denied).
+    pub rules: Option<Policy>,
 }
 
 /// One driver update, one-to-one with the shell's `DriverUpdate` (plus the prompt).
@@ -607,6 +610,7 @@ impl From<CoreViewerConfig> for ReducerConfig {
             frames_enabled: c.frames_enabled,
             known_apps: c.known_apps.into_iter().map(Into::into).collect(),
             own_apps: c.own_apps,
+            rules: c.rules.map(Into::into).unwrap_or_default(),
         }
     }
 }

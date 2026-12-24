@@ -57,8 +57,10 @@ def command(pattern, alone=False):
     if platform.system() == "Linux":  # the test program itself: nothing of SwiftPM around it
         folder = out("swift", "build", "--show-bin-path").strip() if command.folder is None else command.folder
         command.folder = folder
-        program = next(n for n in sorted(os.listdir(folder)) if n.endswith("PackageTests.xctest"))
-        return [os.path.join(folder, program), "--testing-library", "swift-testing", "--filter", pattern]
+        program = next((n for n in sorted(os.listdir(folder)) if n.endswith("PackageTests.xctest")), None)
+        if program:
+            return [os.path.join(folder, program), "--testing-library", "swift-testing", "--filter", pattern]
+        # Swift 6.4 builds in another way and names its test program otherwise: SwiftPM knows how.
     return ["swift", "test", "--skip-build", *([] if alone else ["--ignore-lock"]), "--filter", pattern]
 
 

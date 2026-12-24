@@ -4,11 +4,15 @@
 //
 // Each function takes a buffer for that message. An empty message means nothing was thrown.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 
 #include "llama.h"
+// Not installed with the others: how much memory a model takes, and its list of tensors.
+#include "llama-ext.h"
+#include "llama-model.h"
 
 namespace {
 
@@ -49,6 +53,39 @@ llama_model * jarvis_llm_load(const char * path, llama_model_params params, char
 llama_context * jarvis_llm_context(llama_model * model, llama_context_params params, char * error, size_t size) {
     return caught(error, size, static_cast<llama_context *>(nullptr),
                   [&] { return llama_init_from_model(model, params); });
+}
+
+struct jarvis_llm_memory {
+    uint64_t plain;    // weights as they are in the file
+    uint64_t repacked; // weights copied and rearranged for speed
+    uint64_t context;
+    uint64_t compute;
+    uint64_t converted; // room for one weight matrix as 32-bit numbers, for Accelerate
+};
+
+// What the model and its context take, or would take when the model was opened with
+// `no_alloc`. False when it threw.
+bool jarvis_llm_memory_of(const llama_context * context, jarvis_llm_memory * memory, char * error, size_t size) {
+    return caught(error, size, false, [&] {
+        *memory = {};
+        for (const auto & [type, part] : llama_get_memory_breakdown(context)) {
+            (type == ggml_backend_cpu_buffer_type() ? memory->plain : memory->repacked) += part.model;
+            memory->context += part.context;
+            memory->compute += part.compute;
+        }
+        if (ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_ACCEL) != nullptr) {
+            const llama_model * model = llama_get_model(context);
+            const int64_t vocabulary = llama_vocab_n_tokens(llama_model_get_vocab(model));
+            for (const auto & [name, tensor] : llama_internal_get_tensor_map(model)) {
+                // Not for the scores: only one token's are asked for at a time, and Accelerate
+                // is used from 32 tokens on.
+                if (ggml_n_dims(tensor) == 2 && tensor->ne[1] != vocabulary) {
+                    memory->converted = std::max<uint64_t>(memory->converted, ggml_nelements(tensor) * sizeof(float));
+                }
+            }
+        }
+        return true;
+    });
 }
 
 // As llama_tokenize: the number of tokens, or minus the number there would be when `room` is

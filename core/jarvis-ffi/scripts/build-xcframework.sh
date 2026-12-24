@@ -171,6 +171,7 @@ build_lib() {
     cargo rustc -p jarvis-ffi --lib --release --no-default-features ${features[@]+"${features[@]}"} \
     --target "$1" --crate-type staticlib >&2
   [ -f "$(lib_path "$1")" ] || die "$(lib_path "$1") was not built"
+  if [ ${#features[@]} -gt 0 ]; then log_options "$1"; fi
   log "$1: $(du -h "$(lib_path "$1")" | cut -f1 | tr -d ' ')"
 }
 
@@ -200,7 +201,8 @@ symbols() {
 # only slowly, so nothing else would notice.
 check_speed() {
   local found
-  found="$(xcrun llvm-objdump --macho -d --mattr=+dotprod,+i8mm --no-show-raw-insn "$1" \
+  # Not with --macho: that took nine minutes for this library on an Intel Mac instead of seconds.
+  found="$(xcrun llvm-objdump -d --mattr=+dotprod,+i8mm --no-show-raw-insn "$1" \
     | awk '$2 ~ /^sdot/ { sdot++ } $2 ~ /^smmla/ { smmla++ } END { print sdot + 0, smmla + 0 }')"
   log "sdot and smmla instructions in the phone's library: $found"
   case "$found" in
@@ -213,6 +215,15 @@ check_speed() {
   if grep -q ggml_backend_metal "$work/symbols.txt"; then
     die "the phone's library has llama.cpp's Metal code: iOS refuses GPU work in the background"
   fi
+}
+# Logs what CMake decided for target $1: the first thing to look at when a check fails.
+log_options() {
+  local cache
+  for cache in "$target_dir/$1"/release/build/llama-cpp-sys-2*/out/build/CMakeCache.txt \
+    "$target_dir/$1"/release/build/llama-cpp-sys-2*/*/out/build/CMakeCache.txt; do
+    [ -f "$cache" ] || continue
+    log "$1: $(grep -E '^(GGML_(BLAS|BLAS_VENDOR|ACCELERATE|METAL|CPU_KLEIDIAI|CPU_ARM_ARCH)|CMAKE_PROJECT_INCLUDE|BLAS_Accelerate_LIBRARY):' "$cache" | sed 's/:[A-Z]*=/=/' | tr '\n' ' ')"
+  done
 }
 for slice in "${slices[@]}"; do
   case "$slice" in

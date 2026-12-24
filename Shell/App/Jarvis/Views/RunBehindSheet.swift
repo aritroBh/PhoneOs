@@ -4,12 +4,14 @@ import JarvisKit
 /// For the content of a sheet that can be open while a run starts by itself: a schedule is due, a
 /// paired device or Siri asks, "Hey Jarvis" is heard. iOS shows the run view only when the sheet
 /// is gone. Until then a bar at the sheet's foot says that Jarvis works and stops it, and what
-/// Jarvis asks comes up over the sheet; what the owner was typing stays.
+/// Jarvis asks comes up over the sheet; what the owner was typing stays. Not for a sheet that
+/// closes by itself when a run starts (the setup's pages): a question over a sheet that is on its
+/// way out would go with it, and that counts as a No.
 private struct RunBehindSheet: ViewModifier {
     @EnvironmentObject private var model: AppModel
 
     /// A run view waits for the sheet to go (also with the result of a run that is over).
-    private var isWaiting: Bool { model.showingRun || model.showingWorkflowRun }
+    private var isWaiting: Bool { model.covers.shown != nil }
 
     func body(content: Content) -> some View {
         content
@@ -39,7 +41,7 @@ private struct RunBar: View {
     @EnvironmentObject private var model: AppModel
 
     private var bar: RunBarText {
-        RunBarText(isRunning: model.isRunning, live: model.live, workflow: model.showingWorkflowRun ? model.workflowProgress : nil)
+        RunBarText(isRunning: model.isRunning, live: model.live, workflow: model.covers.shown == .workflow ? model.workflowProgress : nil)
     }
 
     var body: some View {
