@@ -12,10 +12,11 @@ private final class RuntimeHarness: Sendable {
     let sleep = ManualSleep()
     let runtime: LocalModelRuntime
 
-    init(_ name: String, memory: Int64? = nil, isBuiltIn: Bool = true, answer: @escaping FakeEngine.Answer = { _ in "reply" }) throws {
+    init(_ name: String, memory: Int64? = nil, isBuiltIn: Bool = true, answer: @escaping FakeEngine.Answer = { _ in "reply" },
+         endless: @escaping @Sendable (LocalRequest) -> Bool = { _ in false }) throws {
         directory = scratchDirectory(name)
         model = try Self.file("small", in: directory)
-        engine = FakeEngine(isBuiltIn: isBuiltIn, answer: answer)
+        engine = FakeEngine(isBuiltIn: isBuiltIn, answer: answer, endless: endless)
         runtime = LocalModelRuntime(engine: engine, memory: FakeMemory(available: memory), idle: .seconds(300),
                                     sleep: { [sleep] in try await sleep.sleep($0) })
     }
@@ -246,6 +247,21 @@ struct LocalModelMemoryTests {
         try await waitUntil { h.engine.alive == 0 }
     }
 
+    @Test("behind another app with nothing to do, an idle model goes at once and one that works stays")
+    func behindAnotherApp() async throws {
+        let h = try RuntimeHarness("behind")
+        defer { h.cleanUp() }
+        let provider = try await h.runtime.lend(h.model)
+        h.runtime.restsBehindAnotherApp()
+        #expect(try await provider.generate(request()) == "reply")
+        #expect(h.engine.alive == 1)
+        provider.finish()
+        try await waitUntil { h.sleep.waiting == 1 }
+        #expect(h.engine.alive == 1, "in front it stays for the next task")
+        h.runtime.restsBehindAnotherApp()
+        try await waitUntil { h.engine.alive == 0 }
+    }
+
     @Test("another choice gives the old model back: at once, or when its task has ended")
     func anotherChoice() async throws {
         let h = try RuntimeHarness("another-choice")
@@ -337,12 +353,24 @@ struct LocalModelLoadTests {
             _ = try await short.runtime.lend(short.model)
             Issue.record("loaded without the memory for it")
         } catch let error as ModelUnavailable {
-            #expect(error.description.hasPrefix("There is not enough free memory for Small: it needs 1 MB, and Jarvis may use 1 MB now."))
+            // Other apps have no part in this number (before: "Close other apps").
+            #expect(error.description == "Jarvis has too little memory left for Small: it needs 1 MB, and iOS leaves 1 MB. "
+                + "Close Jarvis in the app switcher and open it again, or choose a smaller model in Control, On-device model.")
         }
         #expect(short.engine.opens == 0)
         let enough = try RuntimeHarness("load-memory-enough", memory: 1_000_000)
         defer { enough.cleanUp() }
         _ = try await enough.runtime.lend(enough.model)
+    }
+
+    @Test("a file that iOS does not map is not called damaged")
+    func notMapped() async throws {
+        let h = try RuntimeHarness("load-not-mapped")
+        defer { h.cleanUp() }
+        h.engine.state.withLock { $0.openError = .BadFile(reason: "mmap failed: Cannot allocate memory") }
+        await #expect(throws: ModelUnavailable("iOS did not let Jarvis open the file of Small. Close Jarvis in the app switcher, open it again and try once more.")) {
+            _ = try await h.runtime.lend(h.model)
+        }
     }
 
     @Test("Stop while the model loads returns at once; the loaded model then waits for the next task")
@@ -370,5 +398,95 @@ struct LocalModelLoadTests {
         #expect(throws: LocalModelError.NotBuiltIn) {
             _ = try engine.open(path: "/nonexistent.gguf", options: LocalModelOptions(contextTokens: 4_096, threads: 0, template: .fromFile))
         }
+    }
+}
+
+/// Tasks that come, ask, are stopped and go, with other choices and memory warnings between
+/// them, all at once and in any order (the threads make it a new one each time).
+@Suite("On-device model: anything at the same time", .timeLimit(.minutes(1)))
+struct LocalModelStressTests {
+    @Test("one model at a time, every reply to its own request, no call stopped for another, and nothing stays loaded")
+    func anythingAtOnce() async throws {
+        // Up to 0.3 ms for a reply, on the model's own thread: long enough to be stopped in it.
+        let h = try RuntimeHarness("stress", answer: { request in
+            usleep(UInt32(request.user.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF } % 300))
+            return "reply to \(request.user)"
+        }, endless: { $0.user.hasSuffix("endless") })
+        defer { h.cleanUp() }
+        let models = [h.model, try RuntimeHarness.file("other", in: h.directory)]
+        for round in 0..<20 {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for person in 0..<3 {
+                    group.addTask {
+                        var luck = SeededLuck(state: UInt64(round * 10 + person))
+                        for turn in 0..<4 {
+                            // Mostly the same model: another one is refused while a task runs.
+                            let model = models[Int.random(in: 0..<5, using: &luck) == 0 ? 1 : 0]
+                            try await Self.task("\(round)/\(person)/\(turn)", model, h, &luck)
+                        }
+                    }
+                }
+                group.addTask {
+                    var luck = SeededLuck(state: UInt64(round * 10 + 9))
+                    for _ in 0..<30 {
+                        switch Int.random(in: 0..<5, using: &luck) {
+                        case 0: h.runtime.memoryWarning()
+                        case 1: h.runtime.chosen("other")
+                        case 2: h.runtime.chosen("small")
+                        case 3: h.sleep.wake()
+                        default: await h.runtime.letGo("small")
+                        }
+                        await Task.yield()
+                    }
+                }
+                try await group.waitForAll()
+            }
+            // Nobody holds it any more: it goes when the memory is wanted.
+            #expect(!h.runtime.isInUse("small") && !h.runtime.isInUse("other"))
+            h.runtime.memoryWarning()
+            try await waitUntil { h.engine.alive == 0 }
+            #expect(h.runtime.loadedID == nil)
+        }
+        h.engine.state.withLock { s in
+            #expect(s.mostAlive == 1, "two models in memory")
+            #expect(s.began == s.ended && s.threads == [LocalModelRuntime.threadName])
+            #expect(s.stops > 0, "no reply was ever stopped halfway")
+        }
+    }
+
+    /// One task: it borrows a model, asks a few times, changes its mind now and then, and goes.
+    private static func task(_ name: String, _ model: UsableModel, _ h: RuntimeHarness, _ luck: inout SeededLuck) async throws {
+        let provider: LocalModelProvider
+        do {
+            provider = try await h.runtime.lend(model)
+        } catch let refusal as ModelUnavailable {
+            #expect(refusal == ModelUnavailable("Another model is working. Wait until it has finished."))
+            return
+        }
+        #expect(h.runtime.isInUse(model.entry.id))
+        for step in 0..<Int.random(in: 0..<4, using: &luck) {
+            let kind = Int.random(in: 0..<6, using: &luck)
+            let words = "\(name)/\(step)" + (kind == 0 ? "/endless" : "")
+            let call = Task { try await provider.generate(request(words)) }
+            if kind > 1 {
+                #expect(try await call.value == "reply to \(words)")
+                continue
+            }
+            if kind == 0 {
+                // Surely stopped halfway: this reply never comes by itself.
+                try await waitUntil { h.engine.requests.contains { $0.user == words } }
+            } else {
+                // At any moment: before it begins, in the middle, after its end.
+                for _ in 0..<Int.random(in: 0..<20, using: &luck) { await Task.yield() }
+            }
+            call.cancel()
+            do {
+                #expect(try await call.value == "reply to \(words)", "it was quicker than the stop")
+                #expect(kind == 1, "an endless reply ended")
+            } catch {
+                #expect(error is CancellationError, "\(words): \(error)")
+            }
+        }
+        provider.finish()
     }
 }

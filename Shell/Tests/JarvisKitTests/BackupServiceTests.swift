@@ -24,7 +24,9 @@ struct BackupServiceTests {
         #expect(new.workflows.workflows.map(\.steps) == old.workflows.workflows.map(\.steps))
         #expect(new.workflows.workflows.map(\.trigger) == old.workflows.workflows.map(\.trigger))
         #expect(!new.skills.skills.contains(where: \.enabled) && !new.workflows.workflows.contains(where: \.enabled))
-        #expect(result.skills == new.skills.skills.map(\.id) && result.workflows == new.workflows.workflows.map(\.id))
+        // The result says what arrived, and what had been on.
+        #expect(result.skills == old.skills.skills.map { .init(id: $0.id, wasOn: $0.enabled) })
+        #expect(result.workflows == old.workflows.workflows.map { .init(id: $0.id, wasOn: $0.enabled) })
         #expect(new.history.map(\.id) == old.history.map(\.id))
         #expect(new.history.allSatisfy { $0.fromBackup == true } && result.pastTasks == old.history.count)
 
