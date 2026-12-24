@@ -625,9 +625,6 @@ struct WorkflowEditorView: View {
                     WarningList(warnings: warnings, identifier: "workflow.edit.warnings")
                 }
             }
-            // A step added while the keyboard is up can appear under it: dragging the form
-            // down puts the keyboard away.
-            .scrollDismissesKeyboard(.interactively)
             .screenBackground()
             .navigationTitle(draft.id == nil ? "New workflow" : "Edit workflow")
             .navigationBarTitleDisplayMode(.inline)

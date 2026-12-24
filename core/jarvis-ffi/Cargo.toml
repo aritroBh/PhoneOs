@@ -53,6 +53,7 @@ jarvis-backup.workspace = true
 # Not a workspace member (see `core/Cargo.toml`), and without llama.cpp here: the iOS build
 # adds it with `--features jarvis-llm/llama` (`scripts/build-xcframework.sh`).
 jarvis-llm = { path = "../jarvis-llm" }
+jarvis-wake.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true

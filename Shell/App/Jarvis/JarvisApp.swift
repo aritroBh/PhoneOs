@@ -56,6 +56,8 @@ struct RootView: View {
                 .tabItem { Label("Control", systemImage: JarvisIcon.rules.rawValue) }
                 .tag(AppTab.control)
         }
+        // On every page: the keyboard covers the tab bar, and a drag on the page puts it away.
+        .scrollDismissesKeyboard(.immediately)
         // Which skill, or the values a skill needs (from Ask or a skill's Run now). The run
         // starts once the sheet is gone: a full-screen cover cannot start while a sheet is
         // still being dismissed.
@@ -83,7 +85,6 @@ struct RootView: View {
         .setupScreens(tab: $tab)
         .modifier(OpenedBackupScene(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
             && !model.setup.isFirstRunOpen))
-        // [voice background] scene
         .task {
             await model.refresh()
             model.startSchedulerLoop()
