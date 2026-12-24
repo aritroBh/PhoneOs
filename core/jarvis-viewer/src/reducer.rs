@@ -131,6 +131,9 @@ pub struct ReducerConfig {
     /// is kept, as the model is shown nothing of them. Empty when the run drives them
     /// (`SessionConfig::drive_own_app`).
     pub own_apps: Vec<String>,
+    /// The owner's rules for the run (`SessionConfig::policy`): nothing of an app they deny
+    /// is kept either.
+    pub rules: p::Policy,
 }
 
 impl Default for ReducerConfig {
@@ -140,6 +143,7 @@ impl Default for ReducerConfig {
             frames_enabled: false,
             known_apps: Vec::new(),
             own_apps: Vec::new(),
+            rules: p::Policy::default(),
         }
     }
 }
@@ -508,7 +512,13 @@ impl Reducer {
         let app_name = self.labels.label(screen.app_name.as_deref());
         let bundle_id = privacy::capped(&screen.app_bundle_id, MAX_BUNDLE_ID_CHARACTERS);
         let typed = source == ScreenSource::Tree;
-        let current = CurrentScreen::new(screen, self.effect_number, typed, &self.config.own_apps);
+        let current = CurrentScreen::new(
+            screen,
+            self.effect_number,
+            typed,
+            &self.config.own_apps,
+            &self.config.rules,
+        );
         let root = current.shown().map(|s| &s.root);
         let (elements, truncated) =
             root.map_or_else(Default::default, |r| wireframe(r, size, &mut self.labels));
@@ -610,7 +620,7 @@ impl Reducer {
                     to: b,
                     duration_ms,
                 };
-                target = self.target_at(a, size).0;
+                target = self.dragged_target(a, b, size);
                 caption = swipe_caption(a, b);
             }
             p::RunnerCommand::TypeText { text: raw, .. } => {
@@ -677,6 +687,18 @@ impl Reducer {
                 .saturating_add(u32::try_from(drop).unwrap_or(u32::MAX));
             self.prune();
         }
+    }
+
+    /// The control a drag stays on, to be outlined; the trail shows the drag itself.
+    fn dragged_target(
+        &mut self,
+        from: ViewerPoint,
+        to: ViewerPoint,
+        size: ViewerSize,
+    ) -> Option<ViewerElement> {
+        let at = |v: ViewerPoint| v.is_finite().then(|| p::Point::new(v.x, v.y));
+        let touched = self.current.as_mut()?.dragged(at(from)?, at(to)?)?;
+        touched_element(touched, size, &mut self.labels)
     }
 
     /// What a touch at `point` lands on, to outline and name, and what the tree says about

@@ -60,12 +60,16 @@ public enum RemoteControllerError: Error, Sendable, Equatable, CustomStringConve
 ///   only once the phone was reached there.
 /// - **A phone that says nothing** is not taken for connected (the core's limits,
 ///   `remoteHeartbeat()`): a ping goes out regularly and the connection counts as lost after a
-///   few that brought no sign of life, or when the answer to a request does not come.
+///   few that brought no sign of life, or when the answer to a request does not come. It is
+///   asked at once when Jarvis comes back to the front here (`cameToFront()`).
 /// - **What this device asks for is confirmed or said not to be.** The phone answers in order,
 ///   so the answer to the ping sent with each request shows that it was read. A Stop is shown
 ///   as asked, then as confirmed or as not confirmed; a task the phone refused or did not
 ///   confirm comes back to the owner (`State.returnedTask`). Neither is sent again by itself:
 ///   the phone may have done it already, and the task could run twice.
+/// - **How its own task ended** reaches this device also when it was away: the phone tells it
+///   on the next connection, before the welcome, and again until it knows that it was heard.
+///   Shown once.
 /// - **What a permission showed goes with it**: the last progress, a question's words and its
 ///   buttons, the lines about them, the Live view's picture.
 /// - **Reconnects** are bounded: the attempt count starts again only after a connection
@@ -484,6 +488,8 @@ public final class RemoteControllerModel {
         let address: RemotePhoneAddress
         let connection: any RemoteConnection
         var authenticated = false
+        /// The phone said on this connection what this device may do.
+        var welcomed = false
         var subscribed = false
         var closing: Closing?
         /// Pings the phone has not answered, oldest first, each with what was asked right
@@ -503,6 +509,8 @@ public final class RemoteControllerModel {
     private var link: Link?
     private var generation = 0
     private var record: PairedPhone?
+    /// This device asked for a task after the end shown now: the next end is that task's.
+    private var askedSinceTheEnd = false
     /// The address the owner typed, until the phone was reached (then its address is stored).
     private var typedAddress: RemotePhoneAddress?
     /// Attempts since the phone was last reached. Only the first goes straight to where the
@@ -657,6 +665,22 @@ public final class RemoteControllerModel {
         connectNow()
     }
 
+    /// Jarvis is in front again on this device. iOS may have kept it still for hours, so the
+    /// phone is asked at once whether it is there, and one that could not be reached meanwhile
+    /// is tried again. Not after the owner's own Disconnect, nor when the phone did not accept
+    /// this device (`notAcceptedRetryDelayMs`) or removed it.
+    public func cameToFront() {
+        switch state.phase {
+        case .connected: try? ping(after: .other)
+        case .disconnected(let d):
+            switch d.reason {
+            case .connectionLost, .silent, .unreachable, .gaveUp: reconnect()
+            case .notAccepted, .refused, .pairingUnusable, .byOwner: break
+            }
+        case .notPaired, .pairing, .connecting: break
+        }
+    }
+
     /// Closes the connection; stays paired.
     public func disconnect() {
         retry?.cancel()
@@ -711,6 +735,7 @@ public final class RemoteControllerModel {
         case nil: break
         }
         try ask(.startTask(text: task), .task(task))
+        askedSinceTheEnd = true
         state.isSendingTask = true
         state.lastRefusal = nil
         state.returnedTask = nil
@@ -1306,6 +1331,7 @@ public final class RemoteControllerModel {
             state.permissions = nil
             resume()
         case .welcome(_, let permissions, let phoneName, let busy):
+            link?.welcomed = true
             resume()
             // The real phone says welcome only to a device its owner confirmed there, but a
             // fake phone that saw the code can say it at once: this is not proof that the
@@ -1385,12 +1411,18 @@ public final class RemoteControllerModel {
             // locked: the phone does not say which.
             if answered != requestId { note(.question, "The question is closed") }
         case .finished(let status, let summary):
-            state.activity = .ended(Ended(status: status, summary: summary))
+            // How this device's own task ended is told again on a new connection, before the
+            // welcome, until the phone knows that it was heard. Whether these are the phone's
+            // own words is not known then, so they count as such until the welcome.
+            let detail = link?.welcomed != true || state.permissions?.seeScreenText == true
+            let end = Ended(status: status, summary: summary)
+            let isNews = state.activity != .ended(end) || askedSinceTheEnd
+            askedSinceTheEnd = false
+            state.activity = .ended(end)
             state.question = nil
             state.progress = nil
             state.stop = nil
-            let detail = state.permissions?.seeScreenText == true
-            note(.outcome, "\(State.title(status)): \(summary)", general: detail ? State.title(status) : nil)
+            if isNews { note(.outcome, "\(State.title(status)): \(summary)", general: detail ? State.title(status) : nil) }
             if let task = link?.taken {
                 // Read, never said to have started, and over: the phone could not start it.
                 link?.taken = nil

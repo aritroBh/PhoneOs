@@ -11,6 +11,7 @@ import JarvisKit
 /// shows only what it sent and says what it does not share. Pushed from Remote control.
 struct ControllerView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var browser = RemotePhoneBrowser()
     @State private var host = ""
     @State private var port = ""
@@ -67,6 +68,15 @@ struct ControllerView: View {
         .onChange(of: state.isPaired) { _, paired in
             // After Forget the pairing card is back, and with it the list of phones.
             if paired { browser.stop() } else if !model.launch.playground { browser.start() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // iOS ends the search while Jarvis is away. The owner may also come back from
+            // Settings, where the local network was just allowed.
+            switch phase {
+            case .background: browser.stop()
+            case .active where !state.isPaired && !model.launch.playground: browser.start()
+            default: break
+            }
         }
         .onChange(of: state.returnedTask) { _, _ in takeBackTask() }
         .onChange(of: state.offersNewAddress, initial: true) { _, offered in

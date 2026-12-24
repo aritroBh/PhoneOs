@@ -46,6 +46,7 @@ fn viewer_config() -> CoreViewerConfig {
             name: "Settings".to_owned(),
         }],
         own_apps: vec![],
+        rules: None,
     }
 }
 
