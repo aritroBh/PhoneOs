@@ -141,7 +141,9 @@ public final class TappedModel: ModelProvider {
     public func generate(_ request: ModelRequest) async throws -> String {
         onPrompt(request)
         let reply = try await inner.generate(request)
-        onReply(reply)
+        // Nobody waits any more (the deadline passed, the phone locked, the task was stopped):
+        // the driver drops this answer, so nobody is shown it as the model's choice either.
+        if !Task.isCancelled { onReply(reply) }
         return reply
     }
 }

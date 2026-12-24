@@ -24,6 +24,10 @@ pub struct VoiceSettings {
     /// the owner's words (`TaskOrigin::Phone`). On by default. Off, a push-to-talk request
     /// starts without a touch, as `TaskOrigin::Voice`.
     pub confirm_push_to_talk: bool,
+    /// With the wake phrase on: keep listening for it while other apps are used
+    /// ([`AppScene::Background`]). Off by default. Never while the phone is locked or the
+    /// audio session is interrupted.
+    pub listen_in_background: bool,
 }
 
 impl Default for VoiceSettings {
@@ -32,6 +36,7 @@ impl Default for VoiceSettings {
             wake_word: false,
             speak_answers: SpeakAnswers::Never,
             confirm_push_to_talk: true,
+            listen_in_background: false,
         }
     }
 }
@@ -69,10 +74,10 @@ pub enum TaskEvent {
 /// One input to [`crate::VoiceSession::step`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VoiceEvent {
-    /// A dedicated wake-word engine heard the phrase (no text). The first implementation
-    /// reads the wake phrase from the foreground recogniser's transcripts instead, which
-    /// arrive as [`Self::PartialTranscript`]/[`Self::FinalTranscript`] while the wake word
-    /// is armed.
+    /// The wake-word engine (`jarvis-wake`) heard the phrase; it has no text. The recogniser
+    /// is started for the words that follow. Where the recogniser itself is the wake word,
+    /// its transcripts arrive as [`Self::PartialTranscript`]/[`Self::FinalTranscript`] while
+    /// the wake word is armed instead.
     WakeDetected,
     /// The mic button: pressed starts listening, released ends the request.
     PushToTalk {
@@ -121,8 +126,8 @@ pub enum VoiceEvent {
     },
     /// Jarvis came to the front or left it: `true` is [`AppScene::Active`], `false`
     /// [`AppScene::Background`] (a shell that knows the covered state sends
-    /// [`Self::SceneChanged`]). The foreground recogniser (and so the first wake-word
-    /// implementation) runs only while Jarvis is not in the background.
+    /// [`Self::SceneChanged`]). In the background Jarvis listens only with
+    /// [`VoiceSettings::listen_in_background`].
     ForegroundChanged {
         /// In front now.
         active: bool,
@@ -165,7 +170,9 @@ pub enum AppScene {
     /// a confirmation does not start, and no answer is read. A push-to-talk exchange already
     /// open goes on to its row.
     Inactive,
-    /// In the background: nothing listens.
+    /// In the background: nothing listens, unless the owner's setting
+    /// [`VoiceSettings::listen_in_background`] says otherwise. Then the wake phrase, its
+    /// request and the stop words work as in front; no answer is read.
     Background,
 }
 

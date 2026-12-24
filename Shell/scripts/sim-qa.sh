@@ -4,6 +4,7 @@
 #   scripts/sim-qa.sh [--only-testing ID]... [--skip-testing ID]... [--skip-bootstrap]
 #                     [--sign-in-probes] [--device NAME] [--out DIR]
 #                     [--build-only | --skip-build] [--time-limits DEFAULT MAX]
+#                     [--no-diagnostics]
 #
 #   --only-testing ID   run only this test (repeatable), e.g. JarvisUITests/SomeTests/testFoo
 #   --skip-testing ID   leave this test or class out (repeatable). CI splits the suites over
@@ -21,6 +22,8 @@
 #   --time-limits DEFAULT MAX
 #                       seconds a test may take when it does not say, and at most
 #                       (default: 180 480)
+#   --no-diagnostics    after a failed test collect no system logs (up to 3 minutes): for runs in
+#                       which a failed test is a result, not a fault (real-model-qa.sh)
 #
 # Steps: tool check, bootstrap, xcodegen, pick + boot a simulator, build-for-testing,
 # test-without-building, then ALWAYS export attachments, test summary and logs into the
@@ -44,6 +47,7 @@ build_only=0
 skip_build=0
 time_default=180
 time_max=480
+diagnostics=1
 
 die() { echo "sim-qa: $*" >&2; exit 2; }
 log() { echo "sim-qa: $*" >&2; }
@@ -64,7 +68,8 @@ while [ "$#" -gt 0 ]; do
     --skip-build) skip_build=1; skip_bootstrap=1; shift ;;
     --time-limits) [ "$#" -ge 3 ] || die "--time-limits needs two numbers of seconds"
                    time_default="$2"; time_max="$3"; shift 3 ;;
-    -h|--help) sed -n '2,29p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --no-diagnostics) diagnostics=0; shift ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
@@ -392,7 +397,7 @@ xcrun simctl io "$udid" screenshot "$qa/final-screen.png" >/dev/null 2>&1 || tru
 # began and the errors and faults the app, the test runner and the test daemon logged. (A
 # run ended with "Test crashed with signal term" and nothing in the artifact said which
 # process went first or why.) Text only, best effort, bounded in time and size.
-if [ "$test_rc" -ne 0 ]; then
+if [ "$test_rc" -ne 0 ] && [ "$diagnostics" -eq 1 ]; then
   group "diagnostics after a failed run"
   mkdir -p "$qa/diagnostics"
   find "$HOME/Library/Logs/DiagnosticReports" -type f \( -name "*.ips" -o -name "*.crash" \) \

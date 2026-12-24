@@ -39,6 +39,15 @@ private final class CountingPhone: PhoneRunner {
 @Suite("After a restart: nothing goes on by itself, and the history says what happened", .timeLimit(.minutes(1)))
 @MainActor
 struct RestartTests {
+    /// How many steps the file of the running task tells of.
+    private func stepsOnFile(_ h: AppHarness) -> Int {
+        let running = h.coordinator.paths.running
+        // Not the second file of a save that is still going on.
+        let files = (try? FileManager.default.contentsOfDirectory(at: running, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+        let steps = files.compactMap { try? JSONValue(parsing: Data(contentsOf: $0))["steps"]?.numberValue }
+        return Int(steps.max() ?? 0)
+    }
+
     @Test("killed in the middle of a task, at a question: one \"interrupted\" entry with what was asked and how far it got; no command, no question")
     func taskInterrupted() async throws {
         // The delete confirmation stays open: the task is in the middle.
@@ -46,6 +55,8 @@ struct RestartTests {
         defer { h.cleanUp() }
         guard case .success(let task) = h.center.start("Delete my account") else { Issue.record("refused"); return }
         try await eventually("the delete question") { h.owner.confirmCategories.contains(.delete) }
+        // The question can be up a moment before the task's file tells of the step.
+        try await eventually("the step on file") { stepsOnFile(h) > 0 }
         h.kill()
         _ = try await value(of: task, "the killed task")
         #expect(TaskHistoryStore(fileURL: h.coordinator.paths.history).read() == .missing, "the dead process wrote its history")
