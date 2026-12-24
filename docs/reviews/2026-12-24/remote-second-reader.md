@@ -9,7 +9,7 @@ Somebody who did not write `remote.md` ran or traced each of its findings and lo
 | REM-15 | medium | A device that was away when its own task ended is never told how it ended | reported |
 | REM-16 | low | After Forget the list of phones stays empty until the screen is opened again | reported |
 | REM-17 | low | A device that reconnects during task B shows the app and screen text of task A | reported |
-| REM-18 | low | Every refusal by the phone loses the typed text, not only the too long one | reported |
+| REM-18 | low | Every refusal by the phone loses the typed text, not only the too long one | in work (screens), as UI-24 |
 | REM-19 | low | A second tap on Approve says the phone refused, although the first answer was accepted | reported |
 | REM-20 | medium | A task from a device that starts while a sheet is open on the phone may be invisible there (depends on SwiftUI) | reported |
 | REM-21 | low | After a failed Keychain write every later start from any device is refused as busy (very rare) | reported |

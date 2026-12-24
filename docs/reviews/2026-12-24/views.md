@@ -5,24 +5,24 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | UI-1 | high | Every refresh parses the whole memory once per finished task and per learned flow, on the main thread: the app freezes for seconds, and longer with every week of use | fixed in `c6d4917`, as APP-2 |
-| UI-2 | high | A second tap on Stop starts the task again: Run again appears under the finger | in work (screens) |
-| UI-3 | medium | On the controller, Approve answers whatever question is current when the tap lands, so a second question can be approved unread | in work (screens) |
-| UI-4 | medium | A run that starts while a sheet is open is invisible: no run view, no question, no Stop | reported |
-| UI-5 | medium | The owner's correction of a heard request is silently replaced by the misheard words after leaving Ask | in work (screens) |
-| UI-6 | medium | A swipe down closes the skill and workflow editors and throws away everything typed | in work (screens) |
-| UI-7 | medium | Try one on Ask offers a finished workflow's name, and a tap runs the name as a plain task | in work (screens), as APP-6 |
-| UI-8 | medium | Changing the skill of a workflow step keeps the old skill's values out of sight, and the step then always fails | in work (screens) |
-| UI-9 | low | Ask empties the text field before the start is accepted, so the request is lost when nothing starts | the refused start fixed in `c3a41f8`, as APP-9; the cancelled sheet in work (screens) |
-| UI-10 | low | Start on the heard-request row stays enabled above the 300-character limit and then throws the text away | in work (screens) |
-| UI-11 | low | Tasks of a workflow that was cut off by the app's end appear nowhere in Activity | in work (screens) |
-| UI-12 | low | The run view does not say that a paired device asked, and its Run again turns the device's words into the owner's | in work (screens), as APP-11 |
+| UI-2 | high | A second tap on Stop starts the task again: Run again appears under the finger | fixed in `829eefd` |
+| UI-3 | medium | On the controller, Approve answers whatever question is current when the tap lands, so a second question can be approved unread | fixed in `829eefd` |
+| UI-4 | medium | A run that starts while a sheet is open is invisible: no run view, no question, no Stop | in work (screens) |
+| UI-5 | medium | The owner's correction of a heard request is silently replaced by the misheard words after leaving Ask | fixed in `829eefd` |
+| UI-6 | medium | A swipe down closes the skill and workflow editors and throws away everything typed | fixed in `829eefd` |
+| UI-7 | medium | Try one on Ask offers a finished workflow's name, and a tap runs the name as a plain task | fixed in `829eefd`, as APP-6 |
+| UI-8 | medium | Changing the skill of a workflow step keeps the old skill's values out of sight, and the step then always fails | fixed in `829eefd` |
+| UI-9 | low | Ask empties the text field before the start is accepted, so the request is lost when nothing starts | fixed in `c3a41f8` (the refused start, as APP-9) and `829eefd` (the closed sheet) |
+| UI-10 | low | Start on the heard-request row stays enabled above the 300-character limit and then throws the text away | fixed in `829eefd` |
+| UI-11 | low | Tasks of a workflow that was cut off by the app's end appear nowhere in Activity | fixed in `829eefd` |
+| UI-12 | low | The run view does not say that a paired device asked, and its Run again turns the device's words into the owner's | fixed in `829eefd`, as APP-11 |
 | UI-13 | low | The result card promises 'Saved as a learned flow' for runs that are never learned | fixed in `c3a41f8`, as APP-8 |
 | UI-14 | low | A workflow that starts while a finished run's result is still open is shown as a plain run with New task and Run again | in work (recovery), as APP-3 |
-| UI-15 | low | The workflow's yes/no sheet has one fixed height and no scrolling: a long question hides its beginning and then its buttons | in work (screens) |
-| UI-16 | low | Run now on a skill's page does nothing and says nothing when the start is refused | in work (screens) |
-| UI-17 | low | After Forget on the controller screen the list of phones on this Wi-Fi stays empty until the screen is opened again | in work (screens) |
-| UI-18 | low | An unused pairing code that ran out is reported as Done when another device is already paired | in work (screens) |
-| UI-19 | low | The connection tiles keep saying Connected about the old server after the runner kind or a URL was changed | in work (screens) |
+| UI-15 | low | The workflow's yes/no sheet has one fixed height and no scrolling: a long question hides its beginning and then its buttons | fixed in `829eefd` |
+| UI-16 | low | Run now on a skill's page does nothing and says nothing when the start is refused | fixed in `829eefd` |
+| UI-17 | low | After Forget on the controller screen the list of phones on this Wi-Fi stays empty until the screen is opened again | fixed in `829eefd` |
+| UI-18 | low | An unused pairing code that ran out is reported as Done when another device is already paired | fixed in `829eefd` |
+| UI-19 | low | The connection tiles keep saying Connected about the old server after the runner kind or a URL was changed | fixed in `829eefd` |
 
 ## UI-1. Every refresh parses the whole memory once per finished task and per learned flow, on the main thread: the app freezes for seconds, and longer with every week of use
 
