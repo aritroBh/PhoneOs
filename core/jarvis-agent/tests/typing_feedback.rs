@@ -205,3 +205,19 @@ fn a_text_the_field_already_holds_is_not_typed_again() {
     let r = go(phone(), &[&search(11), &more, r#"{"action":"done"}"#]);
     assert_eq!(typed(&r), 2, "{:?}", r.acts);
 }
+
+/// A model that typed without Return and then wants Return repeats the step with `submit`. The
+/// text would stand there twice; it is told how to enter it instead.
+#[test]
+fn a_typed_text_that_is_not_entered_yet_can_still_be() {
+    let now = index_of(&mail((true, "Nadia")), "Search");
+    let typed_only = search(11).replace("true", "false");
+    let r = go(
+        phone(),
+        &[&typed_only, &search(now), r#"{"action":"done"}"#],
+    );
+    assert_eq!(typed(&r), 1, "{:?}", r.acts);
+    let u = r.last_user();
+    let said = "to press Return, clear the field and type it again with submit:true";
+    assert!(u.contains(said), "{u}");
+}

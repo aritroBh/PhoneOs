@@ -2922,10 +2922,9 @@ impl Session {
 
     /// Whether the typing of `pending` may go to the focused field of the current screen:
     /// its target (a `type`'s or `clear`'s element) is the same control as planned (the same
-    /// identity and raw node, see [`Self::follow_field`]), and no other text input has focus. A
-    /// screen that
-    /// shows no focused input at all (focus not readable) does not refuse: the runner's own
-    /// typing check and the typed-text check after typing stay.
+    /// identity and raw node, see [`Self::follow_field`]), and no other text input has focus.
+    /// A screen that shows no focused input at all (focus not readable) does not refuse: the
+    /// runner's own typing check and the typed-text check after typing stay.
     fn focus_holds(&self, pending: &Pending) -> bool {
         let Some(i) = typed_into(&pending.gate) else {
             return true;
@@ -4263,7 +4262,14 @@ impl Session {
         // stays refused for its own reason.
         if let Action::Type { element, text, .. } = &executed {
             if already_typed(screen, *element, text) {
-                return Err(Reject::NotDone(prompt::RESULT_ALREADY_TYPED.to_owned()));
+                // While the keyboard is up the text may only wait for its Return.
+                let enter = matches!(normalized, Action::Type { submit: true, .. });
+                let said = if enter && screen.keyboard_visible {
+                    prompt::RESULT_TYPED_NOT_ENTERED
+                } else {
+                    prompt::RESULT_ALREADY_TYPED
+                };
+                return Err(Reject::NotDone(said.to_owned()));
             }
         }
         let described = describe(&normalized, &self.current.safe);
@@ -4273,7 +4279,7 @@ impl Session {
                 return Ok(Prepared::Ask {
                     question: clean(question, 300),
                     described,
-                });
+                })
             }
             // Twenty-third review (R23): a look is gated under Rule T like any input (below);
             // it sends nothing to act, so its plan is empty.

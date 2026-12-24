@@ -416,6 +416,10 @@ pub(crate) const RESULT_NO_ANSWER: &str =
 /// History result: the field already holds exactly the text to type.
 pub(crate) const RESULT_ALREADY_TYPED: &str =
     "not done: the field already holds exactly this text; go on with the result you need or the button that sends or saves it";
+/// The same for a step that wants Return pressed too: a model that typed first and enters the
+/// text in a second step has no other way to press it.
+pub(crate) const RESULT_TYPED_NOT_ENTERED: &str =
+    "not done: the field already holds exactly this text; to press Return, clear the field and type it again with submit:true";
 
 /// Stale-screen guard: the note for the next request when a fresh look before acting
 /// showed that the screen changed after the model chose its action (`why`: a fixed phrase,
