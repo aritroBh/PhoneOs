@@ -573,6 +573,7 @@ dependencies = [
  "jarvis-testkit",
  "jarvis-viewer",
  "jarvis-voice",
+ "jarvis-wake",
  "libfuzzer-sys",
  "serde",
  "serde_json",

@@ -12,4 +12,5 @@ pub mod session;
 pub mod stored;
 pub mod viewer;
 pub mod voice;
+pub mod wake;
 pub mod words;

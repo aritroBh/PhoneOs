@@ -33,6 +33,7 @@ pub const CHECKS: &[Check] = &[
     ("runner", checks::runner::check),
     ("viewer", checks::viewer::check),
     ("voice", checks::voice::check),
+    ("wake", checks::wake::check),
     ("words", checks::words::check),
     ("gate", checks::gate::check),
     ("session", checks::session::check),
