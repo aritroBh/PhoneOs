@@ -35,7 +35,7 @@ Also once, with the runner running:
 
 - Hold both volume buttons while a task runs. Everything must stop. Jarvis should say "Stopped by iOS" under Apps > Runner and model, and the runner's screen "iOS has stopped the runner". What do they say?
 - From a second device on the same Wi-Fi: `nc -vz <the iPhone's address> 47831`. It must be refused (the runner listens on the iPhone itself only).
-- After a run with `--through-xcode`: `grep -rl JARVIS_RUNNER_KEY Shell/build/iphone`. It must find nothing (the key must not be in Xcode's records).
+- After a run with `--through-xcode`: `find Shell/build/iphone -name '*.xcresult'`. It must find nothing: Xcode's records hold the key Jarvis was started with and every text that was typed, so the script deletes them.
 
 ## Pass / fail
 

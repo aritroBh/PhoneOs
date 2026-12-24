@@ -404,6 +404,12 @@ the wireframe ("Outline of the screen" / "Outline, less certain") or "No picture
 of this screen". Nothing of it reaches the encoded timeline, the history or a paired device
 (tested in `ApprovalPreviewTests`).
 
+The sheet comes up over the run view, with Approve where a finger on its way to Stop lands. So
+Approve can be used only 0.7 s after it appeared (`strayTapGuard`, `Theme.strayTapWait`), and
+Decline at once. The same holds for Yes to a workflow's question, and for New task and Run
+again, which take Stop's place when a run ends. On a device that controls another phone a
+question can be answered after `RemoteControllerModel.timeToRead`.
+
 ## SessionDriver
 
 `SessionDriver` is an actor. `init(config:task:memoryJSON:dependencies:configuration:)`
@@ -575,10 +581,15 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   Increase Contrast, and checks what is on each: Xcode's accessibility audit and the rules in
   `ScreenChecks` (a name, 44 points, nothing past the edge or on top of something else).
   Launch arguments put the app into states that are hard to reach (`GalleryStates`). The
-  `gallery` workflow runs it on a large iPhone with iOS 27 and on an iPhone SE with iOS 26
-  whenever something on the screens can have changed. Its artifact `gallery-<run>-large` or
-  `-small` holds `contact-sheet.html` (all pictures on one page, opens anywhere),
-  `gallery/<screen>.<page>.<look>.png` and `gallery-checks.txt`.
+  `ios27` workflow runs it on a large iPhone with iOS 27 (artifact `gallery-<run>-large`), the
+  `gallery` workflow at the normal text size on an iPhone SE with iOS 26 (`gallery-<run>-small`).
+  Each artifact holds `contact-sheet.html` (all pictures on one page, opens anywhere),
+  `gallery/<screen>.<page>.<look>.png`, `gallery-checks.txt` and `gallery-reading.txt` (what
+  VoiceOver says on each screen, in its order).
+- What the screens do when a finger is quick or slips (a second tap on Stop, a swipe on a form):
+  `ScreenBehaviourUITests`. What they show and when a control can be used is decided in JarvisKit
+  where possible (`ActivityList`, `AskSuggestion`, `AskDesk`, `TranscriptDraft`, `LiveRun`) and
+  tested in `ScreenDecisionTests` and `ListsForScreensTests`.
 - Colours, their contrast and the text sizes: `Palette` (JarvisKit; `PaletteTests` computes
   4.5:1 for text and 3:1 for icons and edges) and `Theme` (text styles only, so all text
   follows the phone's setting). The app icon is drawn by `design/icon.py`.
