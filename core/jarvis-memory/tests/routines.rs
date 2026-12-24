@@ -95,6 +95,47 @@ fn an_end_follows_the_message_and_nothing_else() {
     assert_eq!(at_the_end(&flow, "on my way", &asks), LOOKS_DIFFERENT);
 }
 
+/// The same message stood in the chat already when the routine was learned ("running late"
+/// from yesterday): another one is typed and sent all the same, and its own text in the chat
+/// is what was wanted, not news.
+#[test]
+fn a_message_sent_before_does_not_bind_the_next_one() {
+    let before = sent("running late", &[]);
+    let mut end = sent("running late", &["running late"]);
+    end.elements.last_mut().unwrap().frame.y = 430.0;
+    let mut rec = Recorder::new("text mom running late");
+    for (action, target) in [
+        (
+            Action::Type {
+                element: Some(2),
+                text: "running late".into(),
+                submit: false,
+            },
+            2,
+        ),
+        (Action::Tap { element: 3 }, 3),
+    ] {
+        rec.record(RecordedStep {
+            action,
+            element: before.get(target),
+            screen: &before,
+        });
+    }
+    rec.ended_on(&Look::plain(&end), "Sent");
+    let flow = rec.finish(true, 1).unwrap();
+    let mut r = Replayer::new(flow, Bindings::from([(1, "on my way".to_owned())]));
+    let empty = thread();
+    assert!(matches!(r.next(&empty), Next::Action(Action::Type { .. })));
+    r.done_on(&Look::plain(&empty));
+    // Typed, but it cannot be seen: not sent.
+    assert!(matches!(r.next(&empty), Next::Diverged { .. }));
+    let mut typed = empty.clone();
+    typed.elements[1].value = Some("on my way".into());
+    assert!(matches!(r.next(&typed), Next::Action(Action::Tap { .. })));
+    r.done_on(&Look::plain(&typed));
+    assert_eq!(r.next(&sent("on my way", &[])), Next::Complete);
+}
+
 /// The model said that another end was right too: from then on both are, until something
 /// third appears.
 #[test]

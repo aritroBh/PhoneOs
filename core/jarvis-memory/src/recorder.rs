@@ -27,7 +27,8 @@ use crate::flow::{
 };
 use crate::intent::{find_span, intent_key, literal_count, match_slotted, slotted_key, MAX_SLOTS};
 use crate::look::{
-    named, number_appeared, texts_of, End, Last, Look, Mark, Named, Own, Seen, Sight,
+    is_no_choice, is_only_one_called_so, named, number_appeared, texts_of, End, Last, Look, Mark,
+    Named, Own, Seen, Sight,
 };
 use crate::private::{holds_value, is_private};
 use crate::profile::placeholder_key;
@@ -357,19 +358,13 @@ impl Recorder {
         let context = self.request.context();
         Some(Flow {
             id: flow_id_under(&key, &app, context),
-            app_bundle_id: app,
-            intent_key: key,
             request: self.request.shown(&shown),
             context,
             takes,
             asks,
-            steps,
             end,
-            successes: 1,
-            failures: 0,
-            misses: 0,
             last_used_ms: stamp,
-            retired: false,
+            ..Flow::new(key, app, steps)
         })
     }
 
@@ -510,7 +505,10 @@ impl Plan<'_> {
             let words = tokens(text);
             words.iter().any(|w| names_controls(w)) && request.knows_all(&words)
         };
-        let named = target.map_or(Named::No, |e| named(e, is_owners));
+        let named = target.map_or(Named::No, |e| match named(e, is_owners) {
+            Named::No if is_only_one_called_so(&step.look, e, self.own) => Named::Head,
+            named => named,
+        });
         if let Some(e) = target {
             self.is_one_choice(step, e, named)?;
         }
@@ -594,6 +592,8 @@ impl Plan<'_> {
                             None => FlowText::Literal { text: text.clone() },
                         }
                     }
+                    // White space ("a new line first") says nothing the model made up.
+                    _ if text.trim().is_empty() => FlowText::Literal { text: text.clone() },
                     _ => return Err(Why::Written),
                 };
                 FlowAction::Type {
@@ -633,8 +633,11 @@ impl Plan<'_> {
         if texts[0].trim().is_empty() {
             return Err(Why::Unnamed);
         }
-        // A number the owner did not say ("Wednesday, December 23") was chosen for a reason
-        // that is not written anywhere.
+        // A number the owner did not say ("Wednesday, December 23") was chosen among others
+        // like it for a reason that is not written anywhere.
+        if is_no_choice(&step.look, e) {
+            return Ok(());
+        }
         let own_numbers: BTreeSet<String> = self
             .recorder
             .request

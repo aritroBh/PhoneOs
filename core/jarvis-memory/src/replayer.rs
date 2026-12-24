@@ -10,6 +10,7 @@
 //! Emitted actions use the element numbers of the look they are given, and pass through the
 //! same gate as the model's.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use jarvis_proto::{Action, CompactScreen, Element};
@@ -243,6 +244,20 @@ impl Replayer {
             .all(|s| !s.action.acts_on_screen())
     }
 
+    /// The slots whose value the steps so far have typed.
+    fn typed(&self) -> BTreeSet<u32> {
+        let steps = self.flow.steps.iter().take(self.pos);
+        steps
+            .filter_map(|s| match &s.action {
+                FlowAction::Type {
+                    text: FlowText::Slot { slot },
+                    ..
+                } => Some(*slot),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn at_the_end(&self, look: &Look) -> Result<(), Divergence> {
         let end = self.flow.end.as_ref().ok_or(Divergence::EndUnknown)?;
         let last = self
@@ -345,7 +360,7 @@ impl Replayer {
                 return Err(Divergence::PageChanged);
             }
             target = self.target(step, seen, look)?;
-            if !seen.page.shows_the_same(look, &self.own) {
+            if !seen.page.shows_the_same(look, &self.own, &self.typed()) {
                 return Err(Divergence::PageChanged);
             }
         }

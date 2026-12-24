@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::flow::{fnv1a64, Bindings};
 use crate::request::is_content;
-use crate::words::{has_number, holds, numbers, tokens};
+use crate::words::{has_number, holds, mentions, numbers, tokens};
 
 /// Numbers of this many digits are not even hashed (one-time codes have four or more).
 const LONG_NUMBER: usize = 4;
@@ -309,7 +309,7 @@ impl Own {
             .collect();
         self.words
             .iter()
-            .filter(move |(_, w)| here.contains(w))
+            .filter(move |(_, w)| mentions(&here, w))
             .map(|(at, _)| *at)
     }
 
@@ -348,7 +348,12 @@ impl Own {
             .chain(self.numbers.iter().map(|(at, _)| *at))
     }
 
-    /// The slots whose value is one number.
+    /// The slots that have a value in this run.
+    fn slots(&self) -> impl Iterator<Item = u32> + '_ {
+        self.values.iter().map(|(slot, _)| *slot)
+    }
+
+    /// Whether the value of `slot` is one number.
     fn is_number(&self, slot: u32) -> bool {
         self.values
             .iter()
@@ -507,10 +512,11 @@ impl Sight {
         self.front == look.around.front && same_title && same_heading
     }
 
-    /// Whether `look` shows of the request what the page showed then: every word and value,
-    /// and exactly the same of its numbers (one that is there now and was not says that what
-    /// the step was to bring about is there already).
-    pub(crate) fn shows_the_same(&self, look: &Look, own: &Own) -> bool {
+    /// Whether `look` shows of the request what the page showed then: every word, every value
+    /// that is `typed` by now, and exactly the same of its numbers (one that is there now
+    /// and was not says that what the step was to bring about is there already). A value that
+    /// stood there before it was typed ("running late" from yesterday) was there by chance.
+    pub(crate) fn shows_the_same(&self, look: &Look, own: &Own, typed: &BTreeSet<u32>) -> bool {
         let now = Shown::on(look, own);
         let numbers: BTreeSet<u16> = self.numbers.iter().copied().collect();
         let new_number = now
@@ -518,7 +524,10 @@ impl Sight {
             .iter()
             .any(|v| own.is_number(*v) && !self.values.contains(v));
         self.words.iter().all(|w| now.words.contains(w))
-            && self.values.iter().all(|v| now.values.contains(v))
+            && self
+                .values
+                .iter()
+                .all(|v| now.values.contains(v) || !typed.contains(v))
             && now.numbers == numbers
             && !new_number
     }
@@ -566,9 +575,10 @@ pub struct Mark {
     #[serde(default, skip_serializing_if = "is_false")]
     opens: bool,
     /// Its place among the controls like it, when the request does not name it: then the
-    /// place may be what it was chosen by ("the one at the top" in any language).
+    /// place may be what it was chosen by ("the one at the top" in any language), or that
+    /// there was no other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    rank: Option<u16>,
+    place: Option<Place>,
     /// How many other controls held as much of the request as it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rivals: Option<u16>,
@@ -670,54 +680,82 @@ fn alike(a: &Element, b: &Element) -> bool {
         && (near(a.frame.x, b.frame.x) || near(a.frame.height, b.frame.height))
 }
 
-/// The place of `target` among the controls like it, when there are any.
-fn rank(look: &Look, target: &Element) -> Option<u16> {
-    let fixed = target.role.is_text_input()
-        || matches!(
-            target.role,
-            Role::Switch | Role::Slider | Role::Picker | Role::Tab
-        )
-        || look.around.bars.binary_search(&target.index).is_ok();
-    if fixed {
+/// Where a control stands among the controls like it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Place {
+    /// There is none like it.
+    Alone,
+    /// So many of them stand before it.
+    Among(u16),
+}
+
+/// How many controls like `target` stand before it, and how many there are.
+fn others_like(look: &Look, target: &Element) -> (u16, u16) {
+    let count = |before: bool| {
+        let n = look
+            .screen
+            .elements
+            .iter()
+            .filter(|e| e.index != target.index && alike(e, target))
+            .filter(|e| !before || e.index < target.index)
+            .count();
+        u16::try_from(n).unwrap_or(u16::MAX)
+    };
+    (count(true), count(false))
+}
+
+/// Whether a control belongs to the page itself and is not one of its contents.
+fn is_fixed(look: &Look, e: &Element) -> bool {
+    e.role == Role::Tab || look.around.bars.binary_search(&e.index).is_ok()
+}
+
+/// Whether nothing on the page is like `e`: then it was not chosen among several.
+pub(crate) fn is_no_choice(look: &Look, e: &Element) -> bool {
+    is_fixed(look, e) || others_like(look, e).1 == 0
+}
+
+/// The place of `target` among the controls like it, where that may say something. Which of
+/// several switches or fields is meant is said by their names, not by their order.
+fn place_of(look: &Look, target: &Element) -> Option<Place> {
+    if is_fixed(look, target) || target.role.is_text_input() {
         return None;
     }
-    let (mut before, mut others) = (0u16, 0u16);
-    for e in &look.screen.elements {
-        if e.index == target.index || !alike(e, target) {
-            continue;
-        }
-        others = others.saturating_add(1);
-        if e.index < target.index {
-            before = before.saturating_add(1);
-        }
+    let by_name = matches!(target.role, Role::Switch | Role::Slider | Role::Picker);
+    match others_like(look, target) {
+        (_, 0) => Some(Place::Alone),
+        _ if by_name => None,
+        (before, _) => Some(Place::Among(before)),
     }
-    (others > 0).then_some(before)
+}
+
+/// Whether the first part of the name of `e` holds something of the request ("Sam Carter, See
+/// you!, 9:41" for "tell Sam ...") and no other control's does.
+pub(crate) fn is_only_one_called_so(look: &Look, e: &Element, own: &Own) -> bool {
+    head_of(name_of(e)).is_some_and(|h| !own.said_by(h).is_empty())
+        && rivals(look, e, own, true) == Some(0)
 }
 
 /// How many controls of the kind of `target` hold everything of the request that it holds;
-/// `None` when it holds nothing of it. Where the first part of its name holds all of that
-/// (the sender of a mail), only the first parts are compared: a mail that mentions Anna is
-/// not from her.
-fn rivals(look: &Look, target: &Element, own: &Own) -> Option<u16> {
-    let whole = |e: &Element| format!("{} {}", name_of(e), look.row(e));
-    let said = own.said_by(&whole(target));
-    if said.is_empty() {
+/// `None` when it holds nothing of it. With `by_head`, and where the first part of its name
+/// holds all of that (the sender of a mail), only the first parts are compared: a mail that
+/// mentions Anna is not from her, and that Sam's last message repeats the request does not
+/// make him another Sam.
+fn rivals(look: &Look, target: &Element, own: &Own, by_head: bool) -> Option<u16> {
+    let whole = |e: &Element| own.said_by(&format!("{} {}", name_of(e), look.row(e)));
+    let first = |e: &Element| own.said_by(head_of(name_of(e)).unwrap_or(name_of(e)));
+    let by_head = by_head || (head_of(name_of(target)).is_some() && first(target) == whole(target));
+    let said = |e: &Element| if by_head { first(e) } else { whole(e) };
+    let its = said(target);
+    if its.is_empty() {
         return None;
     }
-    let by_head = head_of(name_of(target)).is_some_and(|h| own.said_by(h) == said);
-    let holds_all = |e: &Element| {
-        let text = if by_head {
-            head_of(name_of(e)).unwrap_or(name_of(e)).to_owned()
-        } else {
-            whole(e)
-        };
-        said.is_subset(&own.said_by(&text))
-    };
     let n = look
         .screen
         .elements
         .iter()
-        .filter(|e| e.index != target.index && e.role == target.role && holds_all(e))
+        .filter(|e| e.index != target.index && e.role == target.role)
+        .filter(|e| its.is_subset(&said(e)))
         .count();
     Some(u16::try_from(n).unwrap_or(u16::MAX))
 }
@@ -747,13 +785,13 @@ impl Mark {
     ) -> Self {
         let row = look.row(target);
         let opens = after.is_some_and(|a| look.left_for(a));
+        let head = head_of(name_of(target))
+            .filter(|_| opens && named != Named::No)
+            .filter(|h| named == Named::Head || !own.said_by(h).is_empty())
+            .map(|h| hash_words(&own.kept(h)));
         Self {
             name: hash_words(&own.kept(name_of(target))),
             row: (!row.trim().is_empty()).then(|| hash_words(&own.kept(row))),
-            head: head_of(name_of(target))
-                .filter(|_| opens && named != Named::No)
-                .filter(|h| named == Named::Head || !own.said_by(h).is_empty())
-                .map(|h| hash_words(&own.kept(h))),
             state: state(target, opens, own),
             empty: target.role.is_text_input().then(|| is_empty_field(target)),
             beside: after
@@ -761,12 +799,9 @@ impl Mark {
                 .map(|a| changed_beside(look, a, target, own))
                 .unwrap_or_default(),
             opens,
-            rank: if named == Named::No {
-                rank(look, target)
-            } else {
-                None
-            },
-            rivals: rivals(look, target, own),
+            place: place_of(look, target).filter(|_| named == Named::No),
+            rivals: rivals(look, target, own, head.is_some()),
+            head,
         }
     }
 
@@ -864,9 +899,9 @@ impl Mark {
     /// its old place where the place may have been the reason, and no more controls than
     /// then answer to the request's words.
     pub(crate) fn still_the_one(&self, look: &Look, e: &Element, own: &Own) -> bool {
-        let rivals = rivals(look, e, own);
+        let rivals = rivals(look, e, own, self.head.is_some());
         !look.is_twin(e)
-            && self.rank.is_none_or(|r| rank(look, e) == Some(r))
+            && self.place.is_none_or(|p| place_of(look, e) == Some(p))
             && rivals.unwrap_or(0) <= self.rivals.unwrap_or(0)
     }
 }
@@ -1069,7 +1104,7 @@ impl End {
     pub(crate) fn is_the_page(&self, look: &Look, own: &Own) -> bool {
         self.app == look.screen.app_bundle_id
             && self.page.is_page(look, own)
-            && self.page.shows_the_same(look, own)
+            && self.page.shows_the_same(look, own, &own.slots().collect())
     }
 
     /// Whether `look` is this end: the page, the last control in the same state, no button
@@ -1086,8 +1121,14 @@ impl End {
         {
             return false;
         }
+        // What was typed from the request and now stands on the page is what was wanted.
+        let wanted: BTreeSet<u32> = own
+            .slots()
+            .map(|slot| short_hash("", &[format!("{{{slot}}}")]))
+            .collect();
         let new_texts: Vec<u32> = messages(look, own)
             .difference(&messages(last.before, own))
+            .filter(|t| !wanted.contains(t))
             .copied()
             .collect();
         let now = controls(look, own);

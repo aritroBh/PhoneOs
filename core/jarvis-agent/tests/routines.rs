@@ -555,6 +555,158 @@ fn an_ordinary_message_is_sent_again_without_the_model() {
     assert_eq!(r.confirms.len(), 1, "the send is asked as always");
 }
 
+/// Messages: the list of chats, and one of them open.
+#[derive(Clone, Default)]
+struct Messages {
+    /// The rows as they are drawn: name, last message and time.
+    rows: Vec<String>,
+    open: Option<Chat>,
+    /// Who got which message.
+    sent: Vec<(String, String)>,
+}
+
+fn messages_phone(rows: &[&str]) -> Shared<Messages> {
+    world(
+        Messages {
+            rows: rows.iter().map(|r| (*r).to_owned()).collect(),
+            ..Messages::default()
+        },
+        |m| match &m.open {
+            Some(c) => draw_chat(c),
+            None => {
+                let mut children = vec![bar("Messages")];
+                children.extend(m.rows.iter().enumerate().map(|(n, r)| row(n, r)));
+                app("com.apple.MobileSMS", "Messages", children, false)
+            }
+        },
+        |m, cmd, s| {
+            if let Some(c) = &mut m.open {
+                act_chat(c, cmd, s);
+                let with = c.with.clone();
+                m.sent = c.sent.iter().map(|t| (with.clone(), t.clone())).collect();
+            } else if let Some(r) = m.rows.iter().find(|r| taps(cmd, s, r)) {
+                m.open = Some(chat(r.split(", ").next().unwrap()));
+            }
+        },
+    )
+}
+
+/// A row of a list says more than what the request calls it, and that changes every day: the
+/// name alone finds it again, as long as nobody else is called so.
+#[test]
+fn a_chat_is_found_by_the_name_the_request_uses() {
+    let task = "Tell Sam I'm running late";
+    let memory = teach(
+        task,
+        messages_phone(&["Mum, Dinner?, 10:12", "Sam Carter, See you!, 9:41"]).0,
+        &[
+            tap("Sam Carter, See you!, 9:41"),
+            type_into("Message", "I'm running late"),
+            tap("Send"),
+            done("Told Sam"),
+        ],
+    );
+    let sent = |state: &Rc<RefCell<Messages>>| state.borrow().sent.clone();
+    let to_sam = vec![("Sam Carter".to_owned(), "I'm running late".to_owned())];
+    let (phone, state) = messages_phone(&[
+        "Sam Carter, I'm running late, 18:20",
+        "Bank, Your code is 443 210, 11:00",
+        "Mum, Dinner?, 10:12",
+    ]);
+    let r = go(task, memory.clone(), phone, &[]);
+    assert_replayed(&r);
+    assert_eq!(sent(&state), to_sam);
+    // Another Sam: which one is meant is the model's (or the owner's) to say, also where the
+    // row of the first one holds more words of the request than the other's.
+    for rows in [
+        ["Sam Miller, Hi, 20:01", "Sam Carter, See you!, 9:41"],
+        [
+            "Sam Carter, I'm running late, 18:20",
+            "Sam Miller, Hi, 17:00",
+        ],
+    ] {
+        let (phone, state) = messages_phone(&rows);
+        let r = go(task, memory.clone(), phone, &[fail("there are two")]);
+        assert_eq!(r.infers(), 1, "{rows:?}");
+        assert!(r.acts.is_empty(), "{rows:?}: {:?}", r.acts);
+        assert!(sent(&state).is_empty());
+    }
+    // A run in which there were two of them already does not say why it was this one.
+    let memory = teach(
+        task,
+        messages_phone(&["Sam Miller, Hi, 20:01", "Sam Carter, See you!, 9:41"]).0,
+        &[
+            tap("Sam Carter, See you!, 9:41"),
+            type_into("Message", "I'm running late"),
+            tap("Send"),
+            done("Told Sam"),
+        ],
+    );
+    assert!(
+        memory.flows.is_empty(),
+        "the first step is the model's: {:#?}",
+        memory.flows.flows()
+    );
+}
+
+/// "Sam's chat" is Sam's, and "the note called ..." names a note.
+#[test]
+fn a_possessive_and_a_plural_name_the_same() {
+    let (phone, _) = messages_phone(&["Mum, Dinner?, 10:12", "Sam, See you!, 9:41"]);
+    let task = "Open Sam's chat";
+    let memory = teach(
+        task,
+        phone,
+        &[tap("Sam, See you!, 9:41"), done("Opened Sam's chat")],
+    );
+    let (phone, state) = messages_phone(&["Sam, Call me, 18:20", "Mum, Dinner?, 10:12"]);
+    let r = go(task, memory, phone, &[]);
+    assert_replayed(&r);
+    assert_eq!(state.borrow().open.as_ref().unwrap().with, "Sam");
+}
+
+/// A button that counts something is pressed again while it says the same and is the only
+/// one of its kind; the count is no choice between several.
+#[test]
+fn a_lone_button_with_a_count_is_pressed_again() {
+    let phone = |label: &'static str, more: bool| {
+        world(
+            false,
+            move |open| {
+                let children = if *open {
+                    vec![
+                        bar("Basket"),
+                        text("Wool socks", rect(16.0, 160.0, 200.0, 24.0)),
+                    ]
+                } else {
+                    let mut c = vec![bar("Wool socks"), button(0, label)];
+                    if more {
+                        c.push(button(1, "View saved, 4 items"));
+                    }
+                    c
+                };
+                app("com.example.shop", "Shop", children, false)
+            },
+            move |open, cmd, s| {
+                if taps(cmd, s, label) {
+                    *open = true;
+                }
+            },
+        )
+    };
+    let task = "Open the basket with the wool socks";
+    const ONE: &str = "View bag, 1 item";
+    let memory = teach(task, phone(ONE, false).0, &[tap(ONE), done("Opened")]);
+    let (p, open) = phone(ONE, false);
+    assert_replayed(&go(task, memory.clone(), p, &[]));
+    assert!(*open.borrow());
+    // Another count, or a second button like it: not known to mean the same.
+    for (label, more) in [("View bag, 3 items", false), (ONE, true)] {
+        let r = go(task, memory.clone(), phone(label, more).0, &[fail("?")]);
+        assert_eq!((r.infers(), r.acts.len()), (1, 0), "{label}, {more}");
+    }
+}
+
 #[test]
 fn flow_3_a_run_with_a_declined_step_teaches_nothing() {
     let (phone, state) = chat_phone(chat("Anna"));

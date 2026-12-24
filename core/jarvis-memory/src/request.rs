@@ -13,7 +13,7 @@ use jarvis_proto::SkillContext;
 
 use crate::flow::{fnv1a64, Bindings};
 use crate::intent::is_slotted;
-use crate::words::{has_number, holds, tokens, words};
+use crate::words::{has_number, holds, mentions, tokens, words};
 
 /// Verbs that ask for something to be done. A request that starts with one and holds no word
 /// of [`QUESTIONS`] is finished when its steps are; every other request may want to be told
@@ -63,6 +63,7 @@ const COMMANDS: &[&str] = &[
     "dim",
     "disable",
     "disconnect",
+    "discard",
     "dismiss",
     "download",
     "draft",
@@ -147,6 +148,7 @@ const COMMANDS: &[&str] = &[
     "remove",
     "rename",
     "renew",
+    "reorder",
     "reopen",
     "repeat",
     "replace",
@@ -198,6 +200,8 @@ const COMMANDS: &[&str] = &[
     "tap",
     "tell",
     "text",
+    "throw",
+    "tick",
     "tip",
     "toggle",
     "transfer",
@@ -213,6 +217,7 @@ const COMMANDS: &[&str] = &[
     "unmute",
     "unpin",
     "unsubscribe",
+    "untick",
     "update",
     "upgrade",
     "upload",
@@ -545,14 +550,16 @@ const LINKS: &[&str] = &[
     "in", "on", "with", "via", "using", "from", "through", "to", "at",
 ];
 
-/// Words that say nothing about what a request is about; never looked for on a screen.
+/// Words that say nothing about what a request is about ("the note called ..."); never looked
+/// for on a screen.
 const FUNCTION: &[&str] = &[
-    "a", "about", "am", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "did",
-    "do", "does", "down", "for", "from", "had", "has", "have", "he", "her", "him", "his", "i",
-    "id", "ill", "im", "in", "into", "is", "it", "its", "ive", "me", "my", "no", "not", "now",
-    "of", "off", "on", "onto", "or", "our", "out", "over", "please", "she", "so", "some", "than",
-    "that", "thats", "the", "their", "them", "then", "there", "these", "they", "this", "those",
-    "to", "up", "us", "was", "we", "were", "will", "with", "you", "your", "yours",
+    "a", "about", "am", "an", "and", "are", "as", "at", "be", "been", "but", "by", "called", "can",
+    "did", "do", "does", "down", "for", "from", "had", "has", "have", "he", "her", "him", "his",
+    "i", "id", "ill", "im", "in", "into", "is", "it", "its", "ive", "me", "my", "named", "no",
+    "not", "now", "of", "off", "on", "onto", "or", "our", "out", "over", "please", "she", "so",
+    "some", "than", "that", "thats", "the", "their", "them", "then", "there", "these", "they",
+    "this", "those", "titled", "to", "up", "us", "was", "we", "were", "will", "with", "you",
+    "your", "yours",
 ];
 
 /// Longest request shown to the owner in the list of routines, in characters.
@@ -707,7 +714,7 @@ impl Request {
         let own: BTreeSet<String> = self.owner_texts().flat_map(tokens).collect();
         words
             .iter()
-            .all(|w| FUNCTION.contains(&w.as_str()) || own.contains(w))
+            .all(|w| FUNCTION.contains(&w.as_str()) || mentions(&own, w))
     }
 
     /// The words of the skill's instructions and values.

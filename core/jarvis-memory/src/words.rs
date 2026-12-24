@@ -9,6 +9,8 @@
 //! Two texts therefore have the same words only when they say the same, and a value cut out
 //! at the words' places is the value as it was written.
 
+use std::collections::BTreeSet;
+
 use crate::intent::{EQUIVALENT_PHRASES, FILLER_PHRASES};
 
 /// One word of a text.
@@ -221,6 +223,22 @@ pub fn words(text: &str) -> Vec<Word> {
 /// The normal forms of the words of `text`, fillers included.
 pub fn tokens(text: &str) -> Vec<String> {
     words(text).into_iter().map(|w| w.norm).collect()
+}
+
+/// Letters a word has at least before an "s" at its end is taken for a possessive or a
+/// plural ("Mom's", but not "is").
+const MIN_STEM: usize = 3;
+
+/// Whether `all` holds `word`, with or without an "s" at its end: "Sam's chat" is the chat
+/// called Sam, a note is found on the page called Notes. Only for looking whether something
+/// was mentioned; what two texts say is never the same because of it.
+pub(crate) fn mentions(all: &BTreeSet<String>, word: &str) -> bool {
+    let long = |w: &str| w.chars().filter(|c| c.is_alphabetic()).count() >= MIN_STEM;
+    all.contains(word)
+        || word
+            .strip_suffix('s')
+            .is_some_and(|stem| long(stem) && all.contains(stem))
+        || (long(word) && all.contains(&format!("{word}s")))
 }
 
 /// Whether `part` occurs in `all` as it stands (no word between, none missing).
