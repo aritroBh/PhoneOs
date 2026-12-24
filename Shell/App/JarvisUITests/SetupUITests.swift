@@ -224,6 +224,22 @@ final class SetupUITests: QATestCase {
         expect("setup.guide.title", says: SetupGuide.runner.title.text, in: app)
     }
 
+    /// At the largest text size a suggested task is far below the card: a start that came to
+    /// nothing brings the reason back into view.
+    @MainActor
+    func testTheReasonComesIntoViewAtTheLargestText() {
+        let app = launch(SetupFixture.fresh, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        reach("ask.suggestion.1", in: app)
+        expect("ask.setup.text", says: "Your task did not start", in: app)
+        let window = app.windows.firstMatch.frame
+        let card = element("ask.setup.text", in: app)
+        let deadline = Date().addingTimeInterval(10)
+        while !(card.frame.minY > window.minY && card.frame.minY < window.midY), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(card.frame.minY > window.minY && card.frame.minY < window.midY, "the reason is at \(card.frame), the screen is \(window)")
+    }
+
     /// One thing missing: its own sentence. (A download has nothing to tap but the page.)
     @MainActor
     func testATaskDuringTheDownloadSaysHowFarItIs() {

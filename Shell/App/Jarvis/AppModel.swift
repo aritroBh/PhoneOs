@@ -635,8 +635,11 @@ final class AppModel: ObservableObject {
     }
 
     /// "Run again" on the result: the same words under the same skill.
+    ///
+    /// The screen of the run before stays until this one begins. When it does not, that screen
+    /// goes: the reason is on Ask, behind it (`startSetup` does the same after the look).
     func runAgain(_ text: String, skill: SkillContext?) {
-        startRun(text, skill: skill)
+        if startRun(text, skill: skill) == nil { dismissRun() }
     }
 
     /// Runs `text` and returns the summary (Ask Jarvis intent). A workflow or a skill is
