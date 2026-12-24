@@ -309,12 +309,24 @@ pub struct RunnerResult {
 }
 
 /// JSON type of a tool parameter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum ParamKind {
     String,
     Integer,
     Number,
     Boolean,
+    /// A local day, `YYYY-MM-DD`: the core refuses any other shape and a day that does not
+    /// exist before the tool is called.
+    Date,
+    /// A local wall-clock time, `YYYY-MM-DDTHH:MM`, no zone: checked by the core as above.
+    /// Whether the phone's zone skips that time (daylight saving) is the tool's to refuse.
+    DateTime,
+    /// A length of time, `HH:MM:SS`, from one second to under a day: checked by the core.
+    Duration,
+    /// One of `values`, compared ignoring case; the core refuses anything else.
+    Choice {
+        values: Vec<String>,
+    },
 }
 
 /// How a tool is carried out.
@@ -345,9 +357,21 @@ pub struct ToolSpec {
     pub app: Option<String>,
     /// Seventeenth review (Rule T): the tool reaches no place beyond its own arguments and
     /// its results come from nowhere else (a clock, an echo). Off by default (fail closed):
-    /// a tool's earlier results are then a source for its later calls.
+    /// a tool's earlier results are then a source for its later calls. With an `app`: the
+    /// tool reaches nothing but that app's own data, and counts as that app for Rule T.
     #[uniffi(default = false)]
     pub self_contained: bool,
+    /// What the tool returns is a public fact (the time): for a self-contained tool with no
+    /// app and no parameter, Rule T counts it neither as something read nor as a place
+    /// something could be passed on to. Off by default (fail closed).
+    #[uniffi(default = false)]
+    pub public_fact: bool,
+    /// The owner is asked before every call, on the phone, whatever they relaxed.
+    #[uniffi(default = false)]
+    pub always_ask: bool,
+    /// Words of a request this tool serves: only for choosing which tools a prompt lists.
+    #[uniffi(default = [])]
+    pub keywords: Vec<String>,
 }
 
 /// A tool call for the shell to perform.

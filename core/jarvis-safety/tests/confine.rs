@@ -42,6 +42,9 @@ fn tool(app: Option<&str>) -> ToolSpec {
         risk: RiskCategory::SendMessage,
         app: app.map(str::to_owned),
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }
 }
 
