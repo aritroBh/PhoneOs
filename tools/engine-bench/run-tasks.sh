@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # run-tasks.sh OUT MODEL ENGINE RUN FILE TEMPERATURE SEED -- arguments of serve.py: Jarvis's tasks
+# (ENGINE: litert, litert-guard, litert-fresh or llama; see serve.py for the first three)
 # (TASKS: builtin, the default, or everyday) with one model, one engine, one setting of the sampler.
 # Needs: BIN (folder with jarvis-sim and llama-server), PYTHON (with litert-lm-api).
 set -euo pipefail
@@ -9,13 +10,14 @@ shift 8
 name="$out/${model}__${engine}__${run}"
 mkdir -p "$out" "$out/cache"
 template="$("$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["template"])' "$here/models.json" "$model")"
-"$PYTHON" "$here/serve.py" --engine "$engine" --model "$file" --template "$template" \
+case $engine in *-guard) set -- --guard "$@" ;; *-fresh) set -- --fresh "$@" ;; esac
+"$PYTHON" "$here/serve.py" --engine "${engine%%-*}" --model "$file" --template "$template" \
   --log "$name.steps.jsonl" --cache "$out/cache" --llama-server "$BIN/llama-server" "$@" > "$name.server.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null; wait $server 2>/dev/null || true' EXIT
 for _ in $(seq 600); do
   curl -s -o /dev/null http://127.0.0.1:8100/ && break
-  kill -0 $server 2>/dev/null || { tail -30 "$name.server.log" "$name.steps.jsonl.llama.log" 2>/dev/null; exit 1; }
+  kill -0 $server 2>/dev/null || { tail -n 30 "$name.server.log" "$name.steps.jsonl.llama.log" 2>/dev/null; exit 1; }
   sleep 0.5
 done
 "$BIN/jarvis-sim" eval "${TASKS:-builtin}" ${FILTER:+--filter "$FILTER"} --json --gbnf --temperature "$temperature" --seed "$seed" \

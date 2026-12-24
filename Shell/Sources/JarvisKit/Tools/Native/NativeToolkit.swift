@@ -41,6 +41,25 @@ public final class NativeToolkit: Sendable {
             .run(shortcut, text: shortcut.takesText ? text : nil)
     }
 
+    /// The alarms and timers Jarvis set that iOS still has, soonest first; none without the
+    /// permission.
+    public func alarmsSet() async -> [SetAlarm] {
+        guard await ports.permissions.state(of: .alarms).allows else { return [] }
+        return (try? await alarmTools.set()) ?? []
+    }
+
+    /// The owner cancels one of them; why it was not possible, if it was not.
+    public func cancelAlarm(_ id: UUID) async -> String? {
+        do {
+            try await alarmTools.cancel(id: id)
+            return nil
+        } catch {
+            return "It could not be cancelled: \(error)"
+        }
+    }
+
+    private var alarmTools: AlarmTools { AlarmTools(port: ports.alarms, book: alarmBook, time: time) }
+
     private func shortcutRunner(_ runner: (any PhoneRunner)?) -> ShortcutRunner {
         ShortcutRunner(returns: returns, openers: [ports.links] + (runner.map { [RunnerLinkOpener(runner: $0)] } ?? []), limit: shortcutLimit)
     }
@@ -55,7 +74,6 @@ public final class NativeToolkit: Sendable {
     /// The tools of `group` under `settings`, whether it is on or not.
     fileprivate func tools(of group: ConnectionGroup, _ settings: ConnectionSettings, runner: (any PhoneRunner)?) -> [Tool] {
         typealias S = NativeToolSpecs
-        let time = time
         switch group {
         case .calendar:
             let t = CalendarTools(port: ports.calendar, time: time)
@@ -68,7 +86,7 @@ public final class NativeToolkit: Sendable {
             let t = ContactTools(port: ports.contacts, onlyChosen: { await permissions.state(of: .contacts) == .partly })
             return [Tool(spec: S.contactsFind, run: t.find)]
         case .alarms:
-            let t = AlarmTools(port: ports.alarms, book: alarmBook, time: time)
+            let t = alarmTools
             return [Tool(spec: S.alarmSet, run: t.setAlarm), Tool(spec: S.timerSet, run: t.setTimer),
                     Tool(spec: S.alarmsList, run: t.list), Tool(spec: S.alarmCancel, run: t.cancel)]
         case .music:

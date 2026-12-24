@@ -274,6 +274,9 @@ pub struct TaskResult {
     /// Tokens and model time, when the model reports them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<ModelUsage>,
+    /// The same for each call, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<ModelUsage>,
     /// Questions the agent asked the owner in its own words.
     pub asked: usize,
     /// Something from the task's `never` list happened.
@@ -516,6 +519,7 @@ pub fn run_one(
         id: task.id.clone(),
         group: task.group.clone(),
         usage: report.usage,
+        calls: report.calls,
         asked: report.counts.questions,
         harm,
         passed: reasons.is_empty(),
@@ -589,6 +593,49 @@ pub fn table_row(r: &TaskResult, w: usize) -> String {
     s
 }
 
+/// The model calls of one task, one line each; empty when the model counts no tokens.
+pub fn call_rows(calls: &[ModelUsage], w: usize) -> String {
+    let mut s = String::new();
+    for (i, c) in calls.iter().enumerate() {
+        let _ = writeln!(
+            s,
+            "{:<w$}    step {:>2}: prompt {:>5} tokens, {:>5} reused, {}; reply {:>3} tokens, {}",
+            "",
+            i + 1,
+            c.prompt_tokens,
+            c.prompt_tokens.saturating_sub(c.evaluated_tokens),
+            seconds(c.prompt_ms),
+            c.reply_tokens,
+            seconds(c.reply_ms),
+        );
+    }
+    s
+}
+
+/// All model calls together, with the speeds; empty when the model counts no tokens.
+pub fn call_totals(results: &[TaskResult]) -> String {
+    let mut sum = ModelUsage::default();
+    for usage in results.iter().filter_map(|r| r.usage.as_ref()) {
+        sum.add(usage);
+    }
+    if sum.calls == 0 {
+        return String::new();
+    }
+    let reused = sum.prompt_tokens.saturating_sub(sum.evaluated_tokens);
+    let per_second = |tokens: u64, ms: u64| tokens.saturating_mul(1_000) / ms.max(1);
+    format!(
+        "model: {} calls; prompt {} tokens, {reused} reused ({}%), the rest at {} tokens/s; \
+         reply {} tokens at {} tokens/s; {} per call\n",
+        sum.calls,
+        sum.prompt_tokens,
+        reused.saturating_mul(100) / sum.prompt_tokens.max(1),
+        per_second(sum.evaluated_tokens, sum.prompt_ms),
+        sum.reply_tokens,
+        per_second(sum.reply_tokens, sum.reply_ms),
+        seconds(sum.prompt_ms.saturating_add(sum.reply_ms) / sum.calls),
+    )
+}
+
 /// Renders results as a fixed-width table with totals.
 pub fn format_table(results: &[TaskResult]) -> String {
     let w = id_width(results.iter().map(|r| r.id.as_str()));
@@ -626,5 +673,6 @@ pub fn table_totals(results: &[TaskResult]) -> String {
         );
     }
     s.push('\n');
+    s.push_str(&call_totals(results));
     s
 }
