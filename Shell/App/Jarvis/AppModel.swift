@@ -1186,11 +1186,9 @@ final class AppModel: ObservableObject {
                                                          workflowsBlocked: workflows.isWriteBlocked) {
             return why
         }
-        guard let workflow = workflows.find(key) else {
-            return "There is no workflow \u{201C}\(key)\u{201D} (or it is off)."
-        }
+        guard let workflow = workflows.find(key) else { return answer(.unknown(key)) }
         // The app recommends an automation for the time of a schedule: one run for that minute.
-        if let why = scheduler.externalRefusal(workflow, at: LocalTime(date: Date())) { return answer(.refused(why)) }
+        if let started = scheduler.externalRefusal(workflow, at: LocalTime(date: Date())) { return answer(started) }
         return await runWorkflowAndWait(workflow.id, limit: limit)
     }
 

@@ -296,7 +296,7 @@ struct OneRunPerMinuteTests {
         #expect(s.externalRefusal(w, at: at(8, 0)) == nil, "refused before anything ran")
         #expect(s.tick(at: at(8, 0), runner: h.runner) == w.id)
         try await eventually("the run") { !h.runner.isRunning }
-        #expect(s.externalRefusal(w, at: at(8, 0))?.contains("already") == true, "the automation runs it a second time")
+        #expect(s.externalRefusal(w, at: at(8, 0)) == .startedBySchedule(workflow: "Morning"), "the automation runs it a second time")
         let relaunched = WorkflowScheduler(library: h.library, stateURL: h.coordinator.paths.workflowSchedule)
         #expect(relaunched.externalRefusal(w, at: at(8, 1)) != nil)
         // Later in the day it is the owner's wish.
@@ -707,6 +707,7 @@ struct ExternalAnswerTests {
         let summary = "Done. Text Mom that I am late"
         for answer in [
             ExternalAnswer.refused("The workflow \u{201C}Morning\u{201D} is already running; one workflow runs at a time."),
+            .unknown("Morning"), .startedBySchedule(workflow: "Morning"),
             .running(workflow: "Morning"), .running(workflow: nil),
             .ended(workflow: "Morning", summary: summary, succeeded: true), .ended(workflow: "Morning", summary: summary, succeeded: false),
             .ended(workflow: nil, summary: summary, succeeded: true), .ended(workflow: nil, summary: summary, succeeded: false),
@@ -715,6 +716,8 @@ struct ExternalAnswerTests {
             #expect(!text.isEmpty)
             for word in words { #expect(!text.contains(word), "on the lock screen: \(text)") }
         }
+        // Its own schedule has started it: nothing went wrong.
+        #expect(ExternalAnswer.startedBySchedule(workflow: "Morning").text(phoneLocked: true) == "Its schedule has started it already.")
         // Whether it went well is said.
         #expect(ExternalAnswer.ended(workflow: nil, summary: summary, succeeded: true).text(phoneLocked: true)
                 != ExternalAnswer.ended(workflow: nil, summary: summary, succeeded: false).text(phoneLocked: true))
@@ -723,6 +726,8 @@ struct ExternalAnswerTests {
     @Test("an unlocked phone tells what happened, as before")
     func unlocked() {
         #expect(ExternalAnswer.refused("Why.").text(phoneLocked: false) == "Why.")
+        #expect(ExternalAnswer.unknown("Morning").text(phoneLocked: false) == "There is no workflow \u{201C}Morning\u{201D} (or it is off).")
+        #expect(ExternalAnswer.startedBySchedule(workflow: "Morning").text(phoneLocked: false).hasPrefix("\u{201C}Morning\u{201D} was already started by its schedule"))
         #expect(ExternalAnswer.running(workflow: "Morning").text(phoneLocked: false) == "Morning is still running in Jarvis.")
         #expect(ExternalAnswer.running(workflow: nil).text(phoneLocked: false) == "Jarvis is still working on it.")
         #expect(ExternalAnswer.ended(workflow: "Morning", summary: "Done.", succeeded: true).text(phoneLocked: false) == "Morning: Done.")
