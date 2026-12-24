@@ -19,6 +19,9 @@ class ScreenGalleryUITests: XCTestCase {
         executionTimeAllowance = 480
     }
 
+    @MainActor func testFirstRun() { walk(GalleryScreens.firstRun) }
+    @MainActor func testSetupNotices() { walk(GalleryScreens.setupNotices) }
+    @MainActor func testSetupPages() { walk(GalleryScreens.setupPages) }
     @MainActor func testAsk() { walk(GalleryScreens.ask) }
     // Not `testRun`: every XCTestCase already has a property of that name.
     @MainActor func testRunStates() { walk(GalleryScreens.run) }

@@ -73,6 +73,8 @@ targets:
         # leaves this key alone: the app works out its runner's id from the two
         # (Sources/JarvisKit/Support/JarvisBundleIds.swift).
         JarvisBuiltBundleId: $(JARVIS_BUNDLE_ID)
+        # Shown in Control > About; from scripts/bootstrap.sh (Config/Build.xcconfig).
+        JarvisCommit: $(JARVIS_COMMIT)
         # The first screen's ground colour (Theme.ground), from the asset catalog.
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -129,7 +131,6 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
               - jarvis-return
-        # [setup] keys
         # [voice background] keys
     settings:
       base:
@@ -158,7 +159,6 @@ targets:
       # [on-device model] dependencies
       # Embedded in the app (PlugIns/JarvisActivity.appex).
       - target: JarvisActivity
-      # [setup] dependencies
       # [voice background] dependencies
 
   # The Live Activity with the Dynamic Island, the two controls and the Lock Screen widget: one

@@ -8,11 +8,11 @@ import WidgetKit
 struct RunLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: JarvisActivityAttributes.self) { context in
-            LockScreenView(look: RunLook(context.state, isStale: context.isStale), run: context.attributes.run)
+            LockScreenView(look: RunLook(context), run: context.attributes.run)
                 .activityBackgroundTint(Theme.ground)
                 .activitySystemActionForegroundColor(Theme.textPrimary)
         } dynamicIsland: { context in
-            let look = RunLook(context.state, isStale: context.isStale)
+            let look = RunLook(context)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     StateTile(look: look)
@@ -47,8 +47,11 @@ struct RunLook {
     /// The step alone, for the island.
     var step: Int
     var canStop: Bool
+    /// Set when nothing is known of the present: the start of the run, from which iOS counts.
+    var onlySince: Date?
 
-    init(_ state: JarvisActivityAttributes.ContentState, isStale: Bool) {
+    init(_ context: ActivityViewContext<JarvisActivityAttributes>) {
+        let state = context.state
         step = state.step
         canStop = true
         let steps = state.step > 0 && state.maxSteps > 0 ? "Step \(state.step) of at most \(state.maxSteps)" : nil
@@ -71,13 +74,13 @@ struct RunLook {
         case .done, .stopped, .failed:
             canStop = false
         case .working, .needsOK, .needsUnlock:
-            // Nothing was heard for a while, so what Jarvis did last may not be what it does
-            // now. Why is not known here: it was suspended or closed, or iOS did not take its
-            // updates while another app was in front. (That it was interrupted, a notification
-            // says, `KeepAlive`.)
-            if isStale {
-                (icon, color, title) = (.hollowDot, Theme.textSecondary, "No news for a while")
-                detail = "Open Jarvis to see."
+            // Jarvis's last word is some seconds old, so it may not be true any more: iOS does
+            // not take its updates while another app is in front, or Jarvis was suspended or
+            // closed. When the task began stays true whatever happened. (A question and an
+            // interruption reach the owner as notifications.)
+            if context.isStale {
+                (icon, color, title) = (.ask, Theme.textSoft, "Task started")
+                onlySince = context.attributes.startedAt
             }
         }
         if detail?.isEmpty == true { detail = nil }
@@ -128,7 +131,11 @@ private struct StateText: View {
             Text(look.title)
                 .font(Theme.rowTitle)
                 .foregroundStyle(Theme.textPrimary)
-            if let detail = look.detail {
+            if let since = look.onlySince {
+                Text("\(since, style: .relative) ago. Open Jarvis to see more.")
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+            } else if let detail = look.detail {
                 Text(detail)
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textSecondary)
@@ -137,8 +144,7 @@ private struct StateText: View {
         }
         .lineLimit(2)
         .minimumScaleFactor(0.8)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(["Jarvis", look.title, look.detail].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -185,15 +191,22 @@ private struct IslandMark: View {
 }
 
 private struct IslandStep: View {
-    /// Room for three digits (a task may take 500 steps).
+    /// Room for three digits (a task may take 500 steps) and for the clock up to 59:59, which
+    /// is drawn smaller after that.
     private static let width: CGFloat = 34
 
     var look: RunLook
 
+    private var text: Text {
+        if let since = look.onlySince { return Text(since, style: .timer) }
+        return Text(look.step > 0 ? "\(look.step)" : "·")
+    }
+
     var body: some View {
-        Text(look.step > 0 ? "\(look.step)" : "·")
+        text
             .font(Theme.mono.weight(.semibold))
             .foregroundStyle(look.color)
+            .multilineTextAlignment(.center)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .frame(width: Self.width, height: Theme.iconDisplay)

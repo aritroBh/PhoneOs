@@ -16,6 +16,17 @@ struct AskView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(isPresented: $showingActivity) { ActivityView() }
         }
+        .onChange(of: model.unstartedText, initial: true) { _, words in takeBack(words) }
+        .task { await model.setup.watch() }
+    }
+
+    /// The words of a task that did not start (something is missing, or the owner closed the
+    /// sheet that asked for more) come back into the field, unless the owner is already writing
+    /// something else.
+    private func takeBack(_ words: String?) {
+        guard let words else { return }
+        if text.isEmpty { text = words }
+        model.unstartedText = nil
     }
 
     private var content: some View {
@@ -70,7 +81,7 @@ struct AskView: View {
                         .accessibilityIdentifier("ask.setupError")
                     }
                     StorageCard()
-                    // [setup] card
+                    SetupCard()
                     if !model.suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")
@@ -193,12 +204,6 @@ struct AskView: View {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             model.askWantsKeyboard = false
-        }
-        // The sheet that asked for more was closed, and nothing was started.
-        .onChange(of: model.wordsNotStarted) { _, words in
-            guard let words else { return }
-            if text.isEmpty { text = words }
-            model.wordsNotStarted = nil
         }
     }
 

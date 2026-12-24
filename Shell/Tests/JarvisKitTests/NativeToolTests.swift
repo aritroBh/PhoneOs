@@ -474,7 +474,7 @@ struct AlarmToolTests {
     func timer() async {
         let kit = NativeKit()
         #expect(await kit.said("timer_set", ["length": "00:10:00", "title": "Pasta"]) == "Timer started: 10 minutes, it rings at Thu 2026-12-24T20:23 “Pasta”.")
-        #expect(kit.phone.now.alarms.values.contains(.once(kit.clock.now().addingTimeInterval(600))))
+        #expect(kit.phone.now.alarms.values.contains(.after(seconds: 600)))
         #expect(await kit.said("timer_set", ["length": "01:00:01"]) == "Timer started: 1 hour 1 second, it rings at Thu 2026-12-24T21:13 “Timer”.")
         #expect(await kit.refused("timer_set", ["length": "10:00"]).contains("is no length"))
     }

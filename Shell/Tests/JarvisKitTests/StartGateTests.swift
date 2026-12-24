@@ -1,0 +1,223 @@
+import Foundation
+import JarvisCore
+import Synchronization
+import Testing
+@testable import JarvisKit
+
+/// Something a task needs is missing: whoever starts it hears one sentence, and nothing of the
+/// task runs (F3). On the demo backend with the real core.
+@Suite("A start with something missing", .timeLimit(.minutes(1)))
+@MainActor
+struct StartGateTests {
+    static let runnerMissing = ReadinessBlock(use: .task, missing: [
+        ReadinessRow(id: .runner, title: "Runner", noun: "the runner", purpose: "Taps.", needs: ReadinessNeeds(required: [.task]),
+                     state: RunnerCheck.state(.notRunning)),
+    ])!
+    static let sentence = "The runner is not running."
+
+    /// A phone that counts what is asked of it.
+    private final class CountingDemo: PhoneRunner {
+        let calls = Mutex(0)
+        private let inner = DemoPhone()
+
+        func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+            calls.withLock { $0 += 1 }
+            return try await inner.snapshot(includeScreenshot: includeScreenshot)
+        }
+
+        func perform(_ command: RunnerCommand) async throws -> RunnerResult {
+            calls.withLock { $0 += 1 }
+            return try await inner.perform(command)
+        }
+
+        func lockState() async throws -> DeviceLockState {
+            calls.withLock { $0 += 1 }
+            return try await inner.lockState()
+        }
+    }
+
+    /// The names of the events an app got, in order.
+    @MainActor
+    private final class Seen {
+        var names: [String] = []
+
+        init(_ center: TaskCenter) {
+            center.observe { [weak self] event in
+                let name = switch event {
+                case .sessionStarted: "started"
+                case .session: "event"
+                case .sessionFinished: "finished"
+                case .sessionRefused(_, let block): "refused: \(block.sentence)"
+                case .workflowStarted: "workflow started"
+                case .workflowFinished: "workflow finished"
+                case .workflowRefused(_, let block): "workflow refused: \(block.sentence)"
+                }
+                if self?.names.last != name { self?.names.append(name) }
+            }
+        }
+    }
+
+    @Test("a task: one refusal, no other event, no call to the phone, no history; the next start looks again")
+    func task() async throws {
+        let phone = CountingDemo()
+        let gate = StartGate(Self.runnerMissing)
+        let app = AppHarness("gate-task", rules: ScriptedOwner.Rules(approve: [.firstUse, .systemSetting]), gate: gate,
+                             demoRunner: { _, _ in phone })
+        defer { app.cleanUp() }
+        let seen = Seen(app.center)
+        let refused = try app.center.start("Turn off Wi-Fi").get()
+        #expect(app.center.isBusy, "a second start could slip in while Jarvis looks")
+        #expect(seen.names.isEmpty, "the task was announced before Jarvis had looked")
+        #expect(try await value(of: refused, "the refused start") == .notStarted(Self.sentence))
+        #expect(seen.names == ["refused: \(Self.sentence)"])
+        #expect(phone.calls.withLock { $0 } == 0)
+        #expect(app.history.isEmpty)
+        #expect(app.owner.seen.withLock { $0.isEmpty })
+        #expect(!app.center.isBusy)
+
+        gate.block = nil // the owner started the runner
+        let run = try app.center.start("Turn off Wi-Fi").get()
+        let outcome = try await value(of: run, "the run")
+        #expect(outcome.outcome.status == .success)
+        #expect(seen.names == ["refused: \(Self.sentence)", "started", "event", "finished"])
+        #expect(gate.asked == [.owner, .owner], "a start did not look for itself")
+        #expect(app.history.count == 1)
+    }
+
+    @Test("stop pressed while Jarvis looks stops the task")
+    func stopWhileLooking() async throws {
+        let looking = Latch()
+        let gate = StartGate(hang: looking)
+        let app = AppHarness("gate-stop", rules: ScriptedOwner.Rules(approve: []), gate: gate)
+        defer { app.cleanUp() }
+        let run = try app.center.start("Turn off Wi-Fi").get()
+        try await waitUntil { looking.entered == 1 }
+        #expect(throws: TaskCenter.Refusal.busy) { try app.center.start("Something else").get() }
+        app.center.cancelSession()
+        looking.release()
+        #expect(try await value(of: run, "the stopped run").outcome.status == .cancelled)
+        #expect(!app.center.isBusy)
+    }
+
+    @Test("a workflow that runs a task: refused before its first step, so nothing is sent or asked")
+    func workflow() async throws {
+        let gate = StartGate(Self.runnerMissing)
+        let app = AppHarness("gate-workflow", rules: ScriptedOwner.Rules(approve: [.firstUse, .systemSetting]), gate: gate)
+        defer { app.cleanUp() }
+        let seen = Seen(app.center)
+        let evening = try app.library.save(WorkflowDraft(name: "Evening", trigger: TriggerDraft(), steps: [
+            StepDraft(kind: .notify, text: "Starting"), StepDraft(kind: .runTask, text: "Turn off Wi-Fi"),
+        ]))
+        let refused = try app.runner.start(id: evening.id).get()
+        let outcome = try await value(of: refused, "the refused workflow")
+        #expect(outcome.status == .failed)
+        #expect(outcome.summary == Self.sentence)
+        #expect(seen.names == ["workflow refused: \(Self.sentence)"])
+        #expect(app.notifier.posted.withLock { $0.isEmpty })
+        #expect(app.history.isEmpty)
+        #expect(app.library.workflow(id: evening.id)?.runs == 0, "a workflow that did not run counts as run")
+        #expect(app.runner.progress == nil && !app.runner.isRunning && !app.center.isBusy)
+
+        gate.block = nil
+        let run = try app.runner.start(id: evening.id).get()
+        #expect(try await value(of: run, "the workflow").status == .succeeded)
+        #expect(app.notifier.posted.withLock { $0 } == ["Starting"])
+        #expect(seen.names.dropFirst().first == "workflow started")
+    }
+
+    /// `modelProblem` alone would refuse at once and name the model only; the owner would fix
+    /// that and be told about the runner next.
+    @Test("a missing model is said by the same look as everything else, in one sentence")
+    func oneVoice() async throws {
+        let model = ReadinessRow(id: .model, title: "Model", noun: "a model", purpose: "Thinks.", needs: ReadinessNeeds(required: [.task]),
+                                 state: ModelCheck.state(.none))
+        let gate = StartGate(ReadinessBlock(use: .task, missing: Self.runnerMissing.missing + [model]))
+        let app = AppHarness("gate-one-voice", modelProblem: { "No model is installed yet." }, gate: gate)
+        defer { app.cleanUp() }
+        let seen = Seen(app.center)
+        let both = "Two things are missing: the runner and a model."
+        #expect(try await value(of: app.center.start("Turn off Wi-Fi").get(), "the refused start") == .notStarted(both))
+        let evening = try app.library.save(WorkflowDraft(name: "Evening", trigger: TriggerDraft(), steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        #expect(try await value(of: app.runner.start(id: evening.id).get(), "the refused workflow").summary == both)
+        #expect(seen.names == ["refused: \(both)", "workflow refused: \(both)"])
+        // A schedule still waits for a model instead of being refused at its minute.
+        #expect(app.runner.waitsForModel(evening))
+    }
+
+    @Test("a workflow without a task needs neither runner nor model")
+    func workflowWithoutATask() async throws {
+        let gate = StartGate(Self.runnerMissing)
+        let app = AppHarness("gate-reminder", gate: gate)
+        defer { app.cleanUp() }
+        let water = try app.library.save(WorkflowDraft(name: "Water", trigger: TriggerDraft(), steps: [StepDraft(kind: .notify, text: "Drink")]))
+        #expect(try await value(of: app.runner.start(id: water.id).get(), "the reminder").status == .succeeded)
+        #expect(gate.asked.isEmpty)
+    }
+
+    @Test("on the lock screen: a start that came to nothing shows no activity and keeps nothing awake")
+    func background() async throws {
+        let gate = StartGate(Self.runnerMissing)
+        let h = BackgroundHarness("gate-background", rules: .init(approve: [.firstUse, .systemSetting]), gate: gate)
+        defer { h.cleanUp() }
+        _ = try await value(of: h.app.center.start("Turn off Wi-Fi").get(), "the refused start")
+        let evening = try h.app.library.save(WorkflowDraft(name: "Evening", trigger: TriggerDraft(), steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        _ = try await value(of: h.app.runner.start(id: evening.id).get(), "the refused workflow")
+        try await h.settle()
+        #expect(h.screen.now.starts == 0 && h.screen.now.history.isEmpty)
+        #expect(h.running.currentRun == nil)
+        #expect(h.phone.now.log.isEmpty, "it made a sound: \(h.phone.now.log)")
+        try await h.expectReleased("a refused start")
+
+        gate.block = nil
+        _ = try await value(of: h.app.center.start("Turn off Wi-Fi").get(), "the run")
+        try await h.settle()
+        #expect(h.screen.now.starts == 1)
+    }
+
+    /// The words of a result go to a device that may see what Jarvis sees; any other one
+    /// learns that the task failed, as for every result.
+    @Test("a paired device is told the sentence; a start by the owner that came to nothing is not reported to it")
+    func remote() async throws {
+        let r = RemoteHarness("gate-remote", gate: StartGate(Self.runnerMissing))
+        defer { r.cleanUp() }
+        let paired = try await r.pairDevice()
+        var permissions = try newDeviceRemotePermissions()
+        permissions.seeScreenText = true
+        try r.service.setPermissions(deviceId: try #require(paired.deviceId), permissions)
+        try paired.send(.subscribe)
+        let mark = paired.messages.count
+        let own = try r.base.center.start("Turn off Wi-Fi").get()
+        _ = try await value(of: own, "the owner's start")
+        try paired.send(.startTask(text: "Turn off Wi-Fi"))
+        let answer = try await paired.waitForMessage(after: mark) { if case .finished = $0 { true } else { false } }
+        guard case .finished(let status, let summary) = answer else { return }
+        #expect(status == .failed)
+        #expect(summary == Self.sentence)
+        let finished = paired.messages.dropFirst(mark).filter { if case .finished = $0 { true } else { false } }
+        #expect(finished.count == 1, "the device heard of the owner's start: \(finished)")
+    }
+
+    @Test("by voice: Jarvis says that it could not, starts nothing, and listens for the next request")
+    func voice() async throws {
+        let gate = StartGate(Self.runnerMissing)
+        let h = VoiceHarness("gate-voice", rules: ScriptedOwner.Rules(approve: [.firstUse, .systemSetting]), settings: wakeOn(), gate: gate)
+        defer { h.cleanUp() }
+        let seen = Seen(h.app.center)
+        await h.service.start()
+        try await eventually("the wake word is armed") { h.wake.armed != nil }
+        h.wake.hear("Hey Jarvis, turn off Wi-Fi")
+        try await eventually("the refusal is said") { h.synth.texts.contains("I could not do that.") && h.service.isSettled }
+        #expect(h.synth.texts == ["I could not do that."])
+        #expect(seen.names == ["refused: \(Self.sentence)"])
+        #expect(h.specs.isEmpty)
+        #expect(h.service.status.phase == .idle)
+
+        // The same words once the runner is there.
+        gate.block = nil
+        h.pass(6_000)
+        try await eventually("the wake word is armed again") { h.wake.armed != nil && h.service.isSettled }
+        h.wake.hear("Hey Jarvis, turn off Wi-Fi")
+        try await eventually("the task started") { h.specs.count == 1 }
+        try await eventually("the task ends") { h.app.center.session == nil }
+    }
+}

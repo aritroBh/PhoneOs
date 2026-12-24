@@ -225,7 +225,7 @@ While the agent drives another app, Jarvis is in the background. On iPhone:
 - The Neural Engine in the background needs an entitlement a free account does not get ([release notes](https://developer.apple.com/documentation/ios-ipados-release-notes/ios-ipados-27-release-notes)).
 - So behind another app the model computes on the processor. That is no longer the bad news it was: with Apple's Accelerate library prompts are read 4 to 9 times faster than in a plain build.
 - **iOS ends a background app when one thread computes 48 seconds within 60.** Three reports are from this phone model on iOS 27. Pacing solves it: at most 30 processor seconds per thread in any 60. Until the phone has confirmed that the limit counts per thread, Jarvis applies it to all threads together (`docs/research/iphone/cpu-limit.md`).
-- Counted memory: iOS ends the app at 3,376 MB, with the memory entitlement at 6,144 MB, the same in front and behind. Pages of a model file that is only mapped do not count (`docs/research/iphone/memory.md`). A 4-bit model of about 4B is the ceiling.
+- Counted memory: iOS ends the app at 3,376 MB, with the memory entitlement at 6,144 MB, the same in front and behind. Pages of a model file that is only mapped do not count (`docs/research/iphone/memory.md`), so a 4-bit model of about 4B fits, and is the ceiling. Jarvis keeps its own part near 1 GB: when memory runs short iOS drops mapped pages, and a model that is read again from flash for every token is ten times slower.
 
 ### 4.2 Ways out
 
