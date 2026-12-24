@@ -29,10 +29,7 @@ struct WorkflowsView: View {
                     Button {
                         editing = WorkflowDraft()
                     } label: {
-                        Image.decorative(.plus, size: Theme.iconProminent)
-                            .foregroundStyle(Theme.primaryText)
-                            .frame(width: Theme.minTarget, height: Theme.minTarget)
-                            .background(Circle().fill(Theme.primaryFill))
+                        RoundIconLabel(icon: .plus, size: Theme.iconProminent)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("New workflow")
@@ -77,7 +74,7 @@ struct WorkflowsView: View {
             Text("No workflows yet")
                 .font(Theme.rowTitle)
                 .foregroundStyle(Theme.textPrimary)
-            Text("Make one with +: a trigger (by hand, a phrase, a schedule or a Shortcuts automation) and a few steps. Every step is an ordinary task under your rules; a workflow never skips a confirmation.")
+            Text("A workflow does several tasks in a row. Make one with +: say when it starts (by hand, with a phrase, at a time, or from Shortcuts) and what it does. Jarvis still asks before anything risky.")
                 .font(Theme.body)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -94,7 +91,7 @@ struct WorkflowsView: View {
 struct ScheduleNote: View {
     var body: some View {
         Label {
-            Text("Schedules run while Jarvis is open. For exact times, add a Shortcuts automation that runs “Run Jarvis workflow”.")
+            Text("Times only work while Jarvis is open. For one that always works, make an automation in the Shortcuts app that runs “Run Jarvis workflow”.")
                 .font(Theme.meta)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -129,19 +126,18 @@ private struct WorkflowCard: View {
                     Text(workflow.name)
                         .font(Theme.skillTitle)
                         .foregroundStyle(workflow.enabled ? Theme.textPrimary : Theme.textTertiary)
-                        .lineLimit(2)
-                    Text("\(workflow.trigger.summary) · \(workflow.steps.count) \(workflow.steps.count == 1 ? "step" : "steps")")
+                    Text("\(workflow.trigger.summary) · \(OwnerText.steps(workflow.steps.count))")
                         .font(Theme.meta)
                         .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
                     if let minutes = model.minutesUntilNextRun(workflow) {
                         Text("Next run \(NextRunText.format(minutes: minutes))")
-                            .font(Theme.mono)
+                            .font(Theme.meta)
                             .foregroundStyle(Theme.textSoft)
                             .accessibilityIdentifier("workflows.next.\(workflow.id)")
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: Theme.minTarget, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -150,11 +146,11 @@ private struct WorkflowCard: View {
                 get: { workflow.enabled },
                 set: { on in _ = model.setWorkflowEnabled(on, id: workflow.id) }
             )) {
-                Text("\(workflow.name) is on")
+                Text(workflow.name)
             }
             .labelsHidden()
             .tint(Theme.connected)
-            .accessibilityLabel("\(workflow.name) is on")
+            .accessibilityLabel(workflow.name)
             .accessibilityIdentifier("workflows.toggle.\(workflow.id)")
         }
         .padding(14)
@@ -175,13 +171,13 @@ enum NextRunText {
 }
 
 extension Trigger {
-    /// "Run by hand", "When you say “goodnight”", "Weekdays at 7:30 AM", "Shortcuts: arrive-home".
+    /// "Run by hand", "When you say “goodnight”", "Weekdays at 7:30 AM", "From Shortcuts: arrive-home".
     var summary: String {
         switch self {
         case .manual: return "Run by hand"
         case .phrase(let text): return "When you say \u{201C}\(text)\u{201D}"
         case .schedule(let s): return "\(Self.days(s.days)) at \(Self.time(hour: Int(s.hour), minute: Int(s.minute)))"
-        case .external(let key): return "Shortcuts: \(key)"
+        case .external(let key): return "From Shortcuts: \(key)"
         }
     }
 
@@ -225,17 +221,18 @@ extension StepDraft.Kind {
 }
 
 extension Step {
-    /// The node's second line.
-    var detail: String {
+    /// The node's second line. `skillName` gives the name of the skill with an id.
+    func detail(skillName: (String) -> String?) -> String {
         switch self {
         case .runSkill(let id, let args):
-            return args.isEmpty ? id : "\(id) (" + args.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ") + ")"
+            let name = skillName(id) ?? (id.isEmpty ? "No skill chosen" : "A skill that is not there any more")
+            return args.isEmpty ? name : "\(name) (" + args.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ") + ")"
         case .runTask(let text): return text
         case .askOwner(let question): return question
         case .notify(let text): return text
         case .wait(let ms):
             let seconds = Int(ms / 1_000)
-            return seconds >= 60 ? "\(seconds / 60) min \(seconds % 60 == 0 ? "" : "\(seconds % 60) s")" : "\(max(1, seconds)) s"
+            return OwnerText.duration(ms: seconds * 1_000)
         case .stopUnless(let condition):
             switch condition {
             case .lastSucceeded: return "That worked"
@@ -250,7 +247,7 @@ extension WorkflowStatus {
     var title: String {
         switch self {
         case .succeeded: "Done"
-        case .completedWithFailures: "Done with failures"
+        case .completedWithFailures: "Done, but not every step worked"
         case .failed: "Failed"
         case .stopped: "Stopped by a condition"
         case .cancelled: "Stopped"
@@ -330,6 +327,7 @@ struct WorkflowNode: View {
 
 /// The trigger and every step as a chain.
 struct WorkflowChain: View {
+    @EnvironmentObject private var model: AppModel
     var workflow: Workflow
     var states: [WorkflowRunner.StepState]?
     var prefix: String
@@ -339,7 +337,7 @@ struct WorkflowChain: View {
             WorkflowNode(icon: workflow.trigger.icon, title: "When", detail: workflow.trigger.summary, state: nil,
                          isLast: workflow.steps.isEmpty, identifier: "\(prefix).trigger")
             ForEach(Array(workflow.steps.enumerated()), id: \.offset) { index, step in
-                WorkflowNode(icon: step.kind.icon, title: step.kind.title, detail: step.detail,
+                WorkflowNode(icon: step.kind.icon, title: step.kind.title, detail: step.detail { id in model.skillList.first { $0.id == id }?.name },
                              state: states.flatMap { $0.indices.contains(index) ? $0[index] : nil },
                              isLast: index == workflow.steps.count - 1, identifier: "\(prefix).step.\(index)")
             }
@@ -401,7 +399,7 @@ struct WorkflowDetailView: View {
             .accessibilityIdentifier("workflow.detail.confirmDelete")
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Its trigger stops working. Runs it made stay in Activity.")
+            Text("It no longer starts, by hand or by itself. What it did stays in Activity.")
         }
     }
 
@@ -425,14 +423,14 @@ struct WorkflowDetailView: View {
 
                 if let minutes = model.minutesUntilNextRun(workflow) {
                     Text("Next run \(NextRunText.format(minutes: minutes))")
-                        .font(Theme.mono)
+                        .font(Theme.meta)
                         .foregroundStyle(Theme.textSoft)
                         .padding(.horizontal, 4)
                         .accessibilityIdentifier("workflow.detail.next")
                 }
                 if case .schedule = workflow.trigger { ScheduleNote() }
                 if case .external(let key) = workflow.trigger {
-                    Text("In Shortcuts, make an automation (time of day, arriving, leaving, charger) that runs “Run Jarvis workflow” with \u{201C}\(key)\u{201D}.")
+                    Text("In the Shortcuts app, make an automation (a time, arriving, leaving, the charger) that runs “Run Jarvis workflow” with the word \u{201C}\(key)\u{201D}.")
                         .font(Theme.meta)
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, 4)
@@ -452,7 +450,7 @@ struct WorkflowDetailView: View {
                                 .foregroundStyle(outcome.status.isGood ? Theme.connected : Theme.errorText)
                             Text(outcome.status.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                         }
-                        Text(outcome.summary).font(Theme.body).foregroundStyle(Theme.textSoft)
+                        Text(model.outcomeText(outcome.summary)).font(Theme.body).foregroundStyle(Theme.textSoft)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(Theme.gutter)
@@ -467,7 +465,7 @@ struct WorkflowDetailView: View {
                         get: { workflow.enabled },
                         set: { on in error = model.setWorkflowEnabled(on, id: workflow.id) }
                     )) {
-                        Text("On").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                        Text("Use this workflow").font(Theme.body).foregroundStyle(Theme.textPrimary)
                     }
                     .tint(Theme.connected)
                     .padding(.horizontal, Theme.gutter)
@@ -512,7 +510,7 @@ struct WorkflowDetailView: View {
     }
 }
 
-/// Problems that will fail a step when the workflow runs (the core's lines).
+/// What will make a step fail when the workflow runs.
 struct WarningList: View {
     var warnings: [String]
     var identifier: String
@@ -521,10 +519,10 @@ struct WarningList: View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {
             HStack(spacing: Theme.gapSmall) {
                 Image.decorative(.warning, size: Theme.iconStandard).foregroundStyle(Theme.warning)
-                Text("Will fail when it runs").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                Text("This will not work yet").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
             }
             ForEach(Array(warnings.enumerated()), id: \.offset) { _, line in
-                Text(line).font(Theme.monoSmall).foregroundStyle(Theme.textSoft).fixedSize(horizontal: false, vertical: true)
+                Text(line).font(Theme.meta).foregroundStyle(Theme.textSoft).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(Theme.gutter)
@@ -537,13 +535,15 @@ struct WarningList: View {
 
 // MARK: - Editor
 
-/// Create or edit a workflow. Every rule is the core's: Save sends the draft and the core's
-/// message appears next to what it is about; warnings about skills show as you edit.
+/// Create or edit a workflow. Every rule is the core's: Save sends the draft, and what the core
+/// refuses appears next to what it is about; warnings about skills show as you edit.
 struct WorkflowEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: WorkflowDraft
     @State private var error: WorkflowLibraryError?
+    /// How often Save was refused: each time the form shows where.
+    @State private var refusals = 0
 
     init(initial: WorkflowDraft) {
         _draft = State(initialValue: initial)
@@ -551,64 +551,61 @@ struct WorkflowEditorView: View {
 
     private func message(for field: WorkflowField) -> String? {
         guard let error, error.field == field else { return nil }
-        return error.description
+        return error.ownerText
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let general = message(for: .general) {
-                        InlineError(text: general, identifier: "workflow.edit.error.general")
-                    }
-                    EditorSection(title: "Name") {
-                        EditorField(placeholder: "Evening commute", text: $draft.name, identifier: "workflow.edit.name")
-                        if let m = message(for: .name) { InlineError(text: m, identifier: "workflow.edit.error.name") }
-                    }
-                    EditorSection(title: "When") {
-                        triggerEditor
-                        if let m = message(for: .trigger) { InlineError(text: m, identifier: "workflow.edit.error.trigger") }
-                    }
-                    EditorSection(title: "Steps") {
-                        ForEach(Array(draft.steps.enumerated()), id: \.element.id) { index, _ in
-                            StepEditor(draft: $draft, index: index, error: message(for: .step(index)))
-                        }
-                        Button {
-                            draft.steps.append(StepDraft(kind: .notify))
-                        } label: {
-                            Label {
-                                Text("Add a step")
-                            } icon: {
-                                Image.decorative(.plus, size: Theme.iconCompact)
-                            }
-                            .font(Theme.meta.weight(.semibold))
-                            .foregroundStyle(Theme.textSoft)
-                            .frame(minHeight: Theme.minTarget)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("workflow.edit.addStep")
-                        if let m = message(for: .steps) { InlineError(text: m, identifier: "workflow.edit.error.steps") }
-                    }
-                    EditorSection(title: "If a step fails") {
-                        HStack(spacing: Theme.gapSmall) {
-                            ChoiceChip(title: "Stop", selected: draft.onFailure == .stop, identifier: "workflow.edit.onFailure.stop") {
-                                draft.onFailure = .stop
-                            }
-                            ChoiceChip(title: "Go on", selected: draft.onFailure == .continue, identifier: "workflow.edit.onFailure.continue") {
-                                draft.onFailure = .continue
-                            }
-                        }
-                        Text("A blocked, stopped or locked-out step always ends the run.")
-                            .font(Theme.meta)
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                    let warnings = model.workflowWarnings(draft)
-                    if !warnings.isEmpty {
-                        WarningList(warnings: warnings, identifier: "workflow.edit.warnings")
-                    }
+            EditorPage(refusals: refusals, problem: error?.ownerText) {
+                if let general = message(for: .general) {
+                    InlineError(text: general, identifier: "workflow.edit.error.general")
                 }
-                .padding(.horizontal, Theme.gutter)
-                .padding(.vertical, 20)
+                EditorSection(title: "Name") {
+                    EditorField(label: "Name", placeholder: "Evening commute", text: $draft.name, identifier: "workflow.edit.name")
+                    if let m = message(for: .name) { InlineError(text: m, identifier: "workflow.edit.error.name") }
+                }
+                EditorSection(title: "When") {
+                    triggerEditor
+                    if let m = message(for: .trigger) { InlineError(text: m, identifier: "workflow.edit.error.trigger") }
+                }
+                EditorSection(title: "Steps") {
+                    ForEach(Array(draft.steps.enumerated()), id: \.element.id) { index, _ in
+                        StepEditor(draft: $draft, index: index, error: message(for: .step(index)))
+                    }
+                    Button {
+                        draft.steps.append(StepDraft(kind: .notify))
+                    } label: {
+                        Label {
+                            Text("Add a step")
+                        } icon: {
+                            Image.decorative(.plus, size: Theme.iconCompact)
+                        }
+                        .font(Theme.meta.weight(.semibold))
+                        .foregroundStyle(Theme.textSoft)
+                        .frame(minHeight: Theme.minTarget)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workflow.edit.addStep")
+                    if let m = message(for: .steps) { InlineError(text: m, identifier: "workflow.edit.error.steps") }
+                }
+                EditorSection(title: "If a step fails") {
+                    HStack(spacing: Theme.gapSmall) {
+                        ChoiceChip(title: "Stop", selected: draft.onFailure == .stop, identifier: "workflow.edit.onFailure.stop") {
+                            draft.onFailure = .stop
+                        }
+                        ChoiceChip(title: "Go on", selected: draft.onFailure == .continue, identifier: "workflow.edit.onFailure.continue") {
+                            draft.onFailure = .continue
+                        }
+                    }
+                    Text("If you stop a step, your rules block it, or the phone stays locked, the workflow always ends.")
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                let warnings = model.workflowWarnings(draft)
+                if !warnings.isEmpty {
+                    WarningList(warnings: warnings, identifier: "workflow.edit.warnings")
+                }
             }
             // A step added while the keyboard is up can appear under it: dragging the form
             // down puts the keyboard away.
@@ -640,14 +637,16 @@ struct WorkflowEditorView: View {
         }
         switch draft.trigger.kind {
         case .manual:
-            Text("Only when you tap Run now (or a paired device asks).")
+            Text("Starts only when you tap Run now, or from a device you paired.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
         case .phrase:
-            EditorField(placeholder: "goodnight", text: $draft.trigger.phrase, identifier: "workflow.edit.phrase", mono: true)
-            Text("Say it on Ask (or to Siri through “Ask Jarvis”).")
+            EditorField(label: "Phrase", placeholder: "goodnight", text: $draft.trigger.phrase, identifier: "workflow.edit.phrase")
+            Text("Type or say it on Ask, or tell Siri “Ask Jarvis”.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
         case .schedule:
             FlowLayout(spacing: Theme.gapSmall) {
                 ForEach(WeekdayOption.allCases) { day in
@@ -675,8 +674,8 @@ struct WorkflowEditorView: View {
             .accessibilityIdentifier("workflow.edit.time")
             ScheduleNote()
         case .external:
-            EditorField(placeholder: "arrive-home", text: $draft.trigger.key, identifier: "workflow.edit.key", mono: true)
-            Text("A Shortcuts automation (time, arriving, leaving, charger) runs “Run Jarvis workflow” with this key.")
+            EditorField(label: "Word for Shortcuts", placeholder: "arrive-home", text: $draft.trigger.key, identifier: "workflow.edit.key")
+            Text("Choose a word. In the Shortcuts app, make an automation (a time, arriving, leaving, the charger) that runs “Run Jarvis workflow” with it.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -689,31 +688,37 @@ struct WorkflowEditorView: View {
             error = nil
             dismiss()
         case .failure(let failure):
-            withAnimation(Theme.fast) { error = failure }
+            withMotion(Theme.fast) { error = failure }
+            refusals += 1
         }
     }
 }
 
-/// A selectable capsule (trigger kinds, step kinds, days, choices): 44 pt tall target.
+/// A selectable chip (filters, trigger kinds, step kinds, days, choices): white when selected,
+/// in a target at least 44 pt high and wide.
 struct ChoiceChip: View {
     var title: String
     var icon: JarvisIcon?
     var selected: Bool
     var identifier: String
     var action: () -> Void
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
+                // Differentiate Without Color: a sign besides the white.
+                if selected && differentiate { Image.decorative(.check, size: Theme.iconCompact) }
                 if let icon { Image.decorative(icon, size: Theme.iconCompact) }
-                Text(title).font(Theme.meta.weight(.semibold))
+                Text(title).font(Theme.meta.weight(.semibold)).multilineTextAlignment(.leading)
             }
             .foregroundStyle(selected ? Theme.primaryText : Theme.textSoft)
             .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(minWidth: Theme.minTarget, minHeight: Theme.filterHeight)
+            .modifier(Bezeled(fill: selected ? Theme.primaryFill : Theme.surface, radius: Theme.radiusChip,
+                              stroke: selected ? .clear : Theme.controlBezel))
             .frame(minHeight: Theme.minTarget)
-            .background(Capsule().fill(selected ? Theme.primaryFill : Theme.surface).frame(height: Theme.filterHeight))
-            .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.bezel, lineWidth: Theme.bezelWidth)
-                .frame(height: Theme.filterHeight))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -788,17 +793,17 @@ private struct StepEditor: View {
         // (a replaced field could not be focused by a tap that came right after the switch,
         // simulator runs 9, 10 and 76), and the text is kept across kinds.
         if let placeholder = textPlaceholder {
-            EditorField(placeholder: placeholder, text: step.text, identifier: id(index, "text"))
+            EditorField(label: placeholder, placeholder: placeholder, text: step.text, identifier: id(index, "text"))
         }
         switch step.wrappedValue.kind {
         case .runTask, .askOwner, .notify:
             EmptyView()
         case .wait:
             Stepper(value: step.waitSeconds, in: 1...1_800, step: step.wrappedValue.waitSeconds >= 60 ? 30 : 5) {
-                HStack {
+                TextAndTrailing {
                     Text("Wait").font(Theme.body).foregroundStyle(Theme.textPrimary)
-                    Spacer()
-                    Text("\(step.wrappedValue.waitSeconds) s").font(Theme.mono).foregroundStyle(Theme.textSoft)
+                } trailing: {
+                    Text(OwnerText.duration(ms: step.wrappedValue.waitSeconds * 1_000)).font(Theme.meta).foregroundStyle(Theme.textSoft)
                 }
             }
             .frame(minHeight: Theme.minTarget)
@@ -814,13 +819,14 @@ private struct StepEditor: View {
             }
             if step.wrappedValue.condition == .lastSummaryContains {
                 EditorField(placeholder: "Words in the last result", text: step.conditionText, identifier: id(index, "conditionText"))
-                Text("The result is written by the model: use this to save steps, never as a safety check.")
+                Text("Jarvis writes the result itself. Use this to save time, not to be safe.")
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         case .runSkill:
             if model.skillList.isEmpty {
-                Text("No skills yet: make one in Skills.").font(Theme.meta).foregroundStyle(Theme.textTertiary)
+                Text("There are no skills yet. Make one in Skills.").font(Theme.meta).foregroundStyle(Theme.textTertiary)
             }
             FlowLayout(spacing: 6) {
                 ForEach(model.skillList, id: \.id) { skill in
@@ -832,7 +838,8 @@ private struct StepEditor: View {
             }
             if let skill = model.skillList.first(where: { $0.id == step.wrappedValue.skillId }) {
                 ForEach(skill.params, id: \.name) { param in
-                    EditorField(placeholder: param.description.isEmpty ? param.name : param.description,
+                    EditorField(label: param.description.isEmpty ? param.name : param.description,
+                                placeholder: param.description.isEmpty ? param.name : param.description,
                                 text: Binding(
                                     get: { step.wrappedValue.args[param.name] ?? "" },
                                     set: { step.wrappedValue.args[param.name] = $0 }
@@ -883,22 +890,24 @@ struct WorkflowRunView: View {
     }
 
     @ViewBuilder private func content(_ progress: WorkflowRunner.Progress) -> some View {
-        HStack {
+        AdaptiveStack {
             Chip(text: progress.isRunning ? "Running workflow" : "Workflow", icon: .workflows,
                  foreground: progress.isRunning ? Theme.tally : Theme.textSoft, fill: Theme.raised)
-            Spacer()
+            Spacer(minLength: 0)
             if case .remote(_, _, let name) = progress.origin, let name {
                 Text("From \(name)").font(Theme.meta).foregroundStyle(Theme.textSecondary)
             }
         }
-        Text(progress.workflow.name)
-            .font(Theme.runTitle)
-            .tracking(Theme.runTitleTracking)
-            .foregroundStyle(Theme.textPrimary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("workflow.run.title")
+        .fixedSize(horizontal: false, vertical: true)
         ScrollView {
             VStack(spacing: Theme.gutter) {
+                Text(progress.workflow.name)
+                    .font(Theme.runTitle)
+                    .tracking(Theme.runTitleTracking)
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("workflow.run.title")
                 if let outcome = progress.outcome {
                     outcomeCard(outcome)
                 } else {
@@ -907,9 +916,9 @@ struct WorkflowRunView: View {
                 WorkflowChain(workflow: progress.workflow, states: progress.states, prefix: "workflow.run")
                 if case .session = progress.activity, progress.isRunning {
                     VStack(alignment: .leading, spacing: Theme.gapSmall) {
-                        HStack {
+                        TextAndTrailing {
                             StatusPill(status: model.live.status)
-                            Spacer()
+                        } trailing: {
                             Text(model.live.caption).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
                         }
                         SightCard(live: model.live)
@@ -923,7 +932,7 @@ struct WorkflowRunView: View {
                         SectionLabel(text: "Notifications")
                         ForEach(Array(progress.notes.enumerated()), id: \.offset) { index, note in
                             Label {
-                                Text(note).font(Theme.body)
+                                Text(note).font(Theme.body).fixedSize(horizontal: false, vertical: true)
                             } icon: {
                                 Image.decorative(.notify, size: Theme.iconCompact)
                             }
@@ -965,8 +974,11 @@ struct WorkflowRunView: View {
         }
         return HStack(spacing: Theme.gapSmall) {
             StatusDot(color: Theme.tally, pulsing: true)
-            Text(text).font(Theme.body).foregroundStyle(Theme.textPrimary).lineLimit(3)
-            Spacer()
+            Text(text)
+                .font(Theme.body)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(Theme.gap)
         .card(radius: Theme.radiusElement)
@@ -984,13 +996,13 @@ struct WorkflowRunView: View {
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityIdentifier("workflow.run.status")
             }
-            Text(outcome.summary)
+            Text(model.outcomeText(outcome.summary))
                 .font(Theme.body)
                 .foregroundStyle(Theme.textSoft)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("workflow.run.summary")
-            Text("\(outcome.stepsRun) \(outcome.stepsRun == 1 ? "step" : "steps") ran · in Activity")
-                .font(Theme.mono)
+            Text("\(OwnerText.steps(Int(outcome.stepsRun))) ran. You find it again in Activity.")
+                .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
         }
         .padding(Theme.gutter)

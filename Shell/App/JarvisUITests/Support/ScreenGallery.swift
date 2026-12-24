@@ -80,9 +80,8 @@ final class GalleryWalk {
     func visit(_ screens: [GalleryScreen]) {
         var lost: String?
         for screen in screens {
-            if let arguments = screen.arguments {
-                app.launchArguments = ["-jarvis-playground", "-jarvis-reset", "-jarvis-regular-tabs"] + arguments + look.arguments
-                app.launch()
+            if screen.arguments != nil {
+                launch(screen)
                 lost = nil
             } else if let lost {
                 XCTFail("\(screen.name) (\(look.name)) was not pictured: it goes on from \(lost), which was not reached")
@@ -96,6 +95,24 @@ final class GalleryWalk {
                 fail(screen, (error as? NotReached)?.why ?? String(describing: error))
             }
         }
+    }
+
+    /// Goes to the screen with this name, from the launch it starts from, without pictures.
+    func open(_ name: String) throws -> XCUIApplication {
+        let all = GalleryScreens.all
+        guard let target = all.firstIndex(where: { $0.name == name }),
+              let start = all[...target].lastIndex(where: { $0.arguments != nil }) else { throw NotReached(why: "there is no screen \(name)") }
+        launch(all[start])
+        for screen in all[start...target] {
+            for step in screen.steps { try perform(step) }
+        }
+        _ = settledLayout()
+        return app
+    }
+
+    private func launch(_ screen: GalleryScreen) {
+        app.launchArguments = ["-jarvis-playground", "-jarvis-reset", "-jarvis-regular-tabs"] + (screen.arguments ?? []) + look.arguments
+        app.launch()
     }
 
     // MARK: Steps
@@ -205,8 +222,13 @@ final class GalleryWalk {
         shot.lifetime = .keepAlways
         test.add(shot)
         let findings = ScreenChecks.run(on: app, screen: screen.name)
-        let report = XCTAttachment(string: findings.isEmpty ? "nothing found\n" : findings.joined(separator: "\n") + "\n")
-        report.name = title.replacingOccurrences(of: "gallery--", with: "checks--")
+        note(findings.isEmpty ? ["nothing found"] : findings, title.replacingOccurrences(of: "gallery--", with: "checks--"))
+        note(ScreenChecks.reading(of: app), title.replacingOccurrences(of: "gallery--", with: "reading--"))
+    }
+
+    private func note(_ lines: [String], _ name: String) {
+        let report = XCTAttachment(string: lines.joined(separator: "\n") + "\n")
+        report.name = name
         report.lifetime = .keepAlways
         test.add(report)
     }
