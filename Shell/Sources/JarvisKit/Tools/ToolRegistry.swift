@@ -76,6 +76,7 @@ public final class ToolRegistry: ToolHost {
     }
 
     private static func failure(_ error: ToolError) -> ToolResult {
-        ToolResult(ok: false, output: "", error: error.description)
+        if case .unanswered(let why) = error { return ToolResult(ok: false, output: "", error: why, unanswered: true) }
+        return ToolResult(ok: false, output: "", error: error.description)
     }
 }
