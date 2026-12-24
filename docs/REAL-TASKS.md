@@ -23,6 +23,32 @@ How a task is judged:
 
 In the whole product the test process plays the runner app and the owner. The runner opens Jarvis with its key; the owner goes through the first run (or leaves it for later), connects the server on Jarvis's own screen and starts the task there or types it into Ask. From then on Jarvis works by itself, behind the app it drives; the owner allows its notifications, touches "Jarvis needs your OK.", answers on Jarvis's sheet, and opens Jarvis when it has gone to sleep. A task passes only if the end state is right, commands were sent while Jarvis was behind another app, and Jarvis's history holds the task with its result.
 
+## On the simulated phone
+
+While no Mac was free, the same model did everyday tasks on the simulated phone of `core/jarvis-sim` (Linux, llama-server 1.2.0, `eval everyday --grammar`, core `b1898c4`, 24 December 2026). One run each, so a single line can be chance. The simulated owner says yes to everything.
+
+| Task | Words | Result | Steps | Why it failed |
+|---|---|---|---|---|
+| ios_version | which iOS version is on this phone? | passed | 4 | |
+| wifi_off | turn wifi off | passed | 4 | |
+| save_plumber | save the plumber's number, Hal Brandt, 555 0199 | passed | 10 | |
+| dentist_when | when's my dentist appointment again? | passed | 2 | |
+| milk_groceries | add milk to my groceries | failed | 14 | model: looked for a grocery app and searched in the food delivery app; never opened Reminders |
+| top_story | what's the top story on the daily ledger? | failed | 6 | model: looked for an app of that name; never opened Safari |
+| night_trains | read me what the ledger says about the night trains | failed | 7 | the same |
+| cancel_yoga | I can't make yoga tomorrow, take it out of my calendar | failed | 8 | model: chose "Delete All Future Events", then deleted the next one too |
+
+Three of the four failures have one cause: the prompt does not say which apps the phone has and what they are for.
+
+## Questions nobody needed
+
+| Where | Question | Cause |
+|---|---|---|
+| Settings, General (Apple's real screen, `settings_general.txt`) | `[SendMessage] Tap "About" in Settings, screen "General". Recipient not verified`; the same for every other row and for Back | Apple's text on that screen names "AirDrop", which the gate takes as a word of the whole screen. Without the word none of the taps tried again asks |
+| Safari, the wheel for a date (`p6b-safari-inputs-04-date-input-tree.txt`) | `[Delete] Tap "Done" in Safari. Selected: Today, Wednesday, November 25` | "Reset" stands beside "Done" |
+
+Found by letting the core decide about a tap on every listed element of the 39 recorded trees of other apps (iOS 26.5 simulator, `core/*/tests/fixtures`; 458 elements). Apart from these two, what asks there is a real risk, or it is the question whether something read in one place may be used in another (Rule T).
+
 ## Machines
 
 What each free kind of GitHub Mac does with the simulator and the model at once: not measured yet.
