@@ -198,6 +198,10 @@ sampler_pid=""
 stop_server() {
   [ -n "$server_pid" ] || return 0
   kill "$server_pid" 2>/dev/null || true
+  # In the middle of a long evaluation the server ends only after it. Nothing is lost with it.
+  local waited=0
+  while [ "$waited" -lt 5 ] && kill -0 "$server_pid" 2>/dev/null; do sleep 1; waited=$((waited + 1)); done
+  kill -KILL "$server_pid" 2>/dev/null || true
   wait "$server_pid" 2>/dev/null || true
   server_pid=""
 }

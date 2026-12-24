@@ -21,6 +21,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -138,6 +139,9 @@ def llama_server(args):
         return
     from http.server import BaseHTTPRequestHandler, HTTPServer
     note("llama-server", args)
+    stuck = "--gpu-layers" in args and os.environ.get("FAKE_GPU_STUCK") == "1"
+    if stuck:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
     class Answers(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -155,6 +159,8 @@ def llama_server(args):
 
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
+            if stuck:
+                time.sleep(60)
             slow = 2.0 if "--gpu-layers" in args else 1.0  # the GPU is the slower one here
             self.answer({
                 "choices": [{"message": {"content": '{"thought":"x","action":"done","summary":"y"}'}, "finish_reason": "stop"}],
@@ -279,6 +285,12 @@ class RealModelScript(unittest.TestCase):
         self.assertIn("| product-first-run | 1 of 1 | 5 | not seen | not seen / not seen / not seen | 240 | 1 |", said)
         self.assertEqual(len(json.loads(read(os.path.join(self.out, "first.json")))), 2)
         self.assertTrue(all("--host 127.0.0.1 " in c for c in self.calls("llama-server")), self.calls("llama-server"))
+        self.assert_no_server()
+
+    def test_a_gpu_that_does_not_answer_costs_no_task(self):
+        self.run_script("prepare", "--skip-bootstrap", FAKE_GPU_STUCK="1", JARVIS_MEASURE_LIMIT="1")
+        self.assertIn("metal: not usable, no reply within 1 s", read(os.path.join(self.out, "measure.txt")))
+        self.assertEqual(read(os.path.join(self.out, "backend.txt")).strip(), "cpu")
         self.assert_no_server()
 
     def test_intel_builds_the_server_once(self):
