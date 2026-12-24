@@ -17,4 +17,8 @@
 JARVIS_BUNDLE_ID = dev.jarvis.app
 DEVELOPMENT_TEAM =
 
+// What the app asks Apple for when Xcode signs it. scripts/install-on-iphone.sh takes out what an
+// Apple ID is refused.
+JARVIS_ENTITLEMENTS = App/Jarvis/Jarvis.entitlements
+
 #include? "Local.xcconfig"
