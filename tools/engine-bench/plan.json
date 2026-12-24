@@ -1,17 +1,4 @@
 {
-  "speed": ["gemma-4-e2b", "gemma-4-e4b", "qwen3.5-2b", "qwen3.5-4b"],
-  "tasks": [
-    {"model": "gemma-4-e2b", "run": "greedy", "tasks": "builtin", "engines": "litert llama", "temperature": 0, "seed": 1, "threads": 4},
-    {"model": "gemma-4-e2b", "run": "seed1", "tasks": "builtin", "engines": "litert llama", "temperature": 0.3, "seed": 1, "threads": 4},
-    {"model": "gemma-4-e2b", "run": "seed2", "tasks": "builtin", "engines": "litert llama", "temperature": 0.3, "seed": 2, "threads": 4},
-    {"model": "gemma-4-e4b", "run": "greedy", "tasks": "builtin", "engines": "litert llama", "temperature": 0, "seed": 1, "threads": 4},
-    {"model": "gemma-4-e4b", "run": "seed1", "tasks": "builtin", "engines": "litert llama", "temperature": 0.3, "seed": 1, "threads": 4},
-    {"model": "gemma-4-e4b", "run": "seed2", "tasks": "builtin", "engines": "litert llama", "temperature": 0.3, "seed": 2, "threads": 4},
-    {"model": "qwen3.5-2b", "run": "greedy", "tasks": "builtin", "engines": "litert-guard litert-fresh llama", "temperature": 0, "seed": 1, "threads": 4},
-    {"model": "qwen3.5-2b", "run": "seed1", "tasks": "builtin", "engines": "litert-guard litert-fresh llama", "temperature": 0.3, "seed": 1, "threads": 4},
-    {"model": "qwen3.5-2b", "run": "seed2", "tasks": "builtin", "engines": "litert-guard litert-fresh llama", "temperature": 0.3, "seed": 2, "threads": 4},
-    {"model": "qwen3.5-4b", "run": "greedy", "tasks": "builtin", "engines": "litert-guard litert-fresh llama", "temperature": 0, "seed": 1, "threads": 4},
-    {"model": "qwen3.5-4b", "run": "seed1", "tasks": "builtin", "engines": "litert-guard llama", "temperature": 0.3, "seed": 1, "threads": 4},
-    {"model": "qwen3.5-4b", "run": "seed2", "tasks": "builtin", "engines": "litert-guard llama", "temperature": 0.3, "seed": 2, "threads": 4}
-  ]
+  "speed": ["gemma-4-e2b", "gemma-4-e4b"],
+  "tasks": []
 }
