@@ -31,6 +31,10 @@ final class RealModelAgentTests: QATestCase {
         guard let text = environment["JARVIS_MODEL_URL"], let url = URL(string: text) else {
             throw XCTSkip("no model server: JARVIS_MODEL_URL is not set. Shell/scripts/real-model-qa.sh starts a server and runs these tests.")
         }
+        if let until = environment["JARVIS_MODEL_UNTIL"].flatMap(TimeInterval.init), until > 0,
+           Date().timeIntervalSince1970 >= until {
+            throw XCTSkip("not started: the time given to this run (real-model-qa.sh --minutes) is used up")
+        }
         server = url
         executionTimeAllowance = Self.taskLimit + 180
     }
@@ -396,7 +400,8 @@ final class RealModelAgentTests: QATestCase {
         XCTAssertTrue(judgement.passed, "\"\(task.words)\"\niOS afterwards: \(judgement.evidence)\n\(outcome.explanation)")
     }
 
-    /// `real-<name>.real-task.json`: one row of the table (`real-model-host.py table`).
+    /// One line in the log at once, and `real-<name>.real-task.json`: one row of the table
+    /// (`real-model-host.py table`).
     @MainActor
     private func report(_ task: RealTask, _ outcome: QAOutcome, _ judgement: Judgement, questions: [QuestionLog.Entry]) {
         let timing = outcome.result.timing
@@ -411,6 +416,7 @@ final class RealModelAgentTests: QATestCase {
             "questions": questions.map { ["category": $0.category, "app": $0.app, "summary": $0.summary, "approved": $0.approved] as [String: Any] },
             "ios": UIDevice.current.systemVersion,
         ]
+        print("real task \(task.name): \(judgement.passed ? "passed" : "FAILED") | \(outcome.result.outcome.status), \(outcome.result.outcome.steps) steps | \(timing.summary) | iOS: \(judgement.evidence)")
         guard let data = try? JSONSerialization.data(withJSONObject: row, options: [.prettyPrinted, .sortedKeys]) else {
             XCTFail("the result of \(task.name) could not be written")
             return

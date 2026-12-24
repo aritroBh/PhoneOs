@@ -66,6 +66,23 @@ struct OpenAICompatibleModelTests {
         #expect(body["grammar"] == nil, "schema mode sends no grammar")
     }
 
+    /// llama.cpp makes a model write its reply in the order in which the schema's keys stand,
+    /// so the server must get the core's own text. A copy with sorted keys makes the model
+    /// choose its action before it has thought.
+    @Test("the core's schema is sent exactly as the core wrote it")
+    func schemaTextUnchanged() async throws {
+        let server = try StubHTTPServer { _ in completion("x") }
+        defer { server.stop() }
+        let schema = try actionJsonSchema()
+        _ = try await model(server).generate(request(schema: schema))
+        let sent = try #require(server.requests.first)
+        #expect(String(decoding: sent.body, as: UTF8.self).contains(schema))
+        // A key order no sorting would give.
+        let own = #"{"type":"object","properties":{"z":{"type":"string"},"a":{"type":"integer"}},"required":["z","a"]}"#
+        _ = try await model(server).generate(request(schema: own))
+        #expect(String(decoding: try #require(server.requests.last).body, as: UTF8.self).contains(own))
+    }
+
     @Test("no schema in the request, no response_format")
     func noSchema() async throws {
         let server = try StubHTTPServer { _ in completion("x") }
@@ -173,6 +190,103 @@ struct OpenAICompatibleModelTests {
             if case ModelError.transport = error { return true }
             return false
         }
+    }
+
+    // What llama-cpp-python 0.3.37 answered in the model evaluation (docs/MODEL-EVAL.md).
+    private static let noJsonSchema = "[{'type': 'literal_error', 'loc': ('body', 'response_format', 'type'), 'msg': \"Input should be 'text' or 'json_object'\"}]"
+
+    /// The response format of a request, or `none`.
+    private static func format(_ request: StubHTTPServer.Request) -> String {
+        (try? request.json())?["response_format"]?["type"]?.stringValue ?? "none"
+    }
+
+    @Test("a server that does not know json_schema gets json_object with the schema, and stays on it")
+    func fallsBackToJsonObject() async throws {
+        let server = try StubHTTPServer { r in
+            Self.format(r) == "json_schema" ? .text(Self.noJsonSchema, status: 500) : completion("reply")
+        }
+        defer { server.stop() }
+        let schema = try actionJsonSchema()
+        let client = model(server)
+        #expect(try await client.generate(request(schema: schema)) == "reply")
+        #expect(server.requests.map(Self.format) == ["json_schema", "json_object"])
+        #expect(String(decoding: server.requests[1].body, as: UTF8.self).contains(#""schema":"# + schema))
+        #expect(try server.requests[1].json()["messages"] == server.requests[0].json()["messages"])
+        #expect(try await client.generate(request(schema: schema)) == "reply")
+        #expect(server.requests.map(Self.format) == ["json_schema", "json_object", "json_object"])
+    }
+
+    @Test("a server that knows no response format is asked without one")
+    func fallsBackToNoFormat() async throws {
+        let server = try StubHTTPServer { r in
+            Self.format(r) == "none" ? completion("reply") : .text("response_format is not supported by this model", status: 400)
+        }
+        defer { server.stop() }
+        let client = model(server)
+        #expect(try await client.generate(request(schema: "{}")) == "reply")
+        #expect(server.requests.map(Self.format) == ["json_schema", "json_object", "none"])
+        #expect(try await client.generate(request(schema: "{}")) == "reply")
+        #expect(server.requests.count == 4)
+    }
+
+    @Test("a server that cannot use the grammar is asked without one")
+    func fallsBackFromGrammar() async throws {
+        let server = try StubHTTPServer { r in
+            (try? r.json())?["grammar"] == nil ? completion("reply") : .text("failed to parse grammar", status: 400)
+        }
+        defer { server.stop() }
+        let client = model(server, decoding: .gbnfGrammar)
+        #expect(try await client.generate(request(grammar: "root ::= x")) == "reply")
+        #expect(try await client.generate(request(grammar: "root ::= x")) == "reply")
+        #expect(server.requests.count == 3)
+    }
+
+    @Test("a server that only says there are extra fields gets neither cache_prompt nor the grammar")
+    func fallsBackFromUnnamedExtraFields() async throws {
+        let server = try StubHTTPServer { r in
+            let body = try? r.json()
+            return body?["grammar"] == nil && body?["cache_prompt"] == nil
+                ? completion("reply") : .text("Extra fields not permitted", status: 422)
+        }
+        defer { server.stop() }
+        #expect(try await model(server, decoding: .gbnfGrammar).generate(request(grammar: "root ::= x")) == "reply")
+        #expect(server.requests.count == 3)
+    }
+
+    @Test("a server that knows neither cache_prompt nor json_schema is asked without both")
+    func dropsBoth() async throws {
+        let server = try StubHTTPServer { r in
+            if (try? r.json())?["cache_prompt"] != nil { return .text("Unrecognized request argument: cache_prompt", status: 400) }
+            return Self.format(r) == "json_schema" ? .text(Self.noJsonSchema, status: 500) : completion("reply")
+        }
+        defer { server.stop() }
+        #expect(try await model(server).generate(request(schema: "{}")) == "reply")
+        #expect(server.requests.map(Self.format) == ["json_schema", "json_schema", "json_object"])
+    }
+
+    @Test("an error that does not name the format is reported at once")
+    func unrelatedErrorIsNotRetried() async throws {
+        let server = try StubHTTPServer { _ in .text("the model is still loading", status: 503) }
+        defer { server.stop() }
+        await #expect(throws: ModelError.httpStatus(503, body: "the model is still loading")) {
+            _ = try await model(server).generate(request(schema: "{}"))
+        }
+        #expect(server.requests.count == 1)
+    }
+
+    @Test("a base URL is the same server with and without /v1", arguments: [
+        ("", "/v1/chat/completions"), ("/", "/v1/chat/completions"),
+        ("/v1", "/v1/chat/completions"), ("/v1/", "/v1/chat/completions"),
+        ("/v1/chat/completions", "/v1/chat/completions"),
+        ("/llm", "/llm/v1/chat/completions"), ("/llm/v1", "/llm/v1/chat/completions"),
+    ])
+    func baseURLForms(suffix: String, path: String) async throws {
+        let server = try StubHTTPServer { _ in completion("x") }
+        defer { server.stop() }
+        let url = try #require(URL(string: server.baseURL.absoluteString + suffix))
+        let client = OpenAICompatibleModel(configuration: .init(baseURL: url, model: "m"), screenshots: ScreenshotStore())
+        _ = try await client.generate(request())
+        #expect(server.requests.first?.path == path)
     }
 
     @Test("capabilities fill the core's model profile from its defaults")

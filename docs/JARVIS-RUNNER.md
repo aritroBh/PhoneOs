@@ -91,7 +91,7 @@ nonce = direction (0x43 c→s, 0x53 s→c) || 0 0 0 || counter     aad = "JRUN" 
   - **Traffic analysis.** Frame sizes are visible to nothing on loopback but the two processes and the kernel.
 - **Accepted design limits.**
   - There is no forward secrecy beyond the per-connection keys (no DH): a leaked key decrypts recorded loopback traffic. Recording loopback traffic needs privileges another app does not have.
-  - The key lives in the app's Keychain (this device only, after first unlock) and in the runner's memory. It is never logged and never put in a URL, a file, an error or `Debug` output.
+  - The key lives in the Keychain of both apps (this device only, after first unlock) and does not change by itself. It is never logged and never put in a URL, a file, an error or `Debug` output.
 
 ## 4a. Twenty-first review (adversarial, 2026-11-24)
 

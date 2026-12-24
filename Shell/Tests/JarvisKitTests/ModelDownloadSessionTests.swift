@@ -76,6 +76,24 @@ struct ModelDownloadSessionTests {
         #expect((1...2).contains(progress.count) && progress == progress.sorted() && progress.allSatisfy { $0 <= 2_500_000 })
     }
 
+    #if canImport(Darwin)
+    // On the Mac only, with the networking the iPhone has. (On Linux any redirect ends the
+    // process inside FoundationNetworking of Swift 6.2: EasyHandle.swift, line 293.)
+    @Test("the catalog's address sends the phone on to a storage server: the range goes along")
+    func redirect() async throws {
+        let s = try Setup("download-redirect") { request in
+            guard request.path.hasPrefix("/storage/") else {
+                return .init(status: 302, body: Data(), headers: ["Location": "/storage/small.gguf"])
+            }
+            return Setup.withRanges(request)
+        }
+        await s.session.start([s.request(0, 0..<1_000_000)])
+        #expect(try await s.events(untilEnded: 1).last == .finished(s.request(0, 0..<1).id, status: 206))
+        #expect(s.stored(0) == Setup.content.prefix(1_000_000))
+        #expect(s.server.requests.map(\.path) == ["/small.gguf", "/storage/small.gguf"])
+    }
+    #endif
+
     @Test("a server that sends the whole file instead of a part is cut off, and nothing of it is kept")
     func rangeIgnored() async throws {
         let s = try Setup("download-ignored") { _ in .init(status: 200, body: Setup.content) }

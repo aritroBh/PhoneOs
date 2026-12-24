@@ -8,7 +8,7 @@
 #   scripts/device-facts.sh [PRODUCTS_DIR]
 #
 #   PRODUCTS_DIR   where JarvisRunner-Runner.app was built
-#                  (default: Shell/build/DerivedData-device/Build/Products/Debug-iphoneos)
+#                  (default: Shell/build/DerivedData-device/Build/Products/Release-iphoneos)
 #
 # Used by CI (.github/workflows/ios-build.yml), and worth sending along when an installation
 # fails. Every part is best effort: a missing tool or file is said and skipped.
@@ -18,7 +18,7 @@ set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 shell="$(dirname "$here")"
-products="${1:-$shell/build/DerivedData-device/Build/Products/Debug-iphoneos}"
+products="${1:-$shell/build/DerivedData-device/Build/Products/Release-iphoneos}"
 
 [ "$(uname -s)" = "Darwin" ] || { echo "device-facts: macOS only (needs Xcode)" >&2; exit 2; }
 
