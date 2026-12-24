@@ -6,7 +6,7 @@ Somebody who did not write `remote.md` ran or traced each of its findings and lo
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| REM-15 | medium | A device that was away when its own task ended is never told how it ended | reported |
+| REM-15 | medium | A device that was away when its own task ended is never told how it ended | fixed in 983bcec |
 | REM-16 | low | After Forget the list of phones stays empty until the screen is opened again | fixed in b35202c |
 | REM-17 | low | A device that reconnects during task B shows the app and screen text of task A | fixed in 7ecc22f |
 | REM-18 | low | Every refusal by the phone loses the typed text, not only the too long one | fixed in 7ecc22f (the composer 20d1b5a) |
