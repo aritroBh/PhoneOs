@@ -224,7 +224,9 @@ public final class SimulatedRunActivity: RunActivityPort {
         /// What is up now, and for which run.
         public var up: (run: String, state: RunActivityState)?
         /// Everything it showed, in order: "working", "working 1/40", "needsOK 1/40", "done".
+        /// The same told again is not repeated.
         public var history: [String] = []
+        public var since: Date?
         /// How long the last result stays.
         public var dismissAfter: Duration?
         public var removals = 0
@@ -269,13 +271,14 @@ public final class SimulatedRunActivity: RunActivityPort {
         }
     }
 
-    public func start(run: String, _ new: RunActivityState, staleAfter: Duration) async throws {
+    public func start(run: String, since: Date, _ new: RunActivityState, staleAfter: Duration) async throws {
         await pause()
-        try await real?.start(run: run, new, staleAfter: staleAfter)
+        try await real?.start(run: run, since: since, new, staleAfter: staleAfter)
         try state.withLock { s in
             if s.refuses { throw Refused() }
             s.starts += 1
             s.up = (run, new)
+            s.since = since
             s.history.append(Self.text(new))
         }
     }
@@ -286,8 +289,8 @@ public final class SimulatedRunActivity: RunActivityPort {
         state.withLock { s in
             guard let run = s.up?.run, !s.drops else { return }
             s.updates += 1
+            if s.up?.state != new { s.history.append(Self.text(new)) }
             s.up = (run, new)
-            s.history.append(Self.text(new))
         }
     }
 

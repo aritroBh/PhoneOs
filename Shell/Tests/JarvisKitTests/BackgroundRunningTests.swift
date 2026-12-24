@@ -112,7 +112,7 @@ struct BackgroundLaunchTests {
         let (notices, screen) = (SimulatedNotices(), SimulatedRunActivity())
         await notices.post(.needsYourOK, after: .zero)
         await notices.post(.interrupted, after: .zero)
-        try await screen.start(run: "before", RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
+        try await screen.start(run: "before", since: Date(), RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
         let running = BackgroundRunning(
             center: app.center,
             ports: BackgroundPorts(audio: AudioSessionCoordinator(port: SimulatedAudioSession()), time: SimulatedBackgroundTime(),
