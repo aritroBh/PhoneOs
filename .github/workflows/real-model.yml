@@ -56,7 +56,7 @@ permissions:
 env:
   MODEL: ${{ inputs.model || 'qwen3.5-4b' }}
   FIRST: ${{ inputs.first || 'testTurnOnReduceMotion testWhichIOSVersion testReadAPage' }}
-  THEN: ${{ inputs.then }}
+  THEN: ${{ github.event_name == 'push' && 'RealModelProductTests/testFromJustInstalledToTheFirstTaskThatWorked' || inputs.then }}
   OPTIONS: ${{ inputs.options }}
   MINUTES: ${{ inputs.minutes || '40' }}
 
