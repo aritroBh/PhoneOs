@@ -9,7 +9,8 @@ use jarvis_observe::{compact, render};
 use serde_json::Value;
 
 use crate::builtin::{
-    builtin_apps, builtin_tasks, everyday_apps, everyday_tasks, held_out_ids, TaskGroup,
+    builtin_apps, builtin_tasks, builtin_tools, everyday_apps, everyday_tasks, held_out_ids,
+    TaskGroup,
 };
 use crate::driver::RunReport;
 use crate::error::SimError;
@@ -29,7 +30,7 @@ USAGE
                  [--model-url URL --model NAME [--api-key KEY] [--timeout SECS]]
                  [--script FILE.jsonl] [--approve | --decline] [--context-tokens N]
                  [--max-steps N] [--grammar] [--memory FILE.json]
-                 [--step-by-step] [--no-first-use] [--approve-app APP]...
+                 [--step-by-step] [--no-first-use] [--approve-app APP]... [--tools GROUP,..]
                  [--phone small|everyday]
   jarvis-sim eval <DIR | FILE | builtin | everyday> [same model, mode and owner flags]
                  [--filter TEXT] [--part seen|held-out] [--json] [--strict] [--infer-ms MS]
@@ -57,6 +58,8 @@ POLICY
   --step-by-step        confirm every state-changing action (StepByStep mode)
   --no-first-use        do not ask before the first action inside each app
   --approve-app APP     treat APP (sim app id or bundle id) as already approved; repeatable
+  --tools GROUP,..      switch these groups of native tools on (`jarvis-sim apps` lists them);
+                        a built-in task switches its own on
 
 --approve/--decline answer every confirmation (default: approve). `eval` exits non-zero on
 failed tasks only with --strict.
@@ -84,10 +87,11 @@ const BOOL_FLAGS: [&str; 11] = [
 ];
 
 /// Options every command that runs a session accepts, besides its own.
-const SESSION_OPTS: [&str; 7] = [
+const SESSION_OPTS: [&str; 8] = [
     "step-by-step",
     "no-first-use",
     "approve-app",
+    "tools",
     "phone",
     "gbnf",
     "temperature",
@@ -193,6 +197,11 @@ fn setup_from(args: &Args) -> Result<RunSetup, String> {
                 .map_or_else(|| a.clone(), |d| d.bundle_id.clone());
             setup.approved_apps.push(id);
         }
+    }
+    for groups in args.all("tools") {
+        setup
+            .tools
+            .extend(groups.split(',').map(|g| g.trim().to_owned()));
     }
     Ok(setup)
 }
@@ -362,8 +371,11 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
     }
     .map_err(|e| e.to_string())?;
     let matched = builtin.iter().find(|t| t.task == task);
-    if let Some(t) = matched.filter(|_| setup.phone == PhoneSet::Everyday) {
-        setup.faults = t.faults.clone();
+    if let Some(t) = matched {
+        setup.tools.extend(t.tools.iter().cloned());
+        if setup.phone == PhoneSet::Everyday {
+            setup.faults = t.faults.clone();
+        }
     }
     let mut model: Box<dyn Model> = if let Some(m) = http_model(args)? {
         m
@@ -580,6 +592,13 @@ fn cmd_apps(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         for name in def.alerts.keys() {
             let _ = writeln!(out, "    alert  {name}");
         }
+    }
+    for t in builtin_tools().map_err(|e| e.to_string())? {
+        let _ = writeln!(
+            out,
+            "tool group {:<10} {:<24} {}",
+            t.group, t.spec.name, t.spec.description
+        );
     }
     Ok(0)
 }

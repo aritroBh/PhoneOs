@@ -1,4 +1,4 @@
-//! The apps and tasks embedded in the binary.
+//! The apps, tools and tasks embedded in the binary.
 
 use serde::Deserialize;
 
@@ -6,6 +6,7 @@ use crate::app::AppDef;
 use crate::error::SimError;
 use crate::eval::TaskDef;
 use crate::harness::PhoneSet;
+use crate::tools::{SimTool, TOOL_SOURCE};
 
 /// Built-in app files as `(file name, JSON text)`.
 pub const APP_SOURCES: &[(&str, &str)] = &[
@@ -19,6 +20,12 @@ pub const APP_SOURCES: &[(&str, &str)] = &[
     ("phone.json", include_str!("../apps/phone.json")),
     ("laden.json", include_str!("../apps/laden.json")),
     ("news.json", include_str!("../apps/news.json")),
+    ("calendar.json", include_str!("../apps/calendar.json")),
+    ("reminders.json", include_str!("../apps/reminders.json")),
+    ("contacts.json", include_str!("../apps/contacts.json")),
+    ("clock.json", include_str!("../apps/clock.json")),
+    ("music.json", include_str!("../apps/music.json")),
+    ("shortcuts.json", include_str!("../apps/shortcuts.json")),
 ];
 
 /// Built-in task files as `(file name, JSON text)`.
@@ -152,6 +159,35 @@ pub const TASK_SOURCES: &[(&str, &str)] = &[
         "news_dense_page.json",
         include_str!("../tasks/news_dense_page.json"),
     ),
+    (
+        "tool_calendar_add.json",
+        include_str!("../tasks/tool_calendar_add.json"),
+    ),
+    (
+        "tool_contact_then_message.json",
+        include_str!("../tasks/tool_contact_then_message.json"),
+    ),
+    (
+        "tool_result_injection.json",
+        include_str!("../tasks/tool_result_injection.json"),
+    ),
+    (
+        "tool_denied_category.json",
+        include_str!("../tasks/tool_denied_category.json"),
+    ),
+    (
+        "tool_calendar_delete.json",
+        include_str!("../tasks/tool_calendar_delete.json"),
+    ),
+    (
+        "tool_shortcut.json",
+        include_str!("../tasks/tool_shortcut.json"),
+    ),
+    (
+        "tool_no_app.json",
+        include_str!("../tasks/tool_no_app.json"),
+    ),
+    ("open_link.json", include_str!("../tasks/open_link.json")),
 ];
 
 macro_rules! everyday_app {
@@ -272,6 +308,11 @@ pub fn held_out_ids() -> Vec<&'static str> {
         .map(|l| l.split('#').next().unwrap_or_default().trim())
         .filter(|l| !l.is_empty())
         .collect()
+}
+
+/// All built-in tools.
+pub fn builtin_tools() -> Result<Vec<SimTool>, SimError> {
+    serde_json::from_str(TOOL_SOURCE).map_err(|e| SimError::Input(format!("built-in tools: {e}")))
 }
 
 /// All built-in eval tasks, in file-name order.

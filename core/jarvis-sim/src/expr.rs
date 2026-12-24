@@ -10,7 +10,8 @@
 //! rel     := unary (('<' | '<=' | '>' | '>=') unary)*
 //! unary   := '!' unary | primary
 //! primary := number | 'string' | "string" | true | false | null
-//!          | len '(' expr ')' | has '(' expr ',' expr ')' | finds '(' expr ',' expr ')'
+//!          | len '(' expr ')' | day '(' expr ')' | has '(' expr ',' expr ')'
+//!          | finds '(' expr ',' expr ')'
 //!          | '(' expr ')' | path
 //! path    := ident ('.' ident | '[' expr ']')*
 //! ```
@@ -27,6 +28,9 @@
 //!
 //! `finds(text, query)` is what a search field does: like `has`, but the last word of
 //! `query` may be only the beginning of a word (`finds("Wi-Fi", "wi")`).
+//!
+//! `day(when)` is the day of an ISO 8601 day or time (its first ten characters), so days
+//! compare as strings: `day(e.start) <= args.to`.
 
 use serde_json::{Map, Value};
 use thiserror::Error;
@@ -43,6 +47,9 @@ pub enum ExprError {
         reason: String,
     },
 }
+
+/// Characters of `YYYY-MM-DD`, what `day()` keeps.
+const DAY_CHARS: usize = 10;
 
 /// Name lookup layers, searched in order.
 #[derive(Debug, Clone, Default)]
@@ -95,6 +102,7 @@ enum Expr {
     Path(Vec<Seg>),
     Not(Box<Expr>),
     Len(Box<Expr>),
+    Day(Box<Expr>),
     Has(Box<Expr>, Box<Expr>),
     Finds(Box<Expr>, Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
@@ -308,6 +316,13 @@ impl Parser {
                         }
                         return Ok(Expr::Finds(Box::new(text), Box::new(query)));
                     }
+                    "day" if self.eat("(") => {
+                        let e = self.expr()?;
+                        if !self.eat(")") {
+                            return self.err("expected `)` after day(");
+                        }
+                        return Ok(Expr::Day(Box::new(e)));
+                    }
                     "has" if self.eat("(") => {
                         let text = self.expr()?;
                         if !self.eat(",") {
@@ -456,6 +471,10 @@ fn eval_expr(e: &Expr, env: &Env<'_>) -> Value {
         }
         Expr::Not(x) => Value::Bool(!truthy(&eval_expr(x, env))),
         Expr::Len(x) => len_of(&eval_expr(x, env)),
+        Expr::Day(x) => match eval_expr(x, env) {
+            Value::String(s) => Value::String(s.chars().take(DAY_CHARS).collect()),
+            _ => Value::Null,
+        },
         Expr::Has(text, part) => match (eval_expr(text, env), eval_expr(part, env)) {
             (Value::String(t), Value::String(p)) => {
                 Value::Bool(normalize_text(&t).contains(&normalize_text(&p)))

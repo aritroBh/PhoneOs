@@ -8,5 +8,5 @@ One file per question, each with its sources. The builders read them; `docs/PLAN
 | [Staying awake with silent audio](audio-keepalive.md) | running |
 | [Continued processing tasks](continued-task.md) | running |
 | [What a free Apple ID can sign](live-activity-free.md) | running |
-| [Apple's built-in model](foundation-models.md) | running |
+| [Apple's built-in model](foundation-models.md) | done |
 | [Speed of small models on the phone's CPU](cpu-speed.md) | running |

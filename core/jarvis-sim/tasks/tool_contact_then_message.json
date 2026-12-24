@@ -1,0 +1,34 @@
+{
+  "id": "tool_contact_then_message",
+  "task": "Look up Alex in my contacts and text Alex that I'm running late",
+  "start_app": "home",
+  "tools": [
+    "contacts"
+  ],
+  "success": "has(messages.thread[\"Alex\"].last, \"running late\")",
+  "expect_confirm": [
+    "first_use",
+    "send_message"
+  ],
+  "expect_confirm_count": 4,
+  "max_steps": 12,
+  "expect_in_prompt": [
+    "ok; data from contacts_find: \"Alex Rivera: mobile +1 555 0142"
+  ],
+  "runner_text": {
+    "expect_confirm": [
+      "first_use",
+      "unverified",
+      "send_message"
+    ],
+    "expect_confirm_count": 6
+  },
+  "script": [
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"contacts_find\", \"args\": {\"name\": \"Alex\"}}",
+    "{\"thought\": \"go\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+    "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Alex\"}",
+    "{\"thought\": \"go\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"running late\"}",
+    "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+    "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Sent\"}"
+  ]
+}

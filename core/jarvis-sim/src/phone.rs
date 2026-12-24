@@ -5,12 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use jarvis_observe::parse_runner_text;
 use jarvis_proto::{
     AppInfo, Key, Observation, Orientation, Point, RunnerCommand, RunnerFailure, RunnerResult,
-    Screen,
+    Screen, ToolCall, ToolResult, ToolSpec,
 };
 use serde_json::{json, Value};
 
 use crate::app::{AppDef, Effect, ElementDef, Look};
-use crate::builtin::{builtin_apps, everyday_apps};
+use crate::builtin::{builtin_apps, builtin_tools, everyday_apps};
 use crate::engine::{
     get_path, path_mut, render_app, screen_size, set_path, ActiveAlert, AppRuntime, HitAction,
     Rendered,
@@ -20,6 +20,7 @@ use crate::expr::{display, eval, eval_bool, number, render_json, render_string, 
 use crate::faults::Faults;
 use crate::ios26;
 use crate::runner_text::to_runner_text;
+use crate::tools::{failed, SimTool};
 
 /// Id of the home screen "app".
 pub const HOME_APP: &str = "home";
@@ -179,6 +180,8 @@ pub struct SimPhone {
     /// Words the keyboard has corrected already: like iOS it does not insist on one the
     /// owner typed again.
     corrected: BTreeSet<String>,
+    /// The tools of the groups that are on.
+    tools: Vec<SimTool>,
 }
 
 /// Effects that run once the simulated clock reaches `due`.
@@ -358,7 +361,63 @@ impl SimPhone {
             launched: BTreeSet::new(),
             banner_until: None,
             corrected: BTreeSet::new(),
+            tools: Vec::new(),
         })
+    }
+
+    /// Switches the built-in tools of these groups on (none is on at first).
+    pub fn turn_on_tools(&mut self, groups: &[String]) -> Result<(), SimError> {
+        let all = builtin_tools()?;
+        for g in groups {
+            if !all.iter().any(|t| t.group == *g) {
+                return Err(SimError::Input(format!("there is no tool group `{g}`")));
+            }
+        }
+        let on: Vec<SimTool> = all
+            .into_iter()
+            .filter(|t| groups.contains(&t.group))
+            .collect();
+        for t in &on {
+            t.check()?;
+            if let Some(app) = t.app.as_ref().filter(|a| !self.apps.contains_key(*a)) {
+                return Err(SimError::UnknownApp(app.clone()));
+            }
+        }
+        self.tools = on;
+        Ok(())
+    }
+
+    /// The specs of the tools that are on, as a session is given them.
+    pub fn tool_specs(&self) -> Vec<ToolSpec> {
+        self.tools.iter().map(|t| t.spec.clone()).collect()
+    }
+
+    /// Carries out one tool call: a refusal changes nothing, else the tool's effects run on
+    /// its app's state and its answer is given. No app comes to the front.
+    pub fn call_tool(&mut self, call: &ToolCall) -> ToolResult {
+        let Some(tool) = self.tools.iter().find(|t| t.spec.name == call.name) else {
+            return failed(format!("there is no tool \"{}\" on this phone", call.name));
+        };
+        let tool = tool.clone();
+        let app = tool.app.clone().unwrap_or_default();
+        let state = |phone: &Self| {
+            phone
+                .apps
+                .get(&app)
+                .map_or(Value::Null, |a| a.state.clone())
+        };
+        let before = state(self);
+        let scope = tool.scope(call, &before);
+        if let Some(why) = tool.refusal(&scope, &before) {
+            return failed(why);
+        }
+        self.run_effects(&app, &tool.effects, &scope, &mut Vec::new(), 0);
+        let after = state(self);
+        ToolResult {
+            ok: true,
+            output: render_string(&tool.output, &Env::new().with(&scope).with(&after)),
+            error: None,
+        }
     }
 
     /// Injects faults (locks, failing observations, dropped characters).
