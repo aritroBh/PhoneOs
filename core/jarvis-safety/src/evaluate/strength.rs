@@ -13,7 +13,7 @@ use super::*;
 use jarvis_proto::UiNode;
 
 #[path = "../../tests/strength/mod.rs"]
-mod build;
+pub(super) mod build;
 use build::{node, other, page, window, Page};
 
 /// The question's own phrases, spelled out by a page: the words stay readable, but not as
@@ -35,6 +35,11 @@ fn a_page_cannot_write_the_questions_own_phrases() {
         ("(NEAREST)(nearest)", "NEARESTnearest"),
         ("\u{FE59}look-alike letters\u{FE5A}", "look-alike-letters"),
         ("This answers an alert", "This-answers-an-alert"),
+        // A letter no table knows, further into the text.
+        (
+            "Is Recipient not veri\u{10E7}ied?",
+            "Is Recipient-not-veri\u{10E7}ied?",
+        ),
         // Less than the phrase is ordinary text.
         ("Recipient not found", "Recipient not found"),
         ("the nearest shop (open)", "the nearest shop (open)"),

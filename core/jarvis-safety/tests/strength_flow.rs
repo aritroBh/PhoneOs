@@ -12,13 +12,14 @@
 mod strength;
 
 use jarvis_proto::{
-    Action, Direction, Policy, Rect, RiskCategory, Role, Size, UiNode, SPRINGBOARD_BUNDLE_ID,
+    Action, Direction, Policy, Rect, RiskCategory, Role, Size, ToolSpec, UiNode,
+    SPRINGBOARD_BUNDLE_ID,
 };
 use jarvis_safety::{
     copy_control, evaluate_with, flow_checked, handoff_control, home_menu_row, home_screen_mode,
-    home_view, inside_text_input, observed_context, observed_places, share_sheet_control,
-    spotlight_app_icon, Decision, FlowContext, HomeScreenMode, PickerKind, ScreenPlaces,
-    ScreenSource,
+    home_view, insert_control, inside_text_input, observed_context, observed_places,
+    share_sheet_control, spotlight_app_icon, tool_place, url_destination, Decision, FlowContext,
+    HomeScreenMode, PickerKind, ScreenPlaces, ScreenSource,
 };
 use strength::{node, other, page, window, Page, FULL};
 
@@ -388,6 +389,15 @@ fn a_press_on_a_share_sheet_asks_whatever_it_lands_on() {
         assert!(pressed(&p.tap(label), false, None), "{label}: no tree");
     }
     assert!(pressed(&nothing, true, None));
+    // A button whose place in the tree is not known may be on the sheet.
+    let mut t = p.tree();
+    t.sources = &[];
+    assert!(share_sheet_control(
+        &p.tap("Edit"),
+        &p.screen,
+        Some(&t),
+        None
+    ));
     let down = Action::Scroll {
         direction: Direction::Down,
         element: None,
@@ -456,6 +466,65 @@ fn forward_turns_a_menus_page_only_from_beside_it() {
         let d = decide(&no_sending, &p, &p.tap("Forward"));
         assert!(matches!(d, Decision::Deny(_)), "{what}: {d:?}");
     }
+}
+
+/// A button that fills in a password iOS suggests enters something Jarvis cannot show.
+#[test]
+fn a_suggested_password_is_entered_unseen() {
+    for (label, secret) in [
+        ("Suggested Password", true),
+        ("Use Strong Password", true),
+        ("Choose My Own Strong Password", true),
+        ("Passwords", true),
+        ("Change Password", false),
+        ("Strong coffee", false),
+    ] {
+        let p = Page::new(vec![window(vec![button(label, ROW)])]);
+        let entered = insert_control(&p.tap(label), &p.screen, Some(&p.tree()));
+        assert_eq!(entered == Some(RiskCategory::Credential), secret, "{label}");
+    }
+}
+
+// --- Links and tools -------------------------------------------------------------------
+
+/// A link goes to the site it names, a computer of the owner's own network too. What names
+/// no site goes nowhere Jarvis knows.
+#[test]
+fn a_link_goes_to_the_site_it_names() {
+    for (link, site) in [
+        ("https://shop.example/cart", Some("shop.example")),
+        ("http://localhost/x", Some("localhost")),
+        ("http://localhost:3000/x", Some("localhost:3000")),
+        ("http://[::1]/x", Some("[::1]")),
+        ("https://printer/x", None),
+        ("shortcuts://run", None),
+    ] {
+        let want = site.map_or(FlowContext::Unknown, |host| FlowContext::Site {
+            app: SAFARI.into(),
+            host: host.into(),
+        });
+        assert_eq!(url_destination(link), want, "{link}");
+    }
+}
+
+/// A tool that reaches nothing but one app's data is that app. One that names an app and
+/// may reach more is a place of its own: what was read elsewhere asks before it goes there.
+#[test]
+fn a_tool_is_an_app_only_when_it_reaches_nothing_else() {
+    let tool = |app: Option<&str>, self_contained: bool| {
+        let spec: ToolSpec = serde_json::from_value(serde_json::json!({
+            "name": "add_event", "description": "", "tier": "native",
+            "app": app, "self_contained": self_contained,
+        }))
+        .unwrap();
+        tool_place(&spec)
+    };
+    let itself = Some(FlowContext::Tool("add_event".into()));
+    let calendar = "com.apple.mobilecal";
+    assert_eq!(tool(Some(calendar), true), Some(app(calendar)));
+    assert_eq!(tool(Some(calendar), false), itself);
+    assert_eq!(tool(None, true), itself);
+    assert_eq!(tool(None, false), itself);
 }
 
 // --- The Home Screen -------------------------------------------------------------------
