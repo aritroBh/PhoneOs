@@ -1,0 +1,120 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: SpringBoard showing an open folder (Utilities folder): which identifiers would recognise it; what is on screen?
+capture 08 (folder): the raw tree of com.apple.springboard by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 8: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 108, XCUITest snapshot 111 ms
+types without a core role: Other×84, PageIndicator×1
+note: probe round 3 p15-springboard, capture 08: folder
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 100}}
+      Other(Other) id=Home screen icons {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              TextField value="Utilities" id=Utilities, Folder name {{45.7, 209.7}, {348.7, 63.3}}
+              Button {{0, 0}, {0, 0}} [hidden]
+                Button "Shortcuts" id=Shortcuts {{80.7, 319.7}, {76.7, 94.7}}
+                  Other(Other) {{85.3, 321.7}, {68, 82}}
+                    Other(Other) {{85.3, 321.7}, {68, 68}}
+                      Other(Other) {{85.3, 321.7}, {68, 68}}
+                        Other(Other) {{85.3, 321.7}, {68, 68}}
+                    Other(Other) id=label-view {{82.7, 392.7}, {72.7, 19.7}}
+                      Other(Other) {{82.7, 392.7}, {72.7, 19.7}}
+                        Other(Other) {{82.7, 392.7}, {72.7, 19.7}}
+                          Image {{50.2, 358.1}, {138.7, 87.7}}
+                          Image {{82.7, 392.7}, {72.7, 19.7}}
+                Button "Passwords" id=Passwords {{178.7, 319.7}, {82.0, 94.7}}
+                  Other(Other) {{186, 321.7}, {68, 82}}
+                    Other(Other) {{186, 321.7}, {68, 68}}
+                      Other(Other) {{186, 321.7}, {68, 68}}
+                        Other(Other) {{186, 321.7}, {68, 68}}
+                    Other(Other) id=label-view {{180.7, 392.7}, {78.0, 19.7}}
+                      Other(Other) {{180.7, 392.7}, {78.0, 19.7}}
+                        Other(Other) {{180.7, 392.7}, {78.0, 19.7}}
+                          Image {{148.2, 358.1}, {144.0, 87.7}}
+                          Image {{180.7, 392.7}, {78.0, 19.7}}
+              Other(PageIndicator) value="Page 1 of 1" id=Page control {{201.2, 636.2}, {37.7, 30.7}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.7, 15.0}, {92.7, 34.7}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.3, 14.7}, {93.3, 35.3}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) id=jindo-container-view:1 {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{162.7, 10}, {114.7, 52}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+                Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+        Other(Other) {{221.7, 28}, {9, 9}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{518, 42.0}, {284, 110.0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {0, 0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
