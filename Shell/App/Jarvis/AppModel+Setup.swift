@@ -19,7 +19,7 @@ extension AppModel {
     }
 
     func makeSetup() -> SetupService {
-        let setup = SetupService(
+        SetupService(
             checks: launch.playground ? makePlaygroundChecks() : makeReadinessChecks(),
             // Tests of the other screens start past the first run.
             progress: launch.firstRun ? settings.setupProgress : SetupProgress(phase: .finished),
@@ -35,8 +35,6 @@ extension AppModel {
                 self.settings.setupProgress = progress
             }
         )
-        setup.onChange = { [weak self] in self?.objectWillChange.send() }
-        return setup
     }
 
     /// At launch (`init`).
