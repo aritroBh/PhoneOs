@@ -183,6 +183,17 @@ public struct PromptScreen: Sendable, Equatable {
         history.last.flatMap(Self.result(ofHistoryLine:))
     }
 
+    /// What the last step's tool said: its answer, or with `ok` false its error or why the core
+    /// refused the call. The prompt holds it as quoted data (`ok; data from clock_now: "…"`).
+    public var lastToolResult: (ok: Bool, text: String) {
+        let result = lastResult ?? "no tool was called"
+        let ok = StepOutcome(result: result) == .ok
+        guard let source = result.range(of: "; data from "),
+              let open = result.range(of: ": \"", range: source.upperBound..<result.endIndex),
+              result.hasSuffix("\""), open.upperBound < result.endIndex else { return (ok, result) }
+        return (ok, String(result[open.upperBound...].dropLast()))
+    }
+
     /// The step number of the last "Steps so far" line (`7. tap …` is 7), 0 without history.
     /// The prompt shows only the most recent steps, so the line count stops growing; the
     /// number does not. Falls back to the line count for lines without a number.

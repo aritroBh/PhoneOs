@@ -40,7 +40,8 @@ public struct RunTiming: Sendable, Equatable {
         }
     }
 
-    /// Every effect in order; as many as the run had (`DriverConfiguration.maxEffects` at most).
+    /// Every effect in order; as many as the run had (`DriverConfiguration.maxEffects` at most,
+    /// and the polls of its unlock waits).
     public private(set) var entries: [Entry] = []
     /// From the start of the run to the end of the first command that was carried out: how
     /// long the owner looks at a phone that does nothing. `nil` when nothing was sent.

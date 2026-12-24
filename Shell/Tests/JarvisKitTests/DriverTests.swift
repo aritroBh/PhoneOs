@@ -124,7 +124,7 @@ struct DriverTests {
                 #expect(request.user.contains("hello tools"))
                 return #"{"thought":"tool","action":"call_tool","name":"clock_now","args":{}}"#
             default:
-                #expect(request.user.contains("1970-01-01T00:00:00Z"))
+                #expect(request.user.contains("1970-01-01T00:00:00+00:00"))
                 return #"{"thought":"done","action":"done","summary":"tools ok"}"#
             }
         }
@@ -138,7 +138,10 @@ struct DriverTests {
         }
         #expect(toolResults == [
             ToolResult(ok: true, output: "hello tools", error: nil),
-            ToolResult(ok: true, output: "1970-01-01T00:00:00Z (\(utc.identifier))", error: nil),
+            // The clock also says the weekday and the dates of the next seven days (it said the
+            // time alone): a small model does not work "Friday" out.
+            ToolResult(ok: true, output: "1970-01-01T00:00:00+00:00 (\(utc.identifier)), Thursday. Next days: Fri 1970-01-02, Sat 1970-01-03, "
+                + "Sun 1970-01-04, Mon 1970-01-05, Tue 1970-01-06, Wed 1970-01-07, Thu 1970-01-08.", error: nil),
         ])
         #expect(h.memory.saves.count == 1)
     }

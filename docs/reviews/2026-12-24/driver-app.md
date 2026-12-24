@@ -6,11 +6,11 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 |---|---|---|---|
 | APP-1 | high | After a damaged rules file, the next launch forgets that the owner must review the rules: tasks run under the defaults without a word | fixed in `e16d4c1` (the review the rules wait for is kept in the file) |
 | APP-2 | high | Every finished task and every launch blocks the main actor for a time that grows with the cube of what Jarvis has learned: seconds at about 50 learned tasks, minutes at the caps | fixed in `c6d4917` |
-| APP-3 | medium | A workflow that starts while a finished task's result is up leaves a run view with a dead Stop button and no way out | in work (recovery) |
-| APP-4 | medium | A workflow's "Ask you" question has no deadline: unanswered, it holds the only slot for ever and every other task is refused | in work (recovery) |
-| APP-5 | medium | "Wait for an unlock up to" does not work above about 65 minutes: the driver's effect cap ends the wait and reports "Cancelled by the owner." | in work (recovery) |
-| APP-6 | medium | "Try one" on Ask offers a finished workflow by its name; tapping it gives the name to the model as a task instead of running the workflow | reported |
-| APP-7 | low | A question nobody answers ends the task as "Cancelled by the owner." | in work (recovery) |
+| APP-3 | medium | A workflow that starts while a finished task's result is up leaves a run view with a dead Stop button and no way out | fixed in `c2e3c3a` |
+| APP-4 | medium | A workflow's "Ask you" question has no deadline: unanswered, it holds the only slot for ever and every other task is refused | fixed in `c2e3c3a` |
+| APP-5 | medium | "Wait for an unlock up to" does not work above about 65 minutes: the driver's effect cap ends the wait and reports "Cancelled by the owner." | fixed in `9ea1602` |
+| APP-6 | medium | "Try one" on Ask offers a finished workflow by its name; tapping it gives the name to the model as a task instead of running the workflow | in work (screens) |
+| APP-7 | low | A question nobody answers ends the task as "Cancelled by the owner." | fixed in `c2e3c3a` |
 | APP-8 | low | The result card says "Saved as a learned flow. Next run skips the model" after runs that saved nothing | fixed in `c3a41f8` |
 | APP-9 | low | A typed request disappears when its start is refused | fixed in `c3a41f8` |
 
