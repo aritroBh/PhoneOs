@@ -14,9 +14,9 @@ use common::*;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::fixtures::{node, rect, screen, text};
 use jarvis_proto::{
-    Answerer, AppInfo, AppRule, ConfirmRequest, OutcomeStatus, ParamKind, PolicyMode, RiskCategory,
-    Role, RunnerCommand, Screen, SessionConfig, TaskOrigin, TaskSpec, Tier, ToolParam, ToolResult,
-    ToolSpec, TrustLevel, UiNode,
+    Answerer, AppInfo, AppRule, ConfirmRequest, ConfirmVerb, OutcomeStatus, ParamKind, PolicyMode,
+    RiskCategory, Role, RunnerCommand, Screen, SessionConfig, TaskOrigin, TaskSpec, Tier,
+    ToolParam, ToolResult, ToolSpec, TrustLevel, UiNode,
 };
 
 const CALENDAR: &str = "com.apple.mobilecal";
@@ -177,7 +177,7 @@ fn a_link_asks_once_per_site_and_the_approval_is_kept() {
     assert!(r
         .confirms
         .iter()
-        .all(|c| c.category == RiskCategory::FirstUse));
+        .all(|c| c.category == RiskCategory::FirstUse && c.verb == ConfirmVerb::OpenUrl));
     assert_eq!(r.confirms[0].app, "com.apple.mobilesafari");
     assert_eq!(opened(&r), 3);
     assert!(r.memory.is_site_approved("news.example"));
@@ -356,6 +356,7 @@ fn a_tool_with_no_app_asks_once_and_one_that_reaches_nothing_never() {
         ["Let Jarvis use the tool lights_on? What it does: Turns the lights on"]
     );
     assert_eq!(r.confirms[0].category, RiskCategory::FirstUse);
+    assert_eq!(r.confirms[0].verb, ConfirmVerb::CallTool);
     assert_eq!(r.confirms[0].app, "", "no app is reached");
     assert_eq!(r.tool_calls.len(), 2);
     assert!(r.memory.is_tool_approved("lights_on"));
@@ -998,4 +999,71 @@ fn a_tools_app_level_applies() {
     let denied = with(TrustLevel::Denied);
     assert!(denied.confirms.is_empty() && denied.tool_calls.is_empty());
     assert!(denied.requests[1].user.contains("on the deny list"));
+}
+
+/// Code review of 24 December, RUN-15: a small model that calls the same tool again after every
+/// "ok" is told so, warned, and stopped before a sixth call, as for a tap. The next song, asked
+/// for six times, is six songs.
+#[test]
+fn the_same_call_over_and_over_is_stopped() {
+    let mut note = tool("note", vec![param("text", ParamKind::String, true)]);
+    note.self_contained = true;
+    let again = call("note", r#"{"text":"milk"}"#);
+    let r = run(
+        no_first_use(cfg(vec![note.clone()])),
+        "Write milk on the list",
+        MemoryStore::new(),
+        Phone::still(home_screen()),
+        Script::model(&[again.as_str(); 10]).tool(|_| said("written")),
+    );
+    assert_eq!(r.tool_calls.len(), 5, "{}", r.outcome.summary);
+    assert_eq!(r.outcome.status, OutcomeStatus::Failed);
+    assert!(
+        r.outcome.summary.starts_with("Stuck: "),
+        "{}",
+        r.outcome.summary
+    );
+    assert!(
+        r.requests[3].user.contains("3 times in a row"),
+        "{}",
+        r.requests[3].user
+    );
+    assert!(r.requests[5].user.contains("the task stops as stuck"));
+    // Another call in between, or other words, is not a repetition.
+    let other = call("note", r#"{"text":"list"}"#);
+    let steps: Vec<&str> = [again.as_str(), other.as_str()]
+        .into_iter()
+        .cycle()
+        .take(10)
+        .chain([DONE])
+        .collect();
+    let r = run(
+        no_first_use(cfg(vec![note])),
+        "Write milk on the list",
+        MemoryStore::new(),
+        Phone::still(home_screen()),
+        Script::model(&steps),
+    );
+    assert_eq!(r.tool_calls.len(), 10, "{}", r.outcome.summary);
+    // Only choices: the tools' own "next".
+    let mut control = tool(
+        "music_control",
+        vec![param(
+            "action",
+            ParamKind::Choice(vec!["next".into(), "pause".into()]),
+            true,
+        )],
+    );
+    control.self_contained = true;
+    let next = call("music_control", r#"{"action":"next"}"#);
+    let steps: Vec<&str> = [next.as_str(); 7].into_iter().chain([DONE]).collect();
+    let r = run(
+        no_first_use(cfg(vec![control])),
+        "Skip seven songs",
+        MemoryStore::new(),
+        Phone::still(home_screen()),
+        Script::model(&steps),
+    );
+    assert_eq!(r.tool_calls.len(), 7, "{}", r.outcome.summary);
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
 }

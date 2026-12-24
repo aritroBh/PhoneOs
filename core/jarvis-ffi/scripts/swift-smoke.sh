@@ -70,13 +70,17 @@ static="$gen/smoke-static"
 rm -rf "$static"
 mkdir -p "$static/include/JarvisCoreFFI"
 cd "$core"
+# Where cargo puts its output: CARGO_TARGET_DIR and cargo's own configuration both count.
+target="$(cargo metadata --format-version 1 --no-deps \
+  | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')"
+target="${target:-$core/target}"
+bindgen_swift="$target/debug/uniffi-bindgen-swift"
+# A left-over file never passes for the one built now (cargo puts it back when nothing changed).
+rm -f "$target/release/libjarvis_core_ffi.a" "$bindgen_swift"
 cargo rustc -p jarvis-ffi --lib --release --no-default-features --features panic-hooks \
   --crate-type staticlib >&2
 cargo build -p jarvis-ffi --bin uniffi-bindgen-swift >&2
-# cargo puts its output in CARGO_TARGET_DIR when that is set.
-target="${CARGO_TARGET_DIR:-$core/target}"
 cp "$target/release/libjarvis_core_ffi.a" "$static/"
-bindgen_swift="$target/debug/uniffi-bindgen-swift"
 "$bindgen_swift" "$static/libjarvis_core_ffi.a" "$static/swift" --swift-sources >&2
 "$bindgen_swift" "$static/libjarvis_core_ffi.a" "$static/include/JarvisCoreFFI" --headers >&2
 "$bindgen_swift" "$static/libjarvis_core_ffi.a" "$static/include/JarvisCoreFFI" --modulemap \
