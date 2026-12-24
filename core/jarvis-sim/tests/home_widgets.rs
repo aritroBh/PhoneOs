@@ -57,9 +57,9 @@ fn the_real_home_screen_loses_its_widgets_and_keeps_its_launch_targets() {
     let settings = c.elements.iter().find(|e| e.label == "Settings").unwrap();
     assert_eq!(settings.role, Role::Button);
     assert!(jarvis_observe::resolve(&c, settings.index).is_ok());
-    // The digest is of the raw tree (an approval is pinned to what the phone showed).
-    assert_eq!(screen_digest(&raw), screen_digest(&raw.clone()));
-    assert_ne!(screen_digest(&raw), screen_digest(&shown));
+    // A yes is bound to what the owner can see or touch (digest v7), not to what the widgets
+    // say; `jarvis-agent/tests/home_screen_still.rs` holds what still counts.
+    assert_eq!(screen_digest(&raw), screen_digest(&shown));
     // No home screen without an alert or banner is a read, whatever its widgets.
     let view = compact_view(&shown);
     assert!(observed_context(&shown, &view.screen, ScreenSource::Typed).is_none());

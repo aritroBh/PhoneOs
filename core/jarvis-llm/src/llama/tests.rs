@@ -445,6 +445,68 @@ fn a_grammar_that_cannot_be_used_is_an_error_with_a_reason() {
     assert!(e.generate(&ask("Hi."), &NEVER).is_ok());
 }
 
+/// Found with the address sanitizer: for a model whose state is saved, the model was freed
+/// before the first of the two contexts that measure it.
+#[test]
+fn a_model_that_is_measured_outlives_its_contexts() {
+    for reuse in [PrefixReuse::Truncate, PrefixReuse::SavedState] {
+        let file = ModelFile::open(&path(TINY), Purpose::Measure { repack: false }).unwrap();
+        let need = Llama::need(file, 256, THREADS, reuse).unwrap();
+        assert!(need.mapped_bytes > 0 && need.context_bytes > 0, "{need:?}");
+    }
+}
+
+/// Found by fuzzing: llama.cpp asserts these, and a failed assertion ended Jarvis.
+#[test]
+fn a_header_that_says_the_impossible_is_a_damaged_file() {
+    let whole = std::fs::read(path(TINY)).unwrap();
+    let find = |what: &[u8]| whole.windows(what.len()).position(|w| w == what).unwrap();
+    let number = |key: &str, value: u32| {
+        let mut bytes = whole.clone();
+        // The key, the type of its value (4 bytes), the value.
+        let at = find(key.as_bytes()) + key.len() + 4;
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        bytes
+    };
+    let mut twice = whole.clone();
+    let second = find(b"<0x02>");
+    twice[second..second + 6].copy_from_slice(b"<0x01>");
+    let file = std::env::temp_dir().join(format!("jarvis-llm-header-{}.gguf", std::process::id()));
+    for (what, bytes) in [
+        ("two tokens with one name", twice),
+        ("no layers", number("llama.block_count", 0)),
+        (
+            "more layers than any model",
+            number("llama.block_count", 9_999),
+        ),
+        (
+            "less than nothing added to a divisor",
+            number(
+                "llama.attention.layer_norm_rms_epsilon",
+                (-1.0f32).to_bits(),
+            ),
+        ),
+        (
+            "no number at all",
+            number("llama.attention.layer_norm_rms_epsilon", f32::NAN.to_bits()),
+        ),
+    ] {
+        std::fs::write(&file, bytes).unwrap();
+        match ModelFile::open(&file, RUN) {
+            Err(LlmError::BadFile { reason }) => {
+                assert!(!reason.contains("gave no reason"), "{what}");
+                assert!(
+                    !reason.contains("/src/"),
+                    "{what}: a path of the build: {reason}"
+                );
+            }
+            Err(e) => panic!("{what}: {e}"),
+            Ok(_) => panic!("{what}: it was opened"),
+        }
+    }
+    std::fs::remove_file(&file).unwrap();
+}
+
 #[test]
 fn a_file_that_is_no_model_is_an_error_with_a_reason() {
     let dir = std::env::temp_dir().join(format!("jarvis-llm-{}", std::process::id()));
