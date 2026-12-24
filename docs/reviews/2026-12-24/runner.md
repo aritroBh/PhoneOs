@@ -11,7 +11,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | TAP-5 | medium | The text runner keeps the screen size of its first screenshot after the phone is turned: half the screen is invisible and scrolling misses | fixed: the size comes with every tree, and LoopCtrl forgets its own when the phone was turned |
 | TAP-6 | medium | A refusal of the text runner that only mentions a lock is taken for a locked phone: Jarvis presses Home about a hundred times until the time limit and asks the owner to unlock an unlocked phone | fixed in `c2e3c3a` |
 | TAP-7 | low | "Show the real screen when Jarvis asks" never shows a screenshot with Jarvis's own runner, because its observations never say the phone is unlocked | in work (runner) |
-| TAP-8 | low | Typing can still start after the runner has already answered that it failed, or after Stop | fixed in `da2b4cd` (the check is Mac code: parsed, not run) |
+| TAP-8 | low | Typing can still start after the runner has already answered that it failed, or after Stop | fixed: a permit is taken directly before every event and given up when the command's time is over or its client is gone; whoever comes first decides (the runner's part is Mac code) |
 | TAP-9 | low | The parts of one look are read one after the other and never compared: a denied app's screen can go to the model under another app's name | in work (runner): the text runner reads the tree of the app it named; Jarvis's own runner still to compare the app before and after a picture |
 
 ## TAP-1. A command that was carried out is reported as refused when the phone locks right after it, so it runs a second time
