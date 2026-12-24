@@ -179,7 +179,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
   - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, and does it get to the background? Its log says when: "leaving the front", then "the test has begun".
   - How long does it live?
   - What survives a restart (the disk image may have to be mounted again)?
-  - Measure each. Record whether the 3-app free-ID limit holds with Jarvis, `JarvisRunner-Runner` and SideStore.
+  - Measure each, and how many of a free Apple ID's three app slots are used.
 - **R2: key provisioning.** What is built:
   - The runner makes a key once, keeps it in its own Keychain, and launches Jarvis with `JARVIS_RUNNER_KEY` (base64) in the launch environment when Jarvis does not have it.
   - The app adopts the key into its Keychain at launch (`ProvisionedRunnerKeySource`).

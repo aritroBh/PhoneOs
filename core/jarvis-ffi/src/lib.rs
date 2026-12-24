@@ -106,7 +106,7 @@ pub use runner_channel::{
     RunnerWireSnapshot,
 };
 pub use session::JarvisSession;
-pub use skills::JarvisSkills;
+pub use skills::{learned_flows, JarvisSkills};
 pub use types::*;
 pub use viewer::{
     viewer_wire_version, CoreApprovalMark, CoreApprovalTarget, CoreCursorPhase, CoreLiveScene,
