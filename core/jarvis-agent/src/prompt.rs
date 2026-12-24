@@ -146,6 +146,19 @@ pub(crate) const STUCK_HINT: &str =
 pub(crate) const STUCK_WAIT_HINT: &str =
     "You waited several times and the screen did not change. Waiting longer will not help. Try something different, scroll, go back, or use fail.";
 
+/// Most earlier actions a [`back_note`] names (the last ones).
+const MAX_BACK_ACTIONS: usize = 3;
+
+/// The note on a screen the model has left before: what it did there. A small model that goes
+/// back and forth between screens does not see the circle in the list of its steps.
+pub(crate) fn back_note(did: &[String]) -> String {
+    let last = did.len().saturating_sub(MAX_BACK_ACTIONS);
+    format!(
+        "You were on this same screen before and did there: {}. Do something else now, or finish.",
+        did.get(last..).unwrap_or(did).join("; ")
+    )
+}
+
 /// History result for an executed step (followed by what changed, see `crate::changes`).
 pub(crate) const RESULT_OK: &str = "ok";
 

@@ -559,6 +559,9 @@ pub struct Session {
     declined: BTreeSet<RiskCategory>,
     app_denials: u32,
     repeats: BTreeMap<(u64, String), u32>,
+    /// What the model did on each screen it has left since (by [`screen_hash`]), told when it
+    /// is back on one ([`prompt::back_note`]).
+    left: BTreeMap<u64, Vec<String>>,
     stuck_hinted: bool,
     vision_hash: Option<u64>,
     last_request_vision: bool,
@@ -821,6 +824,7 @@ impl Session {
             declined: BTreeSet::new(),
             app_denials: 0,
             repeats: BTreeMap::new(),
+            left: BTreeMap::new(),
             stuck_hinted: false,
             vision_hash: None,
             last_request_vision: false,
@@ -3287,6 +3291,8 @@ impl Session {
         }
         if self.own_hidden {
             notes.push(prompt::OWN_APP_STUB.to_owned());
+        } else if let Some(did) = self.left.get(&cur.hash) {
+            notes.push(prompt::back_note(did));
         }
         let vision = screenshot.is_some();
         let parts = PromptParts {
@@ -5400,6 +5406,12 @@ impl Session {
         );
         self.budget.record_success();
         self.log_step(&pending.action, true);
+        let from = screen_hash(&pending.before);
+        if pending.source == Source::Model && from != self.current.hash {
+            let did = self.left.entry(from).or_default();
+            did.retain(|d| *d != pending.described);
+            did.push(pending.described.clone());
+        }
         let element = pending.action.element().and_then(|i| pending.before.get(i));
         let place = (!pending.places.is_empty()).then(|| place_key(&pending.places));
         self.recorder.record_at(

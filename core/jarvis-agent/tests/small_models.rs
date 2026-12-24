@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use common::*;
 use jarvis_memory::MemoryStore;
-use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
+use jarvis_proto::fixtures::{node, rect, screen, settings_screen, text, IPHONE_SIZE};
 use jarvis_proto::{
     Action, OutcomeStatus, RiskCategory, Role, RunnerCommand, Screen, SessionConfig, SkillContext,
     UiNode,
@@ -816,4 +816,46 @@ fn done_right_after_a_failed_step_is_failed() {
     );
     // Not the session's business: whether a summary is true when the last step worked.
     let _ = Action::Look;
+}
+
+/// Back and forth between two screens: each tap works, so nothing counted as stuck until the
+/// third round. Back on a screen it has left, the model reads what it did there; a screen it has
+/// not left says nothing of the kind.
+#[test]
+fn a_screen_seen_before_says_what_was_done_there() {
+    let phone = Phone::new(settings_screen(), |cmd, s: &Screen| {
+        if taps(cmd, s, "Wi-Fi, HomeNet") {
+            Transition::Go(wifi_screen(true))
+        } else if taps(cmd, s, "Settings") {
+            Transition::Go(settings_screen())
+        } else {
+            Transition::Stay
+        }
+    });
+    let wifi = tap("Wi-Fi, HomeNet", &settings_screen());
+    let back = tap("Settings", &wifi_screen(true));
+    let run = run(
+        config(),
+        "Which network is this phone on?",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[
+            &wifi,
+            &back,
+            &wifi,
+            r#"{"action":"done","summary":"HomeNet"}"#,
+        ])
+        .decisions(&[true, true]),
+    );
+    let notes: Vec<bool> = run
+        .requests
+        .iter()
+        .map(|r| r.user.contains("You were on this same screen before"))
+        .collect();
+    assert_eq!(notes, [false, false, true, true]);
+    let third = &run.requests[2].user;
+    assert!(
+        third.contains("did there: tap [4] \"Wi-Fi, HomeNet\". Do something else now"),
+        "{third}"
+    );
 }
