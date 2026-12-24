@@ -111,6 +111,50 @@ struct AudioSessionCoordinatorTests {
         #expect(phone.now.keepsRunning, "telling it cost Jarvis the silence")
     }
 
+    /// iOS lowers the others until the session is deactivated.
+    @Test("music that speaking lowered is loud again when voice ends, also when Jarvis stays awake")
+    func musicIsLoudAgain() async throws {
+        let (coordinator, phone) = await make()
+        phone.set { $0.otherAppPlays = true }
+        try await coordinator.claim(.stayingAwake)
+        try await coordinator.claim(.voiceSpeaking)
+        #expect(phone.now.otherAppPlays && phone.now.otherAppIsLowered)
+        await coordinator.release(.voiceSpeaking)
+        #expect(phone.now.otherAppPlays && !phone.now.otherAppIsLowered)
+        #expect(phone.now.keepsRunning)
+    }
+
+    /// iOS can refuse to activate even a session that mixes when the app has just given up
+    /// what kept it running, and a run must not end for a song.
+    @Test("in the background the music waits rather than Jarvis letting go of the session", arguments: [AudioClaim.voiceListening, .voiceSpeaking])
+    func musicWaits(voice: AudioClaim) async throws {
+        let (coordinator, phone) = await make()
+        phone.set { $0.otherAppPlays = true }
+        try await coordinator.claim(.stayingAwake)
+        try await coordinator.claim(voice)
+        await coordinator.setInFront(false)
+        phone.set { ($0.inBackground, $0.log) = (true, []) }
+        await coordinator.release(voice)
+        #expect(!phone.now.log.contains("deactivate"), "\(phone.now.log)")
+        #expect(phone.now.keepsRunning && phone.now.options == [.mixWithOthers])
+        #expect(phone.now.otherAppWaits || phone.now.otherAppIsLowered)
+
+        // Back in front it goes on, and Jarvis stays awake.
+        phone.set { $0.inBackground = false }
+        await coordinator.setInFront(true)
+        #expect(phone.now.otherAppPlays && !phone.now.otherAppIsLowered)
+        #expect(phone.now.keepsRunning)
+
+        // Or when nothing needs the session any more, wherever Jarvis is.
+        try await coordinator.claim(voice)
+        await coordinator.setInFront(false)
+        phone.set { $0.inBackground = true }
+        await coordinator.release(voice)
+        await coordinator.release(.stayingAwake)
+        #expect(phone.now.otherAppPlays && !phone.now.otherAppIsLowered)
+        #expect(!phone.now.isActive)
+    }
+
     @Test("a microphone iOS refuses in the background does not cost Jarvis the silence")
     func refusedMicrophone() async throws {
         let (coordinator, phone) = await make()
@@ -177,6 +221,28 @@ struct AudioSessionCoordinatorTests {
         #expect(!phone.now.isActive)
     }
 
+    /// Leaving a car or losing the headphones can stop the player without a report, while it
+    /// goes on saying that it plays.
+    @Test("another output: the silence starts anew, whatever the player says")
+    func outputChanges() async throws {
+        let (coordinator, phone) = await make()
+        try await coordinator.claim(.stayingAwake)
+        phone.set { $0.playerIsDeaf = true }
+        #expect(phone.isPlayingSilence)
+        phone.report(.outputChanged)
+        try await waitUntil { phone.now.keepsRunning }
+        #expect(await coordinator.holds(.stayingAwake))
+        // Nothing to start when nobody needs it.
+        await coordinator.release(.stayingAwake)
+        phone.set { $0.log = [] }
+        phone.report(.outputChanged)
+        phone.report(.routeChanged)
+        try await coordinator.claim(.voiceSpeaking)
+        phone.report(.outputChanged)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(!phone.now.log.contains("silence on"), "\(phone.now.log)")
+    }
+
     @Test("a restart of the audio service reads as an interruption that is over")
     func servicesReset() async throws {
         let (coordinator, phone) = await make()
@@ -211,10 +277,13 @@ struct AudioSessionCoordinatorTests {
         let (coordinator, phone) = await make()
         for step in 0..<60 {
             let claim = AudioClaim.allCases.randomElement(using: &random)!
-            switch Int.random(in: 0..<10, using: &random) {
+            switch Int.random(in: 0..<11, using: &random) {
             case 0..<4: try? await coordinator.claim(claim)
             case 4..<8: await coordinator.release(claim)
-            case 8: phone.set { $0.inBackground.toggle() }
+            case 8:
+                phone.set { $0.inBackground.toggle() }
+                await coordinator.setInFront(!phone.now.inBackground)
+            case 9: phone.set { $0.otherAppPlays = $0.otherAppPlays || !$0.isActive }
             default: phone.set { $0.failingActivations = 1 }
             }
             let (claims, applied) = (await coordinator.claims, await coordinator.applied)
@@ -226,6 +295,7 @@ struct AudioSessionCoordinatorTests {
         }
         await coordinator.release(.stayingAwake, .voiceListening, .voiceSpeaking)
         #expect(!phone.now.isActive && !phone.now.playsSilence)
+        #expect(!phone.now.otherAppWaits && !phone.now.otherAppIsLowered, "seed \(seed): other apps were never told to go on")
     }
 }
 

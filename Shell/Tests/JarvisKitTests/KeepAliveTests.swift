@@ -180,6 +180,8 @@ struct KeepAliveTests {
         #expect(h.toldTimes == 0, "nothing was lost, so there is nothing to tell")
     }
 
+    /// Every 2 s (5 s at first): iOS leaves Jarvis about half a minute after the sound is lost,
+    /// and right after a call or an alarm the first tries can fail.
     @Test("an end iOS never reports: tried again every few seconds")
     func endNotReported() async throws {
         let h = await AwakeHarness()
@@ -189,7 +191,8 @@ struct KeepAliveTests {
         try await h.until(.interrupted)
         try await h.run(6)
         let tries = h.phone.now.log.filter { $0 == "activate" }.count
-        #expect(tries == 2, "one start and one try during the call: \(h.phone.now.log)")
+        #expect(KeepAlive.retry == .seconds(2))
+        #expect(tries == 1 + 3, "one start, and one try every 2 s of the call: \(h.phone.now.log)")
         h.phone.endInterruption(reported: false)
         try await h.run(5)
         #expect(h.awake.state == .on)

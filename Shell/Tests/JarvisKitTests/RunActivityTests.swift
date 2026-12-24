@@ -265,6 +265,37 @@ struct RunActivityPacingTests {
         #expect(r.port.now.up == nil, "a run that is over needs none")
     }
 
+    /// Developers report that iOS drops what an app says that runs in the background only
+    /// because it plays sound, without an error.
+    @Test("what iOS may have dropped in the background is told again in front")
+    func droppedInTheBackground() async throws {
+        let r = Rig()
+        r.controller.show(working(1), for: "a")
+        try await r.settle()
+        r.port.set { $0.drops = true }
+        r.clock.advance(by: .seconds(1))
+        r.controller.show(working(2), for: "a")
+        try await r.settle()
+        #expect(r.port.now.up?.state == working(1), "dropped")
+        r.port.set { $0.drops = false }
+        r.controller.cameToFront()
+        try await r.second()
+        #expect(r.port.now.up?.state == working(2))
+        let updates = r.port.now.updates
+        try await r.second()
+        #expect(r.port.now.updates == updates, "once")
+
+        // The end was dropped: the activity would say "Working" for hours.
+        r.port.set { $0.drops = true }
+        r.controller.show(RunActivityState(phase: .done, step: 3, maxSteps: 40), for: "a")
+        try await r.settle()
+        #expect(r.port.now.up != nil, "dropped")
+        r.port.set { $0.drops = false }
+        r.controller.cameToFront()
+        try await r.settle()
+        #expect(r.port.now.up == nil)
+    }
+
     @Test("switched off it goes at once; switched on again it comes back")
     func setting() async throws {
         let r = Rig()

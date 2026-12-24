@@ -58,6 +58,16 @@ public struct AudioSessionConfiguration: Sendable, Equatable {
     /// active while the app is in the background.
     public var mixes: Bool { !options.isDisjoint(with: [.mixWithOthers, .duckOthers]) }
 
+    /// What an active session does to other apps' sound, from the least to the most.
+    enum Toll: Int, Comparable {
+        case none, lowered, stopped
+        static func < (a: Toll, b: Toll) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    var toll: Toll {
+        !isActive || options.contains(.mixWithOthers) ? .none : options.contains(.duckOthers) ? .lowered : .stopped
+    }
+
     /// The state that serves every claim:
     ///
     /// | Claims | Category | Other apps' sound |
@@ -94,7 +104,10 @@ public enum AudioSystemEvent: Sendable, Equatable {
     case interruptionEnded(shouldResume: Bool)
     /// The output went away in a way that should stop speech (headphones unplugged).
     case routeChanged
-    /// The silence stopped by itself (the player was stopped by a change of the output).
+    /// Another output is in use (headphones, a car, the loudspeaker again). That can stop a
+    /// player without a report, and the player can go on saying that it plays.
+    case outputChanged
+    /// The silence may have stopped by itself.
     case silenceStopped
     /// The system's audio service restarted: the session and every player are gone.
     case servicesReset
@@ -127,9 +140,11 @@ public protocol AudioSessionPort: Sendable {
 ///   the interruption ends and every few seconds until then (iOS does not promise to report
 ///   the end). A claim that succeeds meanwhile says nothing about the others: silence that
 ///   mixes may be allowed during a call, the microphone is not.
-/// - Other apps' sound that a listening Jarvis stopped is told to go on as soon as nothing
-///   listens any more, also when Jarvis stays awake: only a deactivation tells them, so in
-///   that one case the session is deactivated for a moment and activated again.
+/// - Other apps' sound that voice stopped or lowered is told to go on when voice ends, also when
+///   Jarvis stays awake: only a deactivation tells them, so the session is deactivated for a
+///   moment and activated again. Not in the background: iOS may refuse the activation there,
+///   and the run would end for a song. They go on when Jarvis is in front again or nothing
+///   needs the session any more (seconds after the run).
 ///
 /// The port's calls block for a moment (`setActive` waits for the audio service), so they run
 /// on this actor and never on the main thread; being plain calls inside the actor, two
@@ -151,9 +166,9 @@ public actor AudioSessionCoordinator {
     public private(set) var applied = AudioSessionConfiguration.inactive
 
     private let port: any AudioSessionPort
-    /// Other apps' sound was playing when a configuration that stops it was applied, and has
-    /// not been told to go on yet.
-    private var silencedOthers = false
+    /// What was done to other apps' sound since the last deactivation, which is what ends it.
+    private var owed = AudioSessionConfiguration.Toll.none
+    private var inFront = true
     /// Between a reported interruption and its end.
     private var interrupted = false
     private var pump: Task<Void, Never>?
@@ -220,6 +235,14 @@ public actor AudioSessionCoordinator {
         serveTheRest()
     }
 
+    /// Whether Jarvis is in front with nothing over it: only there the session is deactivated
+    /// for a moment to let other apps' sound go on.
+    public func setInFront(_ new: Bool) {
+        guard new != inFront else { return }
+        inFront = new
+        if new, !claims.isEmpty, owed > .none { serveTheRest() }
+    }
+
     /// Applies everything again for the held claims. After iOS suspended Jarvis the session
     /// may be gone without a report.
     public func reapply() {
@@ -250,6 +273,11 @@ public actor AudioSessionCoordinator {
             publish(.interruptionEnded(shouldResume: shouldResume))
         case .routeChanged:
             publish(.routeChanged)
+        case .outputChanged:
+            // A new start, whatever the player says about itself.
+            guard applied.playsSilence else { return }
+            port.stopSilence()
+            reapply()
         case .silenceStopped:
             // Late news when nobody stays awake any more, or it was started again already.
             check()
@@ -266,7 +294,7 @@ public actor AudioSessionCoordinator {
         port.stopSilence()
         defer { claims = [] }
         applied = .inactive
-        silencedOthers = false
+        owed = .none
         return claims
     }
 
@@ -297,11 +325,10 @@ public actor AudioSessionCoordinator {
             deactivate()
             return
         }
-        // Other apps wait for a deactivation before they go on.
-        if applied.isActive, !applied.mixes, wanted.mixes, silencedOthers { deactivate() }
+        if applied.isActive, owed > wanted.toll, inFront { deactivate() }
 
         if !applied.isActive || applied.category != wanted.category || applied.options != wanted.options {
-            if !wanted.mixes, !silencedOthers { silencedOthers = port.isOtherAudioPlaying }
+            if wanted.toll > owed, port.isOtherAudioPlaying { owed = wanted.toll }
             // Until both calls have succeeded the session counts as not active, so a claim
             // that comes after a failure applies all of it again.
             applied.isActive = false
@@ -326,7 +353,7 @@ public actor AudioSessionCoordinator {
         // Tried also when `applied` says inactive after a failure half way: harmless then.
         if applied != .inactive { try? port.deactivate() }
         applied = .inactive
-        silencedOthers = false
+        owed = .none
     }
 }
 

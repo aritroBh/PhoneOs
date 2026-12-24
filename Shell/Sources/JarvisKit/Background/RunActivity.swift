@@ -161,8 +161,8 @@ public final class RunActivityController {
     /// Between two updates.
     public static let minGap: Duration = .seconds(1)
     /// When Jarvis was suspended or closed nobody updates the activity any more; iOS then marks
-    /// it as out of date, and it says so instead of "Working". While Jarvis runs, the same
-    /// state is sent again every `refreshEvery`.
+    /// it as out of date, and it says that there is no news instead of "Working". While Jarvis
+    /// runs, the same state is sent again every `refreshEvery`.
     public static let staleAfter: Duration = .seconds(90)
     static let refreshEvery: Duration = .seconds(30)
     /// How long the result stays on the lock screen: long enough to be seen by an owner who
@@ -193,6 +193,8 @@ public final class RunActivityController {
     /// iOS refused to start one for this run; tried again when Jarvis comes to the front.
     private var refusedRun: String?
     private var clean = false
+    /// The same state is told once more.
+    private var again = false
     private var working = false
     /// Called whenever iOS was told something new.
     public var onChange: (@MainActor () -> Void)?
@@ -223,9 +225,12 @@ public final class RunActivityController {
     public func tick() { carryOut() }
 
     /// iOS lets an app start an activity only from the front: a run a schedule or a paired
-    /// device started gets its activity now.
+    /// device started gets its activity now. And iOS may have refused what it was told from the
+    /// background without a word (developers report it for apps that run there because they
+    /// play sound), so it is told once more: the state of the run, or that no run goes on.
     public func cameToFront() {
         refusedRun = nil
+        if shown == nil { clean = false } else { again = true }
         carryOut()
     }
 
@@ -244,8 +249,9 @@ public final class RunActivityController {
         case .shown(let run, let state):
             guard shownRun == run, let shown else { return refusedRun == run ? nil : .start(run: run, state) }
             let since = now &- toldAtMs
-            if state == shown { return since >= Self.refreshEvery.wholeMilliseconds ? .update(state) : nil }
-            return since >= Self.minGap.wholeMilliseconds ? .update(state) : nil
+            guard since >= Self.minGap.wholeMilliseconds else { return nil }
+            let isDue = state != shown || again || since >= Self.refreshEvery.wholeMilliseconds
+            return isDue ? .update(state) : nil
         case .over(let run, let state):
             // One that was never shown is not started only to say that it is over.
             guard shownRun == run else { return shown.map { .end($0, dismissAfter: .zero) } }
@@ -272,13 +278,13 @@ public final class RunActivityController {
             await port.removeAll()
             do {
                 try await port.start(run: run, state, staleAfter: Self.staleAfter)
-                (shownRun, shown, toldAtMs) = (run, state, clock.nowMs())
+                (shownRun, shown, toldAtMs, again) = (run, state, clock.nowMs(), false)
             } catch {
                 (shownRun, shown, refusedRun) = (nil, nil, run)
             }
             onChange?()
         case .update(let state):
-            (shown, toldAtMs) = (state, clock.nowMs())
+            (shown, toldAtMs, again) = (state, clock.nowMs(), false)
             await port.update(state, staleAfter: Self.staleAfter)
             onChange?()
         case .end(let state, let dismissAfter):

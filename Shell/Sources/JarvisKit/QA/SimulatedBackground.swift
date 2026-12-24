@@ -10,7 +10,8 @@ import Synchronization
 /// - In the background only a session that mixes with other apps can be activated.
 /// - During a call no session can be activated (a mixing one may be, which iOS does not
 ///   promise: `callAllowsMixing`).
-/// - A session that does not mix stops other apps' sound; they go on when it is deactivated.
+/// - A session that does not mix stops other apps' sound, one that ducks lowers it; both last
+///   until it is deactivated.
 /// - Deactivating a session that still plays works, and reports an error.
 /// - An interruption deactivates the session and stops its sound.
 /// - The microphone's category works in front only.
@@ -32,6 +33,9 @@ public final class SimulatedAudioSession: AudioSessionPort {
         /// Another app plays now, or waits to be told that it may go on.
         public var otherAppPlays = false
         public var otherAppWaits = false
+        public var otherAppIsLowered = false
+        /// The player went silent although it still says that it plays.
+        public var playerIsDeaf = false
         /// The next activations fail.
         public var failingActivations = 0
         public var failingSilence = 0
@@ -40,7 +44,7 @@ public final class SimulatedAudioSession: AudioSessionPort {
 
         var mixes: Bool { !options.isDisjoint(with: [.mixWithOthers, .duckOthers]) }
         /// iOS lets the process run although it is in the background.
-        public var keepsRunning: Bool { isActive && playsSilence }
+        public var keepsRunning: Bool { isActive && playsSilence && !playerIsDeaf }
     }
 
     private let state = Mutex(State())
@@ -77,6 +81,7 @@ public final class SimulatedAudioSession: AudioSessionPort {
             if s.inBackground, !s.mixes { throw Refused("cannot stop other apps' sound from the background") }
             if s.inBackground, s.category == .playAndRecord { throw Refused("cannot start recording from the background") }
             if !s.mixes, s.otherAppPlays { (s.otherAppPlays, s.otherAppWaits) = (false, true) }
+            if s.options.contains(.duckOthers), s.otherAppPlays { s.otherAppIsLowered = true }
             s.isActive = true
         }
     }
@@ -85,7 +90,7 @@ public final class SimulatedAudioSession: AudioSessionPort {
         try state.withLock { s in
             s.log.append("deactivate")
             let wasPlaying = s.playsSilence
-            (s.isActive, s.playsSilence) = (false, false)
+            (s.isActive, s.playsSilence, s.otherAppIsLowered) = (false, false, false)
             if s.otherAppWaits { (s.otherAppPlays, s.otherAppWaits) = (true, false) }
             if wasPlaying { throw Refused("the session was still playing") }
         }
@@ -99,7 +104,7 @@ public final class SimulatedAudioSession: AudioSessionPort {
                 throw Refused("the player did not start")
             }
             guard s.isActive else { throw Refused("the session is not active") }
-            s.playsSilence = true
+            (s.playsSilence, s.playerIsDeaf) = (true, false)
         }
     }
 
@@ -227,6 +232,8 @@ public final class SimulatedRunActivity: RunActivityPort {
         public var updates = 0
         /// iOS refuses to start one (Jarvis is not in front, or they are off in Settings).
         public var refuses = false
+        /// iOS drops updates and the end without an error.
+        public var drops = false
     }
 
     public struct Refused: Error {}
@@ -277,7 +284,7 @@ public final class SimulatedRunActivity: RunActivityPort {
         await pause()
         await real?.update(new, staleAfter: staleAfter)
         state.withLock { s in
-            guard let run = s.up?.run else { return }
+            guard let run = s.up?.run, !s.drops else { return }
             s.updates += 1
             s.up = (run, new)
             s.history.append(Self.text(new))
@@ -288,7 +295,7 @@ public final class SimulatedRunActivity: RunActivityPort {
         await pause()
         await real?.end(last, dismissAfter: dismissAfter)
         state.withLock { s in
-            guard s.up != nil else { return }
+            guard s.up != nil, !s.drops else { return }
             s.up = nil
             s.dismissAfter = dismissAfter
             if dismissAfter > .zero { s.history.append(Self.text(last)) }

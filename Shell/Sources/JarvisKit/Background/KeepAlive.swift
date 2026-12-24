@@ -70,8 +70,10 @@ public final class KeepAlive {
     /// written down and shown (the history, the Live Activity, the notifications), and a
     /// workflow's next step finds the session in place.
     public static let linger: Duration = .seconds(3)
-    /// Between two tries to get the session back.
-    public static let retry: Duration = .seconds(5)
+    /// Between two tries to get the session back. iOS suspends Jarvis about half a minute
+    /// after the sound is lost (the seconds asked for at that moment), so this gives some
+    /// fifteen tries; right after an alarm or a call the first ones can fail.
+    public static let retry: Duration = .seconds(2)
     /// How long the seconds granted at the switch to the background are kept once the silence
     /// plays.
     public static let settle: Duration = .seconds(5)
@@ -236,6 +238,7 @@ public final class KeepAlive {
     }
 
     private func followAudio() async {
+        await audio.setInFront(scene == .front)
         await audio.check()
         // What is needed is asked anew after every wait: it may have changed meanwhile.
         let held = await audio.holds(.stayingAwake)
