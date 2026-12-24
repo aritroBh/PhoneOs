@@ -5,19 +5,19 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | WF-1 | high | The run view cannot be left when a workflow without a task starts while a finished task's result is still on screen | reported |
-| WF-2 | high | Looking for learned flows parses the whole memory once per finished task and per flow on the main thread: the app freezes longer the more it has learned | reported |
+| WF-2 | high | Looking for learned flows parses the whole memory once per finished task and per flow on the main thread: the app freezes longer the more it has learned | in work (recovery) |
 | WF-3 | high | A replayed flow types a number without its sign: the second "Text +491701234567 saying hello" goes to 491701234567, and "20C" replays the flow learned for "-20C" | reported |
 | WF-4 | medium | A scheduled workflow runs twice when something other than the scheduler started it at that time (the Shortcuts automation the app itself recommends, or Run now) | reported |
 | WF-5 | medium | Renaming or removing a {slot} in a skill's phrase leaves the old value required for ever: the skill asks for it on every use and no screen can remove it | reported |
 | WF-6 | medium | An "Ask you" step waits for ever: everything else is refused meanwhile, and after one hour even a Yes ends the run as failed | reported |
 | WF-7 | low | Slot values of a skill lose their sign and symbols: "+49 170 1234567" becomes "49 170 1234567", "-5" becomes "5" | reported |
-| WF-8 | low | A save, switch-off or delete that could not be written stays in force until the app restarts and then reverts; a second Save makes a second copy that also runs | reported |
+| WF-8 | low | A save, switch-off or delete that could not be written stays in force until the app restarts and then reverts; a second Save makes a second copy that also runs | fixed in `e16d4c1` (a change that was not written is undone, the refusal is thrown); the switch in the list still shows no reason |
 | WF-9 | low | A workflow whose waits add up to an hour is saved without a word and then always fails at the wait | reported |
 | WF-10 | low | Choosing another skill for a step keeps the old skill's values: the step always fails and the form has no field to clear them | reported |
 | WF-11 | low | A switched-off workflow hides the one that is on with the same name from Shortcuts | reported |
 | WF-12 | low | A phrase like "turn {state} the lights" can be saved but never matches "turn off the lights" or "turn on the lights" | reported |
 | WF-13 | low | With "go on after a failure" a failed step is shown as done in the workflow's result | reported |
-| WF-14 | low | After the phone's clock was ahead for a moment, a scheduled workflow stays silent until that date | reported |
+| WF-14 | low | After the phone's clock was ahead for a moment, a scheduled workflow stays silent until that date | fixed in `1be5a9d` |
 | WF-15 | low | "Next run" is an hour off across a daylight-saving change | reported |
 | WF-16 | low | With a Buddhist or Japanese system calendar 29 February and 1 March share one schedule slot: the second day's run is skipped | reported |
 
