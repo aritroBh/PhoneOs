@@ -53,9 +53,11 @@
 //!     apps are used. Never while the phone is locked, never while the audio session is
 //!     interrupted; the origin, the one-task rule and the stop words are the same.
 //! 11. The wake-word engine reports the phrase without words ([`VoiceEvent::WakeDetected`]).
-//!     Then the recogniser hears what follows. While a task started elsewhere runs, or
-//!     Jarvis speaks, only the stop words are read from it, for at most
-//!     [`LISTEN_NO_SPEECH_MS`].
+//!     The recogniser then hears the same sound, from shortly before the phrase on. When the
+//!     engine is sure the exchange opens at once; when it is not, the recogniser must find the
+//!     name in the sound too, within [`PHRASE_CHECK_MS`], and until then no cue is played and
+//!     nothing is shown. While a task started elsewhere runs, or Jarvis speaks, only the stop
+//!     words are read from it, for at most [`LISTEN_NO_SPEECH_MS`].
 //!
 //! See `docs/ARCHITECTURE.md`, section *Voice*, for the state machine and the residuals.
 
@@ -77,13 +79,15 @@ mod session;
 mod types;
 
 pub use parse::{
-    contains_wake_word, only_stop_words, parse_utterance, stop_follows, wake_then_stop, Utterance,
-    MAX_PARSE_CHARS, MAX_TRANSCRIPT_CHARS, STOP_PHRASES, WAKE_PHRASES,
+    contains_wake_word, only_stop_words, parse_after_report, parse_reported, parse_utterance,
+    stop_follows, wake_then_stop, Utterance, MAX_PARSE_CHARS, MAX_TRANSCRIPT_CHARS, STOP_PHRASES,
+    WAKE_PHRASES,
 };
 pub use phrases::{answer_line, clean_spoken, MAX_SPOKEN_ANSWER_CHARS};
 pub use session::{
     VoiceSession, ECHO_WINDOW_MS, ENDPOINT_SILENCE_MS, LISTEN_NO_SPEECH_MS, MAX_REQUEST_CHARS,
-    MAX_SPEAKING_MS, MAX_UTTERANCE_MS, SPEAKING_TAIL_MS, START_TIMEOUT_MS, WAKE_RETRY_MS,
+    MAX_SPEAKING_MS, MAX_UTTERANCE_MS, PHRASE_CHECK_MS, SPEAKING_TAIL_MS, START_TIMEOUT_MS,
+    WAKE_RETRY_MS,
 };
 pub use types::{
     AppScene, CueKind, SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase,

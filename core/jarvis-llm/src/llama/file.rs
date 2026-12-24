@@ -19,6 +19,24 @@ pub(super) struct Kind {
     pub end: bool,
 }
 
+/// What a model file is opened for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// To evaluate it.
+    Run {
+        /// With a copy of the weights that is rearranged for speed.
+        repack: bool,
+    },
+    /// To ask how much memory that would take. The weights are not read.
+    Measure {
+        /// As above.
+        repack: bool,
+    },
+    /// To split texts into tokens.
+    #[cfg(test)]
+    Vocabulary,
+}
+
 /// A loaded model file.
 pub(crate) struct ModelFile {
     pub(super) model: *mut sys::llama_model,
@@ -44,22 +62,32 @@ pub(crate) struct Facts {
 }
 
 impl ModelFile {
-    /// Opens a file. With `vocabulary_only` the weights are left out: enough to split texts
-    /// into tokens.
-    pub fn open(path: &Path, vocabulary_only: bool) -> Result<Self, LlmError> {
+    /// Opens a file.
+    pub fn open(path: &Path, purpose: Purpose) -> Result<Self, LlmError> {
         let c_path = readable(path)?;
         log::take_over();
 
         // SAFETY: returns a plain struct.
         let mut params = unsafe { sys::llama_model_default_params() };
-        params.vocab_only = vocabulary_only;
         // The processor only: see the crate's documentation.
         params.n_gpu_layers = 0;
         // The file is mapped, not read: its pages come in as they are used, and the system may
         // drop them again without writing them anywhere.
         params.load_mode = sys::LLAMA_LOAD_MODE_MMAP;
-        // Weights rearranged for speed would be a second copy, in memory of the app's own.
-        params.use_extra_bufts = false;
+        // Weights rearranged for speed are a second copy, in memory of the app's own.
+        params.use_extra_bufts = matches!(
+            purpose,
+            Purpose::Run { repack: true } | Purpose::Measure { repack: true }
+        );
+        if matches!(purpose, Purpose::Measure { .. }) {
+            // Everything is laid out as it would be and nothing is read or reserved.
+            params.no_alloc = true;
+            params.load_mode = sys::LLAMA_LOAD_MODE_NONE;
+        }
+        #[cfg(test)]
+        if purpose == Purpose::Vocabulary {
+            params.vocab_only = true;
+        }
         let mut message = Message::new();
         let (error, size) = message.parts();
         // SAFETY: `c_path` is a zero-ended string that lives through the call, and `error`

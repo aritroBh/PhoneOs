@@ -40,9 +40,14 @@
 //!   `defaultVoiceSettings()` ([`JarvisVoice`]; the logic is the `jarvis-voice` crate,
 //!   records carry a `Voice` prefix).
 //! - `LocalModel.open(path:options:) throws`: a language model running inside the app
-//!   (`info`, `warmUp(system:)`, `generate(request:)`, `cancel`), plus
-//!   `localModelsBuiltIn()` and its own error enum `LocalModelError` ([`LocalModel`]; the
-//!   logic is the `jarvis-llm` crate, threads and cancelling in `llm.rs`).
+//!   (`info`, `warmUp(system:)`, `generate(request:)`, `cancel`, `progress`; `setInFront` and
+//!   `setCpuLimits` for iOS's limit on processor time in the background), plus
+//!   `localModelsBuiltIn()`, `localModelMemory(path:options:)`, `localModelStrictLimit()` and
+//!   its own error enum `LocalModelError` ([`LocalModel`]; the logic is the `jarvis-llm`
+//!   crate).
+//! - `JarvisWake()`: the wake phrase in the microphone's sound (`feed(pcm:) throws ->
+//!   [WakeDetection]`, `reset()`, `work()`) ([`JarvisWake`];
+//!   the engine is the `jarvis-wake` crate).
 //! - The owner's backup file: `backupSummary(stores:)`, `makeBackup(…)`,
 //!   `backupNeedsPassphrase(file:)` and `JarvisBackup.open(file:passphrase:)` (`info`,
 //!   `plan(stores:nowMs:)`, `merge(stores:take:nowMs:)`), with its own error enum
@@ -92,6 +97,7 @@ mod skills;
 pub mod types;
 mod viewer;
 mod voice;
+mod wake;
 mod workflows;
 
 pub use backup::{
@@ -104,8 +110,10 @@ pub use backup::{
 pub use error::JarvisError;
 pub use live_remote::{CoreDeltaApplied, CoreResyncReason, CoreViewerFed};
 pub use llm::{
-    local_models_built_in, LocalModel, LocalModelError, LocalModelInfo, LocalModelOptions,
-    LocalModelTemplate, LocalReply, LocalRequest, LocalStop, PrefixReuse,
+    local_model_memory, local_model_strict_limit, local_models_built_in, LocalCpuLimit,
+    LocalCpuScope, LocalModel, LocalModelError, LocalModelInfo, LocalModelMemory,
+    LocalModelOptions, LocalModelTemplate, LocalPhase, LocalProgress, LocalReply, LocalRequest,
+    LocalStop, PrefixReuse,
 };
 pub use remote::{
     never_remote_approve, new_device_remote_permissions, remote_heartbeat, remote_min_entropy_len,
@@ -134,6 +142,7 @@ pub use voice::{
     VoiceEffect, VoiceEvent, VoicePhase, VoiceScene, VoiceSettings, VoiceSpeakAnswers, VoiceStatus,
     VoiceTaskEvent, VoiceTaskOrigin, VoiceTimings, VoiceUtteranceKind,
 };
+pub use wake::{JarvisWake, WakeDetection, WakeWork};
 pub use workflows::{
     default_run_limits, resolve_utterance, schedule_is_due, schedule_minutes_since_last,
     schedule_minutes_until_next, weekday_from_index, JarvisWorkflowRun, JarvisWorkflows,
