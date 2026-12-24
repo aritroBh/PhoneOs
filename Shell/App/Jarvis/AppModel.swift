@@ -190,6 +190,8 @@ final class AppModel: ObservableObject {
     var skillChoice: SkillChoice?
     /// Finished tasks whose learned flow can become a skill: task text → flow id.
     private(set) var promotableFlows: [String: String] = [:]
+    /// What Activity calls the learned tasks: flow id → the owner's words.
+    private(set) var learnedNames: [String: String] = [:]
 
     // Workflows
     private(set) var workflowList: [Workflow] = []
@@ -1626,10 +1628,14 @@ final class AppModel: ObservableObject {
         refreshStorage()
         await readToolSpecs()
         // Takes longest and only Activity shows it: the rest does not wait for it.
-        let promotable = await Task.detached(priority: .userInitiated) { [promotableTasks, stores] in
-            promotableTasks.find(in: news.history, memoryJSON: news.memoryJSON, routines: news.memory.flows, skills: stores.value.skills.skills)
+        let (promotable, names) = await Task.detached(priority: .userInitiated) { [promotableTasks, stores] in
+            let skills = stores.value.skills.skills
+            let found = promotableTasks.find(in: news.history, memoryJSON: news.memoryJSON, routines: news.memory.flows, skills: skills)
+            return (found, LearnedTaskNames.make(news.memory.flows, tasks: found, history: news.history, skills: skills))
         }.value
-        if refreshes.isShown(number) { update(\.promotableFlows, to: promotable) }
+        guard refreshes.isShown(number) else { return }
+        update(\.promotableFlows, to: promotable)
+        update(\.learnedNames, to: names)
     }
 
     /// What Ask offers in playground mode; `nil` elsewhere (it offers past tasks).
