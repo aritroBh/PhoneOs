@@ -6,13 +6,13 @@ Somebody who did not write `views.md` ran or traced each of its findings and loo
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| UI-20 | high | The owner is locked in the run view: a workflow that starts no task runs while an old result is open; only ending the app helps | in work (workflows), as WF-1 |
-| UI-21 | medium | Renaming or removing a {slot} in a skill's phrase keeps the old one as a required value for good | reported, the same as WF-5 |
+| UI-20 | high | The owner is locked in the run view: a workflow that starts no task runs while an old result is open; only ending the app helps | fixed in dea7dee, as WF-1 |
+| UI-21 | medium | Renaming or removing a {slot} in a skill's phrase keeps the old one as a required value for good | fixed in dea7dee, as WF-5 |
 | UI-22 | low | A rule that could not be saved is reported only on Ask and Workflows; on Control and Apps the switch looks set | reported |
 | UI-23 | low | The approval sheet opens at half height without scrolling: a long question pushes both buttons out of sight | reported |
 | UI-24 | low | The controller empties its field before the phone has accepted the task; a refusal loses the text | reported, the same as REM-18 |
 | UI-25 | low | A heard and corrected request is lost when its start is refused because the rules cannot be used | in work (voice), as APP-13 |
-| UI-26 | low | The switch in the workflow list hides that turning a workflow off failed | reported, the rest of WF-8 |
+| UI-26 | low | The switch in the workflow list hides that turning a workflow off failed | fixed in dea7dee, the rest of WF-8 |
 | UI-27 | low | An app set to Denied later stays in a skill without being shown, so it cannot be removed there | reported |
 | UI-28 | medium | Approve comes up exactly under a finger that is about to tap Stop (depends on how iOS treats the touch) | reported |
 | UI-29 | medium | A run that starts from outside while a workflow's end or the Away screen is up changes two covers at once and may stay invisible (depends on iOS) | in work (workflows), with WF-1 |
