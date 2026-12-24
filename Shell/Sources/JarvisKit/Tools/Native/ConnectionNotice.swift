@@ -1,5 +1,19 @@
 import Foundation
 
+extension ConnectionPermission {
+    /// How iOS stands to a group, for the owner; `ConnectionNotice` adds what helps when the
+    /// switch says something else.
+    public var words: String {
+        switch self {
+        case .notNeeded: "iOS needs no permission for this."
+        case .notAsked: "iOS asks you when you turn this on."
+        case .allowed: "iOS allows this."
+        case .partly: "iOS allows a part of this."
+        case .denied, .restricted: "iOS does not allow this."
+        }
+    }
+}
+
 /// What the owner should know about a group when it does not do what its switch says. The
 /// switch is Jarvis's and the permission is iOS's: either can change without the other.
 public struct ConnectionNotice: Sendable, Equatable {
