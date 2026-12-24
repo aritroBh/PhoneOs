@@ -129,6 +129,14 @@ pub enum RunnerWireReply {
     Error {
         message: String,
     },
+    /// The phone has not come back from a call: from an earlier one, which this request had to
+    /// wait for, or from the reading this request asked for. Nothing was done for this
+    /// request that could change anything. `app`: the bundle id of the app the call waits for.
+    Busy {
+        operation: String,
+        app: Option<String>,
+        for_ms: u64,
+    },
 }
 
 /// What the app must do or know after `receive`, in this order.
@@ -468,6 +476,15 @@ impl From<RunnerWireReply> for r::Reply {
             }
             RunnerWireReply::FrontBundleId { bundle_id } => r::Reply::FrontBundleId(bundle_id),
             RunnerWireReply::Error { message } => r::Reply::Error { message },
+            RunnerWireReply::Busy {
+                operation,
+                app,
+                for_ms,
+            } => r::Reply::Busy {
+                operation,
+                app,
+                for_ms,
+            },
         }
     }
 }
@@ -496,6 +513,15 @@ impl From<r::Reply> for RunnerWireReply {
             },
             r::Reply::FrontBundleId(bundle_id) => RunnerWireReply::FrontBundleId { bundle_id },
             r::Reply::Error { message } => RunnerWireReply::Error { message },
+            r::Reply::Busy {
+                operation,
+                app,
+                for_ms,
+            } => RunnerWireReply::Busy {
+                operation,
+                app,
+                for_ms,
+            },
         }
     }
 }

@@ -198,7 +198,22 @@ fn requests_and_typed_replies_cross_intact() {
         RunnerWireReply::FrontBundleId { bundle_id: None },
     );
     assert_eq!(got, RunnerWireReply::FrontBundleId { bundle_id: None });
-    // Version 4 names the keys in the client's hello and knows launch keys (3 before: `tree_cut`).
+    // Busy answers a request of any kind.
+    let busy = RunnerWireReply::Busy {
+        operation: "snapshot".into(),
+        app: Some("com.example.feed".into()),
+        for_ms: 16_004,
+    };
+    for request in [
+        RunnerWireRequest::LockState,
+        RunnerWireRequest::Perform {
+            command: RunnerCommand::Tap { x: 1.0, y: 2.0 },
+            expect: None,
+        },
+    ] {
+        assert_eq!(round_trip(&client, &server, request, busy.clone()), busy);
+    }
+    // Version 4 has the busy reply, and names the keys in the client's hello.
     assert_eq!(runner_protocol_version(), 4);
 }
 

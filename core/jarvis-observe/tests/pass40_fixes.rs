@@ -136,7 +136,9 @@ const REAL_DIRECTION_TEXTS: usize = 1;
 
 /// The Trusted tier under a deny: taps allowed unasked in a `Trusted` app with no deny that
 /// are now asked while `Delete` is denied (each `Unverified`: another language, an unknown
-/// symbol name, no label), over the survey's 970 texts × six roles × two apps.
+/// symbol name, no label), over the survey's 970 texts × six roles × two apps. 136 before
+/// there were tables of other languages (`jarvis-safety/src/lang.rs`), 128 with them: the
+/// German "Löschen" is a `Delete` now, asked without a deny and refused under it.
 #[test]
 fn trusted_under_a_deny_adds_these_questions() {
     let (_, all) = real_texts();
@@ -184,4 +186,4 @@ fn trusted_under_a_deny_adds_these_questions() {
     assert_eq!(added.len(), ADDED);
 }
 
-const ADDED: usize = 136;
+const ADDED: usize = 128;

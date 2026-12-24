@@ -852,7 +852,7 @@ struct BundleIdBreakItTests {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let guide = try String(contentsOf: repo.appendingPathComponent("docs/INSTALL.md"), encoding: .utf8)
         let runner: [RunnerHost.State] = [.unknownInstallation(runningAs: "a.b"), .noPort("x"), .jarvisDidNotOpen(id: "a.b"), .jarvisCrowdedOut, .failed("x")]
-        let app: [RunnerReadiness] = [.neverStarted, .notRunning, .silent, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")]
+        let app: [RunnerReadiness] = [.neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")]
         let titles = runner.map { $0.title.replacingOccurrences(of: "This runner ", with: "") } + app.map(\.title)
         let missing = titles.filter { guide.range(of: $0, options: .caseInsensitive) == nil }
         #expect(missing.isEmpty, "\(missing)")

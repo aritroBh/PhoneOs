@@ -26,9 +26,8 @@
 //!   Inside a connection every frame carries a strict per-direction counter: replayed,
 //!   reordered, dropped-then-resumed and cross-direction frames all fail.
 //! * **Out of scope.** A compromised phone, a stolen key, denial of service (a
-//!   stranger can hold the one connection slot until the shell's handshake deadline
-//!   drops it, or squat the port; the client then reports the runner absent), and somebody
-//!   who reads a launch key and uses it in the moment before Jarvis does.
+//!   stranger can squat the port, or crowd it with connections; the client then says so),
+//!   and somebody who reads a launch key and uses it in the moment before Jarvis does.
 //!
 //! # Wire format
 //!
@@ -93,8 +92,8 @@ pub use message::{LockState, Reply, ReplyKind, Request, Screenshot, Snapshot};
 ///
 /// Version 2 (twenty-first review) added `not_after_ms` to every request; version 3 (review
 /// pass 31, L1) added `tree_cut` to every snapshot (a tree past a bound is cut and flagged,
-/// never refused); version 4 added the launch key and the names in the client's hello. A peer of
-/// another version is refused in the hello; nothing is negotiated.
+/// never refused); version 4 added [`Reply::Busy`], the launch key and the names in the client's
+/// hello. A peer of another version is refused in the hello; nothing is negotiated.
 pub const PROTOCOL_VERSION: u8 = 4;
 /// Length of a pre-shared key, in bytes.
 pub const KEY_LEN: usize = 32;

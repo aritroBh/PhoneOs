@@ -1,6 +1,6 @@
 # Installing Jarvis on your iPhone
 
-Jarvis is two apps: **Jarvis**, the one you use, and **JarvisRunner-Runner** ("the runner"), which reads the screen and taps for it in the background. You sign both yourself with an Apple ID; a free one is enough.
+Jarvis is two apps: **Jarvis** itself, and **JarvisRunner-Runner** ("the runner"), which reads the screen and taps for it in the background. You sign both yourself with an Apple ID; a free one is enough.
 
 > **Nothing here has been tried on an iPhone yet**: not the signing, not the start of the runner, not that it stays open, not the renewal. It comes from Apple's documentation, the tools' source code and other projects' reports. Try first: [S6](spikes/S6-build.md), then [S1](spikes/S1-runner.md).
 
@@ -47,9 +47,9 @@ Leave the runner open in the background; closing it in the app switcher stops it
 
 ## Every 7 days, better on day 5
 
-Then the signature runs out and neither app opens; your settings stay. First [a backup](#before-you-change-the-apple-id), then with the iPhone:
+Then the signature runs out and neither app opens; your settings stay. First [a backup](#before-you-change-the-apple-id), then:
 
-- **Way A:** connect and unlock it; in Terminal: `~/PhoneOs/Shell/scripts/install-on-iphone.sh --refresh`
+- **Way A:** connect and unlock the iPhone; in Terminal: `~/PhoneOs/Shell/scripts/install-on-iphone.sh --refresh`
 - **Way B:** connect it, install both files again with iloader, open the runner.
 
 ## Before you change the Apple ID
@@ -60,7 +60,7 @@ Signed with another one, Jarvis starts empty. While the old one still opens: Con
 
 The "developer disk image" it needs is gone: from iOS 26.4 on after an iOS update, before that after every restart.
 
-- **Way A:** connect and unlock it; in Terminal: `~/PhoneOs/Shell/scripts/install-on-iphone.sh --start` (after an iOS update, update Xcode first). No help? Add `--through-xcode`.
+- **Way A:** connect and unlock the iPhone; in Terminal: `~/PhoneOs/Shell/scripts/install-on-iphone.sh --start` (after an iOS update, update Xcode first). No help? Add `--through-xcode`.
 - **Way B:** connect and unlock it; online, in Terminal (Windows: PowerShell): `pymobiledevice3 mounter auto-mount`. Open the runner. After an iOS update there may be none for a week.
 
 ## What the messages mean
@@ -73,5 +73,6 @@ The "developer disk image" it needs is gone: from iOS 26.4 on after an iOS updat
 | Not started yet, Not running, Not answering, Not recognised; Jarvis did not open | The runner is closed or asleep, or the two apps have lost each other. Open the runner, tap Open Jarvis there. |
 | Stopped by iOS, The runner could not start, Has a problem | Both volume buttons were held, or iOS ended it. Close the runner in the app switcher, open it again. |
 | Cannot find its Jarvis, Another version | Different tools, ids or builds. Install both again, ids untouched. |
+| Stuck | An app does not answer the runner. Go to the Home Screen, then to Jarvis. |
 | The runner is kept busy, The runner cannot listen | Another app calls it, or has its place. Close apps you do not know. |
 | Anything else | Send the exact words, in way A also the log the script names. |

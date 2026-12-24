@@ -15,6 +15,8 @@ public enum RunnerReadiness: Sendable, Equatable {
     /// Something accepts the connection and then says nothing: the runner's process is there
     /// but asleep, or busy for longer than Jarvis waits.
     case silent
+    /// It proved the key and waits for an app that does not answer (`RunnerCalls`).
+    case stuck
     /// Something accepts every connection and closes it at once: another app keeps the runner
     /// busy, or holds its port.
     case busy
@@ -39,6 +41,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .neverStarted: "Not started yet"
         case .notRunning: "Not running"
         case .silent: "Not answering"
+        case .stuck: "Stuck"
         case .busy: "Kept busy"
         case .wrongKey: "Not recognised"
         case .otherBuild: "Another version"
@@ -59,6 +62,8 @@ public enum RunnerReadiness: Sendable, Equatable {
             "\(Self.open) on your Home Screen; if it closes again because the iPhone was restarted, run install-on-iphone.sh --start on the Mac or, without one, mount the developer disk image again (docs/INSTALL.md)."
         case .silent:
             "\(Self.open) on your Home Screen once to wake it, then come back to Jarvis."
+        case .stuck:
+            "The runner is waiting for an app that does not answer: go to the Home Screen and come back; if that does not help, \(Self.restart), and if that does not help either, restart the iPhone."
         case .busy:
             "Another app on this iPhone keeps the runner busy: close apps you do not know in the app switcher; Jarvis goes on trying by itself."
         case .wrongKey:
@@ -88,6 +93,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .notProvisioned: self = .neverStarted
         case .unreachable: self = .notRunning
         case .timedOut: self = .silent
+        case .busy: self = .stuck
         case .turnedAway: self = .busy
         case .unauthenticated: self = .wrongKey
         case .protocolError: self = .otherBuild
