@@ -98,7 +98,8 @@ public struct InstallationCheck: ReadinessCheck {
     private let end: @Sendable () async -> Date?
     private let now: @Sendable () -> Date
 
-    public init(end: @escaping @Sendable () async -> Date?, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(end: @escaping @Sendable () async -> Date?,
+                now: @escaping @Sendable () -> Date = { Date() }) {
         self.end = end
         self.now = now
     }

@@ -276,7 +276,10 @@ struct AppleModelTests {
         // 4,096 tokens: what Apple documents for iOS 26. The numbers measured with other
         // models: see `LocalModelCatalogTests.window`.
         let planned = AppleModelProblem.plannedTokens(of: 4_096)
-        #expect((Double(planned) - 256 - 573) * 1.63 + 628 + 256 <= 4_096)
+        // In typed steps: as one expression inside #expect, the Mac's compiler gives up on it.
+        let screens: Double = Double(planned) - 256 - 573
+        let tokens: Double = screens * 1.63 + 628 + 256
+        #expect(tokens <= 4_096)
         // The core works with that: its fixed prompt and the reply take a small part of it.
         let request = ModelCapabilities(contextTokens: planned, supportsVision: false, constrainedDecoding: .jsonSchema)
         #expect(try request.modelProfile().contextTokens == planned)
