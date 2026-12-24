@@ -287,7 +287,9 @@ pub fn action_examples() -> Vec<&'static str> {
 
 fn field_schema(kind: FieldKind) -> Value {
     match kind {
-        FieldKind::Element => json!({"type": "integer", "minimum": 1}),
+        // The same five digits as the grammar's `element` rule: without a maximum a runtime
+        // may emit a number no screen has and the parser refuses.
+        FieldKind::Element => json!({"type": "integer", "minimum": 1, "maximum": 99_999}),
         FieldKind::Text => json!({"type": "string"}),
         FieldKind::Bool => json!({"type": "boolean"}),
         FieldKind::Direction => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
