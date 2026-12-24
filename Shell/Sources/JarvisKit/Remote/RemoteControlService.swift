@@ -305,7 +305,8 @@ public final class RemoteControlService {
         let question = desk.pendingConfirmation
         // A question asked later is never taken for a prompt from before.
         boundPromptId = max(boundPromptId, desk.latestPromptId)
-        guard let origin = center.workflow?.origin ?? center.session?.origin, origin.workflow == nil else { return }
+        // A start that Jarvis still looks at is told when it begins, like any other.
+        guard let origin = center.runningOrigin, origin.workflow == nil else { return }
         enqueue(.local(.sessionStarted(taskId: origin.remoteTaskId, deviceId: origin.remoteDeviceId)))
         if let question { enqueue(.confirmRequested(question.request, prompt: question.id)) }
     }

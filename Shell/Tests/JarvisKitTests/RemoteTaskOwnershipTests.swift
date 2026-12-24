@@ -187,6 +187,39 @@ struct RemoteTaskOwnershipTests {
         #expect(r.service.audit.entries.contains { $0.text.hasPrefix("Declined") })
     }
 
+    /// While Jarvis looks whether something is missing, the start holds the slot, but nothing
+    /// runs, and it may come to nothing. A hub told that it runs would hear of no end: the
+    /// owner's own start that was refused is not reported to it.
+    @Test("a start that is still looked at is not told to a new hub as running", arguments: [true, false])
+    func startStillLookedAt(workflow: Bool) async throws {
+        let looking = Latch()
+        let gate = StartGate(StartGateTests.runnerMissing, hang: looking)
+        let r = RemoteHarness("own-looking-\(workflow)", gate: gate)
+        defer { r.cleanUp(); looking.release() }
+        let c = r.controller()
+        try await r.pair(c)
+        if workflow {
+            let evening = try r.base.library.save(WorkflowDraft(name: "Evening", steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+            _ = try r.base.runner.start(id: evening.id).get()
+        } else {
+            _ = try r.base.center.start("Turn off Wi-Fi").get()
+        }
+        try await waitUntil { looking.entered == 1 }
+        r.service.setEnabled(false)
+        r.service.setEnabled(true)
+        c.reconnect()
+        try await eventually("the device back") { c.state.isConnected && c.state.permissions != nil }
+        #expect(!c.state.canStop, "a start that has not begun shows as running")
+        looking.release()
+        try await eventually("the refused start") { !r.base.center.isBusy }
+
+        gate.block = nil
+        try await eventually("the phone, free") { c.state.canStartTask }
+        try c.startTask("Turn off Wi-Fi")
+        try await eventually("the device's task") { !r.base.history.isEmpty }
+        #expect(c.state.lastRefusal == nil, "\(c.state.entries.map(\.text))")
+    }
+
     @Test("saved state that cannot be loaded again: the listener stops, and later there is only one")
     func reloadFails() async throws {
         let r = RemoteHarness("own-reload")
