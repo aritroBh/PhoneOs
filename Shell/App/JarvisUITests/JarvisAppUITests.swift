@@ -167,6 +167,27 @@ final class JarvisAppUITests: QATestCase {
         XCTAssertTrue(app.textFields["skill.edit.name"].exists, "the form closed on an invalid skill")
     }
 
+    /// The rules file was damaged, so nothing may start until the owner has looked at the rules.
+    /// A request sent anyway stays in the field: it used to be gone, and had to be typed again.
+    @MainActor
+    func testRefusedRequestStaysInTheComposer() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-damaged-rules"])
+        tab("Ask", in: app).tap()
+        let reviewed = app.buttons["ask.rulesReviewed"]
+        require(reviewed, "the card about the damaged rules", in: app)
+        let composer = app.textFields["ask.composer"]
+        composer.tap()
+        composer.typeText("Turn off Wi-Fi")
+        app.buttons["ask.send"].tap()
+        XCTAssertEqual(composer.value as? String, "Turn off Wi-Fi", "the refused request is gone")
+        XCTAssertFalse(app.descendants(matching: .any)["run.status"].firstMatch.exists, "a task ran without the owner's rules")
+
+        reviewed.tap()
+        XCTAssertTrue(reviewed.waitForNonExistence(timeout: 10), "the card stayed after the review")
+        app.buttons["ask.send"].tap()
+        require(app.buttons["confirm.approve"], "the task's first question after the review", timeout: 20, in: app)
+    }
+
     /// Two skills share "network off": Ask offers both and "Just do what I said", which runs
     /// the words without a skill.
     @MainActor

@@ -162,11 +162,16 @@ struct JarvisOwnBundlesTests {
     private static let shell = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    /// The targets of `project.yml` with their type and bundle id (a line reader: a target is a
-    /// key with two spaces in front of it, under `targets:`).
-    private func targets() throws -> [(name: String, type: String, id: String)] {
+    private struct Target {
+        var name: String
+        var type = "", id = "", entitlements = ""
+    }
+
+    /// The targets of `project.yml` with their type, bundle id and entitlements file (a line
+    /// reader: a target is a key with two spaces in front of it, under `targets:`).
+    private func targets() throws -> [Target] {
         let text = try String(contentsOf: Self.shell.appendingPathComponent("project.yml"), encoding: .utf8)
-        var found: [(name: String, type: String, id: String)] = []
+        var found: [Target] = []
         var inTargets = false
         for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -174,12 +179,13 @@ struct JarvisOwnBundlesTests {
             let indent = line.prefix { $0 == " " }.count
             if indent == 0 { inTargets = trimmed == "targets:"; continue }
             guard inTargets else { continue }
-            if indent == 2, trimmed.hasSuffix(":") { found.append((String(trimmed.dropLast()), "", "")); continue }
+            if indent == 2, trimmed.hasSuffix(":") { found.append(Target(name: String(trimmed.dropLast()))); continue }
             guard !found.isEmpty else { continue }
             let parts = trimmed.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2 else { continue }
             if indent == 4, parts[0] == "type" { found[found.count - 1].type = parts[1] }
             if parts[0] == "PRODUCT_BUNDLE_IDENTIFIER" { found[found.count - 1].id = parts[1].trimmingCharacters(in: ["\""]) }
+            if parts[0] == "CODE_SIGN_ENTITLEMENTS" { found[found.count - 1].entitlements = parts[1].trimmingCharacters(in: ["\""]) }
         }
         return found
     }
@@ -202,12 +208,14 @@ struct JarvisOwnBundlesTests {
 
     /// `JARVIS_BUNDLE_ID` is given a value in one tracked place; the file with the owner's own
     /// is optional, read last (so it wins) and ignored by git; and every bundle that has to know
-    /// the built id carries it.
+    /// the built id carries it. (A third setting since the app asks Apple for more memory: the
+    /// install script replaces it for an Apple ID that is refused that.)
     @Test("the id and the team are set in Config/Jarvis.xcconfig alone")
     func oneSetting() throws {
         let config = try String(contentsOf: Self.shell.appendingPathComponent("Config/Jarvis.xcconfig"), encoding: .utf8)
         let lines = config.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("//") }
-        #expect(lines == ["JARVIS_BUNDLE_ID = dev.jarvis.app", "DEVELOPMENT_TEAM =", "#include? \"Local.xcconfig\""])
+        #expect(lines == ["JARVIS_BUNDLE_ID = dev.jarvis.app", "DEVELOPMENT_TEAM =", "JARVIS_ENTITLEMENTS = App/Jarvis/Jarvis.entitlements",
+                          "#include? \"Local.xcconfig\""])
         let ignored = try String(contentsOf: Self.shell.appendingPathComponent(".gitignore"), encoding: .utf8)
         #expect(ignored.split(separator: "\n").contains("Config/Local.xcconfig"))
         let project = try String(contentsOf: Self.shell.appendingPathComponent("project.yml"), encoding: .utf8)
@@ -215,6 +223,27 @@ struct JarvisOwnBundlesTests {
         #expect(!code.contains { $0.contains("dev.jarvis") || $0.hasPrefix("DEVELOPMENT_TEAM") })
         #expect(code.filter { $0 == "\(JarvisBundleFacts.builtIdKey): $(JARVIS_BUNDLE_ID)" }.count == 3)
         #expect(code.filter { $0 == "Debug: Config/Jarvis.xcconfig" || $0 == "Release: Config/Jarvis.xcconfig" }.count == 2)
+    }
+
+    /// Xcode takes a target's entitlements from the file its setting names; the packages get
+    /// theirs from App/TARGET/TARGET.entitlements (`scripts/device-build.sh`). One file, or an app
+    /// installed the one way has rights that it lacks when installed the other.
+    @Test("entitlements stand where both ways of signing look for them, and name no id")
+    func entitlements() throws {
+        let app = Self.shell.appendingPathComponent("App")
+        let targets = try targets()
+        for target in targets {
+            let place = "App/\(target.name)/\(target.name).entitlements"
+            let file = Self.shell.appendingPathComponent(place)
+            let exists = FileManager.default.fileExists(atPath: file.path)
+            #expect(target.entitlements == (exists ? (target.name == "Jarvis" ? "$(JARVIS_ENTITLEMENTS)" : place) : ""), "\(target.name)")
+            if exists { #expect(try !String(contentsOf: file, encoding: .utf8).contains("dev.jarvis"), "\(place)") }
+        }
+        let files = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        for case let file as URL in files where file.pathExtension == "entitlements" {
+            let name = file.deletingPathExtension().lastPathComponent
+            #expect(targets.contains { $0.name == name } && file.deletingLastPathComponent().lastPathComponent == name, "\(file.path)")
+        }
     }
 
     /// No Swift file of the app, the runner or JarvisKit names the default id: under another id

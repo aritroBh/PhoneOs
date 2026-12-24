@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Starts Jarvis's runner in a simulator the way an iPhone does when its icon is tapped: as an
 # app on its own, without Xcode and without a test run around it. Then it looks whether
-#   1. the runner opens Jarvis by itself and Jarvis proves the key it was given,
+#   1. the runner gets out of the front, opens Jarvis by itself, and Jarvis proves the key it
+#      was given,
 #   2. starting it a second time leaves both as they are (a picture of its screen is kept),
-#   3. a runner that was closed and started again gives Jarvis its new key.
+#   3. Jarvis proves its key again to a runner that was closed and started again.
 #
 #   scripts/runner-alone-sim.sh [--out DIR]
 #
@@ -77,8 +78,8 @@ xcrun simctl terminate "$udid" "$runner" >/dev/null 2>&1 || true
 xcrun simctl install "$udid" "$products/Jarvis.app"
 xcrun simctl install "$udid" "$products/JarvisRunner-Runner.app"
 
-# 1. A test runner app that leaves the front and opens Jarvis: up to 30 seconds for the first,
-# and a slow machine for the second.
+# 1. A test runner app that leaves the front (XCTest gives it 30 seconds) and opens Jarvis, on a
+# slow machine.
 start_runner
 proved() { [ "$(proofs)" -ge "$1" ]; }
 wait_for "the runner opened Jarvis by itself and Jarvis proved its key" 180 proved 1
@@ -97,15 +98,21 @@ xcrun simctl io "$udid" screenshot "$out/2-runner-screen.png" >/dev/null 2>&1 ||
 [ "$(jarvis_pid)" = "$first_jarvis" ] || die "the second start restarted Jarvis"
 log "ok: a second start changed nothing"
 
-# 3. Closed and started again: a new runner, a new key, a new Jarvis with it.
+# 3. Closed and started again. A runner that could keep its key leaves Jarvis as it is; one that
+# could not (an unsigned build may have no Keychain) has a new key and starts Jarvis with it.
 xcrun simctl terminate "$udid" "$runner"
-start_runner
 again=$(( $(proofs) + 1 ))
-wait_for "the runner that was started again gave Jarvis its new key" 180 proved "$again"
+start_runner
+wait_for "Jarvis proved its key to the runner that was started again" 180 proved "$again"
 [ "$(runner_pid)" != "$first_runner" ] || die "the runner did not end"
-[ "$(jarvis_pid)" != "$first_jarvis" ] || die "Jarvis was not started again with the new key"
+if [ "$(jarvis_pid)" = "$first_jarvis" ]; then
+  log "ok: the runner kept its key and left Jarvis as it was"
+else
+  log "ok: the runner has no Keychain here; Jarvis was started again with the new key"
+fi
 
 said > "$out/runner-log.txt" || true
+cat "$out/runner-log.txt" >&2
 xcrun simctl terminate "$udid" "$runner" >/dev/null 2>&1 || true
 xcrun simctl terminate "$udid" "$jarvis" >/dev/null 2>&1 || true
 log "done; pictures and the runner's log are in $out"
