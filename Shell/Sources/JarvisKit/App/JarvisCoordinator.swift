@@ -29,12 +29,16 @@ public struct JarvisPaths: Sendable, Equatable {
     public var workflowSchedule: URL { directory.appendingPathComponent("workflow-schedule.json") }
     /// One file per run that has not ended (`TaskLedger`).
     public var running: URL { directory.appendingPathComponent("running", isDirectory: true) }
+    /// The alarms and timers Jarvis set (`AlarmBook`).
+    public var alarms: URL { directory.appendingPathComponent("alarms.json") }
     /// Remote control's audit log (no secrets: the core keeps them out of audit entries).
     public var remoteAudit: URL { directory.appendingPathComponent("remote-audit.json") }
 
-    /// Removes what saves that were killed left behind (they hold the owner's data). For the
-    /// launch, before anything reads or saves.
+    /// Brings a restored backup that was cut off to its end, and removes what saves that were
+    /// killed left behind (they hold the owner's data). For the launch, before anything reads
+    /// or saves.
     public func removeLeftovers() {
+        try? FileSwap.finish(in: self)
         StoredFile.removeLeftovers(in: directory)
         StoredFile.removeLeftovers(in: running)
         StoredFile.removeLeftovers(in: models)
@@ -120,6 +124,18 @@ public enum KnownApps {
         AppInfo(bundleId: "com.apple.Passbook", name: "Wallet"),
         AppInfo(bundleId: "com.apple.Passwords", name: "Passwords"),
     ]
+
+    /// Apps only a native tool reaches: they have a name on the sheet and in Apps, and are not
+    /// among those the agent opens by name.
+    static let ofTools: [AppInfo] = [
+        AppInfo(bundleId: NativeToolSpecs.musicApp, name: "Music"),
+        AppInfo(bundleId: NativeToolSpecs.shortcutsApp, name: "Shortcuts"),
+    ]
+
+    /// The display name of an app Jarvis knows.
+    public static func name(of bundleId: String) -> String? {
+        (common + ofTools).first { $0.bundleId == bundleId }?.name
+    }
 }
 
 /// A `ModelProvider` wrapper that reports each prompt (user part) and reply.
@@ -163,7 +179,10 @@ public final class JarvisCoordinator: Sendable {
     public let selection: BackendSelection
     /// Jarvis's own bundle ids (never need first-use approval; matched exactly).
     public let agentBundleIds: [String]
+    /// The tools every run has (the clock).
     private let tools: ToolRegistry
+    /// The native tools and Shortcuts, offered as far as the owner switched them on.
+    private let native: NativeToolkit?
     private let configuration: DriverConfiguration
     private let demoDelay: Duration
     private let demoLockedPolls: Int
@@ -176,6 +195,8 @@ public final class JarvisCoordinator: Sendable {
     public let ledger: TaskLedger
     /// Why what the last run learned was not saved.
     private let unsavedMemory = Mutex<String?>(nil)
+    /// The memory as it was last parsed for the screens, with the text it was parsed from.
+    private let parsedMemory = Mutex<(json: String, snapshot: MemorySnapshot)?>(nil)
     /// The Live view's real-screen frames (memory only; emptied when a run starts). Filled
     /// only while `JarvisSettings.liveViewScreenshots` is on.
     public let viewerFrames: ViewerFrameStore
@@ -206,6 +227,7 @@ public final class JarvisCoordinator: Sendable {
         selection: BackendSelection,
         agentBundleIds: [String] = [],
         tools: ToolRegistry? = nil,
+        native: NativeToolkit? = nil,
         configuration: DriverConfiguration = DriverConfiguration(),
         demoDelay: Duration = .milliseconds(350),
         demoLockedPolls: Int = 0,
@@ -217,7 +239,7 @@ public final class JarvisCoordinator: Sendable {
         phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)? = nil
     ) {
         self.init(
-            paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, configuration: configuration,
+            paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, native: native, configuration: configuration,
             demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, demoPicture: demoPicture,
             maxLockedWaitOverrideMs: maxLockedWaitOverrideMs,
             viewerFrames: viewerFrames, approvalFrames: approvalFrames, demoRunner: nil, jarvisRunner: jarvisRunner,
@@ -231,6 +253,7 @@ public final class JarvisCoordinator: Sendable {
         selection: BackendSelection,
         agentBundleIds: [String],
         tools: ToolRegistry?,
+        native: NativeToolkit? = nil,
         configuration: DriverConfiguration,
         demoDelay: Duration,
         demoLockedPolls: Int,
@@ -258,6 +281,7 @@ public final class JarvisCoordinator: Sendable {
         self.demoLockedPolls = demoLockedPolls
         self.demoPicture = demoPicture
         self.maxLockedWaitOverrideMs = maxLockedWaitOverrideMs
+        self.native = native
         if let tools {
             self.tools = tools
         } else {
@@ -272,9 +296,15 @@ public final class JarvisCoordinator: Sendable {
     /// The apps the agent knows by name for this selection.
     public var knownApps: [AppInfo] { selection == .demo ? DemoPhone.knownApps : KnownApps.common }
 
-    /// The tools runs offer the core (the Apps screen derives "app actions" and "direct"
-    /// from them).
-    public func toolSpecs() async -> [ToolSpec] { await tools.toolSpecs() }
+    /// The tools runs offer the core under these connections (the Apps screen derives "app
+    /// actions" and "direct" from them).
+    public func toolSpecs(_ connections: ConnectionSettings = ConnectionSettings()) async -> [ToolSpec] {
+        await toolHost(connections, runner: nil).toolSpecs()
+    }
+
+    private func toolHost(_ connections: ConnectionSettings, runner: (any PhoneRunner)?) -> any ToolHost {
+        native?.host(base: tools, settings: connections, runner: runner) ?? tools
+    }
 
     /// The memory JSON as saved (for promoting a learned flow to a skill).
     public func memoryJSON() async -> String {
@@ -282,15 +312,24 @@ public final class JarvisCoordinator: Sendable {
     }
 
     /// The memory as the Activity tab reads it.
-    public func memorySnapshot() async -> MemorySnapshot {
-        let json = (try? await FileMemoryStore(fileURL: memoryURL, files: files).load()) ?? ""
-        return MemorySnapshot(json: json)
+    public func memorySnapshot() async -> MemorySnapshot { await memory().snapshot }
+
+    /// The memory as saved with what the screens read in it. The file is read every time (a run
+    /// may have saved a new one) and parsed only when its text is another one than last time.
+    public func memory() async -> (json: String, snapshot: MemorySnapshot) {
+        let json = await memoryJSON()
+        if let parsed = parsedMemory.withLock({ $0 }), parsed.json == json { return parsed }
+        let parsed = (json: json, snapshot: MemorySnapshot(json: json))
+        parsedMemory.withLock { $0 = parsed }
+        return parsed
     }
 
     /// What is wrong with saving now, in the owner's words: finished tasks that are not in the
-    /// history file, and what the last task learned. Empty when everything is saved.
+    /// history file, what the last task learned, and a restored backup that is not in place
+    /// yet. Empty when everything is saved.
     public var storageProblems: [String] {
-        [ledger.problem, unsavedMemory.withLock { $0 }].compactMap { $0 }
+        let restore = FileSwap.isUnfinished(in: paths, files: files) ? BackupText.unfinished : nil
+        return [ledger.problem, unsavedMemory.withLock { $0 }, restore].compactMap { $0 }
     }
 
     private func noteMemory(_ status: MemorySaveStatus) {
@@ -308,11 +347,14 @@ public final class JarvisCoordinator: Sendable {
     public static let memoryUnreadable =
         "Jarvis cannot read what it has learned yet, so it did not start. Unlock the phone and try again; nothing was changed."
 
-    /// The demo script for a task text: the Delete-account task, a task that asks the owner a
-    /// question first ("Ask me …"), or the Wi-Fi task.
+    /// The demo script for a task text: the first task (`TryIt`), the Delete-account task, a
+    /// task that asks the owner a question first ("Ask me …"), one for the native tools, or the
+    /// Wi-Fi task.
     public static func demoScript(for text: String) -> [ScriptStep] {
+        if text == TryIt.task { return DemoPhone.versionScript }
         let words = text.lowercased()
         if words.hasPrefix("ask me") { return DemoPhone.askOwnerScript }
+        if let steps = NativeToolsDemo.script(for: text) { return steps }
         return words.contains("delete") ? DemoPhone.deleteAccountScript : DemoPhone.wifiOffScript
     }
 
@@ -347,7 +389,8 @@ public final class JarvisCoordinator: Sendable {
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
-                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture)
+                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture,
+                             page: text == TryIt.task ? .general : .home)
             baseModel = ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
@@ -364,7 +407,9 @@ public final class JarvisCoordinator: Sendable {
                     finishModel = prepared.finish
                 }
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
-                if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
+                if let system = try? systemPrompt(vision: baseModel.capabilities.supportsVision) {
+                    startPromptWarmUp(for: baseModel, system: system)
+                }
                 switch settings.runnerKind {
                 case .textRunner:
                     guard let runnerURL = try? ModelBackendFactory.validURL(settings.runnerBaseURL) else {
@@ -395,6 +440,9 @@ public final class JarvisCoordinator: Sendable {
             onReply: { line.yield(.reply($0)) }
         )
 
+        // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
+        // while Jarvis is behind another app.
+        let tools = toolHost(settings.connections, runner: runner)
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
@@ -490,6 +538,14 @@ public final class JarvisCoordinator: Sendable {
         ledger.close(TaskRecord(task: task, result: result, apps: apps, skill: skill, origin: origin))
         noteMemory(result.memory)
         return .finished(task, result)
+    }
+}
+
+extension JarvisCoordinator {
+    /// An empty Live view for a run started here (`framesEnabled`: the driver keeps
+    /// real-screen frames for it). Like the model, it shows nothing of Jarvis's own screen.
+    public func makeLiveView(framesEnabled: Bool = false) -> LiveViewModel {
+        LiveViewModel(framesEnabled: framesEnabled, ownApps: agentBundleIds)
     }
 }
 

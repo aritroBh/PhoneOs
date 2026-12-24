@@ -17,7 +17,7 @@ private func makeBreakController(_ r: RemoteHarness, secrets: any SecretStore = 
                                  handshakeTimeout: Duration = .seconds(5)) -> RemoteControllerModel {
     RemoteControllerModel(secrets: secrets, random: GeneratorRandomSource(),
                           dialer: dialer ?? InMemoryRemoteDialer(transport: r.transport),
-                          deviceName: "Controller", policy: breakPolicy, keepAlive: .seconds(3_600),
+                          deviceName: "Controller", policy: breakPolicy, heartbeat: .never,
                           handshakeTimeout: handshakeTimeout)
 }
 
@@ -79,7 +79,7 @@ struct ControllerBreakitTests {
         try await eventually("approve on the controller") { c.state.permissions?.approve == true }
         try c.startTask("Turn off Wi-Fi")
         try await eventually("the question", seconds: 20) { c.state.question?.canApprove == true }
-        let stale = try #require(c.state.question)
+        _ = try #require(c.state.question)
 
         // The controller goes away; the owner answers on the phone meanwhile.
         c.disconnect()

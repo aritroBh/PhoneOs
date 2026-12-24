@@ -5,31 +5,10 @@ import JarvisKit
 /// Ask (idle): status, the prompt, suggested tasks with a Learned/New badge, the composer.
 struct AskView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var text = ""
-    @FocusState private var composerFocused: Bool
     @State private var showingActivity = false
+    /// Brings the setup's card into view when a start came to nothing.
+    @State private var scroll = ScrollPosition(idType: String.self)
     @Environment(\.dynamicTypeSize) private var textSize
-
-    /// Tasks to offer: the demo tasks in playground mode, else recent distinct tasks.
-    private var suggestions: [String] {
-        if model.launch.playground { return ["Turn off Wi-Fi", "Delete my account"] }
-        var seen: [String] = []
-        for record in model.history where !seen.contains(record.task) {
-            seen.append(record.task)
-            if seen.count == 3 { break }
-        }
-        return seen
-    }
-
-    /// Whether a learned flow exists for `task`. The core's intent key also folds spelling
-    /// variants; this compares lowercase words only, which is enough for a badge.
-    private func isLearned(_ task: String) -> Bool {
-        let words = task.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-        return model.memory.flows.contains { flow in
-            let key = flow.intentKey.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-            return !key.isEmpty && (key == words || words.contains(key))
-        }
-    }
 
     var body: some View {
         NavigationStack {
@@ -37,6 +16,7 @@ struct AskView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(isPresented: $showingActivity) { ActivityView() }
         }
+        .task { await model.setup.watch() }
     }
 
     private var content: some View {
@@ -91,26 +71,32 @@ struct AskView: View {
                         .accessibilityIdentifier("ask.setupError")
                     }
                     StorageCard()
-                    // [setup] card
-                    if !suggestions.isEmpty {
+                    SetupCard().id(SetupCard.place)
+                    if !model.suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")
-                            ForEach(Array(suggestions.enumerated()), id: \.offset) { index, task in
-                                suggestionRow(task, index: index)
+                            ForEach(Array(model.suggestions.enumerated()), id: \.offset) { index, suggestion in
+                                suggestionRow(suggestion, index: index)
                             }
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 20)
                 .padding(.top, 32)
                 .padding(.bottom, 24)
+            }
+            .scrollPosition($scroll)
+            .onChange(of: model.setup.refusedStarts) { _, _ in
+                showingActivity = false
+                withMotion(Theme.medium) { scroll.scrollTo(id: SetupCard.place, anchor: .top) }
             }
             if let transcript = model.voiceTranscript, !textSize.isAccessibilitySize {
                 VoiceTranscriptRow(transcript: transcript)
                     .padding(.horizontal, Theme.gutter)
                     .padding(.bottom, Theme.gapSmall)
             }
-            composer
+            Composer(showingActivity: $showingActivity)
         }
         .screenBackground()
     }
@@ -122,20 +108,21 @@ struct AskView: View {
                     .font(.system(.headline, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
-                if !textSize.isAccessibilitySize { StatusPill(status: model.live.status) }
+                if !textSize.isAccessibilitySize { RunStatusPill() }
                 HeaderButton(icon: .away, label: "Away mode", identifier: "ask.away") { model.requestAway() }
                 HeaderButton(icon: .history, label: "Activity", identifier: "ask.history") { showingActivity = true }
             }
             // Large text: the status needs the whole width.
-            if textSize.isAccessibilitySize { StatusPill(status: model.live.status) }
+            if textSize.isAccessibilitySize { RunStatusPill() }
         }
         .padding(.leading, 20)
         .padding(.trailing, 10)
         .padding(.top, 4)
     }
 
-    private func suggestionRow(_ task: String, index: Int) -> some View {
-        let learned = isLearned(task)
+    private func suggestionRow(_ suggestion: AskSuggestion, index: Int) -> some View {
+        let task = suggestion.task
+        let learned = suggestion.isLearned
         return Button {
             model.start(task)
         } label: {
@@ -161,8 +148,26 @@ struct AskView: View {
         .disabled(model.isRunning)
         .accessibilityIdentifier("ask.suggestion.\(index)")
     }
+}
 
-    private var composer: some View {
+/// The run's status in Ask's header. A view of its own: a run changes many times while Ask,
+/// behind the run view, stays as it is.
+private struct RunStatusPill: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View { StatusPill(status: model.live.status) }
+}
+
+/// Where the task is typed. A view of its own: a key typed draws this line again and nothing of
+/// the page above it.
+private struct Composer: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Binding var showingActivity: Bool
+    @State private var text = ""
+    @FocusState private var composerFocused: Bool
+
+    var body: some View {
         // Large text: the words get the whole width, the buttons a line of their own.
         let layout = textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4)) : AnyLayout(HStackLayout(spacing: Theme.gapSmall))
@@ -215,6 +220,16 @@ struct AskView: View {
             }
             model.askWantsKeyboard = false
         }
+        .onChange(of: model.unstartedText, initial: true) { _, words in takeBack(words) }
+    }
+
+    /// The words of a task that did not start (something is missing, or the owner closed the
+    /// sheet that asked for more) come back into the field, unless the owner is already writing
+    /// something else.
+    private func takeBack(_ words: String?) {
+        guard let words else { return }
+        if text.isEmpty { text = words }
+        model.unstartedText = nil
     }
 
     private func send() {
@@ -379,10 +394,8 @@ private struct ChoiceRow<Tile: View>: View {
 private struct VoiceTranscriptRow: View {
     @EnvironmentObject private var model: AppModel
     var transcript: VoiceService.Transcript
-    @State private var text = ""
+    @State private var draft = TranscriptDraft()
 
-    /// The core's request cap (a longer request is refused, never cut).
-    private static let maxChars = Int(clamping: voiceTimings().maxRequestChars)
     /// The count is shown once the transcript is long.
     private static let countFrom = 80
     /// Lines the field grows to: about 32 characters a line at 16 pt on the narrowest
@@ -402,25 +415,26 @@ private struct VoiceTranscriptRow: View {
                 // The whole transcript, never one line that hides its end: the field grows
                 // to `Self.maxLines` (enough for the core's request cap at this font on a
                 // phone) and scrolls past that.
-                TextField("", text: $text, axis: .vertical)
+                TextField("", text: $draft.text, axis: .vertical)
                     .lineLimit(1...Self.maxLines)
                     .font(Theme.field)
                     .fieldBox(radius: Theme.radiusField)
                     .accessibilityLabel("What Jarvis heard")
                     .accessibilityIdentifier("voice.transcript.text")
-                if text.count > Self.countFrom {
-                    Text("\(text.count) of \(Self.maxChars) characters")
+                if draft.length > Self.countFrom {
+                    Text(draft.isTooLong ? "\(draft.length) of \(draft.maxLength) characters. Shorten it to start."
+                                         : "\(draft.length) of \(draft.maxLength) characters")
                         .font(Theme.meta)
-                        .foregroundStyle(text.count > Self.maxChars ? Theme.textPrimary : Theme.textTertiary)
+                        .foregroundStyle(draft.isTooLong ? Theme.warning : Theme.textTertiary)
                         .accessibilityIdentifier("voice.transcript.count")
                 }
                 AdaptiveStack {
                     Button("Discard") { model.discardVoiceTranscript() }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("voice.transcript.discard")
-                    Button("Start") { model.confirmVoiceTranscript(text) }
+                    Button("Start") { model.confirmVoiceTranscript(draft.text) }
                         .buttonStyle(PrimaryButtonStyle())
-                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || model.isRunning)
+                        .disabled(!draft.canStart || model.isRunning)
                         .accessibilityIdentifier("voice.transcript.start")
                 }
             } else {
@@ -433,7 +447,7 @@ private struct VoiceTranscriptRow: View {
         .padding(Theme.gap)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(radius: Theme.radiusElement)
-        .onAppear { text = transcript.text }
-        .onChange(of: transcript) { _, new in text = new.text }
+        .onAppear { draft.show(transcript) }
+        .onChange(of: transcript) { _, new in draft.show(new) }
     }
 }

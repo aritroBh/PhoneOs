@@ -36,6 +36,7 @@ pub mod harness;
 pub mod http;
 pub mod human;
 pub mod ios26;
+pub mod local;
 pub mod model;
 pub mod phone;
 pub mod runner_text;

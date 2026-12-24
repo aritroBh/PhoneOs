@@ -4,14 +4,14 @@ Reply with ONE JSON object and nothing else:
 {"thought":"<at most 12 words>","action":"<name>", ...fields}
 Actions:
 {"action":"tap","element":17}
-{"action":"long_press","element":17,"duration_ms":800}
+{"action":"long_press","element":17}
 {"action":"type","element":4,"text":"<text>","submit":false}
 {"action":"clear","element":4}
 {"action":"scroll","direction":"down"}
 {"action":"swipe","direction":"left","element":6}
 {"action":"press_home"}
 {"action":"open_app","app":"<app name>"}
-{"action":"open_url","url":"https://example.com"}
+{"action":"open_url","url":"<url>"}
 {"action":"wait","ms":1000}
 {"action":"call_tool","name":"<tool>","args":{"<param>":"<value>"}}
 {"action":"ask_user","question":"<question>"}

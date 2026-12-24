@@ -27,9 +27,12 @@ pub enum ModelError {
     /// HTTP transport or status error, including timeouts.
     #[error("{0}")]
     Http(String),
+    /// The model in this process failed.
+    #[error("{0}")]
+    Local(String),
 }
 
-/// Tokens and time of model calls, as the server counts them.
+/// Tokens and time of model calls, as the server or the engine in this process counts them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct ModelUsage {
     /// Calls counted here.

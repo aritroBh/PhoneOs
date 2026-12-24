@@ -24,6 +24,8 @@ jarvis-observe.workspace = true
 jarvis-safety.workspace = true
 jarvis-memory.workspace = true
 jarvis-agent.workspace = true
+# Without llama.cpp; `--features jarvis-llm/llama` on the command line adds it.
+jarvis-llm = { path = "../jarvis-llm" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

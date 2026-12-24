@@ -12,14 +12,14 @@ Somebody who did not write `session.md` ran or traced each of its findings and l
 | RUN-19 | high | A decline during a replay replaces the good routine with the declined one | reported |
 | RUN-20 | medium | The owner cannot get rid of a wrong routine: Stop during a replay does not count against it and nothing deletes it | reported |
 | RUN-21 | medium | A routine whose last tap leads to an error message still reports success | reported |
-| RUN-22 | medium | The time the owner needs to answer uses up the task's 10 minutes: a purchase is carried out and then reported as failed | reported |
+| RUN-22 | medium | The time the owner needs to answer uses up the task's 10 minutes: a purchase is carried out and then reported as failed | fixed in `da2b4cd` |
 | RUN-23 | medium | Long final answers fail or are cut at 300 characters | reported |
-| RUN-24 | medium | Two more silent cuts of the owner's words: answers after 300 characters, skill instructions after 24 lines | reported |
-| RUN-25 | medium | A harmless tool call after a decline turns the result into Success | reported |
-| RUN-26 | medium | `clear` of a short text with blank lines leaves characters and reports ok | reported |
-| RUN-27 | medium | In a text view with several lines `type` writes into the middle and `clear` keeps the last line, both reported as ok (rests on where iOS puts the caret) | reported |
-| RUN-28 | low | A typed text with two spaces in a row never matches, and its correction sends one Delete too few | reported |
-| RUN-29 | low | A number typed into a row of one-character boxes is reported as failed although every box is filled | reported |
+| RUN-24 | medium | Two more silent cuts of the owner's words: answers after 300 characters, skill instructions after 24 lines | in work (model replies) |
+| RUN-25 | medium | A harmless tool call after a decline turns the result into Success | fixed in `da2b4cd` (a tool that declares no risk counts as reading) |
+| RUN-26 | medium | `clear` of a short text with blank lines leaves characters and reports ok | in work (the run) |
+| RUN-27 | medium | In a text view with several lines `type` writes into the middle and `clear` keeps the last line, both reported as ok (rests on where iOS puts the caret) | in work (the run) |
+| RUN-28 | low | A typed text with two spaces in a row never matches, and its correction sends one Delete too few | in work (the run) |
+| RUN-29 | low | A number typed into a row of one-character boxes is reported as failed although every box is filled | in work (the run) |
 
 **RUN-16.** HIGH. core/jarvis-agent/src/session.rs:5185 and :5277. Any step that worked but was recorded as failed is missing from the learned routine; no runner error is needed. Run A: "Clock me in": open_app, tap "Clock in" (the app shows the effect only after the two looks, 0.8 s apart, so "failed: nothing changed on screen"), wait (now "Working since 9:00"), done. Stored routine: [open app, wait]. Next day: Success "Done (saved routine).", 0 model calls, "Clock in" never tapped. Run B: "Log 1200 calories": the field shows "1,200", the typing is recorded as failed, "Log entry" works. Stored routine: [tap Log entry]. Next day an empty entry is logged, Success, no question. Fix: the shared "recording is incomplete" flag, set whenever a command was sent and its step did not end as a success, checked at 5277.
 

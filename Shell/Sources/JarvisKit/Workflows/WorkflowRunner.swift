@@ -140,7 +140,10 @@ public final class WorkflowRunner {
             return .failure(.core(String(describing: error)))
         }
         let slot = TaskCenter.WorkflowSlot(runId: UUID().uuidString, workflowId: workflow.id, name: workflow.name, origin: origin)
-        if let refusal = center.beginWorkflow(slot, needsModel: workflow.runsTasks) {
+        // A workflow that runs tasks needs what a task needs, and is told so before its first
+        // step: a note sent or a question asked for a workflow that then cannot go on is worse.
+        let looksFirst = center.looksForMissing && workflow.runsTasks
+        if let refusal = center.beginWorkflow(slot, needsModel: workflow.runsTasks, announced: !looksFirst) {
             switch refusal {
             case .workflowRunning(let name): return .failure(.alreadyRunning(name))
             case .settingsUnavailable(let why): return .failure(.settingsUnavailable(why))
@@ -158,8 +161,15 @@ public final class WorkflowRunner {
             guard let self else {
                 return WorkflowOutcome(status: .cancelled, stepsRun: 0, summary: "Jarvis went away.", failedStep: nil)
             }
+            if looksFirst {
+                if let block = await self.center.missingForTask(origin) {
+                    self.refused(slot, block)
+                    return WorkflowOutcome(status: .failed, stepsRun: 0, summary: block.sentence.text, failedStep: nil)
+                }
+                self.center.announceWorkflow(slot)
+            }
             let outcome = await self.drive(run, slot: slot)
-            self.finish(slot, outcome: outcome, startedMs: started)
+            await self.finish(slot, outcome: outcome, startedMs: started)
             return outcome
         }
         self.task = task
@@ -255,7 +265,15 @@ public final class WorkflowRunner {
         }
     }
 
-    private func finish(_ slot: TaskCenter.WorkflowSlot, outcome: WorkflowOutcome, startedMs: UInt64) {
+    /// The run did not begin: no progress to show, nothing in the history.
+    private func refused(_ slot: TaskCenter.WorkflowSlot, _ block: ReadinessBlock) {
+        progress = nil
+        task = nil
+        center.refuseWorkflow(slot, block)
+        changed()
+    }
+
+    private func finish(_ slot: TaskCenter.WorkflowSlot, outcome: WorkflowOutcome, startedMs: UInt64) async {
         if var p = progress, p.runId == slot.runId {
             for i in p.states.indices where p.states[i] == .running {
                 p.states[i] = outcome.status == .succeeded || outcome.status == .completedWithFailures ? .done : .failed
@@ -272,13 +290,19 @@ public final class WorkflowRunner {
             p.current = nil
             progress = p
         }
-        try? library.recordRun(id: slot.workflowId, outcome: outcome)
         let record = TaskRecord(
             workflowRun: slot.runId, name: slot.name, outcome: outcome, sessionIds: progress?.sessionIds ?? [],
             durationMs: Int(clamping: clock.nowMs() &- startedMs), requestedBy: slot.origin.remoteDeviceName,
             finishedAt: wallClock()
         )
-        center.coordinator.ledger.close(record)
+        // Both write whole files: not on the main thread. Waited for before anyone hears of the
+        // end, so whoever looks then finds the run saved.
+        let library = library
+        let ledger = center.coordinator.ledger
+        await Task.detached {
+            try? library.recordRun(id: slot.workflowId, outcome: outcome)
+            ledger.close(record)
+        }.value
         task = nil
         center.endWorkflow(slot, outcome: outcome)
         changed()
@@ -316,7 +340,8 @@ public final class WorkflowRunner {
 }
 
 extension Workflow {
-    /// Whether a step runs a task, which needs a model.
+    /// Whether a step runs a task on the phone, which needs a runner and a model (as opposed to
+    /// only asking, notifying, waiting).
     var runsTasks: Bool {
         steps.contains { step in
             switch step {

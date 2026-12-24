@@ -168,10 +168,7 @@ final class QARun {
     ) async throws -> QAOutcome {
         let transcript = transcript
         let runner = runner
-        runner.onObservation = { [weak self] record in self?.observed(record) }
-        runner.onCommand = { command, result in
-            transcript.record("command", "\(Transcript.describe(command)) -> \(result.ok ? "ok" : "failed: \(result.error ?? "?")")")
-        }
+        follow()
         let prompts = prompts
         let model = RecordingModel(inner, transcript: transcript) { request in
             let n = runner.observationCounter.withLock { $0 }
@@ -213,12 +210,9 @@ final class QARun {
         }
         let result = await driver.run()
         await collector.value
-        runner.onObservation = nil
-        runner.onCommand = nil
-
         attachScreens()
         let json = String(decoding: transcript.jsonData(), as: UTF8.self)
-        attach(XCTAttachment(data: transcript.jsonData(), uniformTypeIdentifier: "public.json"), "\(name).transcript.json")
+        endFollowing()
         let outcome = QAOutcome(
             result: result, memoryJSON: memory.saves.last, requests: model.requests, replies: model.replies,
             commands: transcript.entries.filter { $0.kind == "command" }.map(\.title),
@@ -229,6 +223,23 @@ final class QARun {
     }
 
     // MARK: - Artifacts
+
+    /// Keeps every tree and every command of the runner from now on. `run` does it by itself; a
+    /// test whose runner is driven by the app calls it, and `endFollowing` when the run is over.
+    func follow() {
+        let transcript = transcript
+        runner.onObservation = { [weak self] record in self?.observed(record) }
+        runner.onCommand = { command, result in
+            transcript.record("command", "\(Transcript.describe(command)) -> \(result.ok ? "ok" : "failed: \(result.error ?? "?")")")
+        }
+    }
+
+    /// Attaches the transcript.
+    func endFollowing() {
+        runner.onObservation = nil
+        runner.onCommand = nil
+        attach(XCTAttachment(data: transcript.jsonData(), uniformTypeIdentifier: "public.json"), "\(name).transcript.json")
+    }
 
     private func observed(_ record: RunnerObservationRecord) {
         observationNumbers.append(record.number)
@@ -360,6 +371,17 @@ class QATestCase: XCTestCase {
         add(shot)
         let tree = (try? app.snapshot()).map { UiTreeBuilder.dump(UiTreeBuilder.build(SnapshotCopy.copy($0), screenSize: nil).root) } ?? "(no snapshot)"
         XCTFail("\(what) did not appear within \(timeout) s. Screen:\n\(tree)", file: file, line: line)
+    }
+
+    /// `require`, and then waits until the control can be used: Approve and the buttons of a
+    /// finished run cannot for a moment (`strayTapGuard`), and a tap on them would do nothing.
+    @MainActor
+    func requireEnabled(_ control: XCUIElement, _ what: String, timeout: TimeInterval = 10, in app: XCUIApplication,
+                        file: StaticString = #filePath, line: UInt = #line) {
+        require(control, what, timeout: timeout, in: app, file: file, line: line)
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: control)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: timeout), .completed, "\(what) cannot be used after \(timeout) s",
+                       file: file, line: line)
     }
 }
 

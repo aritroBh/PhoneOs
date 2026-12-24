@@ -4,13 +4,12 @@
 //! Canonical form: one flat JSON object, the `"thought"` string first, then `"action"` with
 //! the action name, then the action's fields in the order of [`ACTIONS`]. For example
 //! `{"thought":"open Wi-Fi","action":"tap","element":3}`. The schema and the grammar allow
-//! exactly this, in this order. The parser accepts far more (see `parser`), but everything
-//! the schema and grammar allow parses to the action it spells.
-//!
-//! A request carries the grammar of the screen it is about ([`action_gbnf_on`]): a reply can
-//! then only name an action the session can carry out and a number the screen lists.
+//! exactly this, in this order, and only what the request at hand can use ([`Offer`]): the
+//! numbers of the elements the prompt lists, `call_tool` when it lists a tool. The parser
+//! accepts far more (see `parser`), but everything the schema and grammar allow parses to
+//! the action it spells (`tests/grammar.rs`).
 
-use jarvis_proto::CompactScreen;
+use jarvis_safety::{MAX_LONG_PRESS_MS, MAX_WAIT_MS};
 
 /// JSON shape of one action field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,8 +24,8 @@ pub(crate) enum FieldKind {
     Direction,
     /// A number in 0..1.
     Fraction,
-    /// A non-negative integer of milliseconds.
-    Millis,
+    /// Whole milliseconds, from the first to the second number.
+    Millis(u64, u64),
     /// A JSON object (tool arguments).
     Object,
 }
@@ -86,15 +85,46 @@ const fn field(
     }
 }
 
-const ELEMENT_ALIASES: &[&str] = &[
+pub(crate) const ELEMENT_ALIASES: &[&str] = &[
     "index",
     "id",
     "target",
     "element_id",
     "element_index",
+    "element_number",
+    "elements",
     "elem",
     "idx",
+    "number",
+    "field",
+    "row",
+    "item",
+    "cell",
+    "button",
+    "node",
+    "on",
+    "in",
+    "into",
 ];
+/// The same where the element may be left out and a number may say how far or how often.
+const ELEMENT_OPT_ALIASES: &[&str] = &[
+    "index",
+    "id",
+    "target",
+    "element_id",
+    "element_index",
+    "element_number",
+    "elem",
+    "idx",
+    "field",
+    "row",
+    "item",
+    "cell",
+    "on",
+    "in",
+];
+/// The shortest press iOS takes for a long one (its default is 0.5 seconds).
+pub(crate) const MIN_LONG_PRESS_MS: u64 = 500;
 const TEXT_ALIASES: &[&str] = &["input", "value", "content", "string"];
 const SUBMIT_ALIASES: &[&str] = &["enter", "press_enter", "press_return", "return"];
 const DIRECTION_ALIASES: &[&str] = &["dir", "to", "way"];
@@ -109,7 +139,7 @@ const ELEMENT_OPT: FieldSpec = field(
     "element",
     FieldKind::Element,
     Need::Optional,
-    ELEMENT_ALIASES,
+    ELEMENT_OPT_ALIASES,
 );
 const DIRECTION: FieldSpec = field(
     "direction",
@@ -117,47 +147,6 @@ const DIRECTION: FieldSpec = field(
     Need::Always,
     DIRECTION_ALIASES,
 );
-
-impl ActionSpec {
-    /// The action is only for a model that is shown screenshots.
-    pub(crate) fn needs_picture(&self) -> bool {
-        matches!(self.name, "look" | "tap_point")
-    }
-
-    /// Whether every reply with this action names an element.
-    fn names_element(&self) -> bool {
-        self.fields
-            .iter()
-            .any(|f| f.kind == FieldKind::Element && f.need != Need::Optional)
-    }
-
-    /// Whether the element it names must be a text input.
-    fn into_input(&self) -> bool {
-        matches!(self.name, "type" | "clear")
-    }
-}
-
-/// What a session has for its model besides the list of elements. It follows from the
-/// session's configuration, so it is the same at every step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Offer {
-    /// The model can be shown a screenshot (`look`, `tap_point`).
-    pub pictures: bool,
-    /// The session has tools (`call_tool`).
-    pub tools: bool,
-}
-
-impl Offer {
-    /// Everything there is.
-    pub const ALL: Offer = Offer {
-        pictures: true,
-        tools: true,
-    };
-
-    fn has(self, a: &ActionSpec) -> bool {
-        (self.pictures || !a.needs_picture()) && (self.tools || a.name != "call_tool")
-    }
-}
 
 /// Every action, in the order the prompt lists them.
 pub(crate) const ACTIONS: &[ActionSpec] = &[
@@ -174,12 +163,12 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
             ELEMENT,
             field(
                 "duration_ms",
-                FieldKind::Millis,
+                FieldKind::Millis(MIN_LONG_PRESS_MS, MAX_LONG_PRESS_MS),
                 Need::Optional,
-                &["duration", "ms", "milliseconds"],
+                &["duration", "ms", "milliseconds", "seconds"],
             ),
         ],
-        example: r#"{"action":"long_press","element":17,"duration_ms":800}"#,
+        example: r#"{"action":"long_press","element":17}"#,
     },
     ActionSpec {
         name: "type",
@@ -258,16 +247,16 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
             Need::Always,
             &["link", "href", "uri"],
         )],
-        example: r#"{"action":"open_url","url":"https://example.com"}"#,
+        example: r#"{"action":"open_url","url":"<url>"}"#,
     },
     ActionSpec {
         name: "wait",
         aliases: &["sleep", "pause"],
         fields: &[field(
             "ms",
-            FieldKind::Millis,
+            FieldKind::Millis(1, MAX_WAIT_MS),
             Need::Optional,
-            &["duration_ms", "duration", "milliseconds", "time"],
+            &["duration_ms", "duration", "milliseconds", "time", "seconds"],
         )],
         example: r#"{"action":"wait","ms":1000}"#,
     },
@@ -363,20 +352,75 @@ pub fn action_examples() -> Vec<&'static str> {
     ACTIONS.iter().map(|a| a.example).collect()
 }
 
-fn field_schema(kind: FieldKind) -> String {
+/// What a reply to one request can use. The schema and the grammar of the request allow
+/// nothing else: a model that is held to them cannot name an element the prompt does not
+/// list, or an action that would be refused whatever is on the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Offer {
+    /// The prompt lists elements 1 to this number; 0 is none.
+    pub elements: u32,
+    /// The prompt lists a tool (`call_tool`).
+    pub tools: bool,
+    /// The model can be shown the screen (`look`).
+    pub vision: bool,
+    /// A screenshot is attached (`tap_point`).
+    pub picture: bool,
+}
+
+impl Offer {
+    /// Every action, on a screen of any length: more elements than any screen has.
+    pub const ANY: Offer = Offer {
+        elements: 99_999,
+        tools: true,
+        vision: true,
+        picture: true,
+    };
+
+    /// Whether `spec` can be carried out in this request.
+    fn has(self, spec: &ActionSpec) -> bool {
+        match spec.name {
+            "call_tool" => self.tools,
+            "look" => self.vision,
+            "tap_point" => self.picture,
+            _ => spec
+                .fields
+                .iter()
+                .all(|f| f.need == Need::Optional || self.has_field(f)),
+        }
+    }
+
+    fn has_field(self, field: &FieldSpec) -> bool {
+        field.kind != FieldKind::Element || self.elements > 0
+    }
+
+    /// The actions of this request, each with the fields it can have.
+    fn actions(self) -> impl Iterator<Item = (&'static ActionSpec, Vec<&'static FieldSpec>)> {
+        ACTIONS.iter().filter(move |a| self.has(a)).map(move |a| {
+            let fields = a.fields.iter().filter(|f| self.has_field(f)).collect();
+            (a, fields)
+        })
+    }
+}
+
+fn field_schema(kind: FieldKind, offer: Offer) -> String {
+    let whole =
+        |min: u64, max: u64| format!(r#"{{"type":"integer","minimum":{min},"maximum":{max}}}"#);
     match kind {
-        // The same five digits as the grammar's `element` rule: without a maximum a runtime
-        // may emit a number no screen has and the parser refuses.
-        FieldKind::Element => r#"{"type":"integer","minimum":1,"maximum":99999}"#.to_owned(),
+        FieldKind::Element => whole(1, u64::from(offer.elements)),
         FieldKind::Text => r#"{"type":"string"}"#.to_owned(),
         FieldKind::Bool => r#"{"type":"boolean"}"#.to_owned(),
         FieldKind::Direction => {
             r#"{"type":"string","enum":["up","down","left","right"]}"#.to_owned()
         }
         FieldKind::Fraction => r#"{"type":"number","minimum":0,"maximum":1}"#.to_owned(),
-        FieldKind::Millis => r#"{"type":"integer","minimum":0,"maximum":99999}"#.to_owned(),
+        FieldKind::Millis(min, max) => whole(min, max),
         FieldKind::Object => r#"{"type":"object"}"#.to_owned(),
     }
+}
+
+/// [`action_json_schema_for`] any request.
+pub fn action_json_schema() -> String {
+    action_json_schema_for(Offer::ANY)
 }
 
 /// JSON schema (draft 2020-12 subset) of the canonical action object: a `oneOf` with one
@@ -387,23 +431,17 @@ fn field_schema(kind: FieldKind) -> String {
 /// the optional ones, so the thought and the action come first and every field that a
 /// canonical reply holds is required. A JSON map would sort the keys; whoever sends the
 /// schema on sends this text as it is.
-pub fn action_json_schema() -> String {
-    action_json_schema_for(Offer::ALL)
-}
-
-/// [`action_json_schema`] with only the actions a session with this offer can carry out.
 pub fn action_json_schema_for(offer: Offer) -> String {
-    let variants: Vec<String> = ACTIONS
-        .iter()
-        .filter(|a| offer.has(a))
-        .map(|a| {
+    let variants: Vec<String> = offer
+        .actions()
+        .map(|(action, fields)| {
             let mut properties = vec![
                 format!(r#""thought":{{"type":"string","maxLength":{MAX_THOUGHT_CHARS}}}"#),
-                format!(r#""action":{{"const":"{}"}}"#, a.name),
+                format!(r#""action":{{"const":"{}"}}"#, action.name),
             ];
             let mut required = vec![r#""thought""#.to_owned(), r#""action""#.to_owned()];
-            for f in a.fields {
-                properties.push(format!(r#""{}":{}"#, f.name, field_schema(f.kind)));
+            for f in fields {
+                properties.push(format!(r#""{}":{}"#, f.name, field_schema(f.kind, offer)));
                 if f.need != Need::Optional {
                     required.push(format!(r#""{}""#, f.name));
                 }
@@ -421,79 +459,119 @@ pub fn action_json_schema_for(offer: Offer) -> String {
     )
 }
 
+/// GBNF alternatives for the whole numbers from `min` to `max`, without leading zeros.
+///
+/// Written digit by digit instead of as a list of numbers: llama.cpp follows every
+/// alternative that still fits at every token, so a list of 150 numbers would cost 150 times
+/// the work where this costs three or four.
+fn whole_number(min: u64, max: u64) -> String {
+    let mut alternatives = Vec::new();
+    let mut from = min;
+    while from <= max {
+        // Up to the last number with as many digits as `from`.
+        let digits = from.to_string().len();
+        let longest = "9".repeat(digits).parse().unwrap_or(max);
+        let to = max.min(longest);
+        alternatives.push(same_length(&from.to_string(), &to.to_string()));
+        from = to.saturating_add(1);
+    }
+    alternatives.join(" | ")
+}
+
+/// The numbers from `from` to `to`, which have the same number of digits.
+fn same_length(from: &str, to: &str) -> String {
+    let any = |n: usize| match n {
+        0 => String::new(),
+        1 => " [0-9]".to_owned(),
+        n => format!(" [0-9]{{{n}}}"),
+    };
+    let digit = |a: char, b: char| {
+        if a == b {
+            format!("\"{a}\"")
+        } else {
+            format!("[{a}-{b}]")
+        }
+    };
+    let (Some(a), Some(b)) = (from.chars().next(), to.chars().next()) else {
+        return String::new();
+    };
+    let (rest_a, rest_b) = (&from[1..], &to[1..]);
+    let n = rest_a.len();
+    let (zeros, nines) = ("0".repeat(n), "9".repeat(n));
+    if rest_a == zeros && rest_b == nines {
+        return format!("{}{}", digit(a, b), any(n));
+    }
+    if a == b {
+        return format!("{} ({})", digit(a, a), same_length(rest_a, rest_b));
+    }
+    let next = |c: char| char::from_u32(u32::from(c) + 1).unwrap_or(c);
+    let before = |c: char| char::from_u32(u32::from(c) - 1).unwrap_or(c);
+    let mut parts = Vec::new();
+    // The first digit with the rest from `from` on, the digits between with any rest, the
+    // last digit with the rest up to `to`.
+    let low = if rest_a == zeros {
+        a
+    } else {
+        parts.push(format!("{} ({})", digit(a, a), same_length(rest_a, &nines)));
+        next(a)
+    };
+    let high = if rest_b == nines { b } else { before(b) };
+    if low <= high {
+        parts.push(format!("{}{}", digit(low, high), any(n)));
+    }
+    if high != b {
+        parts.push(format!("{} ({})", digit(b, b), same_length(&zeros, rest_b)));
+    }
+    parts.join(" | ")
+}
+
 fn gbnf_rule_name(action: &str) -> String {
     format!("act-{}", action.replace('_', "-"))
 }
 
-fn gbnf_value_rule(kind: FieldKind) -> &'static str {
+fn gbnf_value(kind: FieldKind) -> String {
     match kind {
-        FieldKind::Element => "element",
-        FieldKind::Text => "string",
-        FieldKind::Bool => "boolean",
-        FieldKind::Direction => "direction",
-        FieldKind::Fraction => "fraction",
-        FieldKind::Millis => "millis",
-        FieldKind::Object => "object",
+        FieldKind::Element => "element".to_owned(),
+        FieldKind::Text => "string".to_owned(),
+        FieldKind::Bool => "boolean".to_owned(),
+        FieldKind::Direction => "direction".to_owned(),
+        FieldKind::Fraction => "fraction".to_owned(),
+        FieldKind::Millis(min, max) => format!("({})", whole_number(min, max)),
+        FieldKind::Object => "object".to_owned(),
     }
 }
 
-/// GBNF grammar (llama.cpp dialect) of the canonical action object, one line, no extra
-/// whitespace beyond single optional spaces.
+/// [`action_gbnf_for`] any request.
 pub fn action_gbnf() -> String {
-    gbnf(Offer::ALL, None)
+    action_gbnf_for(Offer::ANY)
 }
 
-/// The grammar of a reply to `screen` in a session with this offer: only actions that can do
-/// something there (no `look` for a model that sees no pictures, no `type` where nothing takes
-/// text), only numbers the screen lists, and for `type` and `clear` only text inputs. A covered
-/// or disabled control keeps its number: its refusal says why, where a missing number would
-/// push the model onto another control.
-pub fn action_gbnf_on(offer: Offer, screen: &CompactScreen) -> String {
-    gbnf(offer, Some(screen))
-}
-
-/// `"7" | "8" | "9"`, the numbers of these elements.
-fn gbnf_numbers<'a>(elements: impl Iterator<Item = &'a jarvis_proto::Element>) -> String {
-    let numbers: Vec<String> = elements.map(|e| format!("\"{}\"", e.index)).collect();
-    numbers.join(" | ")
-}
-
-fn gbnf(offer: Offer, screen: Option<&CompactScreen>) -> String {
-    let (elements, inputs) = match screen {
-        None => ("[1-9] [0-9]{0,4}".to_owned(), "element".to_owned()),
-        Some(s) => (
-            gbnf_numbers(s.elements.iter()),
-            gbnf_numbers(s.elements.iter().filter(|e| e.role.is_text_input())),
-        ),
-    };
-    let possible = |a: &&ActionSpec| {
-        let there = if a.into_input() { &inputs } else { &elements };
-        offer.has(a) && !(a.names_element() && there.is_empty())
-    };
-    let actions = || ACTIONS.iter().filter(possible);
+/// GBNF grammar (llama.cpp dialect) of the canonical action object, one line, no extra
+/// whitespace beyond single optional spaces. What the actions have in common stands before
+/// the choice between them, so that only one path is followed until the action's name.
+pub fn action_gbnf_for(offer: Offer) -> String {
     let mut out = String::new();
-    out.push_str("root ::= \"{\" ws thought action-body ws \"}\"\n");
+    out.push_str("root ::= \"{\" ws thought \"\\\"action\\\"\" ws \":\" ws action ws \"}\"\n");
     out.push_str(&format!(
         "thought ::= \"\\\"thought\\\"\" ws \":\" ws \"\\\"\" char{{0,{MAX_THOUGHT_CHARS}}} \"\\\"\" ws \",\" ws\n"
     ));
-    let alts: Vec<String> = actions().map(|a| gbnf_rule_name(a.name)).collect();
-    out.push_str(&format!("action-body ::= {}\n", alts.join(" | ")));
-    for a in actions() {
+    let names: Vec<String> = offer
+        .actions()
+        .map(|(a, _)| gbnf_rule_name(a.name))
+        .collect();
+    out.push_str(&format!("action ::= {}\n", names.join(" | ")));
+    for (action, fields) in offer.actions() {
         let mut rule = format!(
-            "{} ::= \"\\\"action\\\"\" ws \":\" ws \"\\\"{}\\\"\"",
-            gbnf_rule_name(a.name),
-            a.name
+            "{} ::= \"\\\"{}\\\"\"",
+            gbnf_rule_name(action.name),
+            action.name
         );
-        for f in a.fields {
-            if f.kind == FieldKind::Element && elements.is_empty() {
-                continue; // nothing is listed, so there is no number to give
-            }
-            let value = if f.kind == FieldKind::Element && a.into_input() {
-                "input"
-            } else {
-                gbnf_value_rule(f.kind)
-            };
-            let part = format!("ws \",\" ws \"\\\"{}\\\"\" ws \":\" ws {value}", f.name,);
+        for f in fields {
+            let part = format!(
+                "ws \",\" ws \"\\\"{}\\\"\" ws \":\" ws {}",
+                f.name,
+                gbnf_value(f.kind)
+            );
             if f.need == Need::Optional {
                 rule.push_str(&format!(" ( {part} )?"));
             } else {
@@ -504,22 +582,32 @@ fn gbnf(offer: Offer, screen: Option<&CompactScreen>) -> String {
         out.push_str(&rule);
         out.push('\n');
     }
-    for (rule, numbers) in [("element", &elements), ("input", &inputs)] {
-        if !numbers.is_empty() {
-            out.push_str(&format!("{rule} ::= {numbers}\n"));
-        }
+    if offer.elements > 0 {
+        out.push_str(&format!(
+            "element ::= {}\n",
+            whole_number(1, u64::from(offer.elements))
+        ));
+    }
+    if offer.picture {
+        out.push_str("fraction ::= \"0\" (\".\" [0-9]{1,4})? | \"1\" (\".\" \"0\"{1,4})?\n");
+    }
+    if offer.tools {
+        out.push_str(concat!(
+            "object ::= \"{\" ws ( string ws \":\" ws value ( ws \",\" ws string ws \":\" ws value )* )? ws \"}\"\n",
+            "array ::= \"[\" ws ( value ( ws \",\" ws value )* )? ws \"]\"\n",
+            "value ::= object | array | string | number | boolean | \"null\"\n",
+            "number ::= \"-\"? (\"0\" | [1-9] [0-9]{0,15}) (\".\" [0-9]{1,15})?\n",
+        ));
     }
     out.push_str(concat!(
-        "millis ::= [0-9]{1,5}\n",
-        "fraction ::= \"0\" (\".\" [0-9]{1,4})? | \"1\" (\".\" \"0\"{1,4})?\n",
         "boolean ::= \"true\" | \"false\"\n",
         "direction ::= \"\\\"up\\\"\" | \"\\\"down\\\"\" | \"\\\"left\\\"\" | \"\\\"right\\\"\"\n",
         "string ::= \"\\\"\" char* \"\\\"\"\n",
-        "char ::= [^\"\\\\\\x7F\\x00-\\x1F] | \"\\\\\" ([\"\\\\/bfnrt] | \"u\" [0-9a-fA-F]{4})\n",
-        "object ::= \"{\" ws ( string ws \":\" ws value ( ws \",\" ws string ws \":\" ws value )* )? ws \"}\"\n",
-        "array ::= \"[\" ws ( value ( ws \",\" ws value )* )? ws \"]\"\n",
-        "value ::= object | array | string | number | boolean | \"null\"\n",
-        "number ::= \"-\"? (\"0\" | [1-9] [0-9]{0,15}) (\".\" [0-9]{1,15})?\n",
+        "char ::= [^\"\\\\\\x7F\\x00-\\x1F] | \"\\\\\" ([\"\\\\/bfnrt] | \"u\" unit)\n",
+        // A character as four hex digits, or as the two halves of a pair: half a pair is no
+        // character.
+        "unit ::= [0-9a-cA-CeEfF] hex{3} | [dD] ([0-7] hex{2} | [89abAB] hex{2} \"\\\\u\" [dD] [c-fC-F] hex{2})\n",
+        "hex ::= [0-9a-fA-F]\n",
         "ws ::= \" \"?\n",
     ));
     out

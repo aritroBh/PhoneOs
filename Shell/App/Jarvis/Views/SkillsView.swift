@@ -44,7 +44,9 @@ struct SkillsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        // Searched once for a drawing.
+        let shown = shown
+        return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     HStack {
@@ -76,14 +78,16 @@ struct SkillsView: View {
                     if shown.isEmpty {
                         emptyState
                     }
-                    ForEach(shown, id: \.id) { skill in
-                        NavigationLink {
-                            SkillDetailView(skillID: skill.id)
-                        } label: {
-                            SkillCard(skill: skill)
+                    LongList(count: shown.count, spacing: Theme.gap) {
+                        ForEach(shown, id: \.id) { skill in
+                            NavigationLink {
+                                SkillDetailView(skillID: skill.id)
+                            } label: {
+                                SkillCard(skill: skill)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("skills.row.\(skill.id)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("skills.row.\(skill.id)")
                     }
                 }
                 .padding(.horizontal, Theme.gutter)
@@ -605,12 +609,15 @@ struct SkillEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: SkillDraft
+    /// What the form opened with: as long as nothing was changed, a swipe closes it.
+    @State private var initial: SkillDraft
     @State private var error: SkillLibraryError?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
 
     init(initial: SkillDraft) {
         _draft = State(initialValue: initial)
+        _initial = State(initialValue: initial)
     }
 
     private func message(for field: SkillField) -> String? {
@@ -750,6 +757,7 @@ struct SkillEditorView: View {
             }
         }
         .presentationBackground(Theme.ground)
+        .interactiveDismissDisabled(draft != initial)
     }
 
     private func save() {

@@ -93,7 +93,8 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always() && steps.device.outcome != 'skipped'
         with:
-          name: jarvis-iphone-${{ github.run_number }}
+          # "jarvis-iphone" is what docs/INSTALL.md tells the owner to take: only packages in order.
+          name: ${{ steps.device.outcome == 'success' && 'jarvis-iphone' || 'iphone-build-failed' }}-${{ github.run_number }}
           path: |
             Shell/build/device/*.ipa
             Shell/build/device/*.log
@@ -133,6 +134,7 @@ jobs:
           --skip-testing JarvisUITests/TreeFactProbe3UIKitTests
           --skip-testing JarvisUITests/LockScreenProbeTests
           --skip-testing JarvisUITests/CredentialProbeTests
+          --skip-testing JarvisUITests/RealToolsProbeTests
           --skip-testing JarvisUITests/ScreenGalleryUITests
           --skip-testing JarvisUITests/ScreenGalleryLargestTextUITests
           --skip-testing JarvisUITests/ScreenGalleryBoldContrastUITests

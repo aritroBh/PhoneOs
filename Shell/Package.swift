@@ -52,7 +52,17 @@ var targets: [Target] = []
 if generatedPresent {
     if linkXCFramework {
         targets.append(.binaryTarget(name: "JarvisCoreFFI", path: xcframeworkPath))
-        targets.append(.target(name: "JarvisCore", dependencies: ["JarvisCoreFFI"], path: "Sources/JarvisCore"))
+        targets.append(.target(
+            name: "JarvisCore",
+            dependencies: ["JarvisCoreFFI"],
+            path: "Sources/JarvisCore",
+            // The iOS slices hold llama.cpp (build-xcframework.sh, JARVIS_LLM): it is C++, and
+            // Apple's Accelerate does its matrix products.
+            linkerSettings: [
+                .linkedLibrary("c++"),
+                .linkedFramework("Accelerate", .when(platforms: [.iOS])),
+            ]
+        ))
     } else {
         targets.append(.systemLibrary(name: "JarvisCoreFFI", path: "Generated/JarvisCoreFFI"))
         targets.append(.target(
@@ -66,9 +76,10 @@ if generatedPresent {
         ))
     }
 } else {
-    // The bindings are missing: compile a stand-in whose only content is an #error that
-    // tells the developer to run scripts/bootstrap.sh.
-    targets.append(.target(name: "JarvisCore", path: "Sources/JarvisCoreMissing"))
+    // Stop here instead of offering a package without its core: SwiftPM shows this text and does
+    // not keep a failed evaluation, so the same command works after bootstrap.sh. (A manifest
+    // that evaluates is cached by its text and the environment, not by the files it looks at.)
+    fatalError("JarvisCore bindings are missing: run Shell/scripts/bootstrap.sh, then build again.")
 }
 
 targets.append(.target(

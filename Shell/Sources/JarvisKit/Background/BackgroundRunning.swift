@@ -131,7 +131,7 @@ public final class BackgroundRunning {
         keepAlive.set(.unlock, tracker.awaitingUnlock && center.isBusy)
         followQuestion()
         guard let run = tracker.run, let state = tracker.state(asking: asking, appName: appName) else { return }
-        activity.show(state, for: run)
+        activity.show(state, for: run, since: tracker.startedAt)
     }
 
     /// One notification per question, while Jarvis is behind another app or the phone is

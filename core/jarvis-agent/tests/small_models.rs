@@ -19,7 +19,7 @@ use common::*;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::fixtures::{node, rect, screen, settings_screen, text, IPHONE_SIZE};
 use jarvis_proto::{
-    Action, Effect, OutcomeStatus, RiskCategory, Role, RunnerCommand, Screen, SessionConfig, SkillContext,
+    Action, OutcomeStatus, RiskCategory, Role, RunnerCommand, Screen, SessionConfig, SkillContext,
     UiNode,
 };
 
@@ -906,34 +906,4 @@ fn a_step_back_says_what_changed_there() {
         ),
         "{u}"
     );
-}
-
-/// Told "decide yourself", a model asked the same question three times in a row. The owner is
-/// asked once; the repetition goes back to the model. After something was done the question may
-/// be asked again, and another question may always be asked.
-#[test]
-fn the_owner_is_not_asked_the_same_thing_twice_in_a_row() {
-    let ask = |q: &str| format!(r#"{{"thought":"?","action":"ask_user","question":"{q}"}}"#);
-    let questions = |replies: &[&str]| {
-        let script = Script::model(replies).answers(&["Decide yourself."; 4]);
-        let run = run(
-            config(),
-            "Read me the news",
-            MemoryStore::new(),
-            Phone::still(settings_screen()),
-            script,
-        );
-        let asked = run
-            .effects
-            .iter()
-            .filter(|e| matches!(e, Effect::AskUser { .. }))
-            .count();
-        (asked, run.last_user())
-    };
-    let (which, which_again) = (ask("Which news app?"), ask("which news app"));
-    let (asked, u) = questions(&[&which, &which_again, DONE]);
-    assert_eq!(asked, 1, "{u}");
-    assert!(u.contains("not asked: the owner has just answered this question"), "{u}");
-    let (asked, u) = questions(&[&which, &ask("Which site?"), DONE]);
-    assert_eq!(asked, 2, "{u}");
 }

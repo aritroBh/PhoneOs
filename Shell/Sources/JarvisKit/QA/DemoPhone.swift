@@ -3,8 +3,8 @@ import JarvisCore
 import Synchronization
 
 /// A small simulated phone that returns typed trees (`ObservedUI.tree`): a "Demo Settings"
-/// app with a Wi-Fi row, a Wi-Fi switch and a "Delete account" button. It backs the app's
-/// demo mode (no runner, no model server) and the Linux tests of the typed observation path.
+/// app with a Wi-Fi row, a Wi-Fi switch and a "Delete account" button; for the first task it
+/// opens on a page with an "About" row instead. It backs the app's demo mode (no runner, no model server) and the Linux tests of the typed observation path.
 ///
 /// Taps hit by frame; nothing else changes state.
 public final class DemoPhone: PhoneRunner {
@@ -13,6 +13,9 @@ public final class DemoPhone: PhoneRunner {
         case home
         case wifi(on: Bool)
         case deleted
+        /// Where the first task (`TryIt`) begins, and the page it reads the version on.
+        case general
+        case about
     }
 
     public static let bundleId = "dev.jarvis.demo.settings"
@@ -38,10 +41,14 @@ public final class DemoPhone: PhoneRunner {
     /// phone starts locked and unlocks itself after that many lock-state polls (the app's
     /// "Unlock to continue" demo and its UI test). With `picture` it answers a request for a
     /// screenshot like a real phone; without, it has none (its screens show as outlines).
-    public init(delay: Duration = .zero, lockedPolls: Int = 0, picture: Picture? = nil) {
+    /// `page` is the one in front at the start.
+    public init(delay: Duration = .zero, lockedPolls: Int = 0, picture: Picture? = nil, page: Page = .home) {
         self.delay = delay
         self.picture = picture
-        state.withLock { $0.lockedPolls = max(0, lockedPolls) }
+        state.withLock {
+            $0.lockedPolls = max(0, lockedPolls)
+            $0.page = page
+        }
     }
 
     public var isLocked: Bool { state.withLock { $0.lockedPolls > 0 } }
@@ -108,6 +115,10 @@ public final class DemoPhone: PhoneRunner {
                 s.page = .wifi(on: !on)
             case .wifi where Self.backButton.contains(x, y):
                 s.page = .home
+            case .general where Self.aboutRow.contains(x, y):
+                s.page = .about
+            case .about where Self.backButton.contains(x, y):
+                s.page = .general
             default:
                 break
             }
@@ -118,6 +129,7 @@ public final class DemoPhone: PhoneRunner {
     // MARK: - Screens
 
     static let wifiRow = Rect(x: 16, y: 200, width: 361, height: 44)
+    static let aboutRow = Rect(x: 16, y: 200, width: 361, height: 44)
     static let deleteButton = Rect(x: 16, y: 400, width: 361, height: 44)
     static let wifiSwitch = Rect(x: 312, y: 166, width: 51, height: 31)
     static let backButton = Rect(x: 8, y: 70, width: 90, height: 44)
@@ -152,6 +164,25 @@ public final class DemoPhone: PhoneRunner {
                     ]),
                 ]),
             ]
+        case .general:
+            content = [
+                node(.navigationBar, "General", Rect(x: 0, y: 59, width: 393, height: 81)),
+                node(.table, nil, Rect(x: 0, y: 140, width: 393, height: 712), [
+                    node(.cell, nil, aboutRow, [node(.staticText, "About", Rect(x: 60, y: 212, width: 200, height: 20))]),
+                ]),
+            ]
+        case .about:
+            content = [
+                node(.navigationBar, "About", Rect(x: 0, y: 59, width: 393, height: 81), [
+                    node(.button, "General", backButton),
+                ]),
+                node(.table, nil, Rect(x: 0, y: 140, width: 393, height: 712), [
+                    node(.cell, nil, Rect(x: 16, y: 160, width: 361, height: 44), [
+                        node(.staticText, "iOS Version", Rect(x: 32, y: 172, width: 160, height: 20)),
+                        node(.staticText, version, Rect(x: 300, y: 172, width: 60, height: 20)),
+                    ]),
+                ]),
+            ]
         case .deleted:
             content = [node(.staticText, "Account deleted", Rect(x: 16, y: 200, width: 361, height: 44))]
         }
@@ -170,6 +201,15 @@ public final class DemoPhone: PhoneRunner {
     public static let deleteAccountScript: [ScriptStep] = [
         .tap("Delete account", role: "Button"),
         .done("The account is deleted", when: ["Account deleted"]),
+    ]
+
+    /// The version of iOS on its About page.
+    public static let version = "27.0"
+
+    /// The script for the first task (`TryIt.task`): the About page, and the version on it.
+    public static let versionScript: [ScriptStep] = [
+        .tap("About", role: "Cell"),
+        .done("This phone has iOS \(version).", when: ["iOS Version"]),
     ]
 
     /// The script for a task that starts with "Ask me" (a question in words, answered in the

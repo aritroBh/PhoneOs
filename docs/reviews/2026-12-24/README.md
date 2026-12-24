@@ -10,7 +10,10 @@ Twelve areas outside the safety gate, each read completely by one reviewer. Each
 | [Remote control](remote.md) | 14 |
 | [Live view](viewer.md) | 7 |
 | [Voice](voice.md) | 14 |
+| [Reading the screen](observe.md) | 13 |
 | [Model replies, grammar, prompt](model-io.md) | 10 |
 | [Runner: coordinates, typing, connection](runner.md) | 9 |
 | [Driver and app state](driver-app.md) | 9 |
+| [Screens](views.md) | 19 |
 | [Bridge between Rust and Swift, scripts](ffi-scripts.md) | 5 |
+| [The runner that starts by itself, the install script](install.md) (an attack, after the twelve areas) | 21 |

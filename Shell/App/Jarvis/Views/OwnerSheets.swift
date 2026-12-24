@@ -38,14 +38,8 @@ struct ConfirmationSheet: View {
         withTransaction(transaction) { enlarged = true }
     }
 
-    /// The control the model chose, as the owner would call it ("Button “Delete account”"),
-    /// when the request came from a model step.
-    private var elementLine: String? {
-        guard let index = model.live.chosen,
-              let element = model.live.sight.first(where: { $0.index == index }) else { return nil }
-        let name = element.label.isEmpty ? element.placeholder ?? "" : element.label
-        return name.isEmpty ? element.role : "\(element.role) “\(name)”"
-    }
+    /// The control the question is about ("Button “Delete account”").
+    private var elementLine: String? { model.live.askedElement(for: request) }
 
     private var appName: String {
         model.settings.appTrust.first { $0.bundleIdPrefix == request.app }?.name ?? model.name(ofApp: request.app)
@@ -81,9 +75,12 @@ struct ConfirmationSheet: View {
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityIdentifier("confirm.decline")
                     .accessibilitySortPriority(Reading.decline)
+                // The sheet comes up over Stop, and Approve is where a finger on its way there lands.
                 Button("Approve") { model.approve(prompt) }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("confirm.approve")
+                    .strayTapGuard()
+                    .id(prompt.id)
                     .accessibilitySortPriority(Reading.approve)
             }
             if model.launch.playground && model.launch.voiceScripted {
@@ -326,7 +323,7 @@ struct YesNoSheet: View {
     var question: String
 
     var body: some View {
-        SheetPage(detents: [.medium]) {
+        SheetPage {
             Chip(text: "Your workflow asks", icon: .workflows, foreground: Theme.warning, fill: Theme.warningFill)
             Text(question)
                 .font(Theme.question)
@@ -339,9 +336,12 @@ struct YesNoSheet: View {
                 Button("No") { model.answer(prompt, yes: false) }
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityIdentifier("yesno.no")
+                // It comes up over Stop workflow.
                 Button("Yes") { model.answer(prompt, yes: true) }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("yesno.yes")
+                    .strayTapGuard()
+                    .id(prompt.id)
             }
         }
     }

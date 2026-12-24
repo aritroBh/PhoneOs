@@ -8,9 +8,7 @@
 //! Besides the session the crate exports the tolerant model-output parser
 //! ([`parse_model_output`]) and the JSON schema / GBNF grammar of the canonical action form
 //! ([`action_json_schema`], [`action_gbnf`]) so runtimes with constrained decoding can
-//! enforce exactly what the parser's canonical form accepts; a request carries the part of
-//! them that its session and its screen allow ([`action_json_schema_for`],
-//! [`action_gbnf_on`]).
+//! enforce exactly what the parser's canonical form accepts.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -27,11 +25,14 @@ mod act;
 mod changes;
 mod commands;
 mod dates;
+mod evidence;
 mod history;
 mod lenient;
 mod parser;
 mod profile;
 mod prompt;
+mod reply;
+mod rounds;
 mod schema;
 mod session;
 mod state;
@@ -44,7 +45,7 @@ pub use jarvis_safety::gestures;
 pub use parser::{parse_model_output, ParseError, Parsed};
 pub use prompt::{system_prompt, ACTION_MAX_TOKENS, NO_SCREENSHOT_NOTE};
 pub use schema::{
-    action_examples, action_gbnf, action_gbnf_on, action_json_schema, action_json_schema_for,
+    action_examples, action_gbnf, action_gbnf_for, action_json_schema, action_json_schema_for,
     action_names, Offer,
 };
 pub use session::{
