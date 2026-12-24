@@ -1,8 +1,8 @@
 import Foundation
 import JarvisCore
 
-/// What the run view listens to: the driver's updates, and each prompt and reply taken out of
-/// them (so the view can show what Jarvis sees), in the order in which they happened.
+/// What the run view listens to: the driver's updates plus each prompt and reply (the
+/// coordinator taps the model for those, so the view can show what Jarvis sees).
 public enum RunEvent: Sendable, Equatable {
     case update(DriverUpdate)
     /// The user part of a model request.

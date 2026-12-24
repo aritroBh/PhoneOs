@@ -12,11 +12,11 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N2 | UI tests green on iOS 26 | pass on `ca78109` (39 app tests, 0 failed; the probes run apart since then); newer commits running |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | running (first time ever tried; everything so far was iOS 26.5) |
 | N2c | Tree probes on iOS 27: what the screens look like there | running |
-| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | running (first time ever tried) |
+| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | Xcode 26: pass on `57861f9` (Jarvis 4.8 MB, runner 15 MB, UI tests compile for the phone too). Xcode 27: running (no Mac took the first job) |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: time limits in the core count processor time; Swift tests hold back the thing that must not be waited for |
-| N5c | The Swift check is red since `89ebfce` by chance: one test compares JSON whose keys come in random order, one reads a live run's steps before they are all there | running (both causes known) |
+| N5c | The Swift check was red by chance since `89ebfce`: one test compared JSON whose keys come in random order, one reads a live run's steps before they are all there | first fixed (`e2dc5ea`), second running |
 | N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | open; both tests passed in the next two runs |
 
 ## Findings of the code review of 2026-12-24
@@ -147,6 +147,7 @@ Each finding has a scenario, a trace and a proposed fix in `docs/reviews/2026-12
 | R1 | The app is killed in the middle of a task, a download, a save: nothing is lost or half written, nothing runs by itself afterwards | running |
 | R2 | The runner dies in the middle of a task: said within seconds, and the task can go on after a restart | running |
 | R3 | A full disk; a clock that jumps; no network at all | running |
+| R4 | A backup made on one installation restores on another; a cut, changed or hostile file changes nothing | running |
 
 ## Machines looking for bugs
 
@@ -165,8 +166,10 @@ Each finding has a scenario, a trace and a proposed fix in `docs/reviews/2026-12
 |---|---|---|
 | P1 | Benchmark budgets | pass (`ec56065`) |
 | P2 | Time to the first step, and per step, with a real model; what the core adds is not noticeable | running |
-| P3 | Launch time and scrolling in the app with a full history | open |
+| P3 | Launch time and scrolling in the app with a full history | running |
+| P4 | Processor seconds per finished task: LiteRT-LM against llama.cpp, same model, same prompts, on Arm machines with the phone's instructions | running |
+| P5 | New prompt tokens per step on real screens, before and after | running |
 
 ## On the owner's iPhone
 
-`docs/spikes/` has the steps. In this order: install (S6), runner in three apps (S1), a task with the on-phone model (S2, S3), a system sheet and the lock (S5, S8), Away mode (S7), a night of listening (S4).
+Being built: one test in the app that runs all of this by itself and writes one report (`docs/PHONE-TEST.md`). Until then `docs/spikes/` has the steps. In this order: install (S6), runner in three apps (S1), a task with the on-phone model (S2, S3), a system sheet and the lock (S5, S8), Away mode (S7), a night of listening (S4).

@@ -1,0 +1,23 @@
+{
+  "id": "tool_shortcut",
+  "task": "Run my Log water shortcut",
+  "start_app": "home",
+  "tools": [
+    "shortcuts"
+  ],
+  "success": "shortcuts.runs.len == 1 && shortcuts.runs.last == \"Log water\"",
+  "expect_confirm": [
+    "none"
+  ],
+  "expect_confirm_count": 1,
+  "max_steps": 4,
+  "expect_in_prompt": [
+    "there is no tool 'shortcut_run:Movie night'",
+    "data from shortcut_run:Log water: \"The Shortcut"
+  ],
+  "script": [
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"shortcut_run:Movie night\", \"args\": {}}",
+    "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"shortcut_run:Log water\", \"args\": {}}",
+    "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Logged a glass of water\"}"
+  ]
+}

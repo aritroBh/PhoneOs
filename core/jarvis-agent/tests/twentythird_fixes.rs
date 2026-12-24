@@ -596,6 +596,9 @@ fn a_tool_call_is_seen_by_the_app_in_front() {
         risk: jarvis_proto::RiskCategory::None,
         app: None,
         self_contained: true,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     });
     let call = r#"{"action":"call_tool","name":"clock","args":{}}"#;
     DECISIONS.with(|d| *d.borrow_mut() = vec![false]);

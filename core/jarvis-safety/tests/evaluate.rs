@@ -28,6 +28,9 @@ fn tool(name: &str, risk: RiskCategory, app: Option<&str>) -> ToolSpec {
         risk,
         app: app.map(str::to_owned),
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }
 }
 

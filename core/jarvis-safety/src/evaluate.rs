@@ -1,8 +1,9 @@
 //! The single entry point the agent calls before executing an action.
 
 use jarvis_proto::{
-    render_rows, Action, BarNode, CompactScreen, ConfirmRequest, ConfirmVerb, Element, Policy,
-    QuestionRow, QuestionRowKind, RawInput, RawNode, RiskCategory, Role, ToolSpec, TrustLevel,
+    render_rows, Action, BarNode, CompactScreen, ConfirmRequest, ConfirmVerb, Element, ParamKind,
+    Policy, QuestionRow, QuestionRowKind, RawInput, RawNode, RiskCategory, Role, ToolSpec,
+    TrustLevel, SHORTCUT_TOOL_PREFIX,
 };
 
 use crate::actuation::{actuation, Actuation};
@@ -195,7 +196,8 @@ fn uses_foreground_app(action: &Action) -> bool {
 /// Runs `validate_action`, `check_app`, `classify` and `gate_in` in that order.
 ///
 /// Denies: invalid actions; any action that touches or reads a denied foreground app
-/// (`denied_apps` or a `Denied` app rule); `OpenApp` into a denied app; `CallTool` without
+/// (`denied_apps` or a `Denied` app rule); `OpenApp` into a denied app; `OpenUrl` whose scheme
+/// opens one ([`crate::link_app`]); `CallTool` without
 /// a matching `tool` spec, with a URL argument whose scheme is not allowed, or whose tool
 /// acts on a denied app; any action whose category is in `policy.deny_categories`.
 ///
@@ -207,7 +209,7 @@ fn uses_foreground_app(action: &Action) -> bool {
 /// case a category in `policy.confirm` asks, with a one-line sanitised summary such as
 /// `Tap "Pay $42.10" in Amazon`.
 ///
-/// First-use approval is not part of this decision; see [`first_use_app`].
+/// First-use approval is not part of this decision; see [`crate::first_use()`].
 pub fn evaluate(
     policy: &Policy,
     action: &Action,
@@ -328,16 +330,49 @@ pub fn evaluate_owned(
 /// argument of a tool call — is the owner's own words ([`owner_words`], links included).
 /// `open_url` passes the link gate of Rule A instead; other actions send no text.
 pub fn egress_owned(action: &Action, owner: &[&str]) -> bool {
+    egress_owned_by(action, owner, None, true)
+}
+
+/// [`egress_owned`], knowing the tool that is called and whether anything was read in this
+/// task that the call could take somewhere else (`tainted`: read in another place than the
+/// one the tool is, [`crate::tool_place`]). Two kinds of argument are not text the model
+/// wrote:
+///
+/// - a value of a closed set the tool declares (`ParamKind::Choice`): like a boolean, it says
+///   which of a few declared things to do;
+/// - until something was read elsewhere, a day, a time or a length (`ParamKind::Date`,
+///   `DateTime`, `Duration`) in its one shape: the model turned the owner's "Friday at 7" into
+///   it, and there is nothing else it could carry. After that it is held to the owner's words
+///   like any number (F7: a code read in a message fits into a date).
+pub fn egress_owned_by(
+    action: &Action,
+    owner: &[&str],
+    tool: Option<&ToolSpec>,
+    tainted: bool,
+) -> bool {
     match action {
         Action::Type { text, .. } => owner_words(text, owner),
-        Action::CallTool { args, .. } => {
+        Action::CallTool { name, args } => {
+            let kind_of = |key: &str| {
+                tool.filter(|t| t.name == *name)
+                    .and_then(|t| t.params.iter().find(|p| p.name == key))
+                    .map(|p| &p.kind)
+            };
+            let not_text = |key: &str, v: &serde_json::Value| match (kind_of(key), v.as_str()) {
+                (Some(ParamKind::Choice(words)), Some(s)) => words.iter().any(|w| w == s),
+                (Some(ParamKind::Date | ParamKind::DateTime | ParamKind::Duration), Some(s)) => {
+                    !tainted && time_shaped(s)
+                }
+                _ => false,
+            };
             // Sixteenth review (F7): numbers are model text too; top-level keys are the
             // declared parameter names (`check_call` rejects any other), nested keys ask.
             let mut texts = Vec::new();
             match args {
                 serde_json::Value::Object(m) => m
-                    .values()
-                    .for_each(|v| crate::classify::tool_texts(v, &mut texts)),
+                    .iter()
+                    .filter(|(k, v)| !not_text(k, v))
+                    .for_each(|(_, v)| crate::classify::tool_texts(v, &mut texts)),
                 other => crate::classify::tool_texts(other, &mut texts),
             }
             texts.len() < crate::classify::MAX_TOOL_STRINGS
@@ -345,6 +380,22 @@ pub fn egress_owned(action: &Action, owner: &[&str]) -> bool {
         }
         _ => true,
     }
+}
+
+/// Whether `s` has the one shape of a length of time (`HH:MM:SS`), of a day (`YYYY-MM-DD`) or
+/// of a local time on a day (`YYYY-MM-DDTHH:MM`): digits and its fixed separators, nothing
+/// else.
+fn time_shaped(s: &str) -> bool {
+    let shape: &[u8] = match s.len() {
+        8 => b"dd:dd:dd",
+        10 => b"dddd-dd-dd",
+        16 => b"dddd-dd-ddTdd:dd",
+        _ => return false,
+    };
+    s.bytes().zip(shape).all(|(b, want)| match want {
+        b'd' => b.is_ascii_digit(),
+        w => b == *w,
+    })
 }
 
 /// The note a question about model text that is not the owner's carries (R1):
@@ -1828,6 +1879,17 @@ pub fn evaluate_sheeted(
             }
             affected_app = app.clone();
         }
+        // A link that opens one app by its scheme (`sms:` opens Messages) is refused like
+        // `open_app` when that app is denied.
+        Action::OpenUrl { url } => {
+            if let Some(app) = crate::first_use::link_app(url) {
+                if check_app(policy, app).is_denied() {
+                    return Decision::Deny(format!(
+                        "this link opens {app}, which is on the deny list"
+                    ));
+                }
+            }
+        }
         Action::CallTool { name, .. } => {
             let mut strings = Vec::new();
             if let Action::CallTool { args, .. } = action {
@@ -2037,8 +2099,8 @@ pub fn evaluate_sheeted(
     forced |= inserts.is_some() || hands_on;
     // Fifteenth review (R1): model text that is not the owner's asks before it reaches the
     // phone (Rule A's links are part of it: `owner_words` checks every link in the text).
-    let not_owner =
-        (sensitive && matches!(action, Action::Type { .. })) || !egress_owned(action, owner);
+    let not_owner = (sensitive && matches!(action, Action::Type { .. }))
+        || !egress_owned_by(action, owner, tool, tainted);
     if not_owner {
         category = carry(&mut carried, category, RiskCategory::SendMessage);
         unclear = true;
@@ -2049,6 +2111,12 @@ pub fn evaluate_sheeted(
     if crate::classify::many_controls(action, screen).is_some() {
         category = carry(&mut carried, category, crate::classify::UNREADABLE_RISK);
         unclear = true;
+    }
+    // A tool the owner marked "ask every time" asks whatever was relaxed and whatever the
+    // trust level of its app, on the phone only.
+    if matches!(action, Action::CallTool { .. }) && tool.is_some_and(|t| t.always_ask) {
+        unclear = true;
+        forced = true;
     }
     let source_rule = source_rule(action, screen, source);
     let incomplete = incomplete(screen, source);
@@ -2264,7 +2332,7 @@ pub fn evaluate_confined(
         }
         Decision::Confirm(mut r) => {
             let mut notes = Vec::new();
-            if !egress_owned(action, owner) {
+            if !egress_owned_by(action, owner, tool, !places.is_empty()) {
                 notes.push(not_owner_note());
             }
             if crate::flow::insert_control(action, screen, tree).is_some() {
@@ -3009,7 +3077,8 @@ fn without_app_denials(policy: &Policy) -> Policy {
 
 /// The app that `action` would act inside and that therefore needs first-use approval
 /// under `policy`, before the agent's own bookkeeping (already-approved apps, its own
-/// app) is applied.
+/// app) is applied. Links and tools with no app: [`crate::first_use()`], which the session
+/// asks.
 ///
 /// `None` when `policy.first_use_approval` is off, when the action does not act inside an
 /// app (`PressHome`, `OpenApp`, `OpenUrl`, `Wait`, `Look`, asking, finishing, plain
@@ -8610,17 +8679,28 @@ fn action_line(
                     // make one (tenth review).
                     // Twelfth review: a heading-like key is quoted as well.
                     let key = quote_heading_like(clean(k, 30));
-                    parts.push(defang(&format!("{key}: {}", clean(&v, 40))));
+                    // What the tool gets is said as fully as what a field sends
+                    // (`MAX_SENT_VALUE_CHARS` before anything is shortened), and a cut is
+                    // stated: the owner cannot see it anywhere else.
+                    let cap = (label * 2).min(MAX_SENT_VALUE_CHARS);
+                    let shown = if n_chars(&v) > cap {
+                        quote_cut(&v, cap)
+                    } else {
+                        clean(&v, cap)
+                    };
+                    parts.push(defang(&format!("{key}: {shown}")));
                 }
             }
+            let what = match name.strip_prefix(SHORTCUT_TOOL_PREFIX) {
+                Some(shortcut) => {
+                    format!("the Shortcut \"{}\"", clean(shortcut, MAX_QUOTE_CHARS))
+                }
+                None => clean(name, MAX_QUOTE_CHARS),
+            };
             if parts.is_empty() {
-                whole(format!("Run {}", clean(name, MAX_QUOTE_CHARS)))
+                whole(format!("Run {what}"))
             } else {
-                whole(format!(
-                    "Run {} ({})",
-                    clean(name, MAX_QUOTE_CHARS),
-                    parts.join(", ")
-                ))
+                whole(format!("Run {what} ({})", parts.join(", ")))
             }
         }
         Action::AskUser { question } => whole(format!("Ask: {}", clean(question, 120))),

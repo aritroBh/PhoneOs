@@ -109,6 +109,30 @@ public enum KnownApps {
     ]
 }
 
+/// A `ModelProvider` wrapper that reports each prompt (user part) and reply.
+public final class TappedModel: ModelProvider {
+    private let inner: any ModelProvider
+    private let onPrompt: @Sendable (ModelRequest) -> Void
+    private let onReply: @Sendable (String) -> Void
+
+    public init(_ inner: any ModelProvider, onPrompt: @escaping @Sendable (ModelRequest) -> Void, onReply: @escaping @Sendable (String) -> Void) {
+        self.inner = inner
+        self.onPrompt = onPrompt
+        self.onReply = onReply
+    }
+
+    public var capabilities: ModelCapabilities { inner.capabilities }
+
+    public func generate(_ request: ModelRequest) async throws -> String {
+        onPrompt(request)
+        let reply = try await inner.generate(request)
+        // Nobody waits any more (the deadline passed, the phone locked, the task was stopped):
+        // the driver drops this answer, so nobody is shown it as the model's choice either.
+        if !Task.isCancelled { onReply(reply) }
+        return reply
+    }
+}
+
 /// How a task request ended.
 public enum TaskRunOutcome: Sendable, Equatable {
     /// The session ran (in any way, including failure or cancellation).
@@ -295,19 +319,19 @@ public final class JarvisCoordinator: Sendable {
         let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice)
         let screenshots = ScreenshotStore()
         let runner: any PhoneRunner
-        let model: any ModelProvider
+        let baseModel: any ModelProvider
         let knownApps: [AppInfo]
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
                 ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture)
-            model = ScriptedModel(steps: Self.demoScript(for: text))
+            baseModel = ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
             do {
-                model = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
+                baseModel = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
-                if let system = try? systemPrompt() { startPromptWarmUp(for: model, system: system) }
+                if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
                 switch settings.runnerKind {
                 case .textRunner:
                     let runnerURL = try ModelBackendFactory.validURL(settings.runnerBaseURL)
@@ -324,6 +348,16 @@ public final class JarvisCoordinator: Sendable {
             }
             knownApps = self.knownApps
         }
+        // One line for everything the run reports, in the order it happens: a prompt comes from
+        // the model call, an update from the driver, and what is slow here (the history, written
+        // at every step) must not let the one overtake the other.
+        let (events, line) = AsyncStream.makeStream(of: RunEvent.self)
+        let model = TappedModel(
+            baseModel,
+            onPrompt: { line.yield(.prompt($0.user)) },
+            onReply: { line.yield(.reply($0)) }
+        )
+
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
@@ -368,7 +402,8 @@ public final class JarvisCoordinator: Sendable {
         approvalFrames.isEnabled = settings.approvalScreenshots
         let deps = DriverDependencies(
             runner: runner, model: model, tools: tools, human: human, memory: memory, screenshots: screenshots,
-            attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames
+            attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames,
+            onUpdate: { line.yield(.update($0)) }
         )
         var configuration = self.configuration
         configuration.viewerScreenshots = settings.liveViewScreenshots
@@ -387,8 +422,8 @@ public final class JarvisCoordinator: Sendable {
         let started = ContinuousClock.now
         let forward = Task { [ledger] in
             var entry = entry
-            for await update in driver.updates {
-                if case .progress(let p) = update {
+            for await event in events {
+                if case .update(.progress(let p)) = event {
                     if let app = p.app, !entry.apps.contains(app) { entry.apps.append(app) }
                     // Once per step (at most `maxSteps` times), before anyone hears of it.
                     if Int(p.step) != entry.steps {
@@ -399,21 +434,7 @@ public final class JarvisCoordinator: Sendable {
                         ledger.update(entry)
                     }
                 }
-                // The prompt and the reply come from the same stream as everything else, so a
-                // listener that falls behind still hears of them in their place. (They came from
-                // a wrapper around the model: a prompt could overtake the step before it, which
-                // then carried the label of another element, and an answer nobody waited for any
-                // more was shown as the model's choice.)
-                switch update {
-                case .effect(.infer(let request), _):
-                    onEvent(.update(update))
-                    onEvent(.prompt(request.user))
-                case .effectCompleted(.infer, event: .modelOutput(let output)):
-                    onEvent(.reply(output.text))
-                    onEvent(.update(update))
-                default:
-                    onEvent(.update(update))
-                }
+                onEvent(event)
             }
             return entry.apps
         }
@@ -422,6 +443,7 @@ public final class JarvisCoordinator: Sendable {
         } onCancel: {
             Task { await driver.cancel() }
         }
+        line.finish()
         let apps = await forward.value
         // Nobody watches this run's Live view (started remotely or by a schedule, or the app
         // is in the background): its real-screen frames go now; the wireframe stays.

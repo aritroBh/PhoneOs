@@ -34,9 +34,14 @@ final class IORace<Value: Sendable>: Sendable {
 
     /// Runs `operation`, failing with `DriverIOError.timedOut` after `timeout` (none when
     /// `nil`) and with `CancellationError` on cancellation.
+    ///
+    /// `suspendedMs`: how long the process has been suspended so far. With it, `timeout`
+    /// counts only the time the process ran (a sleep goes on counting while iOS suspends
+    /// the app, so a wait for the owner would otherwise be over the moment it wakes).
     func run(
         kind: IOKind,
         timeout: Duration?,
+        suspendedMs: (@Sendable () -> UInt64)? = nil,
         _ operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         try await withTaskCancellationHandler {
@@ -61,11 +66,16 @@ final class IORace<Value: Sendable>: Sendable {
                 }]
                 if let timeout {
                     tasks.append(Task { [self] in
-                        do {
-                            try await Task.sleep(for: timeout)
-                        } catch {
-                            return // cancelled: the race is already over
-                        }
+                        var left = timeout
+                        repeat {
+                            let before = suspendedMs?() ?? 0
+                            do {
+                                try await Task.sleep(for: left)
+                            } catch {
+                                return // cancelled: the race is already over
+                            }
+                            left = .milliseconds(Int64(clamping: (suspendedMs?() ?? 0) &- before))
+                        } while left > .zero
                         finish(.failure(DriverIOError.timedOut(kind, timeout)))
                     })
                 }
@@ -87,6 +97,11 @@ final class IORace<Value: Sendable>: Sendable {
     /// outcome (the driver's lock watch).
     func resolve(_ value: Value) {
         finish(.success(value))
+    }
+
+    /// Ends the race with `error` (no-op once it is over).
+    func fail(_ error: any Error) {
+        finish(.failure(error))
     }
 
     /// Ends the race with `CancellationError` (no-op once it is over).

@@ -674,6 +674,10 @@ impl From<p::ParamKind> for ParamKind {
             p::ParamKind::Integer => ParamKind::Integer,
             p::ParamKind::Number => ParamKind::Number,
             p::ParamKind::Boolean => ParamKind::Boolean,
+            p::ParamKind::Date => ParamKind::Date,
+            p::ParamKind::DateTime => ParamKind::DateTime,
+            p::ParamKind::Duration => ParamKind::Duration,
+            p::ParamKind::Choice(values) => ParamKind::Choice { values },
         }
     }
 }
@@ -685,6 +689,10 @@ impl From<ParamKind> for p::ParamKind {
             ParamKind::Integer => p::ParamKind::Integer,
             ParamKind::Number => p::ParamKind::Number,
             ParamKind::Boolean => p::ParamKind::Boolean,
+            ParamKind::Date => p::ParamKind::Date,
+            ParamKind::DateTime => p::ParamKind::DateTime,
+            ParamKind::Duration => p::ParamKind::Duration,
+            ParamKind::Choice { values } => p::ParamKind::Choice(values),
         }
     }
 }
@@ -753,6 +761,9 @@ impl From<p::ToolSpec> for ToolSpec {
             risk,
             app,
             self_contained,
+            public_fact,
+            always_ask,
+            keywords,
         } = v;
         ToolSpec {
             name,
@@ -762,6 +773,9 @@ impl From<p::ToolSpec> for ToolSpec {
             risk: risk.into(),
             app,
             self_contained,
+            public_fact,
+            always_ask,
+            keywords,
         }
     }
 }
@@ -776,6 +790,9 @@ impl From<ToolSpec> for p::ToolSpec {
             risk,
             app,
             self_contained,
+            public_fact,
+            always_ask,
+            keywords,
         } = v;
         p::ToolSpec {
             name,
@@ -785,6 +802,9 @@ impl From<ToolSpec> for p::ToolSpec {
             risk: risk.into(),
             app,
             self_contained,
+            public_fact,
+            always_ask,
+            keywords,
         }
     }
 }
