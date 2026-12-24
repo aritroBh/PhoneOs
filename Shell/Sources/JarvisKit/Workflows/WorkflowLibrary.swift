@@ -54,69 +54,67 @@ public enum AskRoute: Sendable, Equatable {
 public final class WorkflowLibrary: Sendable {
     public let fileURL: URL
     public let skills: SkillLibrary
+    private let files: any FileLayer
     private let now: @Sendable () -> Date
 
     private struct State {
         var store: JarvisWorkflows
-        var shellIssues: [String]
+        /// What loading reported (see `SkillLibrary`).
+        var issues: [String]
         var writeBlocked: String?
     }
 
     private let state: Mutex<State>
 
     /// Loads `fileURL` (missing means empty). Never throws: problems become `loadIssues`.
-    public init(fileURL: URL, skills: SkillLibrary, now: @escaping @Sendable () -> Date = Date.init) {
-        self.fileURL = fileURL
-        self.skills = skills
-        self.now = now
-        self.state = Mutex(Self.load(fileURL: fileURL, now: now))
+    public convenience init(fileURL: URL, skills: SkillLibrary, now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(fileURL: fileURL, skills: skills, files: DiskFiles(), now: now)
     }
 
-    private static func load(fileURL: URL, now: () -> Date) -> State {
+    init(fileURL: URL, skills: SkillLibrary, files: any FileLayer, now: @escaping @Sendable () -> Date = Date.init) {
+        self.fileURL = fileURL
+        self.skills = skills
+        self.files = files
+        self.now = now
+        self.state = Mutex(Self.load(fileURL: fileURL, files: files, now: now))
+    }
+
+    private static func load(fileURL: URL, files: any FileLayer, now: () -> Date) -> State {
+        struct NotText: Error, CustomStringConvertible { var description: String }
         let empty = { () -> JarvisWorkflows in
             // The core accepts the empty snapshot by contract ("empty for a new store").
             // swiftlint:disable:next force_try
             try! JarvisWorkflows(json: "")
         }
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            return State(store: empty(), shellIssues: [], writeBlocked: nil)
-        }
-        let text: String
-        do {
-            let data = try Data(contentsOf: fileURL)
-            guard let decoded = String(data: data, encoding: .utf8) else {
-                return setAside(fileURL, reason: "it is not UTF-8 text", now: now, empty: empty())
+        // The core's own words for a file it refuses.
+        var refusal = ""
+        let read = StoredFile.read(fileURL, files: files, now: now) { data -> JarvisWorkflows in
+            do {
+                guard let text = String(data: data, encoding: .utf8) else { throw NotText(description: "it is not UTF-8 text") }
+                // Empty text means "a new store" to the core; a file is never saved empty.
+                if text.allSatisfy(\.isWhitespace) { throw NotText(description: "it is empty") }
+                return try JarvisWorkflows(json: text)
+            } catch {
+                refusal = CoreErrorMessage(error).message
+                throw error
             }
-            text = decoded
-        } catch {
-            let why = "cannot read \(fileURL.lastPathComponent): \(error)"
-            return State(store: empty(), shellIssues: ["The workflows file could not be read (\(why)). Saving is off so it is not overwritten."],
+        }
+        switch read {
+        case .loaded(let store):
+            return State(store: store, issues: (try? store.loadIssues()) ?? [], writeBlocked: nil)
+        case .missing:
+            return State(store: empty(), issues: [], writeBlocked: nil)
+        case .unreadable(let reason):
+            let why = "cannot read \(fileURL.lastPathComponent): \(reason)"
+            return State(store: empty(), issues: ["The workflows file could not be read (\(why)). Saving is off so it is not overwritten."],
                          writeBlocked: why)
-        }
-        do {
-            return State(store: try JarvisWorkflows(json: text), shellIssues: [], writeBlocked: nil)
-        } catch {
-            return setAside(fileURL, reason: CoreErrorMessage(error).message, now: now, empty: empty())
-        }
-    }
-
-    private static func setAside(_ fileURL: URL, reason: String, now: () -> Date, empty: JarvisWorkflows) -> State {
-        let fm = FileManager.default
-        let stamp = (now().timeIntervalSince1970 * 1_000).clampedInt
-        var target = fileURL.appendingPathExtension("corrupt-\(stamp)")
-        var n = 1
-        while fm.fileExists(atPath: target.path) {
-            target = fileURL.appendingPathExtension("corrupt-\(stamp)-\(n)")
-            n += 1
-        }
-        do {
-            try fm.moveItem(at: fileURL, to: target)
-            return State(store: empty, shellIssues: [
-                "The workflows file could not be loaded (\(reason)). It was kept as \(target.lastPathComponent); nothing was deleted.",
+        case .damaged(_, let setAside?):
+            return State(store: empty(), issues: [
+                "The workflows file could not be loaded (\(refusal)). It was kept as \(setAside.lastPathComponent); nothing was deleted.",
             ], writeBlocked: nil)
-        } catch {
-            return State(store: empty, shellIssues: [
-                "The workflows file could not be loaded (\(reason)) and could not be set aside (\(error)). Saving is off so it is not overwritten.",
+        case .damaged(_, nil):
+            return State(store: empty(), issues: [
+                "The workflows file could not be loaded (\(refusal)) and could not be set aside. Saving is off so it is not overwritten.",
             ], writeBlocked: "the unreadable workflows file could not be set aside")
         }
     }
@@ -130,7 +128,7 @@ public final class WorkflowLibrary: Sendable {
     public func reloadIfBlocked() -> Bool {
         state.withLock { s in
             guard s.writeBlocked != nil else { return false }
-            let fresh = Self.load(fileURL: fileURL, now: now)
+            let fresh = Self.load(fileURL: fileURL, files: files, now: now)
             s = fresh
             return fresh.writeBlocked == nil
         }
@@ -153,7 +151,7 @@ public final class WorkflowLibrary: Sendable {
     /// What loading reported, one line each (a file set aside, unknown fields, entries the
     /// core could not load and keeps unchanged).
     public var loadIssues: [String] {
-        state.withLock { $0.shellIssues + ((try? $0.store.loadIssues()) ?? []) }
+        state.withLock { $0.issues }
     }
 
     public var hasLoadIssues: Bool { !loadIssues.isEmpty }
@@ -327,12 +325,15 @@ public final class WorkflowLibrary: Sendable {
         UInt64(max(0, (now().timeIntervalSince1970 * 1_000).rounded()))
     }
 
+    /// As `SkillLibrary`'s: a change that could not be saved is undone.
     private func mutate<T: Sendable>(_ change: (JarvisWorkflows) throws -> T) throws -> T {
         try state.withLock { s in
             if let blocked = s.writeBlocked { throw WorkflowLibraryError.io(blocked) }
             let value: T
             let json: String
+            let before: String
             do {
+                before = try s.store.toJson()
                 value = try change(s.store)
                 json = try s.store.toJson()
             } catch let error as WorkflowLibraryError {
@@ -341,22 +342,15 @@ public final class WorkflowLibrary: Sendable {
                 throw WorkflowLibraryError(core: error)
             }
             do {
-                try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try Data(json.utf8).write(to: fileURL, options: Self.writeOptions)
+                try StoredFile.write(Data(json.utf8), to: fileURL, files: files)
             } catch {
+                if let undone = try? JarvisWorkflows(json: before) { s.store = undone }
                 throw WorkflowLibraryError.io("cannot write \(fileURL.lastPathComponent): \(error)")
             }
             return value
         }
     }
 
-    private static var writeOptions: Data.WritingOptions {
-        #if canImport(Darwin)
-        return [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        #else
-        return [.atomic]
-        #endif
-    }
 }
 
 /// Local wall time as the core's schedules want it.

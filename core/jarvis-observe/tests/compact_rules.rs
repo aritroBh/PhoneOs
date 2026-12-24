@@ -408,7 +408,7 @@ fn large_tree_compacts_quickly_with_contiguous_indices() {
             ])
         })
         .collect();
-    let started = std::time::Instant::now();
+    let started = jarvis_testkit::CpuTimer::now();
     let c = compacted(vec![
         UiNode::new(Role::Table, r(0.0, 0.0, 393.0, 852.0)).with_children(rows)
     ]);
@@ -477,7 +477,7 @@ fn fifty_thousand_nodes_nested_deeply_compact_in_linear_time() {
     for _ in 0..150 {
         n = other(vec![n]).hittable(true);
     }
-    let started = std::time::Instant::now();
+    let started = jarvis_testkit::CpuTimer::now();
     let c = compacted(vec![n]);
     let took = started.elapsed();
     assert!(took.as_secs() < 10, "took {took:?}");
@@ -730,7 +730,7 @@ fn long_chain_of_nested_controls_is_followed_in_linear_time() {
     }
     let mut outer = n;
     outer.label = Some("Deep switch".into());
-    let started = std::time::Instant::now();
+    let started = jarvis_testkit::CpuTimer::now();
     let c = compacted(vec![outer]);
     assert!(started.elapsed().as_secs() < 5);
     assert_eq!(c.elements.len(), 1);

@@ -541,7 +541,7 @@ fn probe11_timing_large_pages() {
             vec![other(IPHONE_SIZE.to_rect(), kids)],
             false,
         );
-        let t0 = std::time::Instant::now();
+        let t0 = jarvis_testkit::CpuTimer::now();
         let v = compact_view(&s);
         let t1 = t0.elapsed();
         let pay = v
@@ -554,7 +554,7 @@ fn probe11_timing_large_pages() {
             field: 1,
             text: "x".into(),
         }];
-        let t2 = std::time::Instant::now();
+        let t2 = jarvis_testkit::CpuTimer::now();
         if let Some(p) = pay {
             let _ = gate(&s, &Action::Tap { element: p }, &typed);
         }
@@ -572,7 +572,7 @@ fn _unused(_: RiskCategory) {
 }
 
 fn time_gate(label: &str, s: &Screen) {
-    let t0 = std::time::Instant::now();
+    let t0 = jarvis_testkit::CpuTimer::now();
     let v = compact_view(s);
     let t1 = t0.elapsed();
     let pay = v
@@ -594,7 +594,7 @@ fn time_gate(label: &str, s: &Screen) {
         field: 1,
         text: "x".into(),
     }];
-    let t2 = std::time::Instant::now();
+    let t2 = jarvis_testkit::CpuTimer::now();
     let d = evaluate_with(
         &Policy::default(),
         &Action::Tap { element: pay },
@@ -605,7 +605,7 @@ fn time_gate(label: &str, s: &Screen) {
         &typed,
     );
     let t3 = t2.elapsed();
-    let t4 = std::time::Instant::now();
+    let t4 = jarvis_testkit::CpuTimer::now();
     let d2 = evaluate_with(
         &Policy::default(),
         &Action::Tap { element: pay },
@@ -616,7 +616,7 @@ fn time_gate(label: &str, s: &Screen) {
         &[],
     );
     let t5 = t4.elapsed();
-    let t6 = std::time::Instant::now();
+    let t6 = jarvis_testkit::CpuTimer::now();
     let _ = jarvis_observe::screen_digest(s);
     let t7 = t6.elapsed();
     eprintln!("{label}: compact_view {t1:?}; digest {t7:?}; gate(tree,typed) {t3:?}; gate(no tree) {t5:?}; listed {}; {}",
@@ -702,7 +702,7 @@ fn probe11_many_listed_inputs_gate_time() {
         nodes: &v.nodes,
         inputs: &v.inputs,
     };
-    let t = std::time::Instant::now();
+    let t = jarvis_testkit::CpuTimer::now();
     let _ = evaluate_with(
         &Policy::default(),
         &Action::Tap { element: pay },
@@ -791,7 +791,7 @@ fn forty_thousand_listed_inputs_gate_in_bounded_time() {
         field: 1,
         text: "x".into(),
     }];
-    let t = std::time::Instant::now();
+    let t = jarvis_testkit::CpuTimer::now();
     let d = evaluate_with(
         &Policy::default(),
         &Action::Tap { element: pay },
@@ -802,10 +802,10 @@ fn forty_thousand_listed_inputs_gate_in_bounded_time() {
         &typed,
     );
     let el = t.elapsed();
-    let t = std::time::Instant::now();
+    let t = jarvis_testkit::CpuTimer::now();
     let _ = jarvis_safety::classify(&Action::Tap { element: pay }, &v.screen, None);
     let classify = t.elapsed();
-    let t = std::time::Instant::now();
+    let t = jarvis_testkit::CpuTimer::now();
     let _ = jarvis_safety::summary_with(
         &Action::Tap { element: pay },
         &v.screen,
