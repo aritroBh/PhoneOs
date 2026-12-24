@@ -5,7 +5,8 @@ import JarvisCore
 public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     public enum Status: String, Codable, Sendable {
         case success, failed, cancelled, blocked
-        /// The phone stayed locked past the limit; nothing is wrong with the task.
+        /// The phone stayed locked past the limit, or Jarvis was closed while it ran
+        /// (`closedWhileRunning`); nothing is wrong with the task.
         case interrupted
 
         public init(_ status: OutcomeStatus) {
@@ -60,11 +61,16 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     /// the owner's words); absent otherwise, and in records written before voice. Kept apart
     /// from `requestedBy` so no device name can read as voice.
     public var heardByVoice: Bool?
+    /// `true` when Jarvis was closed (killed, crashed, the phone restarted) before the run's
+    /// end was saved: written by the next launch (`TaskLedger`), with the status
+    /// `interrupted`; absent otherwise.
+    public var closedWhileRunning: Bool?
 
     public init(id: String, task: String, status: Status, summary: String, steps: Int, modelCalls: Int,
                 durationMs: Int, apps: [String] = [], finishedAt: Date, skillId: String? = nil, skillName: String? = nil,
                 isWorkflow: Bool? = nil, workflowRunId: String? = nil, workflowName: String? = nil,
-                sessionIds: [String]? = nil, requestedBy: String? = nil, heardByVoice: Bool? = nil) {
+                sessionIds: [String]? = nil, requestedBy: String? = nil, heardByVoice: Bool? = nil,
+                closedWhileRunning: Bool? = nil) {
         self.id = id
         self.task = task
         self.status = status
@@ -82,6 +88,7 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
         self.sessionIds = sessionIds
         self.requestedBy = requestedBy
         self.heardByVoice = heardByVoice
+        self.closedWhileRunning = closedWhileRunning
     }
 
     /// A record of a driver run.
@@ -114,6 +121,10 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
         if let requestedBy { return "from \(requestedBy)" }
         return nil
     }
+
+    /// The words Activity shows in place of the status for a run that Jarvis did not live to
+    /// finish; nil for every other run.
+    public var closedText: String? { closedWhileRunning == true ? "Interrupted, Jarvis was closed" : nil }
 
     /// Whether this is one session of a workflow run (Activity shows it under the run).
     public var isWorkflowSession: Bool { isWorkflow != true && workflowRunId != nil }

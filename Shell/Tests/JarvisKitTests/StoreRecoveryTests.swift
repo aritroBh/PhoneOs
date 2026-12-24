@@ -184,16 +184,19 @@ struct TwoSaversTests {
         let dir = try directory("two-savers")
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = JarvisPaths(directory: dir).history
-        let each = 40
-        await withTaskGroup(of: Void.self) { group in
-            for saver in 0..<4 {
-                group.addTask {
-                    let store = TaskHistoryStore(fileURL: url)
-                    for n in 0..<each { _ = try? store.append(Self.record("\(saver)-\(n)")) }
-                }
-            }
+        let (savers, each) = (4, 40)
+        // Threads of their own: they wait for each other's lock, and Swift's pool is shared
+        // with every other test.
+        let finished = Mutex(0)
+        for saver in 0..<savers {
+            Thread {
+                let store = TaskHistoryStore(fileURL: url)
+                for n in 0..<each { _ = try? store.append(Self.record("\(saver)-\(n)")) }
+                finished.withLock { $0 += 1 }
+            }.start()
         }
-        #expect(TaskHistoryStore(fileURL: url).load().count == 4 * each)
+        try await waitUntil(seconds: 30) { finished.withLock { $0 } == savers }
+        #expect(TaskHistoryStore(fileURL: url).load().count == savers * each)
     }
 
     @Test("a load that finds a damaged file never sets aside what a save writes meanwhile")
@@ -214,17 +217,117 @@ struct TwoSaversTests {
                 _ = saverIsDone.wait(timeout: .now() + .milliseconds(200))
             }
         }
-        let saver = Thread {
+        let finished = Mutex(0)
+        Thread {
+            _ = TaskHistoryStore(fileURL: url, files: files).read()
+            finished.withLock { $0 += 1 }
+        }.start()
+        await loaderHasRead.hang()
+        Thread {
             _ = try? TaskHistoryStore(fileURL: url).append(Self.record("new"))
             saverIsDone.signal()
-        }
-        async let loaded: Void = { _ = TaskHistoryStore(fileURL: url, files: files).read() }()
-        await loaderHasRead.hang()
-        saver.start()
-        await loaded
-        try await waitUntil { TaskHistoryStore(fileURL: url).load().map(\.id) == ["new"] }
+            finished.withLock { $0 += 1 }
+        }.start()
+        try await waitUntil { finished.withLock { $0 } == 2 }
+        #expect(TaskHistoryStore(fileURL: url).load().map(\.id) == ["new"], "the new history is gone")
         #expect(names(in: dir).filter { $0.contains("corrupt") }.count == 1)
         #expect(try Data(contentsOf: dir.appendingPathComponent(#require(names(in: dir).first { $0.contains("corrupt") }))) == Data("damaged".utf8),
                 "the new history was set aside as damaged")
+    }
+}
+
+@Suite("The owner is told about damaged files and about what cannot be saved", .timeLimit(.minutes(1)))
+@MainActor
+struct StorageNoticeTests {
+    @Test("every damaged file is set aside and named, also when Jarvis is closed before the owner saw it; once seen it is not shown again")
+    func everyFile() async throws {
+        let dir = try directory("notices")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let paths = JarvisPaths(directory: dir)
+        let all = [paths.settings, paths.history, paths.memory, paths.skills, paths.workflows, paths.workflowSchedule, paths.remoteAudit]
+        for url in all { try Data("{damaged".utf8).write(to: url) }
+        // A launch reads them all.
+        func launch() async -> SettingsGate {
+            let skills = SkillLibrary(fileURL: paths.skills)
+            let workflows = WorkflowLibrary(fileURL: paths.workflows, skills: skills)
+            _ = WorkflowScheduler(library: workflows, stateURL: paths.workflowSchedule)
+            _ = RemoteAuditLog(fileURL: paths.remoteAudit)
+            let coordinator = JarvisCoordinator(paths: paths, selection: .demo)
+            _ = coordinator.ledger.records()
+            _ = await FileMemoryStore(fileURL: paths.memory).read()
+            return SettingsGate(store: SettingsStore(fileURL: paths.settings))
+        }
+        _ = await launch()
+        // Closed here. The next launch finds no damaged file any more, and still says it all.
+        let gate = await launch()
+        #expect(gate.refusal?.contains("settings.json.corrupt-") == true)
+        let notices = SetAsideNotices(paths: paths).unseen()
+        #expect(notices.count == all.count - 1, "\(notices.map(\.id))")
+        for url in all where url != paths.settings {
+            let notice = try #require(notices.first { $0.id.hasPrefix(url.lastPathComponent + ".corrupt-") }, "\(url.lastPathComponent): nobody is told")
+            #expect(notice.text.contains(notice.id) && notice.text.contains("nothing was deleted"), "\(notice.text)")
+            #expect(try Data(contentsOf: dir.appendingPathComponent(notice.id)) == Data("{damaged".utf8))
+        }
+        try SetAsideNotices(paths: paths).markSeen(notices)
+        #expect(SetAsideNotices(paths: paths).unseen().isEmpty)
+        // Seeing the notices is not the review of the rules.
+        #expect(SettingsGate(store: SettingsStore(fileURL: paths.settings)).refusal != nil)
+        // Another damage later is a new notice.
+        try Data("again".utf8).write(to: paths.history)
+        _ = TaskHistoryStore(fileURL: paths.history).read()
+        #expect(SetAsideNotices(paths: paths).unseen().count == 1)
+    }
+
+    @Test("a full disk at the end of a task: the task is in Activity, the owner is told, and it is saved once there is room")
+    func historyNotSaved() async throws {
+        let h = AppHarness("history-full")
+        defer { h.cleanUp() }
+        guard case .success(let first) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
+        _ = try await value(of: first, "the first task")
+        h.files.setFault { _, call in if case .write = call { .full } else { nil } }
+        guard case .success(let second) = h.center.start("Turn off Wi-Fi") else { Issue.record("a full disk refused a task"); return }
+        #expect(try await value(of: second, "the second task").outcome.status == .success)
+        let ledger = h.coordinator.ledger
+        #expect(ledger.records().map(\.status) == [.success, .success], "the task is missing in Activity")
+        #expect(h.coordinator.storageProblems.contains { $0.contains("could not be added to Activity") && $0.contains("No space left") }, "\(h.coordinator.storageProblems)")
+        #expect(h.coordinator.storageProblems.contains { $0.contains("learned in the last task could not be saved") })
+        #expect(TaskHistoryStore(fileURL: h.coordinator.paths.history).load().count == 1)
+
+        h.files.setFault { _, _ in nil }
+        #expect(ledger.records().count == 2)
+        #expect(ledger.problem == nil)
+        #expect(TaskHistoryStore(fileURL: h.coordinator.paths.history).load().map(\.status) == [.success, .success], "not saved once there was room")
+        #expect(names(in: h.coordinator.paths.running).isEmpty)
+    }
+
+    @Test("room for the run's own file but not for the history: the next launch adds the task with its real end")
+    func historyNotSavedThenClosed() async throws {
+        let h = AppHarness("history-full-closed")
+        defer { h.cleanUp() }
+        h.files.setFault { _, call in if case .write(let name) = call, name.contains("history") { .full } else { nil } }
+        guard case .success(let task) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
+        _ = try await value(of: task, "the task")
+        h.kill()
+        let again = AppHarness("history-full-closed", relaunchOf: h)
+        #expect(again.history.map(\.status) == [.success], "\(again.history)")
+        #expect(again.history.first?.closedWhileRunning == nil)
+        #expect(names(in: again.coordinator.paths.running).isEmpty)
+    }
+
+    @Test("before the first unlock: what was left open is not lost, and is added once the files can be read")
+    func recoveredAfterUnlock() async throws {
+        let h = AppHarness("ledger-locked", rules: ScriptedOwner.Rules(approve: [.firstUse]))
+        defer { h.cleanUp() }
+        guard case .success(let task) = h.center.start("Delete my account") else { Issue.record("refused"); return }
+        try await eventually("the question") { h.owner.confirmCategories.contains(.delete) }
+        h.kill()
+        _ = try await value(of: task, "the killed task")
+        let locked = FaultyFiles { _, call in if case .read = call { .ioError } else { nil } }
+        let again = AppHarness("ledger-locked", relaunchOf: h, files: locked)
+        #expect(again.coordinator.ledger.records().isEmpty)
+        #expect(!names(in: again.coordinator.paths.running).isEmpty, "the run's file is gone and the history could not be written")
+        locked.setFault { _, _ in nil }
+        #expect(again.coordinator.ledger.records().map(\.closedWhileRunning) == [true])
+        #expect(names(in: again.coordinator.paths.running).isEmpty)
     }
 }

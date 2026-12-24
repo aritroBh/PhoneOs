@@ -1,5 +1,6 @@
 import Foundation
 import JarvisCore
+import Synchronization
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -24,8 +25,17 @@ public struct JarvisPaths: Sendable, Equatable {
     public var workflows: URL { directory.appendingPathComponent("workflows.json") }
     /// Which scheduled minutes already fired (`WorkflowScheduler`).
     public var workflowSchedule: URL { directory.appendingPathComponent("workflow-schedule.json") }
+    /// One file per run that has not ended (`TaskLedger`).
+    public var running: URL { directory.appendingPathComponent("running", isDirectory: true) }
     /// Remote control's audit log (no secrets: the core keeps them out of audit entries).
     public var remoteAudit: URL { directory.appendingPathComponent("remote-audit.json") }
+
+    /// Removes what saves that were killed left behind (they hold the owner's data). For the
+    /// launch, before anything reads or saves.
+    public func removeLeftovers() {
+        StoredFile.removeLeftovers(in: directory)
+        StoredFile.removeLeftovers(in: running)
+    }
 }
 
 /// Which IO a run uses.
@@ -131,7 +141,7 @@ public enum TaskRunOutcome: Sendable, Equatable {
 
 /// Builds a `SessionDriver` from the settings and runs one task: loads the memory (and
 /// quarantines memory the core rejects), picks the runner and model for the selection,
-/// streams `RunEvent`s, and records the result in the task history. Views never touch the
+/// streams `RunEvent`s, and keeps the run in the task history (`ledger`). Views never touch the
 /// driver directly; to stop a run, cancel the task that awaits `run`.
 public final class JarvisCoordinator: Sendable {
     public let paths: JarvisPaths
@@ -145,6 +155,10 @@ public final class JarvisCoordinator: Sendable {
     private let maxLockedWaitOverrideMs: UInt64?
     /// The file calls of the stores this makes (tests put failures in them).
     let files: any FileLayer
+    /// The task history, true also when Jarvis is closed while a run goes on.
+    public let ledger: TaskLedger
+    /// Why what the last run learned was not saved.
+    private let unsavedMemory = Mutex<String?>(nil)
     /// The Live view's real-screen frames (memory only; emptied when a run starts). Filled
     /// only while `JarvisSettings.liveViewScreenshots` is on.
     public let viewerFrames: ViewerFrameStore
@@ -205,6 +219,7 @@ public final class JarvisCoordinator: Sendable {
         files: any FileLayer = DiskFiles()
     ) {
         self.files = files
+        self.ledger = TaskLedger(paths: paths, files: files)
         self.paths = paths
         self.approvalFrames = approvalFrames
         self.demoRunner = demoRunner
@@ -243,6 +258,23 @@ public final class JarvisCoordinator: Sendable {
     public func memorySnapshot() async -> MemorySnapshot {
         let json = (try? await FileMemoryStore(fileURL: memoryURL, files: files).load()) ?? ""
         return MemorySnapshot(json: json)
+    }
+
+    /// What is wrong with saving now, in the owner's words: finished tasks that are not in the
+    /// history file, and what the last task learned. Empty when everything is saved.
+    public var storageProblems: [String] {
+        [ledger.problem, unsavedMemory.withLock { $0 }].compactMap { $0 }
+    }
+
+    private func noteMemory(_ status: MemorySaveStatus) {
+        unsavedMemory.withLock { problem in
+            switch status {
+            case .saved:
+                problem = nil
+            case .saveFailed(let why), .unavailable(let why):
+                problem = "What Jarvis learned in the last task could not be saved (\(why)). It may ask again before it acts in an app you allowed."
+            }
+        }
     }
 
     /// Why a run did not start when its memory file could not be read (owner-facing).
@@ -368,13 +400,27 @@ public final class JarvisCoordinator: Sendable {
         case .failure(let refusal): return .notStarted(refusal.text)
         }
 
-        let forward = Task {
-            var apps: [String] = []
+        // From here on the run acts. What the history says if Jarvis is closed before the end.
+        let entry = TaskRecord.unfinished(task, skill: skill, origin: origin, at: Date())
+        ledger.open(entry)
+        let started = ContinuousClock.now
+        let forward = Task { [ledger] in
+            var entry = entry
             for await update in driver.updates {
-                if case .progress(let p) = update, let app = p.app, !apps.contains(app) { apps.append(app) }
+                if case .progress(let p) = update {
+                    if let app = p.app, !entry.apps.contains(app) { entry.apps.append(app) }
+                    // Once per step (at most `maxSteps` times), before anyone hears of it.
+                    if Int(p.step) != entry.steps {
+                        entry.steps = Int(p.step)
+                        entry.modelCalls = Int(p.modelCalls)
+                        entry.durationMs = Int(clamping: (ContinuousClock.now - started).wholeMilliseconds)
+                        entry.finishedAt = Date()
+                        ledger.update(entry)
+                    }
+                }
                 onEvent(.update(update))
             }
-            return apps
+            return entry.apps
         }
         let result = await withTaskCancellationHandler {
             await driver.run()
@@ -387,7 +433,8 @@ public final class JarvisCoordinator: Sendable {
         viewerFrames.runEnded()
         // No question is open once the run has ended.
         approvalFrames.removeAll()
-        _ = try? TaskHistoryStore(fileURL: paths.history, files: files).append(TaskRecord(task: task, result: result, apps: apps, skill: skill, origin: origin))
+        ledger.close(TaskRecord(task: task, result: result, apps: apps, skill: skill, origin: origin))
+        noteMemory(result.memory)
         return .finished(task, result)
     }
 }
