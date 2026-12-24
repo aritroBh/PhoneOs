@@ -129,6 +129,9 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private var notedFrontAppPath: String?
     /// The screen's size from the last tree read (for an observation that reads no tree).
     private var lastScreenSize: Size?
+    /// The app XCTest is asking something now. Written on the main thread before it hangs with
+    /// that app, read from others meanwhile.
+    private nonisolated let asked = Mutex<String?>(nil)
 
     /// `permission`: hears the issues XCTest records too, when the test passes them on.
     init(configuration: Configuration = Configuration(), permission: AutomationPermission = AutomationPermission()) {
@@ -184,6 +187,21 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// gesture, and can always read the app in front (`FrontAppGuard`).
     nonisolated var verifiesFrontApp: Bool { true }
 
+    /// Every event goes through `send`, which asks.
+    nonisolated var takesGesturePermit: Bool { true }
+
+    nonisolated var waitsFor: String? { asked.withLock { $0 } }
+
+    /// `work` waits for the app `bundleId`; meanwhile `waitsFor` says so.
+    private func asking<T>(_ bundleId: String, _ work: () throws -> T) rethrows -> T {
+        let before = asked.withLock { a -> String? in
+            defer { a = bundleId }
+            return a
+        }
+        defer { asked.withLock { $0 = before } }
+        return try work()
+    }
+
     nonisolated func perform(_ command: RunnerCommand) async throws -> RunnerResult {
         try await perform(command, expect: nil)
     }
@@ -198,6 +216,9 @@ final class XCUITestPhoneRunner: PhoneRunner {
             // Give a keyboard that is still animating in time to appear (off the main actor).
             if !(await keyboardIsUp()) { try await Task.sleep(for: .milliseconds(500)) }
         }
+        // Each step can have waited for a hung app. When the caller has given up meanwhile,
+        // XCTest is asked nothing more.
+        try Task.checkCancellation()
         if await commandLockState() == .locked {
             await noteRefusal(command)
             return .deviceLocked("the device is locked; \(Transcript.describe(command)) was not performed")
@@ -208,6 +229,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         // either way; the caller looks again. A system surface or an alert comes first (run
         // 139: Notification Centre's rows have the banner's identifier): no wait, the check
         // next to the gesture decides at once.
+        try Task.checkCancellation()
         if BannerGate.synthesizesEvent(command), await bannerOnlyIsUp() {
             let clock = ContinuousClock()
             let start = clock.now
@@ -429,7 +451,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     }
 
     private func tree(of bundleId: String) throws -> RawElement {
-        try permission.checking { SnapshotCopy.copy(try application(bundleId).snapshot()) }
+        try asking(bundleId) { try permission.checking { SnapshotCopy.copy(try application(bundleId).snapshot()) } }
     }
 
     /// An observation that reads no app's tree: the application node only (`FrontApp.emptyRaw`)
@@ -662,7 +684,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let top = frontOnMain()
         // An app Jarvis cannot identify has no application to ask (typing there is refused).
         if FrontApp.isUnidentified(top) { return false }
-        return application(top).keyboards.count > 0
+        return asking(top) { application(top).keyboards.count > 0 }
     }
 
     // MARK: - Lock state (main actor)
@@ -769,10 +791,11 @@ final class XCUITestPhoneRunner: PhoneRunner {
     // MARK: - Commands (main actor)
 
     private func act(_ command: RunnerCommand, expect: CommandExpect?) -> RunnerResult {
-        // The checks before this one can wait for a hung app. The caller may have given up
-        // meanwhile and reported that nobody knows what became of the command: then nothing
-        // may start any more (review finding TAP-8).
-        if let refusal = givenUp(command) { return refusal }
+        // The checks before this one can have waited for a hung app until the caller gave up.
+        guard GesturePermit.isOpen else {
+            onCommand?(command, tooLate)
+            return tooLate
+        }
         // Stale-screen check next to the gesture: the top layer is read in this same
         // main-actor step, with no suspension before `execute` acts on it.
         let (decision, layers) = topNow()
@@ -808,7 +831,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         }
         settlePending = true
         eventStarted = ContinuousClock.now
-        let executed = allowed(execute(command, in: top))
+        let executed = allowed(asking(top) { execute(command, in: top) })
         // The window XCUITest leaves open: a banner or an alert that came up after the checks
         // above makes XCUITest hold the event; a call that took longer than a held event
         // explains is said in the next observation's notes (the core looks again after every
@@ -863,26 +886,21 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let app = application(unidentified ? Self.springboard : bundleId)
         switch command {
         case .tap(let x, let y):
-            point(app, x, y).tap()
-            return ok
+            return send { point(app, x, y).tap() }
         case .longPress(let x, let y, let ms):
-            point(app, x, y).press(forDuration: Double(ms) / 1_000)
-            return ok
+            return send { point(app, x, y).press(forDuration: Double(ms) / 1_000) }
         case .swipe(let from, let to, _):
             // press(forDuration:thenDragTo:) drags at XCTest's own speed; the requested
             // duration is not honoured (a short hold keeps it a drag, not a long press).
-            point(app, from.x, from.y).press(forDuration: 0.05, thenDragTo: point(app, to.x, to.y))
-            return ok
+            return send { point(app, from.x, from.y).press(forDuration: 0.05, thenDragTo: point(app, to.x, to.y)) }
         case .typeText(let text):
-            if let refusal = typingRefusal(app) ?? givenUp(command) { return refusal }
-            eventStarted = ContinuousClock.now
-            app.typeText(text)
-            return ok
+            return typingRefusal(app) ?? send { app.typeText(text) }
         case .pressKey(let key):
             return press(key, in: app)
         case .launchApp(let id):
             let target = application(id)
-            target.activate()
+            let sent = send { target.activate() }
+            guard sent.ok else { return sent }
             lastActivated = id
             guard target.wait(for: .runningForeground, timeout: configuration.launchWait) else {
                 return fail("\(id) did not reach the foreground within \(configuration.launchWait) s (state \(target.state.rawValue))")
@@ -890,10 +908,11 @@ final class XCUITestPhoneRunner: PhoneRunner {
             return ok
         case .openUrl(let text):
             guard let url = URL(string: text) else { return fail("not a URL: \(text)") }
-            XCUIDevice.shared.system.open(url)
             // The handling app is found on the next observation.
-            lastActivated = nil
-            return ok
+            return send {
+                XCUIDevice.shared.system.open(url)
+                lastActivated = nil
+            }
         case .wait:
             return ok // handled before the main-actor hop
         }
@@ -902,9 +921,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private func press(_ key: Key, in app: XCUIApplication) -> RunnerResult {
         switch key {
         case .home:
-            XCUIDevice.shared.press(.home)
-            lastActivated = nil
-            return ok
+            return send {
+                XCUIDevice.shared.press(.home)
+                lastActivated = nil
+            }
         case .`return`:
             return typeKey("\n", app)
         case .delete:
@@ -919,10 +939,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     }
 
     private func typeKey(_ text: String, _ app: XCUIApplication) -> RunnerResult {
-        if let refusal = typingRefusal(app) { return refusal }
-        eventStarted = ContinuousClock.now
-        app.typeText(text)
-        return ok
+        typingRefusal(app) ?? send { app.typeText(text) }
     }
 
     /// `typeText` without keyboard focus is an XCTest failure, not an error, so check first:
@@ -950,13 +967,17 @@ final class XCUITestPhoneRunner: PhoneRunner {
             .withOffset(CGVector(dx: x.finiteClamped(limit), dy: y.finiteClamped(limit)))
     }
 
-    /// The refusal of a command whose caller has given up (`nil`: it is still waited for).
-    private func givenUp(_ command: RunnerCommand) -> RunnerResult? {
-        guard Task.isCancelled else { return nil }
-        let refusal = fail("not carried out: \(Transcript.describe(command)) was given up before it began")
-        onCommand?(command, refusal)
-        return refusal
+    /// The one way an event goes to the phone. `GesturePermit` is asked here, in the same step:
+    /// every check before can have waited for a hung app, and a command whose caller has given
+    /// up must not happen any more.
+    private func send(_ event: () -> Void) -> RunnerResult {
+        guard GesturePermit.take() else { return tooLate }
+        eventStarted = ContinuousClock.now
+        event()
+        return ok
     }
+
+    private var tooLate: RunnerResult { fail("not carried out: it was given up before it began") }
 
     private var ok: RunnerResult { RunnerResult(ok: true, error: nil) }
 

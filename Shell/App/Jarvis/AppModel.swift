@@ -1814,7 +1814,7 @@ final class AppModel: ObservableObject {
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)
-        case .neverStarted, .notRunning, .silent, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
+        case .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
         }
         update(\.runnerStatus, to: status)
     }

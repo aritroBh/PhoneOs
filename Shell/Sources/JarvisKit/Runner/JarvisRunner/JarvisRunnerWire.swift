@@ -17,6 +17,9 @@ public enum JarvisRunnerError: Error, Equatable, Sendable, CustomStringConvertib
     case unauthenticated
     /// The runner did not answer within the deadline (the connection is dropped).
     case timedOut(operation: String, after: Duration)
+    /// The phone has not come back from a call (`operation`, on `app` when it is one app's
+    /// matter), this one or an earlier one it had to wait for. Nothing was changed by it.
+    case busy(operation: String, app: String?, since: Duration)
     /// The runner answered that it could not do it (its own call threw).
     case runnerFailed(String)
     /// The runner's answer broke the protocol (the connection is dropped).
@@ -34,6 +37,8 @@ public enum JarvisRunnerError: Error, Equatable, Sendable, CustomStringConvertib
             "the program on the runner's port could not prove it is Jarvis's runner; it was ignored"
         case .timedOut(let operation, let after):
             "Jarvis's runner did not answer \(operation) within \(after)"
+        case .busy(let operation, let app, let since):
+            "\(app ?? "the phone") has not answered Jarvis's runner for \(since.components.seconds) s (\(operation))"
         case .runnerFailed(let why):
             "Jarvis's runner could not do it: \(why)"
         case .protocolError(let why):
