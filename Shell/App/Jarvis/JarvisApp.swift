@@ -64,24 +64,10 @@ struct RootView: View {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
-        // The run view covers the tabs (the tab bar is hidden while Jarvis acts): a task's, or a
-        // workflow's (the step chain, with the session inside). One cover for both: where a
-        // workflow starts over a task's open result only its content changes, while a second
-        // cover could not come up as long as the first is being dismissed.
-        .fullScreenCover(isPresented: Binding(
-            get: { model.covers.shown != nil },
-            set: { presented in if !presented { model.dismissCover() } }
-        )) {
-            Group {
-                switch model.covers.last {
-                case .task: RunView()
-                case .workflow: WorkflowRunView()
-                }
-            }
-            .environmentObject(model)
-            .preferredColorScheme(.dark)
-        }
-        .ownerPrompts(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off)
+        // The run view covers the tabs (the tab bar is hidden while Jarvis acts). The first run
+        // has its own: nothing can come up here under it.
+        .runCover(active: !model.setup.isFirstRunOpen)
+        .ownerPrompts(active: model.covers.shown == nil && model.awayPhase == .off && !model.setup.isFirstRunOpen)
         // Away mode: the explanation the first time, then the black screen.
         .fullScreenCover(isPresented: Binding(
             get: { model.awayPhase != .off && !model.showingRun },
@@ -100,13 +86,37 @@ struct RootView: View {
             model.voiceSceneChanged(phase)
         }
         .modifier(BackgroundScene(tab: $tab))
-        // [native tools] scene
-        // [setup] scene
+        .setupScreens(tab: $tab)
         // [voice background] scene
         .task {
             await model.refresh()
             model.startSchedulerLoop()
             await model.checkConnections()
+        }
+    }
+}
+
+/// The run view over what is open: a task's, or a workflow's (the step chain, with the session
+/// inside). One cover for both: where a workflow starts over a task's open result only its
+/// content changes, while a second cover could not come up as long as the first is being
+/// dismissed. Applied to the root and to the first run; only one of them is active at a time.
+struct RunCover: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    var active: Bool
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: Binding(
+            get: { active && model.covers.shown != nil },
+            set: { presented in if !presented, active { model.dismissCover() } }
+        )) {
+            Group {
+                switch model.covers.last {
+                case .task: RunView()
+                case .workflow: WorkflowRunView()
+                }
+            }
+            .environmentObject(model)
+            .preferredColorScheme(.dark)
         }
     }
 }
@@ -143,6 +153,10 @@ struct OwnerPrompts: ViewModifier {
 }
 
 extension View {
+    func runCover(active: Bool) -> some View {
+        modifier(RunCover(active: active))
+    }
+
     func ownerPrompts(active: Bool) -> some View {
         modifier(OwnerPrompts(active: active))
     }

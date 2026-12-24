@@ -127,9 +127,11 @@ extension AppModel {
         }
     }
 
-    /// The widget's link; anything else is not ours and does nothing.
+    /// Every link that iOS hands to Jarvis: the widget's, or the answer of a Shortcut that a run
+    /// waits for. Anything else does nothing, and no link starts a task or answers a question
+    /// (`LinkEntryTests` reads these lines).
     func opened(url: URL) {
-        if let entry = AskEntry(url: url) { open(entry) }
+        if let entry = AskEntry(url: url) { open(entry) } else { native.returns.receive(url) }
     }
 
     private func open(_ entry: AskEntry) {

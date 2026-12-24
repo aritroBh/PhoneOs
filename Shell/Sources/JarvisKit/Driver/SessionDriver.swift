@@ -128,6 +128,9 @@ public actor SessionDriver {
     private var strictUnlockWait = false
     private static let shortUnlockWait: Duration = .seconds(1)
     private static let suspectWindow: Duration = .seconds(10)
+    /// A look that failed only after this share (one n-th) of `observeTimeout` is not
+    /// repeated by the driver: a runner that hangs would cost every deadline three times.
+    private static let slowLookShare = 4
     /// The number of the effect being carried out (names the Live view's frames).
     private var currentEffectNumber = 0
     /// A Live view frame of the last observation, kept only once the core's answer to that
@@ -218,6 +221,9 @@ public actor SessionDriver {
         emit(.started(task))
         var event = Event.start
         var effectCount = 0
+        /// Without the polls of an unlock wait. How long that lasts is the owner's setting, and
+        /// the core keeps to it; the limit here is for a core that never comes to an end.
+        var countedEffects = 0
         var modelCalls = 0
         var outcome: Outcome?
         var timing = RunTiming()
@@ -235,6 +241,7 @@ public actor SessionDriver {
             let effect = namingTheSuspension(session.step(nowMs: coreNowMs(), event: event))
             let stepTook = wallClock.now - stepStart
             effectCount += 1
+            if case .awaitUnlock = effect {} else { countedEffects += 1 }
             currentEffectNumber = effectCount
             keepOrDropViewerFrame(answeredWith: effect)
             if parsedRunnerText { reportObservationIssue() }
@@ -258,7 +265,7 @@ public actor SessionDriver {
                 )
                 break
             }
-            if effectCount >= configuration.maxEffects {
+            if countedEffects >= configuration.maxEffects {
                 stopReason = .effectLimitReached(effectCount)
                 continue
             }
@@ -329,6 +336,7 @@ public actor SessionDriver {
         let attempts = max(1, configuration.observeAttempts)
         var lastError = "no attempt made"
         for attempt in 1...attempts {
+            let began = wallClock.now
             do {
                 // Exactly what the core asked for, whatever the Live view option says.
                 let observation = try await io(.observe, configuration.observeTimeout) {
@@ -348,7 +356,11 @@ public actor SessionDriver {
                 return .observeFailed(reason: Self.givenUp)
             } catch {
                 lastError = describe(error)
-                let retry = attempt < attempts
+                // Trying again at once helps against a connection that broke. After a look
+                // that took a good part of its deadline to fail it only makes the owner wait
+                // for that deadline again: the core looks again itself, and counts.
+                let slow = wallClock.now - began >= configuration.observeTimeout / Self.slowLookShare
+                let retry = attempt < attempts && !slow
                 emit(.ioFailed(.observe, message: lastError, willRetry: retry))
                 guard retry else { break }
                 let delay = configuration.observeRetryDelay
@@ -403,9 +415,11 @@ public actor SessionDriver {
         } catch let error where error is Suspended || error is CommandOutdated {
             return .actResult(result: RunnerResult(ok: false, error: Self.givenUp))
         } catch {
+            // No answer is not a "no": the command may have reached the phone before the
+            // runner went silent. The core tells the model so and does not count on it.
             let message = describe(error)
             emit(.ioFailed(.act, message: message, willRetry: false))
-            return .actResult(result: RunnerResult(ok: false, error: message))
+            return .actResult(result: .unanswered(message))
         }
     }
 
@@ -422,9 +436,10 @@ public actor SessionDriver {
         } catch is Suspended {
             return .toolResult(result: ToolResult(ok: false, output: "", error: Self.givenUp))
         } catch {
+            // As for a command: a tool that did not answer may have done it.
             let message = describe(error)
             emit(.ioFailed(.tool, message: message, willRetry: false))
-            return .toolResult(result: ToolResult(ok: false, output: "", error: message))
+            return .toolResult(result: ToolResult(ok: false, output: "", error: Self.unansweredTool(message)))
         }
     }
 
@@ -859,6 +874,11 @@ public actor SessionDriver {
 
     private func emit(_ update: DriverUpdate) {
         if let onUpdate = deps.onUpdate { onUpdate(update) } else { continuation.yield(update) }
+    }
+
+    /// What the model is told when a tool got no answer (`message`: why).
+    static func unansweredTool(_ message: String) -> String {
+        "no answer, so it may have happened; check before you do it again (\(message))"
     }
 
     private func describe(_ error: any Error) -> String {

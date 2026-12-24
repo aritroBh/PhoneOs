@@ -409,27 +409,13 @@ public final class SkillLibrary: Sendable {
         }
     }
 
-    /// The id of the learned flow in `memoryJSON` that a finished task `text` would replay
-    /// (`flowIDs` to consider, e.g. `MemorySnapshot.flows`), `nil` when none. The core
-    /// decides (`learnedFlows`): each flow is matched as the skill it would become, so its
-    /// intent-key folding ("turn off wi-fi" → "disable wifi") applies.
-    public static func learnedFlowID(forTask text: String, memoryJSON: String, flowIDs: [String]) -> String? {
-        guard !memoryJSON.isEmpty else { return nil }
-        return (try? learnedFlows(memoryJson: memoryJSON, flowIds: flowIDs, tasks: [text]))?[text]
-    }
-
-    /// Finished tasks whose learned flow can become a skill: task text → flow id. Only
-    /// successful tasks (not workflows), and flows that are not a skill yet.
-    ///
-    /// Parses the whole memory (once, whatever the number of tasks) and matches every task:
-    /// not for the main thread.
-    public static func promotable(history: [TaskRecord], flows: [MemorySnapshot.LearnedFlow], skills: [Skill],
-                                  memoryJSON: String) -> [String: String] {
-        let promoted = Set(skills.flatMap(\.flowKeys))
-        let open = flows.filter { !promoted.contains($0.intentKey) }.map(\.id)
-        let tasks = Set(history.filter { $0.status == .success && $0.isWorkflow != true }.map(\.task))
-        guard !open.isEmpty, !tasks.isEmpty, !memoryJSON.isEmpty else { return [:] }
-        return (try? learnedFlows(memoryJson: memoryJSON, flowIds: open, tasks: Array(tasks))) ?? [:]
+    /// For each of `tasks` (finished tasks' texts) that a learned flow in `memoryJSON` would
+    /// replay: the id of that flow (`flowIDs`: the ones to consider, e.g. from
+    /// `MemorySnapshot.flows`). The core decides and reads the memory once for all of them:
+    /// ask about a whole history in one call.
+    public static func learnedFlowIDs(forTasks tasks: [String], memoryJSON: String, flowIDs: [String]) -> [String: String] {
+        guard !memoryJSON.isEmpty, !flowIDs.isEmpty, !tasks.isEmpty else { return [:] }
+        return (try? learnedFlows(memoryJson: memoryJSON, flowIds: flowIDs, tasks: tasks)) ?? [:]
     }
 
     // MARK: - Internals

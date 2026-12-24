@@ -161,9 +161,9 @@ fn memory_with_flows(n: usize) -> (String, Vec<String>) {
     (memory.to_string(), ids)
 }
 
-/// WF-2: the app asked for every finished task and every flow on its own.
+/// Other words for the same task find its flow, and so do other values; the opposite does not.
 #[test]
-fn learned_flows_answers_for_all_tasks_at_once() {
+fn learned_flows_matches_like_the_skill_a_flow_would_become() {
     let (memory, ids) = memory_with_flows(12);
     let tasks = |texts: &[&str]| -> Vec<String> { texts.iter().map(|t| (*t).to_owned()).collect() };
     let found = learned_flows(
@@ -203,27 +203,19 @@ fn learned_flows_answers_for_all_tasks_at_once() {
     ));
 }
 
-/// WF-2: 50 tasks and 50 flows meant 2,500 readings of the whole memory (minutes on the main
-/// thread at the caps). The cost of one more task is matching its words; the cost of one more
-/// flow is its share of one reading.
+/// One reading per flow would grow with the square of their number: each flow makes the text
+/// longer as well. (For the number of tasks see
+/// `learned_flows_reads_the_memory_once_however_many_tasks_there_are`.)
 #[test]
-fn learned_flows_reads_the_memory_once() {
-    use jarvis_testkit::compare_cpu_time;
-    let (memory, ids) = memory_with_flows(100);
-    let tasks =
-        |n: usize| -> Vec<String> { (0..n).map(|i| format!("Turn off Wi-Fi {i}")).collect() };
-    let look = |n: usize| learned_flows(memory.clone(), ids.clone(), tasks(n)).unwrap();
-    assert_eq!(look(100).len(), 80);
-    let [one, many] = compare_cpu_time(5, || look(1), || look(100));
-    assert!(
-        many < one * 5.0,
-        "100 tasks took {:.1} times as long as one",
-        many / one
-    );
-
+fn learned_flows_reads_the_memory_once_however_many_flows_there_are() {
+    let task = vec!["Turn off Wi-Fi 1".to_owned()];
     let (small, few) = memory_with_flows(25);
-    let small = || learned_flows(small.clone(), few.clone(), tasks(1)).unwrap();
-    let [quarter, whole] = compare_cpu_time(5, small, || look(1));
+    let (large, many) = memory_with_flows(100);
+    let [quarter, whole] = jarvis_testkit::compare_cpu_time(
+        5,
+        || learned_flows(small.clone(), few.clone(), task.clone()).unwrap(),
+        || learned_flows(large.clone(), many.clone(), task.clone()).unwrap(),
+    );
     assert!(
         whole < quarter * 8.0,
         "4 times the flows took {:.1} times as long",
@@ -443,4 +435,92 @@ fn a_confined_skill_with_an_allow_listed_tool_carries_it_over_the_bridge() {
         )
         .unwrap();
     assert_eq!(c.tools, vec!["open_link".to_owned()]);
+}
+
+/// A memory with one learned flow per task.
+fn memory_of(tasks: &[String]) -> (String, Vec<String>) {
+    let mut memory = jarvis_memory::MemoryStore::new();
+    for task in tasks {
+        memory.flows.upsert(jarvis_memory::Flow {
+            id: String::new(),
+            app_bundle_id: "com.apple.Preferences".into(),
+            intent_key: jarvis_memory::intent_key(task),
+            steps: vec![jarvis_memory::FlowStep {
+                fingerprint: None,
+                role: None,
+                label: String::new(),
+                app_bundle_id: "com.apple.Preferences".into(),
+                action: jarvis_memory::FlowAction::PressHome,
+                screen_hash_before: 0,
+                place: None,
+            }],
+            successes: 1,
+            failures: 0,
+            last_used_ms: 1,
+            retired: false,
+        });
+    }
+    let ids = memory.flows.flows().iter().map(|f| f.id.clone()).collect();
+    (memory.to_json().unwrap(), ids)
+}
+
+fn numbered_tasks(n: usize) -> Vec<String> {
+    // Different words: numbers alone would be slots of one flow.
+    let word = |mut i: usize| {
+        let mut w = String::new();
+        for _ in 0..4 {
+            w.push(char::from(b'a' + u8::try_from(i % 26).unwrap()));
+            i /= 26;
+        }
+        w
+    };
+    (0..n)
+        .map(|i| format!("Open the {} page", word(i * 37 + 5)))
+        .collect()
+}
+
+#[test]
+fn learned_flows_answers_for_the_whole_history() {
+    let tasks = numbered_tasks(60);
+    let (memory, ids) = memory_of(&tasks);
+    assert_eq!(ids.len(), 60);
+    let mut asked = tasks.clone();
+    asked.push("Water the plants".into());
+    asked.push(tasks[0].clone());
+    asked.push(String::new());
+    let found = learned_flows(memory.clone(), ids.clone(), asked).unwrap();
+    assert_eq!(found.len(), 60);
+    // Each task gets its own flow: the one that replays it.
+    let store = jarvis_memory::MemoryStore::from_json(&memory).unwrap();
+    for task in &tasks {
+        assert_eq!(found[task], store.flows.find(task).unwrap().0.id, "{task}");
+    }
+    // Only the flows asked about count; an unknown one is left out.
+    let some = learned_flows(
+        memory.clone(),
+        vec![ids[3].clone(), "no such flow".into()],
+        tasks.clone(),
+    )
+    .unwrap();
+    assert_eq!(some.len(), 1);
+    assert_eq!(some.values().next(), Some(&ids[3]));
+    assert!(matches!(
+        learned_flows("{".into(), ids, tasks),
+        Err(JarvisError::InvalidMemory { .. })
+    ));
+}
+
+/// The app asks this at every launch about up to 200 tasks and 200 flows. It read the memory
+/// once per task and flow, 40,000 times: seconds to minutes with the screen frozen.
+#[test]
+fn learned_flows_reads_the_memory_once_however_many_tasks_there_are() {
+    let tasks = numbered_tasks(200);
+    let (memory, ids) = memory_of(&tasks);
+    let [one, all] = jarvis_testkit::compare_cpu_time(
+        3,
+        || learned_flows(memory.clone(), ids.clone(), tasks[..1].to_vec()).unwrap(),
+        || learned_flows(memory.clone(), ids.clone(), tasks.clone()).unwrap(),
+    );
+    println!("one task {one:.4} s, 200 tasks {all:.4} s");
+    assert!(all < one * 60.0, "one task {one} s, 200 tasks {all} s");
 }

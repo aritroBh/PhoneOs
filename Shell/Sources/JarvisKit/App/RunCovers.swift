@@ -26,7 +26,9 @@ public struct RunCovers: Sendable, Equatable {
             if session.origin.workflow == nil { show(.task) }
         case .workflowStarted:
             show(.workflow)
-        case .session, .sessionFinished, .workflowFinished:
+        case .session, .sessionFinished, .workflowFinished,
+             .sessionRefused, .workflowRefused:
+            // A start that came to nothing leaves what was in front.
             break
         }
     }

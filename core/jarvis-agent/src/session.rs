@@ -127,9 +127,9 @@ use std::collections::VecDeque;
 use jarvis_proto::{
     render_rows, Action, Answerer, AppInfo, BarNode, CompactScreen, ConfirmRequest, ConfirmStage,
     ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation, Outcome,
-    OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode, RequestKind,
-    RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall, ToolResult,
-    ToolSpec,
+    OutcomeStatus, ParamKind, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode,
+    RequestKind, RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall,
+    ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{
@@ -340,7 +340,9 @@ impl Default for Current {
 /// shows as "nothing changed"), and neither do adjusters: sliders, pickers, controls named
 /// like a stepper or pager (`+`, `Increment`, `Next`, `Show more`...) and controls whose
 /// own value changed (a stepper reaching a value). Typing different text, or into another
-/// field, is a different action. At [`REPEAT_WARN`] the model is told what happened since
+/// field, is a different action. A tool call counts with its name and arguments, whatever is
+/// on the screen; one that only picks from a closed set (`music_control` next) is the tools'
+/// adjuster and does not. At [`REPEAT_WARN`] the model is told what happened since
 /// the first time, at [`REPEAT_FINAL`] it is warned that one more ends the task, and the
 /// next proposal of it finishes `Failed` as stuck.
 #[derive(Debug, Clone)]
@@ -387,8 +389,9 @@ const ADJUSTER_LABELS: &[&str] = &[
 ];
 
 /// The run key of `action` on `screen`: action name, the target control's fingerprint and,
-/// for `type`, the text and submit flag. `None` for actions that never count.
-fn repeat_key(action: &Action, screen: &CompactScreen) -> Option<String> {
+/// for `type`, the text and submit flag; for a tool call its name and arguments. `None` for
+/// actions that never count.
+fn repeat_key(action: &Action, screen: &CompactScreen, tools: &[ToolSpec]) -> Option<String> {
     let target = |i: u32| screen.get(i).filter(|e| !is_adjuster(e));
     match action {
         Action::Tap { element } | Action::LongPress { element, .. } | Action::Clear { element } => {
@@ -406,8 +409,26 @@ fn repeat_key(action: &Action, screen: &CompactScreen) -> Option<String> {
             field.map(|e| format!("type#{}#{submit}#{text}", e.fingerprint))
         }
         Action::TapPoint { x, y } => Some(format!("tap_point#{x:.3}#{y:.3}")),
+        Action::CallTool { name, args } => {
+            (!only_chooses(name, args, tools)).then(|| format!("call_tool#{name}#{args}"))
+        }
         _ => None,
     }
+}
+
+/// Whether a call hands its tool nothing but values of closed sets (`ParamKind::Choice`), at
+/// least one: "next song", said four times, is four songs.
+fn only_chooses(name: &str, args: &serde_json::Value, tools: &[ToolSpec]) -> bool {
+    let Some(spec) = tools.iter().find(|t| t.name == name) else {
+        return false;
+    };
+    let given = args.as_object().filter(|m| !m.is_empty());
+    given.is_some_and(|m| {
+        m.keys().all(|key| {
+            let param = spec.params.iter().find(|p| p.name == *key);
+            param.is_some_and(|p| matches!(p.kind, ParamKind::Choice(_)))
+        })
+    })
 }
 
 /// Run 146: whether an action that showed no change on its verifying look gets one more look
@@ -567,6 +588,9 @@ pub struct Session {
     declined_open: Option<String>,
     /// The latest step's failure, while no step has worked since.
     last_failed: Option<String>,
+    /// The last command the runner never answered, and the screen before it: a "done" on a
+    /// screen that still looks like that is not confirmed. Cleared when a step works or fails.
+    unanswered: Option<(String, Arc<CompactScreen>)>,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
     /// The current wait for an unlock so far (forward time only).
@@ -577,9 +601,9 @@ pub struct Session {
     locked_total_ms: u64,
     /// Waits for an unlock in this session.
     lock_waits: u32,
-    /// A lock left some action's result unknown: the recording is not trustworthy, so no
-    /// learned flow is saved from this session.
-    lock_uncertain: bool,
+    /// A lock, or a runner that never answered, left some action's result unknown: the
+    /// recording is not trustworthy, so no learned flow is saved from this session.
+    result_unknown: bool,
     /// Approved actions not carried out because the screen changed after the approval
     /// (see [`MAX_STALE_APPROVALS`]).
     stale_approvals: u32,
@@ -813,12 +837,13 @@ impl Session {
             repeat: None,
             declined_open: None,
             last_failed: None,
+            unanswered: None,
             truncation_retried: false,
             lock_wait_ms: 0,
             lock_last_ms: 0,
             locked_total_ms: 0,
             lock_waits: 0,
-            lock_uncertain: false,
+            result_unknown: false,
             stale_approvals: 0,
             incoming_source: ScreenSource::Typed,
             act: TypedState::default(),
@@ -1275,6 +1300,21 @@ impl Session {
         if result.is_stale() {
             return self.runner_stale(&pending, fresh);
         }
+        if result.is_unanswered() {
+            // As a lock while the command ran: what it did is unknown, and the rest of the
+            // action is dropped. It does count towards the failures in a row: a runner that
+            // answers every look and no command must end the task.
+            self.replans = 0;
+            self.repeat = None;
+            self.budget.record_failure();
+            self.unknown_result(
+                &pending,
+                prompt::RESULT_UNANSWERED,
+                "the phone did not answer during a saved step",
+            );
+            self.unanswered = Some((pending.described.clone(), pending.before.clone()));
+            return self.observe(Owed::AfterCommand, ObservePurpose::Decide);
+        }
         if result.ok {
             return match queue.pop_front() {
                 // Fifteenth review (F5): the typing (or a clear's deletes) after a focusing
@@ -1340,10 +1380,13 @@ impl Session {
             (!text.is_empty()).then(|| prompt::tool_data(&clean(&name, 60), &text))
         };
         if result.ok {
-            let line = match said(&result.output) {
+            let mut line = match said(&result.output) {
                 Some(data) => format!("{}; {data}", prompt::RESULT_OK),
                 None => prompt::RESULT_OK.to_owned(),
             };
+            if let Some(times) = self.count_repeat(pending) {
+                line.push_str(&format!(" (done {times} times in a row)"));
+            }
             self.record_success(pending, &line);
         } else {
             let error = result
@@ -1620,7 +1663,7 @@ impl Session {
                 ObservePurpose::Reconsider(pending) => (Resume::Reconsider(pending), None),
                 ObservePurpose::Approved(look) => (self.approval_interrupted(look.pending), None),
                 ObservePurpose::Verify(pending) => {
-                    self.unknown_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                    self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
                     (Resume::Decide, None)
                 }
                 // The text was typed; its Return was not pressed and is not pressed after
@@ -1635,7 +1678,7 @@ impl Session {
                 // The focusing tap was sent, the typing was not: what the tap did is
                 // unknown to the model until it looks.
                 ObservePurpose::Focus(check) => {
-                    self.unknown_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
+                    self.locked_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
                     (Resume::Decide, None)
                 }
             },
@@ -1650,7 +1693,7 @@ impl Session {
                     self.set_aside(&pending, prompt::RESULT_LOCK_NOT_DONE);
                     (Resume::Decide, None)
                 } else {
-                    self.unknown_result(&pending, prompt::RESULT_LOCK_UNKNOWN);
+                    self.locked_result(&pending, prompt::RESULT_LOCK_UNKNOWN);
                     (Resume::Decide, by_event.then_some(Late::Act))
                 }
             }
@@ -1663,19 +1706,19 @@ impl Session {
             // The wait before another look at the typed field: as a lock during that look
             // (the text was typed; what the field holds is unknown).
             State::AwaitingTypeWait { pending } => {
-                self.unknown_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             // Run 147: the settle wait or repeated tap of a typing's focus check: as a lock
             // during the focus look (the focusing tap was sent, the typing was not).
             State::AwaitingFocusRetry { check } => {
-                self.unknown_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
+                self.locked_result(&check.pending, prompt::RESULT_LOCK_UNKNOWN);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             // Run 146: the settle wait before the one more verify look: as a lock during the
             // verify look (the action was sent; what it did is unknown).
             State::AwaitingVerifyWait { pending } => {
-                self.unknown_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             State::AwaitingTool { pending } => (Resume::Decide, Some(Late::Tool(pending))),
@@ -1836,7 +1879,7 @@ impl Session {
         self.lock_wait_ms = 0;
         match late {
             Some(Late::Tool(pending)) => {
-                self.unknown_result(&pending, prompt::RESULT_LOCK_TOOL_UNKNOWN);
+                self.locked_result(&pending, prompt::RESULT_LOCK_TOOL_UNKNOWN);
             }
             Some(Late::Answer { described }) => {
                 self.history
@@ -2196,18 +2239,23 @@ impl Session {
         }
     }
 
-    /// An action whose result the lock made unknown: told, not learned, not a failure; a
-    /// flow step ends the replay.
-    fn unknown_result(&mut self, pending: &Pending, msg: &str) {
+    /// An action whose result the lock made unknown ([`Self::unknown_result`]).
+    fn locked_result(&mut self, pending: &Pending, msg: &str) {
+        self.unknown_result(pending, msg, "the phone locked during a saved step");
+    }
+
+    /// An action whose result nobody knows (`msg` tells the model): not learned, not a failed
+    /// step; a flow step ends the replay (`why`).
+    fn unknown_result(&mut self, pending: &Pending, msg: &str, why: &str) {
         self.history.push(
             pending.described.clone(),
             msg,
             pending.source == Source::Replay,
         );
         self.log_step(&pending.action, false);
-        self.lock_uncertain = true;
+        self.result_unknown = true;
         if pending.source == Source::Replay {
-            self.diverge("the phone locked during a saved step");
+            self.diverge(why);
         }
     }
 
@@ -3282,6 +3330,16 @@ impl Session {
                     );
                     return self.finish(now, OutcomeStatus::Failed, &summary);
                 }
+                if let Some((what, before)) = &self.unanswered {
+                    if !diff(before, &self.current.screen).changed {
+                        let summary = format!(
+                            "Not confirmed: the phone did not answer the last step ({}), and the screen is as it was before. (The agent said: {})",
+                            clean(what, 120),
+                            clean(s, 120)
+                        );
+                        return self.finish(now, OutcomeStatus::Failed, &summary);
+                    }
+                }
                 return self.finish(now, OutcomeStatus::Success, s);
             }
             Action::Fail { reason } => {
@@ -3305,7 +3363,9 @@ impl Session {
             self.exposed.insert(FlowContext::Memory);
         }
         self.last_repeat_key = None;
-        if action.is_ui() || matches!(action, Action::Look) {
+        // The owner's question counts too: a model that keeps asking the same thing on the same
+        // screen had the owner answer it once per step, 40 times, until the budget ended it.
+        if action.is_ui() || matches!(action, Action::Look | Action::AskUser { .. }) {
             let key = (self.current.hash, asked);
             self.last_repeat_key = Some(key.clone());
             let count = self.repeats.entry(key).or_insert(0);
@@ -5198,11 +5258,12 @@ impl Session {
     /// repeating; `None` otherwise. Any other action ends the run.
     fn repeat_check(&mut self, now: u64, action: &Action, source: Source) -> Option<Out> {
         let key = (source == Source::Model)
-            .then(|| repeat_key(action, &self.current.screen))
+            .then(|| repeat_key(action, &self.current.screen, &self.config.tools))
             .flatten();
         let run = self.repeat.as_ref()?;
         let same = key.as_deref() == Some(run.key.as_str())
-            && same_layout(&run.layout, &layout(&self.current.screen));
+            && (matches!(action, Action::CallTool { .. })
+                || same_layout(&run.layout, &layout(&self.current.screen)));
         if !same {
             self.repeat = None;
             return None;
@@ -5224,7 +5285,7 @@ impl Session {
     /// given.
     fn count_repeat(&mut self, pending: &Pending) -> Option<u32> {
         let key = (pending.source == Source::Model)
-            .then(|| repeat_key(&pending.action, &pending.before))
+            .then(|| repeat_key(&pending.action, &pending.before, &self.config.tools))
             .flatten();
         let Some(key) = key else {
             self.repeat = None;
@@ -5248,8 +5309,9 @@ impl Session {
             return None;
         }
         let here = layout(&pending.before);
+        let on_screen = !matches!(pending.action, Action::CallTool { .. });
         let run = match self.repeat.take() {
-            Some(mut run) if run.key == key && same_layout(&run.layout, &here) => {
+            Some(mut run) if run.key == key && !(on_screen && !same_layout(&run.layout, &here)) => {
                 run.count = run.count.saturating_add(1);
                 run.layout = here;
                 run
@@ -5288,6 +5350,7 @@ impl Session {
         self.replans = 0;
         self.declined_open = None;
         self.last_failed = None;
+        self.unanswered = None;
         self.history.push(
             pending.described.clone(),
             result,
@@ -5407,9 +5470,10 @@ impl Session {
                 }
             }
             _ => {
-                // A lock that left a step's result unknown makes the recording unreliable
-                // (it may lack a step that did happen): learn nothing from this session.
-                if let Some(flow) = recorded.filter(|_| !self.lock_uncertain && owner) {
+                // A lock, or a runner that never answered, that left a step's result unknown
+                // makes the recording unreliable (it may lack a step that did happen): learn
+                // nothing from this session.
+                if let Some(flow) = recorded.filter(|_| !self.result_unknown && owner) {
                     self.memory.flows.upsert(flow);
                 }
             }

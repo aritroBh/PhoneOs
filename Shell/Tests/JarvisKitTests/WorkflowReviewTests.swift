@@ -47,7 +47,7 @@ struct RunCoverTests {
                 case .sessionStarted(let session): self.live = LiveRun(task: session.text)
                 case .session(_, let e): self.live.apply(e)
                 case .workflowStarted: self.live = LiveRun()
-                case .sessionFinished, .workflowFinished: break
+                case .sessionFinished, .workflowFinished, .sessionRefused, .workflowRefused: break
                 }
             }
         }
@@ -381,9 +381,9 @@ struct UnansweredQuestionTests {
     }
 }
 
-// MARK: - WF-2, WF-5
+// MARK: - WF-5
 
-@Suite("Skills: learned flows and slots (WF-2, WF-5)", .timeLimit(.minutes(1)))
+@Suite("Skills: slots that went (WF-5)", .timeLimit(.minutes(1)))
 struct SkillReviewTests {
     private func library() -> SkillLibrary {
         SkillLibrary(fileURL: scratchDirectory("skill-review").appendingPathComponent("skills.json"))
@@ -428,87 +428,6 @@ struct SkillReviewTests {
         let loaded = SkillLibrary(fileURL: library.fileURL)
         let saved = try loaded.save(SkillDraft(skill: try #require(loaded.skill(id: "lights-out"))))
         #expect(saved.params.map(\.name) == ["room", "colour"])
-    }
-
-    /// The core's id of the flow for "turn off wifi `i`" in `app` (FNV-1a over the key and the
-    /// app; it gives a flow this id whatever the file says).
-    private static func flowID(_ i: Int, app: String) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in Array("disable wifi \(i)".utf8) + [0] + Array(app.utf8) {
-            hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3
-        }
-        let hex = String(hash, radix: 16)
-        return String(repeating: "0", count: 16 - hex.count) + hex
-    }
-
-    /// The memory of a finished task, holding `n` flows for "turn off wifi 0", "turn off wifi
-    /// 1"…, and their ids.
-    private func memory(flows n: Int) async throws -> (json: String, ids: [String]) {
-        let dir = scratchDirectory("promotable")
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let coordinator = JarvisCoordinator(paths: JarvisPaths(directory: dir), selection: .demo, demoDelay: .zero)
-        var settings = JarvisSettings()
-        settings.firstUseApproval = false
-        _ = await coordinator.run(task: "Turn off Wi-Fi", settings: settings, human: HumanPromptBroker()) { _ in }
-        // As text: the flow's 64-bit numbers do not survive a trip through `JSONValue`.
-        let json = await coordinator.memoryJSON()
-        let flow = try #require(MemorySnapshot(json: json).flows.first, "the task left no flow")
-        let start = try #require(json.range(of: #""flows":{"flows":["#)), end = try #require(json.range(of: #"]},"profile""#))
-        let ids = (0..<n).map { Self.flowID($0, app: flow.app) }
-        let copies = ids.enumerated().map { i, id in
-            json[start.upperBound..<end.lowerBound]
-                .replacingOccurrences(of: #""id":"\#(flow.id)""#, with: #""id":"\#(id)""#)
-                .replacingOccurrences(of: #""intent_key":"\#(flow.intentKey)""#, with: #""intent_key":"disable wifi \#(i)""#)
-        }
-        return (json[..<start.upperBound] + copies.joined(separator: ",") + json[end.lowerBound...], ids)
-    }
-
-    private func record(_ task: String, _ status: TaskRecord.Status = .success, isWorkflow: Bool? = nil) -> TaskRecord {
-        TaskRecord(id: UUID().uuidString, task: task, status: status, summary: "", steps: 1, modelCalls: 1, durationMs: 1,
-                   finishedAt: Date(timeIntervalSince1970: 0), isWorkflow: isWorkflow)
-    }
-
-    @Test("which finished tasks can become a skill: successful, not a workflow, their flow not a skill yet")
-    func promotable() async throws {
-        let (json, ids) = try await memory(flows: 6)
-        let flows = MemorySnapshot(json: json).flows
-        #expect(flows.count == 6)
-        let history = [
-            record("Turn off Wi-Fi 1"), record("Turn off Wi-Fi 1"), record("please turn off the wifi 2"),
-            record("Turn off Wi-Fi 3", .failed), record("Turn off Wi-Fi 4", isWorkflow: true), record("Turn off Wi-Fi 5"),
-            record("Delete my account"),
-        ]
-        let library = library()
-        defer { try? FileManager.default.removeItem(at: library.fileURL.deletingLastPathComponent()) }
-        let skill = try library.promote(flowId: ids[5], memoryJSON: json, name: "Five")
-        let found = SkillLibrary.promotable(history: history, flows: flows, skills: [skill], memoryJSON: json)
-        #expect(found == ["Turn off Wi-Fi 1": ids[1], "please turn off the wifi 2": ids[2]])
-        #expect(SkillLibrary.promotable(history: history, flows: [], skills: [], memoryJSON: "").isEmpty)
-    }
-
-    /// Processor time of this thread for `work`, the shortest of three runs.
-    private func cost(_ work: () -> Void) -> Double {
-        func now() -> Double {
-            var t = timespec()
-            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)
-            return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9
-        }
-        return (0..<3).map { _ in
-            let start = now()
-            work()
-            return now() - start
-        }.min() ?? 0
-    }
-
-    @Test("looking for many tasks reads the memory once, as for one")
-    func promotableReadsOnce() async throws {
-        let (json, _) = try await memory(flows: 40)
-        let flows = MemorySnapshot(json: json).flows
-        let many = (0..<40).map { record("Turn off Wi-Fi \($0)") }
-        #expect(SkillLibrary.promotable(history: many, flows: flows, skills: [], memoryJSON: json).count == 40)
-        let one = cost { _ = SkillLibrary.promotable(history: [many[0]], flows: flows, skills: [], memoryJSON: json) }
-        let all = cost { _ = SkillLibrary.promotable(history: many, flows: flows, skills: [], memoryJSON: json) }
-        #expect(all < one * 5, "40 tasks took \(all / one) times as long as one")
     }
 }
 

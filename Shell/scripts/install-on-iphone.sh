@@ -478,7 +478,7 @@ start_runner() {
     fi
   done
   if [ -n "$before" ] && [ "$alive" -eq 1 ]; then
-    say "The runner is running. In Jarvis, Apps > Connections says whether the two have found each other."
+    say "The runner is running. In Jarvis, Apps > Runner and model says whether the two have found each other."
     return 0
   fi
   stop "the runner is open on the iPhone but has not opened Jarvis." \

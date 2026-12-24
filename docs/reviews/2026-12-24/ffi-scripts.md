@@ -5,10 +5,10 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | FFI-1 | medium | The core job is cut off by its own 20-minute limit: 19 of the last 31 runs that were not superseded ended as "cancelled", and in 16 of them the Swift smoke test never finished | fixed in `664c958` |
-| FFI-2 | medium | `--out DIR` deletes everything that is already in DIR (device-build.sh and sim-qa.sh); gen-swift.sh deletes every .swift and .h file in its output folder | device-build.sh fixed (test: `Shell/scripts/tests/test_device_build.py`); sim-qa.sh and gen-swift.sh reported |
-| FFI-3 | low | gen-swift.sh stops at once under the bash 3.2 that macOS ships, so the required smoke test cannot run on a Mac | reported |
-| FFI-4 | low | bootstrap.sh leaves the library of the other mode in place: the README's Mac commands test an old Rust core, or on a fresh clone lead back to the script that was just run | reported |
-| FFI-5 | low | With the target directory set in cargo's configuration, the static half of the smoke test passes against an old library | reported |
+| FFI-2 | medium | `--out DIR` deletes everything that is already in DIR (device-build.sh and sim-qa.sh); gen-swift.sh deletes every .swift and .h file in its output folder | fixed in `8f18463` |
+| FFI-3 | low | gen-swift.sh stops at once under the bash 3.2 that macOS ships, so the required smoke test cannot run on a Mac | fixed in `8f18463` |
+| FFI-4 | low | bootstrap.sh leaves the library of the other mode in place: the README's Mac commands test an old Rust core, or on a fresh clone lead back to the script that was just run | fixed in `8f18463` |
+| FFI-5 | low | With the target directory set in cargo's configuration, the static half of the smoke test passes against an old library | fixed in `8f18463` |
 
 ## FFI-1. The core job is cut off by its own 20-minute limit: 19 of the last 31 runs that were not superseded ended as "cancelled", and in 16 of them the Swift smoke test never finished
 

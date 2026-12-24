@@ -47,8 +47,21 @@ struct LaunchOptions {
     /// `-jarvis-model-little-memory` (with `-jarvis-playground`): iOS gives Jarvis less memory
     /// than the models need.
     var modelLittleMemory: Bool
+    /// `-jarvis-seed-connections` (with `-jarvis-playground`): `NativeToolsDemo.connections`, as
+    /// after some weeks of use.
+    var seedConnections: Bool
+    /// `-jarvis-real-connections` (with `-jarvis-playground`): the native tools reach the
+    /// simulator's own calendar, contacts and the rest instead of a phone in memory.
+    var realConnections: Bool
     /// The screen gallery's states (playground mode only).
     var gallery: GalleryStates
+    /// The first run comes up as on a new phone. Always in a normal start; a start with
+    /// `-jarvis-playground` or `-jarvis-reset` goes past it (those are for the tests of the other
+    /// screens) unless `-jarvis-first-run` is given too.
+    var firstRun: Bool
+    /// `-jarvis-setup <name>` (with `-jarvis-playground`): what the setup finds
+    /// (`SetupFixture`). Without it nothing is missing.
+    var setupFixture: String
 
     /// The Playground tab is there (it takes the Workflows tab's place).
     var showsPlayground: Bool { playground && !gallery.regularTabs }
@@ -69,7 +82,12 @@ struct LaunchOptions {
         modelNeeded = arguments.contains("-jarvis-model-needed")
         modelOnMobileData = arguments.contains("-jarvis-model-mobile-data")
         modelLittleMemory = arguments.contains("-jarvis-model-little-memory")
+        seedConnections = arguments.contains("-jarvis-seed-connections")
+        realConnections = arguments.contains("-jarvis-real-connections")
         gallery = GalleryStates(arguments: arguments)
+        firstRun = arguments.contains("-jarvis-first-run") || !(playground || reset)
+        setupFixture = arguments.firstIndex(of: "-jarvis-setup")
+            .flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil } ?? SetupFixture.ready
     }
 }
 
@@ -110,6 +128,7 @@ final class AppModel: ObservableObject {
             }
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
             modelSettingsChanged(from: oldValue)
+            if settings.connections != oldValue.connections { Task { await readToolSpecs() } }
             if settings.runnerKind != oldValue.runnerKind { watchRunner(appIsActive) }
         }
     }
@@ -188,7 +207,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var controllerTimeline = CoreViewerTimeline.empty
 
     // Apps
-    @Published private(set) var toolSpecs: [ToolSpec] = []
+    /// Set in `AppModel+Tools.swift`.
+    @Published var toolSpecs: [ToolSpec] = []
 
     // Voice
     /// The transcript row on Ask (a push-to-talk transcript waits here for Start).
@@ -223,8 +243,19 @@ final class AppModel: ObservableObject {
     @Published var askWantsKeyboard = false
     /// Playground: the background UI tests' line.
     @Published var backgroundQA = ""
-    // [native tools]
-    // [setup]
+
+    // Native tools, Shortcuts and Connections (AppModel+Tools.swift)
+    let native: NativeToolkit
+    /// What iOS allows, and what the owner's last touch on a switch came to.
+    @Published var connections = ConnectionsScreen()
+    /// What Jarvis needs, the first run and the notice on Ask (AppModel+Setup.swift).
+    private(set) lazy var setup: SetupService = makeSetup()
+    /// The page of the setup that lies over the screen.
+    @Published var setupPage: SetupPage?
+    /// The words sent from Ask, until what they ask for has begun. When it does not begin
+    /// because something is missing, they go back into the field (`unstartedText`).
+    var askedText: String?
+    @Published var unstartedText: String?
     // [voice background]
 
     // Away mode
@@ -264,7 +295,8 @@ final class AppModel: ObservableObject {
     private(set) lazy var center = TaskCenter(coordinator: coordinator, broker: broker, attention: UnlockNotifier(),
                                               settings: { [weak self] in self?.settings ?? JarvisSettings() },
                                               settingsProblem: { [weak self] in self?.settingsGate.refusal },
-                                              modelProblem: { [weak self] in self?.modelProblem })
+                                              modelProblem: { [weak self] in self?.modelProblem },
+                                              missing: { [weak self] in await self?.missingBeforeStart($0) })
     private(set) lazy var workflowRunner: WorkflowRunner = {
         let runner = WorkflowRunner(library: workflows, center: center,
                                     notifier: launch.playground ? SilentWorkflowNotifier() as any WorkflowNotifier : UserNotificationWorkflowNotifier())
@@ -399,6 +431,8 @@ final class AppModel: ObservableObject {
         self.settings = settingsGate.settings
         let phoneModels = Self.makePhoneModels(launch, paths)
         self.phoneModels = phoneModels
+        let native = Self.makeNativeToolkit(launch, paths)
+        self.native = native
         // Playground mode backs the UI tests: lock polls and the lock watch run every
         // 0.5 s / 1 s and a lock wait ends after 20 s, so a wrong lock signal fails a test in
         // seconds. The demo phone stays locked for 12 polls (about 6 s) so the "Unlock to
@@ -413,6 +447,7 @@ final class AppModel: ObservableObject {
             // Twenty-fifth review: the exact list of Jarvis's own bundles built from it, for
             // whatever id this installation was built and signed with.
             agentBundleIds: JarvisOwnBundles.ids(JarvisBundleFacts(app: .main, builtIdIn: .main)),
+            native: native,
             configuration: launch.playground
                 ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
                 : DriverConfiguration(),
@@ -484,8 +519,8 @@ final class AppModel: ObservableObject {
         Task { [weak self] in await self?.voice.start() }
         startPhoneModels()
         startBackground()
-        // [native tools] start
-        // [setup] start
+        if launch.playground && launch.seedConnections { settings.connections = NativeToolsDemo.connections }
+        startSetup()
         // [voice background] start
     }
 
@@ -508,19 +543,26 @@ final class AppModel: ObservableObject {
     func ask(_ text: String) -> AskDesk.Answer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         setupError = nil
-        let answer = AskDesk(workflows: workflows, center: center, runner: workflowRunner).ask(trimmed)
+        let desk = AskDesk(workflows: workflows, center: center, runner: workflowRunner,
+                           isMissing: { [setup] in setup.report.knownBlock(for: .task) != nil })
+        let answer = desk.ask(trimmed)
         switch answer {
         case .startedTask(let note):
-            requestNotificationPermission()
+            // It runs once Jarvis has looked whether anything is missing (AppModel+Setup.swift).
+            askedText = trimmed
+            isRunning = center.isBusy
             setupError = note
         case .startedWorkflow:
-            break
+            askedText = trimmed
+            isRunning = center.isBusy
         case .askArguments(let candidate):
             skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
         case .choose(let workflows, let candidates):
             skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
         case .refused(let why):
             setupError = why
+        case .missing:
+            setup.startWasBlocked(for: .task)
         }
         return answer
     }
@@ -641,7 +683,7 @@ final class AppModel: ObservableObject {
         setupError = nil
         switch center.start(text, skill: skill, origin: .owner) {
         case .success(let task):
-            requestNotificationPermission()
+            isRunning = center.isBusy
             return task
         case .failure(let refusal):
             if refusal != .emptyTask { setupError = refusal.description }
@@ -658,7 +700,7 @@ final class AppModel: ObservableObject {
         setupError = nil
         switch center.start(text, skill: nil, origin: origin, voiceRequest: request) {
         case .success:
-            requestNotificationPermission()
+            isRunning = center.isBusy
             return nil
         case .failure(let refusal):
             if refusal != .emptyTask { setupError = refusal.description }
@@ -670,6 +712,7 @@ final class AppModel: ObservableObject {
 
     /// The mic button: starts listening, or ends the request while listening.
     func toggleTalk() {
+        if voicePhase != .listening, voiceIsBlocked() { return }
         voice.pushToTalk(pressed: voicePhase != .listening)
     }
 
@@ -817,6 +860,9 @@ final class AppModel: ObservableObject {
         case .workflowFinished:
             refreshWorkflows()
             Task { await refresh() }
+        case .sessionRefused, .workflowRefused:
+            // Something is missing and nothing ran: the setup's notice says what (AppModel+Setup).
+            break
         }
         isRunning = center.isBusy
     }
@@ -884,27 +930,30 @@ final class AppModel: ObservableObject {
             return .failure(.invalidSkill("no learned flow for \"\(record.task)\""))
         }
         let memoryJSON = await coordinator.memoryJSON()
-        let result: Result<Skill, SkillLibraryError>
-        do {
-            result = .success(try skills.promote(flowId: flowID, memoryJSON: memoryJSON, name: name))
-        } catch let error as SkillLibraryError {
-            result = .failure(error)
-        } catch {
-            result = .failure(.core(String(describing: error)))
+        defer {
+            refreshSkills()
+            Task { await refreshPromotable(memoryJSON: memoryJSON) }
         }
-        refreshSkills()
-        await refreshPromotable(memoryJSON: memoryJSON)
-        return result
+        do {
+            return .success(try skills.promote(flowId: flowID, memoryJSON: memoryJSON, name: name))
+        } catch let error as SkillLibraryError {
+            return .failure(error)
+        } catch {
+            return .failure(.core(String(describing: error)))
+        }
     }
 
-    /// Looks for the finished tasks that can become a skill. Off the main actor: it reads the
-    /// whole memory, after every task and also while a workflow's next step already runs.
+    /// Which finished tasks left a routine that could become a skill. One call for the whole
+    /// history, and not on the main actor: it was one reading of the whole memory per task and
+    /// routine here, seconds with the screen frozen after some weeks of use.
     private func refreshPromotable(memoryJSON: String) async {
+        let promoted = Set(skillList.flatMap(\.flowKeys))
+        let open = memory.flows.filter { !promoted.contains($0.intentKey) }.map(\.id)
+        let tasks = Set(history.filter { $0.status == .success && $0.isWorkflow != true }.map(\.task))
         flowLook += 1
         let look = flowLook
-        let records = history, flows = memory.flows, made = skillList
-        let found = await Task.detached(priority: .utility) {
-            SkillLibrary.promotable(history: records, flows: flows, skills: made, memoryJSON: memoryJSON)
+        let found = await Task.detached(priority: .userInitiated) {
+            SkillLibrary.learnedFlowIDs(forTasks: Array(tasks), memoryJSON: memoryJSON, flowIDs: open)
         }.value
         // Another task ended meanwhile: the later look knows more.
         if look == flowLook { promotableFlows = found }
@@ -966,6 +1015,7 @@ final class AppModel: ObservableObject {
         setupError = nil
         switch workflowRunner.start(id: id) {
         case .success:
+            isRunning = center.isBusy
             return nil
         case .failure(let refusal):
             setupError = refusal.description
@@ -1341,14 +1391,13 @@ final class AppModel: ObservableObject {
             watchRunner(true)
             refreshNotificationAccess()
             phoneModelsBecameActive()
-            // [native tools] active
-            // [setup] active
+            // The owner may have been in Settings and changed what iOS allows.
+            Task { await readToolSpecs() }
+            setupBecameActive()
             // [voice background] active
         } else {
             away.appLeftForeground()
             watchRunner(false)
-            // [native tools] left
-            // [setup] left
             // [voice background] left
         }
         awayPhase = away.phase
@@ -1363,16 +1412,18 @@ final class AppModel: ObservableObject {
 
     /// Asks for notification permission while Jarvis is in front, where the system can show
     /// the alert (once per launch; the system itself asks only once). Called when the owner
-    /// turns on remote control, saves a workflow with a Notify step or starts a task. Never
-    /// in playground mode (UI tests must not meet a system alert).
+    /// turns on remote control or saves a workflow with a Notify step.
     private func requestNotificationPermission() {
+        Task { await askForNotifications() }
+    }
+
+    /// The same, and back when the owner has answered: before the first task begins, and from
+    /// the button in Setup. Never in playground mode (UI tests must not meet a system alert).
+    func askForNotifications() async {
         guard !launch.playground, !askedForNotifications,
               UIApplication.shared.applicationState == .active else { return }
         askedForNotifications = true
-        Task { @MainActor [weak self] in
-            let access = await NotificationPermission.request()
-            self?.notificationAccess = access
-        }
+        notificationAccess = await NotificationPermission.request()
     }
 
     /// Reads the permission again (the owner may have changed it in Settings).
@@ -1398,6 +1449,8 @@ final class AppModel: ObservableObject {
                 mirrorRemote()
             }
             away.applySaved(acknowledged: settings.awayAcknowledged, proximity: settings.awayProximity)
+            mirrorSettingsProblem()
+            setupSettingsLoaded()
         }
         if [skills.reloadIfBlocked(), workflows.reloadIfBlocked()].contains(true) { refreshSkills(); refreshWorkflows() }
         mirrorSettingsProblem()
@@ -1423,10 +1476,10 @@ final class AppModel: ObservableObject {
     func refresh() async {
         history = coordinator.ledger.records()
         memory = await coordinator.memorySnapshot()
-        toolSpecs = await coordinator.toolSpecs()
+        await readToolSpecs()
         refreshSkills()
         refreshWorkflows()
-        await refreshPromotable(memoryJSON: await coordinator.memoryJSON())
+        await refreshPromotable(memoryJSON: coordinator.memoryJSON())
         mirrorRemote()
         refreshStorage()
     }
@@ -1446,24 +1499,56 @@ final class AppModel: ObservableObject {
         setAsideNotices = []
     }
 
-    func checkConnections() async {
+    /// Looks for the runner and the model; Apps shows what it finds. `byTouch` ("Check again"):
+    /// also outside this phone, where iOS asks about the local network the first time. Without a
+    /// touch such an address waits until the owner has said so once.
+    func checkConnections(byTouch: Bool = false) async {
         if launch.playground {
             runnerStatus = .reachable("A demo phone, for trying things out")
             modelStatus = .reachable("A scripted model, for trying things out")
             return
         }
-        let probe = ConnectionProbe()
+        let addresses = (settings.modelBackend == .openAICompatible ? [settings.modelBaseURL] : [])
+            + (settings.runnerKind == .jarvis ? [] : [settings.runnerBaseURL])
+        if byTouch, !addresses.allSatisfy({ ThisPhone.has($0) }) { settings.localNetworkAsked = true }
+        async let runner = lookAtRunner()
+        async let model = lookAtModelStatus()
+        _ = await (runner, model)
+    }
+
+    /// Whether Jarvis may connect to `address` now without making iOS ask the owner something.
+    func mayLook(at address: String) -> Bool {
+        ThisPhone.has(address) || settings.localNetworkAsked
+    }
+
+    /// One look at the runner the owner chose (`.unknown`: it is not on this phone, and the owner
+    /// has not said yet that Jarvis may look there).
+    func lookAtRunner() async -> RunnerReadiness {
         if settings.runnerKind == .jarvis {
-            async let model = modelConnection(probe)
-            showRunner(await ownRunnerWatch.look())
-            modelStatus = await model
-            return
+            let readiness = await ownRunnerWatch.look()
+            showRunner(readiness)
+            return readiness
         }
         runnerReadiness = .unknown
-        async let runner = probe.runner(settings.runnerBaseURL)
-        async let model = modelConnection(probe)
-        runnerStatus = await runner
-        modelStatus = await model
+        guard mayLook(at: settings.runnerBaseURL) else {
+            runnerStatus = .unknown
+            return .unknown
+        }
+        runnerStatus = await ConnectionProbe().runner(settings.runnerBaseURL)
+        return runnerStatus.isReachable ? .ready : .notRunning
+    }
+
+    /// One look at the model the owner chose: one on this phone is looked up, a server is asked
+    /// (`.unknown`: it is not on this phone, and the owner has not said yet that Jarvis may look
+    /// there).
+    @discardableResult
+    func lookAtModelStatus() async -> ConnectionStatus {
+        if settings.modelBackend == .openAICompatible, !mayLook(at: settings.modelBaseURL) {
+            modelStatus = .unknown
+        } else {
+            modelStatus = await modelConnection(ConnectionProbe())
+        }
+        return modelStatus
     }
 
     /// One look is one cheap authenticated request: the runner proved the key and answered.
@@ -1490,6 +1575,7 @@ final class AppModel: ObservableObject {
     private func showRunner(_ readiness: RunnerReadiness) {
         guard settings.runnerKind == .jarvis else { return }
         if runnerReadiness != readiness { runnerReadiness = readiness }
+        setup.list.note(RunnerCheck.state(readiness), for: .runner)
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)

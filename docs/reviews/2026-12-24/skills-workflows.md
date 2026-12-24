@@ -5,7 +5,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | WF-1 | high | The run view cannot be left when a workflow without a task starts while a finished task's result is still on screen | fixed in dea7dee |
-| WF-2 | high | Looking for learned flows parses the whole memory once per finished task and per flow on the main thread: the app freezes longer the more it has learned | fixed in a2facb7 (core) and dea7dee (app) |
+| WF-2 | high | Looking for learned flows parses the whole memory once per finished task and per flow on the main thread: the app freezes longer the more it has learned | fixed in c6d4917 |
 | WF-3 | high | A replayed flow types a number without its sign: the second "Text +491701234567 saying hello" goes to 491701234567, and "20C" replays the flow learned for "-20C" | reported |
 | WF-4 | medium | A scheduled workflow runs twice when something other than the scheduler started it at that time (the Shortcuts automation the app itself recommends, or Run now) | fixed in dea7dee |
 | WF-5 | medium | Renaming or removing a {slot} in a skill's phrase leaves the old value required for ever: the skill asks for it on every use and no screen can remove it | fixed in dea7dee |
@@ -23,12 +23,12 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 
 ## How they were fixed, and what was found on the way
 
-None was wrong. WF-14 and the store's half of WF-8 had been fixed by the work on recovery (1be5a9d, e16d4c1); every other one was made to fail in a test first. The Swift tests are in `WorkflowReviewTests.swift` unless another file is named, the Rust tests in `core/jarvis-skills/tests`.
+None was wrong. WF-2, WF-14 and the store's half of WF-8 were fixed by the work on recovery (c6d4917, 1be5a9d, e16d4c1); every other one was made to fail in a test first. The Swift tests are in `WorkflowReviewTests.swift` unless another file is named, the Rust tests in `core/jarvis-skills/tests`.
 
 | Id | Test | Fixed differently than proposed |
 |---|---|---|
 | WF-1 | `RunCoverTests` (`workflowOverAResult`, `controls`, `shown`), UI test `testWorkflowOverAnOpenResultCanBeLeft` | both proposals, and one cover for both run views instead of two |
-| WF-2 | `learned_flows_reads_the_memory_once` (`core/jarvis-ffi/tests/skills.rs`), `promotableReadsOnce`, `promotable` | the one core call, and off the main actor |
+| WF-2 | the tests of c6d4917, and `learned_flows_reads_the_memory_once` (`core/jarvis-ffi/tests/skills.rs`) | the one core call, and off the main actor; a look that ends after a later one began is dropped |
 | WF-4 | `OneRunPerMinuteTests` (seven tests) | the scheduler hears every start itself (`follow`); a second request by the owner is not refused |
 | WF-5 | `removedSlot`, `leftBehind`; `SkillTests.crud` expected the old value to stay | also takes away what an earlier version left behind |
 | WF-6 | `UnansweredQuestionTests`; `a_question_without_an_answer_stops_the_run` | silence is not a "no": the run stops at the question (`NotAnswered`). As a "no", a workflow without a condition would have gone on to its next task with nobody there |

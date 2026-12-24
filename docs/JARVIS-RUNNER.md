@@ -179,7 +179,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
   - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, and does it get to the background? Its log says when: "leaving the front", then "the test has begun".
   - How long does it live?
   - What survives a restart (the disk image may have to be mounted again)?
-  - Measure each. Record whether the 3-app free-ID limit holds with Jarvis, `JarvisRunner-Runner` and SideStore.
+  - Measure each, and how many of a free Apple ID's three app slots are used.
 - **R2: key provisioning.** What is built:
   - The runner makes a key once, keeps it in its own Keychain, and launches Jarvis with `JARVIS_RUNNER_KEY` (base64) in the launch environment when Jarvis does not have it.
   - The app adopts the key into its Keychain at launch (`ProvisionedRunnerKeySource`).
@@ -216,7 +216,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8:
 
 Installing both apps and starting the runner: `docs/INSTALL.md`. Started, the runner goes to the background, serves on 127.0.0.1:47831 and opens Jarvis.
 
-A fresh install uses this runner. Apps → Connections says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
+A fresh install uses this runner. Apps → Runner and model says where it stands (`RunnerReadiness`): connected, not started yet, not running, not answering, not recognised; while it is missing there is a sentence on how to start it. While Jarvis is in front it looks again every 3 s, so a runner that comes up is found by itself. The other runner is under Endpoints.
 
 For developers: the `JarvisRunner` scheme runs it from Xcode, on an iPhone or in the simulator.
 
