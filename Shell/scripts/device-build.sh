@@ -102,6 +102,9 @@ pack() {
   mkdir -p "$stage/Payload"
   cp -R "$built" "$stage/Payload/"
   app="$stage/Payload/$(basename "$built")"
+  # Xcode puts the runner's debug symbols into its app, next to the test bundle, whatever
+  # DEBUG_INFORMATION_FORMAT says. Signing tools take them for one more thing to sign.
+  find "$app" -name '*.dSYM' -prune -exec rm -rf {} +
   remove_signatures "$app"
   # Signed from the inside out: the signature of the app covers what is in it.
   if [ "$(basename "$app")" = JarvisRunner-Runner.app ]; then

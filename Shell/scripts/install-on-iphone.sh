@@ -23,7 +23,15 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 shell="$(dirname "$here")"
-me="Shell/scripts/install-on-iphone.sh"
+
+# typed PATH: the path as it can be typed in any Terminal window, whatever folder it is in.
+typed() {
+  # The ~ is for whoever reads it.
+  # shellcheck disable=SC2088
+  case "$1" in "$HOME"/*) printf '~/%q' "${1#"$HOME"/}" ;; *) printf '%q' "$1" ;; esac
+}
+
+me="$(typed "$here/install-on-iphone.sh")"
 out="$shell/build/iphone"
 logs="$out/logs"
 derived="$out/DerivedData"
@@ -103,6 +111,41 @@ lacks() { missing="$missing
   - $1
       $2"; }
 
+# rustup puts its programs there; a Terminal window opened before it does not look for them there.
+export PATH="$PATH:$HOME/.cargo/bin"
+
+rust_targets="aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin"
+
+# What the build needs besides Xcode and Rust, and what can be had without asking: Rust's parts for
+# the iPhone, and xcodegen, which makes the Xcode project (a release pinned by its checksum).
+get_tools() {
+  local rust installed t
+  rust="$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$shell/../core/rust-toolchain.toml")"
+  installed="$(rustup target list --installed --toolchain "$rust" 2>/dev/null || true)"
+  for t in $rust_targets; do
+    if grep -qx "$t" <<<"$installed"; then continue; fi
+    [ "$dry_run" -eq 1 ] || say "Getting Rust $rust for the iPhone ..."
+    quietly rust rustup toolchain install "$rust" --profile minimal --no-self-update --target "${rust_targets// /,}" \
+      || explain "$logs/rust.log" "Rust's parts for the iPhone could not be installed."
+    break
+  done
+
+  if find_xcodegen; then return 0; fi
+  [ "$dry_run" -eq 1 ] || say "Getting xcodegen ..."
+  quietly get-xcodegen env RUNNER_TEMP="$out/tools" GITHUB_PATH= "$here/install-xcodegen.sh" || true
+  [ "$dry_run" -eq 1 ] || find_xcodegen \
+    || stop "xcodegen, which makes the Xcode project, could not be fetched." \
+            "Check the internet connection of the Mac. If it stays: install Homebrew from https://brew.sh, then run: brew install xcodegen" "$logs/get-xcodegen.log"
+}
+
+find_xcodegen() { # this Mac's own, or the one fetched before
+  local folder
+  for folder in "$out"/tools/xcodegen-*/xcodegen/bin; do
+    if [ -d "$folder" ]; then export PATH="$PATH:$folder"; fi
+  done
+  command -v xcodegen >/dev/null 2>&1
+}
+
 check_mac() {
   step "Checking this Mac"
   [ "$(uname -s)" = "Darwin" ] \
@@ -110,7 +153,7 @@ check_mac() {
   command -v python3 >/dev/null 2>&1 \
     || stop "the Xcode command line tools are missing." "Run: xcode-select --install"
   # One list with everything, so the owner does not meet the gaps one by one.
-  local version sdk installed t
+  local version sdk
   if ! version="$(xcodebuild -version 2>/dev/null)"; then
     lacks "Xcode (free, from the App Store; open it once after installing)" \
           "sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"
@@ -125,24 +168,15 @@ check_mac() {
       [ -n "$sdk" ] || lacks "Xcode's iOS platform" "xcodebuild -downloadPlatform iOS"
     fi
   fi
-  if [ "$mode" != start ]; then
-    command -v xcodegen >/dev/null 2>&1 \
-      || lacks "xcodegen (Homebrew, from https://brew.sh, installs it)" "brew install xcodegen"
-    if ! command -v rustup >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; then
-      lacks "Rust" "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh    (then open a new Terminal window)"
-    else
-      # Inside core/: its rust-toolchain.toml decides which toolchain the targets belong to.
-      installed="$(cd "$shell/../core" && rustup target list --installed 2>/dev/null || true)"
-      for t in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin; do
-        grep -qx "$t" <<<"$installed" || lacks "the Rust target $t" "(cd core && rustup target add $t)"
-      done
-    fi
+  if [ "$mode" != start ] && { ! command -v rustup >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; }; then
+    lacks "Rust, the language of Jarvis's core (free)" "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"
   fi
   if [ -n "$missing" ]; then
-    blocked "this Mac is not ready. Missing:$missing" "Run the commands in the list, from the top, in the folder of the repository."
+    blocked "this Mac is not ready. Missing:$missing" "Paste the commands in the list into the Terminal, from the top."
   else
     say "${version%%$'\n'*}: ready."
   fi
+  if [ "$mode" != start ]; then get_tools; fi
 }
 
 # ---------------------------------------------------------------- 2. the iPhone
@@ -223,9 +257,11 @@ $(printf '%s\n' "$found" | sed 's/^/  /')" "Say which one: $me --team TEAM (the 
     else
       # The project, for the owner to choose the team in: Xcode then makes the certificate.
       quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
+      quietly open open "$shell/Jarvis.xcodeproj" || true
       stop "Xcode has not signed anything on this Mac yet, so it is not known who signs." \
-           "1. Xcode > Settings > Accounts: press + and add your Apple ID (a free one is enough).
-            2. Open Shell/Jarvis.xcodeproj, choose Jarvis under Targets > Signing & Capabilities, and pick your name under Team."
+           "Xcode opens now with the project (if not: open $(typed "$shell/Jarvis.xcodeproj")).
+            1. Xcode > Settings > Accounts: press + and add the Apple ID that signs (a free one is enough).
+            2. Click Jarvis at the top of the list on the left, then Jarvis under Targets, then Signing & Capabilities, and pick your name under Team."
     fi
   fi
   if [ -z "$bundle_id" ]; then bundle_id="$remembered_id"; fi
@@ -247,6 +283,24 @@ $(printf '%s\n' "$found" | sed 's/^/  /')" "Say which one: $me --team TEAM (the 
 
 runner_id() { printf '%s.runner.xctrunner' "$bundle_id"; }
 
+locked_words='could not be, unlocked|device (is|was) locked|passcode protected|DeviceLocked'
+poll=3
+# How long a locked iPhone is waited for: the owner went away while the first build ran.
+unlock_wait=1800
+
+# on_iphone NAME WHAT COMMAND...: a step on the iPhone; what goes wrong is explained, except that
+# a locked iPhone is waited for. An iPhone locks itself long before a first build is done.
+on_iphone() {
+  local name="$1" what="$2" waited=0
+  shift 2
+  until quietly "$name" "$@"; do
+    if ! grep -qiE "$locked_words" "$logs/$name.log" || [ "$waited" -ge "$unlock_wait" ]; then explain "$logs/$name.log" "$what"; fi
+    if [ "$waited" -eq 0 ]; then say "The iPhone is locked. Unlock it and leave it unlocked; this goes on by itself."; fi
+    sleep "$poll"
+    waited=$((waited + poll))
+  done
+}
+
 # ---------------------------------------------------------------- failures this script knows
 # explain LOG WHAT: finds the known cause in the log and stops with it; otherwise it stops with
 # WHAT and the last errors of the log.
@@ -267,7 +321,7 @@ explain() {
          "With the iPhone online: Settings > General > VPN & Device Management > your Apple ID under \"Developer App\" > Trust. If you did that already: tap Verify App there; if this stays, Apple may have blocked the Apple ID for signing (docs/INSTALL.md)." "$log"
   elif matches 'developer mode( is)? (disabled|not enabled|off)|enable developer mode'; then
     stop "Developer Mode is off on the iPhone." "$developer_mode_steps" "$log"
-  elif matches 'could not be, unlocked|device (is|was) locked|passcode protected|DeviceLocked'; then
+  elif matches "$locked_words"; then
     stop "the iPhone is locked." "Unlock it and leave it unlocked until the script is done." "$log"
   elif matches 'maximum number of (installed )?apps|free development profiles has been reached|maximum number of apps for free'; then
     stop "a free Apple ID allows three of your own apps on an iPhone, and they are used up." \
@@ -290,13 +344,13 @@ explain() {
     stop "Xcode has no iOS platform for this iPhone." "Run: xcodebuild -downloadPlatform iOS" "$log"
   elif matches 'not available because it is|Unable to find a (device|destination)|(specified )?device (was )?not (found|connected)|No such device'; then
     stop "the iPhone went away or is not ready yet." "Connect it with a cable, unlock it, and wait until Xcode > Window > Devices and Simulators shows it without a message." "$log"
-  elif matches 'could not (connect|be reached)|network connection was lost|appears to be offline|timed out.*apple\.com'; then
+  elif matches 'could not (connect|be reached|download)|network connection was lost|appears to be offline|timed out.*apple\.com'; then
     stop "Apple's servers could not be reached." "Check the internet connection of the Mac." "$log"
   fi
   errors="$(grep -E '(^|[[:space:]])(error|ERROR):' "$log" | sort -u | tail -n 12 || true)"
   [ -n "$errors" ] || errors="$(tail -n 12 "$log")"
   stop "$what
-$errors" "This one is not in the script's list. Look the message up in docs/INSTALL.md, or send the log and the output of Shell/scripts/device-facts.sh." "$log"
+$errors" "This one is not in the script's list. Send the log, and what $(typed "$here/device-facts.sh") prints." "$log"
 }
 
 # ---------------------------------------------------------------- 4. build
@@ -378,7 +432,7 @@ build() {
       return 0
     fi
     rm -f "$out/built"
-    say "The first time this takes a while. Logs: $logs"
+    say "The first time this takes a while. If macOS asks for your password for \"codesign\", enter the one of this Mac and choose Always Allow. Logs: $logs"
   fi
   if [ "$mode" = refresh ]; then
     # Xcode keeps using the profile it has until that one runs out. With it out of the way it
@@ -407,8 +461,7 @@ install_apps() {
   local name package
   for name in Jarvis JarvisRunner; do
     if [ "$name" = Jarvis ]; then package="$app"; else package="$runner"; fi
-    quietly "install-$name" xcrun devicectl device install app --device "$udid" "$package" \
-      || explain "$logs/install-$name.log" "$name could not be installed."
+    on_iphone "install-$name" "$name could not be installed." xcrun devicectl device install app --device "$udid" "$package"
     if [ "$dry_run" -eq 0 ]; then say "$name is installed."; fi
   done
 }
@@ -442,7 +495,6 @@ start_through_xcode() {
 # How long the runner may take to open Jarvis. The system gives a test runner 30 seconds to
 # leave the front; the owner has to find and enter a passcode in the same time; Jarvis starts.
 start_wait=120
-poll=3
 
 start_runner() {
   step "Starting the runner"
@@ -456,8 +508,7 @@ start_runner() {
   local before="" now="" running="" seen=0 waited=0 alive=0
   if list_processes; then before="$(pid Jarvis.app/Jarvis)"; fi
   say "If the iPhone asks for your passcode, enter it: it allows the runner to see the screen and tap for Jarvis."
-  quietly launch xcrun devicectl device process launch --device "$udid" --terminate-existing "$(runner_id)" \
-    || explain "$logs/launch.log" "The runner could not be started."
+  on_iphone launch "The runner could not be started." xcrun devicectl device process launch --device "$udid" --terminate-existing "$(runner_id)"
   # The runner's first act is to open Jarvis, so a new Jarvis process shows that it works. A
   # Jarvis that was open already stays as it is; then a runner that is still there after
   # start_wait shows it: iOS ends one that does not get through its start much sooner.
@@ -492,7 +543,7 @@ finish() {
   [ "$finished" -eq 0 ] || return 0
   finished=1
   step "Jarvis is on $device_name"
-  say "On the iPhone, in Jarvis: Apps > Connections must say \"Runner: Connected\". Leave JarvisRunner-Runner open in the background; holding both volume buttons stops it at any time."
+  say "On the iPhone, in Jarvis: Apps, then down to Connections. Runner must say \"Connected\"; under Model, choose one. Leave JarvisRunner-Runner open in the background. Holding both volume buttons stops it at any time."
   local ends=""
   [ ! -d "$app" ] || ends="$(read_mac expiry "$app" 2>/dev/null || true)"
   if [ -n "$ends" ]; then
