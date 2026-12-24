@@ -1,55 +1,59 @@
 import SwiftUI
+import UIKit
+import JarvisKit
 
 /// Every colour, radius, size and duration the views use. Quiet graphite UI: colour only
 /// means state, and the one accent ("tally") appears only while Jarvis is acting.
-/// Views use these tokens only, never literals.
+/// Views use these tokens only, never literals. The colours' values, and the test of their
+/// contrast, are in JarvisKit (`Palette`).
 enum Theme {
     // MARK: Surfaces
-    static let ground = Color(hex: 0x0E0E0F)
-    static let surface = Color(hex: 0x18181A)
-    static let raised = Color(hex: 0x1D1D20)
-    static let raisedHigh = Color(hex: 0x242427)
-    static let sheet = Color(hex: 0x1C1C1F)
-    static let well = Color(hex: 0x131315)
+    static let ground = Color(Palette.ground)
+    static let surface = Color(Palette.surface)
+    static let raised = Color(Palette.raised)
+    static let raisedHigh = Color(Palette.raisedHigh)
+    static let sheet = Color(Palette.sheet)
+    static let well = Color(Palette.well)
 
     // MARK: Text
-    static let textPrimary = Color(hex: 0xFAFAFA)
-    static let textSecondary = Color(hex: 0xA6A6A6)
-    static let textTertiary = Color(hex: 0x8F8F8F)
-    static let textSoft = Color(hex: 0xC9C9C9)
-    /// A way or option that is not available (the Apps screen's unlit icons).
-    static let textUnavailable = Color(hex: 0x4A4A4E)
+    static let textPrimary = Color(Palette.textPrimary)
+    static let textSecondary = Color(Palette.textSecondary)
+    static let textTertiary = Color(Palette.textTertiary)
+    static let textSoft = Color(Palette.textSoft)
+    /// The icon of a way or option that is not available. Never for text.
+    static let textUnavailable = Color(Palette.textUnavailable)
 
     // MARK: State
     /// Acting (the only accent).
-    static let tally = Color(hex: 0xFF7A1A)
+    static let tally = Color(Palette.tally)
     /// Needs you / warning.
-    static let warning = Color(hex: 0xFFCE2F)
-    static let warningFill = Color(hex: 0xFFCE2F).opacity(0.12)
+    static let warning = Color(Palette.warning)
+    static let warningFill = Color(Palette.warningFill)
     /// Blocked / error.
-    static let error = Color(hex: 0xFF705D)
-    static let errorText = Color(hex: 0xFF8E7E)
-    static let errorFill = Color(hex: 0xFF705D).opacity(0.14)
+    static let error = Color(Palette.error)
+    static let errorText = Color(Palette.errorText)
+    static let errorFill = Color(Palette.errorFill)
     /// Connected / success.
-    static let connected = Color(hex: 0x7BC862)
+    static let connected = Color(Palette.connected)
 
     // MARK: Controls
-    static let primaryFill = Color(hex: 0xFAFAFA)
-    static let primaryText = Color(hex: 0x0E0E0F)
-    static let secondaryFill = Color(hex: 0x1F1F22)
-    static let secondaryFillPressed = Color(hex: 0x2A2A2E)
+    static let primaryFill = Color(Palette.textPrimary)
+    static let primaryText = Color(Palette.textOnFill)
+    static let secondaryFill = Color(Palette.secondaryFill)
+    static let secondaryFillPressed = Color(Palette.secondaryFillPressed)
 
     // MARK: Bezel (1 px inner stroke; no shadows, gradients or blur on cards)
-    static let bezel = Color.white.opacity(0.08)
-    static let controlBezel = Color.white.opacity(0.10)
-    static let selectedRing = Color(hex: 0xFAFAFA)
+    static let bezel = Color(Palette.bezel)
+    static let controlBezel = Color(Palette.controlBezel)
+    static let fieldBezel = Color(Palette.fieldBezel)
     static let bezelWidth: CGFloat = 1
-    static let selectedRingWidth: CGFloat = 1.5
 
     // MARK: Radii (continuous corners)
     static let radiusInner: CGFloat = 6
     static let radiusSmallTile: CGFloat = 7
     static let radiusField: CGFloat = 14
+    /// Chips: round ends up to 36 pt of height, a rounded box when large text makes them taller.
+    static let radiusChip: CGFloat = 18
     static let radiusElement: CGFloat = 10
     static let radiusButton: CGFloat = 16
     static let radiusCard: CGFloat = 20
@@ -71,30 +75,47 @@ enum Theme {
     static let filterHeight: CGFloat = 36
     static let dot: CGFloat = 8
 
-    // MARK: Icon size roles (Astryx iconography)
+    // MARK: Icon size roles (Astryx iconography), at the normal text size
     static let iconCompact: CGFloat = 12
     static let iconStandard: CGFloat = 16
     static let iconProminent: CGFloat = 20
     static let iconDisplay: CGFloat = 24
+    /// Icons grow with the text up to this factor: a 16 pt icon then still fits its 32 pt tile.
+    static let iconGrowth: CGFloat = 1.75
 
     // MARK: Type
-    static let largeTitle = Font.system(size: 34, weight: .semibold)
+    // Text styles, never fixed sizes, so all text follows the size the owner chose in Settings.
+    // The numbers are the sizes at the normal setting.
+    /// 34 pt
+    static let largeTitle = Font.system(.largeTitle, weight: .semibold)
     static let largeTitleTracking: CGFloat = -0.85 // -0.025 em at 34 pt
-    static let runTitle = Font.system(size: 28, weight: .semibold)
+    /// 28 pt
+    static let runTitle = Font.system(.title, weight: .semibold)
     static let runTitleTracking: CGFloat = -0.7
-    static let question = Font.system(size: 26, weight: .semibold)
-    static let rowTitle = Font.system(size: 16, weight: .semibold)
-    static let body = Font.system(size: 15)
-    static let meta = Font.system(size: 13)
-    static let tab = Font.system(size: 11, weight: .semibold)
-    static let mono = Font.system(size: 12).monospaced()
-    static let monoSmall = Font.system(size: 11).monospaced()
-    static let sectionLabel = Font.system(size: 13, weight: .semibold)
-    static let skillTitle = Font.system(size: 17, weight: .semibold)
-    static let detailTitle = Font.system(size: 30, weight: .semibold)
+    /// 28 pt
+    static let detailTitle = Font.system(.title, weight: .semibold)
     static let detailTitleTracking: CGFloat = -0.6
-    static let filter = Font.system(size: 14, weight: .semibold)
-    static let awayStatus = Font.system(size: 13, weight: .medium)
+    /// 22 pt
+    static let question = Font.system(.title2, weight: .semibold)
+    /// 17 pt
+    static let skillTitle = Font.system(.headline)
+    /// 16 pt
+    static let rowTitle = Font.system(.callout, weight: .semibold)
+    /// 16 pt: what the owner types
+    static let field = Font.system(.callout)
+    /// 15 pt
+    static let body = Font.system(.subheadline)
+    /// 13 pt
+    static let meta = Font.system(.footnote)
+    static let sectionLabel = Font.system(.footnote, weight: .semibold)
+    /// 12 pt
+    static let mono = Font.system(.caption, design: .monospaced)
+    /// 11 pt
+    static let monoSmall = Font.system(.caption2, design: .monospaced)
+    /// 28 pt: the six numbers to compare on two devices
+    static let checkNumbers = Font.system(.title, design: .monospaced, weight: .semibold)
+    /// 20 pt: the pairing code
+    static let pairingCode = Font.system(.title3, design: .monospaced, weight: .semibold)
 
     // MARK: Live view (the phone-shaped viewer and its cursor)
     static let viewerMaxHeight: CGFloat = 440
@@ -102,6 +123,7 @@ enum Theme {
     static let viewerOuterRadius: CGFloat = 30
     static let viewerScreenRadius: CGFloat = 23
     static let cursorHeight: CGFloat = 22
+    /// Fixed sizes: these two are part of a drawing of a phone, smaller than the phone it shows.
     static let cursorTagFont = Font.system(size: 11, weight: .semibold)
     static let wireframeLabelMax: CGFloat = 10
     static let rippleStart: CGFloat = 14
@@ -111,6 +133,10 @@ enum Theme {
     /// The approval sheet's picture of the screen at most this tall (it shrinks first on a
     /// small sheet).
     static let approvalPreviewMaxHeight: CGFloat = 300
+    /// Below this the outlined control can no longer be made out: the sheet grows instead.
+    static let approvalPreviewMinHeight: CGFloat = 120
+    /// Its height in a sheet whose question scrolls.
+    static let approvalPreviewScrollingHeight: CGFloat = 220
 
     // MARK: Motion (ease-out; Reduce Motion disables movement)
     static let fast = Animation.easeOut(duration: 0.125)
@@ -118,15 +144,29 @@ enum Theme {
     static let pulsePeriod: Double = 1.4
 }
 
+/// `withAnimation`, without the movement when the owner turned on Reduce Motion.
+@MainActor
+func withMotion(_ animation: Animation, _ change: () -> Void) {
+    if UIAccessibility.isReduceMotionEnabled { change() } else { withAnimation(animation, change) }
+}
+
 extension Color {
-    /// A colour from 0xRRGGBB (sRGB).
-    init(hex: UInt32) {
+    /// A palette colour that turns to its stronger form while Increase Contrast is on.
+    init(_ color: PaletteColor) {
+        let normal = UIColor(hex: color.hex, alpha: color.opacity)
+        let strong = UIColor(hex: color.strongHex, alpha: color.strongOpacity)
+        self.init(uiColor: UIColor { $0.accessibilityContrast == .high ? strong : normal })
+    }
+}
+
+private extension UIColor {
+    /// 0xRRGGBB, sRGB.
+    convenience init(hex: UInt32, alpha: Double) {
         self.init(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: 1
+            red: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: CGFloat(alpha)
         )
     }
 }

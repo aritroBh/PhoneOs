@@ -73,7 +73,7 @@ enum GalleryScreens {
     static let apps: [GalleryScreen] = [
         .start("apps", pages: true, .tab("Apps"), .wait("apps.title")),
         .start("apps-details", .tab("Apps"), .tap("apps.row.com.apple.MobileSMS"), .wait("apps.trust.com.apple.MobileSMS")),
-        .then("apps-denied", .tap("apps.row.com.apple.Passbook"), .wait("apps.trust.com.apple.Passbook")),
+        .then("apps-denied", .tap("apps.row.com.apple.Passbook"), .wait("apps.waysDetail.com.apple.Passbook")),
         .start("apps-endpoints", .tab("Apps"), .tap("apps.endpointsToggle"), .wait("apps.modelName")),
     ]
 

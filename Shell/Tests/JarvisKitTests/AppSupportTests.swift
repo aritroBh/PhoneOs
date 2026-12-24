@@ -324,7 +324,9 @@ struct CoordinatorTests {
         for e in replayEvents.withLock({ $0 }) { replayed.apply(e) }
         #expect(replayed.steps.count == 2)
         #expect(replayed.steps.allSatisfy { $0.source == .replay })
-        #expect(replayed.steps.first?.label == "Tap [1]")
+        // Was "Tap [1]": a learned step names its control by its position in a list the owner
+        // never sees.
+        #expect(replayed.steps.first?.label == "Tap the learned control")
     }
 
     @Test("needs-you while a confirmation waits; cancelling the run stops it")

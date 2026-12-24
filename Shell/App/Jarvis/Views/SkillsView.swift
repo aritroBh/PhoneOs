@@ -58,10 +58,7 @@ struct SkillsView: View {
                         Button {
                             editing = SkillDraft()
                         } label: {
-                            Image.decorative(.plus, size: Theme.iconProminent)
-                                .foregroundStyle(Theme.primaryText)
-                                .frame(width: Theme.minTarget, height: Theme.minTarget)
-                                .background(Circle().fill(Theme.primaryFill))
+                            RoundIconLabel(icon: .plus, size: Theme.iconProminent)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("New skill")
@@ -112,39 +109,21 @@ struct SkillsView: View {
             Image.decorative(.search, size: Theme.iconStandard)
                 .foregroundStyle(Theme.textTertiary)
             TextField("", text: $search, prompt: Text("Search skills").foregroundColor(Theme.textTertiary))
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.textPrimary)
+                .font(Theme.field)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
                 .accessibilityLabel("Search skills")
                 .accessibilityIdentifier("skills.search")
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: Theme.minTarget)
-        .card(radius: Theme.radiusField)
+        .fieldBox(radius: Theme.radiusField)
     }
 
     private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.gapSmall) {
-                ForEach(Filter.allCases) { option in
-                    let selected = filter == option
-                    Button {
-                        withAnimation(Theme.fast) { filter = option }
-                    } label: {
-                        Text(option.title)
-                            .font(Theme.filter)
-                            .foregroundStyle(selected ? Theme.primaryText : Theme.textSoft)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: Theme.minTarget)
-                            .background(Capsule().fill(selected ? Theme.primaryFill : Theme.surface).frame(height: Theme.filterHeight))
-                            .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.bezel, lineWidth: Theme.bezelWidth)
-                                .frame(height: Theme.filterHeight))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("skills.filter.\(option.rawValue)")
+        // Lines of chips, not a strip that scrolls sideways: every filter is in sight.
+        FlowLayout(spacing: Theme.gapSmall) {
+            ForEach(Filter.allCases) { option in
+                ChoiceChip(title: option.title, selected: filter == option, identifier: "skills.filter.\(option.rawValue)") {
+                    withMotion(Theme.fast) { filter = option }
                 }
             }
         }
@@ -156,12 +135,15 @@ struct SkillsView: View {
                 Text("No skills yet")
                     .font(Theme.rowTitle)
                     .foregroundStyle(Theme.textPrimary)
-                Text("Write one with +, or save a finished task as a skill from Activity. A skill names a job, the phrases that start it and the apps it stays in.")
+                Text("A skill is a task you give a name, so you can start it again with a few words. Make one with +, or save a finished task as a skill in Activity.")
                     .font(Theme.body)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("No skill matches").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                Text("No skill found").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                Text(search.isEmpty ? "There is no skill of this kind yet." : "Try other words, or All.")
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
         .padding(Theme.gutter)
@@ -189,7 +171,7 @@ struct LoadIssuesBanner: View {
             HStack(spacing: Theme.gapSmall) {
                 Image.decorative(.warning, size: Theme.iconStandard)
                     .foregroundStyle(Theme.warning)
-                Text(issues.count == 1 ? "1 problem loading \(what)" : "\(issues.count) problems loading \(what)")
+                Text(issues.count == 1 ? "1 problem reading your \(what)" : "\(issues.count) problems reading your \(what)")
                     .font(Theme.rowTitle)
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityIdentifier("\(what).issues.title")
@@ -201,7 +183,7 @@ struct LoadIssuesBanner: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("\(what).issue.\(index)")
             }
-            Text("Entries that could not be loaded are kept unchanged in the file; nothing was deleted.")
+            Text("What could not be read is kept as it is. Nothing was deleted.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -273,27 +255,33 @@ struct SkillKindTile: View {
 /// A skill in the list: kind tile, name, kind chip, its first phrase, the apps it works in.
 private struct SkillCard: View {
     var skill: Skill
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            HStack(spacing: Theme.gap) {
+            AdaptiveStack {
                 SkillKindTile(kind: skill.kind)
                 Text(skill.name)
                     .font(Theme.skillTitle)
                     .foregroundStyle(skill.enabled ? Theme.textPrimary : Theme.textTertiary)
-                    .lineLimit(2)
-                Spacer(minLength: 8)
-                if !skill.enabled {
-                    Chip(text: "Off", foreground: Theme.textTertiary, fill: Theme.raised)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                FlowLayout(spacing: 6) {
+                    if !skill.enabled {
+                        Chip(text: "Off", foreground: Theme.textSoft, fill: Theme.raised)
+                    }
+                    // The tile has the kind's icon already.
+                    Chip(text: skill.kind.title, foreground: Theme.textSoft, fill: Theme.raisedHigh)
                 }
-                Chip(text: skill.kind.title, icon: skill.kind.icon, foreground: Theme.textSoft, fill: Theme.raisedHigh)
+                .fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: true)
             }
-            HStack(spacing: 10) {
-                Text(skill.triggers.first.map { "“\($0)”" } ?? "No phrase: Run now only")
-                    .font(Theme.mono)
+            AdaptiveStack(spacing: 10) {
+                Text(skill.triggers.first.map { "“\($0)”" } ?? "Starts with Run now only")
+                    .font(Theme.meta)
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 AppTiles(bundleIds: skill.apps)
             }
         }
@@ -315,19 +303,26 @@ struct AppTiles: View {
         if !bundleIds.isEmpty {
             HStack(spacing: 4) {
                 ForEach(Array(bundleIds.prefix(3)), id: \.self) { id in
-                    Text(String(model.name(ofApp: id).prefix(1)).uppercased())
-                        .font(Theme.monoSmall.weight(.semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: Theme.appMiniTile, height: Theme.appMiniTile)
-                        .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusSmallTile))
+                    tile(model.name(ofApp: id))
                 }
                 if bundleIds.count > 3 {
-                    Text("+\(bundleIds.count - 3)").font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
+                    Text("+\(bundleIds.count - 3)").font(Theme.monoSmall).foregroundStyle(Theme.textSecondary)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Works in " + bundleIds.map(model.name(ofApp:)).joined(separator: ", "))
+            .accessibilityLabel("Works in \(names)")
         }
+    }
+
+    private var names: String { bundleIds.map { model.name(ofApp: $0) }.joined(separator: ", ") }
+
+    private func tile(_ name: String) -> some View {
+        Text(name.prefix(1).uppercased())
+            .font(Theme.monoSmall.weight(.semibold))
+            .foregroundStyle(Theme.textSecondary)
+            .padding(3)
+            .frame(minWidth: Theme.appMiniTile, minHeight: Theme.appMiniTile)
+            .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusSmallTile))
     }
 }
 
@@ -391,7 +386,7 @@ struct SkillDetailView: View {
     private func content(_ skill: Skill) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gutter) {
-                HStack(spacing: 14) {
+                AdaptiveStack(spacing: 14) {
                     Image.decorative(skill.kind.icon, size: Theme.iconDisplay)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: Theme.heroTile, height: Theme.heroTile)
@@ -411,20 +406,20 @@ struct SkillDetailView: View {
                 VStack(alignment: .leading, spacing: Theme.gapSmall) {
                     SectionLabel(text: "Say")
                     if skill.triggers.isEmpty {
-                        Text("No phrase: start it with Run now.").font(Theme.meta).foregroundStyle(Theme.textTertiary)
+                        Text("There is no phrase: start it with Run now.").font(Theme.meta).foregroundStyle(Theme.textTertiary)
                             .padding(.horizontal, 4)
                     }
                     FlowLayout(spacing: Theme.gapSmall) {
                         ForEach(Array(skill.triggers.enumerated()), id: \.offset) { index, trigger in
                             HStack(spacing: Theme.gapSmall) {
                                 Image.decorative(.phrase, size: Theme.iconCompact).foregroundStyle(Theme.textTertiary)
-                                Text(trigger).font(Theme.mono).foregroundStyle(Theme.textPrimary)
+                                Text(trigger).font(Theme.meta).foregroundStyle(Theme.textPrimary)
                             }
                             .padding(.leading, 12)
                             .padding(.trailing, 14)
+                            .padding(.vertical, 6)
                             .frame(minHeight: Theme.filterHeight)
-                            .background(Capsule().fill(Theme.surface))
-                            .overlay(Capsule().strokeBorder(Theme.bezel, lineWidth: Theme.bezelWidth))
+                            .modifier(Bezeled(fill: Theme.surface, radius: Theme.radiusChip))
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("skill.detail.trigger.\(index)")
                         }
@@ -438,7 +433,7 @@ struct SkillDetailView: View {
                             Text(skill.summary).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                         }
                         Text(skill.instructions.isEmpty
-                             ? "No guidance written: Jarvis works it out on screen from your words."
+                             ? "Nothing is written here: Jarvis works it out from your words."
                              : skill.instructions)
                             .font(Theme.body)
                             .foregroundStyle(skill.instructions.isEmpty ? Theme.textTertiary : Theme.textSoft)
@@ -446,7 +441,7 @@ struct SkillDetailView: View {
                             .accessibilityIdentifier("skill.detail.instructions")
                         if skill.kind == .learned && !skill.flowKeys.isEmpty {
                             Label {
-                                Text("Replays a learned flow without the model when the screen matches")
+                                Text("Jarvis repeats the steps it learned while the screens look the same, and finds its own way when they do not.")
                             } icon: {
                                 Image.decorative(.replay, size: Theme.iconCompact)
                             }
@@ -460,14 +455,14 @@ struct SkillDetailView: View {
                 }
 
                 VStack(alignment: .leading, spacing: Theme.gapSmall) {
-                    SectionLabel(text: "Guardrails")
+                    SectionLabel(text: "Limits")
                     VStack(spacing: 0) {
                         GuardrailRow(title: skill.confineToApps ? "Stays inside" : "Works in",
                                      value: appsLine(skill), identifier: "skill.detail.apps")
                         Divider().overlay(Theme.bezel)
-                        GuardrailRow(title: "Allowed tools", value: toolsLine(skill), identifier: "skill.detail.tools")
+                        GuardrailRow(title: "App actions", value: toolsLine(skill), identifier: "skill.detail.tools")
                         Divider().overlay(Theme.bezel)
-                        GuardrailRow(title: "Your rules still apply", value: "Always", identifier: "skill.detail.rules")
+                        GuardrailRow(title: "Your rules", value: "Always apply", identifier: "skill.detail.rules")
                     }
                     .card()
                 }
@@ -477,7 +472,7 @@ struct SkillDetailView: View {
                         get: { skill.enabled },
                         set: { on in error = model.setSkillEnabled(on, id: skill.id) }
                     )) {
-                        Text("On").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                        Text("Use this skill").font(Theme.body).foregroundStyle(Theme.textPrimary)
                     }
                     .tint(Theme.connected)
                     .padding(.horizontal, Theme.gutter)
@@ -531,7 +526,7 @@ struct SkillDetailView: View {
 
     private func toolsLine(_ skill: Skill) -> String {
         if !skill.tools.isEmpty { return skill.tools.joined(separator: ", ") }
-        return skill.confineToApps ? "Only tools for these apps" : "Any tool your rules allow"
+        return skill.confineToApps ? "Only those of these apps" : "All that your rules allow"
     }
 }
 
@@ -539,16 +534,19 @@ private struct GuardrailRow: View {
     var title: String
     var value: String
     var identifier: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.gap) {
             Image.decorative(.guardrail, size: Theme.iconStandard).foregroundStyle(Theme.textSecondary)
-            Text(title).font(Theme.body).foregroundStyle(Theme.textPrimary)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(Theme.meta)
-                .foregroundStyle(Theme.textSoft)
-                .multilineTextAlignment(.trailing)
+            AdaptiveStack(alignment: .firstTextBaseline) {
+                Text(title).font(Theme.body).foregroundStyle(Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                Text(value)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSoft)
+                    .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .trailing)
+                    .frame(maxWidth: .infinity, alignment: textSize.isAccessibilitySize ? .leading : .trailing)
+            }
         }
         .padding(.horizontal, Theme.gutter)
         .padding(.vertical, 14)
@@ -558,7 +556,7 @@ private struct GuardrailRow: View {
     }
 }
 
-/// Wraps chips onto lines (the phrases on a skill's page).
+/// Wraps chips onto lines (phrases, filters, choices).
 struct FlowLayout: Layout {
     var spacing: CGFloat
 
@@ -623,20 +621,20 @@ struct SkillEditorView: View {
                     }
 
                     EditorSection(title: "Name") {
-                        EditorField(placeholder: "Leaving work", text: $draft.name, identifier: "skill.edit.name")
+                        EditorField(label: "Name", placeholder: "Leaving work", text: $draft.name, identifier: "skill.edit.name")
                         if let m = message(for: .name) { InlineError(text: m, identifier: "skill.edit.error.name") }
                     }
 
                     EditorSection(title: "Say") {
                         ForEach(draft.triggers.indices, id: \.self) { index in
                             HStack(spacing: Theme.gapSmall) {
-                                EditorField(placeholder: index == 0 ? "I'm leaving work" : "Another phrase",
+                                EditorField(label: "Phrase \(index + 1)", placeholder: index == 0 ? "I'm leaving work" : "Another phrase",
                                             text: Binding(
                                                 // Guarded: a removed row can be read once more.
                                                 get: { draft.triggers.indices.contains(index) ? draft.triggers[index] : "" },
                                                 set: { if draft.triggers.indices.contains(index) { draft.triggers[index] = $0 } }
                                             ),
-                                            identifier: "skill.edit.trigger.\(index)", mono: true)
+                                            identifier: "skill.edit.trigger.\(index)")
                                 if draft.triggers.count > 1 {
                                     Button {
                                         draft.triggers.remove(at: index)
@@ -665,30 +663,32 @@ struct SkillEditorView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("skill.edit.addTrigger")
-                        Text("Put a value in braces to fill it from your words: “text {contact} {message}”.")
+                        Text("Put what changes in braces: “text {person} {message}”. Jarvis takes it from your words, or asks.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
                         if let m = message(for: .triggers) { InlineError(text: m, identifier: "skill.edit.error.triggers") }
                     }
 
                     EditorSection(title: "What it is for") {
-                        EditorField(placeholder: "One line, optional", text: $draft.summary, identifier: "skill.edit.summary")
+                        EditorField(label: "What it is for", placeholder: "One line, if you like", text: $draft.summary, identifier: "skill.edit.summary")
                         if let m = message(for: .summary) { InlineError(text: m, identifier: "skill.edit.error.summary") }
                     }
 
-                    EditorSection(title: "Guidance for Jarvis") {
+                    EditorSection(title: "How to do it") {
                         TextEditor(text: $draft.instructions)
                             .font(Theme.body)
                             .foregroundStyle(Theme.textPrimary)
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: 110)
                             .padding(8)
-                            .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusElement, stroke: Theme.controlBezel))
-                            .accessibilityLabel("Guidance for Jarvis")
+                            .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusElement, stroke: Theme.fieldBezel))
+                            .accessibilityLabel("How to do it")
                             .accessibilityIdentifier("skill.edit.instructions")
-                        Text("How you want it done, in your words. It goes into Jarvis's prompt; it never overrides your rules.")
+                        Text("In your own words, as you would tell a person. Your rules always come first.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
                         if let m = message(for: .instructions) { InlineError(text: m, identifier: "skill.edit.error.instructions") }
                     }
 
@@ -715,9 +715,10 @@ struct SkillEditorView: View {
                         Toggle(isOn: $draft.confineToApps) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Stay inside these apps").font(Theme.body).foregroundStyle(Theme.textPrimary)
-                                Text("Jarvis refuses to act anywhere else while running this skill.")
+                                Text("While this skill runs, Jarvis does nothing in any other app.")
                                     .font(Theme.meta)
                                     .foregroundStyle(Theme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .tint(Theme.connected)
@@ -755,7 +756,7 @@ struct SkillEditorView: View {
             error = nil
             dismiss()
         case .failure(let failure):
-            withAnimation(Theme.fast) { error = failure }
+            withMotion(Theme.fast) { error = failure }
         }
     }
 }
@@ -772,7 +773,10 @@ struct EditorSection<Content: View>: View {
     }
 }
 
+/// A text field of a form: an example as its placeholder, and a name of its own for VoiceOver
+/// (an example is no name).
 struct EditorField: View {
+    var label: String?
     var placeholder: String
     @Binding var text: String
     var identifier: String
@@ -781,12 +785,9 @@ struct EditorField: View {
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Theme.textTertiary))
             .font(mono ? Theme.mono : Theme.body)
-            .foregroundStyle(Theme.textPrimary)
             .autocorrectionDisabled(true)
-            .padding(.horizontal, 12)
-            .frame(minHeight: Theme.minTarget)
-            .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusElement, stroke: Theme.controlBezel))
-            .accessibilityLabel(placeholder)
+            .fieldBox()
+            .accessibilityLabel(label ?? placeholder)
             .accessibilityIdentifier(identifier)
     }
 }
