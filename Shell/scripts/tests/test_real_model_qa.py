@@ -122,6 +122,8 @@ def git(args):
     if "rev-parse" in args:
         script = read(os.path.join(os.environ["FAKE_ROOT"], "Shell/scripts/real-model-qa.sh"))
         print(re.search(r"^commit=(\w+)$", script, re.M).group(1))
+    if "log" in args:
+        print("commit 0123abc of a day")
 
 
 def cmake(args):
@@ -257,6 +259,7 @@ class RealModelScript(unittest.TestCase):
         self.assertEqual(len(self.calls("curl")), 2)
         self.run_script("prepare", "--part", "build", "--skip-bootstrap")
         self.assertIn("--build-only", self.calls("sim-qa")[0])
+        self.assertEqual(read(os.path.join(self.out, "tested.txt")), "commit 0123abc of a day\n")
         for service in ("contacts", "calendar", "reminders"):
             self.assertIn(f"xcrun simctl privacy {UDID} grant {service} {RUNNER}", self.calls("xcrun"))
         self.run_script("prepare", "--part", "measure")
