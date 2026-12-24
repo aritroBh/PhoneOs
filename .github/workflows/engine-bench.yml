@@ -1,0 +1,147 @@
+name: engine-bench
+
+# LiteRT-LM against llama.cpp on an Arm processor with the instructions the iPhone has (dotprod,
+# i8mm): what a step costs in processor seconds, and how many of Jarvis's scripted tasks a model
+# finishes. docs/ENGINE-CHOICE.md has the results. Starts only when its own files change;
+# tools/engine-bench/plan.json says what to run. The Arm machines are free for a public repository.
+on:
+  push:
+    paths:
+      - ".github/workflows/engine-bench.yml"
+      - "tools/engine-bench/*.py"
+      - "tools/engine-bench/*.sh"
+      - "tools/engine-bench/*.json"
+
+concurrency:
+  group: engine-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LLAMA_COMMIT: b3c478156041f545dc4f36a036e1a283ccac62b2
+  LITERT_LM_VERSION: 0.21.0
+
+jobs:
+  build:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: plan
+        run: echo "plan=$(jq -c . tools/engine-bench/plan.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: llama
+        with:
+          path: bin-llama
+          key: engine-bench-llama-${{ env.LLAMA_COMMIT }}-${{ hashFiles('tools/engine-bench/build-llama.sh') }}
+      - if: steps.llama.outputs.cache-hit != 'true'
+        run: tools/engine-bench/build-llama.sh "$LLAMA_COMMIT" bin-llama
+      - name: jarvis-sim
+        working-directory: core
+        run: |
+          rustup show
+          cargo build -q --release -p jarvis-sim --features http
+          mkdir -p ../bin && cp target/release/jarvis-sim ../bin/
+      - run: cp bin-llama/* bin/ && ls -l bin
+      - uses: actions/upload-artifact@v6
+        with:
+          name: engine-bench-bin
+          path: bin
+          retention-days: 7
+
+  speed:
+    needs: build
+    if: join(fromJSON(needs.build.outputs.plan).speed) != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.build.outputs.plan).speed }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: engine-bench-bin
+          path: bin
+      - run: |
+          chmod +x bin/*
+          lscpu | grep -E "Model name|^CPU\(s\)|MHz|Flags" | cut -c1-400
+          python3 -m venv venv && venv/bin/pip install -q "litert-lm-api==$LITERT_LM_VERSION"
+      - name: Models
+        run: |
+          python3 tools/engine-bench/fetch.py "${{ matrix.model }}" litert models
+          python3 tools/engine-bench/fetch.py "${{ matrix.model }}" llama models
+      - name: The same recorded steps on every engine and number of threads
+        run: BIN=$PWD/bin PYTHON=$PWD/venv/bin/python tools/engine-bench/run-speed.sh out "${{ matrix.model }}" models
+      - if: always()
+        run: python3 tools/engine-bench/report.py speed out | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-bench-speed-${{ matrix.model }}
+          path: |
+            out
+            !out/cache
+          retention-days: 30
+
+  tasks:
+    needs: build
+    if: join(fromJSON(needs.build.outputs.plan).tasks.*.model) != ''
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(needs.build.outputs.plan).tasks }}
+    name: tasks (${{ matrix.model }}, ${{ matrix.run }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: engine-bench-bin
+          path: bin
+      - run: |
+          chmod +x bin/*
+          lscpu | grep -E "Model name|^CPU\(s\)|MHz" | cut -c1-400
+          python3 -m venv venv && venv/bin/pip install -q "litert-lm-api==$LITERT_LM_VERSION"
+      # One engine after the other on the same machine. Unquoted: a list of arguments.
+      - name: LiteRT-LM
+        run: |
+          f=$(python3 tools/engine-bench/fetch.py "${{ matrix.model }}" litert models)
+          BIN=$PWD/bin PYTHON=$PWD/venv/bin/python tools/engine-bench/run-tasks.sh out "${{ matrix.model }}" litert "${{ matrix.run }}" "$f" -- ${{ matrix.arguments }}
+          rm -rf models out/cache
+      - name: llama.cpp
+        if: always()
+        run: |
+          f=$(python3 tools/engine-bench/fetch.py "${{ matrix.model }}" llama models)
+          BIN=$PWD/bin PYTHON=$PWD/venv/bin/python tools/engine-bench/run-tasks.sh out "${{ matrix.model }}" llama "${{ matrix.run }}" "$f" -- ${{ matrix.arguments }}
+      - if: always()
+        run: python3 tools/engine-bench/report.py tasks out | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-bench-tasks-${{ matrix.model }}-${{ matrix.run }}
+          path: |
+            out
+            !out/cache
+          retention-days: 30
+
+  report:
+    needs: tasks
+    if: always() && needs.tasks.result != 'skipped'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: engine-bench-tasks-*
+          path: all
+      - run: python3 tools/engine-bench/report.py tasks all | tee -a "$GITHUB_STEP_SUMMARY"

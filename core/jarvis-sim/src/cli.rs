@@ -1,4 +1,4 @@
-//! The `jarvis-sim` command line: `run`, `eval`, `apps`, `dump`.
+//! The `jarvis-sim` command line: `run`, `eval`, `apps`, `grammar`, `dump`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -32,6 +32,7 @@ USAGE
                  [--filter TEXT] [--json] [--strict] [--infer-ms MS]
   jarvis-sim bench [--sizes N,..] [--json PATH] [--check] ...   (see `jarvis-sim bench --help`)
   jarvis-sim apps
+  jarvis-sim grammar             the grammar (GBNF) of a reply, as the core sends it to a model
   jarvis-sim dump --app ID --screen NAME [--mode structured|runner-text] [--tokens N]
                  [--set app.path=JSON]...
 
@@ -576,6 +577,10 @@ pub fn main_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i
         Some("run") => cmd_run(&parsed, out),
         Some("eval") => cmd_eval(&parsed, out),
         Some("apps") => cmd_apps(out),
+        Some("grammar") => {
+            let _ = write!(out, "{}", jarvis_agent::action_gbnf());
+            Ok(0)
+        }
         Some("dump") => cmd_dump(&parsed, out),
         Some(other) => Err(format!("unknown command `{other}`")),
         None => Ok(0),
