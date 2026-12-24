@@ -157,59 +157,86 @@ public final class RemoteAuditLog: Sendable {
 public enum RemoteAuditText {
     public static func describe(_ event: AuditEvent, wallTime: (UInt64) -> Date = { Date(timeIntervalSince1970: Double($0) / 1_000) }) -> (text: String, warning: Bool) {
         switch event {
-        case .pairingExpired: ("A pairing code expired unused", false)
+        case .pairingExpired: ("A pairing code ran out before it was used", false)
         case .paired(let name): ("Paired \u{201C}\(name)\u{201D}", false)
         case .pairingAbandoned: ("Pairing was cancelled", false)
         case .connected: ("Connected", false)
         case .closed(let reason): ("Disconnected: \(describe(reason))", reason != .peerClosed && reason != .idleTimeout)
         case .connectionRefused(let reason): ("Connection refused: \(describe(reason))", true)
         case .handshakeFailed(let failures):
-            ("A connection failed to authenticate (\(failures) failed \(failures == 1 ? "attempt" : "attempts"))", true)
+            ("A connection was refused: wrong key or code (\(failures) \(failures == 1 ? "try" : "tries"))", true)
         case .preAuthSuppressed(let count, _):
-            ("\(count) more failed connection \(count == 1 ? "attempt" : "attempts") (merged)", true)
+            ("\(count) more failed \(count == 1 ? "try" : "tries") to connect", true)
         case .lockedOut(let untilMs):
-            ("Too many failed attempts: locked until \(wallTime(untilMs).formatted(date: .omitted, time: .standard))", true)
-        case .accepted(let request, let detail):
-            if let text = liveView(accepted: request, detail: detail) { (text, false) }
-            else { ("Accepted \(request)" + (detail.map { ": \($0)" } ?? ""), false) }
-        case .denied(let request, let reason):
-            if liveViewRequests.contains(request) { ("Refused to show the screen layout: \(describe(reason))", true) }
-            else { ("Refused \(request): \(describe(reason))", true) }
-        case .rejected(let request, let code): ("Rejected \(request ?? "a message"): \(describe(code))", true)
+            ("Too many failed tries: paused until \(wallTime(untilMs).formatted(date: .omitted, time: .standard))", true)
+        case .accepted(let request, let detail): (accepted(request, detail: detail), false)
+        case .denied(let request, let reason): ("Refused \(wish(request)): \(describe(reason))", true)
+        case .rejected(let request, let code): ((request.map { "Refused \(wish($0))" } ?? "Ignored a message") + ": \(describe(code))", true)
         case .revoked: ("Removed", false)
-        case .permissionsChanged(let p): ("Permissions: \(describe(p))", false)
+        case .permissionsChanged(let p): ("Allowed: \(describe(p))", false)
         case .deviceConfirmed: ("Confirmed on this phone", false)
         case .pendingExpired: ("Removed: not confirmed within 10 minutes", true)
         }
     }
 
-    /// The Live view stream's requests (`start_watching`, `stop_watching`, `viewer_resync`).
-    static let liveViewRequests: Set<String> = ["start_watching", "stop_watching", "viewer_resync"]
-
-    /// Words for the Live view stream's accepted requests and the permission's changes;
-    /// `nil` for anything else.
-    static func liveView(accepted request: String, detail: String?) -> String? {
+    /// What a request the phone accepted did: "Started a task: turn off Wi-Fi". `request` is
+    /// the core's name for it (`ClientMessage::name`, `ViewerRequest::name`); one that is not
+    /// known here keeps that name.
+    static func accepted(_ request: String, detail: String?) -> String {
+        let done: String
         switch request {
+        case "hello": done = "Connected"
+        case "start_task": done = "Started a task"
+        case "run_skill": done = "Started a skill"
+        case "run_workflow": done = "Started a workflow"
+        case "cancel": done = "Stopped the task"
+        case "decision":
+            // The detail is "request 7 approved": the number says nothing to the owner.
+            guard let detail else { return "Answered a question" }
+            return detail.hasSuffix("approved") ? "Approved a question" : "Declined a question"
+        case "subscribe": done = "Started following the task"
+        case "unsubscribe": done = "Stopped following the task"
+        case "list_skills": done = "Asked for the list of skills"
+        case "ping": done = "Checked the connection"
         case "start_watching": return "Started watching the screen layout"
+        case "viewer_resync": return "Asked for the screen layout again"
         case "stop_watching":
             return detail == "permission revoked"
                 ? "Stopped watching the screen layout: the permission was turned off"
                 : "Stopped watching the screen layout"
         case "watch_screen_permission":
             return "Watch the screen layout: \(detail == "on" ? "on" : "off")"
-        default: return nil
+        default: done = "Accepted \(request)"
+        }
+        return detail.map { "\(done): \($0)" } ?? done
+    }
+
+    /// What a request wanted, after "Refused": "to start a task".
+    static func wish(_ request: String) -> String {
+        switch request {
+        case "hello": "to connect"
+        case "start_task": "to start a task"
+        case "run_skill": "to run a skill"
+        case "run_workflow": "to run a workflow"
+        case "cancel": "to stop the task"
+        case "decision": "an answer to a question"
+        case "subscribe", "unsubscribe": "to show what Jarvis does"
+        case "list_skills": "to list the skills"
+        case "ping": "to check the connection"
+        case "start_watching", "stop_watching", "viewer_resync": "to show the screen layout"
+        default: request
         }
     }
 
     public static func describe(_ reason: CloseReason) -> String {
         switch reason {
-        case .authFailed: "authentication failed"
-        case .replayed: "a replayed message"
-        case .lockedOut: "locked out after failed attempts"
-        case .handshakeTimeout: "the handshake took too long"
-        case .idleTimeout: "idle"
+        case .authFailed: "wrong key or code"
+        case .replayed: "an old message came a second time"
+        case .lockedOut: "too many failed tries"
+        case .handshakeTimeout: "connecting took too long"
+        case .idleTimeout: "nothing happened for a while"
         case .tooManyConnections: "too many connections"
-        case .duplicateConnection: "connected again elsewhere"
+        case .duplicateConnection: "it connected again"
         case .tooLarge: "a message was too large"
         case .revoked: "the device was removed"
         case .tooManyDevices: "too many devices"
@@ -226,17 +253,17 @@ public enum RemoteAuditText {
         case .notRunning: "nothing is running"
         case .staleRequest: "the question had changed"
         case .notRemotelyApprovable: "this can only be approved on the phone"
-        case .unknownSkill: "not in the list remotes may run"
+        case .unknownSkill: "not in the list your devices may run"
         }
     }
 
     public static func describe(_ code: RemoteErrorCode) -> String {
         switch code {
-        case .malformed: "malformed"
-        case .unknownMessage: "unknown message"
-        case .rateLimited: "too many messages"
-        case .invalidRequest: "invalid request"
-        case .tooLarge: "too large"
+        case .malformed: "it could not be read"
+        case .unknownMessage: "this Jarvis does not know it"
+        case .rateLimited: "too many at once"
+        case .invalidRequest: "it was empty or too long"
+        case .tooLarge: "it was too large"
         }
     }
 
@@ -245,7 +272,7 @@ public enum RemoteAuditText {
         if p.startTasks { on.append("start and stop tasks") }
         if p.seeProgress { on.append("see progress") }
         if p.seeScreenText { on.append("see what Jarvis sees") }
-        if p.approve { on.append("approve") }
+        if p.approve { on.append("approve for you") }
         return on.isEmpty ? "nothing" : on.joined(separator: ", ")
     }
 }

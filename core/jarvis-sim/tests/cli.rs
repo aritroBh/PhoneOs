@@ -29,14 +29,6 @@ fn tmp(name: &str) -> PathBuf {
     dir.join(name)
 }
 
-/// Tools outside Rust read the reply grammar from here: it is the core's own text.
-#[test]
-fn grammar_prints_what_the_core_sends() {
-    let (code, out, _) = cli(&["grammar"]);
-    assert_eq!(code, 0);
-    assert_eq!(out, jarvis_agent::action_gbnf());
-}
-
 #[test]
 fn apps_lists_every_app_with_its_screens_and_alerts() {
     let (code, out, _) = cli(&["apps"]);

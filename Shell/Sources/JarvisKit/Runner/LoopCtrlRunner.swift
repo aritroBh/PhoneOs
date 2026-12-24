@@ -276,7 +276,7 @@ public final class LoopCtrlRunner: PhoneRunner {
 
     public func perform(_ command: RunnerCommand) async throws -> RunnerResult {
         let (method, params, extra) = Self.request(for: command, launch: configuration.launchStrategy)
-        switch try await client.call(method, params, extraTimeout: extra) {
+        switch try await client.call(method, params, extraTimeout: extra, isCommand: true) {
         case .result:
             // Success is a result dictionary (usually with `message`) [source].
             return RunnerResult(ok: true, error: nil)

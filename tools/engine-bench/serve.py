@@ -1,21 +1,24 @@
 """Serves one local model to jarvis-sim (POST /v1/chat/completions) with one of two engines, and
-writes what every step cost. Both engines get the same prompt text, the same constraint (Jarvis's
-own reply grammar) and the same way of keeping the system prompt: it is evaluated once, and every
+writes what every step cost. Both engines get the same prompt text, the same constraint (the
+GBNF grammar the core sends) and the same way of keeping the system prompt: it is evaluated once, and every
 step starts from that state and evaluates the user part only, as the app does.
 
-  serve.py --engine litert --model FILE.litertlm --grammar FILE.gbnf --log steps.jsonl
-  serve.py --engine llama --llama-server PATH --model FILE.gguf --grammar FILE.gbnf --log steps.jsonl
+  serve.py --engine litert --model FILE.litertlm --template gemma4 --log steps.jsonl
+  serve.py --engine llama --llama-server PATH --model FILE.gguf --template qwen3.5 --log steps.jsonl
 
-One line per step: processor seconds of the engine (all its threads, user and system), wall
+The grammar, the temperature and the seed come with each request (jarvis-sim eval --gbnf
+--temperature T --seed N). One line per step: processor seconds of the engine (all its threads, user and system), wall
 seconds, prompt tokens that were new, reply tokens.
 """
 
 import argparse
+import atexit
 import ctypes
 import http.client
 import http.server
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -77,12 +80,12 @@ class LiteRT:
         "{%- if is_appending_to_prefill -%}{{ text(message) }}"
         "{%- else -%}{%- for m in messages -%}{{ text(m) }}{%- endfor -%}{%- endif -%}")
 
-    def __init__(self, a, regex):
+    def __init__(self, a):
         import litert_lm
         from litert_lm import _ffi
         litert_lm.set_min_log_severity(litert_lm.LogSeverity.ERROR)
         self.lib = lib = _ffi._get_lib()
-        self.regex = regex.encode()
+        self.regexes = {}
         self.a = a
         # Not declared by the Python package.
         f = lib.litert_lm_conversation_optional_args_set_has_pending_message
@@ -132,7 +135,12 @@ class LiteRT:
         finally:
             self.lib.litert_lm_tokenize_result_delete(r)
 
-    def _stream(self, conversation, text, reply_tokens):
+    def _regex(self, grammar):
+        if grammar not in self.regexes:
+            self.regexes[grammar] = gbnf_to_regex(grammar).encode()
+        return self.regexes[grammar]
+
+    def _stream(self, conversation, text, reply_tokens, grammar):
         """Sends the user part and collects the reply. -> text, why it ended, processor seconds
         when the first piece of the reply arrived."""
         parts, first, end, done = [], [], {}, threading.Event()
@@ -159,8 +167,8 @@ class LiteRT:
         o = self.create("litert_lm_conversation_optional_args_create")
         try:
             self.call("litert_lm_conversation_optional_args_set_max_output_tokens", o, reply_tokens)
-            if not self.a.free:
-                self.call("litert_lm_conversation_optional_args_set_constraint", o, 1, self.regex)
+            if grammar:
+                self.call("litert_lm_conversation_optional_args_set_constraint", o, 1, self._regex(grammar))
             message = json.dumps({"role": "user", "content": text})
             self.call("litert_lm_conversation_send_message_stream", conversation, message, None, o, callback, None)
             done.wait()
@@ -170,15 +178,16 @@ class LiteRT:
             raise RuntimeError(end["error"])
         return "".join(parts), end.get("stop"), first[0] if first else self.seconds()
 
-    def _conversation(self):
+    def _conversation(self, sampling):
+        temperature, seed = sampling
         c = self.create("litert_lm_conversation_config_create")
         sc = self.create("litert_lm_session_config_create")
-        p = self.create("litert_lm_sampler_params_create", 2 if self.a.temperature > 0 else 3)
-        if self.a.temperature > 0:
+        p = self.create("litert_lm_sampler_params_create", 2 if temperature > 0 else 3)
+        if temperature > 0:
             self.call("litert_lm_sampler_params_set_top_k", p, self.a.top_k)
             self.call("litert_lm_sampler_params_set_top_p", p, self.a.top_p)
-            self.call("litert_lm_sampler_params_set_temperature", p, self.a.temperature)
-            self.call("litert_lm_sampler_params_set_seed", p, self.a.seed)
+            self.call("litert_lm_sampler_params_set_temperature", p, temperature)
+            self.call("litert_lm_sampler_params_set_seed", p, seed)
         self.call("litert_lm_session_config_set_sampler_params", sc, p)
         self.call("litert_lm_conversation_config_set_session_config", c, sc)
         self.call("litert_lm_conversation_config_set_prompt_template", c, self.PASS_THROUGH.encode())
@@ -189,25 +198,25 @@ class LiteRT:
         self.lib.litert_lm_conversation_config_delete(c)
         return k
 
-    def warm_up(self, system):
-        if self.a.fresh or system == self.system:
+    def warm_up(self, system, sampling):
+        if self.a.fresh or (system, sampling) == self.system:
             return
         if self.base:
             self.lib.litert_lm_conversation_delete(self.base)
-        self.base = self._conversation()
+        self.base = self._conversation(sampling)
         self._prefill(self.base, system)
-        self.system = system
+        self.system = (system, sampling)
 
-    def step(self, system, user, reply_tokens):
+    def step(self, system, user, reply_tokens, grammar, sampling):
         if self.a.fresh:
             user = system + user
         new = self._length(user)
         c0 = self.seconds()
-        k = self._conversation() if self.a.fresh else self.create("litert_lm_conversation_clone", self.base)
+        k = self._conversation(sampling) if self.a.fresh else self.create("litert_lm_conversation_clone", self.base)
         c1 = self.seconds()
         try:
             before = self._tokens(k)
-            text, stop, first = self._stream(k, user, reply_tokens)
+            text, stop, first = self._stream(k, user, reply_tokens, grammar)
             c2 = self.seconds()
             reply = self._tokens(k) - before - new
         finally:
@@ -222,8 +231,8 @@ class Llama:
     """llama.cpp through its server: the state after the system prompt is saved once and
     restored for every step."""
 
-    def __init__(self, a, grammar):
-        self.a, self.grammar, self.system = a, grammar, None
+    def __init__(self, a):
+        self.a, self.system = a, None
         self.slots = tempfile.mkdtemp(prefix="slots-", dir=a.cache)
         self.port = a.port + 1000
         command = [a.llama_server, "-m", a.model, "--host", "127.0.0.1", "--port", str(self.port),
@@ -232,18 +241,22 @@ class Llama:
                    "--no-webui"] + a.llama_args.split()
         self.child = subprocess.Popen(command, stdout=open(a.log + ".llama.log", "w"), stderr=subprocess.STDOUT)
         self.pid = self.child.pid
+        atexit.register(self.child.kill)
         for _ in range(600):
+            # Asked first: another server on this port would answer in its place.
+            if self.child.poll() is not None:
+                break
             try:
-                if self._ask("GET", "/health")[0] == 200:
+                if self._ask("GET", "/health")[0] == 200 and self.child.poll() is None:
                     return
             except OSError:
                 pass
-            if self.child.poll() is not None:
-                break
             time.sleep(0.5)
         raise SystemExit("llama-server did not start: see %s.llama.log" % a.log)
 
     def _ask(self, method, path, body=None):
+        if self.child.poll() is not None:
+            raise RuntimeError("llama-server ended with %s" % self.child.returncode)
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=1200)
         c.request(method, path, json.dumps(body) if body is not None else None, {"Content-Type": "application/json"})
         r = c.getresponse()
@@ -254,33 +267,33 @@ class Llama:
     def seconds(self):
         return process_seconds(self.pid)
 
-    def _complete(self, prompt, reply_tokens, constrained):
-        body = {"prompt": prompt, "n_predict": reply_tokens, "cache_prompt": True, "temperature": self.a.temperature,
-                "seed": self.a.seed, "samplers": ["top_k", "top_p", "temperature"], "top_k": self.a.top_k, "top_p": self.a.top_p}
-        if constrained:
-            body["grammar"] = self.grammar
+    def _complete(self, prompt, reply_tokens, grammar, sampling):
+        body = {"prompt": prompt, "n_predict": reply_tokens, "cache_prompt": True, "temperature": sampling[0],
+                "seed": sampling[1], "samplers": ["top_k", "top_p", "temperature"], "top_k": self.a.top_k, "top_p": self.a.top_p}
+        if grammar:
+            body["grammar"] = grammar
         status, r = self._ask("POST", "/completion", body)
         if status != 200:
             raise RuntimeError("llama-server: %s %s" % (status, r))
         return r
 
-    def warm_up(self, system):
+    def warm_up(self, system, sampling):
         if system == self.system:
             return
         self._ask("POST", "/slots/0?action=erase")
-        self._complete(system, 0, False)
+        self._complete(system, 0, None, sampling)
         status, r = self._ask("POST", "/slots/0?action=save", {"filename": "system.bin"})
         if status != 200:
             raise RuntimeError("the state was not saved: %s" % r)
         self.system = system
 
-    def step(self, system, user, reply_tokens):
+    def step(self, system, user, reply_tokens, grammar, sampling):
         c0 = self.seconds()
         status, r = self._ask("POST", "/slots/0?action=restore", {"filename": "system.bin"})
         if status != 200:
             raise RuntimeError("the state was not restored: %s" % r)
         c1 = self.seconds()
-        r = self._complete(system + user, reply_tokens, not self.a.free)
+        r = self._complete(system + user, reply_tokens, grammar, sampling)
         c2 = self.seconds()
         t = r["timings"]
         # The server measures wall time per phase; processor time is split in that proportion.
@@ -295,16 +308,12 @@ def main():
     p.add_argument("--engine", choices=["litert", "llama"], required=True)
     p.add_argument("--model", required=True)
     p.add_argument("--template", choices=sorted(TEMPLATES), required=True)
-    p.add_argument("--grammar", required=True, help="Jarvis's GBNF (jarvis-sim grammar)")
     p.add_argument("--log", required=True)
     p.add_argument("--port", type=int, default=8100)
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--context", type=int, default=4096)
-    p.add_argument("--temperature", type=float, default=0.0)
     p.add_argument("--top-k", type=int, default=40)
     p.add_argument("--top-p", type=float, default=0.95)
-    p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--free", action="store_true", help="no constraint on the reply")
     p.add_argument("--fresh", action="store_true", help="LiteRT-LM: evaluate the whole prompt at every step. Needed for "
                    "models with a recurrent state (Qwen3.5): a clone goes on with what the clone before it left there")
     p.add_argument("--cache", default=tempfile.gettempdir())
@@ -312,11 +321,11 @@ def main():
     p.add_argument("--signatures", default="")
     p.add_argument("--llama-server", default="llama-server")
     p.add_argument("--llama-args", default="")
-    p.add_argument("--replay", help="a file of steps ({system, user, max_tokens} per line) to run instead of serving")
+    p.add_argument("--replay", help="a file of steps ({system, user, max_tokens, grammar} per line) to run instead of serving")
     a = p.parse_args()
-    grammar = open(a.grammar).read()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # So that the child is ended too.
     start = time.monotonic()
-    engine = LiteRT(a, gbnf_to_regex(grammar)) if a.engine == "litert" else Llama(a, grammar)
+    engine = LiteRT(a) if a.engine == "litert" else Llama(a)
     head, body = TEMPLATES[a.template]
     log = open(a.log, "w")
 
@@ -326,13 +335,13 @@ def main():
 
     note({"start": vars(a), "load_wall": time.monotonic() - start, "load_cpu": engine.seconds(), "memory": resident_mb(engine.pid)})
 
-    def step(system, user, reply_tokens):
+    def step(system, user, reply_tokens, grammar, sampling):
         c, w = engine.seconds(), time.monotonic()
-        engine.warm_up(head(system))
+        engine.warm_up(head(system), sampling)
         warm = engine.seconds() - c
         c, w = engine.seconds(), time.monotonic()
         per_thread = threads_seconds(engine.pid)
-        r = engine.step(head(system), body(user), reply_tokens)
+        r = engine.step(head(system), body(user), reply_tokens, grammar, sampling)
         after = threads_seconds(engine.pid)
         r.update({"cpu": engine.seconds() - c, "wall": time.monotonic() - w, "cpu_warm_up": warm,
                   "busiest_thread": max((after[t] - per_thread.get(t, 0) for t in after), default=0),
@@ -343,12 +352,10 @@ def main():
     if a.replay:
         for line in open(a.replay):
             s = json.loads(line)
-            r = step(s["system"], s["user"], s.get("max_tokens", 256))
+            r = step(s["system"], s["user"], s.get("max_tokens", 256), s.get("grammar"), (0.0, 1))
             print("cpu %.2f (start %.2f prompt %.2f reply %.2f) wall %.2f kept %d new %d reply %d %s | %s" % (
                 r["cpu"], r["cpu_start"], r["cpu_prompt"], r["cpu_reply"], r["wall"], r["kept"], r["new"], r["reply"], r["stop"], r["text"][:160]), flush=True)
         print("memory", resident_mb(engine.pid))
-        if a.engine == "llama":
-            engine.child.terminate()
         return
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -372,12 +379,15 @@ def main():
             q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             try:
                 system, user = (m["content"] for m in q["messages"])
-                r = step(system, user, q.get("max_tokens", 256))
+                r = step(system, user, q.get("max_tokens", 256), q.get("grammar"), (q.get("temperature", 0), q.get("seed", 1)))
             except Exception as e:  # The caller is a test run: it must see the reason.
                 note({"error": repr(e)})
                 self.answer(500, {"error": repr(e)})
                 return
-            self.answer(200, {"choices": [{"message": {"role": "assistant", "content": r["text"]}}]})
+            self.answer(200, {
+                "choices": [{"message": {"role": "assistant", "content": r["text"]}}],
+                "usage": {"prompt_tokens": r["kept"] + r["new"], "completion_tokens": r["reply"]},
+                "timings": {"prompt_n": r["new"], "cache_n": r["kept"]}})
 
     print("serving on %d" % a.port, flush=True)
     http.server.HTTPServer(("127.0.0.1", a.port), Handler).serve_forever()

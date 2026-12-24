@@ -6,22 +6,23 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out=$1 model=$2 models=$3
 mkdir -p "$out/cache"
-"$BIN/jarvis-sim" grammar > "$out/action.gbnf"
-"$BIN/jarvis-sim" eval builtin --grammar --json > "$out/scripted.jsonl"
-"$PYTHON" "$here/steps.py" "$out/scripted.jsonl" "${STEPS:-8}" > "$out/steps.jsonl"
+"$PYTHON" "$here/steps.py" "$BIN/jarvis-sim" builtin 8 > "$out/steps.jsonl"
+"$PYTHON" "$here/steps.py" "$BIN/jarvis-sim" everyday 6 >> "$out/steps.jsonl"
 field() { "$PYTHON" -c 'import json,sys; v=json.load(open(sys.argv[1]))
 for k in sys.argv[2:]: v=v[k]
 print(v)' "$here/models.json" "$@"; }
 replay() {
-  local engine=$1 name=$2 server=$3 file
+  local engine=$1 name=$2 server=$3 fresh=${4:-} file
   file="$models/$(basename "$(field "$model" "$engine" url)")"
   echo "== $model $name"
   "$PYTHON" "$here/serve.py" --engine "$engine" --model "$file" --template "$(field "$model" template)" \
-    --grammar "$out/action.gbnf" --log "$out/${model}__${name}.steps.jsonl" --cache "$out/cache" \
-    --llama-server "$BIN/$server" --threads "$threads" --replay "$out/steps.jsonl" 2>&1 | cut -c1-220
+    --log "$out/${model}__${name}.steps.jsonl" --cache "$out/cache" \
+    --llama-server "$BIN/$server" --threads "$threads" --replay "$out/steps.jsonl" $fresh 2>&1 | cut -c1-220
 }
 for threads in 2 4 1; do
   replay litert "litert__$threads" llama-server
+  # A model with a recurrent state is only correct with the whole prompt evaluated each time.
+  [[ $model != qwen* ]] || replay litert "litert-fresh__$threads" llama-server --fresh
   replay llama "llama__$threads" llama-server
   replay llama "llama-kleidi__$threads" llama-server-kleidi
 done

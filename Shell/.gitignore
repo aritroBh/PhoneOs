@@ -19,3 +19,6 @@ App/Generated/
 # Your own bundle id and team (Config/Jarvis.xcconfig says what goes in; written by
 # scripts/install-on-iphone.sh).
 Config/Local.xcconfig
+
+# Python leaves these beside the scripts.
+__pycache__/

@@ -413,6 +413,12 @@ impl Target {
     /// card, not the trash button (the trash button then contests the card's tap point as a
     /// nested control). When refined, the labels and image names drawn inside the inner
     /// frame are kept in [`Target::extra`] for the element's label.
+    ///
+    /// A `Switch` is always refined to its inner `Switch`, whatever the row shows beside it:
+    /// a real SwiftUI row carries its own title as a text next to the switch (captured,
+    /// `ios26_probes/controls.txt`: `Switch "Probe switch"` 400 pt wide around `StaticText
+    /// "Probe switch"` and `Switch {{339, 757.7}, {63, 28}}`), and a tap on the middle of
+    /// such a row moves nothing. A switch inside a switch is never a second control.
     fn of(node: &UiNode, layout: &Layout<'_>, sums: &Summaries<'_>) -> Target {
         let mut t = Target {
             extra: Vec::new(),
@@ -439,7 +445,7 @@ impl Target {
             let content_outside = sums
                 .labelled(sums.span(current))
                 .any(|(f, _)| !contains_rect(&inner.frame, f));
-            if !covers && content_outside {
+            if !covers && content_outside && node.role != Role::Switch {
                 break;
             }
             t.frame = inner.frame;

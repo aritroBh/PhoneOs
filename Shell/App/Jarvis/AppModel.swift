@@ -33,6 +33,16 @@ struct LaunchOptions {
     /// `-jarvis-voice-scripted-long` (with `-jarvis-playground`): voice uses `ScriptedVoice`'s
     /// ports with the wake word off; push to talk hears `ScriptedVoice.uiTestLongTranscript`.
     var voiceScriptedLong: Bool
+    /// `-jarvis-model-needed` (with `-jarvis-playground`): a task is refused while no model is
+    /// installed, as in the app proper. Without it the playground's tasks, which run on the
+    /// scripted demo model, need none.
+    var modelNeeded: Bool
+    /// `-jarvis-model-mobile-data` (with `-jarvis-playground`): the model screen finds the
+    /// phone on mobile data.
+    var modelOnMobileData: Bool
+    /// `-jarvis-model-little-memory` (with `-jarvis-playground`): iOS gives Jarvis less memory
+    /// than the models need.
+    var modelLittleMemory: Bool
     /// The screen gallery's states (playground mode only).
     var gallery: GalleryStates
 
@@ -51,6 +61,9 @@ struct LaunchOptions {
         seedRemoteDevice = arguments.contains("-jarvis-seed-remote-device")
         voiceScripted = arguments.contains("-jarvis-voice-scripted")
         voiceScriptedLong = arguments.contains("-jarvis-voice-scripted-long")
+        modelNeeded = arguments.contains("-jarvis-model-needed")
+        modelOnMobileData = arguments.contains("-jarvis-model-mobile-data")
+        modelLittleMemory = arguments.contains("-jarvis-model-little-memory")
         gallery = GalleryStates(arguments: arguments)
     }
 }
@@ -91,6 +104,7 @@ final class AppModel: ObservableObject {
                 setupError = SettingsGate.unsavedMessage(error)
             }
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
+            modelSettingsChanged(from: oldValue)
             if settings.runnerKind != oldValue.runnerKind { watchRunner(appIsActive) }
         }
     }
@@ -114,7 +128,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var runnerStatus: ConnectionStatus = .unknown
     /// Where Jarvis's own runner stands (`.unknown` while the text runner is chosen).
     @Published private(set) var runnerReadiness: RunnerReadiness = .unknown
-    @Published private(set) var modelStatus: ConnectionStatus = .unknown
+    /// Set here and in `AppModel+OnDeviceModel.swift`.
+    @Published var modelStatus: ConnectionStatus = .unknown
     /// Why the last request did not start, if it did not.
     @Published private(set) var setupError: String?
     @Published private(set) var lastTask: String?
@@ -180,8 +195,26 @@ final class AppModel: ObservableObject {
 
     // Newer features keep their code in AppModel+<Feature>.swift; what must be stored in the
     // class goes under the feature's mark, here and at the end of `init`.
-    // [on-device model]
-    // [background]
+
+    /// The models that run on this phone (`AppModel+OnDeviceModel.swift`).
+    let phoneModels: PhoneModels
+    /// What the model screen shows.
+    @Published var modelScreen = ModelScreenState()
+    /// "Try it", while it runs.
+    var modelTrial: Task<Void, Never>?
+    var memoryWarningObserver: NSObjectProtocol?
+
+    // Background running, the Live Activity, the controls (AppModel+Background.swift)
+    /// The one audio session: voice and what keeps Jarvis awake share it.
+    private(set) lazy var audioSession = AppModel.makeAudioSession(launch)
+    private(set) lazy var background = makeBackground()
+    let links = BackgroundLinks()
+    /// Counts the times a control or the widget opened Ask (RootView shows its tab).
+    @Published var askOpenings = 0
+    /// Ask should take the keyboard (AskView does, and clears it).
+    @Published var askWantsKeyboard = false
+    /// Playground: the background UI tests' line.
+    @Published var backgroundQA = ""
     // [native tools]
     // [setup]
     // [voice background]
@@ -220,7 +253,8 @@ final class AppModel: ObservableObject {
     /// The one entry every task takes (Ask, Siri, Run now, workflow steps, paired devices).
     private(set) lazy var center = TaskCenter(coordinator: coordinator, broker: broker, attention: UnlockNotifier(),
                                               settings: { [weak self] in self?.settings ?? JarvisSettings() },
-                                              settingsProblem: { [weak self] in self?.settingsGate.refusal })
+                                              settingsProblem: { [weak self] in self?.settingsGate.refusal },
+                                              modelProblem: { [weak self] in self?.modelProblem })
     private(set) lazy var workflowRunner: WorkflowRunner = {
         let runner = WorkflowRunner(library: workflows, center: center,
                                     notifier: launch.playground ? SilentWorkflowNotifier() as any WorkflowNotifier : UserNotificationWorkflowNotifier())
@@ -276,7 +310,7 @@ final class AppModel: ObservableObject {
             ports = ScriptedVoice.ports(wakeLines: ScriptedVoice.uiTestWakeLines,
                                         recognizerLines: ScriptedVoice.uiTestRecognizerLines, delay: .seconds(1))
         } else {
-            ports = VoiceAdapters.ports()
+            ports = VoiceAdapters.ports(audio: audioSession)
         }
         let service = VoiceService(
             ports: ports, center: center, settings: voiceSettings,
@@ -353,6 +387,8 @@ final class AppModel: ObservableObject {
         let ownRunner = JarvisRunnerClient(connector: NWRunnerConnector(), keySource: ownRunnerKeys, random: SecureRandomSource())
         self.ownRunner = ownRunner
         self.settings = settingsGate.settings
+        let phoneModels = Self.makePhoneModels(launch, paths)
+        self.phoneModels = phoneModels
         // Playground mode backs the UI tests: lock polls and the lock watch run every
         // 0.5 s / 1 s and a lock wait ends after 20 s, so a wrong lock signal fails a test in
         // seconds. The demo phone stays locked for 12 polls (about 6 s) so the "Unlock to
@@ -378,7 +414,8 @@ final class AppModel: ObservableObject {
             jarvisRunner: { () -> (any PhoneRunner)? in
                 guard (try? ownRunnerKeys.runnerKey()) != nil else { return nil }
                 return ownRunner
-            }
+            },
+            phoneModel: { settings in try await phoneModels.prepare(settings) }
         )
         let skills = SkillLibrary(fileURL: paths.skills)
         self.skills = skills
@@ -434,8 +471,8 @@ final class AppModel: ObservableObject {
         // read and nothing listens on a phone that launched locked.
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)
         Task { [weak self] in await self?.voice.start() }
-        // [on-device model] start
-        // [background] start
+        startPhoneModels()
+        startBackground()
         // [native tools] start
         // [setup] start
         // [voice background] start
@@ -454,32 +491,27 @@ final class AppModel: ObservableObject {
 
     // MARK: - Asking
 
-    /// The owner's request from Ask: `resolveUtterance` decides whether a workflow or a
-    /// skill runs it, whether to ask which one, or whether values are missing (ignored while
-    /// something runs).
-    func ask(_ text: String) {
+    /// The owner's request from Ask: a workflow or a skill runs it, or a sheet asks which one
+    /// or for missing values, or it is refused (`AskDesk`).
+    @discardableResult
+    func ask(_ text: String) -> AskDesk.Answer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !center.isBusy else { return }
         setupError = nil
-        do {
-            switch try workflows.resolve(trimmed) {
-            case .plain:
-                startRun(trimmed, skill: nil)
-            case .runWorkflow(let workflow):
-                startWorkflow(workflow.id)
-            case .runSkill(_, let context):
-                startRun(trimmed, skill: context)
-            case .askArguments(let candidate):
-                skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill,
-                                         params: candidate.missingParams)
-            case .choose(let workflows, let candidates):
-                skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
-            }
-        } catch {
-            // The matcher failing must not stop the owner's task: run it as words.
-            startRun(trimmed, skill: nil)
-            setupError = "Skills and workflows could not be matched (\(error)); the task ran as you said it."
+        let answer = AskDesk(workflows: workflows, center: center, runner: workflowRunner).ask(trimmed)
+        switch answer {
+        case .startedTask(let note):
+            requestNotificationPermission()
+            setupError = note
+        case .startedWorkflow:
+            break
+        case .askArguments(let candidate):
+            skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
+        case .choose(let workflows, let candidates):
+            skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
+        case .refused(let why):
+            setupError = why
         }
+        return answer
     }
 
     /// The owner picked `candidate` in the chooser.
@@ -542,7 +574,7 @@ final class AppModel: ObservableObject {
             finishChoice(.task(text, context))
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
@@ -704,8 +736,8 @@ final class AppModel: ObservableObject {
                              appActive: appIsActive)
     }
 
-    /// The wireframe of the evaluated screen (the "Layout from the app's data" / "Layout
-    /// from the runner's text" backdrop).
+    /// The outline of the evaluated screen (the "Outline of the screen" / "Outline, less
+    /// certain" backdrop).
     func approvalScreen(_ preview: ApprovalPreview) -> CoreViewerScreen? {
         viewer.screen(id: preview.screenId)
     }
@@ -811,7 +843,7 @@ final class AppModel: ObservableObject {
             try skills.setEnabled(enabled, id: id)
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
@@ -821,7 +853,7 @@ final class AppModel: ObservableObject {
             _ = try skills.remove(id: id)
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
@@ -883,7 +915,7 @@ final class AppModel: ObservableObject {
             try workflows.setEnabled(enabled, id: id)
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
@@ -893,12 +925,17 @@ final class AppModel: ObservableObject {
             _ = try workflows.remove(id: id)
             return nil
         } catch {
-            return String(describing: error)
+            return OwnerText.problem(error)
         }
     }
 
-    func workflowWarnings(_ draft: WorkflowDraft) -> [String] { workflows.warnings(for: draft) }
-    func workflowWarnings(_ workflow: Workflow) -> [String] { workflows.warnings(for: workflow) }
+    /// What will make a step fail when the workflow runs, in the owner's words.
+    func workflowWarnings(_ draft: WorkflowDraft) -> [String] { ownerWarnings(workflows.warnings(for: draft)) }
+    func workflowWarnings(_ workflow: Workflow) -> [String] { ownerWarnings(workflows.warnings(for: workflow)) }
+
+    private func ownerWarnings(_ lines: [String]) -> [String] {
+        lines.map { line in FormProblem.warning(line) { id in skillList.first { $0.id == id }?.name } }
+    }
 
     /// "Run now", a phrase on Ask or a schedule: starts workflow `id`. Returns why it did
     /// not start.
@@ -1210,6 +1247,9 @@ final class AppModel: ObservableObject {
         appAccess.first { $0.bundleId == bundleId }?.name ?? bundleId
     }
 
+    /// How a run ended, in the owner's words.
+    func outcomeText(_ summary: String) -> String { OwnerText.outcome(summary, appName: name(ofApp:)) }
+
     // MARK: - Away mode
 
     func requestAway() {
@@ -1267,16 +1307,13 @@ final class AppModel: ObservableObject {
             if remote.ensureListening() { mirrorRemote() }
             watchRunner(true)
             refreshNotificationAccess()
-            // [on-device model] active
-            // [background] active
+            phoneModelsBecameActive()
             // [native tools] active
             // [setup] active
             // [voice background] active
         } else {
             away.appLeftForeground()
             watchRunner(false)
-            // [on-device model] left
-            // [background] left
             // [native tools] left
             // [setup] left
             // [voice background] left
@@ -1378,20 +1415,20 @@ final class AppModel: ObservableObject {
 
     func checkConnections() async {
         if launch.playground {
-            runnerStatus = .reachable("demo phone (playground mode)")
-            modelStatus = .reachable("scripted demo model (playground mode)")
+            runnerStatus = .reachable("A demo phone, for trying things out")
+            modelStatus = .reachable("A scripted model, for trying things out")
             return
         }
         let probe = ConnectionProbe()
         if settings.runnerKind == .jarvis {
-            async let model = probe.model(settings.modelBaseURL)
+            async let model = modelConnection(probe)
             showRunner(await ownRunnerWatch.look())
             modelStatus = await model
             return
         }
         runnerReadiness = .unknown
         async let runner = probe.runner(settings.runnerBaseURL)
-        async let model = probe.model(settings.modelBaseURL)
+        async let model = modelConnection(probe)
         runnerStatus = await runner
         modelStatus = await model
     }
@@ -1402,8 +1439,8 @@ final class AppModel: ObservableObject {
     }
 
     /// While Jarvis is in front it keeps looking for its own runner, so a runner that comes up
-    /// is found without a touch and one that went is noticed. Not while a task runs: that one
-    /// talks to the runner itself.
+    /// is found without a touch and one that went is noticed. While a task runs it looks once,
+    /// when Jarvis comes to the front; the task talks to the runner itself.
     private func watchRunner(_ on: Bool) {
         runnerWatch?.cancel()
         runnerWatch = nil

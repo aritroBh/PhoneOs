@@ -48,6 +48,10 @@ def tasks(folder):
         steps = [r for r in rows(path[:-len(".eval.jsonl")] + ".steps.jsonl")]
         g["errors"] += sum("error" in r for r in steps)
         steps = [r for r in steps if "cpu" in r]
+        # The request that checks that grammars are enforced is no step of a task.
+        steps = steps[1:]
+        if any(r["cpu"] < 0.01 for r in steps):
+            sys.exit("%s: a step without processor time was measured on the wrong process" % path)
         g["runs"] += len(results)
         g["passed"] += sum(r["passed"] for r in results)
         g["old"] += sum(not r["id"].startswith(("tool_", "open_link")) for r in results)
