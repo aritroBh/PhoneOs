@@ -105,11 +105,13 @@ struct StatusPill: View {
     /// How the run ended, once it has: the pill then says it in the same words as the result and
     /// Activity.
     var ended: TaskRecord.Status?
+    /// The touch on Start was taken; the run itself has not begun (`AppModel.isStarting`).
+    var isStarting = false
 
     var body: some View {
         HStack(spacing: 6) {
-            StatusDot(color: ended?.color ?? status.color, pulsing: status.pulses)
-            Text(ended?.title ?? status.title)
+            StatusDot(color: isStarting ? Theme.tally : ended?.color ?? status.color, pulsing: isStarting || status.pulses)
+            Text(isStarting ? "Starting\u{2026}" : ended?.title ?? status.title)
                 .font(Theme.meta.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
         }

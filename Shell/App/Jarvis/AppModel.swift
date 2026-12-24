@@ -210,6 +210,9 @@ final class AppModel: ObservableObject {
     var showingRun: Bool { covers.shown == .task }
     /// Something runs (a task or a workflow): the composer and suggestions are disabled.
     private(set) var isRunning = false
+    /// A start was taken and Jarvis looks whether everything it needs is there. The run view comes
+    /// up after that: after a moment, or after some seconds when the runner says nothing.
+    var isStarting: Bool { isRunning && covers.shown == nil }
 
     // Skills
     private(set) var skillList: [Skill] = []
