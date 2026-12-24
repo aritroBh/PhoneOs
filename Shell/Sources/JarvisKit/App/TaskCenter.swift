@@ -140,6 +140,9 @@ public final class TaskCenter {
         self.attention = attention
         self.settings = settings
         self.settingsProblem = settingsProblem
+        // What an earlier launch did not live to finish goes into the history, before anything
+        // new can start. Nothing of it is started again.
+        coordinator.ledger.recover()
     }
 
     public var isBusy: Bool { session != nil || workflow != nil }
@@ -242,12 +245,18 @@ public final class TaskCenter {
 
     // MARK: - Workflows
 
+    /// Why no workflow can start now (one runs, a task runs, the owner's rules cannot be
+    /// used); `nil` when one can.
+    public var workflowRefusal: Refusal? {
+        if let why = settingsProblem() { return .settingsUnavailable(why) }
+        if let workflow { return .workflowRunning(workflow.name) }
+        return session == nil ? nil : .busy
+    }
+
     /// Takes the workflow slot (refused while anything runs, and while the owner's rules
     /// cannot be used).
     public func beginWorkflow(_ slot: WorkflowSlot) -> Refusal? {
-        if let why = settingsProblem() { return .settingsUnavailable(why) }
-        if let workflow { return .workflowRunning(workflow.name) }
-        if session != nil { return .busy }
+        if let refusal = workflowRefusal { return refusal }
         workflow = slot
         emit(.workflowStarted(slot))
         return nil

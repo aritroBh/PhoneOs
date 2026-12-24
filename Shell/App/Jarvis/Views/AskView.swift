@@ -90,6 +90,7 @@ struct AskView: View {
                         .card(fill: Theme.errorFill, radius: Theme.radiusElement)
                         .accessibilityIdentifier("ask.setupError")
                     }
+                    StorageCard()
                     // [setup] card
                     if !suggestions.isEmpty {
                         VStack(spacing: 10) {

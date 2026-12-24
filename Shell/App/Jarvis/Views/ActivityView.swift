@@ -151,7 +151,7 @@ private struct ActivityRow: View {
 
     /// "Failed · Safari · 9 steps", with who asked and the skill when there is one.
     private var meta: String {
-        var parts = [record.status.title]
+        var parts = [record.closedText ?? record.status.title]
         if record.isWorkflow == true {
             parts.append("Workflow, \(OwnerText.steps(record.steps)) ran")
         } else {

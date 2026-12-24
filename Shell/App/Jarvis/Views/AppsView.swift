@@ -56,6 +56,15 @@ struct AppsView: View {
                         ConnectionTile(title: "Model", detail: modelDetail,
                                        status: model.modelStatus, identifier: "apps.modelStatus")
                     }
+                    // How to start the runner, for as long as it is missing. It is found by
+                    // itself when it comes up (`AppModel.watchRunner`).
+                    if !model.runnerReadiness.isReady, model.runnerReadiness != .unknown {
+                        Text(model.runnerReadiness.explanation)
+                            .font(Theme.meta)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("apps.runnerHelp")
+                    }
                     Button {
                         Task { await model.checkConnections() }
                     } label: {
@@ -94,11 +103,11 @@ struct AppsView: View {
             .accessibilityValue(showEndpoints ? "open" : "closed")
             .accessibilityIdentifier("apps.endpointsToggle")
             if showEndpoints {
-                // Text runner: every action on its screens asks first. Jarvis runner: the
-                // typed tree from Jarvis's own runner (docs/JARVIS-RUNNER.md).
+                // Jarvis runner: the typed tree from Jarvis's own runner (docs/JARVIS-RUNNER.md).
+                // Text runner: every action on its screens asks first.
                 Picker("Runner", selection: $model.settings.runnerKind) {
-                    Text("Text runner").tag(RunnerKind.textRunner)
                     Text("Jarvis runner").tag(RunnerKind.jarvis)
+                    Text("Text runner").tag(RunnerKind.textRunner)
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("apps.runnerKind")

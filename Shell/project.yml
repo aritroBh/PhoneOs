@@ -2,15 +2,20 @@
 #
 #   cd Shell && xcodegen generate      # writes Jarvis.xcodeproj (gitignored)
 #
-# Fixed names (CI depends on them): project Jarvis, app target Jarvis (dev.jarvis.app),
-# UI-test target JarvisUITests (dev.jarvis.app.uitests), shared scheme Jarvis.
+# Fixed names (CI depends on them): project Jarvis, app target Jarvis, UI-test target
+# JarvisUITests, shared scheme Jarvis.
 #
-# Jarvis's own runner (docs/JARVIS-RUNNER.md): the UI-test target JarvisRunner
-# (dev.jarvis.app.runner) serves the typed tree to the app over authenticated loopback.
-# It shares App/RunnerXCUITest (the XCUITest runner) with JarvisUITests and
-# App/RunnerNetwork (loopback TCP) with both test bundles and the app. The Jarvis scheme
-# builds it for testing but never runs it; its own scheme JarvisRunner runs it with
-# JARVIS_RUNNER_SERVE=1.
+# Bundle ids: set once, in Config/Jarvis.xcconfig (JARVIS_BUNDLE_ID; your own goes into
+# Config/Local.xcconfig, which git ignores). Every target makes its id from it, so a new
+# target writes $(JARVIS_BUNDLE_ID).<ending>, never an id of its own; a test checks it
+# (Tests/JarvisKitTests/JarvisOwnBundlesTests.swift).
+#
+# Jarvis's own runner (docs/JARVIS-RUNNER.md): the UI-test target JarvisRunner serves the
+# typed tree to the app over authenticated loopback. It shares App/RunnerXCUITest (the
+# XCUITest runner) with JarvisUITests and App/RunnerNetwork (loopback TCP) with both test
+# bundles and the app. On an iPhone it serves whenever it is started. The Jarvis scheme builds
+# it for testing but never runs it; its own scheme JarvisRunner runs it, with
+# JARVIS_RUNNER_SERVE=1 for the simulator, where it serves only when told to.
 #
 # The local package is this directory (Package.swift): products JarvisKit and JarvisCore.
 # Its JarvisCoreFFI.xcframework must exist first (scripts/bootstrap.sh on a Mac).
@@ -22,11 +27,15 @@
 
 name: Jarvis
 options:
-  bundleIdPrefix: dev.jarvis
+  bundleIdPrefix: $(JARVIS_BUNDLE_ID)
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
+
+configFiles:
+  Debug: Config/Jarvis.xcconfig
+  Release: Config/Jarvis.xcconfig
 
 settings:
   base:
@@ -34,12 +43,9 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     TARGETED_DEVICE_FAMILY: "1"
+    # The team that signs is DEVELOPMENT_TEAM in Config/Local.xcconfig (a setting here would
+    # win over that file). Simulator builds need none, and CI passes CODE_SIGNING_ALLOWED=NO.
     CODE_SIGN_STYLE: Automatic
-    # >>> FILL IN for a real device: your Apple ID team (Xcode > Settings > Accounts).
-    # A free Apple ID works (7-day profiles). Simulator builds need nothing here, and
-    # CI passes CODE_SIGNING_ALLOWED=NO.
-    DEVELOPMENT_TEAM: ""
-    # <<<
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
 
@@ -62,6 +68,10 @@ targets:
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         LSRequiresIPhoneOS: true
+        # The id this package was built with. A sideloading tool changes the bundle id and
+        # leaves this key alone: the app works out its runner's id from the two
+        # (Sources/JarvisKit/Support/JarvisBundleIds.swift).
+        JarvisBuiltBundleId: $(JARVIS_BUNDLE_ID)
         # The first screen's ground colour (Theme.ground), from the asset catalog.
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -105,7 +115,7 @@ targets:
         # [voice background] keys
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.jarvis.app
+        PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID)
         PRODUCT_NAME: Jarvis
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
         # App/Jarvis/Assets.xcassets; the icon is drawn by design/icon.py.
@@ -138,10 +148,13 @@ targets:
       - path: App/JarvisUITests
       - path: App/RunnerXCUITest
       - path: App/RunnerNetwork
+    info:
+      path: App/Generated/JarvisUITests-Info.plist
+      properties:
+        JarvisBuiltBundleId: $(JARVIS_BUNDLE_ID)
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.jarvis.app.uitests
-        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID).uitests
         TEST_TARGET_NAME: Jarvis
     dependencies:
       - target: Jarvis
@@ -157,11 +170,32 @@ targets:
       - path: App/JarvisRunner
       - path: App/RunnerXCUITest
       - path: App/RunnerNetwork
+    info:
+      path: App/Generated/JarvisRunner-Info.plist
+      properties:
+        # As in the app's Info.plist: how the runner finds the app it serves.
+        JarvisBuiltBundleId: $(JARVIS_BUNDLE_ID)
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.jarvis.app.runner
-        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID).runner
         TEST_TARGET_NAME: Jarvis
+        # Started by its icon or by devicectl, the runner must use the iPhone's own copy of
+        # Apple's test libraries (it comes with the developer disk image, under
+        # /System/Developer); with a copy of Xcode's inside, only Xcode can start it. So on a
+        # device they are left out of the runner's app, and it is told where the iPhone has
+        # them. The list is what Xcode 26 and 27 put in; scripts/check-packages.py finds one
+        # that is missing here, and the scripts take it out.
+        EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]: >-
+          XCTest.framework XCTestCore.framework XCTestSupport.framework XCUIAutomation.framework
+          XCTAutomationSupport.framework XCUnit.framework Testing.framework _Testing_Foundation.framework
+          ResultDataPublisher.framework libXCTestSwiftSupport.dylib lib_TestingInterop.dylib
+        LD_RUNPATH_SEARCH_PATHS:
+          - $(inherited)
+          - "@executable_path/Frameworks"
+          - "@loader_path/Frameworks"
+          - /System/Developer/Library/Frameworks
+          - /System/Developer/Library/PrivateFrameworks
+          - /System/Developer/usr/lib
     dependencies:
       - target: Jarvis
       - package: JarvisKit
@@ -199,5 +233,7 @@ schemes:
       gatherCoverageData: false
       targets:
         - name: JarvisRunner
+      # No pictures of the screen from a test that runs for days (see JarvisRunnerServeTests).
+      captureScreenshotsAutomatically: false
       environmentVariables:
         JARVIS_RUNNER_SERVE: "1"

@@ -20,7 +20,7 @@ final class JarvisRunnerLoopbackTests: QATestCase {
             let root = UiNode(role: .button, label: "FORGED Approve", value: nil, identifier: "forged", placeholder: nil,
                               frame: Rect(x: 0, y: 0, width: 400, height: 800), enabled: true, visible: true, hittable: true,
                               focused: false, selected: false, secure: false, children: [])
-            return RunnerObservation(root: root, appBundleId: "dev.jarvis.app", screenSize: Size(width: 400, height: 800))
+            return RunnerObservation(root: root, appBundleId: QATestCase.appBundleId, screenSize: Size(width: 400, height: 800))
         }
 
         func perform(_ command: RunnerCommand) async throws -> RunnerResult {

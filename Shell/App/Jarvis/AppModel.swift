@@ -91,6 +91,7 @@ final class AppModel: ObservableObject {
                 setupError = SettingsGate.unsavedMessage(error)
             }
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
+            if settings.runnerKind != oldValue.runnerKind { watchRunner(appIsActive) }
         }
     }
     /// Why the owner's rules cannot be used yet (tasks are refused with these words).
@@ -105,8 +106,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var viewerTimeline = CoreViewerTimeline.empty
     @Published private(set) var prompt: HumanPrompt?
     @Published private(set) var history: [TaskRecord] = []
+    /// Damaged files that were set aside and the owner has not seen the notice of.
+    @Published private(set) var setAsideNotices: [SetAsideNotices.Notice] = []
+    /// What cannot be saved now, in the owner's words.
+    @Published private(set) var storageProblems: [String] = []
     @Published private(set) var memory: MemorySnapshot = .empty
     @Published private(set) var runnerStatus: ConnectionStatus = .unknown
+    /// Where Jarvis's own runner stands (`.unknown` while the text runner is chosen).
+    @Published private(set) var runnerReadiness: RunnerReadiness = .unknown
     @Published private(set) var modelStatus: ConnectionStatus = .unknown
     /// Why the last request did not start, if it did not.
     @Published private(set) var setupError: String?
@@ -193,13 +200,14 @@ final class AppModel: ObservableObject {
     let workflows: WorkflowLibrary
     let paths: JarvisPaths
     private let settingsGate: SettingsGate
-    private let historyStore: TaskHistoryStore
     private let coreDeniedApps: [String]
     /// The in-memory transport of playground mode (the seeded device connects through it).
     private let memoryTransport = InMemoryRemoteTransport()
     /// Jarvis's own runner (docs/JARVIS-RUNNER.md), used when `settings.runnerKind` is
     /// `.jarvis`: one client (it reconnects by itself), its key in the Keychain.
     private let ownRunner: JarvisRunnerClient
+    /// Looks for it while Jarvis is in front (`watchRunner`).
+    private var runnerWatch: Task<Void, Never>?
     private var seededRemote: InProcessRemote?
     private var schedulerLoop: Task<Void, Never>?
 
@@ -233,7 +241,7 @@ final class AppModel: ObservableObject {
         model.onChange = { [weak self] in self?.mirrorController() }
         return model
     }()
-    static let controllerKeychainService = "dev.jarvis.app.controller"
+    static let controllerKeychainService = KeychainService.controller
     /// The controller's Live view never has real-screen frames (the stream carries none);
     /// an empty store of its own.
     let controllerFrames = ViewerFrameStore()
@@ -318,17 +326,19 @@ final class AppModel: ObservableObject {
             if !launch.playground {
                 try? KeychainSecretStore().delete(RemoteControlService.secretKey)
                 try? KeychainSecretStore(service: Self.controllerKeychainService).delete(RemoteControllerModel.secretKey)
+                try? KeychainSecretStore(service: KeychainService.runner).delete(ProvisionedRunnerKeySource.secretKey)
             }
         }
         let paths = JarvisPaths(directory: directory)
         self.paths = paths
+        paths.removeLeftovers()
         Self.seedSkills(launch, at: paths.skills)
         launch.gallery.seed(paths)
         let settingsGate = SettingsGate(store: SettingsStore(fileURL: paths.settings))
         self.settingsGate = settingsGate
         // Jarvis's own runner hands its key over in the launch environment when it starts
         // (candidate R2, docs/JARVIS-RUNNER.md); kept in the Keychain, never logged.
-        let ownRunnerKeys = ProvisionedRunnerKeySource(store: KeychainSecretStore(service: "dev.jarvis.app.runner"))
+        let ownRunnerKeys = ProvisionedRunnerKeySource(store: KeychainSecretStore(service: KeychainService.runner))
         var runnerKeyProblem: String?
         if !launch.playground {
             do {
@@ -337,10 +347,11 @@ final class AppModel: ObservableObject {
                 // The value is never repeated; the stored key (if any) stays.
                 runnerKeyProblem = "Jarvis's runner passed a key this build cannot use (\(error))."
             }
+            // Read once: nothing in this process can pick the key up from here later.
+            unsetenv(ProvisionedRunnerKeySource.environmentVariable)
         }
         let ownRunner = JarvisRunnerClient(connector: NWRunnerConnector(), keySource: ownRunnerKeys, random: SecureRandomSource())
         self.ownRunner = ownRunner
-        self.historyStore = TaskHistoryStore(fileURL: paths.history)
         self.settings = settingsGate.settings
         // Playground mode backs the UI tests: lock polls and the lock watch run every
         // 0.5 s / 1 s and a lock wait ends after 20 s, so a wrong lock signal fails a test in
@@ -353,8 +364,9 @@ final class AppModel: ObservableObject {
         self.coordinator = JarvisCoordinator(
             paths: paths, selection: launch.playground ? .demo : .live,
             // Seventeenth review: Jarvis's own bundle id is an OS fact, never a literal.
-            // Twenty-fifth review: the exact list of Jarvis's own bundles built from it.
-            agentBundleIds: JarvisOwnBundles.ids(main: Bundle.main.bundleIdentifier ?? "dev.jarvis.app"),
+            // Twenty-fifth review: the exact list of Jarvis's own bundles built from it, for
+            // whatever id this installation was built and signed with.
+            agentBundleIds: JarvisOwnBundles.ids(JarvisBundleFacts(app: .main, builtIdIn: .main)),
             configuration: launch.playground
                 ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
                 : DriverConfiguration(),
@@ -374,8 +386,9 @@ final class AppModel: ObservableObject {
         if launch.seedScheduledWorkflow { _ = try? workflowLibrary.save(WorkflowSeeds.scheduled) }
         self.workflows = workflowLibrary
         self.coreDeniedApps = (try? defaultPolicy().deniedApps) ?? []
-        self.history = historyStore.load()
+        // `center` first: it puts what an earlier launch did not live to finish into the history.
         center.observe { [weak self] event in self?.taskEvent(event) }
+        self.history = coordinator.ledger.records()
         refreshSkills()
         refreshWorkflows()
         // The brightness must come back even when the app is closed from the switcher.
@@ -415,6 +428,8 @@ final class AppModel: ObservableObject {
         if let runnerKeyProblem { setupError = runnerKeyProblem }
         if launch.playground && launch.seedRemoteDevice { seedRemoteDevice() }
         refreshNotificationAccess()
+        // "Unlock to continue" of a run Jarvis did not live to finish: nothing continues.
+        if !launch.playground { Task { await UnlockNotifier().unlockWaitEnded() } }
         // The lock state at launch (the notifications only report changes): no answer is
         // read and nothing listens on a phone that launched locked.
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)
@@ -941,6 +956,7 @@ final class AppModel: ObservableObject {
 
     func checkSchedules() {
         scheduler.tick(at: LocalTime(date: Date()), runner: workflowRunner)
+        refreshStorage()
     }
 
     /// Minutes until `workflow` next runs on its schedule.
@@ -1249,6 +1265,7 @@ final class AppModel: ObservableObject {
             checkSchedules()
             // An NWListener often fails while the app is suspended: listen again.
             if remote.ensureListening() { mirrorRemote() }
+            watchRunner(true)
             refreshNotificationAccess()
             // [on-device model] active
             // [background] active
@@ -1257,6 +1274,7 @@ final class AppModel: ObservableObject {
             // [voice background] active
         } else {
             away.appLeftForeground()
+            watchRunner(false)
             // [on-device model] left
             // [background] left
             // [native tools] left
@@ -1333,13 +1351,29 @@ final class AppModel: ObservableObject {
     // MARK: - Data
 
     func refresh() async {
-        history = historyStore.load()
+        history = coordinator.ledger.records()
         memory = await coordinator.memorySnapshot()
         toolSpecs = await coordinator.toolSpecs()
         refreshSkills()
         refreshWorkflows()
         refreshPromotable(memoryJSON: await coordinator.memoryJSON())
         mirrorRemote()
+        refreshStorage()
+    }
+
+    /// What the owner should know about Jarvis's own files (`StorageCard`).
+    private func refreshStorage() {
+        let notices = SetAsideNotices(paths: paths).unseen()
+        if notices != setAsideNotices { setAsideNotices = notices }
+        let problems = coordinator.storageProblems + [scheduler.problem].compactMap { $0 }
+        if problems != storageProblems { storageProblems = problems }
+    }
+
+    /// "OK" on the notices about damaged files. One that cannot be saved comes back at the
+    /// next launch.
+    func acknowledgeSetAside() {
+        try? SetAsideNotices(paths: paths).markSeen(setAsideNotices)
+        setAsideNotices = []
     }
 
     func checkConnections() async {
@@ -1351,20 +1385,47 @@ final class AppModel: ObservableObject {
         let probe = ConnectionProbe()
         if settings.runnerKind == .jarvis {
             async let model = probe.model(settings.modelBaseURL)
-            do {
-                // One cheap authenticated request: the runner proved the key and answered.
-                _ = try await ownRunner.frontBundleId()
-                runnerStatus = .reachable("Jarvis runner answered and proved its key")
-            } catch {
-                runnerStatus = .unreachable(String(describing: error))
-            }
+            showRunner(await ownRunnerWatch.look())
             modelStatus = await model
             return
         }
+        runnerReadiness = .unknown
         async let runner = probe.runner(settings.runnerBaseURL)
         async let model = probe.model(settings.modelBaseURL)
         runnerStatus = await runner
         modelStatus = await model
+    }
+
+    /// One look is one cheap authenticated request: the runner proved the key and answered.
+    private var ownRunnerWatch: RunnerWatch {
+        RunnerWatch(probe: { [ownRunner] in _ = try await ownRunner.frontBundleId() })
+    }
+
+    /// While Jarvis is in front it keeps looking for its own runner, so a runner that comes up
+    /// is found without a touch and one that went is noticed. Not while a task runs: that one
+    /// talks to the runner itself.
+    private func watchRunner(_ on: Bool) {
+        runnerWatch?.cancel()
+        runnerWatch = nil
+        guard on, !launch.playground, settings.runnerKind == .jarvis else { return }
+        let watch = ownRunnerWatch
+        runnerWatch = Task { [weak self] in
+            await watch.run(
+                skip: { [weak self] in await self?.isRunning ?? true },
+                report: { [weak self] in await self?.showRunner($0) }
+            )
+        }
+    }
+
+    private func showRunner(_ readiness: RunnerReadiness) {
+        guard settings.runnerKind == .jarvis else { return }
+        if runnerReadiness != readiness { runnerReadiness = readiness }
+        let status: ConnectionStatus = switch readiness {
+        case .unknown: .unknown
+        case .ready: .reachable(readiness.explanation)
+        case .neverStarted, .notRunning, .silent, .wrongKey, .failing: .unreachable(readiness.title)
+        }
+        if runnerStatus != status { runnerStatus = status }
     }
 
     func setTrust(_ level: TrustLevelOption, for bundleIdPrefix: String, name: String? = nil) {
