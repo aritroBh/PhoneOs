@@ -24,6 +24,7 @@ fn viewer() -> std::sync::Arc<JarvisViewer> {
             name: "Settings".to_owned(),
         }],
         own_apps: vec![],
+        rules: None,
     })
     .unwrap()
 }
@@ -119,6 +120,7 @@ fn a_session_forwarded_one_call_per_update() {
             frames_enabled: false,
             known_apps: vec![],
             own_apps: vec![],
+            rules: None,
         },
     )
     .unwrap();
@@ -131,6 +133,7 @@ fn a_session_forwarded_one_call_per_update() {
             frames_enabled: false,
             known_apps: vec![],
             own_apps: vec![],
+            rules: None,
         },
     );
     assert!(matches!(bad, Err(JarvisError::InvalidJson { .. })));

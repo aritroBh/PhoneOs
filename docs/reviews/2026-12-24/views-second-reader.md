@@ -6,8 +6,8 @@ Somebody who did not write `views.md` ran or traced each of its findings and loo
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| UI-20 | high | The owner is locked in the run view: a workflow that starts no task runs while an old result is open; only ending the app helps | in work (workflows), as WF-1 |
-| UI-21 | medium | Renaming or removing a {slot} in a skill's phrase keeps the old one as a required value for good | reported, the same as WF-5 |
+| UI-20 | high | The owner is locked in the run view: a workflow that starts no task runs while an old result is open; only ending the app helps | fixed in dea7dee, as WF-1 |
+| UI-21 | medium | Renaming or removing a {slot} in a skill's phrase keeps the old one as a required value for good | fixed in dea7dee, as WF-5 |
 | UI-22 | low | A rule that could not be saved is reported only on Ask and Workflows; on Control and Apps the switch looks set | fixed in `8ee18aa` |
 | UI-23 | low | The approval sheet opens at half height without scrolling: a long question pushes both buttons out of sight | fixed in `2cd9537` |
 | UI-24 | low | The controller empties its field before the phone has accepted the task; a refusal loses the text | fixed in 7ecc22f, as REM-18 (the composer 20d1b5a) |

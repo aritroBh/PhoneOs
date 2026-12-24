@@ -15,7 +15,7 @@ command -v swift >/dev/null || { echo "app-on-linux: swift is not in PATH (CONTR
 copied="$here/Sources/app/Copied"
 rm -rf "$copied"
 mkdir -p "$copied"
-for file in "$app"/AppModel*.swift; do
+for file in "$app"/AppModel*.swift "$app"/PhoneTest/AppModel*.swift; do
   awk '/^(private )?struct [A-Za-z]+: (View|ViewModifier)/ { exit } { print }' "$file" > "$copied/$(basename "$file")"
 done
 

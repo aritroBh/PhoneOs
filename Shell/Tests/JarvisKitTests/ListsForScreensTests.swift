@@ -80,6 +80,28 @@ struct ListsForScreensTests {
         #expect(AskSuggestion.recent([], routines: memory.flows, memoryJSON: json).isEmpty)
     }
 
+    @Test("Activity calls a learned task by the owner's words, not by the core's key")
+    @MainActor
+    func learnedNames() async throws {
+        let h = AppHarness("learned-names")
+        defer { h.cleanUp() }
+        guard case .success(let task) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
+        _ = try await value(of: task, "the task")
+        let saved = await h.coordinator.memory()
+        let routine = try #require(saved.snapshot.flows.first)
+        #expect(routine.intentKey == "disable wifi")
+        func name(_ history: [TaskRecord], skills: [Skill]) -> String? {
+            let tasks = PromotableTasks().find(in: history, memoryJSON: saved.json, routines: saved.snapshot.flows, skills: skills)
+            return LearnedTaskNames.make(saved.snapshot.flows, tasks: tasks, history: history, skills: skills)[routine.id]
+        }
+        let history = h.coordinator.ledger.records()
+        #expect(name(history, skills: []) == "Turn off Wi-Fi")
+        // It became a skill: by the skill's name. The history is gone: by the key.
+        let skill = try h.skills.promote(flowId: routine.id, memoryJSON: saved.json, name: "Wi-Fi off")
+        #expect(name(history, skills: [skill]) == "Wi-Fi off")
+        #expect(name([], skills: []) == "disable wifi")
+    }
+
     @Test("the news from the files say what the files say now: a new skill, a forgotten routine, another task; the days are listed again only for another history")
     @MainActor
     func news() async throws {

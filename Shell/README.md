@@ -46,7 +46,7 @@ Shell/
 │     │                          CoreErrorMessage
 │     ├─ Workflows/              WorkflowLibrary (+ AskRoute, LocalTime, WorkflowSeeds), WorkflowDraft
 │     │                          (TriggerDraft, StepDraft, WorkflowField), WorkflowRunner,
-│     │                          WorkflowScheduler
+│     │                          WorkflowScheduler, NextRunText, ExternalAnswer
 │     ├─ Readiness/              ReadinessCheck, ReadinessList + ReadinessReport, the checks (RunnerCheck,
 │     │                          ModelCheck, PhoneChecks, Installation), SetupService + SetupProgress,
 │     │                          SetupText, SetupGuide, TryIt
@@ -54,7 +54,7 @@ Shell/
 │     │                          RemoteTransport, Redacted), InMemoryRemoteTransport + InProcessRemote,
 │     │                          RemoteAuditLog
 │     └─ App/                    JarvisSettings (+ Codable mirrors), SettingsStore, SettingsGate, TaskHistory,
-│                                MemorySnapshot, HumanPromptBroker, LiveRun, JarvisCoordinator,
+│                                MemorySnapshot, HumanPromptBroker, LiveRun, RunCovers, JarvisCoordinator,
 │                                TaskCenter, ModelBackendFactory, ConnectionProbe, AwayMode, AppAccess
 ├─ App/                          Apple-only, outside Sources/ (never in the Linux build)
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
@@ -248,11 +248,13 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   unchanged, and a file it refuses as a whole (not JSON, newer schema) is renamed to
   `skills.json.corrupt-<ms>` and reported, never deleted; if it cannot be renamed, saving is
   blocked. API: `skills`, `skill(id:)`, `loadIssues`, `save(SkillDraft)` (new drafts become
-  Written skills with an id from the name; `{slot}`s in the phrases become parameters),
+  Written skills with an id from the name; `{slot}`s in the phrases become parameters, and one
+  that no phrase holds any more goes),
   `setEnabled`, `remove`, `recordRun`, `promote(flowId:memoryJSON:name:)`, `route(text)`,
   `context(for:values:)`, `context(skillId:values:)`, `taskText(skillId:values:)`, and
-  `learnedFlowIDs(forTasks:memoryJSON:flowIDs:)` (which flow each finished task would replay, decided
-  by the core: each flow is promoted into a scratch store and the task is matched against it).
+  `learnedFlowIDs(forTasks:memoryJSON:flowIDs:)` (which flow each finished task would replay,
+  decided by the core's `learnedFlows`: each flow is matched as the skill it would become, and the
+  memory is read once for all tasks; still not for the main thread).
 - **Errors**: `CoreErrorMessage` matches the generated `JarvisError` (it is `public`; the
   generator prints `public` and `enum JarvisError` on separate lines) and gives the case name
   and the core's words; remote cases get fixed texts that echo no input.
@@ -289,13 +291,16 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `SkillLibrary` (atomic, protected, damaged entries kept, a refused file set aside), sharing
   the live `JarvisSkills` for warnings and runs (lock order: workflows, then skills).
   `save(WorkflowDraft)`, `setEnabled`, `remove`, `recordRun`, `warnings(for:)`,
-  `forExternal(key:)`, `find(key)` (key, id, then name), `due(at:windowMinutes:)`,
+  `forExternal(key:)`, `find(key)` (key, name, then id; only workflows that are on),
+  `due(at:windowMinutes:)`,
   `minutesUntilNextRun(of:at:)`, `catalog`, and `resolve(text) -> AskRoute` over
   `resolveUtterance` (Ask no longer calls `matchTask` directly). `WorkflowField` routes a core
-  message (`name`, `trigger…`, `steps[i]…`) to its place on the form.
+  message (`name`, `trigger…`, `steps[i]…`) to its place on the form. A draft may hold values
+  of a skill chosen earlier; saving (and `warnings`) leaves out those the chosen skill does not take.
 - **`WorkflowRunner`** (main actor): drives one `JarvisWorkflowRun` — `startSession` →
   `TaskCenter.run` (origin `.workflow`), `askOwner` → the broker's yes/no prompt
-  (`HumanPrompt.yesNo`), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
+  (`HumanPrompt.yesNo`; at most `askLimit`, as a question inside a task, then `notAnswered` and
+  the run stops), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
   monotonic clock, `finished` → `recordRun` plus an Activity entry (`TaskRecord.isWorkflow`,
   `sessionIds`; sessions carry `workflowRunId`). A second start is refused with the running
   workflow's name; `cancel()` stops the session, withdraws a question, ends a wait.
@@ -310,7 +315,10 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   the clocks go forward inside it, it is widened on the wall clock by the skipped minutes, so a
   02:30 schedule on the spring-forward night fires once at the first check after the gap
   (03:00…03:14), never twice; minutes that ended before the
-  workflow was saved are skipped; while something runs it waits for the next check. iOS does
+  workflow was saved are skipped; while something runs it waits for the next check. A workflow
+  that something else starts in its minute (`heard` gets every start: an automation, a
+  phrase, Run now, a paired device) has had that minute's run, and an automation that comes
+  just after the schedule started it is told so (`externalRefusal`). iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from
   a Shortcuts automation calling `RunJarvisWorkflowIntent`.
 - **`RemoteControlService`** (main actor) over `JarvisRemoteHub`: every hub call goes through
@@ -407,8 +415,8 @@ of this screen". Nothing of it reaches the encoded timeline, the history or a pa
 The sheet comes up over the run view, with Approve where a finger on its way to Stop lands. So
 Approve can be used only 0.7 s after it appeared (`strayTapGuard`, `Theme.strayTapWait`), and
 Decline at once. The same holds for Yes to a workflow's question, and for New task and Run
-again, which take Stop's place when a run ends. On a device that controls another phone a
-question can be answered after `RemoteControllerModel.timeToRead`.
+again, which take Stop's place when a run ends, and for the answers to a question of another
+phone.
 
 ## SessionDriver
 
@@ -575,6 +583,23 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   and page cue lines, and `ScreenContractTests` pins all of it against the real core's prompt.
   A confirmation for an icon the core cannot name (`FirstUse`, app `com.apple.springboard`)
   is worded by `ConfirmationWording` ("Open "Weather" from the Home Screen?").
+- How the app stays quick with years of use in its files:
+  - `AppModel` is `@Observable`: a view is drawn again when a property it read was set, and only
+    then. A property is set only when its value is another one (`update`); what a view gets from a
+    function of the model must come from its properties. `AppModelSourceTests` looks for the two
+    words that would draw every view.
+  - Nothing is drawn in the background (`sceneIsVisible`): the run (`RunScreen`), workflows,
+    remote control, downloads and finished tasks are taken in and shown in one go on the way back.
+    New features that report often do the same.
+  - What lists show is worked out off the main thread when the files changed (`ScreenNews`,
+    `ActivityList`, `AppDirectory`, `PromotableTasks`), never while drawing. What is kept in memory
+    goes when its file or store changes; for the history that is the file's stamp (`TaskLedger`).
+  - A list that grows with use is a `LongList`.
+  - Files for measuring: `HeavyUse` (`-jarvis-seed-heavy`: 5,000 past tasks, 200 skills, 200
+    routines, 100 workflows). `HeavyUseTests` and `RunScreenTests` count reads and drawings on
+    every host; `tools/app-on-linux/run.sh` compiles the real app model on Linux and fails when
+    its screens are drawn more often; `SpeedUITests` (`ios27.yml`) measures launch, lists and
+    typing on the simulator ("Measured" in the summary).
 - Pictures of every screen: `ScreenGalleryUITests` walks through the lists in
   `ScreenGalleryScreens.swift` (one line per screen, sheet or state; `GalleryStep` explains the
   steps) three times, at the normal text size, at the largest one, and with Bold Text and
@@ -673,8 +698,5 @@ xcframework as a SwiftPM binary target. Clang should find its module map in the
 - `JarvisWorkflowRun` reads skills from the live `JarvisSkills`, but `JarvisWorkflows.due` and
   `nextScheduled` take local time only, so "fired minutes" are the shell's to remember; a
   `due` that returned the scheduled minute would save a second call per workflow.
-- There is no FFI for `intent_key`; `SkillLibrary.learnedFlowIDs` gets the same answer by
-  promoting flows into a scratch store and matching. An `intentKey(text)` export would be
-  simpler.
 - Set-of-marks drawing is the shell's job (`ScreenshotAnnotator`). No annotator that draws
   exists yet.

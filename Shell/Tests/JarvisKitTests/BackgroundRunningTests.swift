@@ -36,6 +36,7 @@ final class BackgroundHarness {
             ports: BackgroundPorts(audio: AudioSessionCoordinator(port: phone), time: time, notices: notices, activity: screen),
             settings: { box.harness?.settings ?? JarvisSettings() },
             stopRun: { if app.runner.isRunning { app.runner.cancel() } else { app.center.cancelSession() } },
+            workflowNotified: { app.runner.progress?.notes.isEmpty == false },
             clock: clock, beats: false
         )
         box.harness = self
@@ -72,16 +73,18 @@ final class BackgroundHarness {
         for _ in 0..<20 { await Task.yield() }
     }
 
-    /// Everything a run held is given back, seconds after its end.
-    func expectReleased(_ comment: String, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+    /// Everything a run held is given back, seconds after its end. `told`: the one notification
+    /// that is left, how the run ended.
+    func expectReleased(_ comment: String, told: OwnerNotice? = nil, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         #expect(running.keepAlive.reasons.isEmpty, "\(comment): \(running.keepAlive.reasons)", sourceLocation: sourceLocation)
         try await eventually("the silence to end after \(comment)") {
             clock.advance(by: .seconds(1))
             running.keepAlive.beat()
             return running.keepAlive.state == .off && !phone.now.isActive && !phone.now.playsSilence
         }
+        let left = Set([told].compactMap { $0 })
         try await eventually("the notifications and the activity to go after \(comment)") {
-            notices.now.shown.isEmpty && notices.now.waiting.isEmpty && screen.now.up == nil
+            notices.now.shown == left && notices.now.waiting.isEmpty && screen.now.up == nil
         }
         #expect(time.running.isEmpty, "\(comment): a background task was left running", sourceLocation: sourceLocation)
     }
@@ -104,14 +107,13 @@ final class BackgroundHarness {
 @MainActor
 struct BackgroundLaunchTests {
     /// What the Jarvis before left behind when iOS ended it with a question open.
-    @Test("the question's notification and the activity go; that it was interrupted stays unless Jarvis is in front",
+    @Test("the question's notification and the activity go; what became of the last run stays unless Jarvis is in front",
           arguments: [AppScene.front, .covered, .background])
     func leftBehind(scene: AppScene) async throws {
         let app = AppHarness("launch-\(scene)")
         defer { app.cleanUp() }
         let (notices, screen) = (SimulatedNotices(), SimulatedRunActivity())
-        await notices.post(.needsYourOK, after: .zero)
-        await notices.post(.interrupted, after: .zero)
+        for notice in [OwnerNotice.needsYourOK, .interrupted, .done] { await notices.post(notice, after: .zero) }
         try await screen.start(run: "before", since: Date(), RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
         let running = BackgroundRunning(
             center: app.center,
@@ -124,10 +126,10 @@ struct BackgroundLaunchTests {
         try await eventually("the question's notification to go") { !notices.now.shown.contains(.needsYourOK) }
         try await eventually("the activity to go") { screen.now.up == nil && running.activity.isSettled }
         if scene == .background {
-            #expect(notices.now.shown == [.interrupted])
+            #expect(notices.now.shown == [.interrupted, .done])
             running.setScene(.front)
         }
-        try await eventually("the other notification to go") { notices.now.shown.isEmpty }
+        try await eventually("the other notifications to go") { notices.now.shown.isEmpty }
     }
 }
 
@@ -197,7 +199,12 @@ struct AwakeForARunTests {
         case .notStarted: #expect({ if case .notStarted = outcome { true } else { false } }(), "\(outcome)")
         default: #expect(outcome.outcome.status != .success, "\(outcome.outcome)")
         }
-        try await h.expectReleased(ending.rawValue)
+        let told: OwnerNotice = switch ending {
+        case .done: .done
+        case .stopped, .taskCancelled: .stopped
+        case .declined, .phoneFails, .notStarted, .refused, .questionWithdrawn: .failed
+        }
+        try await h.expectReleased(ending.rawValue, told: told)
     }
 
     @Test("awake through a whole workflow, also between its tasks and at its question; released however it ends",
@@ -226,7 +233,8 @@ struct AwakeForARunTests {
         }
         _ = try await value(of: task, "the workflow (\(ending))")
         #expect(h.heldAtEveryEvent && h.droppedAtTheEnd)
-        try await h.expectReleased("workflow \(ending)")
+        // A no is an answer like a yes: without an "only continue if" the workflow goes on.
+        try await h.expectReleased("workflow \(ending)", told: ending == "stopped" ? .stopped : .done)
     }
 
     @Test("awake while the owner's unlock is awaited, whatever becomes of it", arguments: [true, false])
@@ -241,7 +249,7 @@ struct AwakeForARunTests {
         if !comes { h.app.center.cancelSession() }
         let outcome = try await value(of: task, "the run")
         #expect(outcome.outcome.status == (comes ? .success : .cancelled))
-        try await h.expectReleased("unlock \(comes)")
+        try await h.expectReleased("unlock \(comes)", told: comes ? .done : .stopped)
     }
 
     /// The beat asks what is true: even an event that never came cannot keep Jarvis awake.
@@ -260,7 +268,7 @@ struct AwakeForARunTests {
 @Suite("Background running: a question reaches the owner", .timeLimit(.minutes(1)))
 @MainActor
 struct QuestionNoticeTests {
-    private func posts(_ h: BackgroundHarness) -> Int { h.notices.now.log.filter { $0 == "post needsYourOK" }.count }
+    private func posts(_ h: BackgroundHarness) -> Int { h.notices.now.alerts.count { $0 == .needsYourOK } }
 
     /// Starts a task whose first-use question stays open.
     private func asking(_ h: BackgroundHarness) async throws -> Task<TaskRunOutcome, Never> {
@@ -287,9 +295,9 @@ struct QuestionNoticeTests {
         try await h.beat(30)
         #expect(posts(h) == 1, "the same question alerts once: \(h.notices.now.log)")
         approve(h)
-        try await eventually("the notification to go") { h.notices.now.shown.isEmpty }
+        try await eventually("the notification to go") { !h.notices.now.shown.contains(.needsYourOK) }
         _ = try await value(of: task, "the run")
-        try await h.expectReleased("an answered question")
+        try await h.expectReleased("an answered question", told: .done)
     }
 
     @Test("in front, or under Control Centre: the sheet is there, no notification")
@@ -325,7 +333,7 @@ struct QuestionNoticeTests {
             approve(h)
         }
         _ = try await value(of: run, "the run")
-        try await h.expectReleased("two questions")
+        try await h.expectReleased("two questions", told: .done)
     }
 
     @Test("withdrawn with the run: the notification goes, also when iOS is slow")
@@ -336,8 +344,89 @@ struct QuestionNoticeTests {
         let task = try await asking(h)
         h.app.center.cancelSession()
         _ = try await value(of: task, "the run")
+        try await eventually("the notification to go") { !h.notices.now.shown.contains(.needsYourOK) }
+        try await h.expectReleased("a withdrawn question", told: .stopped)
+    }
+}
+
+@Suite("Background running: the end of a run reaches the owner", .timeLimit(.minutes(1)))
+@MainActor
+struct EndNoticeTests {
+    private func told(_ h: BackgroundHarness) -> [OwnerNotice] { h.notices.now.alerts.filter { OwnerNotice.ends.contains($0) } }
+
+    @Test("the words are these, whatever the task was")
+    func words() {
+        #expect(OwnerNotice.ends.map(\.text) == ["Jarvis is done.", "Jarvis stopped.", "Jarvis could not finish."])
+        #expect(RunActivityState.Phase.allCases.filter { OwnerNotice.end($0) == nil } == [.working, .needsOK, .needsUnlock])
+        #expect(OwnerNotice.allCases.filter { !$0.makesSound } == [.stopped])
+    }
+
+    @Test("told once, behind another app; gone when Jarvis is opened")
+    func opened() async throws {
+        let h = BackgroundHarness("end-background")
+        defer { h.cleanUp() }
+        h.leave()
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        #expect(try await value(of: task, "the run").outcome.status == .success)
+        try await h.expectReleased("a run behind another app", told: .done)
+        #expect(told(h) == [.done])
+        // Notification Centre over the lock screen is not Jarvis yet.
+        h.running.setScene(.covered)
+        try await h.settle()
+        #expect(h.notices.now.shown == [.done])
+        h.open()
         try await eventually("the notification to go") { h.notices.now.shown.isEmpty }
-        try await h.expectReleased("a withdrawn question")
+        h.leave()
+        try await h.beat(3)
+        #expect(told(h) == [.done], "a run the owner knows of is not told again")
+    }
+
+    @Test("gone when the next run begins, which tells its own end")
+    func nextRun() async throws {
+        let h = BackgroundHarness("end-next", rules: .init(approve: []))
+        defer { h.cleanUp() }
+        h.leave()
+        for ending in ["stopped", "failed"] {
+            let task = try h.app.center.start("Turn off Wi-Fi").get()
+            try await eventually("the question alone") {
+                h.pumpQuestions()
+                return h.notices.now.shown == [.needsYourOK]
+            }
+            if ending == "stopped" { h.app.center.cancelSession() } else { h.app.owner.broker.cancelAll() }
+            _ = try await value(of: task, "the run")
+            try await eventually("how it ended") { h.notices.now.shown == [ending == "stopped" ? .stopped : .failed] }
+        }
+        #expect(told(h) == [.stopped, .failed])
+    }
+
+    @Test("in front, or under Control Centre: the result is on the screen, no notification", arguments: [AppScene.front, .covered])
+    func inFront(scene: AppScene) async throws {
+        let h = BackgroundHarness("end-front-\(scene)")
+        defer { h.cleanUp() }
+        h.running.setScene(scene)
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        _ = try await value(of: task, "the run")
+        h.leave()
+        try await h.beat(3)
+        try await h.expectReleased("a run in front")
+        #expect(told(h).isEmpty)
+    }
+
+    /// A Notify step shows the owner's own words; what comes after them would cover them.
+    @Test("a workflow is told once, at its end, and not after its own notification unless it failed",
+          arguments: [(false, false), (true, false), (true, true), (false, true)])
+    func workflow(notifies: Bool, fails: Bool) async throws {
+        let h = BackgroundHarness("end-workflow", rules: fails ? .init(approve: [], decline: [.firstUse]) : .init())
+        defer { h.cleanUp() }
+        let task = StepDraft(kind: .runTask, text: "Turn off Wi-Fi")
+        let steps = (notifies ? [StepDraft(kind: .notify, text: "Good night")] : []) + [task, task]
+        let workflow = try h.app.library.save(WorkflowDraft(name: "Evening", steps: steps))
+        h.leave()
+        let run = try h.app.runner.start(id: workflow.id).get()
+        let outcome = try await value(of: run, "the workflow")
+        #expect((outcome.status == .succeeded) == !fails, "\(outcome)")
+        try await h.expectReleased("a workflow", told: fails ? .failed : notifies ? nil : .done)
+        #expect(told(h).count == (notifies && !fails ? 0 : 1), "\(h.notices.now.log)")
     }
 }
 
@@ -367,7 +456,7 @@ struct StopFromActivityTests {
         #expect(h.app.center.isBusy)
         #expect(h.running.stop(run: try #require(h.running.currentRun)))
         _ = try await value(of: second, "the second run")
-        try await h.expectReleased("stop")
+        try await h.expectReleased("stop", told: .stopped)
     }
 
     @Test("the button's action returns only when the run has ended and iOS has been told")
@@ -392,7 +481,7 @@ struct StopFromActivityTests {
         #expect(h.screen.now.up == nil)
         #expect(h.screen.now.history.last?.hasPrefix("stopped") == true)
         #expect(try await value(of: task, "the run").outcome.status == .cancelled)
-        try await h.expectReleased("a stop from the lock screen")
+        try await h.expectReleased("a stop from the lock screen", told: .stopped)
     }
 
     @Test("stops a workflow with the task in it")

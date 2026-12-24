@@ -283,6 +283,7 @@ fn event_variant(v: &sk::WorkflowEvent) -> usize {
         sk::WorkflowEvent::Notified => 3,
         sk::WorkflowEvent::WaitElapsed => 4,
         sk::WorkflowEvent::Cancel => 5,
+        sk::WorkflowEvent::NotAnswered => 6,
     }
 }
 
@@ -338,6 +339,7 @@ fn run_and_resolution_types_round_trip() {
         sk::WorkflowEvent::Notified,
         sk::WorkflowEvent::WaitElapsed,
         sk::WorkflowEvent::Cancel,
+        sk::WorkflowEvent::NotAnswered,
     ];
     for status in OUTCOMES {
         events.push(sk::WorkflowEvent::SessionFinished {
@@ -348,7 +350,7 @@ fn run_and_resolution_types_round_trip() {
     for e in &events {
         rt::<_, f::WorkflowEvent>(e.clone());
     }
-    assert_covers(events.iter().map(event_variant), 6, "WorkflowEvent");
+    assert_covers(events.iter().map(event_variant), 7, "WorkflowEvent");
 
     let effects = vec![
         sk::WorkflowEffect::StartSession {
