@@ -11,18 +11,33 @@ mkdir -p "$out/cache"
 field() { "$PYTHON" -c 'import json,sys; v=json.load(open(sys.argv[1]))
 for k in sys.argv[2:]: v=v[k]
 print(v)' "$here/models.json" "$@"; }
+# replay NAME ENTRY SERVER -- arguments of serve.py. ENTRY: the file in models.json.
 replay() {
-  local engine=$1 name=$2 server=$3 fresh=${4:-} file
-  file="$models/$(basename "$(field "$model" "$engine" url)")"
-  echo "== $model $name"
-  "$PYTHON" "$here/serve.py" --engine "$engine" --model "$file" --template "$(field "$model" template)" \
-    --log "$out/${model}__${name}.steps.jsonl" --cache "$out/cache" \
-    --llama-server "$BIN/$server" --threads "$threads" --replay "$out/steps.jsonl" $fresh 2>&1 | cut -c1-220
+  local name=$1 entry=$2 server=$3 file
+  shift 4
+  file="$models/$(basename "$(field "$model" "$entry" url)")"
+  echo "== $model $name, $threads threads"
+  "$PYTHON" "$here/serve.py" --engine "${entry%%-*}" --model "$file" --template "$(field "$model" template)" \
+    --log "$out/${model}__${name}__$threads.steps.jsonl" --cache "$out/cache" \
+    --llama-server "$BIN/$server" --threads "$threads" --replay "$out/steps.jsonl" "$@" 2>&1 | cut -c1-220 || failed="$failed $name/$threads"
 }
-for threads in 2 4 1; do
-  replay litert "litert__$threads" llama-server
-  # A model with a recurrent state is only correct with the whole prompt evaluated each time.
-  [[ $model != qwen* ]] || replay litert "litert-fresh__$threads" llama-server --fresh
-  replay llama "llama__$threads" llama-server
-  replay llama "llama-kleidi__$threads" llama-server-kleidi
+failed=""
+for threads in ${THREADS:-2 4}; do
+  case $model in
+    qwen*)
+      replay litert-guard litert llama-server -- --guard
+      replay litert-fresh litert llama-server -- --fresh
+      replay llama llama llama-server --
+      replay llama-q4_0 llama-q4_0 llama-server --
+      replay llama-q4_0-kleidi llama-q4_0 llama-server-kleidi --
+      ;;
+    *)
+      replay litert litert llama-server --
+      replay llama llama llama-server --
+      replay llama-kleidi llama llama-server-kleidi --
+      ;;
+  esac
+  # Weights read from the mapped file, without the copy that counts against the app's memory.
+  replay llama-mapped llama llama-server -- --llama-args=--no-repack
 done
+[ -z "$failed" ] || { echo "did not finish:$failed"; exit 1; }
