@@ -504,6 +504,12 @@ public final class ModelLibrary {
             underway[piece] = bytes
             publish()
         case .finished(let piece, let status):
+            guard index.downloads[piece.model]?.run == piece.run else {
+                // Of a download that is over, and nobody else would delete it before the next
+                // start: the list was lost with it, and the system had gone on.
+                try? FileManager.default.removeItem(at: files.run(piece.model, piece.run))
+                return
+            }
             guard isCurrent(piece), let download = index.downloads[piece.model] else { return }
             let id = piece.model
             underway[piece] = nil

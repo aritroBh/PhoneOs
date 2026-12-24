@@ -372,3 +372,85 @@ struct LocalModelLoadTests {
         }
     }
 }
+
+/// Tasks that come, ask, are stopped and go, with other choices and memory warnings between
+/// them, all at once and in any order (the threads make it a new one each time).
+@Suite("On-device model: anything at the same time", .timeLimit(.minutes(1)))
+struct LocalModelStressTests {
+    @Test("one model at a time, every reply to its own request, no call stopped for another, and nothing stays loaded")
+    func anythingAtOnce() async throws {
+        // Up to 0.3 ms for a reply, on the model's own thread: long enough to be stopped in it.
+        let h = try RuntimeHarness("stress") { request in
+            usleep(UInt32(request.user.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF } % 300))
+            return "reply to \(request.user)"
+        }
+        defer { h.cleanUp() }
+        let models = [h.model, try RuntimeHarness.file("other", in: h.directory)]
+        for round in 0..<20 {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for person in 0..<3 {
+                    group.addTask {
+                        var luck = SeededLuck(state: UInt64(round * 10 + person))
+                        for turn in 0..<4 {
+                            // Mostly the same model: another one is refused while a task runs.
+                            let model = models[Int.random(in: 0..<5, using: &luck) == 0 ? 1 : 0]
+                            try await Self.task("\(round)/\(person)/\(turn)", model, h, &luck)
+                        }
+                    }
+                }
+                group.addTask {
+                    var luck = SeededLuck(state: UInt64(round * 10 + 9))
+                    for _ in 0..<30 {
+                        switch Int.random(in: 0..<5, using: &luck) {
+                        case 0: h.runtime.memoryWarning()
+                        case 1: h.runtime.chosen("other")
+                        case 2: h.runtime.chosen("small")
+                        case 3: h.sleep.wake()
+                        default: await h.runtime.letGo("small")
+                        }
+                        await Task.yield()
+                    }
+                }
+                try await group.waitForAll()
+            }
+            // Nobody holds it any more: it goes when the memory is wanted.
+            #expect(!h.runtime.isInUse("small") && !h.runtime.isInUse("other"))
+            h.runtime.memoryWarning()
+            try await waitUntil { h.engine.alive == 0 }
+            #expect(h.runtime.loadedID == nil)
+        }
+        h.engine.state.withLock { s in
+            #expect(s.mostAlive == 1, "two models in memory")
+            #expect(s.began == s.ended && s.threads == [LocalModelRuntime.threadName])
+            #expect(s.stops > 0, "no reply was ever stopped halfway")
+        }
+    }
+
+    /// One task: it borrows a model, asks a few times, changes its mind now and then, and goes.
+    private static func task(_ name: String, _ model: UsableModel, _ h: RuntimeHarness, _ luck: inout SeededLuck) async throws {
+        let provider: LocalModelProvider
+        do {
+            provider = try await h.runtime.lend(model)
+        } catch let refusal as ModelUnavailable {
+            #expect(refusal == ModelUnavailable("Another model is working. Wait until it has finished."))
+            return
+        }
+        #expect(h.runtime.isInUse(model.entry.id))
+        for step in 0..<Int.random(in: 0..<4, using: &luck) {
+            let words = "\(name)/\(step)"
+            let call = Task { try await provider.generate(request(words)) }
+            guard Int.random(in: 0..<3, using: &luck) == 0 else {
+                #expect(try await call.value == "reply to \(words)")
+                continue
+            }
+            for _ in 0..<Int.random(in: 0..<20, using: &luck) { await Task.yield() }
+            call.cancel()
+            do {
+                #expect(try await call.value == "reply to \(words)", "it was quicker than the stop")
+            } catch {
+                #expect(error is CancellationError, "\(words): \(error)")
+            }
+        }
+        provider.finish()
+    }
+}

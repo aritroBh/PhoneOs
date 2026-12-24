@@ -508,6 +508,24 @@ struct ModelResumeTests {
         #expect(h.state() == .notInstalled)
     }
 
+    /// Found by `ModelLibraryRandomTests`: the piece stayed on the disk, up to 64 MiB, until the
+    /// next start.
+    @Test("a piece that still arrives for a download nobody knows any more is deleted")
+    func strayPiece() async throws {
+        let h = LibraryHarness("restart-stray")
+        defer { h.cleanUp() }
+        await h.library.start()
+        // The list was lost with the download in it; the system finishes one of its pieces.
+        let piece = ModelPieceID(model: h.entry.id, run: "lost0000", index: 1)
+        await h.transfer.start([ModelPieceRequest(id: piece, url: try #require(h.entry.url), range: 1_000..<2_000, isWholeFile: false,
+                                                  mayUseLimitedNetwork: false)])
+        h.transfer.arrive(piece, h.content)
+        #expect(h.incoming == ["\(h.entry.id)-lost0000"])
+        try await h.allReportsRead()
+        #expect(h.incoming.isEmpty, "\(h.incoming)")
+        #expect(h.state() == .notInstalled)
+    }
+
     @Test("closed while the file was being put together: the next start finishes it, from any point")
     func closedWhileJoining() async throws {
         let content = modelBytes(3_500)

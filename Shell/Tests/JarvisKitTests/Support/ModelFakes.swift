@@ -21,6 +21,19 @@ func modelBytes(_ count: Int, seed: UInt8 = 1) -> Data {
     return data.prefix(count)
 }
 
+/// SplitMix64: the same steps for the same seed, on every computer.
+struct SeededLuck: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
 func modelEntry(_ id: String = "small", content: Data, name: String = "Small", sha256: String? = nil) -> LocalModelEntry {
     LocalModelEntry(
         id: id, name: name, note: "A model for tests.",
@@ -279,8 +292,9 @@ final class FakeEngine: LocalModelEngine {
         var openError: LocalModelError?
         /// Runs while a file is being opened (on the model's thread).
         var duringOpen: (@Sendable () -> Void)?
-        /// Models alive now.
+        /// Models alive now, and the most there ever were at once.
         var alive = 0
+        var mostAlive = 0
         /// The thread of every call that must not run on the main thread or in the pool.
         var threads: Set<String> = []
         var requests: [LocalRequest] = []
@@ -365,7 +379,10 @@ private final class FakeLoadedModel: LoadedModel {
 
     init(_ engine: FakeEngine) {
         self.engine = engine
-        engine.state.withLock { $0.alive += 1 }
+        engine.state.withLock { s in
+            s.alive += 1
+            s.mostAlive = max(s.mostAlive, s.alive)
+        }
     }
 
     deinit {
