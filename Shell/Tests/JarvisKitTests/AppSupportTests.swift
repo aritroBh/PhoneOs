@@ -388,8 +388,8 @@ struct CoordinatorTests {
                 live.withLock { $0.apply(e) }
             }
         }
-        try await waitUntil { broker.pending != nil }
-        #expect(live.withLock { $0.status } == .needsYou)
+        // The question and the run's state come over two ways, in no order.
+        try await waitUntil { broker.pending != nil && live.withLock { $0.status } == .needsYou }
         run.cancel()
         guard case .finished(_, let result) = try await value(of: run, "the cancelled run to end") else {
             Issue.record("not started")

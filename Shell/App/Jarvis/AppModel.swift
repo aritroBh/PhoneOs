@@ -160,7 +160,10 @@ final class AppModel: ObservableObject {
             }
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
             modelSettingsChanged(from: oldValue)
-            if settings.connections != oldValue.connections { Task { await readToolSpecs() } }
+            if settings.connections != oldValue.connections {
+                native.ownerChanged(settings.connections)
+                Task { await readToolSpecs() }
+            }
             // The tiles speak of who was asked; nobody has asked the new runner or server yet.
             if settings.runnerKind != oldValue.runnerKind || settings.runnerBaseURL != oldValue.runnerBaseURL { runnerStatus = .unknown }
             if settings.modelBaseURL != oldValue.modelBaseURL, !modelIsOnThisPhone { modelStatus = .unknown }
@@ -1838,8 +1841,8 @@ final class AppModel: ObservableObject {
     }
 
     /// While Jarvis is in front it keeps looking for its own runner, so a runner that comes up
-    /// is found without a touch and one that went is noticed. While a task runs it looks once,
-    /// when Jarvis comes to the front; the task talks to the runner itself.
+    /// is found without a touch and one that went is noticed. While a task runs it looks until
+    /// it has found the runner once; the task talks to the runner itself.
     private func watchRunner(_ on: Bool) {
         runnerWatch?.cancel()
         runnerWatch = nil
@@ -1863,7 +1866,7 @@ final class AppModel: ObservableObject {
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)
-        case .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
+        case .neverStarted, .notRunning, .silent, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
         }
         update(\.runnerStatus, to: status)
     }
