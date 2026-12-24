@@ -31,6 +31,7 @@ fn options(template: Template) -> ModelOptions {
         context_tokens: 1_024,
         threads: 1,
         template,
+        repack_weights: false,
     }
 }
 

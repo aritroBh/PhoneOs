@@ -872,7 +872,7 @@ final class AppModel: ObservableObject {
     /// The run view starts over: `run`, and an empty Live view, here and for the devices that
     /// may watch. Nothing of the run before stays with remote control.
     private func resetRun(to run: LiveRun = LiveRun(), framesEnabled: Bool = false) {
-        self.run.reset(to: run, viewer: coordinator.makeLiveView(framesEnabled: framesEnabled))
+        self.run.reset(to: run, viewer: coordinator.makeLiveView(settings: settings, framesEnabled: framesEnabled))
         remote.resetLiveView(to: self.run.viewer)
     }
 
@@ -1570,6 +1570,7 @@ final class AppModel: ObservableObject {
             checkSchedules()
             // An NWListener often fails while the app is suspended: listen again.
             if remote.ensureListening() { mirrorRemote() }
+            controller.cameToFront()
             watchRunner(true)
             refreshNotificationAccess()
             phoneModelsBecameActive()

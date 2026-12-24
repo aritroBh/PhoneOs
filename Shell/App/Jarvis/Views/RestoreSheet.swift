@@ -9,12 +9,6 @@ struct RestoreSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var restore: BackupRestore
     @State private var passphrase = ""
-    /// The page that has been in sight for a moment.
-    @State private var seen: BackupRestore.Step?
-
-    /// The button of a new page takes the place of the last one: the second half of a double
-    /// tap on Open must not restore a file nobody has looked at.
-    private var isNew: Bool { seen != restore.step }
 
     var body: some View {
         SheetPage(detents: [.large]) {
@@ -55,10 +49,6 @@ struct RestoreSheet: View {
         .onChange(of: restore.problem) { _, problem in
             if let problem { announce(problem) }
         }
-        .task(id: restore.step) {
-            try? await Task.sleep(for: .milliseconds(700))
-            if !Task.isCancelled { seen = restore.step }
-        }
         // Text that was typed or switches that were set do not go with a swipe.
         .interactiveDismissDisabled(isUnderWay)
     }
@@ -88,14 +78,18 @@ struct RestoreSheet: View {
                 cancel
                 Button("Restore") { restore.restore() }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(isNew || !preview.changesSomething(restore.choice))
+                    .disabled(!preview.changesSomething(restore.choice))
                     .accessibilityIdentifier("restore.restore")
+                    // It comes up in the place of Open, and again under the finger with a new
+                    // list: a second tap must not restore what nobody has looked at.
+                    .strayTapGuard()
+                    .id(restore.previews)
             }
         case .done, .ended:
             Button("Done") { dismiss() }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(isNew)
                 .accessibilityIdentifier("restore.close")
+                .strayTapGuard()
         }
     }
 

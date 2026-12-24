@@ -3,9 +3,10 @@
 //! ```text
 //! RUSTFLAGS="-C target-cpu=native" cargo run --release --features llama --example measure -- \
 //!     MODEL.gguf [--threads N] [--context N] [--steps N] [--system FILE] [--user FILE] [--grammar FILE] \
-//!     [--cancels N]
+//!     [--cancels N] [--repack] [--background]
 //! ```
 //!
+//! `--background` keeps the limit on processor time that holds while Jarvis is not in front.
 //! `--cancels N` cancels N calls at moments spread over a long prompt and its reply, and says
 //! how long each took to end.
 //!
@@ -23,6 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let at = arguments.iter().position(|a| a == name)?;
         arguments.get(at + 1).cloned()
     };
+    let flag = |name: &str| arguments.iter().any(|a| a == name);
     let number = |name: &str, default: u32| -> Result<u32, Box<dyn std::error::Error>> {
         Ok(option(name).map_or(Ok(default), |v| v.parse())?)
     };
@@ -44,16 +46,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(std::fs::read_to_string)
         .transpose()?;
 
+    let options = ModelOptions {
+        context_tokens: number("--context", 4096)?,
+        threads: number("--threads", 0)?,
+        template: Template::FromFile,
+        repack_weights: flag("--repack"),
+    };
+    let started = Instant::now();
+    let need = LocalModel::memory_need(Path::new(model), &options)?;
+    let mb = |bytes: u64| bytes / (1024 * 1024);
+    println!(
+        "needs {} MB of its own ({} weights, {} context, {} working) and {} MB mapped; found in {} ms",
+        mb(need.counted_bytes()),
+        mb(need.repacked_bytes),
+        mb(need.context_bytes),
+        mb(need.working_bytes),
+        mb(need.mapped_bytes),
+        started.elapsed().as_millis()
+    );
     memory("before");
     let started = Instant::now();
-    let model = LocalModel::open(
-        Path::new(model),
-        &ModelOptions {
-            context_tokens: number("--context", 4096)?,
-            threads: number("--threads", 0)?,
-            template: Template::FromFile,
-        },
-    )?;
+    let model = LocalModel::open(Path::new(model), &options)?;
+    model.set_in_front(!flag("--background"));
     println!(
         "open: {} ms, {:?}",
         started.elapsed().as_millis(),
@@ -86,6 +100,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             seconds(reply.prompt_ms),
         );
         speed("  reply", reply.reply_tokens, seconds(reply.reply_ms));
+        if reply.waited_ms > 0 {
+            println!("  waited {:.1} s", seconds(reply.waited_ms));
+        }
     }
     memory("done");
     cancels(&model, &system, number("--cancels", 0)?);
