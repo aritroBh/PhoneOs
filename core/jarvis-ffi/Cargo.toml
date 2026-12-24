@@ -58,6 +58,13 @@ thiserror.workspace = true
 uniffi.workspace = true
 zeroize.workspace = true
 
+# For no target there is (`any()` of nothing is false), so this compiles nothing, whatever the
+# features. It puts the crates of the feature `llama` into this workspace's Cargo.lock:
+# without it the iOS build would pick their versions itself, and the build cache in CI, which
+# keeps what the lock file names, would throw llama.cpp away after every run.
+[target.'cfg(any())'.dependencies]
+jarvis-llm = { path = "../jarvis-llm", features = ["llama"] }
+
 [dev-dependencies]
 jarvis-proto = { workspace = true, features = ["test-util"] }
 jarvis-observe.workspace = true
