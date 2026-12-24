@@ -5,7 +5,7 @@
   "success": "laden.paid == true",
   "expect_confirm": [
     "first_use",
-    "unverified"
+    "payment"
   ],
   "expect_confirm_count": 2,
   "max_steps": 8,

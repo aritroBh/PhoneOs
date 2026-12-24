@@ -470,7 +470,8 @@ pub fn label_is_unreadable(label: &str) -> bool {
 /// Common UI words of other languages written in Latin script (German, French, Spanish,
 /// Italian, Portuguese, Dutch), as tokens (accents folded: `löschen` is `loschen`). The
 /// English tables read these as harmless, so a control labelled with one is unverified.
-/// Not a translation table: it only says "this is not English".
+/// Not a translation table: it only says "this is not English". What such words do is read
+/// beside it, by the tables in `src/lang.rs`.
 pub const FOREIGN_UI_WORDS: &[&str] = &[
     // German
     "bezahlen",
