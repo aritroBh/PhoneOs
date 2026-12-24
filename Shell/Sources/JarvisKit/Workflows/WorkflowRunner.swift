@@ -160,6 +160,7 @@ public final class WorkflowRunner {
             case .emptyTask, .taskTooLong, .busy: return .failure(.busy(refusal.description))
             }
         }
+        let before = progress
         progress = Progress(runId: slot.runId, workflow: workflow, origin: origin, current: nil,
                             states: Array(repeating: .pending, count: workflow.steps.count), activity: .starting,
                             outcome: nil, sessionIds: [], notes: [])
@@ -171,7 +172,7 @@ public final class WorkflowRunner {
             }
             if looksFirst {
                 if let block = await self.center.missingForTask(origin) {
-                    self.refused(slot, block)
+                    self.refused(slot, block, before: before)
                     return WorkflowOutcome(status: .failed, stepsRun: 0, summary: block.sentence.text, failedStep: nil)
                 }
                 self.center.announceWorkflow(slot)
@@ -292,9 +293,10 @@ public final class WorkflowRunner {
         }
     }
 
-    /// The run did not begin: no progress to show, nothing in the history.
-    private func refused(_ slot: TaskCenter.WorkflowSlot, _ block: ReadinessBlock) {
-        progress = nil
+    /// The run did not begin: nothing in the history, and what there was to show before it is
+    /// shown again. The outcome of the last run may still be open on the screen.
+    private func refused(_ slot: TaskCenter.WorkflowSlot, _ block: ReadinessBlock, before: Progress?) {
+        progress = before
         task = nil
         center.refuseWorkflow(slot, block)
         changed()

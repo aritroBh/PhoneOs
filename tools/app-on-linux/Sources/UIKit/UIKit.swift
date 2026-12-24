@@ -31,3 +31,7 @@
     public var name = "iPhone"
     public var isProximityMonitoringEnabled = false
 }
+
+@MainActor public class UITextField {
+    nonisolated public static let textDidEndEditingNotification = Notification.Name("textDidEndEditing")
+}
