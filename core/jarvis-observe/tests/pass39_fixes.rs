@@ -107,6 +107,10 @@ fn screen_with(label: &str, role: Role, bundle: &str) -> CompactScreen {
 /// category, 1,649 asked under the default policy. On this tree: the same 130, 1,621 and
 /// 1,649, with the identical dump line by line (no label changed its category or its
 /// decision), and no tap is flagged.
+///
+/// With the tables of other languages (`jarvis-safety/src/lang.rs`) 123, 1,625 and 1,653:
+/// only the German "Löschen" changed, 7 taps from `Unverified` to `Delete` and 4 (a tab, a
+/// text) from nothing to `Delete`.
 #[test]
 fn real_tree_texts_flagged_and_asked() {
     let (trees, all) = real_texts();
@@ -163,9 +167,9 @@ fn real_tree_texts_flagged_and_asked() {
     assert_eq!(flagged, FLAGGED, "flagged taps");
 }
 
-const UNVERIFIED: usize = 130;
-const CATEGORY: usize = 1_621;
-const ASKED: usize = 1_649;
+const UNVERIFIED: usize = 123;
+const CATEGORY: usize = 1_625;
+const ASKED: usize = 1_653;
 const FLAGGED: usize = 0;
 
 /// No real text is flagged in any role the gate reads the words of (an image, a key and a

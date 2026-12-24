@@ -216,4 +216,40 @@ struct ScreenDecisionTests {
         #expect(listed.map(\.bundleId) == ["notes", "bank", "maps", "com.gone.app"])
         #expect(listed.first { $0.bundleId == "bank" }?.screen == false, "the form says that it is denied")
     }
+
+    // MARK: Found on the pictures of 24 December 2026
+
+    /// The first question in an app read "Let Jarvis act in Demo Settings?" and under it "Let Jarvis
+    /// act in Demo Settings (dev.jarvis.demo.settings)?", and the same id a third time in the line
+    /// about the place.
+    @Test("the approval does not say its question twice; everything else in it stays")
+    func approvalSaysItOnce() {
+        func texts(_ category: RiskCategory, _ summary: String, _ rows: [QuestionRow] = []) -> [String] {
+            let request = ConfirmRequest(category: category, summary: summary, app: "com.apple.mobilenotes", phoneOnly: false, rows: rows,
+                                         stage: .whole, verb: .tap, target: nil)
+            return ConfirmationQuestion(request, under: ConfirmationWording(request, appName: "Notes").title).lines.map(\.text)
+        }
+        func row(_ kind: QuestionRowKind, _ text: String) -> QuestionRow { QuestionRow(kind: kind, text: text, display: text) }
+        let first = "Let Jarvis act in Notes (com.apple.mobilenotes)?"
+        #expect(texts(.firstUse, first) == [])
+        #expect(texts(.firstUse, first, [row(.action, first)]) == [])
+        #expect(texts(.firstUse, first, [row(.action, first), row(.warning, "Look closely"), row(.screenSays, first)]) == ["Look closely", first],
+                "words of the page are never left out, whatever they say")
+        #expect(texts(.delete, "Tap \"Delete\" in Notes") == ["Tap \"Delete\" in Notes"])
+        // Another app's id in the brackets is not a repetition.
+        #expect(texts(.firstUse, "Let Jarvis act in Notes (com.evil.notes)?") == ["Let Jarvis act in Notes (com.evil.notes)?"])
+    }
+
+    /// Skills and Activity showed "com.apple.mobilecal" and "com.apple.mobiletimer".
+    @Test("iOS's own apps have their names on every screen, also those that are not in the owner's list")
+    func appNames() {
+        let directory = AppDirectory(settings: JarvisSettings(), knownApps: [AppInfo(bundleId: "com.apple.weather", name: "My weather")],
+                                     tools: [], coreDeniedApps: [])
+        #expect(directory.name(of: "com.apple.weather") == "My weather", "the list comes first")
+        #expect(directory.name(of: "com.apple.mobiletimer") == "Clock")
+        #expect(directory.name(of: "com.apple.springboard") == "Home Screen")
+        #expect(directory.name(of: "com.example.garden") == "com.example.garden", "an unknown app is never given a name")
+        let all = KnownApps.common + KnownApps.ofTools + KnownApps.elsewhere
+        #expect(Set(all.map(\.bundleId)).count == all.count, "one id has two names")
+    }
 }
