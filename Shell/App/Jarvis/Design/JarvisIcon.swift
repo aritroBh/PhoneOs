@@ -66,7 +66,14 @@ enum JarvisIcon: String, CaseIterable {
     case stepBack = "backward.frame.fill"
     case stepForward = "forward.frame.fill"
     case back = "chevron.left"
-    case setup = "checklist"
+    case setup = "list.bullet.clipboard"
+    case calendar = "calendar"
+    case reminders = "checklist"
+    case contacts = "person.crop.circle"
+    case alarm = "alarm"
+    case music = "music.note"
+    case location = "location"
+    case battery = "battery.75percent"
 
     /// The symbol as an image. Views use `Image.decorative`, which sets its size.
     var image: Image { Image(systemName: rawValue) }

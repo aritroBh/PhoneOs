@@ -43,6 +43,12 @@ struct LaunchOptions {
     /// `-jarvis-model-little-memory` (with `-jarvis-playground`): iOS gives Jarvis less memory
     /// than the models need.
     var modelLittleMemory: Bool
+    /// `-jarvis-seed-connections` (with `-jarvis-playground`): `NativeToolsDemo.connections`, as
+    /// after some weeks of use.
+    var seedConnections: Bool
+    /// `-jarvis-real-connections` (with `-jarvis-playground`): the native tools reach the
+    /// simulator's own calendar, contacts and the rest instead of a phone in memory.
+    var realConnections: Bool
     /// The screen gallery's states (playground mode only).
     var gallery: GalleryStates
     /// The first run comes up as on a new phone. Always in a normal start; a start with
@@ -71,6 +77,8 @@ struct LaunchOptions {
         modelNeeded = arguments.contains("-jarvis-model-needed")
         modelOnMobileData = arguments.contains("-jarvis-model-mobile-data")
         modelLittleMemory = arguments.contains("-jarvis-model-little-memory")
+        seedConnections = arguments.contains("-jarvis-seed-connections")
+        realConnections = arguments.contains("-jarvis-real-connections")
         gallery = GalleryStates(arguments: arguments)
         firstRun = arguments.contains("-jarvis-first-run") || !(playground || reset)
         setupFixture = arguments.firstIndex(of: "-jarvis-setup")
@@ -115,6 +123,7 @@ final class AppModel: ObservableObject {
             }
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
             modelSettingsChanged(from: oldValue)
+            if settings.connections != oldValue.connections { Task { await readToolSpecs() } }
             if settings.runnerKind != oldValue.runnerKind { watchRunner(appIsActive) }
         }
     }
@@ -190,7 +199,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var controllerTimeline = CoreViewerTimeline.empty
 
     // Apps
-    @Published private(set) var toolSpecs: [ToolSpec] = []
+    /// Set in `AppModel+Tools.swift`.
+    @Published var toolSpecs: [ToolSpec] = []
 
     // Voice
     /// The transcript row on Ask (a push-to-talk transcript waits here for Start).
@@ -225,7 +235,11 @@ final class AppModel: ObservableObject {
     @Published var askWantsKeyboard = false
     /// Playground: the background UI tests' line.
     @Published var backgroundQA = ""
-    // [native tools]
+
+    // Native tools, Shortcuts and Connections (AppModel+Tools.swift)
+    let native: NativeToolkit
+    /// What iOS allows, and what the owner's last touch on a switch came to.
+    @Published var connections = ConnectionsScreen()
     /// What Jarvis needs, the first run and the notice on Ask (AppModel+Setup.swift).
     private(set) lazy var setup: SetupService = makeSetup()
     /// The page of the setup that lies over the screen.
@@ -407,6 +421,8 @@ final class AppModel: ObservableObject {
         self.settings = settingsGate.settings
         let phoneModels = Self.makePhoneModels(launch, paths)
         self.phoneModels = phoneModels
+        let native = Self.makeNativeToolkit(launch, paths)
+        self.native = native
         // Playground mode backs the UI tests: lock polls and the lock watch run every
         // 0.5 s / 1 s and a lock wait ends after 20 s, so a wrong lock signal fails a test in
         // seconds. The demo phone stays locked for 12 polls (about 6 s) so the "Unlock to
@@ -421,6 +437,7 @@ final class AppModel: ObservableObject {
             // Twenty-fifth review: the exact list of Jarvis's own bundles built from it, for
             // whatever id this installation was built and signed with.
             agentBundleIds: JarvisOwnBundles.ids(JarvisBundleFacts(app: .main, builtIdIn: .main)),
+            native: native,
             configuration: launch.playground
                 ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
                 : DriverConfiguration(),
@@ -491,7 +508,7 @@ final class AppModel: ObservableObject {
         Task { [weak self] in await self?.voice.start() }
         startPhoneModels()
         startBackground()
-        // [native tools] start
+        if launch.playground && launch.seedConnections { settings.connections = NativeToolsDemo.connections }
         startSetup()
         // [voice background] start
     }
@@ -1338,13 +1355,13 @@ final class AppModel: ObservableObject {
             watchRunner(true)
             refreshNotificationAccess()
             phoneModelsBecameActive()
-            // [native tools] active
+            // The owner may have been in Settings and changed what iOS allows.
+            Task { await readToolSpecs() }
             setupBecameActive()
             // [voice background] active
         } else {
             away.appLeftForeground()
             watchRunner(false)
-            // [native tools] left
             // [voice background] left
         }
         awayPhase = away.phase
@@ -1423,7 +1440,7 @@ final class AppModel: ObservableObject {
     func refresh() async {
         history = coordinator.ledger.records()
         memory = await coordinator.memorySnapshot()
-        toolSpecs = await coordinator.toolSpecs()
+        await readToolSpecs()
         refreshSkills()
         refreshWorkflows()
         await refreshPromotable(memoryJSON: coordinator.memoryJSON())
