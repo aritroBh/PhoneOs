@@ -127,6 +127,8 @@ public final class WorkflowScheduler: Sendable {
         var unsaved: String?
         /// `state` knows of a start that is not on the disk yet: written at the next check.
         var behind = false
+        /// The run id of the schedule's last start.
+        var ownRun: String?
     }
 
     private let guarded: Mutex<Guarded>
@@ -292,10 +294,25 @@ public final class WorkflowScheduler: Sendable {
     /// An event of `TaskCenter`, which reports every start, whoever asked for it: a workflow
     /// started while its scheduled minute is due is not started again for that minute.
     public func heard(_ event: TaskCenter.Event, at time: @autoclosure () -> LocalTime = LocalTime(date: Date())) {
-        guard case .workflowStarted(let slot) = event,
-              let fire = candidates(at: time()).first(where: { $0.workflow.id == slot.workflowId }),
-              !hasFired(fire) else { return }
-        _ = record(fire, startedBy: .others)
+        switch event {
+        case .workflowStarted(let slot):
+            guard let fire = candidates(at: time()).first(where: { $0.workflow.id == slot.workflowId }), !hasFired(fire) else { return }
+            _ = record(fire, startedBy: .others)
+        case .workflowRefused(let slot, _):
+            cameToNothing(slot)
+        default:
+            break
+        }
+    }
+
+    /// The schedule's own start was refused because something is missing. The minute stays used:
+    /// the owner was told, and once is enough. But nothing ran, so an automation may still try.
+    private func cameToNothing(_ slot: TaskCenter.WorkflowSlot) {
+        guarded.withLock { g in
+            guard g.ownRun == slot.runId, var s = g.state, s.ownStart.removeValue(forKey: slot.workflowId) != nil else { return }
+            g.state = s
+            g.behind = (try? persist(s)) == nil
+        }
     }
 
     private func hasFired(_ fire: ScheduledFire) -> Bool {
@@ -337,7 +354,11 @@ public final class WorkflowScheduler: Sendable {
             // does not hold up the others.
             if runner.waitsForModel(fire.workflow) { continue }
             guard runner.blocked == nil, markFired(fire) else { return nil }
-            if case .success = runner.start(id: fire.workflow.id, origin: .owner) { return fire.workflow.id }
+            if case .success = runner.start(id: fire.workflow.id, origin: .owner) {
+                let run = runner.progress?.runId
+                guarded.withLock { $0.ownRun = run }
+                return fire.workflow.id
+            }
         }
         return nil
     }

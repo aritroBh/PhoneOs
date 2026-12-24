@@ -23,10 +23,21 @@ struct LaunchOptions {
     /// `-jarvis-seed-scheduled-workflow`: save `WorkflowSeeds.scheduled` (the list shows
     /// "Next run").
     var seedScheduledWorkflow: Bool
-    /// `-jarvis-workflow-after-task` (with `-jarvis-playground` and a seeded workflow): the
-    /// workflow starts by itself a second after the first task ended, over its open result, as
-    /// a schedule, an automation or a paired device would start it.
-    var workflowAfterTask: Bool
+    /// A moment at which something else may start a workflow while the owner is busy with Jarvis.
+    enum WorkflowMoment: String {
+        /// A task has ended, its result is open.
+        case taskEnded = "task-ended"
+        /// The black screen of Away mode is up.
+        case away
+        /// The owner has filled in a field of a form.
+        case fieldFilled = "field-filled"
+        /// A question like "Delete this workflow?" is open.
+        case questionOpen = "question-open"
+    }
+    /// `-jarvis-workflow-when <moment>` (with `-jarvis-playground` and a seeded workflow): the
+    /// workflow starts by itself a second after the first such moment, as a schedule, an
+    /// automation or a paired device would start it.
+    var workflowWhen: WorkflowMoment?
     /// `-jarvis-seed-remote-device` (with `-jarvis-playground`): turn remote control on and
     /// pair an in-process device ("Test Mac") over the in-memory transport.
     var seedRemoteDevice: Bool
@@ -78,7 +89,9 @@ struct LaunchOptions {
         seedDamagedSkills = arguments.contains("-jarvis-seed-damaged-skills")
         seedAmbiguousSkills = arguments.contains("-jarvis-seed-ambiguous-skills")
         seedScheduledWorkflow = arguments.contains("-jarvis-seed-scheduled-workflow")
-        workflowAfterTask = playground && arguments.contains("-jarvis-workflow-after-task")
+        if playground, let option = arguments.firstIndex(of: "-jarvis-workflow-when"), arguments.indices.contains(option + 1) {
+            workflowWhen = WorkflowMoment(rawValue: arguments[option + 1])
+        }
         seedRemoteDevice = arguments.contains("-jarvis-seed-remote-device")
         voiceScripted = arguments.contains("-jarvis-voice-scripted")
         voiceScriptedLong = arguments.contains("-jarvis-voice-scripted-long")
@@ -190,8 +203,8 @@ final class AppModel: ObservableObject {
     private(set) var lastTask: String?
     /// The skill context of the last run ("Run again" reuses it).
     private(set) var lastSkill: SkillContext?
-    /// Which run view covers the tabs (a task or a workflow is going, or its result is shown).
-    /// Set here and in `AppModel+Background.swift`.
+    /// What covers the tabs: a run view (a task or a workflow is going, or its result is shown),
+    /// or the Away screen. Set here and in `AppModel+Background.swift`.
     var covers = RunCovers()
     /// Whether a task's run view is in front.
     var showingRun: Bool { covers.shown == .task }
@@ -314,7 +327,13 @@ final class AppModel: ObservableObject {
     var unstartedText: String?
 
     // Away mode
-    private(set) var awayPhase: AwayModeController.Phase = .off
+    private(set) var awayPhase: AwayModeController.Phase = .off {
+        didSet {
+            guard awayPhase != oldValue else { return }
+            if awayPhase == .off { covers.leave(.away) } else { covers.show(.away) }
+            if awayPhase == .on { workflowMoment(.away) }
+        }
+    }
 
     // Notifications ("Unlock to continue", Notify steps)
     private(set) var notificationAccess: NotificationAccess = .unknown
@@ -454,6 +473,8 @@ final class AppModel: ObservableObject {
     @ObservationIgnored private var protectedDataObserver: NSObjectProtocol?
     /// The phone is locking: the approval sheet's screenshot goes.
     @ObservationIgnored private var protectedDataLockObserver: NSObjectProtocol?
+    @ObservationIgnored private var fieldObserver: NSObjectProtocol?
+    @ObservationIgnored private var workflowMomentCame = false
     /// The scene is active (the approval sheet draws the screenshot only then; it is
     /// captured and held whichever app is in front).
     private(set) var appIsActive = true
@@ -559,6 +580,7 @@ final class AppModel: ObservableObject {
         center.observe { [weak self] event in self?.scheduler.heard(event) }
         // The history: read now, shown by the first `refresh`.
         Task.detached(priority: .userInitiated) { [coordinator] in _ = coordinator.ledger.records() }
+        watchForMoments()
         // The brightness must come back even when the app is closed from the switcher.
         terminateObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.willTerminateNotification, object: nil, queue: .main
@@ -961,12 +983,7 @@ final class AppModel: ObservableObject {
                 if let ran { await recordRun(ofSkill: ran) }
                 await refresh()
             }
-            if launch.workflowAfterTask, let seeded = workflowList.first {
-                Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(1))
-                    self?.startWorkflow(seeded.id)
-                }
-            }
+            workflowMoment(.taskEnded)
         case .workflowStarted:
             if awayPhase != .off { exitAway() }
             resetRun()
@@ -1224,12 +1241,44 @@ final class AppModel: ObservableObject {
         coordinator.viewerFrames.removeAll()
     }
 
-    /// The run view in front went away.
+    /// The view in front went away.
     func dismissCover() {
         switch covers.shown {
         case .task?: dismissRun()
         case .workflow?: dismissWorkflowRun()
+        case .away?: exitAway()
         case nil: break
+        }
+    }
+
+    /// QA (`LaunchOptions.workflowWhen`): `moment` has come.
+    private func workflowMoment(_ moment: LaunchOptions.WorkflowMoment) {
+        guard launch.workflowWhen == moment, !workflowMomentCame, let seeded = workflowList.first else { return }
+        workflowMomentCame = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.startWorkflow(seeded.id)
+        }
+    }
+
+    /// QA: looks out for the moments nobody else tells of.
+    private func watchForMoments() {
+        switch launch.workflowWhen {
+        case .fieldFilled:
+            fieldObserver = NotificationCenter.default.addObserver(
+                forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.workflowMoment(.fieldFilled) }
+            }
+        case .questionOpen:
+            Task { [weak self] in
+                while let self, !self.workflowMomentCame {
+                    if Presented.isQuestion { self.workflowMoment(.questionOpen) }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+        case .taskEnded, .away, nil:
+            break
         }
     }
 
