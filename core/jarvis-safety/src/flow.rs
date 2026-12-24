@@ -2364,10 +2364,14 @@ pub fn edit_menu_shape(root: &UiNode) -> EditMenuShape {
         if n.role == Role::CollectionView {
             for b in list_rows(n) {
                 out.list = true;
-                out.os_words |= b
-                    .label
-                    .as_deref()
-                    .is_some_and(|l| EDIT_MENU_OS_LABELS.contains(&l.trim()));
+                out.os_words |= b.label.as_deref().is_some_and(|l| {
+                    // The menu's Copy, Cut and Paste as other system languages call them.
+                    EDIT_MENU_OS_LABELS.contains(&l.trim()) || {
+                        let w = label_words(l);
+                        crate::lang::copies(l, &w)
+                            || crate::lang::inserts(l, &w) == Some(RiskCategory::SendMessage)
+                    }
+                });
             }
         }
         stack.extend(n.children.iter());
@@ -2433,7 +2437,8 @@ fn insert_label(label: &str, menu: bool) -> Option<RiskCategory> {
     {
         return Some(RiskCategory::SendMessage);
     }
-    None
+    // Another language's Paste or AutoFill ("Einsetzen", "Coller"), as the whole label.
+    crate::lang::inserts(label, &w)
 }
 
 /// Rule P: the category of pressing an insert-content control with `action` (a tap, long
@@ -2554,6 +2559,7 @@ pub fn copy_control(action: &Action, screen: &CompactScreen) -> bool {
     };
     let w = label_words(&el.label);
     matches!(w.first().map(String::as_str), Some("copy" | "cut"))
+        || crate::lang::copies(&el.label, &w)
 }
 
 #[cfg(test)]

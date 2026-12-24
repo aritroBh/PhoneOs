@@ -34,7 +34,7 @@ public enum SetupFixture {
 
     /// Every state each check can show, the first one with nothing to do.
     public static let states: [ReadinessCheckID: [ReadinessState]] = [
-        .runner: [.ready, .neverStarted, .notRunning, .silent, .busy, .wrongKey, .otherBuild, .notAllowed, .failing(""), .unknown].map(RunnerCheck.state),
+        .runner: [.ready, .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing(""), .unknown].map(RunnerCheck.state),
         .room: [
             room(storage: 41 * gigabyte), room(storage: 3 * gigabyte), room(storage: nil), room(storage: 41 * gigabyte, memory: 15 * gigabyte / 10),
             room(storage: nil, for: .file(storage: 0, memory: 0)), room(storage: nil, for: .elsewhere), room(storage: nil, for: .partOfIOS),

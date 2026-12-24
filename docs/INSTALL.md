@@ -83,5 +83,6 @@ Open the runner. If it closes at once, the restart has removed the "developer di
 | "Cannot find its Jarvis", "Another version" | Different tools, ids or builds | Install both again, ids untouched |
 | "Not started yet", "Not running", "Not recognised" | No runner, or one with another key | Open the runner; tap Open Jarvis there |
 | "The runner is kept busy" | Another app keeps calling it | Close apps you do not know |
+| "Stuck" | An app does not answer it | Go to the Home Screen, then to Jarvis |
 
 Anything else: send the exact words, and in way A the log that the script names.

@@ -90,6 +90,10 @@ fn screen_with(label: &str, role: Role, bundle: &str) -> CompactScreen {
 /// Button, Cell, Link, Switch), 1,621 asked; on `93982bb` the same file gives the same
 /// 130 and 1,621, with the identical list: the normalisation made no ordinary real text
 /// `Unverified` and asked nothing new.
+///
+/// With the tables of other languages (`jarvis-safety/src/lang.rs`) 123 and 1,625: the one
+/// text they read is the German "Löschen" of one phone. Its 7 `Unverified` taps are a
+/// `Delete` now, and so are 4 on a tab and a text, which asked nothing before.
 #[test]
 fn sound_unverified_and_ask_counts_on_real_trees() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -145,8 +149,8 @@ fn sound_unverified_and_ask_counts_on_real_trees() {
     }
     assert!(trees >= 142, "{trees}");
     assert!(
-        unverified <= 130,
-        "{unverified} Unverified taps (130 measured)"
+        unverified <= 123,
+        "{unverified} Unverified taps (123 measured)"
     );
-    assert!(asked <= 1621, "{asked} asked taps (1,621 measured)");
+    assert!(asked <= 1625, "{asked} asked taps (1,625 measured)");
 }

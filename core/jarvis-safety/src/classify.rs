@@ -184,13 +184,19 @@ fn mentions_shortcut(text: &str) -> bool {
 fn tool_risk(name: &str, args: &serde_json::Value, tool: Option<&ToolSpec>) -> RiskCategory {
     let mut strings = Vec::new();
     tool_strings(args, &mut strings);
-    let mut risk = match_label(name, &[ACTION_PHRASES]).category;
+    let read = |s: &str| {
+        max_risk(
+            match_label(s, &[ACTION_PHRASES]).category,
+            crate::lang::risk_of(s, ""),
+        )
+    };
+    let mut risk = read(name);
     let shortcut = tool.is_some_and(|t| t.tier == Tier::Shortcut)
         || mentions_shortcut(name)
         || strings.iter().any(|s| mentions_shortcut(s));
     for s in &strings {
         if shortcut {
-            risk = max_risk(risk, match_label(s, &[ACTION_PHRASES]).category);
+            risk = max_risk(risk, read(s));
         }
         if looks_like_url(s) {
             risk = max_risk(risk, url_risk(s));
@@ -259,6 +265,12 @@ pub(crate) struct Context {
     pub share_sheet: bool,
     /// The screen reads like an account or settings page.
     pub settings_words: bool,
+    /// Payment wording only the tables of other languages read ([`crate::lang`]).
+    pub foreign_payment: bool,
+    /// A price only they read ("Rp 129.000").
+    pub foreign_price: bool,
+    /// Those tables gave some text a riskier category than its English reading.
+    pub foreign_risk: bool,
 }
 
 /// What one element contributes to the [`Context`] of a decision.
@@ -276,6 +288,12 @@ pub(crate) struct Signal {
     pub share_sheet: bool,
     /// Account or settings wording.
     pub settings_words: bool,
+    /// Payment wording of another language ([`crate::lang::with_signal`]).
+    pub foreign_payment: bool,
+    /// A price in a currency of another language.
+    pub foreign_price: bool,
+    /// Its category is one only another language's table gives it.
+    pub foreign_risk: bool,
 }
 
 /// The tables context is read with on `screen`.
@@ -285,16 +303,7 @@ fn context_tables(screen: &CompactScreen) -> Vec<&'static [Phrase]> {
     tables
 }
 
-/// What `el` contributes to the context of a decision (nothing for keyboard keys).
-fn signal_of(el: &Element, tables: &[&[Phrase]]) -> Signal {
-    if el.role == Role::Key {
-        return Signal::default();
-    }
-    let text = element_text(el);
-    signal_with(el, &text, &tokens(&text), tables)
-}
-
-/// [`signal_of`] on the element's text and its tokens, already read.
+/// What `el` contributes to the context of a decision, from its text and the text's tokens.
 fn signal_with(el: &Element, text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
     let cat = match_tokens(toks, tables).category;
     let money = crate::text::has_money_in(text, Some(toks));
@@ -313,6 +322,9 @@ fn signal_with(el: &Element, text: &str, toks: &[String], tables: &[&[Phrase]]) 
         share_sheet: crate::flow::airdrop_label(&el.label),
         settings_words: match_tokens(toks, &[SETTINGS_CONTEXT_PHRASES]).category
             != RiskCategory::None,
+        foreign_payment: false,
+        foreign_price: false,
+        foreign_risk: false,
     }
 }
 
@@ -330,6 +342,9 @@ struct Tally {
     purchase_words: u32,
     share_sheet: u32,
     settings_words: u32,
+    foreign_payment: u32,
+    foreign_price: u32,
+    foreign_risk: u32,
 }
 
 fn level(c: RiskCategory) -> usize {
@@ -352,6 +367,13 @@ impl Tally {
         self.settings_words = self
             .settings_words
             .saturating_add(u32::from(s.settings_words));
+        self.foreign_payment = self
+            .foreign_payment
+            .saturating_add(u32::from(s.foreign_payment));
+        self.foreign_price = self
+            .foreign_price
+            .saturating_add(u32::from(s.foreign_price));
+        self.foreign_risk = self.foreign_risk.saturating_add(u32::from(s.foreign_risk));
     }
 
     /// The context these counts give once `minus` (one element's signal) is taken out.
@@ -373,6 +395,9 @@ impl Tally {
             purchase_words: left(self.purchase_words, minus.purchase_words),
             share_sheet: left(self.share_sheet, minus.share_sheet),
             settings_words: left(self.settings_words, minus.settings_words),
+            foreign_payment: left(self.foreign_payment, minus.foreign_payment),
+            foreign_price: left(self.foreign_price, minus.foreign_price),
+            foreign_risk: left(self.foreign_risk, minus.foreign_risk),
         }
     }
 }
@@ -468,21 +493,23 @@ impl<'a> Reader<'a> {
                 .iter()
                 .filter(|e| Some(e.index) != exclude)
             {
-                t.add(signal_of(el, &self.tables));
+                t.add(self.signal(el));
             }
             return t.without(Signal::default());
         }
         tally.without(minus)
     }
 
-    /// [`signal_of`] `el`, its tokens read once per look ([`element_tokens`]).
+    /// What `el` contributes to the context (nothing for keyboard keys), its tokens read
+    /// once per look ([`element_tokens`]).
     fn signal(&self, el: &Element) -> Signal {
         if el.role == Role::Key {
             return Signal::default();
         }
         let text = element_text(el);
         let toks = element_tokens(el, self, &text);
-        signal_with(el, &text, &toks, &self.tables)
+        let signal = signal_with(el, &text, &toks, &self.tables);
+        crate::lang::with_signal(signal, &text, &toks, &self.screen.app_bundle_id)
     }
 
     /// Whether `el` (a cell or button) has a sibling beside it (see [`is_list_row`]).
@@ -745,6 +772,7 @@ fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool) -> RiskCat
         if whole_here {
             lr.category = max_risk(lr.category, whole_units(u, &[WHOLE_LABEL_PHRASES]).category);
         }
+        crate::lang::add_lookalikes(&mut lr, &text, u, beyond, whole_here);
         (
             lr,
             any_units(u, SETTINGS_ACTION_PHRASES, false),
@@ -802,7 +830,7 @@ fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool) -> RiskCat
         if settings && settings_verb {
             risk = max_risk(risk, RiskCategory::AccountChange);
         }
-        if (ctx.money || ctx.purchase_words) && !content_row && price_verb {
+        if (ctx.money || ctx.foreign_price || ctx.purchase_words) && !content_row && price_verb {
             risk = max_risk(risk, RiskCategory::Purchase);
         }
     }
@@ -831,9 +859,11 @@ fn too_long(text: &str) -> bool {
 pub(crate) fn sign_in_words(label: &str) -> bool {
     let b = bounded(label);
     // Review pass 38: a label the tables cannot read may be a sign-in word.
+    let toks = tokens(&b);
     has_intruder(label)
-        || match_whole(&tokens(&b), &[SIGN_IN_PHRASES]).category != RiskCategory::None
+        || match_whole(&toks, &[SIGN_IN_PHRASES]).category != RiskCategory::None
         || match_sets_whole(&b, &[SIGN_IN_PHRASES]).category != RiskCategory::None
+        || crate::lang::signs_in(&b, &toks)
 }
 
 /// Review pass 36: `text`'s category through the action phrases by its look-alike sets
@@ -888,7 +918,11 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
     } else {
         all_toks
     };
-    let (lr, mut no_label) = own_label_risk(el, &toks, screen, label_toks.as_deref());
+    let (mut lr, mut no_label) = own_label_risk(el, &toks, screen, label_toks.as_deref());
+    // The words of other languages (`crate::lang`): they only add.
+    let said = crate::lang::own(el, &text, &text_toks, content_row, &screen.app_bundle_id);
+    lr.category = max_risk(lr.category, said.category);
+    lr.generic |= said.confirms;
     if content_row {
         no_label = false;
     }
@@ -897,9 +931,9 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
         // The keyboard's backspace key is labelled "delete".
         risk = RiskCategory::None;
     }
-    if crate::text::has_money_in(&text, Some(&text_toks))
+    if (said.price || crate::text::has_money_in(&text, Some(&text_toks)))
         && !content_row
-        && !is_priced_item_row(el, &toks, lr)
+        && (said.price_verb || said.price_alone || !is_priced_item_row(el, &toks, lr))
     {
         risk = match risk {
             RiskCategory::SendMessage | RiskCategory::Payment => RiskCategory::Payment,
@@ -926,9 +960,12 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
         }
     }
     let unlabeled = no_label && pressable;
+    let mut foreign_context = false;
     let needs_context = lr.generic
         || unlabeled
         || plain_target
+        || said.commits
+        || said.price_verb
         || matches_any(&toks, SETTINGS_ACTION_PHRASES)
         || matches_any(&toks, PRICE_VERB_PHRASES);
     if needs_context {
@@ -936,13 +973,14 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
         if lr.generic || unlabeled {
             risk = max_risk(risk, ctx.risk);
         }
+        foreign_context = ctx.foreign_risk;
         let settings = ctx.settings_words || in_app(&screen.app_bundle_id, SETTINGS_BUNDLE_ID);
-        if settings && matches_any(&toks, SETTINGS_ACTION_PHRASES) {
+        if settings && (said.commits || matches_any(&toks, SETTINGS_ACTION_PHRASES)) {
             risk = max_risk(risk, RiskCategory::AccountChange);
         }
-        if (ctx.money || ctx.purchase_words)
+        if (ctx.money || ctx.foreign_price || ctx.purchase_words)
             && !content_row
-            && matches_any(&toks, PRICE_VERB_PHRASES)
+            && (said.price_verb || matches_any(&toks, PRICE_VERB_PHRASES))
         {
             risk = max_risk(risk, RiskCategory::Purchase);
         }
@@ -960,7 +998,13 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
         }
         // On a checkout screen, any button that is not plainly navigation may be the one
         // that pays ("Order", "Let's go", "Swipe up", "Place Order"), whatever its wording.
-        if plain_target && !content_row && ctx.money && ctx.payment_words {
+        // A checkout only another language's table reads (its payment wording or its price)
+        // leaves that language's plain navigation ("Abbrechen") as it was.
+        let checkout = (ctx.money && ctx.payment_words)
+            || ((ctx.money || ctx.foreign_price)
+                && (ctx.payment_words || ctx.foreign_payment)
+                && !said.leaves);
+        if plain_target && !content_row && checkout {
             risk = RiskCategory::Payment;
         }
     }
@@ -972,7 +1016,8 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
     } || (!is_free_text_role(&el.role) && has_non_english_letters(&el.label));
     let unread_words = label_is_unreadable(&el.label)
         || el.value.as_deref().is_some_and(label_is_unreadable)
-        || foreign;
+        || foreign
+        || said.category != RiskCategory::None;
     let asked = pressable && !content_row && !matches!(el.role, Role::Tab | Role::Key);
     if asked && (unread_words || unlabeled) {
         risk = max_risk(risk, UNREADABLE_RISK);
@@ -985,7 +1030,10 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
     if intruder {
         risk = max_risk(risk, UNREADABLE_RISK);
     }
-    (risk, content_row, (asked && unread_words) || intruder)
+    // A control without a label is `Unverified` alone, asked on the phone only. Words of
+    // another language around it give it a category; they do not take that away.
+    let unread = unread_words || (unlabeled && foreign_context);
+    (risk, content_row, (asked && unread) || intruder)
 }
 
 /// Review pass 38: whether `el`'s label or value holds an intruder
@@ -1238,6 +1286,7 @@ fn type_risk(element: Option<u32>, text: &str, submit: bool, r: &Reader<'_>) -> 
         if t.secure
             || t.role == Role::SecureTextField
             || match_label_read(&field, &[CREDENTIAL_FIELD_PHRASES]).category != RiskCategory::None
+            || crate::lang::names_secret(&field)
         {
             risk = RiskCategory::Credential;
         } else if field_intruder(t) {
@@ -1304,6 +1353,8 @@ fn return_key_risk(target: Option<&Element>, r: &Reader<'_>) -> RiskCategory {
     for label in cue.iter().map(String::as_str).chain(keys) {
         let plain = PLAIN_RETURN_LABELS.contains(&tokens(label).join(" ").as_str());
         let mut lr = match_label(label, &tables);
+        let said = crate::lang::risk_of(label, &screen.app_bundle_id);
+        lr.category = max_risk(lr.category, said);
         if has_intruder(label) {
             // Review pass 38: a key label the tables cannot read.
             lr.category = max_risk(lr.category, UNREADABLE_RISK);
@@ -1339,9 +1390,21 @@ fn submit_risk(target: Option<&Element>, text: &str, r: &Reader<'_>) -> RiskCate
     let key = return_key_risk(target, r);
     let tables = action_tables(&r.screen.app_bundle_id);
     // Generic words ("OK", "confirm") mean what the screen means; definite ones count.
-    let words = |t: &str| match_label(t, &tables).category;
+    let bundle = &r.screen.app_bundle_id;
+    // (Another language's word only where it is all that was typed: "LÖSCHEN".)
+    let words = |t: &str| {
+        max_risk(
+            match_label(t, &tables).category,
+            crate::lang::typed_risk(t, bundle),
+        )
+    };
     // Review pass 35: the field's own label and placeholder in every look-alike reading.
-    let field_words = |t: &str| match_label_read(t, &tables).category;
+    let field_words = |t: &str| {
+        max_risk(
+            match_label_read(t, &tables).category,
+            crate::lang::risk_of(t, bundle),
+        )
+    };
     let named = target.map_or(RiskCategory::None, |t| {
         let placeholder = t.placeholder.as_deref().unwrap_or("");
         let named = max_risk(field_words(&t.label), field_words(placeholder));
@@ -1380,7 +1443,10 @@ fn submit_risk(target: Option<&Element>, text: &str, r: &Reader<'_>) -> RiskCate
                 bounded(&t.label),
                 bounded(t.placeholder.as_deref().unwrap_or(""))
             );
-            let mut compose = match_label(&field, &[COMPOSE_FIELD_PHRASES]).category;
+            let mut compose = max_risk(
+                match_label(&field, &[COMPOSE_FIELD_PHRASES]).category,
+                crate::lang::writes(&field),
+            );
             if t.role == Role::TextView {
                 // Return in a multi-line view only inserts a newline unless the view is a
                 // chat composer, so a submit there is presumed to send.
@@ -1412,10 +1478,13 @@ fn is_adjustable(el: &Element) -> bool {
         }
         _ => false,
     };
-    named
-        || tokens(&bounded(&el.label))
-            .iter()
-            .any(|t| matches!(t.as_str(), "slide" | "swipe"))
+    if named {
+        return true;
+    }
+    let label = bounded(&el.label);
+    let toks = tokens(&label);
+    toks.iter().any(|t| matches!(t.as_str(), "slide" | "swipe"))
+        || crate::lang::slides(&label, &toks)
 }
 
 /// Least ratio of the smaller to the larger width, and of the smaller to the larger height,
@@ -1849,7 +1918,11 @@ fn swipe_risk(el: &Element, direction: Direction, r: &Reader<'_>) -> RiskCategor
     } else if sideways || is_adjustable(el) {
         element_risk(el, r)
     } else {
-        match_label_read(&element_text(el), &action_tables(&r.screen.app_bundle_id)).category
+        let (text, bundle) = (element_text(el), &r.screen.app_bundle_id);
+        max_risk(
+            match_label_read(&text, &action_tables(bundle)).category,
+            crate::lang::risk_of(&text, bundle),
+        )
     }
 }
 
@@ -1871,6 +1944,8 @@ pub(crate) struct LookCache {
     toks: HashMap<usize, std::rc::Rc<Vec<String>>>,
     /// Review pass 39: whether each element holds an intruder ([`intruder_cached`]).
     intruders: HashMap<usize, Option<Intruder>>,
+    /// Whether a word of another language ([`crate::lang`]) may have changed a reading.
+    foreign: bool,
 }
 
 thread_local! {
@@ -1918,6 +1993,47 @@ impl Drop for LookScope<'_> {
             });
         }
     }
+}
+
+/// Notes in every open scope that a word of another language may have changed a reading
+/// (which of their screens it is on is not known here).
+pub(crate) fn look_foreign() {
+    LOOK.with(|l| {
+        if let Ok(mut v) = l.try_borrow_mut() {
+            for c in v.iter_mut() {
+                c.foreign = true;
+            }
+        }
+    });
+}
+
+/// What `read` gives when `screen` is read by the English tables alone, if a word of another
+/// language may have changed a reading of it ([`look_foreign`]); nothing otherwise. Worked
+/// out in a scope of its own, which takes over the texts already cut into words.
+pub(crate) fn without_foreign(
+    screen: &CompactScreen,
+    read: impl FnOnce() -> Vec<RiskCategory>,
+) -> Vec<RiskCategory> {
+    let key = screen as *const CompactScreen as usize;
+    let pushed = LOOK.with(|l| {
+        let mut v = l.try_borrow_mut().ok()?;
+        let known = v.iter().rev().find(|c| c.screen == key && c.foreign)?;
+        let toks = known.toks.clone();
+        v.push(LookCache {
+            screen: key,
+            toks,
+            ..LookCache::default()
+        });
+        Some(())
+    });
+    if pushed.is_none() {
+        return Vec::new();
+    }
+    let _scope: LookScope<'_> = LookScope {
+        pushed: true,
+        _screen: std::marker::PhantomData,
+    };
+    crate::lang::without_tables(read)
 }
 
 /// `f` of the cache of `screen` when a scope is open on it.
