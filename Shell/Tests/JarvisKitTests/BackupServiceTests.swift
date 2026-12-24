@@ -91,6 +91,25 @@ struct BackupServiceTests {
         #expect(Set(memoryBefore.flows.map(\.intentKey)).isSubset(of: Set(memory.flows.map(\.intentKey))))
     }
 
+    @Test("an entry this phone cannot read any more makes room for the file's, and the preview says so first")
+    func replacesUnreadable() async throws {
+        let old = BackupPhone(), broken = BackupPhone()
+        defer { old.cleanUp(); broken.cleanUp() }
+        for name in ["Garden", "Morning"] {
+            try old.skills.save(SkillDraft(name: name, triggers: ["start \(name)"], instructions: "The file's."))
+        }
+        try broken.write(#"{"schema_version":1,"skills":[{"id":"morning","name":42},{"id":"evening","name":43}]}"#, to: broken.paths.skills)
+        // The next launch reads them.
+        let new = BackupPhone(over: broken.dir)
+        let opened = try await new.service.open(try await old.backup(), passphrase: nil)
+        let preview = try new.service.preview(opened)
+        #expect(preview.notes == ["Jarvis cannot read 1 skill on this phone any more. From the file, \u{201C}Morning\u{201D} takes its place."])
+        _ = try new.service.restore(opened, shown: preview, choice: .everything)
+        #expect(new.skills.skills.map(\.id) == ["garden", "morning"])
+        let saved = new.text(new.paths.skills)
+        #expect(saved.contains("evening"), "the other one that cannot be read is gone")
+    }
+
     @Test("without a switch of its own nothing loosens, and no routine arrives")
     func defaults() async throws {
         let old = BackupPhone(), new = BackupPhone()

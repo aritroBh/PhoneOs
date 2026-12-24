@@ -397,6 +397,49 @@ fn the_same_file_twice_changes_nothing_the_second_time() {
     }
 }
 
+/// Nothing on the phone goes, but for an entry it cannot read any more: that one the owner
+/// gets back from the file, and reads so first.
+#[test]
+fn a_readable_item_takes_the_place_of_one_the_phone_cannot_read() {
+    let mut old = empty_phone();
+    for id in ["garden", "gate"] {
+        let skill = Skill {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            ..Skill::default()
+        };
+        old.skills.add(skill).unwrap();
+        let workflow = Workflow {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            steps: vec![Step::Wait { ms: 1 }],
+            ..Workflow::default()
+        };
+        old.workflows.add(workflow).unwrap();
+    }
+    let backup = backup_of(&old, 1);
+    let damaged = |key: &str| {
+        format!(
+            r#"{{"schema_version":1,"{key}":[{{"id":"gate","name":42}},{{"id":"own","name":43}}]}}"#
+        )
+    };
+    let phone = Phone::read(&damaged("skills"), &damaged("workflows"), "").unwrap();
+    let plan = backup.plan(&phone, NOW);
+    let skills = plan.skills.iter();
+    let workflows = plan.workflows.iter();
+    let said: Vec<(&str, Fate, bool)> = skills
+        .map(|l| (l.skill.id.as_str(), l.fate, l.replaces_unreadable))
+        .chain(workflows.map(|l| (l.workflow.id.as_str(), l.fate, l.replaces_unreadable)))
+        .collect();
+    let (garden, gate) = (("garden", Fate::Added, false), ("gate", Fate::Added, true));
+    assert_eq!(said, [garden, gate, garden, gate]);
+
+    let after = restored(&phone, &backup, EVERYTHING);
+    assert_eq!((after.skills.len(), after.workflows.len()), (2, 2));
+    assert_eq!(after.skills.damaged_ids(), [Some("own".to_owned())]);
+    assert_eq!(after.workflows.damaged_ids(), [Some("own".to_owned())]);
+}
+
 /// What the owner reads about an item the phone has already: the same one, or another one
 /// that stays as it is.
 #[test]
