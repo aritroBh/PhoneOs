@@ -255,6 +255,7 @@ fn drive(
                 ok: true,
                 output: "ok".into(),
                 error: None,
+                unanswered: false,
             }),
             Effect::Confirm(req) => {
                 let (approved, by) = answers.pop_front().unwrap_or((false, Answerer::Phone));

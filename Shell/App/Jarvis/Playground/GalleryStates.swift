@@ -12,11 +12,15 @@ struct GalleryStates {
     var regularTabs = false
     /// `-jarvis-seed-examples`: skills, workflows and past tasks as after a few weeks of use.
     var seedExamples = false
+    /// `-jarvis-seed-long-texts`: a workflow whose texts are as long as they may be.
+    var seedLongTexts = false
     /// `-jarvis-seed-heavy`: skills, workflows, past tasks and learned routines as after years of
     /// daily use (`HeavyUse`; `SpeedUITests` measures the app with them).
     var seedHeavy = false
     /// `-jarvis-seed-damaged-rules`: a rules file that cannot be used (Ask shows the warning).
     var seedDamagedRules = false
+    /// `-jarvis-seed-unreadable-rules`: the rules file cannot be read, so no change is saved.
+    var seedUnreadableRules = false
     /// `-jarvis-seed-unreadable-memory`: what Jarvis learned cannot be read, so a task is
     /// refused (the run view says why, and so does Ask afterwards).
     var seedUnreadableMemory = false
@@ -28,6 +32,12 @@ struct GalleryStates {
     /// `-jarvis-demo-pictures`: the demo phone has a screen to photograph, and the Live view
     /// shows it.
     var demoPictures = false
+    /// `-jarvis-remote-starts` (with `-jarvis-seed-remote-device`): every sheet has a button that
+    /// lets the paired "Test Mac" start a task, as a device can at any time.
+    var remoteStarts = false
+    /// `-jarvis-long-tap-guard`: `strayTapGuard` holds back for 8 s, long enough for a test on a
+    /// slow simulator to tap into it.
+    var longTapGuard = false
     /// `-jarvis-bold-text` and `-jarvis-increase-contrast`: the two accessibility settings of
     /// the phone, set for this app's windows only (a test cannot reach the Settings app's
     /// switches quickly, and text size has a launch argument of its own).
@@ -38,12 +48,16 @@ struct GalleryStates {
         guard arguments.contains("-jarvis-playground") else { return }
         regularTabs = arguments.contains("-jarvis-regular-tabs")
         seedExamples = arguments.contains("-jarvis-seed-examples")
+        seedLongTexts = arguments.contains("-jarvis-seed-long-texts")
         seedHeavy = arguments.contains("-jarvis-seed-heavy")
         seedDamagedRules = arguments.contains("-jarvis-seed-damaged-rules")
+        seedUnreadableRules = arguments.contains("-jarvis-seed-unreadable-rules")
         seedUnreadableMemory = arguments.contains("-jarvis-seed-unreadable-memory")
         demoSlow = arguments.contains("-jarvis-demo-slow")
         demoStaysLocked = arguments.contains("-jarvis-demo-stays-locked")
         demoPictures = arguments.contains("-jarvis-demo-pictures")
+        remoteStarts = arguments.contains("-jarvis-remote-starts")
+        longTapGuard = arguments.contains("-jarvis-long-tap-guard")
         boldText = arguments.contains("-jarvis-bold-text")
         increaseContrast = arguments.contains("-jarvis-increase-contrast")
     }
@@ -57,17 +71,23 @@ struct GalleryStates {
         demoStaysLocked ? Int.max : startsLocked ? 12 : 0
     }
 
+    /// Seconds.
+    var strayTapWait: Double { longTapGuard ? 8 : Theme.strayTapWait }
+
     var demoPicture: DemoPhone.Picture? { demoPictures ? DemoPagePicture.draw : nil }
 
     /// Writes the seeded files. Called before anything reads them.
     func seed(_ paths: JarvisPaths) {
-        guard seedExamples || seedHeavy || seedDamagedRules || seedUnreadableMemory else { return }
+        guard seedExamples || seedLongTexts || seedHeavy || seedDamagedRules || seedUnreadableRules
+            || seedUnreadableMemory else { return }
         do {
             try FileManager.default.createDirectory(at: paths.directory, withIntermediateDirectories: true)
             if seedExamples { try ExampleData.write(to: paths) }
+            if seedLongTexts { try ExampleData.writeLongTexts(to: paths) }
             if seedHeavy { try HeavyUse.write(to: paths) }
             if seedDamagedRules { try Data("{\"policy_mode\":\"no such mode\"}".utf8).write(to: paths.settings) }
             // A folder where the file should be: it is there and cannot be read.
+            if seedUnreadableRules { try FileManager.default.createDirectory(at: paths.settings, withIntermediateDirectories: true) }
             if seedUnreadableMemory { try FileManager.default.createDirectory(at: paths.demoMemory, withIntermediateDirectories: true) }
         } catch {
             // Pictures of the wrong state would be worse than none.

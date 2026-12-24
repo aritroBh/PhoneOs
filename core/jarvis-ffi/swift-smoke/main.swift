@@ -908,7 +908,7 @@ do {
 // 12. Live view: one feed per driver update, one scene per frame, screens on demand, bytes.
 do {
     let viewer = try JarvisViewer(config: CoreViewerConfig(
-        maxSteps: 200, framesEnabled: true, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: []))
+        maxSteps: 200, framesEnabled: true, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: [], rules: nil))
     func feed(_ u: CoreViewerUpdate) throws -> CoreViewerChange { try viewer.feed(update: u) }
     let progress = { (step: UInt32, action: Action?) in
         SessionProgress(step: step, phase: .acting, lastAction: action, app: settingsBundle, modelCalls: 1,
@@ -954,10 +954,10 @@ do {
     let text = String(decoding: bytes, as: UTF8.self)
     check("viewer: the encoding is versioned and holds no secret",
           text.contains("\"version\":\(viewerWireVersion())") && !text.contains("482913") && !text.contains("hunter2"))
-    let remote = try JarvisViewer.decoded(bytes: bytes, config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: []))
+    let remote = try JarvisViewer.decoded(bytes: bytes, config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: [], rules: nil))
     check("viewer: decoded bytes re-encode identically", try remote.encode() == bytes)
     do {
-        _ = try JarvisViewer.decoded(bytes: Data("{\"version\":99}".utf8), config: CoreViewerConfig(maxSteps: 1, framesEnabled: false, knownApps: [], ownApps: []))
+        _ = try JarvisViewer.decoded(bytes: Data("{\"version\":99}".utf8), config: CoreViewerConfig(maxSteps: 1, framesEnabled: false, knownApps: [], ownApps: [], rules: nil))
         check("viewer: bad bytes throw InvalidJson", false, "accepted")
     } catch JarvisError.InvalidJson {
         check("viewer: bad bytes throw InvalidJson", true)
@@ -1003,7 +1003,7 @@ do {
         }
         return out
     }
-    let controllerView = try JarvisViewer(config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: []))
+    let controllerView = try JarvisViewer(config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: [], rules: nil))
     var viewerEvents: [RemoteViewerEvent] = []
     var streamText = ""
     var resyncs = 0
@@ -1065,7 +1065,7 @@ do {
 
     // The phone's view, fed once per update; every update also streams.
     let phoneView = try JarvisViewer(config: CoreViewerConfig(
-        maxSteps: 200, framesEnabled: false, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: []))
+        maxSteps: 200, framesEnabled: false, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: [], rules: nil))
     func update(_ u: CoreViewerUpdate) throws {
         now += 300
         let fed = try phoneView.feedAndStream(update: u, hub: hub, nowMs: now)
@@ -1247,6 +1247,10 @@ do {
 } catch {
     check("local model: open throws NotBuiltIn", false, "\(error)")
 }
+let strictLimit = localModelStrictLimit()
+check(
+    "local model: at most 30 seconds of processor time a minute in the background",
+    strictLimit == LocalCpuLimit(scope: .app, cpuMs: 30_000, windowMs: 60_000), "\(strictLimit)")
 
 // MARK: - Backup file
 

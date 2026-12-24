@@ -15,8 +15,13 @@ final class StagedPhone: PhoneRunner, Sendable {
 
     private let inner = DemoPhone()
     private let state = Mutex(State())
+    /// The bundle id of the app in front.
+    private let app: String
 
-    init(words: String? = nil) { state.withLock { $0.words = words } }
+    init(words: String? = nil, app: String = DemoPhone.bundleId) {
+        self.app = app
+        state.withLock { $0.words = words }
+    }
 
     /// The screen locks (its content is the lock screen's from here on) or unlocks.
     func setLocked(_ locked: Bool) { state.withLock { $0.locked = locked } }
@@ -39,7 +44,7 @@ final class StagedPhone: PhoneRunner, Sendable {
         if let words {
             tree.children.append(DemoPhone.node(.staticText, words, Rect(x: 16, y: 700, width: 361, height: 20)))
         }
-        return RunnerObservation(root: tree, appBundleId: DemoPhone.bundleId, appName: DemoPhone.appName, screenSize: size,
+        return RunnerObservation(root: tree, appBundleId: app, appName: DemoPhone.appName, screenSize: size,
                                  lockState: .unlocked)
     }
 

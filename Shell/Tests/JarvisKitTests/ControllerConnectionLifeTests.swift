@@ -69,6 +69,42 @@ struct ControllerConnectionLifeTests {
         #expect(!entries(c).contains("The phone stopped answering"))
     }
 
+    /// iOS keeps an app still while it is away: no ping falls due, and nothing tells that the
+    /// phone has gone.
+    @Test("back in front, a device notices within the time for one answer that the phone has gone")
+    func backInFront() async throws {
+        let r = RemoteHarness("life-front")
+        defer { r.cleanUp() }
+        let line = CuttableDialer(r.transport)
+        let c = r.controller(dialer: line, heartbeat: quick(pings: false))
+        try await r.pair(c)
+        line.cut()
+        c.cameToFront()
+        try await eventually("the loss") { !c.state.isConnected }
+        #expect(entries(c).contains("The phone stopped answering"), "\(entries(c))")
+    }
+
+    @Test("back in front, a device tries a phone again that it could not reach; after Disconnect it does not")
+    func triesAgainInFront() async throws {
+        let r = RemoteHarness("life-front-again")
+        defer { r.cleanUp() }
+        let line = CuttableDialer(r.transport)
+        let c = r.controller(dialer: line, heartbeat: quick())
+        try await r.pair(c)
+        line.cut()
+        try await eventually("the retries to run out") {
+            if case .disconnected(let d) = c.state.phase { d.reason == .gaveUp } else { false }
+        }
+        line.cut(false)
+        c.cameToFront()
+        try await eventually("the phone again") { c.state.isConnected }
+        c.disconnect()
+        let dials = line.dials
+        c.cameToFront()
+        #expect(c.state.phase == .disconnected(.init(reason: .byOwner, retrying: false, attempts: 0)))
+        #expect(line.dials == dials)
+    }
+
     @Test("a device that waits for the owner's confirmation stays connected through many pings")
     func waitingDevice() async throws {
         let r = RemoteHarness("life-waiting")
@@ -219,6 +255,79 @@ struct ControllerConnectionLifeTests {
         try c.answer(approved: true, to: c.state.question?.requestId)
         _ = try await value(of: task, "the task")
         #expect(entries(c).contains("Approved from this device"), "\(entries(c))")
+    }
+
+    // MARK: - REM-15
+
+    /// A device whose own task runs while it is away, and the end of that task on the phone.
+    private func endsWhileAway(_ name: String, _ permissions: RemotePermissions, meanwhile: (RemoteHarness, String) throws -> Void)
+        async throws -> (RemoteHarness, RemoteControllerModel) {
+        let hold = Latch()
+        defer { hold.release() }
+        let phone = StagedPhone()
+        phone.holdLooks(hold)
+        let r = RemoteHarness(name, demoRunner: { _, _ in phone })
+        let line = CuttableDialer(r.transport)
+        let c = r.controller(dialer: line, policy: ControllerReconnectPolicy(initialDelayMs: 3_600_000, maxDelayMs: 3_600_000),
+                             heartbeat: quick())
+        let id = try await r.pair(c)
+        try await r.allow(c, id, permissions)
+        try c.startTask("Turn off Wi-Fi")
+        try await eventually("its task on the device") { c.state.canStop }
+        line.cut()
+        try await eventually("the loss") { !c.state.isConnected }
+        try meanwhile(r, id)
+        hold.release()
+        try await eventually("the end on the phone") { !r.base.history.isEmpty }
+        line.cut(false)
+        c.reconnect()
+        try await eventually("the phone again") { c.state.isConnected && c.state.permissions != nil && !c.state.isBusy }
+        return (r, c)
+    }
+
+    private func outcomes(_ c: RemoteControllerModel) -> [String] {
+        c.state.entries.filter { $0.kind == .outcome }.map(\.text)
+    }
+
+    @Test("a device that was away when its own task ended is told how it ended, and shows it once")
+    func missedEnd() async throws {
+        let (r, c) = try await endsWhileAway("life-missed", .device()) { _, _ in }
+        defer { r.cleanUp() }
+        #expect(r.base.history.first?.status == .success)
+        #expect(c.state.statusTitle == "Ended \u{00B7} Done", "\(entries(c))")
+        #expect(outcomes(c).count == 1)
+        // The phone cannot know yet that it was heard, and says it again on the next connection.
+        c.dropConnectionForTesting()
+        try await eventually("the loss") { !c.state.isConnected }
+        let mark = c.received.count
+        c.reconnect()
+        try await eventually("the phone again") {
+            c.received.dropFirst(mark).contains { if case .welcome = $0 { true } else { false } }
+        }
+        #expect(c.received.dropFirst(mark).contains { if case .finished = $0 { true } else { false } }, "the scenario")
+        #expect(outcomes(c).count == 1, "\(entries(c))")
+        #expect(c.state.statusTitle == "Ended \u{00B7} Done")
+        // The next task's end is news, also when it ends in the same words.
+        try c.startTask("Turn off Wi-Fi")
+        try await eventually("the second end") { outcomes(c).count == 2 }
+    }
+
+    /// The end comes before the welcome, so its words are not yet known to be the phone's own.
+    @Test("the words of a missed end go with \u{201C}See what Jarvis sees\u{201D}, also when it was given while the device was away")
+    func missedEndsWords() async throws {
+        let (r, c) = try await endsWhileAway("life-missed-words", .device()) { r, id in
+            try r.service.setPermissions(deviceId: id, .device(text: true))
+        }
+        defer { r.cleanUp() }
+        guard case .ended(let end) = c.state.activity else {
+            Issue.record("\(c.state.activity)")
+            return
+        }
+        #expect(end.summary.contains("Wi-Fi is off"), "the scenario: the phone's own words")
+        let id = try #require(r.service.devices.first?.id)
+        try await r.allow(c, id, .device())
+        #expect(!entries(c).contains { $0.contains(end.summary) }, "\(entries(c))")
+        #expect(c.state.activity == .ended(.init(status: .success, summary: "Done")))
     }
 
     // MARK: - REM-19, UI-3

@@ -202,6 +202,15 @@ public final class Transcript: Sendable {
         }
     }
 
+    /// What became of a command that did not answer `ok`: "unanswered" is not "failed".
+    private static func outcome(of result: RunnerResult) -> String {
+        switch result.failure {
+        case .deviceLocked: "failed [device locked]"
+        case .unanswered: "unanswered"
+        default: "failed"
+        }
+    }
+
     public static func describe(_ event: Event) -> String {
         switch event {
         case .start: "start"
@@ -212,8 +221,9 @@ public final class Transcript: Sendable {
         case .modelOutput(let output): "model_output(\(output.text))"
         case .modelFailed(let error): "model_failed(\(error))"
         case .actResult(let r):
-            r.ok ? "act_result(ok)" : "act_result(failed\(r.failure == .deviceLocked ? " [device locked]" : ""): \(r.error ?? "?"))"
-        case .toolResult(let r): r.ok ? "tool_result(ok, \(r.output))" : "tool_result(failed: \(r.error ?? "?"))"
+            r.ok ? "act_result(ok)" : "act_result(\(outcome(of: r)): \(r.error ?? "?"))"
+        case .toolResult(let r):
+            r.ok ? "tool_result(ok, \(r.output))" : "tool_result(\(r.unanswered ? "unanswered" : "failed"): \(r.error ?? "?"))"
         case .userDecision(let approved, let byPhone):
             "user_decision(\(approved ? "approved" : "declined")\(byPhone ? "" : ", remote"))"
         case .userAnswer(let text): "user_answer(\(text))"

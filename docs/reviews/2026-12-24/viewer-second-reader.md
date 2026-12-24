@@ -6,11 +6,11 @@ Somebody who did not write `viewer.md` ran or traced each of its findings and lo
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| VIEW-8 | medium | What a denied app shows is sent to paired devices with the first look of any task | reported |
+| VIEW-8 | medium | What a denied app shows is sent to paired devices with the first look of any task | fixed in 983bcec |
 | VIEW-9 | medium | Jarvis's own run screen shows element values as text, and a look at Jarvis sends them to watching devices | fixed in 94131b6 (nothing of Jarvis's own screens is drawn or sent; the app 20d1b5a) |
-| VIEW-10 | low | "That phone streams a newer format" disappears after a moment, and Watch repeats the loop | reported |
+| VIEW-10 | low | "That phone streams a newer format" disappears after a moment, and Watch repeats the loop | fixed in 983bcec |
 | VIEW-11 | low | A workflow's start clears the phone's Live view but not the devices': they see the last run's screen as if it were current | fixed in 20d1b5a (`resetViewer`) |
-| VIEW-12 | low | Scrolls and swipes outline a control that was not meant | reported |
+| VIEW-12 | low | Scrolls and swipes outline a control that was not meant | fixed in 983bcec |
 | VIEW-13 | low | A stray "element" on open_app highlights an untouched control | fixed in b35202c |
 | VIEW-14 | low | On the Home Screen devices get the names of the widgets | fixed in 6adefb1 |
 

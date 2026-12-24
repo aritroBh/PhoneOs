@@ -223,8 +223,9 @@ private struct Composer: View {
         .onChange(of: model.unstartedText, initial: true) { _, words in takeBack(words) }
     }
 
-    /// The words of a task that did not start because something is missing come back into the
-    /// field, unless the owner is already writing something else.
+    /// The words of a task that did not start (something is missing, or the owner closed the
+    /// sheet that asked for more) come back into the field, unless the owner is already writing
+    /// something else.
     private func takeBack(_ words: String?) {
         guard let words else { return }
         if text.isEmpty { text = words }
@@ -393,10 +394,8 @@ private struct ChoiceRow<Tile: View>: View {
 private struct VoiceTranscriptRow: View {
     @EnvironmentObject private var model: AppModel
     var transcript: VoiceService.Transcript
-    @State private var text = ""
+    @State private var draft = TranscriptDraft()
 
-    /// The core's request cap (a longer request is refused, never cut).
-    private static let maxChars = Int(clamping: voiceTimings().maxRequestChars)
     /// The count is shown once the transcript is long.
     private static let countFrom = 80
     /// Lines the field grows to: about 32 characters a line at 16 pt on the narrowest
@@ -416,25 +415,26 @@ private struct VoiceTranscriptRow: View {
                 // The whole transcript, never one line that hides its end: the field grows
                 // to `Self.maxLines` (enough for the core's request cap at this font on a
                 // phone) and scrolls past that.
-                TextField("", text: $text, axis: .vertical)
+                TextField("", text: $draft.text, axis: .vertical)
                     .lineLimit(1...Self.maxLines)
                     .font(Theme.field)
                     .fieldBox(radius: Theme.radiusField)
                     .accessibilityLabel("What Jarvis heard")
                     .accessibilityIdentifier("voice.transcript.text")
-                if text.count > Self.countFrom {
-                    Text("\(text.count) of \(Self.maxChars) characters")
+                if draft.length > Self.countFrom {
+                    Text(draft.isTooLong ? "\(draft.length) of \(draft.maxLength) characters. Shorten it to start."
+                                         : "\(draft.length) of \(draft.maxLength) characters")
                         .font(Theme.meta)
-                        .foregroundStyle(text.count > Self.maxChars ? Theme.textPrimary : Theme.textTertiary)
+                        .foregroundStyle(draft.isTooLong ? Theme.warning : Theme.textTertiary)
                         .accessibilityIdentifier("voice.transcript.count")
                 }
                 AdaptiveStack {
                     Button("Discard") { model.discardVoiceTranscript() }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("voice.transcript.discard")
-                    Button("Start") { model.confirmVoiceTranscript(text) }
+                    Button("Start") { model.confirmVoiceTranscript(draft.text) }
                         .buttonStyle(PrimaryButtonStyle())
-                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || model.isRunning)
+                        .disabled(!draft.canStart || model.isRunning)
                         .accessibilityIdentifier("voice.transcript.start")
                 }
             } else {
@@ -447,7 +447,7 @@ private struct VoiceTranscriptRow: View {
         .padding(Theme.gap)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(radius: Theme.radiusElement)
-        .onAppear { text = transcript.text }
-        .onChange(of: transcript) { _, new in text = new.text }
+        .onAppear { draft.show(transcript) }
+        .onChange(of: transcript) { _, new in draft.show(new) }
     }
 }
