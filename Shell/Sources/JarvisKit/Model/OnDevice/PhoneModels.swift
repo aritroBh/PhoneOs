@@ -76,10 +76,13 @@ public struct PreparedModel: Sendable {
     public let provider: any ModelProvider
     /// The task has ended: a loaded model may be given back.
     public let finish: @Sendable () -> Void
+    /// How long one reply may take, when that is more than the driver allows any model.
+    public let replyLimit: Duration?
 
-    public init(provider: any ModelProvider, finish: @escaping @Sendable () -> Void = {}) {
+    public init(provider: any ModelProvider, finish: @escaping @Sendable () -> Void = {}, replyLimit: Duration? = nil) {
         self.provider = provider
         self.finish = finish
+        self.replyLimit = replyLimit
     }
 }
 
@@ -138,7 +141,15 @@ public final class PhoneModels {
     /// A live run without this part wired in.
     nonisolated static let notSetUp = ModelUnavailable("This version of Jarvis cannot run models on the phone. Choose a server in \(place).")
 
+    /// Whether Apple's model can be used, asked now and here: for the moment before a task.
     public var appleAvailability: AppleModelAvailability { apple?.availability() ?? .notSupported }
+
+    /// The same for a screen, asked away from the main thread: the first question loads a part
+    /// of iOS and waits for its answer, right when Jarvis comes to the front.
+    public func appleAvailabilityForScreen() async -> AppleModelAvailability {
+        guard let apple else { return .notSupported }
+        return await Task.detached(priority: .userInitiated) { apple.availability() }.value
+    }
 
     /// Why no model file can run in this build or on this phone, whichever it is; nil when
     /// they can.
@@ -204,7 +215,7 @@ public final class PhoneModels {
             }
             do {
                 let provider = try await runtime.lend(model)
-                return PreparedModel(provider: provider, finish: { provider.finish() })
+                return PreparedModel(provider: provider, finish: { provider.finish() }, replyLimit: LocalModelRuntime.replyLimit)
             } catch is WrongModelFile {
                 library.removeWrongFile(id)
                 throw ModelUnavailable("The file of \(model.entry.name) changed on this phone, so Jarvis deleted it. Get it again in \(Self.place).")

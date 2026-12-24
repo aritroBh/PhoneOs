@@ -45,16 +45,20 @@ public struct ConfirmationQuestion: Sendable, Equatable {
     /// The whole question as the core wrote it (the sheet's accessibility value).
     public var summary: String
 
-    public init(_ request: ConfirmRequest) {
+    /// - Parameter title: the sheet's big question (`ConfirmationWording.title`). A line that only
+    ///   says it again is left out ("Let Jarvis act in Notes (com.apple.mobilenotes)?" under "Let
+    ///   Jarvis act in Notes?"; the sheet's line about the place has the app's id).
+    public init(_ request: ConfirmRequest, under title: String? = nil) {
         summary = request.summary
         let rows = request.rows.filter { !$0.display.isEmpty }
-        if rows.isEmpty {
-            lines = [Line(id: 0, kind: nil, label: nil, text: request.summary, style: .plain)]
-            return
-        }
-        lines = rows.enumerated().map { index, row in
-            let (label, style) = Self.presentation(of: row.kind)
-            return Line(id: index, kind: row.kind, label: label, text: row.display, style: style)
+        let all = rows.isEmpty ? [Line(id: 0, kind: nil, label: nil, text: request.summary, style: .plain)]
+            : rows.enumerated().map { index, row in
+                let (label, style) = Self.presentation(of: row.kind)
+                return Line(id: index, kind: row.kind, label: label, text: row.display, style: style)
+            }
+        lines = all.filter { line in
+            guard let title, line.label == nil, line.style != .warning else { return true }
+            return line.text != title && line.text.replacingOccurrences(of: " (\(request.app))?", with: "?") != title
         }
     }
 
