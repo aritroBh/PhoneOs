@@ -96,8 +96,10 @@ extension AppModel {
     }
 
     private func refreshAppleModel() {
-        let apple = phoneModels.appleAvailability
-        if apple != modelScreen.apple { modelScreen.apple = apple }
+        Task {
+            let apple = await phoneModels.appleAvailabilityForScreen()
+            if apple != modelScreen.apple { modelScreen.apple = apple }
+        }
     }
 
     /// Not while Jarvis is in the background (a download goes on there and reports every

@@ -22,8 +22,7 @@
 //!   Inside a connection every frame carries a strict per-direction counter: replayed,
 //!   reordered, dropped-then-resumed and cross-direction frames all fail.
 //! * **Out of scope.** A compromised phone, a stolen key, and denial of service (a
-//!   stranger can hold the one connection slot until the shell's handshake deadline
-//!   drops it, or squat the port; the client then reports the runner absent).
+//!   stranger can squat the port, or crowd it with connections; the client then says so).
 //!
 //! # Wire format
 //!
@@ -81,9 +80,9 @@ pub use message::{LockState, Reply, ReplyKind, Request, Screenshot, Snapshot};
 ///
 /// Version 2 (twenty-first review) added `not_after_ms` to every request; version 3 (review
 /// pass 31, L1) added `tree_cut` to every snapshot (a tree past a bound is cut and flagged,
-/// never refused). A peer of
+/// never refused); version 4 added [`Reply::Busy`]. A peer of
 /// another version is refused in the hello; nothing is negotiated.
-pub const PROTOCOL_VERSION: u8 = 3;
+pub const PROTOCOL_VERSION: u8 = 4;
 /// Length of the pre-shared key, in bytes.
 pub const KEY_LEN: usize = 32;
 /// Least entropy the shell passes per connection, in bytes.

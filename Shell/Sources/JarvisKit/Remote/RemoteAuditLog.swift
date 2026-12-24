@@ -155,7 +155,8 @@ public final class RemoteAuditLog: Sendable {
 
 /// Owner-facing words for the hub's audit events and reasons.
 public enum RemoteAuditText {
-    public static func describe(_ event: AuditEvent, wallTime: (UInt64) -> Date = { Date(timeIntervalSince1970: Double($0) / 1_000) }) -> (text: String, warning: Bool) {
+    /// `phoneTime`: a time of the hub as the phone's clock shows it.
+    public static func describe(_ event: AuditEvent, phoneTime: (UInt64) -> Date = { Date(timeIntervalSince1970: Double($0) / 1_000) }) -> (text: String, warning: Bool) {
         switch event {
         case .pairingExpired: ("A pairing code ran out before it was used", false)
         case .paired(let name): ("Paired \u{201C}\(name)\u{201D}", false)
@@ -168,7 +169,7 @@ public enum RemoteAuditText {
         case .preAuthSuppressed(let count, _):
             ("\(count) more failed \(count == 1 ? "try" : "tries") to connect", true)
         case .lockedOut(let untilMs):
-            ("Too many failed tries: paused until \(wallTime(untilMs).formatted(date: .omitted, time: .standard))", true)
+            ("Too many failed tries: paused until \(phoneTime(untilMs).formatted(date: .omitted, time: .standard))", true)
         case .accepted(let request, let detail): (accepted(request, detail: detail), false)
         case .denied(let request, let reason): ("Refused \(wish(request)): \(describe(reason))", true)
         case .rejected(let request, let code): ((request.map { "Refused \(wish($0))" } ?? "Ignored a message") + ": \(describe(code))", true)

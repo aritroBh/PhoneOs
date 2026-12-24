@@ -912,8 +912,14 @@ struct OwnModelFileTests {
         let refusals: [(LocalModelError, String)] = [
             (.Unsupported(reason: "the model file's chat template is not one of the known ones"),
              "Jarvis cannot run this file: the model file's chat template is not one of the known ones."),
-            (.BadFile(reason: "tensor 7 is missing"),
-             "This file is damaged, or it is not a model Jarvis can read (tensor 7 is missing)."),
+            // As llama.cpp words it, with the names of its functions.
+            (.Unsupported(reason: "llama_model_load: error loading model: unknown model architecture: 'x' "
+                + "llama_model_load_from_file_impl: failed to load model"),
+             "Jarvis cannot run this file: unknown model architecture: 'x'."),
+            (.BadFile(reason: "llama_model_load: error loading model: tensor 'a.weight' data is not within the file bounds, "
+                + "model is corrupted or incomplete llama_model_load_from_file_impl: failed to load model"),
+             "This file is damaged, or it is not a model Jarvis can read "
+                + "(tensor 'a.weight' data is not within the file bounds, model is corrupted or incomplete)."),
             (.Failed(reason: "no answer"), "Jarvis could not look into this file (no answer)."),
         ]
         let other = try file(h, "b.gguf", modelBytes(2_000, seed: 2))

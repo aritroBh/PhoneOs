@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::flow::{flow_id, Bindings, Flow, MAX_STEPS};
+use crate::flow::{flow_id, Bindings, Flow, MAX_FLOW_TEXT, MAX_STEPS};
 use std::collections::BTreeSet;
 
 use crate::intent::{intent_key, is_slotted, match_slotted, renormalize_key};
@@ -213,11 +213,12 @@ impl FlowStore {
 
     /// Validates loaded flows: keys re-normalised (spelling variants added since they were
     /// stored), ids recomputed, retirement re-applied, invalid flows (no key, no steps, too
-    /// many steps) dropped, duplicates merged, the cap enforced.
+    /// many steps, more text than one may hold) dropped, duplicates merged, the cap enforced.
     fn from_flows(flows: Vec<Flow>) -> Self {
         let mut flows: Vec<Flow> = flows
             .into_iter()
             .filter(|f| !f.steps.is_empty() && f.steps.len() <= MAX_STEPS)
+            .filter(|f| f.text_len() <= MAX_FLOW_TEXT)
             .map(|mut f| {
                 f.intent_key = renormalize_key(&f.intent_key);
                 f.id = flow_id(&f.intent_key, &f.app_bundle_id);
