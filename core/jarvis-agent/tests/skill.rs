@@ -151,22 +151,29 @@ fn skill_prompt_snapshot() {
 }
 
 #[test]
-fn guidance_is_capped_and_absent_without_a_skill() {
-    let mut skill = settings_skill();
-    skill.instructions = (0..200)
-        .map(|i| format!("Line {i} of very long guidance text.\n"))
-        .collect();
-    let r = run(
-        with_skill(config(), skill),
-        "Turn off Wi-Fi",
-        MemoryStore::new(),
-        Phone::still(jarvis_proto::fixtures::settings_screen()),
-        Script::model(&[DONE]),
-    );
+fn guidance_is_whole_or_refused_and_absent_without_a_skill() {
+    // Was: cut after 24 lines or 2,000 characters without a word, whatever the rest said.
+    let guided = |lines: usize| {
+        let mut skill = settings_skill();
+        skill.instructions = (0..lines)
+            .map(|i| format!("Line {i} of very long guidance text.\n"))
+            .collect();
+        run(
+            with_skill(config(), skill),
+            "Turn off Wi-Fi",
+            MemoryStore::new(),
+            Phone::still(jarvis_proto::fixtures::settings_screen()),
+            Script::model(&[DONE]),
+        )
+    };
+    let r = guided(50);
     let user = &r.requests[0].user;
-    let lines = user.lines().filter(|l| l.starts_with("| ")).count();
-    assert!((1..=24).contains(&lines), "{lines}");
-    assert!(!user.contains("Line 199"));
+    assert_eq!(user.lines().filter(|l| l.starts_with("| ")).count(), 50);
+    let r = guided(200);
+    assert_eq!(r.outcome.status, OutcomeStatus::Failed);
+    assert_eq!(r.effects.len(), 1, "{:?}", r.effects);
+    let why = "The skill's instructions are too long: 7290 characters, at most 2000.";
+    assert!(r.outcome.summary.starts_with(why), "{}", r.outcome.summary);
     let plain = run(
         config(),
         "Turn off Wi-Fi",

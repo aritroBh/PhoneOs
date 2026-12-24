@@ -689,6 +689,11 @@ fn a_routine_of_another_shape_is_refused() {
     change("an endless label", &|f| {
         f.steps[1].label = "x".repeat(2_001);
     });
+    change("more text than a routine may hold in all", &|f| {
+        let mut step = f.steps[1].clone();
+        step.label = "x".repeat(2_000);
+        f.steps = vec![step; 9];
+    });
     change("an endless app of a step", &|f| {
         f.steps[1].app_bundle_id = "x".repeat(257);
     });
@@ -727,45 +732,49 @@ fn a_routine_of_another_shape_is_refused() {
         assert_eq!(backup.refused, [(PartKind::Routines, 1)], "{what}");
     }
 
-    // At each of these limits it still comes over.
-    let mut full: Vec<(&str, Flow)> = Vec::new();
-    let mut change = |what, f: &dyn Fn(&mut Flow)| {
-        let mut flow = good.clone();
-        f(&mut flow);
-        full.push((what, flow));
-    };
-    change("words", &|f| f.intent_key = "x".repeat(500));
-    change("app", &|f| f.app_bundle_id = "x".repeat(256));
-    change("steps", &|f| f.steps = vec![f.steps[1].clone(); 64]);
-    change("label", &|f| f.steps[1].label = "x".repeat(2_000));
-    change("app of a step", &|f| {
-        f.steps[1].app_bundle_id = "x".repeat(256);
-    });
-    change("kind of control", &|f| {
-        f.steps[1].role = Some(Role::Other("x".repeat(200)));
-    });
-    for (what, action) in [
-        ("text", literal("x".repeat(2_000))),
-        ("field", field("x".repeat(200))),
-        ("app to open", app("x".repeat(256))),
-        ("link", link("x".repeat(2_048))),
-        ("reason", back("x".repeat(200))),
-    ] {
-        change(what, &|f| f.steps[1].action = action.clone());
-    }
-    let read = |flow: &Flow| {
-        let json = serde_json::json!({"flows": {"flows": [flow]}}).to_string();
+    // At its limits it still comes over: every text as long as it may be, and as many steps.
+    // (Not all of it at once: that was one routine of 285 KB, and `jarvis_memory::MAX_FLOW_TEXT`
+    // allows 16 KB, because the memory is read whole before every task.)
+    let longest = [
+        literal("x".repeat(2_000)),
+        field("x".repeat(200)),
+        app("x".repeat(256)),
+        link("x".repeat(2_048)),
+        back("x".repeat(200)),
+        FlowAction::Tap,
+    ];
+    let mut full = good;
+    full.intent_key = "x".repeat(500);
+    full.app_bundle_id = "x".repeat(256);
+    let step = full.steps[1].clone();
+    let mut at_a_limit = vec![vec![step.clone(); 64]];
+    at_a_limit.extend(longest.map(|action| {
+        vec![FlowStep {
+            label: "x".repeat(2_000),
+            app_bundle_id: "x".repeat(256),
+            role: Some(Role::Other("x".repeat(200))),
+            action,
+            ..step.clone()
+        }]
+    }));
+    for steps in at_a_limit {
+        full.steps = steps;
+        let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
         let backup = open_forged(&[("routines", 1, json)]).unwrap();
-        let refused = backup.refused.clone();
-        (backup.plan(&empty_phone(), NOW).routines.len(), refused)
-    };
-    for (what, flow) in &full {
-        assert_eq!(read(flow), (1, vec![]), "{what}");
+        assert_eq!(backup.refused, []);
+        assert_eq!(backup.plan(&empty_phone(), NOW).routines.len(), 1);
     }
-    // Together they are more text than the core keeps for one routine.
-    let mut endless = good.clone();
-    endless.steps = vec![full[3].1.steps[1].clone(); 9];
-    assert_eq!(read(&endless), (0, vec![(PartKind::Routines, 1)]));
+    // Nine such names in one routine are more text than that.
+    full.steps = vec![
+        FlowStep {
+            label: "x".repeat(2_000),
+            ..step
+        };
+        9
+    ];
+    let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
+    let backup = open_forged(&[("routines", 1, json)]).unwrap();
+    assert_eq!(backup.refused, [(PartKind::Routines, 1)]);
 }
 
 #[test]
