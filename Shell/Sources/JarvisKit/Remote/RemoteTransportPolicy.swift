@@ -106,6 +106,43 @@ public final class ByteBudget: Sendable {
     public var isOverBudget: Bool { outstanding > limit }
 }
 
+/// What a phone's announcement on the network (Bonjour, `_jarvis-remote._tcp`) carries.
+public enum RemoteAnnouncement {
+    /// The key of the mark in the announcement's TXT record. The mark is the only entry: it
+    /// says something to the phone's own devices alone (`remotePhoneRecognised`).
+    public static let markKey = "m"
+}
+
+/// Which port the listener asks for: the one it had last, because a device that knows the
+/// phone's address finds it there again. The system picked that port once, from its own range:
+/// a fixed one would tell anyone who scans the network that this phone runs Jarvis. It can be
+/// busy for a moment (the last listener is still closing) or for good (another app has it), so
+/// it is asked for `tries` times; after that any free port will do, and is the one asked for
+/// from then on. Pure.
+public struct ListenerPortPolicy: Sendable, Equatable {
+    /// With the pauses of `ListenerRestartPolicy` between them (1 s, then 2 s) the phone cannot
+    /// be reached for about 3 s when its port is gone for good.
+    public static let tries = 2
+
+    private var known: UInt16?
+    private var busy = 0
+
+    /// `known`: the port of last time (`nil`: none).
+    public init(known: UInt16?) { self.known = known }
+
+    /// The port to ask for now, `nil` for any free one.
+    public var port: UInt16? { busy < Self.tries ? known : nil }
+
+    /// The port asked for is in use.
+    public mutating func portIsBusy() { busy += 1 }
+
+    /// The listener is ready on `port`.
+    public mutating func isListening(on port: UInt16) {
+        known = port
+        busy = 0
+    }
+}
+
 /// When to rebuild a listener that failed: the delay doubles with every failure in a row
 /// (from `initialDelayMs`, capped at `maxDelayMs`) and starts again from the first step once
 /// the listener was ready for `healthyAfterMs` before it failed. Pure: the caller passes the

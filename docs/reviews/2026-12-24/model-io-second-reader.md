@@ -6,13 +6,13 @@ Somebody who did not write `model-io.md` ran or traced each of its findings and 
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| MODEL-11 | medium | A thinking model on a default llama-server can fail every task: the thinking uses up the reply and the text stays empty | reported |
-| MODEL-12 | medium | The owner's answer to a question is cut at 300 characters and disappears from the prompt after 8 more steps | reported |
-| MODEL-13 | low | The owner's own words are changed on the way into the prompt (`<`, `[`, a backtick, three equal signs in a row) | reported |
-| MODEL-14 | medium | Unquoted numbers in tool arguments are changed before the tool is called | reported |
-| MODEL-15 | low | The two retries after a failed model call are sent at once, without a pause | reported |
-| MODEL-16 | low | Schema and grammar allow what validation then refuses (long waits, line breaks in a text), and the prompt does not say so | reported |
-| MODEL-17 | low | Up to 40 raw characters of an unknown action name go into the next prompt outside the data block | reported |
+| MODEL-11 | medium | A thinking model on a default llama-server can fail every task: the thinking uses up the reply and the text stays empty | in work (model replies) |
+| MODEL-12 | medium | The owner's answer to a question is cut at 300 characters and disappears from the prompt after 8 more steps | in work (model replies) |
+| MODEL-13 | low | The owner's own words are changed on the way into the prompt (`<`, `[`, a backtick, three equal signs in a row) | in work (model replies) |
+| MODEL-14 | medium | Unquoted numbers in tool arguments are changed before the tool is called | fixed in 21febef |
+| MODEL-15 | low | The two retries after a failed model call are sent at once, without a pause | in work (model replies) |
+| MODEL-16 | low | Schema and grammar allow what validation then refuses (long waits, line breaks in a text), and the prompt does not say so | fixed in 21febef |
+| MODEL-17 | low | Up to 40 raw characters of an unknown action name go into the next prompt outside the data block | fixed in 21febef |
 
 **MODEL-11.** Shell/Sources/JarvisKit/Model/OpenAICompatibleModel.swift:249-258 and 291-318 (medium): a thinking model on a default llama-server can fail every task. The server switches thinking on when the chat template supports it (llama.cpp server-context.cpp:1904-1905), a response_format schema does not switch it off, and the thinking comes before the JSON and goes into reasoning_content. With max_tokens 256 the reply is cut inside the thinking and `content` is empty or null. `replyText` ignores finish_reason, so the core reads "the reply was empty", asks twice more for one JSON object, and ends Failed after 3 calls (session run with empty replies); with null it ends "Model error: ... content is null". The cut-off retry never applies and no message names the cause. Read in llama.cpp's source, not run with a model. Fix: ask for no thinking in the request (reasoning_effort "none" or chat_template_kwargs enable_thinking false, dropped if a server refuses it) and treat finish_reason "length" as cut off.
 

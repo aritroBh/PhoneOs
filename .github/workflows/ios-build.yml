@@ -92,9 +92,10 @@ jobs:
       # The same tests as on Linux, here for the Mac's own bash 3.2 and Python.
       - name: Installation and build scripts on this Mac
         if: always()
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           /usr/bin/python3 Shell/scripts/tests/test_install_on_iphone.py
+          /usr/bin/python3 Shell/scripts/tests/test_breakit_install.py
           /usr/bin/python3 Shell/scripts/tests/test_build_scripts.py
 
       # What Xcode on this machine says about installing and starting apps on an iPhone:
@@ -120,7 +121,8 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: ${{ matrix.artifact }}-${{ github.run_number }}
+          # The first name is what docs/INSTALL.md tells the owner to take: only packages in order.
+          name: ${{ job.status == 'success' && matrix.artifact || 'iphone-build-failed' }}-${{ github.run_number }}
           path: |
             Shell/build/device/*.ipa
             Shell/build/device/*.log

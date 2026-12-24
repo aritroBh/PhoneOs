@@ -46,6 +46,12 @@ public enum TaskOrigin: Sendable, Equatable {
         return nil
     }
 
+    /// The paired device that asked.
+    public var remoteDeviceId: String? {
+        if case .remote(_, let id, _) = self { return id }
+        return nil
+    }
+
     public var remoteDeviceName: String? {
         if case .remote(_, _, let name) = self { return name }
         return nil
@@ -136,6 +142,9 @@ public final class TaskCenter {
     public private(set) var session: Session?
     public private(set) var workflow: WorkflowSlot?
     private var sessionTask: Task<TaskRunOutcome, Never>?
+    /// The last session and the last workflow run the observers were told of.
+    private var announcedSession: UUID?
+    private var announcedWorkflow: String?
     private var observers: [UUID: @MainActor (Event) -> Void] = [:]
     private var observerOrder: [UUID] = []
 
@@ -170,6 +179,15 @@ public final class TaskCenter {
     }
 
     public var isBusy: Bool { session != nil || workflow != nil }
+
+    /// Who asked for what runs now. `nil` while nothing does, and while Jarvis still looks
+    /// whether something a start needs is missing: that start holds the slot, but no observer
+    /// was told of it, and it may come to nothing.
+    public var runningOrigin: TaskOrigin? {
+        if let workflow { return announcedWorkflow == workflow.runId ? workflow.origin : nil }
+        if let session { return announcedSession == session.id ? session.origin : nil }
+        return nil
+    }
 
     /// Registers `handler` for every event, in registration order. Returns a token for
     /// `stopObserving`.
@@ -237,6 +255,7 @@ public final class TaskCenter {
 
     /// Announces `current` and runs it to its end.
     private func begin(_ current: Session) -> Task<TaskRunOutcome, Never> {
+        announcedSession = current.id
         emit(.sessionStarted(current))
 
         // Events arrive on the driver's executor; a stream keeps their order on the way to
@@ -320,7 +339,7 @@ public final class TaskCenter {
         if let refusal = workflowRefusal { return refusal }
         if needsModel, missing == nil, let refusal = modelRefusal { return refusal }
         workflow = slot
-        if announced { emit(.workflowStarted(slot)) }
+        if announced { announceWorkflow(slot) }
         return nil
     }
 
@@ -334,6 +353,7 @@ public final class TaskCenter {
 
     func announceWorkflow(_ slot: WorkflowSlot) {
         guard workflow?.runId == slot.runId else { return }
+        announcedWorkflow = slot.runId
         emit(.workflowStarted(slot))
     }
 

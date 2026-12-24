@@ -218,7 +218,7 @@ pub fn safe_copy(screen: &CompactScreen) -> CompactScreen {
 pub fn screen_budget_tokens(context_tokens: u32) -> u32 {
     context_tokens
         .saturating_sub(ACTION_MAX_TOKENS)
-        .saturating_sub(estimate_tokens(&system_prompt()))
+        .saturating_sub(estimate_tokens(&system_prompt(false)))
         .saturating_sub(300)
 }
 

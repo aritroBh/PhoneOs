@@ -586,3 +586,70 @@ fn a_new_run_continues_the_stream_with_a_reset() {
     same_as_phone(&phone, &w.view);
     assert!(!w.events.contains(&ViewerEvent::ResyncRequested));
 }
+
+/// REM-11 / VIEW-5: "Stop watching" and "Watch" tapped within one round trip. The phone
+/// answers the stop after the new start is on its way; that answer belongs to the stream
+/// before and must not end the new one.
+#[test]
+fn a_watch_started_right_after_a_stop_keeps_running() {
+    let mut rig = Rig::new();
+    let (link, creds) = rig.pair("Mac");
+    rig.hub.set_watch_screen(creds.device_id, true, rig.now);
+    let mut phone = Phone::new("t");
+    phone.observe(screen_tree(&["Settings".to_owned()]), false);
+    phone.publish(&mut rig);
+    let mut w = Watcher::new(link);
+    let start = |w: &mut Watcher, req: ViewerRequest| w.link.client.send_viewer(&req).unwrap();
+    let bytes = start(&mut w, ViewerRequest::StartWatching);
+    let fx = rig.hub.receive(w.link.conn, &bytes, rig.now);
+    w.take(&mut rig, &fx, true);
+    assert!(w.link.client.is_watching());
+    // Both requests leave before anything comes back.
+    let mut both = start(&mut w, ViewerRequest::StopWatching);
+    both.extend(start(&mut w, ViewerRequest::StartWatching));
+    let fx = rig.hub.receive(w.link.conn, &both, rig.now);
+    assert!(rig.hub.is_watching(w.link.conn), "the phone streams again");
+    w.events.clear();
+    w.take(&mut rig, &fx, true);
+    assert!(
+        w.link.client.is_watching(),
+        "the older stop ended the new stream"
+    );
+    assert!(
+        w.events
+            .iter()
+            .any(|e| matches!(e, ViewerEvent::Snapshot { .. })),
+        "{:?}",
+        w.events
+    );
+    assert!(!w
+        .events
+        .iter()
+        .any(|e| matches!(e, ViewerEvent::Ended { .. })));
+    // The owner's switch still ends it at once.
+    let fx = rig.hub.set_watch_screen(creds.device_id, false, rig.now);
+    w.events.clear();
+    w.take(&mut rig, &fx, true);
+    assert!(!w.link.client.is_watching());
+    assert_eq!(
+        w.events,
+        vec![ViewerEvent::Ended {
+            reason: ViewerEndReason::PermissionRevoked
+        }]
+    );
+    // And so does a stop that no start follows.
+    rig.hub.set_watch_screen(creds.device_id, true, rig.now);
+    for req in [ViewerRequest::StartWatching, ViewerRequest::StopWatching] {
+        let bytes = start(&mut w, req);
+        let fx = rig.hub.receive(w.link.conn, &bytes, rig.now);
+        w.events.clear();
+        w.take(&mut rig, &fx, true);
+    }
+    assert!(!w.link.client.is_watching());
+    assert_eq!(
+        w.events,
+        vec![ViewerEvent::Ended {
+            reason: ViewerEndReason::Stopped
+        }]
+    );
+}

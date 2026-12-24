@@ -76,7 +76,7 @@ struct ControlView: View {
                         NavigationLink {
                             ModelView()
                         } label: {
-                            NavRow(icon: .onDeviceModel, title: "On-device model", detail: model.modelScreen.chosenName)
+                            NavRow(icon: .onDeviceModel, title: "On-device model", detail: model.chosenModelName)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.model")
@@ -96,6 +96,14 @@ struct ControlView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.setup")
+                        RowDivider()
+                        NavigationLink {
+                            BackupView()
+                        } label: {
+                            NavRow(icon: .backup, title: "Backup", detail: "Make one, restore one")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.backup")
                         // [voice background] row
                         RowDivider()
                         Button {
@@ -263,6 +271,15 @@ struct ControlView: View {
                         }
                         .card()
                     }
+
+                    NavigationLink {
+                        AboutView()
+                    } label: {
+                        NavRow(icon: .info, title: "About", detail: "Version, licences")
+                    }
+                    .buttonStyle(.plain)
+                    .card()
+                    .accessibilityIdentifier("control.about")
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 24)

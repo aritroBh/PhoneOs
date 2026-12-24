@@ -375,6 +375,12 @@ fn drive(
                     }
                     Transition::Fail(e) => Event::ActResult(RunnerResult::err(e)),
                     Transition::Unanswered(_) => unreachable!("not scripted here"),
+                    Transition::Reply(after, result) => {
+                        if let Some(s) = after {
+                            phone.screen = s;
+                        }
+                        Event::ActResult(result)
+                    }
                 };
                 // Run 147: a tap on a text input focuses it, as on the device.
                 if let RunnerCommand::Tap { x, y, .. } = &cmd {
@@ -604,12 +610,14 @@ fn a_typing_and_its_return_follow_a_look_after_each_approval() {
     let field = index_of(&form(false, None), "Note");
     let typing = format!(r#"{{"action":"type","element":{field},"text":"hello","submit":true}}"#);
     // The typing shows the app's web content under the field (read at the look after it).
+    // Return takes the text (it used to change nothing: then nothing was sent, and the task
+    // is no success any more, review findings RUN-3 and RUN-8).
     let phone = Phone::new(acme(), |cmd, _| match cmd {
         RunnerCommand::LaunchApp { .. } => Transition::Go(form(false, None)),
-        RunnerCommand::TypeText { .. }
-        | RunnerCommand::PressKey {
+        RunnerCommand::TypeText { .. } => Transition::Go(form(true, Some("hello"))),
+        RunnerCommand::PressKey {
             key: Key::Return, ..
-        } => Transition::Go(form(true, Some("hello"))),
+        } => Transition::Go(form(true, None)),
         _ => Transition::Stay,
     });
     let decisions = [true; 20];

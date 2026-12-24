@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import SwiftUI
 import UIKit
@@ -24,7 +23,6 @@ enum BackgroundQA {
 @MainActor
 final class BackgroundLinks {
     var noticeTaps: NoticeTaps?
-    var subscriptions: Set<AnyCancellable> = []
     var opening = AskOpening()
     let clock = SystemMonotonicClock()
     /// Playground: everything the Live Activity was told.
@@ -70,14 +68,9 @@ extension AppModel {
             links.noticeTaps = taps
             UNUserNotificationCenter.current().delegate = taps
         }
-        // The broker's question has changed when this arrives, `prompt` changes next.
-        $prompt.sink { [weak self] _ in self?.background.questionChanged() }.store(in: &links.subscriptions)
-        $settings.map { [$0.liveActivity, $0.liveActivityAppName] }.removeDuplicates().dropFirst()
-            // `settings` itself changes only after this was published.
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.background.settingsChanged() }.store(in: &links.subscriptions)
-        $voiceAvailable.removeDuplicates().receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.followAskOpening() }.store(in: &links.subscriptions)
+        // Every change comes from where it is made: the broker's next question, the settings'
+        // `didSet`, `mirrorVoice`.
+        background.questionChanged()
         if BackgroundQA.isOn {
             background.activity.onChange = { [weak self] in self?.mirrorBackgroundQA() }
             background.keepAlive.onChange = { [weak self] in self?.mirrorBackgroundQA() }
@@ -127,11 +120,12 @@ extension AppModel {
         }
     }
 
-    /// Every link that iOS hands to Jarvis: the widget's, or the answer of a Shortcut that a run
-    /// waits for. Anything else does nothing, and no link starts a task or answers a question
-    /// (`LinkEntryTests` reads these lines).
+    /// Every link that iOS hands to Jarvis: a backup file another app hands over, the widget's,
+    /// or the answer of a Shortcut that a run waits for. Anything else does nothing, and no
+    /// link starts a task or answers a question (`LinkEntryTests` reads these lines); a file
+    /// only opens the restore sheet.
     func opened(url: URL) {
-        if let entry = AskEntry(url: url) { open(entry) } else { native.returns.receive(url) }
+        if url.isFileURL { openBackup(url) } else if let entry = AskEntry(url: url) { open(entry) } else { native.returns.receive(url) }
     }
 
     private func open(_ entry: AskEntry) {
@@ -147,7 +141,7 @@ extension AppModel {
     }
 
     /// Takes the step an opened entry waits for, once everything it needs is there.
-    private func followAskOpening() {
+    func followAskOpening() {
         guard links.opening.isOpen else { return }
         let scripted = launch.playground && (launch.voiceScripted || launch.voiceScriptedLong)
         let now = AskOpening.Now(isBusy: center.isBusy, isInFront: background.keepAlive.scene == .front,

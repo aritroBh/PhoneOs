@@ -65,12 +65,15 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     /// end was saved: written by the next launch (`TaskLedger`), with the status
     /// `interrupted`; absent otherwise.
     public var closedWhileRunning: Bool?
+    /// `true` for an entry that came with a restored backup: this installation of Jarvis did
+    /// not do it, and a file can say anything (`BackupHistory`); absent otherwise.
+    public var fromBackup: Bool?
 
     public init(id: String, task: String, status: Status, summary: String, steps: Int, modelCalls: Int,
                 durationMs: Int, apps: [String] = [], finishedAt: Date, skillId: String? = nil, skillName: String? = nil,
                 isWorkflow: Bool? = nil, workflowRunId: String? = nil, workflowName: String? = nil,
                 sessionIds: [String]? = nil, requestedBy: String? = nil, heardByVoice: Bool? = nil,
-                closedWhileRunning: Bool? = nil) {
+                closedWhileRunning: Bool? = nil, fromBackup: Bool? = nil) {
         self.id = id
         self.task = task
         self.status = status
@@ -89,6 +92,7 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
         self.requestedBy = requestedBy
         self.heardByVoice = heardByVoice
         self.closedWhileRunning = closedWhileRunning
+        self.fromBackup = fromBackup
     }
 
     /// A record of a driver run.
@@ -193,12 +197,17 @@ public struct TaskHistoryStore: Sendable {
             records.removeAll { ids.contains($0.id) }
             records.insert(contentsOf: new.reversed(), at: 0)
             if records.count > capacity { records.removeLast(records.count - capacity) }
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.sortedKeys]
-            try StoredFile.write(try encoder.encode(records), to: fileURL, files: files)
+            try StoredFile.write(try Self.encoded(records), to: fileURL, files: files)
             return records
         }
+    }
+
+    /// What the file holds for `records`.
+    static func encoded(_ records: [TaskRecord]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(records)
     }
 }
 
@@ -231,37 +240,49 @@ public struct MemorySnapshot: Sendable, Equatable {
 
     /// Parses memory JSON; empty or invalid input gives `.empty`.
     public init(json: String) {
-        guard !json.isEmpty, let root = try? JSONValue(parsing: json) else {
+        guard !json.isEmpty, let root = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else {
             self = .empty
             return
         }
-        let int = { (v: JSONValue?) -> Int in (v?.numberValue ?? 0).clampedInt }
-        log = Array((root["log"]?["entries"]?.arrayValue ?? []).map { e in
-            let steps = e["steps"]?.arrayValue ?? []
+        self.init(root: root)
+    }
+
+    /// From the parsed document. A value of another type than expected reads as missing.
+    private init(root: [String: Any]) {
+        func object(_ value: Any?) -> [String: Any] { value as? [String: Any] ?? [:] }
+        func list(_ value: Any?) -> [Any] { value as? [Any] ?? [] }
+        func text(_ value: Any?) -> String { value as? String ?? "" }
+        func int(_ value: Any?) -> Int { ((value as? NSNumber)?.doubleValue ?? 0).clampedInt }
+
+        log = list(object(root["log"])["entries"]).map { entry in
+            let e = object(entry)
+            let steps = list(e["steps"])
             var apps: [String] = []
             for step in steps {
-                if let app = step["app"]?.stringValue, !app.isEmpty, !apps.contains(app) { apps.append(app) }
+                let app = text(object(step)["app"])
+                if !app.isEmpty, !apps.contains(app) { apps.append(app) }
             }
             return LogEntry(
-                task: e["task"]?.stringValue ?? "",
-                outcome: e["outcome"]?.stringValue ?? "",
-                summary: e["summary"]?.stringValue ?? "",
+                task: text(e["task"]),
+                outcome: text(e["outcome"]),
+                summary: text(e["summary"]),
                 steps: steps.count,
                 apps: apps,
                 durationMs: max(0, int(e["finished_ms"]).subtractingReportingOverflow(int(e["started_ms"])).partialValue)
             )
-        }.reversed())
-        flows = (root["flows"]?["flows"]?.arrayValue ?? []).map { f in
-            LearnedFlow(
-                id: f["id"]?.stringValue ?? "",
-                intentKey: f["intent_key"]?.stringValue ?? "",
-                app: f["app_bundle_id"]?.stringValue ?? "",
-                steps: f["steps"]?.arrayValue?.count ?? 0,
+        }.reversed()
+        flows = list(object(root["flows"])["flows"]).map { flow in
+            let f = object(flow)
+            return LearnedFlow(
+                id: text(f["id"]),
+                intentKey: text(f["intent_key"]),
+                app: text(f["app_bundle_id"]),
+                steps: list(f["steps"]).count,
                 successes: int(f["successes"]),
                 failures: int(f["failures"])
             )
         }
-        approvedApps = (root["approved_apps"]?.arrayValue ?? []).compactMap(\.stringValue)
+        approvedApps = list(root["approved_apps"]).compactMap { $0 as? String }
     }
 
     public init(log: [LogEntry], flows: [LearnedFlow], approvedApps: [String]) {

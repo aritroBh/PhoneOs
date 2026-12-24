@@ -336,6 +336,8 @@ private final class FaultyLoopCtrl: HTTPTransport {
                 shot["pixel_height"] = 0
             }
             return Self.reply(.object(shot))
+        case "reset":
+            return Self.reply(["message": "reset"]) // forgets sizes; nothing on the phone
         case "tap":
             phone.apply(.tap(x: params?["x"]?.numberValue ?? -1, y: params?["y"]?.numberValue ?? -1))
             return Self.reply(["message": "ok"])
@@ -457,7 +459,7 @@ struct TextRunnerFaultTests {
 
     @Test("a tree larger than Jarvis's own runner may send is refused before the core gets it")
     func hugeTree() async throws {
-        let runner = LoopCtrlRunner(transport: FaultyLoopCtrl(.aMillionElements, at: 1))
+        let runner = LoopCtrlRunner(transport: FaultyLoopCtrl(.aMillionElements, at: 2)) // device_info, reset, page_source
         await #expect(throws: LoopCtrlError.unexpectedValue(method: "page_source", field: "source", found: "more than 100000 elements")) {
             _ = try await runner.snapshot(includeScreenshot: false)
         }

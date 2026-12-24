@@ -144,4 +144,26 @@ pub struct ToolResult {
     /// Error text when `ok` is false.
     #[serde(default)]
     pub error: Option<String>,
+    /// The call was made and nobody can say whether the tool ran (no answer in time):
+    /// `ok` is false, and the session does not make the same call again by itself. Absent in
+    /// JSON when false, so older JSON and shells keep working.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unanswered: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // the signature serde asks for
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+impl ToolResult {
+    /// The call was made, no answer came (`error`: why), and whether the tool ran is unknown.
+    pub fn unanswered(error: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            output: String::new(),
+            error: Some(error.into()),
+            unanswered: true,
+        }
+    }
 }

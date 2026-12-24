@@ -144,7 +144,12 @@ private struct PhonePermissions: PermissionPort {
 private actor EventStore: CalendarPort, RemindersPort {
     private lazy var store = EKEventStore()
     /// EventKit takes dates in parts in this calendar only (it raises an exception otherwise).
-    private static let gregorian = Calendar(identifier: .gregorian)
+    /// Made anew each time: the phone may have travelled to another time zone since.
+    private static var gregorian: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
 
     func askForEvents() async {
         await withCheckedContinuation { (asked: CheckedContinuation<Void, Never>) in
