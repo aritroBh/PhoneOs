@@ -90,7 +90,7 @@ pub(crate) fn title(screen: &CompactScreen) -> Option<&str> {
 }
 
 /// `Settings > Wi-Fi`.
-fn place(screen: &CompactScreen) -> String {
+pub(crate) fn place(screen: &CompactScreen) -> String {
     let app = screen
         .app_name
         .as_deref()
@@ -102,6 +102,51 @@ fn place(screen: &CompactScreen) -> String {
         }
         _ => clean(app, QUOTE_CHARS),
     }
+}
+
+/// Most differences [`describe_return`] names.
+const MAX_RETURN_ITEMS: usize = 2;
+
+/// What is different on a screen the task was on before (`last`: as the model read it then),
+/// for the line of the step that led back to it. The effect of a button often shows there and
+/// not on the screen it is on: "Trash" closes the mail and the mail is gone from the list.
+/// Rows that went first, then what reads differently, then what is new. Empty when nothing is
+/// different, or when too much is (another part of the list, a page that was loaded again).
+pub(crate) fn describe_return(last: &CompactScreen, after: &CompactScreen) -> String {
+    let there = |s: &CompactScreen| -> HashSet<u64> { listed(s).map(|e| e.fingerprint).collect() };
+    let (was, is) = (there(last), there(after));
+    let gone: Vec<&Element> = listed(last)
+        .filter(|e| !is.contains(&e.fingerprint))
+        .collect();
+    let mut new: Vec<&Element> = listed(after)
+        .filter(|e| !was.contains(&e.fingerprint))
+        .collect();
+    if gone.len() + new.len() > MANY_CHANGES {
+        return String::new();
+    }
+    // The same row with other words ("Wi-Fi, HomeNet" that is now "Wi-Fi, Off") keeps its
+    // first part.
+    let head = |e: &Element| e.label.split(',').next().unwrap_or("").trim().to_owned();
+    let (mut items, mut reworded) = (Vec::new(), Vec::new());
+    for g in gone {
+        let same = new
+            .iter()
+            .position(|n| n.role == g.role && !head(g).is_empty() && head(n) == head(g));
+        match same {
+            Some(i) => {
+                let n = new.remove(i);
+                reworded.push(format!("{} -> {}", name(g), quoted(&n.label)));
+            }
+            None => items.push(format!("gone {}", name(g))),
+        }
+    }
+    items.append(&mut reworded);
+    items.extend(new.iter().map(|n| format!("new {}", name(n))));
+    items.truncate(MAX_RETURN_ITEMS);
+    if items.is_empty() {
+        return String::new();
+    }
+    cap(format!("; since last time there: {}", items.join("; ")))
 }
 
 /// Element-level changes from `before` to `after`, in screen order.
@@ -607,5 +652,41 @@ mod tests {
         assert!(out.chars().count() <= MAX_CHANGE_CHARS, "{out}");
         assert!(!out.contains("<<<END_SCREEN_DATA>>>"), "{out}");
         assert!(out.ends_with("+1 more"), "{out}");
+    }
+
+    /// Back on a list, the step says what is not as it was: the row that was deleted, the
+    /// setting that reads differently, the event that was added; nothing on a list that is the
+    /// same or was loaded anew.
+    #[test]
+    fn coming_back_tells_what_is_different_there() {
+        let list = |rows: &[&str]| {
+            let row = |(i, label): (usize, &&str)| {
+                let n = u32::try_from(i).unwrap() + 1;
+                let fp = label
+                    .bytes()
+                    .fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
+                el(n, Role::Cell, label, None, 100.0 + 50.0 * f64::from(n), fp)
+            };
+            screen(
+                "com.example.app",
+                rows.iter().enumerate().map(row).collect(),
+            )
+        };
+        let then = list(&["Trail weekly", "Wi-Fi, HomeNet", "Hannah"]);
+        assert_eq!(describe_return(&then, &then), "");
+        assert_eq!(
+            describe_return(&then, &list(&["Wi-Fi, HomeNet", "Hannah"])),
+            "; since last time there: gone Cell \"Trail weekly\""
+        );
+        assert_eq!(
+            describe_return(&then, &list(&["Trail weekly", "Wi-Fi, Off", "Hannah"])),
+            "; since last time there: Cell \"Wi-Fi, HomeNet\" -> \"Wi-Fi, Off\""
+        );
+        assert_eq!(
+            describe_return(&then, &list(&["Trail weekly", "Wi-Fi, Off", "Hannah", "Lunch"])),
+            "; since last time there: Cell \"Wi-Fi, HomeNet\" -> \"Wi-Fi, Off\"; new Cell \"Lunch\""
+        );
+        let other = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+        assert_eq!(describe_return(&then, &list(&other)), "");
     }
 }

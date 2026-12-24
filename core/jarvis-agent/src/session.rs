@@ -148,7 +148,7 @@ use jarvis_safety::{
 };
 
 use crate::act::{Out, TypedState};
-use crate::changes::describe_change;
+use crate::changes::{describe_change, describe_return, place};
 use crate::commands::{
     home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
     spotlight_launch, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
@@ -562,6 +562,9 @@ pub struct Session {
     /// What the model did on each screen it has left since (by [`screen_hash`]), told when it
     /// is back on one ([`prompt::back_note`]).
     left: BTreeMap<u64, Vec<String>>,
+    /// The screens the model has read, the last one of each place (`Settings > Wi-Fi`): a step
+    /// that leads back to one says what is different there ([`describe_return`]).
+    read: BTreeMap<String, Arc<CompactScreen>>,
     stuck_hinted: bool,
     vision_hash: Option<u64>,
     last_request_vision: bool,
@@ -825,6 +828,7 @@ impl Session {
             app_denials: 0,
             repeats: BTreeMap::new(),
             left: BTreeMap::new(),
+            read: BTreeMap::new(),
             stuck_hinted: false,
             vision_hash: None,
             last_request_vision: false,
@@ -3261,6 +3265,8 @@ impl Session {
             self.confine.read(context.clone());
         }
         let request = self.build_request(screenshot);
+        self.read
+            .insert(place(&self.current.safe), self.current.safe.clone());
         self.last_request_vision = vision;
         self.model_calls = self.model_calls.saturating_add(1);
         self.last_request = Some(request.clone());
@@ -5245,7 +5251,14 @@ impl Session {
             };
             self.record_failure(&pending, msg);
         } else {
-            let change = describe_change(&pending.action, &pending.before_safe, &self.current.safe);
+            let now = &self.current.safe;
+            let mut change = describe_change(&pending.action, &pending.before_safe, now);
+            let here = place(now);
+            if here != place(&pending.before_safe) && !is_launcher(&now.app_bundle_id) {
+                if let Some(last) = self.read.get(&here) {
+                    change.push_str(&describe_return(last, now));
+                }
+            }
             let note = self.count_repeat(&pending);
             let result = match note {
                 Some(times) => format!(

@@ -859,3 +859,51 @@ fn a_screen_seen_before_says_what_was_done_there() {
         "{third}"
     );
 }
+
+/// "Trash" in an open mail deletes it and leads back to the list. Told only "now in Mail >
+/// Inbox", a model looked for the mail again, found an older one of the same sender and deleted
+/// that too. The step says what went from the list.
+#[test]
+fn a_step_back_says_what_changed_there() {
+    let inbox = |rows: &[&str]| {
+        let mut kids = vec![text("Inbox", rect(16.0, 70.0, 200.0, 30.0))];
+        for (row, y) in rows.iter().zip((0..).map(|i| 140.0 + 60.0 * f64::from(i))) {
+            kids.push(node(Role::Cell, row, rect(0.0, y, 393.0, 60.0)));
+        }
+        screen("com.apple.mobilemail", "Mail", root("Mail", kids), false)
+    };
+    let mail = || {
+        let kids = vec![
+            text("Trail weekly", rect(16.0, 70.0, 200.0, 30.0)),
+            text("12 ridge walks", rect(16.0, 200.0, 300.0, 30.0)),
+            node(Role::Button, "Archive", rect(20.0, 780.0, 44.0, 44.0)),
+            node(Role::Button, "Move", rect(120.0, 780.0, 44.0, 44.0)),
+        ];
+        screen("com.apple.mobilemail", "Mail", root("Mail", kids), false)
+    };
+    let all = ["Hannah", "Trail weekly, 12 ridge walks", "Power company"];
+    let phone = Phone::new(inbox(&all), move |cmd, s: &Screen| {
+        if taps(cmd, s, all[1]) {
+            Transition::Go(mail())
+        } else if taps(cmd, s, "Archive") {
+            Transition::Go(inbox(&[all[0], all[2]]))
+        } else {
+            Transition::Stay
+        }
+    });
+    let run = run(
+        config(),
+        "Archive the Trail weekly mail",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[&tap(all[1], &inbox(&all)), &tap("Archive", &mail()), DONE])
+            .decisions(&[true; 4]),
+    );
+    let u = run.last_user();
+    assert!(
+        u.contains(
+            "-> ok; now in Mail > Inbox; since last time there: gone Cell \"Trail weekly, 12 ridge walks\""
+        ),
+        "{u}"
+    );
+}
