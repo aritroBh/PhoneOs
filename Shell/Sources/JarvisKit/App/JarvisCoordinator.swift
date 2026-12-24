@@ -109,28 +109,6 @@ public enum KnownApps {
     ]
 }
 
-/// A `ModelProvider` wrapper that reports each prompt (user part) and reply.
-public final class TappedModel: ModelProvider {
-    private let inner: any ModelProvider
-    private let onPrompt: @Sendable (ModelRequest) -> Void
-    private let onReply: @Sendable (String) -> Void
-
-    public init(_ inner: any ModelProvider, onPrompt: @escaping @Sendable (ModelRequest) -> Void, onReply: @escaping @Sendable (String) -> Void) {
-        self.inner = inner
-        self.onPrompt = onPrompt
-        self.onReply = onReply
-    }
-
-    public var capabilities: ModelCapabilities { inner.capabilities }
-
-    public func generate(_ request: ModelRequest) async throws -> String {
-        onPrompt(request)
-        let reply = try await inner.generate(request)
-        onReply(reply)
-        return reply
-    }
-}
-
 /// How a task request ended.
 public enum TaskRunOutcome: Sendable, Equatable {
     /// The session ran (in any way, including failure or cancellation).
@@ -318,19 +296,19 @@ public final class JarvisCoordinator: Sendable {
         let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice)
         let screenshots = ScreenshotStore()
         let runner: any PhoneRunner
-        let baseModel: any ModelProvider
+        let model: any ModelProvider
         let knownApps: [AppInfo]
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
                 ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture)
-            baseModel = ScriptedModel(steps: Self.demoScript(for: text))
+            model = ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
             do {
-                baseModel = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
+                model = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
-                if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
+                if let system = try? systemPrompt() { startPromptWarmUp(for: model, system: system) }
                 switch settings.runnerKind {
                 case .textRunner:
                     let runnerURL = try ModelBackendFactory.validURL(settings.runnerBaseURL)
@@ -347,12 +325,6 @@ public final class JarvisCoordinator: Sendable {
             }
             knownApps = self.knownApps
         }
-        let model = TappedModel(
-            baseModel,
-            onPrompt: { onEvent(.prompt($0.user)) },
-            onReply: { onEvent(.reply($0)) }
-        )
-
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
@@ -428,7 +400,21 @@ public final class JarvisCoordinator: Sendable {
                         ledger.update(entry)
                     }
                 }
-                onEvent(.update(update))
+                // The prompt and the reply come from the same stream as everything else, so a
+                // listener that falls behind still hears of them in their place. (They came from
+                // a wrapper around the model: a prompt could overtake the step before it, which
+                // then carried the label of another element, and an answer nobody waited for any
+                // more was shown as the model's choice.)
+                switch update {
+                case .effect(.infer(let request), _):
+                    onEvent(.update(update))
+                    onEvent(.prompt(request.user))
+                case .effectCompleted(.infer, event: .modelOutput(let output)):
+                    onEvent(.reply(output.text))
+                    onEvent(.update(update))
+                default:
+                    onEvent(.update(update))
+                }
             }
             return entry.apps
         }
