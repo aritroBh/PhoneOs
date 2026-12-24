@@ -8,11 +8,13 @@
 //! first the screen is shrunk down to [`MIN_SCREEN_TOKENS`], then the oldest steps are
 //! dropped, then tools, and only then the screen goes below its floor. Task, guidance, rules
 //! and notes are never dropped (the task is capped at [`MAX_TASK_CHARS`], the guidance at
-//! [`MAX_GUIDANCE_CHARS`]).
+//! [`MAX_GUIDANCE_CHARS`]): the owner wrote them, and a rule at their end may be the one that
+//! matters. When they leave no room for the screen, or none at all, nothing is sent and the
+//! task ends with [`does_not_fit`].
 
 use jarvis_observe::{estimate_tokens, render};
 use jarvis_proto::{
-    AppInfo, CompactScreen, ModelProfile, QuestionRow, QuestionRowKind, SkillContext,
+    AppInfo, CompactScreen, ModelProfile, ModelRequest, QuestionRow, QuestionRowKind, SkillContext,
 };
 use jarvis_safety::{sanitize_screen_text_with_limit, SCREEN_BLOCK_END, SCREEN_BLOCK_START};
 
@@ -703,6 +705,36 @@ pub(crate) fn reply_tokens(model: &ModelProfile, cut_off: bool) -> u32 {
     } else {
         ACTION_MAX_TOKENS
     }
+}
+
+/// Why `request` cannot be sent, in words for the owner; `None` when it can. It must fit the
+/// model's window together with its reply, and show at least one control of a screen that has
+/// any: a model that sees none can only waste steps. `guided`: the task has a skill's
+/// guidance, which is then the part to shorten.
+pub(crate) fn does_not_fit(
+    request: &ModelRequest,
+    screen: &CompactScreen,
+    window: u32,
+    guided: bool,
+) -> Option<String> {
+    let needed = [&request.system, &request.user]
+        .iter()
+        .map(|t| estimate_tokens(t))
+        .fold(request.max_tokens, u32::saturating_add);
+    let blind =
+        request.image.is_none() && !screen.elements.is_empty() && last_element(&request.user) == 0;
+    if needed <= window && !blind {
+        return None;
+    }
+    let needed = needed.saturating_add(if blind { MIN_SCREEN_TOKENS } else { 0 });
+    let way_out = if guided {
+        "Shorten the skill's instructions, or choose a model with a larger window."
+    } else {
+        "Choose a model with a larger window."
+    };
+    Some(format!(
+        "The task does not fit the model: it needs about {needed} tokens, the model takes {window}. {way_out}"
+    ))
 }
 
 /// Whether the user part of a prompt lists a tool.
