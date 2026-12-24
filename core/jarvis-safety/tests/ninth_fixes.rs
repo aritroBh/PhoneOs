@@ -240,7 +240,7 @@ fn a_huge_listed_value_is_summarised_quickly_and_counted() {
     let big = "1 2 3 4 5 6 7 8 9 0 $ ".repeat(100_000);
     let len = big.chars().count();
     let els = vec![tf(1, "Note", &big), button(2, "Pay now")];
-    let t0 = std::time::Instant::now();
+    let t0 = jarvis_testkit::CpuTimer::now();
     let sum = pay_summary(els, 2);
     assert!(t0.elapsed().as_secs() < 5, "{:?}", t0.elapsed());
     assert!(sum.chars().count() <= 480, "{sum}");

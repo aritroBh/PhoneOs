@@ -819,7 +819,7 @@ fn sound_a_page_of_long_intruder_words_costs_what_an_ordinary_one_does() {
     let time = |s: &CompactScreen| -> f64 {
         (0..2)
             .map(|_| {
-                let t = std::time::Instant::now();
+                let t = jarvis_testkit::CpuTimer::now();
                 for a in [
                     Action::Tap { element: 3002 },
                     Action::TapPoint {

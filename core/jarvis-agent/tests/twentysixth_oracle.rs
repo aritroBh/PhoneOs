@@ -125,7 +125,7 @@ fn fuzz_rule_t_against_the_independent_oracle() {
     let s0 = seed0();
     let one = std::env::var("ORACLE26_ONE").is_ok();
     let mut rep = Report::default();
-    let started = std::time::Instant::now();
+    let started = jarvis_testkit::CpuTimer::now();
     for i in 0..n {
         let t = Task::random(s0 + i);
         let mut local = rep.clone();

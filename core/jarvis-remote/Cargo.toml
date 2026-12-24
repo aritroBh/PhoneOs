@@ -23,3 +23,6 @@ x25519-dalek.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+jarvis-testkit.workspace = true
