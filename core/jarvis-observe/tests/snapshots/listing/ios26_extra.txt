@@ -1,0 +1,14 @@
+== safari_form_keyboard
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible (Return key: "go")
+[1] StaticText "Contact form" @ 24,88 244x50
+[2] StaticText "Full name" @ 24,164 84x26
+[3] TextField "Full name" value="Ada Lovelace" (focused) @ 24,189 392x45
+[4] StaticText "Email address" @ 24,249 122x26
+[5] TextField "Email address" @ 24,274 392x45
+[6] Button "Send form" @ 24,342 392x51
+[7] Other "Address" value="‎127.0.0.1" @ 195,547 49x14
+[8] Button "Previous" (disabled) @ 25,585 40x38
+[9] Button "Next" @ 79,585 40x38
+[10] Button "Done" @ 375,585 40x38
+
