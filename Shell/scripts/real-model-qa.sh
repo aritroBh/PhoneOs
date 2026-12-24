@@ -10,7 +10,9 @@
 #             often as wanted after one `prepare`, each time with another --name
 #   (neither) both, one after the other
 #
-#   --only-testing ID   run only this test (repeatable), e.g. testReadAPage; default: all
+#   --only-testing ID   run only this test (repeatable), e.g. testReadAPage, or with its class:
+#                       RealModelProductTests/testAChangeFromAskToHistory, the whole product with
+#                       the task typed into Jarvis; default: all of RealModelAgentTests
 #   --rounds N          run the tests N times (default 1)
 #   --minutes N         start no further task after N minutes; what is left is skipped, and says so
 #   --name NAME         name of this run in the results (default: tasks)
@@ -66,7 +68,11 @@ esac
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --only-testing) [ "$#" -ge 2 ] || die "--only-testing needs a test"
-                    only+=(--only-testing "JarvisUITests/RealModelAgentTests/${2##*/}"); shift 2 ;;
+                    case "$2" in
+                      */*) only+=(--only-testing "JarvisUITests/${2#JarvisUITests/}") ;;
+                      *) only+=(--only-testing "JarvisUITests/RealModelAgentTests/$2") ;;
+                    esac
+                    shift 2 ;;
     --rounds) [ "$#" -ge 2 ] || die "--rounds needs a number"; whole --rounds "$2"; rounds="$2"; shift 2 ;;
     --minutes) [ "$#" -ge 2 ] || die "--minutes needs a number"; whole --minutes "$2"; minutes="$2"; shift 2 ;;
     --name) [ "$#" -ge 2 ] || die "--name needs a name"; name="$2"; shift 2 ;;
