@@ -16,6 +16,7 @@
 #   slices; the binaryTarget Package.swift uses on Apple platforms, so `swift test` works on
 #   the Mac host too) plus Sources/JarvisCore/JarvisCore.swift from that build. The host
 #   library is not built in this mode: it would recompile the whole Rust tree for nothing.
+# Each mode takes away the library the other one left: it would no longer match the bindings.
 #
 # All outputs are .gitignored. Environment:
 #   JARVIS_CORE_DIR   Rust workspace (overridden by the first argument)
@@ -72,6 +73,8 @@ if [ "$mode" = "xcframework" ]; then
   # The Swift bindings must match the xcframework's library, so use its copy.
   cp "$xc_out/JarvisCore.swift" "$swift_out/JarvisCore.swift"
   [ -s "$swift_out/JarvisCore.swift" ] || die "no JarvisCore.swift installed"
+  # The host library of an earlier run belongs to other bindings: nothing may link it now.
+  rm -rf "${gen:?}/JarvisCoreFFI" "${gen:?}/lib"
 else
   # Build into a staging directory and swap at the end: a failed build (for example a core
   # that does not compile yet) must leave the previous bindings in place and Shell buildable.
@@ -90,16 +93,21 @@ else
   #    uplifts the library's crate types into target/debug, which must not overwrite the
   #    static library built next when the profile is debug.
   echo "bootstrap: building uniffi-bindgen-swift" >&2
-  cargo build -p jarvis-ffi --bin uniffi-bindgen-swift >&2
+  # Files of an earlier build are taken away first: with a default build target in cargo's
+  # configuration the new ones land in another folder, and the old ones would pass for them.
+  # When nothing changed, cargo puts them back without compiling.
   bindgen="$target_dir/debug/uniffi-bindgen-swift"
+  rm -f "$bindgen"
+  cargo build -p jarvis-ffi --bin uniffi-bindgen-swift >&2
   [ -x "$bindgen" ] || die "$bindgen was not built"
 
   # 2. The host static library, built like build-xcframework.sh builds the device library:
   #    staticlib only (so release gets LTO) and without the generator (`cli`) inside.
   echo "bootstrap: building the host static library ($profile)" >&2
+  lib="$target_dir/$profile/libjarvis_core_ffi.a"
+  rm -f "$lib"
   cargo rustc -p jarvis-ffi --lib ${profile_flag[@]+"${profile_flag[@]}"} --no-default-features \
     --crate-type staticlib >&2
-  lib="$target_dir/$profile/libjarvis_core_ffi.a"
   [ -f "$lib" ] || die "$lib was not built"
   cp "$lib" "$gen/lib/libjarvis_core_ffi.a"
 
@@ -117,6 +125,8 @@ else
   rm -rf "$final_gen"
   mv "$gen" "$final_gen"
   cp "$final_gen/swift/JarvisCore.swift" "$swift_out/JarvisCore.swift"
+  # The xcframework of an earlier run belongs to other bindings: nothing may link it now.
+  rm -rf "$shell/Frameworks/JarvisCoreFFI.xcframework"
 fi
 
 echo "bootstrap: core $(sed -n 's/^version *= *"\(.*\)"/\1/p' "$core/Cargo.toml" | head -n 1) from $core ($mode mode)" >&2
