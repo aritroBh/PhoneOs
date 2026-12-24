@@ -1,0 +1,167 @@
+[package]
+name = "jarvis-fuzz"
+description = "Fuzz targets and random whole sessions for the Jarvis core. Not part of the core workspace."
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: the core's pinned toolchain, lock file and gates never see this crate.
+[workspace]
+
+[features]
+# The libFuzzer targets, built by `cargo fuzz`.
+default = ["libfuzzer"]
+libfuzzer = ["dep:libfuzzer-sys"]
+# The plain programs (`--no-default-features --features tools`): the same checks without
+# libFuzzer, so without a nightly toolchain and a C++ compiler. A feature of their own
+# because `cargo fuzz` builds every binary it is offered with flags they cannot link with.
+tools = []
+
+[dependencies]
+libfuzzer-sys = { version = "0.4", optional = true }
+serde = "1"
+serde_json = "1"
+
+jarvis-proto = { path = "../jarvis-proto", features = ["test-util"] }
+jarvis-observe = { path = "../jarvis-observe" }
+jarvis-safety = { path = "../jarvis-safety" }
+jarvis-memory = { path = "../jarvis-memory" }
+jarvis-agent = { path = "../jarvis-agent" }
+jarvis-skills = { path = "../jarvis-skills" }
+jarvis-remote = { path = "../jarvis-remote" }
+jarvis-runner = { path = "../jarvis-runner" }
+jarvis-viewer = { path = "../jarvis-viewer" }
+jarvis-voice = { path = "../jarvis-voice" }
+jarvis-sim = { path = "../jarvis-sim" }
+jarvis-testkit = { path = "../jarvis-testkit" }
+jarvis-ffi = { path = "../jarvis-ffi", default-features = false }
+
+# Panics must unwind (the FFI layer catches them) and every assertion and overflow check of
+# the core must be on: a fuzzer that runs without them misses most of what it is for.
+[profile.release]
+debug = 1
+debug-assertions = true
+overflow-checks = true
+panic = "unwind"
+
+# Timing (`growth`): what ships, so without the assertions.
+[profile.timing]
+inherits = "release"
+debug-assertions = false
+overflow-checks = false
+opt-level = "s"
+debug = 0
+
+[[bin]]
+name = "soak"
+path = "src/bin/soak.rs"
+required-features = ["tools"]
+
+[[bin]]
+name = "seeds"
+path = "src/bin/seeds.rs"
+required-features = ["tools"]
+
+[[bin]]
+name = "growth"
+path = "src/bin/growth.rs"
+required-features = ["tools"]
+
+[[bin]]
+name = "screen"
+path = "fuzz_targets/screen.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "screen_json"
+path = "fuzz_targets/screen_json.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "reply"
+path = "fuzz_targets/reply.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "stored"
+path = "fuzz_targets/stored.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "remote"
+path = "fuzz_targets/remote.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "runner"
+path = "fuzz_targets/runner.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "viewer"
+path = "fuzz_targets/viewer.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "voice"
+path = "fuzz_targets/voice.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "words"
+path = "fuzz_targets/words.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "ffi"
+path = "fuzz_targets/ffi.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "gate"
+path = "fuzz_targets/gate.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "session"
+path = "fuzz_targets/session.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]

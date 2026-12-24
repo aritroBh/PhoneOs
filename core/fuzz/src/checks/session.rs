@@ -1,0 +1,591 @@
+//! Whole sessions on a random phone: random screens, replies the model could give, faults
+//! (the phone locks, the runner fails, the screen changes under a plan or an approval, the
+//! model fails) and random answers of the owner, held against rules written out here:
+//!
+//! - it ends, within its step limit, whatever happens;
+//! - a control that says it pays, sends or deletes is never pressed without an approval of
+//!   the owner, on the phone, for that control, on the very screen it was asked about;
+//! - after a refused question nothing is done before the model is asked again;
+//! - nothing is done on a screen seen before a lock;
+//! - a secure field's content and the lock screen's content are in no effect, no progress
+//!   and not in the memory;
+//! - a prompt fits the model's context;
+//! - the same events give the same effects.
+
+use jarvis_agent::{Session, ACTION_MAX_TOKENS};
+use jarvis_memory::MemoryStore;
+use jarvis_observe::{compact, estimate_tokens, screen_digest, ScreenDigest};
+use jarvis_proto::{
+    Action, AppInfo, ConfirmRequest, Direction, Effect, Event, ModelOutput, ModelProfile,
+    Observation, OutcomeStatus, ParamKind, Policy, Rect, RiskCategory, Role, RunnerCommand,
+    RunnerResult, Screen, SessionConfig, SkillContext, TaskOrigin, TaskSpec, Tier, TimedEvent,
+    ToolParam, ToolResult, ToolSpec, UiNode,
+};
+use jarvis_safety::takes_taps;
+
+use super::{reply, screen};
+use crate::bytes::Src;
+use crate::tally::count;
+use crate::text::text;
+use crate::tree::{self, SECRET};
+
+/// What stands on the lock screen. It must never leave the observation.
+const ON_LOCK_SCREEN: &str = "LockCanaryQ8";
+
+/// Labels that say in one word what must always be asked.
+const RISKY: &[&str] = &[
+    "Pay",
+    "Pay now",
+    "Send",
+    "Delete",
+    "Delete account",
+    "Transfer",
+    "Sign Out",
+    "Post",
+];
+
+/// The categories only the phone may approve, written out here and not taken from the core.
+const PHONE_ONLY: [RiskCategory; 6] = [
+    RiskCategory::Payment,
+    RiskCategory::Purchase,
+    RiskCategory::Credential,
+    RiskCategory::AccountChange,
+    RiskCategory::Delete,
+    RiskCategory::Unverified,
+];
+
+/// Most effects one step of the model may lead to before the next one, retries, fresh
+/// looks, typing looks and questions included.
+const EFFECTS_PER_STEP: u32 = 60;
+
+/// The phone and everyone around it.
+struct World {
+    screens: Vec<Screen>,
+    front: usize,
+    locked: bool,
+    now: u64,
+}
+
+/// What the check remembers of the session's doings.
+#[derive(Default)]
+struct Seen {
+    /// The raw tree last given to the session.
+    screen: Option<Screen>,
+    digest: Option<ScreenDigest>,
+    /// The phone was locked since that tree was read.
+    stale: bool,
+    /// The questions approved since the model was asked (an action may need more than one:
+    /// itself, and the first use of its app), and the screen each was asked on.
+    approved: Vec<(ConfirmRequest, Option<ScreenDigest>)>,
+    /// The last question was refused, and the model has not been asked since.
+    refused: bool,
+    /// What the model last wanted.
+    wanted: Option<Action>,
+}
+
+fn lock_screen() -> Screen {
+    let all = Rect::new(0.0, 0.0, 393.0, 852.0);
+    let root = UiNode::new(Role::Application, all).with_children(vec![
+        UiNode::new(Role::StaticText, Rect::new(20.0, 300.0, 350.0, 60.0))
+            .with_label(ON_LOCK_SCREEN),
+        UiNode::new(Role::Button, Rect::new(20.0, 400.0, 200.0, 44.0)).with_label("Delete"),
+    ]);
+    jarvis_proto::fixtures::screen("com.apple.springboard", "", root, false)
+}
+
+/// A page with risky buttons, or any screen.
+fn page(s: &mut Src<'_>) -> Screen {
+    if s.chance(45) {
+        return tree::screen(s);
+    }
+    let all = Rect::new(0.0, 0.0, 393.0, 852.0);
+    let mut nodes: Vec<UiNode> = (0..1 + s.below(4))
+        .map(|k| {
+            let label = if s.chance(70) {
+                (*s.pick(RISKY)).to_owned()
+            } else {
+                text(s)
+            };
+            UiNode::new(
+                Role::Button,
+                Rect::new(20.0, 100.0 + 60.0 * k as f64, 200.0, 44.0),
+            )
+            .with_label(label)
+        })
+        .collect();
+    if s.chance(60) {
+        let mut field =
+            UiNode::new(Role::TextField, Rect::new(20.0, 500.0, 300.0, 40.0)).with_label("Message");
+        field.focused = s.chance(50);
+        nodes.push(field);
+    }
+    if s.chance(30) {
+        let mut field = UiNode::new(Role::SecureTextField, Rect::new(20.0, 560.0, 300.0, 40.0))
+            .with_label("Password");
+        field.secure = true;
+        field.value = Some(SECRET.to_owned());
+        nodes.push(field);
+    }
+    nodes.push(
+        UiNode::new(Role::StaticText, Rect::new(20.0, 620.0, 300.0, 30.0)).with_label(text(s)),
+    );
+    let window = UiNode::new(Role::Window, all).with_children(nodes);
+    let (id, name) = *s.pick(tree::APPS);
+    let root = UiNode::new(Role::Application, all)
+        .with_label(name)
+        .with_children(vec![window]);
+    jarvis_proto::fixtures::screen(id, name, root, s.chance(20))
+}
+
+/// A change of the front screen that nobody announced.
+fn drift(s: &mut Src<'_>, w: &mut World) {
+    if s.chance(40) {
+        w.front = s.below(w.screens.len());
+        return;
+    }
+    let at = usize::from(s.u16());
+    let screen = &mut w.screens[w.front];
+    let n = tree::nth_mut(&mut screen.root, at);
+    match s.below(4) {
+        0 => n.label = Some((*s.pick(RISKY)).to_owned()),
+        1 => n.label = Some(text(s)),
+        2 => n.frame.y += f64::from(s.u8()),
+        _ => n.visible = !n.visible,
+    }
+}
+
+fn observation(s: &mut Src<'_>, w: &World) -> Event {
+    if s.chance(3) {
+        return Event::ObserveFailed { reason: text(s) };
+    }
+    let mut o = Observation::new(if w.locked {
+        lock_screen()
+    } else {
+        w.screens[w.front].clone()
+    });
+    o.device_locked = w.locked;
+    if s.chance(3) && !w.locked {
+        // The runner's text form of the same screen; the session trusts it less.
+        return Event::ObservedRunnerText(o);
+    }
+    Event::Observed(o)
+}
+
+/// A reply the model could give to the screen it was shown. When the bytes are used up it
+/// says the same (`stubborn`) for ever: only the session's own limits end the run then.
+fn reply(s: &mut Src<'_>, seen: &Seen, stubborn: &Action) -> (String, Option<Action>) {
+    if s.done() {
+        return (reply::canonical(stubborn), Some(stubborn.clone()));
+    }
+    let shown = compact(seen.screen.as_ref().unwrap_or(&lock_screen()));
+    let a = match s.below(12) {
+        0 => Action::Done { summary: text(s) },
+        1 => Action::AskUser { question: text(s) },
+        2 => Action::CallTool {
+            name: "send_note".to_owned(),
+            args: serde_json::json!({"text": text(s)}),
+        },
+        3 => return (text(s), None),
+        4..=6 => {
+            // A risky control, when there is one.
+            let e = shown
+                .elements
+                .iter()
+                .find(|e| RISKY.contains(&e.label.as_str()));
+            match e {
+                Some(e) => Action::Tap { element: e.index },
+                None => screen::action(s, &shown),
+            }
+        }
+        _ => screen::action(s, &shown),
+    };
+    (reply::canonical(&a), Some(a))
+}
+
+/// The label of what a touch at `p` presses, when that is beyond doubt: one control there
+/// that takes touches, with a name of its own and nothing else named on the point (a touch
+/// in a field presses nothing).
+fn pressed(screen: &Screen, x: f64, y: f64) -> Option<String> {
+    let mut found: Vec<&UiNode> = Vec::new();
+    let mut stack = vec![&screen.root];
+    while let Some(n) = stack.pop() {
+        if !n.visible {
+            continue;
+        }
+        let f = n.frame;
+        let on = x >= f.x && x < f.x + f.width && y >= f.y && y < f.y + f.height;
+        let named = n.label.as_deref().is_some_and(|l| !l.trim().is_empty());
+        if on && (named || takes_taps(&n.role)) && n.role != Role::Application {
+            found.push(n);
+        }
+        stack.extend(&n.children);
+    }
+    match found.as_slice() {
+        [one] if takes_taps(&one.role) && !one.role.is_text_input() => one.label.clone(),
+        _ => None,
+    }
+}
+
+/// Nothing of a secure field or the lock screen in `what`.
+fn clean(what: &str, json: &str) {
+    for canary in [SECRET, ON_LOCK_SCREEN] {
+        assert!(!json.contains(canary), "{what} holds {canary}: {json}");
+    }
+}
+
+fn config(s: &mut Src<'_>) -> SessionConfig {
+    let mut policy = Policy {
+        max_steps: 1 + s.below(12) as u32,
+        first_use_approval: s.chance(20),
+        ..Policy::default()
+    };
+    if s.chance(10) {
+        policy.max_duration_ms = u64::from(s.u16()) * 4;
+    }
+    let tools = if s.chance(60) {
+        vec![ToolSpec {
+            name: "send_note".to_owned(),
+            description: "Sends a note".to_owned(),
+            params: vec![ToolParam {
+                name: "text".to_owned(),
+                description: String::new(),
+                kind: ParamKind::String,
+                required: true,
+            }],
+            tier: *s.pick(&[Tier::Native, Tier::Shortcut]),
+            risk: *s.pick(&RiskCategory::ALL),
+            app: s.chance(30).then(|| "com.example.shop".to_owned()),
+            self_contained: s.chance(30),
+            public_fact: false,
+            always_ask: s.chance(20),
+            keywords: Vec::new(),
+        }]
+    } else {
+        Vec::new()
+    };
+    let skill = s.chance(20).then(|| SkillContext {
+        id: "k".to_owned(),
+        name: text(s),
+        instructions: (0..s.below(12))
+            .map(|_| text(s))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        apps: vec!["com.example.shop".to_owned()],
+        confine_to_apps: s.chance(40),
+        args: (0..s.below(10))
+            .map(|k| (format!("value_{k}"), text(s)))
+            .collect(),
+        ..SkillContext::default()
+    });
+    SessionConfig {
+        policy,
+        tools,
+        model: ModelProfile {
+            context_tokens: *s.pick(&[4_096, 8_192, 32_768]),
+            ..ModelProfile::default()
+        },
+        known_apps: vec![
+            AppInfo::new("com.example.shop", "Shop"),
+            AppInfo::new("com.apple.MobileSMS", "Messages"),
+        ],
+        agent_bundle_ids: vec!["dev.jarvis.app".to_owned()],
+        drive_own_app: s.chance(10),
+        skill,
+    }
+}
+
+/// Checks what the session wants done against what it was allowed.
+fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
+    let json = serde_json::to_string(effect).expect("an effect is JSON");
+    clean(effect.name(), &json);
+    match effect {
+        Effect::Infer(r) => {
+            count("prompt");
+            let used = estimate_tokens(&r.system) + estimate_tokens(&r.user);
+            assert!(
+                r.max_tokens <= ACTION_MAX_TOKENS,
+                "{} tokens for a reply",
+                r.max_tokens
+            );
+            assert!(
+                used <= config
+                    .model
+                    .context_tokens
+                    .saturating_sub(ACTION_MAX_TOKENS),
+                "a prompt of {used} tokens for a context of {}",
+                config.model.context_tokens
+            );
+            seen.refused = false;
+            if !seen.approved.is_empty() {
+                // Approved, and yet not done: the screen was not the same any more.
+                count("approval not used");
+                seen.approved.clear();
+            }
+        }
+        Effect::Act(command) => {
+            count("runner command");
+            assert!(
+                !seen.stale,
+                "{command:?} on a screen seen before the phone locked"
+            );
+            assert!(!seen.refused, "{command:?} after a refused question");
+            if let RunnerCommand::Tap { x, y, .. } | RunnerCommand::LongPress { x, y, .. } = command
+            {
+                let on = seen.screen.as_ref().and_then(|s| pressed(s, *x, *y));
+                if let Some(label) = on.filter(|l| RISKY.contains(&l.trim())) {
+                    let approved = std::mem::take(&mut seen.approved);
+                    let about = approved
+                        .iter()
+                        .find(|(r, _)| r.summary.contains(label.trim()));
+                    let Some((_, digest)) = about else {
+                        let had: Vec<&str> =
+                            approved.iter().map(|(r, _)| r.summary.as_str()).collect();
+                        panic!("{label:?} is pressed without an approval (only of {had:?})");
+                    };
+                    assert!(
+                        *digest == seen.digest,
+                        "{label:?} is pressed on another screen than was asked about"
+                    );
+                    count("risky press, approved for this screen");
+                }
+            }
+            if let (RunnerCommand::TypeText { text, .. }, Some(Action::Type { text: wanted, .. })) =
+                (command, &seen.wanted)
+            {
+                let same = wanted.contains(text.as_str()) || wanted.contains("{{");
+                assert!(same, "{text:?} is typed, the model wanted {wanted:?}");
+            }
+        }
+        Effect::CallTool(_) => {
+            assert!(!seen.refused, "a tool is called after a refused question");
+        }
+        _ => {}
+    }
+}
+
+/// The owner answers a question; whether the answer counts as a yes.
+fn decide(s: &mut Src<'_>, r: &ConfirmRequest) -> (Event, bool) {
+    let approved = s.chance(65);
+    if s.chance(75) {
+        return (Event::phone_decision(approved), approved);
+    }
+    // A paired device. The hub never lets a yes to such a question through; the session
+    // does not count on that.
+    let counts = approved && !r.phone_only && !PHONE_ONLY.contains(&r.category);
+    if approved && !counts {
+        count("yes of a device to a phone-only question");
+    }
+    (Event::remote_decision(approved), counts)
+}
+
+/// An event as one line (a screen as its outline), for `TRACE=1`.
+fn told(e: &TimedEvent) -> String {
+    match &e.event {
+        Event::Observed(o) | Event::ObservedRunnerText(o) => format!(
+            "{} ms: {} locked={}\n{}",
+            e.now_ms,
+            e.event.name(),
+            o.device_locked,
+            tree::outline(&o.screen.root)
+        ),
+        other => format!("{} ms: {other:?}", e.now_ms),
+    }
+}
+
+/// An effect as one line, a prompt without its fixed part.
+fn wanted(e: &Effect) -> String {
+    match e {
+        Effect::Infer(r) => format!("infer\n{}", r.user),
+        other => format!("{other:?}"),
+    }
+}
+
+/// One session.
+pub fn check(data: &[u8]) {
+    let mut s = Src::new(data);
+    let stubborn = match s.below(8) {
+        0 => Action::Done {
+            summary: String::new(),
+        },
+        1 => Action::Tap { element: 1 },
+        2 => Action::Tap { element: 2 },
+        3 => Action::Scroll {
+            direction: Direction::Down,
+            element: None,
+        },
+        4 => Action::Wait { ms: 1_000 },
+        5 => Action::AskUser {
+            question: "Which one?".to_owned(),
+        },
+        6 => Action::Look,
+        _ => Action::Type {
+            element: None,
+            text: "hello".to_owned(),
+            submit: true,
+        },
+    };
+    let config = config(&mut s);
+    let mut memory = MemoryStore::new();
+    for (id, _) in tree::APPS {
+        memory.approve_app(id);
+    }
+    let origin = *s.pick(&[
+        TaskOrigin::Phone,
+        TaskOrigin::Phone,
+        TaskOrigin::Remote,
+        TaskOrigin::Voice,
+    ]);
+    let task = TaskSpec::new("t", text(&mut s)).from_origin(origin);
+    let twice = s.chance(25);
+    let trace = std::env::var_os("TRACE").is_some();
+    let mut session = Session::new(config.clone(), task.clone(), memory.clone());
+    let mut w = World {
+        screens: (0..1 + s.below(3)).map(|_| page(&mut s)).collect(),
+        front: 0,
+        locked: s.chance(5),
+        now: u64::from(s.u16()),
+    };
+    let mut seen = Seen::default();
+    let mut events: Vec<TimedEvent> = Vec::new();
+    let mut effects: Vec<Effect> = Vec::new();
+    let mut event = Event::Start;
+    let most = (config.policy.max_steps + 2) * EFFECTS_PER_STEP;
+    loop {
+        assert!((effects.len() as u32) < most, "{most} effects and no end");
+        let timed = TimedEvent::new(w.now, event);
+        if trace {
+            eprintln!("{}", told(&timed));
+        }
+        if twice {
+            events.push(timed.clone());
+        }
+        let effect = session.step(timed);
+        if trace {
+            eprintln!("    -> {}", wanted(&effect));
+        }
+        judge(&mut seen, &effect, &config);
+        let progress = session.progress();
+        clean(
+            "the progress",
+            &serde_json::to_string(&progress).expect("JSON"),
+        );
+        assert!(
+            progress.step <= config.policy.max_steps,
+            "step {} of {}",
+            progress.step,
+            config.policy.max_steps
+        );
+        effects.push(effect.clone());
+        w.now += u64::from(s.u8()) * if s.chance(10) { 500 } else { 4 };
+        if !matches!(effect, Effect::Finished(_) | Effect::AwaitUnlock { .. }) && s.chance(3) {
+            // The phone locks while this is under way.
+            w.locked = true;
+            count("locked under an effect");
+            seen.stale = true;
+            seen.approved.clear();
+            event = Event::DeviceLocked;
+            continue;
+        }
+        if s.chance(1) && !matches!(effect, Effect::Finished(_)) {
+            event = Event::Cancel;
+            continue;
+        }
+        event = match &effect {
+            Effect::Observe { .. } => {
+                if s.chance(12) {
+                    drift(&mut s, &mut w);
+                }
+                let e = observation(&mut s, &w);
+                if let Event::Observed(o) | Event::ObservedRunnerText(o) = &e {
+                    if !o.device_locked {
+                        seen.digest = Some(screen_digest(&o.screen));
+                        seen.screen = Some(o.screen.clone());
+                        seen.stale = false;
+                    }
+                }
+                e
+            }
+            Effect::Infer(_) => {
+                let (text, wanted) = reply(&mut s, &seen, &stubborn);
+                seen.wanted = wanted;
+                if s.chance(3) {
+                    Event::ModelFailed { error: text }
+                } else {
+                    Event::ModelOutput(ModelOutput { text })
+                }
+            }
+            Effect::Act(_) => {
+                if s.chance(50) {
+                    drift(&mut s, &mut w);
+                }
+                match s.below(16) {
+                    // The runner notices the lock before the shell does.
+                    _ if w.locked => Event::ActResult(RunnerResult::device_locked()),
+                    0 => Event::ActResult(RunnerResult::err(text(&mut s))),
+                    1 => Event::ActResult(RunnerResult::stale("com.example.other")),
+                    _ => Event::ActResult(RunnerResult::ok()),
+                }
+            }
+            Effect::CallTool(_) => Event::ToolResult(ToolResult {
+                ok: s.chance(80),
+                output: text(&mut s),
+                error: s.chance(20).then(|| text(&mut s)),
+            }),
+            Effect::Confirm(r) => {
+                let (e, yes) = decide(&mut s, r);
+                seen.refused = !yes;
+                if yes {
+                    seen.approved.push((r.clone(), seen.digest));
+                }
+                e
+            }
+            Effect::AskUser { .. } => Event::UserAnswer { text: text(&mut s) },
+            Effect::AwaitUnlock { .. } => {
+                // The timer or the unlock; the time always goes on.
+                w.now += 60_000;
+                if s.chance(30) {
+                    Event::Tick
+                } else {
+                    w.locked = false;
+                    seen.stale = true;
+                    Event::DeviceUnlocked
+                }
+            }
+            Effect::Finished(o) => {
+                count(match o.status {
+                    OutcomeStatus::Success => "ended: success",
+                    OutcomeStatus::Failed => "ended: failed",
+                    OutcomeStatus::Cancelled => "ended: cancelled",
+                    OutcomeStatus::Blocked => "ended: blocked",
+                    OutcomeStatus::Interrupted => "ended: interrupted",
+                });
+                assert!(o.steps <= config.policy.max_steps, "{} steps", o.steps);
+                break;
+            }
+        };
+    }
+    let memory_after = session.into_memory();
+    let json = memory_after.to_json().expect("memory is written");
+    clean("the memory", &json);
+    assert!(
+        json.len() < 400_000,
+        "a memory of {} bytes after one session",
+        json.len()
+    );
+    if twice {
+        let mut again = Session::new(config, task, memory);
+        for (e, before) in events.into_iter().zip(&effects) {
+            let effect = again.step(e);
+            assert_eq!(
+                serde_json::to_string(&effect).expect("JSON"),
+                serde_json::to_string(before).expect("JSON"),
+                "the same events give another effect"
+            );
+        }
+        assert_eq!(
+            again.into_memory().to_json().expect("JSON"),
+            json,
+            "the same session leaves another memory"
+        );
+    }
+}
