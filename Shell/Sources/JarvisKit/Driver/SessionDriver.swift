@@ -211,6 +211,8 @@ public actor SessionDriver {
         var effectCount = 0
         var modelCalls = 0
         var outcome: Outcome?
+        var timing = RunTiming()
+        let runStart = wallClock.now
         while outcome == nil {
             if stopReason == nil, cancelRequested || Task.isCancelled {
                 stopReason = .cancelled
@@ -220,7 +222,9 @@ public actor SessionDriver {
             }
             let deliveredCancel = event == .cancel
             let parsedRunnerText = if case .observedRunnerText = event { true } else { false }
+            let stepStart = wallClock.now
             let effect = namingTheSuspension(session.step(nowMs: coreNowMs(), event: event))
+            let stepTook = wallClock.now - stepStart
             effectCount += 1
             currentEffectNumber = effectCount
             keepOrDropViewerFrame(answeredWith: effect)
@@ -231,6 +235,7 @@ public actor SessionDriver {
             }
             if case .awaitUnlock = effect {} else { await endUnlockWait() }
             if case .finished(let finished) = effect {
+                timing.add(effect, number: effectCount, core: stepTook, io: .zero, sinceStart: wallClock.now - runStart, sent: false)
                 outcome = finished
                 break
             }
@@ -249,7 +254,11 @@ public actor SessionDriver {
                 continue
             }
             if case .infer = effect { modelCalls += 1 }
+            let ioStart = wallClock.now
             let next = await perform(effect)
+            let ioEnd = wallClock.now
+            timing.add(effect, number: effectCount, core: stepTook, io: ioEnd - ioStart, sinceStart: ioEnd - runStart,
+                       sent: Self.carriedOut(effect, next))
             emit(.effectCompleted(effect, event: next))
             // Read right before the core decides: a suspension after this point is seen by the
             // next command (`CommandPermit`) or here again.
@@ -266,11 +275,19 @@ public actor SessionDriver {
             endReason: stopReason ?? .sessionFinished,
             memory: memory,
             effectCount: effectCount,
-            modelCalls: modelCalls
+            modelCalls: modelCalls,
+            timing: timing
         )
         emit(.finished(result))
         continuation.finish()
         return result
+    }
+
+    /// Whether `effect` was a command to the phone (a pause is none) that was carried out.
+    private static func carriedOut(_ effect: Effect, _ answer: Event) -> Bool {
+        guard case .act(let command, _) = effect, case .actResult(let result) = answer else { return false }
+        if case .wait = command { return false }
+        return result.ok
     }
 
     /// Carries out one effect and returns the event for the core. Never throws.
