@@ -216,6 +216,9 @@ fn a_form_is_a_payment_by_what_it_holds() {
     let shown = form(&[note], vec![text("$900", 300.0)]);
     assert_eq!(category(&shown), Payment);
     assert_eq!(category(&unlisted(shown, "$900")), Payment);
+    // The amount may be the value of a text, which the raw tree does not repeat.
+    let value = field(Role::StaticText, "Row", "$900", 300.0);
+    assert_eq!(category(&form(&[note], vec![value])), Payment);
     let mut elsewhere = form(&[note], vec![]);
     let outside = Page::new(vec![window(vec![
         page(vec![node(
@@ -527,6 +530,70 @@ fn a_filled_user_name_alone_is_not_sent() {
             );
         }
     }
+}
+
+/// The button that sends a password asks whatever the owner relaxed, also when its name only
+/// looks like "Sign in". The same button on a page without a password field does not.
+#[test]
+fn the_button_that_sends_a_password_is_asked_about() {
+    let page_with = |label: &str, second: Role| {
+        let fields = vec![
+            field(Role::TextField, "Email", "", 110.0),
+            field(second, "Second box", "", 160.0),
+            button(label, 400.0),
+        ];
+        Page::new(vec![window(vec![node(Role::WebView, "", FULL, fields)])])
+    };
+    for (label, sends) in [
+        ("Sign in", true),
+        // A small L in place of the I.
+        ("Sign ln", true),
+        ("Log ln", true),
+        ("Sign up later", false),
+    ] {
+        let p = page_with(label, Role::SecureTextField);
+        assert_eq!(
+            question(&p, &p.tap(label), false).is_some(),
+            sends,
+            "{label}"
+        );
+        let p = page_with(label, Role::TextField);
+        assert!(question(&p, &p.tap(label), false).is_none(), "{label}");
+    }
+}
+
+/// A drag that starts on a text and crosses a slider pulls the slider: after typing, that
+/// may send the form.
+#[test]
+fn a_drag_from_a_text_pulls_the_slider_under_it() {
+    let form = |crossed: Role| {
+        let kids = vec![
+            field(Role::TextField, "Note", WORDS, 110.0),
+            // Too narrow for a row of a list, which a drag may open. The finger lands beside
+            // the slider and moves over it.
+            node(
+                Role::StaticText,
+                "Hello",
+                [20.0, 310.0, 280.0, 20.0],
+                vec![],
+            ),
+            node(crossed, "All set", [180.0, 300.0, 180.0, 40.0], vec![]),
+        ];
+        Page::new(vec![window(vec![page(vec![node(
+            other("Other"),
+            "",
+            [0.0, 100.0, 393.0, 360.0],
+            kids,
+        )])])])
+    };
+    let pull = |p: &Page| Action::Swipe {
+        direction: Direction::Right,
+        element: Some(p.find("Hello").index),
+    };
+    let slider = form(Role::Slider);
+    assert!(question(&slider, &pull(&slider), true).is_some());
+    let text_only = form(Role::StaticText);
+    assert!(question(&text_only, &pull(&text_only), true).is_none());
 }
 
 // --- Alerts ----------------------------------------------------------------------------
