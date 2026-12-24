@@ -421,12 +421,19 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO
 ```
 
-- `project.yml`: app `Jarvis` (`dev.jarvis.app`, `App/Jarvis/`), UI tests `JarvisUITests`
-  (`dev.jarvis.app.uitests`, `App/JarvisUITests/`), shared scheme `Jarvis`, local package `.`
+- `project.yml`: app `Jarvis` (`App/Jarvis/`), UI tests `JarvisUITests` (`App/JarvisUITests/`),
+  Jarvis's own runner `JarvisRunner` (`App/JarvisRunner/`), shared scheme `Jarvis`, local package `.`
   (products `JarvisKit`, `JarvisCore`). Both targets use **Swift 5 language mode** with complete
   concurrency checking as warnings (JarvisKit stays Swift 6): XCTest UI APIs are main-actor
-  bound and this code was never compiled before CI. For a device, fill in `DEVELOPMENT_TEAM`
-  (marked in `project.yml`); a free Apple ID works.
+  bound and this code was never compiled before CI. Bundle ids and the signing team are set
+  in `Config/Jarvis.xcconfig` (your own in `Config/Local.xcconfig`, which git ignores); every
+  target makes its id from `JARVIS_BUNDLE_ID`, and the app and the runner find each other with
+  `JarvisBundleIds` (JarvisKit).
+- On an iPhone: `scripts/install-on-iphone.sh` (guide: `docs/INSTALL.md`);
+  `scripts/device-build.sh` packs both apps unsigned and `scripts/check-packages.py` checks
+  them; `scripts/runner-alone-sim.sh` starts the runner by itself in a simulator;
+  `scripts/device-facts.sh` prints what a Mac says about it all. Tests of the scripts:
+  `scripts/tests/`.
 - The app: tabs **Ask · Skills · Workflows · Apps · Control** over JarvisKit (`AppModel` →
   `JarvisCoordinator`). Ask routes each request through `WorkflowLibrary.resolve` (chooser sheet
   with "Just do what I said", or a values sheet; the run starts after the sheet is gone), and

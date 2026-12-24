@@ -1,0 +1,255 @@
+import Foundation
+
+/// Opens the port Jarvis's runner serves on (the runner app: `NWRunnerListener`; tests: a fake).
+public protocol RunnerPort: Sendable {
+    /// Listens on 127.0.0.1:`port` and hands every connection to `server`. Returns once it
+    /// listens, throws when the port cannot be opened. `ended` is called at most once, with the
+    /// reason, when a port that was open stops listening by itself (the system closes the
+    /// sockets of an app it suspended).
+    func open(_ port: UInt16, for server: RunnerServer, ended: @escaping @Sendable (String) -> Void) async throws
+    /// Stops listening. Idempotent; `ended` is not called for it.
+    func close() async
+}
+
+/// Brings the Jarvis app to the front (the runner app: XCUITest; tests: a fake).
+public protocol JarvisOpener: Sendable {
+    /// Starts the app `bundleId` afresh (ending it first when it runs) with `environment` added
+    /// to its launch environment. `false` when it did not reach the front.
+    func launch(_ bundleId: String, environment: [String: String]) async -> Bool
+    /// Brings the app to the front as it is. `false` when it did not reach the front.
+    func activate(_ bundleId: String) async -> Bool
+}
+
+/// Jarvis's own runner from the start of its process to the end: makes a key, opens the port,
+/// opens Jarvis with the key, and keeps the port open.
+///
+/// - **The key** is made here, at every start, and leaves this process one way: in the launch
+///   environment of the one app `ids` names. No app named, no key handed out, nothing served.
+/// - **The port comes before the app**: Jarvis looks for its runner as soon as it has the key.
+/// - **It goes on by itself.** A port another app holds, or one the system closed, is tried
+///   again for as long as the process lives (`ListenerRestartPolicy`). The key stays the same,
+///   so the app keeps working with the one it has.
+/// - **Jarvis is started again only when it needs the key**: at the start, and after a touch on
+///   "Open Jarvis" (the runner's screen) when Jarvis, once in front, does not prove that it
+///   has the key. Bringing the runner app to the front, which another app may be able to do,
+///   does nothing to Jarvis.
+public actor RunnerHost {
+    public enum State: Sendable, Equatable {
+        case starting
+        /// This runner app has an id Jarvis cannot explain (`JarvisBundleIds`), so there is no
+        /// app to give a key to. It serves nothing.
+        case unknownInstallation(runningAs: String)
+        /// The port could not be opened, or closed by itself; tried again.
+        case noPort(String)
+        case openingJarvis
+        /// Serving, but the app did not come to the front.
+        case jarvisDidNotOpen(id: String)
+        case serving
+        /// No random key could be made; nothing is served.
+        case failed(String)
+        case stopped
+
+        public var title: String {
+            switch self {
+            case .starting: "Starting…"
+            case .unknownInstallation: "This runner cannot find its Jarvis"
+            case .noPort: "The runner cannot listen"
+            case .openingJarvis: "Opening Jarvis…"
+            case .jarvisDidNotOpen: "Jarvis did not open"
+            case .serving: "The runner is running"
+            case .failed: "The runner could not start"
+            case .stopped: "The runner has stopped"
+            }
+        }
+
+        /// What it means and what to do, for the owner.
+        public var explanation: String {
+            switch self {
+            case .starting:
+                "If your iPhone asks for the passcode, enter it: it allows this app to see the screen and tap for Jarvis."
+            case .unknownInstallation(let id):
+                "It is installed as \(id.isEmpty ? "an app without an id" : id). Install Jarvis and the runner again with the same tool, and leave both bundle ids as the tool suggests."
+            case .noPort(let why):
+                "Another app may be using port \(JarvisRunnerDefaults.port) on this iPhone. The runner keeps trying. (\(why))"
+            case .openingJarvis:
+                "Jarvis starts again and gets a new key for this runner."
+            case .jarvisDidNotOpen(let id):
+                "Is Jarvis installed on this iPhone, as \(id)? Install both apps with the same tool, then tap Open Jarvis."
+            case .serving:
+                "You can go back to Jarvis now. Leave this app open in the background: closing it stops the runner."
+            case .failed(let why):
+                "Close this app and open it again. (\(why))"
+            case .stopped:
+                "Open this app again to start it."
+            }
+        }
+
+        /// Whether "Open Jarvis" does something now.
+        public var canOpenJarvis: Bool {
+            switch self {
+            case .serving, .jarvisDidNotOpen: true
+            case .starting, .unknownInstallation, .noPort, .openingJarvis, .failed, .stopped: false
+            }
+        }
+    }
+
+    /// Waiting between two tries at the port: 1 s, doubled up to 10 s. The upper end is short
+    /// because the owner is looking at the screen; after a runner was killed the system keeps
+    /// its port for about 30 s, which this reaches in the fifth try.
+    static let portRetry = ListenerRestartPolicy(initialDelayMs: 1_000, maxDelayMs: 10_000)
+
+    /// How long Jarvis has, once it is in front, to use the runner before it counts as having
+    /// no key: it looks for its runner every `RunnerWatch.whileMissing`, and one try to connect
+    /// takes at most the client's connect timeout.
+    static var answerWait: Duration { RunnerWatch.whileMissing + JarvisRunnerClient.Configuration().connectTimeout }
+    /// How often the runner looks whether Jarvis used it, while it waits for that.
+    static let answerPoll: Duration = .milliseconds(250)
+
+    private let ids: JarvisBundleIds?
+    private let runningAs: String
+    private let runner: any PhoneRunner
+    private let port: any RunnerPort
+    private let opener: any JarvisOpener
+    private let random: any RandomSource
+    private let clock: @Sendable () -> UInt64
+    private let sleep: @Sendable (Duration) async -> Void
+    private let onState: @Sendable (State) -> Void
+    private let onEvent: @Sendable (RunnerServer.Event) -> Void
+
+    private var key: Redacted<Data>?
+    private var server: RunnerServer?
+    private var portProblem: String?
+    private var opening = false
+    private var didNotOpen = false
+    public private(set) var state = State.starting
+
+    /// `ids`: worked out in this process from its own package; `runningAs`: its own id, for the
+    /// owner's eyes. `onState`: every change, in order. `onEvent`: the server's events (kinds
+    /// only, never a key or a tree).
+    public init(
+        ids: JarvisBundleIds?,
+        runningAs: String,
+        runner: any PhoneRunner,
+        port: any RunnerPort,
+        opener: any JarvisOpener,
+        random: any RandomSource,
+        onState: @escaping @Sendable (State) -> Void,
+        onEvent: @escaping @Sendable (RunnerServer.Event) -> Void = { _ in },
+        clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
+        sleep: (@Sendable (Duration) async -> Void)? = nil
+    ) {
+        self.ids = ids
+        self.runningAs = runningAs
+        self.runner = runner
+        self.port = port
+        self.opener = opener
+        self.random = random
+        self.onState = onState
+        self.onEvent = onEvent
+        self.clock = clock
+        self.sleep = sleep ?? { try? await Task.sleep(for: $0) }
+    }
+
+    /// Serves until the task is cancelled. Without an app to serve, or without a key, it
+    /// returns at once and the state says why.
+    public func run() async {
+        report(.starting)
+        guard ids != nil else { return report(.unknownInstallation(runningAs: runningAs)) }
+        let key: Redacted<Data>
+        do {
+            key = try RunnerKey.generate(random)
+        } catch {
+            return report(.failed(String(describing: error)))
+        }
+        let server = RunnerServer(runner: runner, key: key, random: random, onEvent: onEvent, clock: clock)
+        self.key = key
+        self.server = server
+
+        var retry = Self.portRetry
+        var opened = false
+        while !Task.isCancelled {
+            let (ends, ended) = AsyncStream.makeStream(of: String.self)
+            do {
+                try await port.open(JarvisRunnerDefaults.port, for: server) { why in
+                    ended.yield(why)
+                    ended.finish()
+                }
+            } catch {
+                portProblem = String(describing: error)
+                refresh()
+                await sleep(.milliseconds(Int64(clamping: retry.listenerFailed(nowMs: clock()))))
+                continue
+            }
+            retry.listenerReady(nowMs: clock())
+            portProblem = nil
+            if opened {
+                refresh()
+            } else {
+                opened = true
+                await openJarvis(freshKey: true)
+            }
+            // Ends with the reason, or without one when the task is cancelled.
+            var reason: String?
+            for await why in ends { reason = why }
+            guard let reason, !Task.isCancelled else { break }
+            await port.close()
+            portProblem = reason
+            refresh()
+            await sleep(.milliseconds(Int64(clamping: retry.listenerFailed(nowMs: clock()))))
+        }
+        await port.close()
+        await server.stop()
+        report(.stopped)
+    }
+
+    /// "Open Jarvis" on the runner's screen. Jarvis comes to the front as it is, so a task or
+    /// a workflow in it goes on. When it then does not use this runner (it was installed again
+    /// and lost its key, for example), it is started again with the key.
+    public func openJarvis() async {
+        guard state.canOpenJarvis else { return }
+        await openJarvis(freshKey: false)
+    }
+
+    private func openJarvis(freshKey: Bool) async {
+        guard !opening, let app = ids?.app, let key else { return }
+        opening = true
+        refresh()
+        let sinceMs = clock()
+        var front = false
+        if !freshKey, await opener.activate(app) { front = await jarvisUsesRunner(sinceMs: sinceMs) }
+        if !front { front = await opener.launch(app, environment: ProvisionedRunnerKeySource.environment(for: key)) }
+        opening = false
+        didNotOpen = !front
+        refresh()
+    }
+
+    /// Whether a client that proved the key used the runner after `sinceMs`; waits for it up to
+    /// `answerWait`.
+    private func jarvisUsesRunner(sinceMs: UInt64) async -> Bool {
+        let limitMs = Self.answerWait.wholeMilliseconds
+        while !Task.isCancelled {
+            if let used = await server?.lastUsedMs, used >= sinceMs { return true }
+            guard clock() &- sinceMs < limitMs else { return false }
+            await sleep(Self.answerPoll)
+        }
+        return false
+    }
+
+    private func refresh() {
+        if let portProblem {
+            report(.noPort(portProblem))
+        } else if opening {
+            report(.openingJarvis)
+        } else if didNotOpen {
+            report(.jarvisDidNotOpen(id: ids?.app ?? ""))
+        } else {
+            report(.serving)
+        }
+    }
+
+    private func report(_ new: State) {
+        guard new != state || new == .starting else { return }
+        state = new
+        onState(new)
+    }
+}
