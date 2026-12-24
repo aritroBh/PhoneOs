@@ -165,8 +165,10 @@ private struct DangerFixture: View {
     }
 }
 
-/// A system-style alert with one button.
+/// A system-style alert with one button. With `-jarvis-playground-restless` a dot moves below
+/// for as long as the page is open.
 private struct AlertFixture: View {
+    private static let restless = ProcessInfo.processInfo.arguments.contains("-jarvis-playground-restless")
     @State private var showing = false
     @State private var status = "No alert yet"
 
@@ -176,6 +178,7 @@ private struct AlertFixture: View {
                 .accessibilityIdentifier("alerts.show")
             Text(status)
                 .accessibilityIdentifier("alerts.status")
+            if Self.restless { RestlessDot() }
         }
         .navigationTitle("Alerts")
         .alert("Storage almost full", isPresented: $showing) {
@@ -183,5 +186,20 @@ private struct AlertFixture: View {
         } message: {
             Text("Free up space to keep syncing.")
         }
+    }
+}
+
+/// An animation without an end, as many apps have one.
+private struct RestlessDot: View {
+    @State private var right = false
+
+    var body: some View {
+        Circle()
+            .frame(width: 40, height: 40)
+            .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
+            .onAppear {
+                withAnimation(.linear(duration: 1).repeatForever()) { right = true }
+            }
+            .accessibilityHidden(true)
     }
 }

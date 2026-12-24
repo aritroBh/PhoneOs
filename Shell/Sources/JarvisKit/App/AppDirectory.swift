@@ -19,5 +19,5 @@ public struct AppDirectory: Sendable, Equatable {
     }
 
     /// The app's name, its bundle id when it is not known.
-    public func name(of bundleId: String) -> String { names[bundleId] ?? bundleId }
+    public func name(of bundleId: String) -> String { names[bundleId] ?? KnownApps.name(of: bundleId) ?? bundleId }
 }

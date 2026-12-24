@@ -4,9 +4,12 @@ import JarvisCore
 import JarvisKit
 
 /// Launch arguments of the screen gallery (`ScreenGalleryUITests`). Each puts the playground
-/// app into a state that otherwise needs a real phone behind it, or a setting of the whole
-/// phone. Without `-jarvis-playground` every one of them is off.
+/// app into a state that otherwise needs a real phone behind it. Without `-jarvis-playground`
+/// every one of them is off.
 struct GalleryStates {
+    /// `-jarvis-gallery`: the app is being pictured. Nothing moves, and it follows the test's
+    /// signals (`GalleryRemote`).
+    var isPictured = false
     /// `-jarvis-regular-tabs`: the tabs the owner sees (Workflows, no Playground), still on the
     /// demo phone and without network or Keychain.
     var regularTabs = false
@@ -38,14 +41,10 @@ struct GalleryStates {
     /// `-jarvis-long-tap-guard`: `strayTapGuard` holds back for 8 s, long enough for a test on a
     /// slow simulator to tap into it.
     var longTapGuard = false
-    /// `-jarvis-bold-text` and `-jarvis-increase-contrast`: the two accessibility settings of
-    /// the phone, set for this app's windows only (a test cannot reach the Settings app's
-    /// switches quickly, and text size has a launch argument of its own).
-    var boldText = false
-    var increaseContrast = false
 
     init(arguments: [String]) {
         guard arguments.contains("-jarvis-playground") else { return }
+        isPictured = arguments.contains("-jarvis-gallery")
         regularTabs = arguments.contains("-jarvis-regular-tabs")
         seedExamples = arguments.contains("-jarvis-seed-examples")
         seedLongTexts = arguments.contains("-jarvis-seed-long-texts")
@@ -58,8 +57,6 @@ struct GalleryStates {
         demoPictures = arguments.contains("-jarvis-demo-pictures")
         remoteStarts = arguments.contains("-jarvis-remote-starts")
         longTapGuard = arguments.contains("-jarvis-long-tap-guard")
-        boldText = arguments.contains("-jarvis-bold-text")
-        increaseContrast = arguments.contains("-jarvis-increase-contrast")
     }
 
     /// Time the demo phone spends in each call.
@@ -92,17 +89,6 @@ struct GalleryStates {
         } catch {
             // Pictures of the wrong state would be worse than none.
             fatalError("the gallery's files could not be written: \(error)")
-        }
-    }
-
-    /// Sets the accessibility settings on this app's window scenes; sheets and covers take
-    /// them from the scene.
-    @MainActor
-    func applyTraits() {
-        guard boldText || increaseContrast else { return }
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            if boldText { scene.traitOverrides.legibilityWeight = .bold }
-            if increaseContrast { scene.traitOverrides.accessibilityContrast = .high }
         }
     }
 }

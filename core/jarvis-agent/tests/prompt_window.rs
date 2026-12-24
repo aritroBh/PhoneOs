@@ -1,8 +1,9 @@
 //! A request fits the model's window, prompt and reply together, and shows at least one
 //! control of a screen that has any. What does not fit is not sent: the task ends and says
-//! why. (Found by the fuzzer: a skill of 2,000 Japanese characters left no line for the
-//! screen in the window of the models on the phone, and with a profile of 20 fields the
-//! prompt was 578 tokens longer than the window.)
+//! why. (Found while fuzzing small windows: a long skill left no line for the screen in the
+//! window of the models on the phone, and with a profile of 20 fields the prompt was 578
+//! tokens longer than the window. Words of the owner that are too long are refused before
+//! the first look: tests/owner_words.rs.)
 
 #![allow(
     clippy::unwrap_used,
@@ -102,32 +103,29 @@ fn elements(r: &ModelRequest) -> usize {
 }
 
 #[test]
-fn a_skill_too_long_for_the_model_ends_the_task_and_says_so() {
+fn a_profile_that_leaves_no_room_ends_the_task_and_says_so() {
     // The window the app plans with for the models on the phone.
-    for (value, fields) in [(200, 20), (500, 0), (500, 20)] {
-        let ended = first(&mut session(4_096, 2_000, value, fields)).unwrap_err();
-        assert_eq!(ended.status, OutcomeStatus::Failed);
-        assert!(
-            ended.summary.contains("does not fit")
-                && ended.summary.contains("4096")
-                && ended.summary.contains("Shorten the skill's instructions"),
-            "{}",
-            ended.summary
-        );
-    }
-    // A model with a larger window runs the same skill.
-    let request = first(&mut session(16_384, 2_000, 500, 20)).unwrap();
-    assert!(elements(&request) >= 40, "{}", request.user);
-}
-
-#[test]
-fn a_window_too_small_for_any_task_says_so_without_a_skill() {
-    let ended = first(&mut session(512, 0, 0, 0)).unwrap_err();
+    let ended = first(&mut session(4_096, 1_000, 60, 100)).unwrap_err();
+    assert_eq!(ended.status, OutcomeStatus::Failed);
     assert!(
-        ended.summary.contains("does not fit") && !ended.summary.contains("skill"),
+        ended.summary.contains("does not fit")
+            && ended.summary.contains("4096")
+            && ended.summary.contains("profile"),
         "{}",
         ended.summary
     );
+    // The same skill with a few fields runs, and so does a model with a larger window.
+    for (window, fields) in [(4_096, 3), (16_384, 100)] {
+        let request = first(&mut session(window, 1_000, 60, fields)).unwrap();
+        assert!(elements(&request) >= 5, "{}", request.user);
+    }
+}
+
+#[test]
+fn a_window_too_small_for_any_task_says_so() {
+    let ended = first(&mut session(512, 0, 0, 0)).unwrap_err();
+    assert_eq!(ended.status, OutcomeStatus::Failed);
+    assert!(ended.summary.contains("model"), "{}", ended.summary);
 }
 
 #[test]
