@@ -131,9 +131,10 @@ bundle_id="$(python3 -I "$here/lib/iphone.py" setting "$shell/Config/Local.xccon
 build jarvis -scheme Jarvis -configuration Release build
 pack "$derived/Build/Products/Release-iphoneos/Jarvis.app" "$out/Jarvis-unsigned.ipa"
 
-# The runner is a UI-test bundle: Xcode wraps it in an app of its own ("-Runner.app").
-build runner -scheme JarvisRunner -configuration Debug build-for-testing
-pack "$derived/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app" "$out/JarvisRunner-unsigned.ipa"
+# The runner is a UI-test bundle: Xcode wraps it in an app of its own ("-Runner.app"). Release,
+# not Debug as usual for tests: it reads whole screens for days, and the app is built already.
+build runner -scheme JarvisRunner -configuration Release build-for-testing
+pack "$derived/Build/Products/Release-iphoneos/JarvisRunner-Runner.app" "$out/JarvisRunner-unsigned.ipa"
 
 if [ "$with_ui_tests" -eq 1 ]; then
   build ui-tests -scheme Jarvis -configuration Debug build-for-testing

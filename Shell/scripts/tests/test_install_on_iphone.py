@@ -147,9 +147,9 @@ class WholeWay(Mac):
         derived = os.path.join(self.shell, "build", "iphone", "DerivedData")
         did = [c for c in self.calls() if not c.startswith(READS)]
         steps = ["bootstrap.sh", "xcodegen generate", "-scheme Jarvis -configuration Release build",
-                 "-scheme JarvisRunner -configuration Debug build-for-testing",
+                 "-scheme JarvisRunner -configuration Release build-for-testing",
                  "xcrun devicectl device install app --device " + UDID + " " + derived + "/Build/Products/Release-iphoneos/Jarvis.app",
-                 "xcrun devicectl device install app --device " + UDID + " " + derived + "/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app",
+                 "xcrun devicectl device install app --device " + UDID + " " + derived + "/Build/Products/Release-iphoneos/JarvisRunner-Runner.app",
                  "xcrun devicectl device info processes",
                  "xcrun devicectl device process launch --device " + UDID + " --terminate-existing dev.jarvis.a1b2c3d4e5.runner.xctrunner"]
         for step in steps:
@@ -424,7 +424,7 @@ class WhoSigns(Mac):
         self.scenario(frameworks=["XCTest.framework", "SomethingNew.framework"])
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
-        runner = os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Debug-iphoneos", "JarvisRunner-Runner.app")
+        runner = os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Release-iphoneos", "JarvisRunner-Runner.app")
         self.assertFalse(os.path.exists(os.path.join(runner, "Frameworks")))
         sha = hashlib.sha1(b"leaf certificate").hexdigest().upper()
         signed = self.calls("codesign --force --sign " + sha)
@@ -544,7 +544,7 @@ class Starting(Mac):
 
     def test_a_runner_that_closes_is_started_through_xcode(self):
         for answers in ([[], [[70, RUNNER]], [[70, RUNNER]], []], [[], []]):
-            os.makedirs(os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Debug-iphoneos", "JarvisRunner-Runner.app"), exist_ok=True)
+            os.makedirs(os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Release-iphoneos", "JarvisRunner-Runner.app"), exist_ok=True)
             self.start(*answers)
             self.assertEqual(self.code, 0, self.said)
             self.says("The runner closed again", "Leave this window open")

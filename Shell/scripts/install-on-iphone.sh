@@ -29,7 +29,7 @@ logs="$out/logs"
 derived="$out/DerivedData"
 local_config="$shell/Config/Local.xcconfig"
 app="$derived/Build/Products/Release-iphoneos/Jarvis.app"
-runner="$derived/Build/Products/Debug-iphoneos/JarvisRunner-Runner.app"
+runner="$derived/Build/Products/Release-iphoneos/JarvisRunner-Runner.app"
 
 tab=$'\t'
 
@@ -395,7 +395,8 @@ build() {
   quietly bootstrap "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
   quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
   xcode_build Jarvis -scheme Jarvis -configuration Release build
-  xcode_build JarvisRunner -scheme JarvisRunner -configuration Debug build-for-testing
+  # Release as well: the runner reads whole screens for days, and the app in it is built already.
+  xcode_build JarvisRunner -scheme JarvisRunner -configuration Release build-for-testing
   strip_runner
   if [ "$dry_run" -eq 0 ]; then printf '%s\n' "$wanted" > "$out/built"; fi
 }
@@ -430,7 +431,7 @@ pid() {
 
 start_through_xcode() {
   say "Starting the runner as a test run by Xcode. Leave this window open and the iPhone connected for as long as you use Jarvis. Control-C stops the runner."
-  local command=(xcodebuild test-without-building -project "$shell/Jarvis.xcodeproj" -scheme JarvisRunner
+  local command=(xcodebuild test-without-building -project "$shell/Jarvis.xcodeproj" -scheme JarvisRunner -configuration Release
     -destination "platform=iOS,id=$udid" -derivedDataPath "$derived")
   if [ "$dry_run" -eq 1 ]; then show "${command[@]}"; return 0; fi
   [ -d "$runner" ] || stop "there is no build of the runner on this Mac." "Run $me without --start: it builds, installs and starts."
