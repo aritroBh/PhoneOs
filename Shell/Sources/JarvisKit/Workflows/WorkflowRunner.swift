@@ -68,6 +68,8 @@ public final class WorkflowRunner {
         case core(String)
         /// The owner's rules cannot be used yet (`TaskCenter.Refusal.settingsUnavailable`).
         case settingsUnavailable(String)
+        /// A step runs a task and no model can (`TaskCenter.Refusal.modelUnavailable`).
+        case modelUnavailable(String)
 
         public var description: String {
             switch self {
@@ -75,7 +77,7 @@ public final class WorkflowRunner {
             case .busy(let why): why
             case .notFound(let key): "There is no workflow \u{201C}\(key)\u{201D}."
             case .core(let message): message
-            case .settingsUnavailable(let why): why
+            case .settingsUnavailable(let why), .modelUnavailable(let why): why
             }
         }
     }
@@ -120,6 +122,11 @@ public final class WorkflowRunner {
         return center.workflowRefusal
     }
 
+    /// Whether `workflow` has to wait for a model: one of its steps runs a task and no model can.
+    func waitsForModel(_ workflow: Workflow) -> Bool {
+        workflow.runsTasks && center.modelRefusal != nil
+    }
+
     /// Starts workflow `id`. Refused while a workflow or a task runs.
     public func start(id: String, origin: TaskOrigin = .owner) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
         if task != nil, let running = progress {
@@ -136,10 +143,11 @@ public final class WorkflowRunner {
         // A workflow that runs tasks needs what a task needs, and is told so before its first
         // step: a note sent or a question asked for a workflow that then cannot go on is worse.
         let looksFirst = center.looksForMissing && workflow.runsTasks
-        if let refusal = center.beginWorkflow(slot, announced: !looksFirst) {
+        if let refusal = center.beginWorkflow(slot, needsModel: workflow.runsTasks, announced: !looksFirst) {
             switch refusal {
             case .workflowRunning(let name): return .failure(.alreadyRunning(name))
             case .settingsUnavailable(let why): return .failure(.settingsUnavailable(why))
+            case .modelUnavailable(let why): return .failure(.modelUnavailable(why))
             case .emptyTask, .busy: return .failure(.busy(refusal.description))
             }
         }
@@ -326,7 +334,8 @@ public final class WorkflowRunner {
 }
 
 extension Workflow {
-    /// Whether a step runs a task on the phone (as opposed to only asking, notifying, waiting).
+    /// Whether a step runs a task on the phone, which needs a runner and a model (as opposed to
+    /// only asking, notifying, waiting).
     var runsTasks: Bool {
         steps.contains { step in
             switch step {

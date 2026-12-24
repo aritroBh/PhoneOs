@@ -20,7 +20,7 @@ extension AppModel {
 
     func makeSetup() -> SetupService {
         let setup = SetupService(
-            checks: launch.playground ? SetupFixture.checks(launch.setupFixture) : makeReadinessChecks(),
+            checks: launch.playground ? makePlaygroundChecks() : makeReadinessChecks(),
             // Tests of the other screens start past the first run.
             progress: launch.firstRun ? settings.setupProgress : SetupProgress(phase: .finished),
             phone: phoneVersion,
@@ -73,9 +73,8 @@ extension AppModel {
         [
             RunnerCheck(read: { [weak self] in await self?.lookAtRunner() ?? .unknown },
                         start: { [weak self] in self?.settings.localNetworkAsked = true }),
-            RoomCheck(model: { [weak self] in await self?.modelNeeds() }, room: { PhoneReadings.room() }),
-            ModelCheck(read: { [weak self] in await self?.lookAtModel() ?? .none },
-                       start: { [weak self] in self?.settings.localNetworkAsked = true }),
+            RoomCheck(model: { [weak self] in await self?.modelNeeds() ?? .elsewhere }, room: { PhoneReadings.room() }),
+            makeModelCheck(),
             InstallationCheck(end: { AppModel.installationEnd }),
             NotificationsCheck(read: { await NotificationPermission.current() },
                                ask: { [weak self] in await self?.askForNotifications() }),
@@ -87,22 +86,49 @@ extension AppModel {
         ]
     }
 
-    /// The model the settings name.
-    private func lookAtModel() async -> ModelReadiness {
-        guard mayLook(at: settings.modelBaseURL) else { return .connectedNotTried }
-        if await modelServerAnswers() { return .connectedAnswers }
-        // Nobody connected one: what is missing is a model on this phone.
-        guard settings.modelBaseURL == JarvisSettings().modelBaseURL else { return .connectedSilent }
-        return localModelsBuiltIn() ? .none : .noEngine
+    /// The fixture's, all of them; with `-jarvis-model-needed` the scripted models of the model
+    /// screen decide about the model, so that getting one can be tried out.
+    private func makePlaygroundChecks() -> [any ReadinessCheck] {
+        let fixture = SetupFixture.checks(launch.setupFixture)
+        return launch.modelNeeded ? fixture.map { $0.id == .model ? makeModelCheck() : $0 } : fixture
     }
 
-    /// What a model on this phone will take, before one is chosen: a download of 2 to 3 GB, of
-    /// which the larger number counts. `nil` with a model the owner connected.
-    private func modelNeeds() async -> ModelNeeds? {
-        switch await lookAtModel() {
-        case .connectedAnswers, .connectedSilent, .connectedNotTried: nil
-        default: ModelNeeds(storage: 3_000_000_000, memory: nil)
+    private func makeModelCheck() -> ModelCheck {
+        ModelCheck(read: { [weak self] in await self?.lookAtModel() ?? .none }, start: { [weak self] in await self?.fixModel() })
+    }
+
+    /// The model the owner chose: one on this phone is looked up, a server is asked, once the
+    /// owner has said that Jarvis may look there.
+    private func lookAtModel() async -> ModelReadiness {
+        if let readiness = phoneModels.readiness(for: settings) { return readiness }
+        switch await lookAtModelStatus() {
+        case .reachable: return .connectedAnswers
+        case .unreachable: return .connectedSilent
+        case .unknown: return .connectedNotTried
         }
+    }
+
+    private func modelNeeds() -> ModelNeeds { phoneModels.needs(for: settings) }
+
+    /// The button of the model's line where Jarvis does it itself.
+    private func fixModel() async {
+        if let id = phoneModels.pausedDownload(for: settings) {
+            guard await getModel(id) else {
+                // Mobile data is asked about, and a refusal explained, on the model screen.
+                modelScreen.mobileData = nil
+                setupPage = .model
+                return
+            }
+        } else if settings.modelBackend == .openAICompatible {
+            // The look that follows brings up iOS's question about the local network.
+            settings.localNetworkAsked = true
+        }
+    }
+
+    /// Something about the models on this phone changed (`mirrorModels`).
+    func setupModelsChanged() {
+        guard !launch.playground || launch.modelNeeded, let readiness = phoneModels.readiness(for: settings) else { return }
+        setup.list.note(ModelCheck.state(readiness), for: .model)
     }
 
     private func localNetwork() -> LocalNetworkReadiness {

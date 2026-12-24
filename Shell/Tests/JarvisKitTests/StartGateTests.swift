@@ -125,6 +125,25 @@ struct StartGateTests {
         #expect(seen.names.dropFirst().first == "workflow started")
     }
 
+    /// `modelProblem` alone would refuse at once and name the model only; the owner would fix
+    /// that and be told about the runner next.
+    @Test("a missing model is said by the same look as everything else, in one sentence")
+    func oneVoice() async throws {
+        let model = ReadinessRow(id: .model, title: "Model", noun: "a model", purpose: "Thinks.", needs: ReadinessNeeds(required: [.task]),
+                                 state: ModelCheck.state(.none))
+        let gate = StartGate(ReadinessBlock(use: .task, missing: Self.runnerMissing.missing + [model]))
+        let app = AppHarness("gate-one-voice", modelProblem: { "No model is installed yet." }, gate: gate)
+        defer { app.cleanUp() }
+        let seen = Seen(app.center)
+        let both = "Two things are missing: the runner and a model."
+        #expect(try await value(of: app.center.start("Turn off Wi-Fi").get(), "the refused start") == .notStarted(both))
+        let evening = try app.library.save(WorkflowDraft(name: "Evening", trigger: TriggerDraft(), steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        #expect(try await value(of: app.runner.start(id: evening.id).get(), "the refused workflow").summary == both)
+        #expect(seen.names == ["refused: \(both)", "workflow refused: \(both)"])
+        // A schedule still waits for a model instead of being refused at its minute.
+        #expect(app.runner.waitsForModel(evening))
+    }
+
     @Test("a workflow without a task needs neither runner nor model")
     func workflowWithoutATask() async throws {
         let gate = StartGate(Self.runnerMissing)

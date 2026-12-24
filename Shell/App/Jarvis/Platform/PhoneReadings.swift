@@ -1,6 +1,5 @@
 import AVFoundation
 import Foundation
-import os
 import Speech
 import UserNotifications
 import JarvisKit
@@ -8,12 +7,8 @@ import JarvisKit
 /// What the setup reads from this phone. Reading only: none of these makes iOS ask anything.
 enum PhoneReadings {
     static func room() -> PhoneRoom {
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        let free = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage
-        // 0 means that the system does not say (the simulator).
-        let memory = os_proc_available_memory()
-        return PhoneRoom(freeStorage: free, freeMemory: memory > 0 ? Int64(memory) : nil)
+        PhoneRoom(freeStorage: VolumeStorage().freeBytes(at: URL(fileURLWithPath: NSHomeDirectory())),
+                  memoryLimit: ProcessMemory().limitBytes())
     }
 
     /// Whether this build tells iOS that it works in the background (Info.plist).

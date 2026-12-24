@@ -113,6 +113,7 @@ final class AppHarness {
          clock: any MonotonicClock = SystemMonotonicClock(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
          settingsProblem: @escaping @MainActor () -> String? = { nil },
+         modelProblem: @escaping @MainActor () -> String? = { nil },
          gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
@@ -129,7 +130,7 @@ final class AppHarness {
         var missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
         if let gate { missing = { await gate.look($0) } }
         center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { JarvisSettings() },
-                            settingsProblem: settingsProblem, missing: missing)
+                            settingsProblem: settingsProblem, modelProblem: modelProblem, missing: missing)
         skills = SkillLibrary(fileURL: paths.skills, files: self.files)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
         runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep)

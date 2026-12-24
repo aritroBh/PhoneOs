@@ -1,0 +1,71 @@
+{
+  "id": "reminders",
+  "bundle_id": "com.apple.reminders",
+  "name": "Reminders",
+  "look": "ios26",
+  "start": "lists",
+  "url_prefixes": ["x-apple-reminderkit:"],
+  "state": {
+    "lists": [
+      { "name": "Groceries", "items": ["Oat flakes", "Tomatoes", "Olive oil", "Coffee beans", "Dishwasher tabs"] },
+      { "name": "Home", "items": ["Pay rent", "Change the air filter", "Fix the bathroom shelf", "Water plants on Sunday"] },
+      { "name": "Work", "items": ["Send Q1 report to Nadia", "Expense claim February", "Book train to Bremen"] },
+      { "name": "Gift Ideas", "items": ["Nina: climbing chalk bag", "Mom: ceramic bowl class"] }
+    ],
+    "open": 0, "adding": false, "draft": "", "added": [], "done": [], "query": ""
+  },
+  "screens": {
+    "lists": {
+      "title": "Reminders",
+      "nav_buttons": [{ "role": "button", "label": "More", "icon": "ellipsis", "on_tap": [{ "do": "alert", "id": "more" }] }],
+      "toolbar": [
+        { "id": "search", "role": "search_field", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search", "frame": [5, 5, 316, 38] },
+        { "role": "button", "label": "New Reminder", "icon": "plus", "frame": [336, 0, 48, 48], "on_tap": [{ "do": "set", "var": "draft", "value": "" }, { "do": "goto", "screen": "new" }] }
+      ],
+      "elements": [{ "kind": "list", "children": [
+        { "role": "other", "columns": 2, "h": 270, "children": [
+          { "role": "button", "h": 80, "icon": "calendar", "label": "Today, 2 reminders", "on_tap": [{ "do": "alert", "id": "more" }] }, { "role": "button", "h": 80, "icon": "calendar", "label": "Scheduled, 3 reminders", "on_tap": [{ "do": "alert", "id": "more" }] },
+          { "role": "button", "h": 80, "icon": "tray", "label": "All, 14 reminders", "on_tap": [{ "do": "alert", "id": "more" }] }, { "role": "button", "h": 80, "icon": "flag", "label": "Flagged, 0 reminders", "on_tap": [{ "do": "alert", "id": "more" }] },
+          { "role": "button", "h": 80, "icon": "checkmark", "label": "Completed", "on_tap": [{ "do": "alert", "id": "more" }] }
+        ] },
+        { "kind": "header", "label": "My Lists" },
+        { "kind": "cell", "h": 56, "for_each": "lists", "item": "l", "icon": "list.bullet", "label": "{l.name}", "detail": "{l.items.len}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "set", "var": "adding", "value": false }, { "do": "goto", "screen": "list" }] },
+        { "kind": "header" },
+        { "kind": "row", "label": "Add List", "on_tap": [{ "do": "alert", "id": "more" }] }
+      ] }]
+    },
+    "list": {
+      "title": "{lists[open].name}",
+      "nav_buttons": [
+        { "role": "button", "label": "Share", "icon": "square.and.arrow.up", "when": "!adding", "on_tap": [{ "do": "alert", "id": "more" }] },
+        { "role": "button", "label": "More", "icon": "ellipsis", "when": "!adding", "on_tap": [{ "do": "alert", "id": "more" }] },
+        { "role": "button", "label": "Done", "when": "adding", "on_tap": [{ "do": "if", "cond": "draft != ''", "then": [{ "do": "append", "to": "lists.{open}.items", "value": "{draft}" }, { "do": "append", "to": "added", "value": { "list": "{lists[open].name}", "title": "{draft}" } }] }, { "do": "set", "var": "draft", "value": "" }, { "do": "set", "var": "adding", "value": false }] }
+      ],
+      "toolbar": [{ "role": "button", "label": "New Reminder", "icon": "plus", "when": "!adding", "frame": [0, 0, 180, 48], "on_tap": [{ "do": "set", "var": "draft", "value": "" }, { "do": "set", "var": "adding", "value": true }] }],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "cell", "h": 48, "for_each": "lists[open].items", "item": "r", "icon": "circle", "label": "{r}", "children": [
+          { "role": "button", "label": "Mark as completed", "icon": "circle", "frame": [10, 4, 52, 40], "on_tap": [{ "do": "append", "to": "done", "value": "{r}" }, { "do": "remove", "from": "lists.{open}.items", "index": "{index}" }] }
+        ] },
+        { "kind": "field", "id": "newReminderTitle", "when": "adding", "placeholder": "New Reminder", "bind": "draft", "return_key": "next", "on_submit": [{ "do": "if", "cond": "draft != ''", "then": [{ "do": "append", "to": "lists.{open}.items", "value": "{draft}" }, { "do": "append", "to": "added", "value": { "list": "{lists[open].name}", "title": "{draft}" } }, { "do": "set", "var": "draft", "value": "" }] }] }
+      ] }]
+    },
+    "new": {
+      "title": "New Reminder",
+      "inline_title": true,
+      "nav_buttons": [
+        { "role": "button", "label": "Cancel", "frame": [80, 0, 70, 44], "on_tap": [{ "do": "back" }] },
+        { "role": "button", "label": "Add", "enabled": "draft != ''", "on_tap": [{ "do": "append", "to": "lists.{open}.items", "value": "{draft}" }, { "do": "append", "to": "added", "value": { "list": "{lists[open].name}", "title": "{draft}" } }, { "do": "set", "var": "draft", "value": "" }, { "do": "back" }] }
+      ],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "field", "placeholder": "Title", "bind": "draft", "return_key": "done" },
+        { "kind": "field", "placeholder": "Notes", "bind": "notes" },
+        { "kind": "row", "label": "Date & Time", "detail": "None", "on_tap": [{ "do": "alert", "id": "more" }] },
+        { "kind": "row", "label": "List", "detail": "{lists[open].name}", "on_tap": [{ "do": "goto", "screen": "choose" }] }
+      ] }]
+    },
+    "choose": { "title": "List", "inline_title": true, "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "for_each": "lists", "item": "l", "label": "{l.name}", "selected": "index == open", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "back" }] }
+    ] }] }
+  },
+  "alerts": { "more": { "title": "Reminders", "sheet": true, "buttons": [{ "label": "Edit Lists" }, { "label": "Templates" }, { "label": "Cancel" }] } }
+}

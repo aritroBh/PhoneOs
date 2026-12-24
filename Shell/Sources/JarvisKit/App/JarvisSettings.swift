@@ -169,10 +169,16 @@ public enum PolicyModeOption: String, Codable, CaseIterable, Sendable, Identifia
     }
 }
 
-/// Which model backend runs the agent. The single selection point for backends: on-device
-/// runtimes are added here as cases and built in `ModelBackendFactory`.
+/// Which model backend runs the agent. The single selection point for backends: a server is
+/// built in `ModelBackendFactory`, a model on this phone is made ready by `PhoneModels`.
 public enum ModelBackendKind: String, Codable, CaseIterable, Sendable {
-    /// An OpenAI-compatible HTTP server (`OpenAICompatibleModel`).
+    /// A model file on this phone (`LocalModelProvider`), named by
+    /// `JarvisSettings.onDeviceModel`. Nothing leaves the phone.
+    case onDevice = "on_device"
+    /// Apple's built-in model (the app's `AppleModelProvider`). Nothing leaves the phone.
+    case apple
+    /// An OpenAI-compatible HTTP server (`OpenAICompatibleModel`): the text of the screens
+    /// goes to it.
     case openAICompatible = "openai_compatible"
 }
 
@@ -257,7 +263,10 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// outline of the screen only. On by default; a value that cannot be decoded reads as on
     /// (the default). Separate from `liveViewScreenshots`.
     public var approvalScreenshots: Bool
-    // [on-device model] fields
+    /// The model file tasks run with (`LocalModelEntry.id`) when `modelBackend` is
+    /// `.onDevice`; nil until one was chosen. Whether it is still installed is the model
+    /// library's to say.
+    public var onDeviceModel: String?
     /// The Live Activity shows a run on the lock screen and in the Dynamic Island. On by
     /// default; a value that cannot be decoded reads as on (the activity never says what the
     /// task is about, and it carries Stop).
@@ -296,7 +305,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         maxSteps: Int = 40,
         maxMinutes: Int = 10,
         maxLockedWaitMinutes: Int = 30,
-        modelBackend: ModelBackendKind = .openAICompatible,
+        modelBackend: ModelBackendKind = .onDevice,
         modelBaseURL: String = "http://127.0.0.1:8080",
         modelName: String = "local-model",
         modelContextTokens: Int = 8_192,
@@ -309,7 +318,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         remoteControlEnabled: Bool = false,
         liveViewScreenshots: Bool = false,
         approvalScreenshots: Bool = true,
-        // [on-device model] parameters
+        onDeviceModel: String? = nil,
         liveActivity: Bool = true,
         liveActivityAppName: Bool = false,
         // [native tools] parameters
@@ -319,7 +328,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         voiceWakeWord: Bool = false,
         voiceSpeakAnswers: SpeakAnswersOption = .never
     ) {
-        // [on-device model] values
+        self.onDeviceModel = onDeviceModel
         self.liveActivity = liveActivity
         self.liveActivityAppName = liveActivityAppName
         // [native tools] values
@@ -371,7 +380,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case remoteControlEnabled = "remote_control_enabled"
         case liveViewScreenshots = "live_view_screenshots"
         case approvalScreenshots = "approval_screenshots"
-        // [on-device model] keys
+        case onDeviceModel = "on_device_model"
         case liveActivity = "live_activity"
         case liveActivityAppName = "live_activity_app_name"
         // [native tools] keys
@@ -403,6 +412,9 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         maxSteps = try Self.strict(c, .maxSteps, d.maxSteps)
         maxMinutes = try Self.strict(c, .maxMinutes, d.maxMinutes)
         maxLockedWaitMinutes = try Self.strict(c, .maxLockedWaitMinutes, d.maxLockedWaitMinutes)
+        // Every version wrote this key, so a stored choice of a server stays. A value this
+        // build does not know reads as the default, a model on this phone: the text of the
+        // screens then goes nowhere.
         modelBackend = (try? c.decodeIfPresent(ModelBackendKind.self, forKey: .modelBackend)) ?? d.modelBackend
         modelBaseURL = (try? c.decodeIfPresent(String.self, forKey: .modelBaseURL)) ?? d.modelBaseURL
         modelName = (try? c.decodeIfPresent(String.self, forKey: .modelName)) ?? d.modelName
@@ -422,7 +434,8 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         remoteControlEnabled = try Self.strict(c, .remoteControlEnabled, d.remoteControlEnabled)
         liveViewScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .liveViewScreenshots)) ?? d.liveViewScreenshots
         approvalScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .approvalScreenshots)) ?? d.approvalScreenshots
-        // [on-device model] decoding
+        // A value that cannot be used reads as none chosen: tasks wait until the owner chooses.
+        onDeviceModel = (try? c.decodeIfPresent(String.self, forKey: .onDeviceModel)) ?? d.onDeviceModel
         liveActivity = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivity)) ?? d.liveActivity
         liveActivityAppName = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivityAppName)) ?? d.liveActivityAppName
         // [native tools] decoding

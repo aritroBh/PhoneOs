@@ -23,6 +23,8 @@ public struct JarvisPaths: Sendable, Equatable {
     public var skills: URL { directory.appendingPathComponent("skills.json") }
     /// The owner's workflows (`WorkflowLibrary`).
     public var workflows: URL { directory.appendingPathComponent("workflows.json") }
+    /// The model files and their list (`ModelLibrary`).
+    public var models: URL { directory.appendingPathComponent("Models", isDirectory: true) }
     /// Which scheduled minutes already fired (`WorkflowScheduler`).
     public var workflowSchedule: URL { directory.appendingPathComponent("workflow-schedule.json") }
     /// One file per run that has not ended (`TaskLedger`).
@@ -35,6 +37,7 @@ public struct JarvisPaths: Sendable, Equatable {
     public func removeLeftovers() {
         StoredFile.removeLeftovers(in: directory)
         StoredFile.removeLeftovers(in: running)
+        StoredFile.removeLeftovers(in: models)
     }
 }
 
@@ -47,16 +50,23 @@ public enum BackendSelection: Sendable, Equatable {
     case demo
 }
 
-/// Builds the model backend the settings select. The one place a backend is chosen: an
-/// on-device runtime becomes a `ModelBackendKind` case and a branch here.
+/// Builds the model backend the settings select, when it is a server. The backends on this
+/// phone have to be made ready first (a file checked and loaded): that is `PhoneModels.prepare`,
+/// which the coordinator calls for them.
 public enum ModelBackendFactory {
     public enum FactoryError: Error, Equatable, CustomStringConvertible {
         case invalidBaseURL(String)
+        case invalidRunnerURL(String)
+        /// The settings choose a model on this phone.
+        case notAServer
 
         public var description: String {
             switch self {
             case .invalidBaseURL(let s):
-                "The address of the model, “\(s)”, cannot be used: it has to start with http:// or https://. You can change it in Apps."
+                "The address of the model, “\(s)”, cannot be used: it has to start with http:// or https://. You can change it in Control, On-device model."
+            case .invalidRunnerURL(let s):
+                "The address of the runner, “\(s)”, cannot be used: it has to start with http:// or https://. You can change it in Apps."
+            case .notAServer: "the chosen model runs on this phone, not on a server"
             }
         }
     }
@@ -76,6 +86,8 @@ public enum ModelBackendFactory {
                 promptCaching: settings.modelPromptCaching
             )
             return OpenAICompatibleModel(configuration: configuration, screenshots: screenshots, transport: transport)
+        case .onDevice, .apple:
+            throw FactoryError.notAServer
         }
     }
 
@@ -176,6 +188,9 @@ public final class JarvisCoordinator: Sendable {
     /// `nil` from it (or no factory) means no runner key is set up, and the run does not
     /// start. Never replaced by the text runner.
     private let jarvisRunner: (@Sendable () -> (any PhoneRunner)?)?
+    /// Makes the model on this phone ready for one task (`PhoneModels.prepare`); throws the
+    /// owner's sentence when it cannot. Without it only a server can run a live task.
+    private let phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)?
 
     /// Why a run with Jarvis's own runner did not start: no key on this phone.
     public static let jarvisRunnerMissing =
@@ -196,13 +211,15 @@ public final class JarvisCoordinator: Sendable {
         maxLockedWaitOverrideMs: UInt64? = nil,
         viewerFrames: ViewerFrameStore = ViewerFrameStore(),
         approvalFrames: ApprovalFrameStore = ApprovalFrameStore(),
-        jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil
+        jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil,
+        phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)? = nil
     ) {
         self.init(
             paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, configuration: configuration,
             demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, demoPicture: demoPicture,
             maxLockedWaitOverrideMs: maxLockedWaitOverrideMs,
-            viewerFrames: viewerFrames, approvalFrames: approvalFrames, demoRunner: nil, jarvisRunner: jarvisRunner
+            viewerFrames: viewerFrames, approvalFrames: approvalFrames, demoRunner: nil, jarvisRunner: jarvisRunner,
+            phoneModel: phoneModel
         )
     }
 
@@ -221,11 +238,13 @@ public final class JarvisCoordinator: Sendable {
         approvalFrames: ApprovalFrameStore,
         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?,
         jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil,
+        phoneModel: (@Sendable (JarvisSettings) async throws -> PreparedModel)? = nil,
         files: any FileLayer = DiskFiles()
     ) {
         self.files = files
         self.ledger = TaskLedger(paths: paths, files: files)
         self.paths = paths
+        self.phoneModel = phoneModel
         self.approvalFrames = approvalFrames
         self.demoRunner = demoRunner
         self.jarvisRunner = jarvisRunner
@@ -321,6 +340,9 @@ public final class JarvisCoordinator: Sendable {
         let runner: any PhoneRunner
         let baseModel: any ModelProvider
         let knownApps: [AppInfo]
+        // Gives a model on this phone back when the task has ended, however it ends.
+        var finishModel: @Sendable () -> Void = {}
+        defer { finishModel() }
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
@@ -330,12 +352,24 @@ public final class JarvisCoordinator: Sendable {
             knownApps = self.knownApps
         case .live:
             do {
-                baseModel = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
+                switch settings.modelBackend {
+                case .openAICompatible:
+                    baseModel = try ModelBackendFactory.make(settings: settings, screenshots: screenshots)
+                case .onDevice, .apple:
+                    // Before anything else happens: the file is checked and loaded now, so a
+                    // model that cannot run the task is told once and nothing was touched.
+                    guard let phoneModel else { throw PhoneModels.notSetUp }
+                    let prepared = try await phoneModel(settings)
+                    baseModel = prepared.provider
+                    finishModel = prepared.finish
+                }
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
                 if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
                 switch settings.runnerKind {
                 case .textRunner:
-                    let runnerURL = try ModelBackendFactory.validURL(settings.runnerBaseURL)
+                    guard let runnerURL = try? ModelBackendFactory.validURL(settings.runnerBaseURL) else {
+                        throw ModelBackendFactory.FactoryError.invalidRunnerURL(settings.runnerBaseURL)
+                    }
                     // LoopCtrl can say whether the screen is locked (`device_info`): check it after
                     // every command, so a tap that landed on the lock screen is not trusted.
                     runner = LockCheckingRunner(LoopCtrlRunner(configuration: LoopCtrlRunner.Configuration(baseURL: runnerURL)))
@@ -344,6 +378,8 @@ public final class JarvisCoordinator: Sendable {
                     guard let own = jarvisRunner?() else { return .notStarted(Self.jarvisRunnerMissing) }
                     runner = own
                 }
+            } catch is CancellationError {
+                return .notStarted("Stopped before it began.")
             } catch {
                 return .notStarted(String(describing: error))
             }

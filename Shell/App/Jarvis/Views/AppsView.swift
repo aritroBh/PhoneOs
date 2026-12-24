@@ -2,7 +2,8 @@ import SwiftUI
 import JarvisKit
 
 /// Apps: for each app the ways Jarvis can get in (screen, app actions, direct; only what
-/// this build really has) and its trust level; then runner and model status and endpoints.
+/// this build really has) and its trust level; then runner and model status and the runner's
+/// address. The Model tile opens the model screen.
 struct AppsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var expanded: String?
@@ -42,7 +43,6 @@ struct AppsView: View {
 
                 addApp
 
-                // [on-device model] section
                 // [native tools] section
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     SectionLabel(text: "Connections")
@@ -51,10 +51,16 @@ struct AppsView: View {
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     AdaptiveStack(alignment: .top) {
-                        ConnectionTile(title: "Runner", detail: "Reads and taps the screen",
-                                       status: model.runnerStatus, identifier: "apps.runnerStatus")
-                        ConnectionTile(title: "Model", detail: modelDetail,
-                                       status: model.modelStatus, identifier: "apps.modelStatus")
+                        ConnectionTile(title: "Runner", detail: "Reads and taps the screen", status: model.runnerStatus)
+                            .accessibilityIdentifier("apps.runnerStatus")
+                        NavigationLink {
+                            ModelView()
+                        } label: {
+                            ConnectionTile(title: "Model", detail: modelDetail, status: model.modelStatus,
+                                           isOnThisPhone: model.modelIsOnThisPhone, opens: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("apps.modelStatus")
                     }
                     // How to start the runner, for as long as it is missing. It is found by
                     // itself when it comes up (`AppModel.watchRunner`).
@@ -82,7 +88,7 @@ struct AppsView: View {
     }
 
     private var modelDetail: String {
-        model.launch.playground ? "Scripted demo model" : model.settings.modelName
+        model.launch.playground ? "Scripted demo model" : model.modelScreen.chosenName
     }
 
     private var endpoints: some View {
@@ -112,12 +118,6 @@ struct AppsView: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("apps.runnerKind")
                 LabeledField(label: "Address of the runner", text: $model.settings.runnerBaseURL, identifier: "apps.runnerURL")
-                LabeledField(label: "Address of the model", text: $model.settings.modelBaseURL, identifier: "apps.modelURL")
-                LabeledField(label: "Name of the model", text: $model.settings.modelName, identifier: "apps.modelName")
-                Text("Any server that is compatible with OpenAI's works.")
-                    .font(Theme.meta)
-                    .foregroundStyle(Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, Theme.gutter)
@@ -234,13 +234,16 @@ private struct ConnectionTile: View {
     var title: String
     var detail: String
     var status: ConnectionStatus
-    var identifier: String
+    /// There is no connection to speak of: it is ready or it is not.
+    var isOnThisPhone = false
+    /// A touch opens its screen.
+    var opens = false
 
     private var word: String {
         switch status {
         case .unknown: "Not checked"
-        case .reachable: "Connected"
-        case .unreachable: "Not reachable"
+        case .reachable: isOnThisPhone ? "Ready" : "Connected"
+        case .unreachable: isOnThisPhone ? "Not ready" : "Not reachable"
         }
     }
 
@@ -261,7 +264,11 @@ private struct ConnectionTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+            HStack {
+                Text(title).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+                Spacer(minLength: 0)
+                if opens { Image.decorative(.chevronRight, size: Theme.iconCompact).foregroundStyle(Theme.textTertiary) }
+            }
             HStack(spacing: 6) {
                 StatusDot(color: color)
                 Text(word).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
@@ -274,8 +281,8 @@ private struct ConnectionTile: View {
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
         .card()
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(identifier)
     }
 }
 

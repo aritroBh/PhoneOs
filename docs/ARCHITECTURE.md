@@ -621,7 +621,7 @@ Every exported call runs inside the panic guard (`guard.rs`); conversions to and
 App/Jarvis/
 ├─ SessionDriver.swift      loop: effect → IO → event
 ├─ Runner/RunnerClient      JSON-RPC to the XCUITest runner on 127.0.0.1
-├─ Model/ModelProvider      protocol; LiteRT-LM / llama.cpp / FoundationModels backends
+├─ Model/ModelProvider      protocol; a model file on the phone, Apple's model, a server
 ├─ Tools/                   native tools (EventKit, Contacts…), Shortcuts bridge
 ├─ Voice/                   wake word, STT, TTS, audio-session keepalive
 ├─ Store/                   encrypted persistence of MemoryStore bytes
@@ -705,7 +705,38 @@ App/Jarvis/
 
 ## On-device model
 
-Being built.
+A fresh install runs its tasks on a model on the phone: the screens, the owner's words and the replies never leave it. The rules are in `JarvisKit/Model/OnDevice/` and tested on Linux; the app adds what only a phone has (`App/Jarvis/Platform/ModelDownloader.swift`, `Platform/AppleModelProvider.swift`), the glue (`AppModel+OnDeviceModel.swift`) and the screen (`Views/ModelView.swift`, from Control and from the Model tile in Apps). The engine that runs a model file is `core/jarvis-llm`, reached through `LocalModel` (`core/jarvis-ffi/src/llm.rs`).
+
+**Three ways, and only the owner chooses** (`ModelBackendKind`, setting `model_backend`):
+
+| Value | What runs the task | What leaves the phone |
+|---|---|---|
+| `on_device` (default of a fresh install; also what an unknown value reads as) | a model file, `on_device_model` | nothing |
+| `apple` | Apple's built-in model | nothing |
+| `openai_compatible` | a server the owner names, under "Advanced: a server on your network" | the text of every screen Jarvis works on, with the task |
+
+A settings file from before keeps its server. When the chosen way cannot run, no other takes its place: the start is refused before anything happens, for Ask, Siri, voice, a paired device, and a workflow with a task in it: the look before every start (*Setup*) says it with the button that leads to the model screen, together with whatever else is missing. (`TaskCenter.Refusal.modelUnavailable` says it where nothing looks first, with the sentence of `PhoneModels.refusal`.) A schedule that needs a model waits inside its window and holds up no other. A model that turns out not to load ends the task before the phone is touched, once, with the reason.
+
+**Which models.** `LocalModelCatalog.standard` is the one list: name, one honest line, address, size, SHA-256, licence, prompt template, window, memory. The address names a commit, so the bytes behind it never change. The size and the hash were computed from the downloaded files, and the notes repeat `docs/MODEL-EVAL.md`.
+
+**Getting one** (`ModelLibrary`). Nothing starts without a touch. A model that needs more memory than iOS ever gives Jarvis on this phone (it depends on how Jarvis was signed: about 3.3 GB without Apple's memory entitlement, `docs/research/iphone/cpu-speed.md`) is shown with that reason and not offered, and no task starts on it. Before a download starts: the phone has room for the file, one piece and 500 MB to spare; on mobile data, a hotspot or in Low Data Mode the owner is told the size and asked, and without a yes every request forbids iOS to use such a network. The file is fetched in pieces of 64 MiB (`ModelPiecePlan`), each asked for at the catalog's address:
+
+- Why not the system's own "resume data": Hugging Face answers with the address of a storage server that works for one hour (measured: 3,599 s), so a download that is slow or paused for longer could not go on. A piece is small enough for the hour, a finished one stays on the disk, and after a drop, a pause or a restart only the missing ones are fetched.
+- A server that ignores ranges is cut off as soon as it announces more than the piece, and asked for the whole file once.
+- Without a network it may use, a download waits. Five attempts in a row that bring nothing end it, with the reason; what arrived is kept.
+- The app hands all pieces to a background `URLSession` at once, so they go on while Jarvis is suspended. When they have ended iOS wakes Jarvis (`JarvisAppDelegate`), which checks the file.
+
+**Nothing wrong gets a name.** The pieces are joined in `incoming/`; the whole file is compared with the size and the SHA-256 and only then moved to its final name, in one step. A wrong, cut or swapped file is deleted and never opened. Before a model is opened the file is read whole and compared again, and it must be the same file (number, size, date) right after. What is installed is read from the disk: a kill at any moment loses at most unfinished pieces, and a file without a record is read and either recognised or deleted. The files are in Application Support, out of the backup, readable after the first unlock.
+
+A file the owner brings from Files is "your own file": Jarvis records its size, date and hash and holds it to them; whatever it is, it is never taken for a model of the catalog. Its name is somebody else's text and is shown cleaned.
+
+**Running** (`LocalModelRuntime`, `LocalModelProvider`). At most one model is loaded. Checking, loading, every reply and giving the memory back happen on one thread of its own, never on the main actor or in Swift's shared pool. Stop, the driver's deadline and a lock end the reply that is being written, and only that one. A loaded model stays for five minutes after a task, and goes earlier when iOS is short of memory, when another is chosen, or before its file is deleted; never while a task uses it (deleting it is refused then). Replies are held to the core's GBNF grammar. The core plans with 4,096 tokens and counts one for every 4 bytes; the real count was up to 1.63 times that on lists of numbers, so the model is opened with 6,400.
+
+**Apple's model** (`AppleModelProvider`, FoundationModels). The system prompt becomes the session's instructions, every request gets a session of its own, and the core's action schema becomes guided generation (`GuidedSchema`; a tool's arguments, which have no fixed shape, are asked for as text that holds a JSON object). A schema that cannot be expressed leaves the reply free, and the core's tolerant parser reads it. The core is told of 16/25 of the model's window, for the reason above. Apple's safety filter stays on. The screen says why the model cannot run (not supported, switched off, still downloading). It also says that iOS answers an app that is not in front only a few times (about a dozen requests in others' measurements, `docs/research/iphone/foundation-models.md`), so a longer task can stop halfway: Jarvis works behind other apps. Nothing takes over then; the task ends with that sentence.
+
+**Network use.** The only one of this feature is the download the owner touches: `huggingface.co` and the storage server it names, over HTTPS, without cookies or an account. They see the phone's internet address, the name "Jarvis" and which file is fetched. The server under Advanced is contacted only when it is chosen.
+
+**Not measured yet**: anything on a real iPhone. The memory each model needs comes from llama.cpp's own report on a Linux computer; how long the check before loading takes, the speed, the heat, and whether iOS lets Jarvis have the memory are unknown. Apple's model has not been evaluated on the test tasks.
 
 ## Background running and Live Activity
 
@@ -762,7 +793,43 @@ Questions in the scripted tasks (`jarvis-sim/tests/fixtures/eval_questions.txt`;
 
 ## Setup
 
-Being built.
+What Jarvis needs before it can work is one list of checks, and everything the owner is told about it comes from there: the first run, the Setup page under Control, the card on Ask, and why a task did not start. **Nothing of this section has run on a phone yet.**
+
+The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (tested on Linux), what only a phone can read in `App/Jarvis/Platform/PhoneReadings.swift`, the wiring in `App/Jarvis/AppModel+Setup.swift`, the screens in `App/Jarvis/Views/Setup`.
+
+**A check** (`ReadinessCheck`) has a name, one sentence that says what it is for, and a state: ready, needs the owner (one sentence, one action), working (with progress), or not possible here (with the reason). `look()` only reads. It asks for no permission, shows nothing, starts nothing, and does not touch the local network, because that alone makes iOS ask. What fixes the state is an action, and it happens at the owner's tap: a page of Jarvis, iOS's own question, Jarvis's page in the Settings app, looking again, or work that Jarvis does itself.
+
+| Check | Required for | What it reads |
+|---|---|---|
+| Runner | a task | whether the runner answers with the shared key, and whether its version fits |
+| Room for the model | a task | free storage against what the download still needs (the library's own rule), and the memory iOS allows Jarvis |
+| Model | a task | the chosen model: a file on this phone, Apple's model, or whether a connected server answers |
+| Installation | helps a task | the end date in the app's provisioning profile |
+| Notifications | helps a task | the permission |
+| Working in the background | helps a task | whether this build has the audio background mode |
+| Microphone and speech | voice | both permissions, and whether speech is recognised on the phone |
+| Local network | Remote control | what the listener met (iOS tells no app whether it may use the network) |
+| Away mode | nothing | whether the owner has read what it means |
+
+`ReadinessUse` names what somebody wants to do: a task, voice (needs everything a task needs and the microphone), a native tool, remote control. `ReadinessList` looks at all checks at once, at each only once at a time, and gives each its own time limit; a check that does not answer in time counts as not ready, and a late answer still arrives. To add a check: a type that conforms, and one line in `AppModel.makeReadinessChecks()`.
+
+**No text comes from outside.** A state's sentence is a `SetupText`, and that can be made only from words in the source, whole numbers, sizes, shares and times. A reason that a server, the runner or a screen gave cannot be put into one, by the type. Where such a reason helps, the page behind the button shows it (the model screen).
+
+**A start with something missing** (`TaskCenter`, its `missing`). Every task goes through one door, whoever asked for it: typed, spoken, a Shortcut, a workflow, a paired device. There Jarvis looks at what a task needs, now and not from memory. Is something missing, the observers get `.sessionRefused` with the sentence and the button, and nothing else happens: no run, no question, no command to the runner, no request to the model, no line in the history, no Live Activity. The app shows Ask with the card, VoiceOver reads it, and typed words are back in the field. A Shortcut returns the sentence. By voice Jarvis says that it could not do that. A paired device gets the sentence if it may see what Jarvis sees, any other one "Task failed". A workflow with a task in it is refused before its first step; one without needs neither runner nor model. A tap on the microphone while the microphone is off, or while something a task needs is known to be missing, records nothing and shows the same card.
+- iOS's question about notifications comes at the first start of a task by touch, before the task begins, so it never lies over the screen that Jarvis reads. It is not asked for a task confirmed by voice, which has to start within seconds.
+- An address outside the phone (a model server, the text runner) is not contacted before the owner has tapped "Look for it" or "Check again" once (`local_network_asked`): the first contact makes iOS ask about the local network.
+
+**The first run** (`SetupProgress`, `SetupService`): what Jarvis is and what it never does, the runner, a model, a first task. It comes up by itself once, can be closed on every page, and goes on from Ask or from Setup on the page it was left on, or the next one that still has something to do. Its place is kept in the settings, because starting the runner starts Jarvis anew.
+
+**The first task** (`TryIt`): open Settings, General, About, and say which version of iOS it is. It changes nothing, one question comes first (may Jarvis work in Settings), and the answer can be judged: it must contain this phone's own version, whatever the model says about itself. The result page never repeats the model's words.
+
+**The end of the installation** (`Installation`). An app signed with a free Apple ID stops after seven days. The date is read from `embedded.mobileprovision`. From two days before it stands on Ask with what to do, and two notifications are planned whenever Jarvis comes to the front: two days before and on the last day at 10:00, or the evening before when it ends in the morning. A renewal plans them anew. They need the permission for notifications and never ask for it.
+
+**What the pages say** (`SetupGuide`, `FirstRunCopy`). The steps are those of `docs/INSTALL.md`, one action per line. No line asks for a passcode or a password; where iOS asks for the passcode the line says that it is iOS. Developer Mode, which lowers the phone's protection, is explained with what it means and how to switch it off. `SetupTextsTests` holds all of this.
+
+**Trying it without a phone.** `-jarvis-setup <name>` with `-jarvis-playground` puts the checks into fixed states (`SetupFixture`): `fresh`, `runner-started`, `downloading`, `ending`, `ready`, and `states-0`, `states-1`, …, which together show every state of every check. `-jarvis-first-run` opens the first run, which test starts otherwise skip. `SetupUITests` uses them.
+
+**Not known before a phone has shown it**: whether the profile's date is what iOS goes by, what iOS lets the listener see after a "no" to the local network, and how long the first look takes while the runner wakes up.
 
 ## Installing on an iPhone
 

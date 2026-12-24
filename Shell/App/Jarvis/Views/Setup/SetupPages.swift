@@ -49,7 +49,7 @@ struct SetupPageView: View {
             SetupGuideView(guide: guide, page: page)
         } else {
             switch page {
-            case .model: SetupModelView()
+            case .model: ModelView()
             case .away: SetupAwayView()
             case .remoteControl: RemoteControlView()
             default: SetupView()
@@ -176,27 +176,7 @@ struct SetupStateLine: View {
     }
 }
 
-/// The model: its state and its room, and the address of one that runs somewhere else.
-struct SetupModelView: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                ScreenTitle(title: "The model", subtitle: FirstRunCopy.page(.model).intro.text, identifier: "setup.model.title")
-                SetupModelState()
-                SetupConnectedModel()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 24)
-        }
-        .screenBackground()
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await model.setup.watch() }
-    }
-}
-
-/// The lines about the model and its room, each with its button (the first run shows them too).
+/// The first run's lines about the model and its room, each with its button.
 struct SetupModelState: View {
     @EnvironmentObject private var model: AppModel
 
@@ -205,34 +185,11 @@ struct SetupModelState: View {
             ForEach([ReadinessCheckID.model, .room], id: \.self) { id in
                 if let row = model.setup.report[id] {
                     if id == .room { Divider().overlay(Theme.bezel).padding(.leading, Theme.gutter) }
-                    SetupCheckRow(row: row, on: .model)
+                    SetupCheckRow(row: row)
                 }
             }
         }
         .card()
-    }
-}
-
-/// A model server the owner runs themselves, for example on their Mac.
-private struct SetupConnectedModel: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: "A model on your own computer")
-            VStack(alignment: .leading, spacing: Theme.gap) {
-                Text("Instead of a model on this iPhone, Jarvis can use one that runs on your computer. Then what is on your screen goes to that computer for every step.")
-                    .font(Theme.meta)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("setup.model.connected")
-                LabeledField(label: "Address", text: $model.settings.modelBaseURL, identifier: "setup.model.address")
-                LabeledField(label: "Name of the model", text: $model.settings.modelName, identifier: "setup.model.name")
-            }
-            .padding(Theme.gutter)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .card()
-        }
     }
 }
 

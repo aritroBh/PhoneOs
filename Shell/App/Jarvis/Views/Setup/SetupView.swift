@@ -62,12 +62,6 @@ struct SetupView: View {
 /// button that fixes it. For VoiceOver the texts are one element; the button follows it.
 struct SetupCheckRow: View {
     var row: ReadinessRow
-    /// The page the row stands on: a button that only leads there is left out.
-    var on: SetupPage = .setup
-
-    private var action: SetupAction? {
-        row.state.action.flatMap { $0.kind == .page(on) ? nil : $0 }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
@@ -93,7 +87,7 @@ struct SetupCheckRow: View {
             if case .working(_, let progress?) = row.state {
                 SetupProgressBar(progress: progress)
             }
-            if let action {
+            if let action = row.state.action {
                 SetupActionButton(action: action, check: row.id, identifier: "setup.fix.\(row.id)")
             }
         }

@@ -116,6 +116,34 @@ final class SetupUITests: QATestCase {
         XCTAssertFalse(element("ask.setup", in: app).exists, "a notice although everything is done")
     }
 
+    /// The model's page of the first run with a real download behind it (two small files, the
+    /// network played): from "there is no model" over the model screen to a first task that may
+    /// start.
+    @MainActor
+    func testTheFirstRunGetsAModel() {
+        let app = launch(SetupFixture.runnerStarted, extra: ["-jarvis-first-run", "-jarvis-model-needed"])
+        for _ in 0..<2 {
+            let next = app.buttons["firstRun.next"]
+            require(next, "the button to the next page", in: app)
+            next.tap()
+        }
+        expect("firstRun.step", says: "Step 3 of 4", in: app)
+        expect("setup.row.model", says: "There is no model on this iPhone yet", in: app)
+        XCTAssertFalse(app.buttons["firstRun.next"].exists, "the page is done without a model")
+        reach("setup.fix.model", in: app)
+        require(app.staticTexts["model.title"], "the model screen", in: app)
+        reach("model.download.test-model-one", in: app)
+        let installed = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "model.state.test-model-one", "Installed")).firstMatch
+        // A download takes about 2 s; the rest is a slow simulator.
+        require(installed, "the installed model", timeout: 45, in: app)
+        app.buttons["setup.page.done"].tap()
+        expect("setup.row.model", says: "The model is ready", in: app)
+        app.buttons["firstRun.next"].tap()
+        let start = app.buttons["firstRun.tryIt"]
+        require(start, "the first task's button", in: app)
+        XCTAssertTrue(start.isEnabled, "the first task cannot be started although everything is there")
+    }
+
     // MARK: - Every state (F1)
 
     /// The Setup page in every state each check can have: what VoiceOver reads for each line, and

@@ -8,67 +8,68 @@ import Foundation
 /// What the phone has left, in bytes; `nil` when it could not be read.
 public struct PhoneRoom: Sendable, Equatable {
     public var freeStorage: Int64?
-    /// Memory that iOS still lets Jarvis take. It is a limit per app, well below what the
-    /// phone has built in.
-    public var freeMemory: Int64?
+    /// The most memory iOS lets Jarvis have (`ModelMemoryReading.limitBytes`). It is a limit per
+    /// app, well below what the phone has built in.
+    public var memoryLimit: Int64?
 
-    public init(freeStorage: Int64?, freeMemory: Int64?) {
+    public init(freeStorage: Int64?, memoryLimit: Int64?) {
         self.freeStorage = freeStorage
-        self.freeMemory = freeMemory
+        self.memoryLimit = memoryLimit
     }
 }
 
-/// What the chosen model still takes, in bytes.
-public struct ModelNeeds: Sendable, Equatable {
-    /// Storage still to be filled: the whole download, its rest, or 0 when it is on the phone.
-    public var storage: Int64
-    /// Memory it takes when it is loaded; `nil` when it is loaded already.
-    public var memory: Int64?
-
-    public init(storage: Int64, memory: Int64?) {
-        self.storage = storage
-        self.memory = memory
-    }
+/// What the chosen model takes of this phone (`PhoneModels.needs(for:)`).
+public enum ModelNeeds: Sendable, Equatable {
+    /// It runs somewhere else (the owner connected one).
+    case elsewhere
+    /// Apple's model.
+    case partOfIOS
+    /// A model file, in bytes. `storage`: what has to be free to get it, 0 when it is on the
+    /// phone. `memory`: what it takes while it runs.
+    case file(storage: Int64, memory: Int64)
 }
 
 /// Storage and memory for the model, said before the download and before the start of a task
-/// instead of found out by a crash.
+/// instead of found out by a crash. The rule is the library's: it refuses the same downloads,
+/// and `PhoneModels.refusal` the same models.
 public struct RoomCheck: ReadinessCheck {
     public let id = ReadinessCheckID.room
     public let title: SetupText = "Room for the model"
     public let noun: SetupText = "room for the model"
-    public let purpose: SetupText = "The model lies on this iPhone and is held in its memory while Jarvis works."
+    public let purpose: SetupText = "A model file lies on this iPhone and is held in its memory while Jarvis works."
     public let needs = ReadinessNeeds(required: [.task])
 
-    /// Storage that stays free besides the model: with a full disk iOS deletes what apps keep
-    /// and apps can no longer save.
-    static let reserve: Int64 = 1_000_000_000
-
-    private let model: @Sendable () async -> ModelNeeds?
+    private let model: @Sendable () async -> ModelNeeds
     private let room: @Sendable () async -> PhoneRoom
 
-    /// `model` gives `nil` when the model runs somewhere else (the owner connected one).
-    public init(model: @escaping @Sendable () async -> ModelNeeds?, room: @escaping @Sendable () async -> PhoneRoom) {
+    public init(model: @escaping @Sendable () async -> ModelNeeds, room: @escaping @Sendable () async -> PhoneRoom) {
         self.model = model
         self.room = room
     }
 
     public func look() async -> ReadinessState { Self.state(model: await model(), room: await room()) }
 
-    public static func state(model: ModelNeeds?, room: PhoneRoom) -> ReadinessState {
-        guard let model else { return .ready("The model you connected takes no room on this iPhone.") }
-        if let needed = model.memory, let free = room.freeMemory, free < needed {
-            return .unavailable("The model needs \(gigabytes: needed) of memory, and iOS gives Jarvis only \(gigabytes: free).")
+    public static func state(model: ModelNeeds, room: PhoneRoom) -> ReadinessState {
+        switch model {
+        case .elsewhere:
+            return .ready("The model you connected takes no room on this iPhone.")
+        case .partOfIOS:
+            return .ready("Apple's model is part of iOS and takes no extra room.")
+        case .file(let storage, let memory):
+            if let limit = room.memoryLimit, limit < memory {
+                return .needsOwner("The model needs \(gigabytes: memory, up: true) of memory, and iOS gives Jarvis only \(gigabytes: limit).",
+                                   SetupAction("Choose another model", .page(.model)))
+            }
+            guard storage > 0 else { return .ready("The model has its room.") }
+            guard let free = room.freeStorage else {
+                return .needsOwner("Jarvis could not read how much storage is free.", .lookAgain)
+            }
+            guard free >= storage else {
+                return .needsOwner("The model needs \(gigabytes: storage, up: true) of free storage, and this iPhone has \(gigabytes: free).",
+                                   SetupAction("Make room", .page(.room)))
+            }
+            return .ready("There is room: the model needs \(gigabytes: storage, up: true) of free storage, and this iPhone has \(gigabytes: free).")
         }
-        guard model.storage > 0 else { return .ready("The model has its room.") }
-        guard let free = room.freeStorage else {
-            return .needsOwner("Jarvis could not read how much storage is free.", .lookAgain)
-        }
-        guard free - model.storage >= reserve else {
-            return .needsOwner("The model needs \(gigabytes: model.storage) of storage, and \(gigabytes: free) are free.",
-                               SetupAction("Make room", .page(.room)))
-        }
-        return .ready("There is room: \(gigabytes: free) are free and the model needs \(gigabytes: model.storage).")
     }
 }
 

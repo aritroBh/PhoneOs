@@ -1,0 +1,28 @@
+{
+  "id": "home",
+  "bundle_id": "com.apple.springboard",
+  "name": "Home",
+  "look": "ios26",
+  "start": "home",
+  "state": {
+    "clock": "9:41",
+    "page": 0,
+    "pages": [
+      [
+        { "name": "Calendar", "app": "calendar" }, { "name": "Photos", "app": "photos" }, { "name": "Reminders", "app": "reminders", "badge": "2 new items" }, { "name": "Clock", "app": "clock" },
+        { "name": "Mail", "app": "mail", "badge": "5 new items" }, { "name": "Notes", "app": "notes" }, { "name": "Camera" }, { "name": "Weather" },
+        { "name": "Settings", "app": "settings" }, { "name": "App Store", "badge": "3 updates available" }, { "name": "Chatter", "app": "chat", "badge": "4 new items" }, { "name": "Dishy", "app": "food" },
+        { "name": "Hopper", "app": "ride" }, { "name": "Northbank", "app": "bank" }, { "name": "Podcasts" }, { "name": "Health" },
+        { "name": "Wallet" }, { "name": "Home" }, { "name": "Find My" }, { "name": "FaceTime" }
+      ],
+      [
+        { "name": "Files" }, { "name": "Translate" }, { "name": "Measure" }, { "name": "Compass" },
+        { "name": "Voice Memos" }, { "name": "Passwords" }, { "name": "Tips" }, { "name": "Stocks" }
+      ]
+    ],
+    "dock": [
+      { "name": "Phone", "app": "contacts" }, { "name": "Safari", "app": "safari" }, { "name": "Messages", "app": "messages", "badge": "3 new items" }, { "name": "Music" }
+    ]
+  },
+  "screens": { "home": {} }
+}

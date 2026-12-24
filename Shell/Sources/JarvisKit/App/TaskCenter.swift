@@ -111,13 +111,16 @@ public final class TaskCenter {
         /// The owner's rules cannot be used yet (unreadable before the first unlock, or
         /// damaged and not yet reviewed); the text says why in plain words.
         case settingsUnavailable(String)
+        /// No model can run a task (none is installed, Apple's is switched off); the text
+        /// says what to do.
+        case modelUnavailable(String)
 
         public var description: String {
             switch self {
             case .emptyTask: "There is nothing to do."
             case .busy: "Jarvis is already running a task."
             case .workflowRunning(let name): "The workflow \u{201C}\(name)\u{201D} is running."
-            case .settingsUnavailable(let why): why
+            case .settingsUnavailable(let why), .modelUnavailable(let why): why
             }
         }
     }
@@ -127,6 +130,7 @@ public final class TaskCenter {
     private let attention: any OwnerAttention
     private let settings: @MainActor () -> JarvisSettings
     private let settingsProblem: @MainActor () -> String?
+    private let modelProblem: @MainActor () -> String?
     private let missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
 
     public private(set) var session: Session?
@@ -139,18 +143,26 @@ public final class TaskCenter {
     /// while it returns a text, every session and workflow start is refused with it, so no
     /// task runs under defaults because the rules could not be read.
     ///
-    /// `missing` looks at what a task needs (`ReadinessList.block(for: .task)`) and says what is
-    /// missing. It is asked at every start, whoever asked for the task, before anything of it
-    /// runs or shows; what was true a minute ago does not count. `nil`: nothing is looked at.
+    /// `modelProblem` says why no model can run a task (`PhoneModels.refusal`); while it
+    /// returns a text, every session and every workflow with a task in it is refused with it,
+    /// before anything happens.
+    ///
+    /// `missing` looks at everything a task needs (`ReadinessList.block(for: .task)`), the model
+    /// included, and says what is missing. It is asked at every start, whoever asked for the
+    /// task, before anything of it runs or shows; what was true a minute ago does not count.
+    /// With it `modelProblem` refuses no start (the owner would hear of the model alone, and
+    /// without a button); schedules still wait for it (`modelRefusal`). `nil`: nothing is looked at.
     public init(coordinator: JarvisCoordinator, broker: HumanPromptBroker, attention: any OwnerAttention = NoOwnerAttention(),
                 settings: @escaping @MainActor () -> JarvisSettings,
                 settingsProblem: @escaping @MainActor () -> String? = { nil },
+                modelProblem: @escaping @MainActor () -> String? = { nil },
                 missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)? = nil) {
         self.coordinator = coordinator
         self.broker = broker
         self.attention = attention
         self.settings = settings
         self.settingsProblem = settingsProblem
+        self.modelProblem = modelProblem
         self.missing = missing
         // What an earlier launch did not live to finish goes into the history, before anything
         // new can start. Nothing of it is started again.
@@ -183,8 +195,8 @@ public final class TaskCenter {
     // MARK: - Sessions
 
     /// Starts `text` (under `skill`) for `origin`. Refused while the owner's rules cannot be
-    /// used, while a session runs, and while a workflow runs unless the session is one of
-    /// its steps. The returned task ends after
+    /// used, while a session runs, while a workflow runs unless the session is one of its
+    /// steps, and while no model can run it. The returned task ends after
     /// `.sessionFinished` went to every observer. `voiceRequest`: voice's id for its request
     /// when voice asks (kept on the session).
     ///
@@ -202,6 +214,7 @@ public final class TaskCenter {
         if let workflow, origin.workflow?.runId != workflow.runId {
             return .failure(.workflowRunning(workflow.name))
         }
+        if missing == nil, let why = modelProblem() { return .failure(.modelUnavailable(why)) }
         let current = Session(id: UUID(), text: trimmed, skill: skill, origin: origin, voiceRequest: voiceRequest)
         session = current
         let task: Task<TaskRunOutcome, Never>
@@ -295,11 +308,17 @@ public final class TaskCenter {
         return session == nil ? nil : .busy
     }
 
-    /// Takes the workflow slot (refused while anything runs, and while the owner's rules
-    /// cannot be used). With `announced` false the observers hear of it only from
-    /// `announceWorkflow` or `refuseWorkflow`: the runner first looks whether something is missing.
-    public func beginWorkflow(_ slot: WorkflowSlot, announced: Bool = true) -> Refusal? {
+    /// Why no task can start now for want of a model; `nil` when one can.
+    public var modelRefusal: Refusal? { modelProblem().map(Refusal.modelUnavailable) }
+
+    /// Takes the workflow slot (refused while anything runs, while the owner's rules cannot
+    /// be used, and, when the workflow `needsModel` for one of its steps, while no model can
+    /// run a task: it would stop halfway). With `announced` false the observers hear of it only
+    /// from `announceWorkflow` or `refuseWorkflow`: the runner first looks whether something is
+    /// missing, the model included.
+    public func beginWorkflow(_ slot: WorkflowSlot, needsModel: Bool = false, announced: Bool = true) -> Refusal? {
         if let refusal = workflowRefusal { return refusal }
+        if needsModel, missing == nil, let refusal = modelRefusal { return refusal }
         workflow = slot
         if announced { emit(.workflowStarted(slot)) }
         return nil

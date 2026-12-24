@@ -12,29 +12,30 @@ struct PhoneCheckTests {
 
     @Test("room: said before the download and before a task, with the numbers")
     func room() {
-        let needs = ModelNeeds(storage: 2_700_000_000, memory: 3_100_000_000)
-        func state(_ model: ModelNeeds?, storage: Int64?, memory: Int64?) -> ReadinessState {
-            let state = RoomCheck.state(model: model, room: PhoneRoom(freeStorage: storage, freeMemory: memory))
+        let needs = ModelNeeds.file(storage: 3_310_000_000, memory: 3_600_000_000)
+        func state(_ model: ModelNeeds, storage: Int64?, memory: Int64?) -> ReadinessState {
+            let state = RoomCheck.state(model: model, room: PhoneRoom(freeStorage: storage, memoryLimit: memory))
             Words.expectWellFormed(state)
             return state
         }
-        #expect(state(needs, storage: 41 * Self.gb, memory: 5 * Self.gb).sentence == "There is room: 41 GB are free and the model needs 2.7 GB.")
-        // It would fit, and leave the phone with nothing.
-        let full = state(needs, storage: 3 * Self.gb, memory: 5 * Self.gb)
-        #expect(full.sentence == "The model needs 2.7 GB of storage, and 3 GB are free.")
+        #expect(state(needs, storage: 41 * Self.gb, memory: 6 * Self.gb).sentence
+            == "There is room: the model needs 3.4 GB of free storage, and this iPhone has 41 GB.")
+        // Rounded apart: never "needs 3.3 GB, and has 3.3 GB".
+        let full = state(needs, storage: 3_309_999_999, memory: 6 * Self.gb)
+        #expect(full.sentence == "The model needs 3.4 GB of free storage, and this iPhone has 3.3 GB.")
         #expect(full.action?.kind == .page(.room))
-        #expect(state(needs, storage: needs.storage + RoomCheck.reserve, memory: nil).isReady)
-        #expect(!state(needs, storage: needs.storage + RoomCheck.reserve - 1, memory: nil).isReady)
-        // Nothing the owner can do about the memory iOS gives an app.
-        #expect(state(needs, storage: 41 * Self.gb, memory: 2 * Self.gb)
-            == .unavailable("The model needs 3.1 GB of memory, and iOS gives Jarvis only 2 GB."))
-        // On the phone already: only the memory still counts, and once loaded nothing does.
-        #expect(state(ModelNeeds(storage: 0, memory: 3 * Self.gb), storage: 0, memory: 5 * Self.gb).isReady)
-        #expect(!state(ModelNeeds(storage: 0, memory: 3 * Self.gb), storage: 0, memory: 2 * Self.gb).isReady)
-        #expect(state(ModelNeeds(storage: 0, memory: nil), storage: nil, memory: 0).isReady)
+        #expect(state(needs, storage: 3_310_000_000, memory: nil).isReady)
+        // The memory iOS gives an app: another model may do with less.
+        let tight = state(needs, storage: 41 * Self.gb, memory: 3_540_000_000)
+        #expect(tight.sentence == "The model needs 3.6 GB of memory, and iOS gives Jarvis only 3.5 GB.")
+        #expect(tight.action?.kind == .page(.model))
+        // On the phone already: only the memory still counts.
+        let here = ModelNeeds.file(storage: 0, memory: 3 * Self.gb)
+        #expect(state(here, storage: 0, memory: 3 * Self.gb).isReady)
+        #expect(!state(here, storage: 0, memory: 3 * Self.gb - 1).isReady)
         // What cannot be read is not guessed.
         #expect(state(needs, storage: nil, memory: nil).action == .lookAgain)
-        #expect(state(nil, storage: nil, memory: nil).isReady, "a model on a computer needs no room here")
+        #expect(state(.elsewhere, storage: nil, memory: nil).isReady && state(.partOfIOS, storage: nil, memory: nil).isReady)
     }
 
     @Test("a permission: iOS asks only once, so after a no the button opens Settings")
@@ -76,7 +77,7 @@ struct PhoneCheckTests {
     func rule() async {
         let list = await ReadinessList(checks: [
             RunnerCheck(read: { .ready }, start: {}),
-            RoomCheck(model: { nil }, room: { PhoneRoom(freeStorage: nil, freeMemory: nil) }),
+            RoomCheck(model: { .elsewhere }, room: { PhoneRoom(freeStorage: nil, memoryLimit: nil) }),
             ModelCheck(read: { .ready }, start: {}),
             InstallationCheck(end: { nil }),
             NotificationsCheck(read: { .allowed }, ask: {}),
@@ -388,7 +389,7 @@ struct SetupServiceTests {
 }
 
 @Suite("Setup: the first task's answer", .timeLimit(.minutes(1)))
-struct TryItTests {
+struct FirstTaskTests {
     @Test("only this phone's version counts, however it is written", arguments: [
         ("The iOS version is 27.0.1.", true), ("27.0.1", true), ("iOS 27.0.1 is installed on this iPhone 17 Pro Max", true),
         ("iOS 27.0", false), ("iOS 27", false), ("iOS 26.0.1", false), ("iOS 127.0.1", false), ("27.0.10", false), ("I could not find it", false), ("", false),

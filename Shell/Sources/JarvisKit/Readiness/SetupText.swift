@@ -37,10 +37,12 @@ public struct SetupText: Sendable, Hashable, ExpressibleByStringInterpolation, C
         }
 
         /// A size in gigabytes with one decimal ("2.4 GB"), as the phone's storage page counts
-        /// them (1 GB = 1,000,000,000 bytes).
-        public mutating func appendInterpolation(gigabytes bytes: Int64) {
+        /// them (1 GB = 1,000,000,000 bytes). Something that is needed is rounded `up` and
+        /// something that is there down, so a sentence never says that 3.3 GB are not enough
+        /// for 3.3 GB.
+        public mutating func appendInterpolation(gigabytes bytes: Int64, up: Bool = false) {
             // In tenths, with whole numbers only: no locale, no rounding surprises.
-            let tenths = (max(0, bytes) + 50_000_000) / 100_000_000
+            let tenths = max(0, bytes) / 100_000_000 + (up && max(0, bytes) % 100_000_000 > 0 ? 1 : 0)
             text += tenths % 10 == 0 ? "\(tenths / 10) GB" : "\(tenths / 10).\(tenths % 10) GB"
         }
 

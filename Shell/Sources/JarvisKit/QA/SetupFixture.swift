@@ -26,24 +26,24 @@ public enum SetupFixture {
     }
 
     private static let gigabyte: Int64 = 1_000_000_000
-    private static let download = ModelNeeds(storage: 27 * gigabyte / 10, memory: 31 * gigabyte / 10)
+    private static let download = ModelNeeds.file(storage: 33 * gigabyte / 10, memory: 36 * gigabyte / 10)
 
-    private static func room(storage: Int64?, memory: Int64? = 5 * gigabyte) -> ReadinessState {
-        RoomCheck.state(model: download, room: PhoneRoom(freeStorage: storage, freeMemory: memory))
+    private static func room(storage: Int64?, memory: Int64? = 64 * gigabyte / 10, for model: ModelNeeds = download) -> ReadinessState {
+        RoomCheck.state(model: model, room: PhoneRoom(freeStorage: storage, memoryLimit: memory))
     }
 
     /// Every state each check can show, the first one with nothing to do.
     public static let states: [ReadinessCheckID: [ReadinessState]] = [
         .runner: [.ready, .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .failing(""), .unknown].map(RunnerCheck.state),
         .room: [
-            room(storage: 41 * gigabyte), room(storage: 3 * gigabyte), room(storage: nil), room(storage: 41 * gigabyte, memory: 2 * gigabyte),
-            RoomCheck.state(model: ModelNeeds(storage: 0, memory: nil), room: PhoneRoom(freeStorage: nil, freeMemory: nil)),
-            RoomCheck.state(model: nil, room: PhoneRoom(freeStorage: nil, freeMemory: nil)),
+            room(storage: 41 * gigabyte), room(storage: 3 * gigabyte), room(storage: nil), room(storage: 41 * gigabyte, memory: 35 * gigabyte / 10),
+            room(storage: nil, for: .file(storage: 0, memory: 0)), room(storage: nil, for: .elsewhere), room(storage: nil, for: .partOfIOS),
         ],
-        .model: [
-            ModelReadiness.ready, .none, .downloading(progress: 0.42), .paused(progress: 0.42), .verifying(progress: 0.8), .damaged, .loading,
-            .noEngine, .connectedAnswers, .connectedSilent, .connectedNotTried, .downloading(progress: nil), .paused(progress: nil),
-        ].map(ModelCheck.state),
+        .model: ([
+            .ready, .none, .downloading(progress: 0.42), .paused(progress: 0.42), .notChosen, .waitsForWiFi(progress: 0.42),
+            .waitsForNetwork(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedNotTried,
+            .apple(.available), .apple(.notSupported), .apple(.switchedOff), .apple(.notReady), .apple(.other),
+        ] as [ModelReadiness]).map(ModelCheck.state),
         .installation: [6, 2, 1, 0, -1].map(installation) + [Installation.state(end: nil, now: date(day: 1, hour: 0), calendar: .current)],
         .notifications: [NotificationAccess.allowed, .notDetermined, .denied, .unknown].map(NotificationsCheck.state),
         .background: BackgroundReadiness.allCases.map(BackgroundCheck.state),
@@ -59,7 +59,7 @@ public enum SetupFixture {
     public static func checks(_ name: String) -> [any ReadinessCheck] {
         // The texts come from the real checks; what they would read is never asked for.
         let real: [any ReadinessCheck] = [
-            RunnerCheck(read: { .unknown }, start: {}), RoomCheck(model: { nil }, room: { PhoneRoom(freeStorage: nil, freeMemory: nil) }),
+            RunnerCheck(read: { .unknown }, start: {}), RoomCheck(model: { .elsewhere }, room: { PhoneRoom(freeStorage: nil, memoryLimit: nil) }),
             ModelCheck(read: { .none }, start: {}), InstallationCheck(end: { nil }), NotificationsCheck(read: { .unknown }, ask: {}),
             BackgroundCheck(read: { .notBuiltIn }), VoiceCheck(read: { .notAsked }, ask: {}), LocalNetworkCheck(read: { .notUsed }),
             AwayCheck(explained: { false }),
