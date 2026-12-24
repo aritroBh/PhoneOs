@@ -71,7 +71,7 @@ struct SetupCheckRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            HStack(alignment: .top, spacing: Theme.gap) {
+            AdaptiveStack(alignment: .top) {
                 SetupStateIcon(state: row.state)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.title.text)
@@ -85,7 +85,7 @@ struct SetupCheckRow: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(row.spoken.text)

@@ -79,7 +79,6 @@ extension AppModel {
             InstallationCheck(end: { AppModel.installationEnd }),
             NotificationsCheck(read: { await NotificationPermission.current() },
                                ask: { [weak self] in await self?.askForNotifications() }),
-            // [background] check
             BackgroundCheck(read: { PhoneReadings.background() }),
             VoiceCheck(read: { VoiceAdapters.readiness() }, ask: { _ = await VoiceAdapters.authorize() }),
             LocalNetworkCheck(read: { [weak self] in await self?.localNetwork() ?? .notUsed }),
@@ -122,6 +121,9 @@ extension AppModel {
 
     /// What a task lacks, looked at before every start, whoever asked for it (`TaskCenter`).
     func missingBeforeStart(_ origin: TaskOrigin) async -> ReadinessBlock? {
+        // The owner may leave Jarvis right after Start: it goes on looking, and then begins.
+        background.keepAlive.set(.look, true)
+        defer { background.keepAlive.set(.look, false) }
         if let block = await setup.list.block(for: .task) { return block }
         // The first task: iOS's question about notifications is answered before the task begins,
         // so it never lies over the screen that Jarvis reads. Only after a touch on this phone;
@@ -178,4 +180,9 @@ extension AppModel {
         guard !launch.playground else { return }
         await InstallationReminders.plan(Installation.reminders(end: Self.installationEnd, now: Date(), calendar: .current))
     }
+}
+
+private extension KeepAlive.Reason {
+    /// Jarvis looks at what a task needs before it begins.
+    static let look = KeepAlive.Reason("look")
 }

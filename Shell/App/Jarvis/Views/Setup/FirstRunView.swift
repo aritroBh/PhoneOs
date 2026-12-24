@@ -1,4 +1,3 @@
-import Accessibility
 import SwiftUI
 import JarvisKit
 
@@ -7,6 +6,7 @@ import JarvisKit
 /// on the same page again (`SetupProgress`).
 struct FirstRunView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var step: SetupProgress.Step { model.setup.progress.step }
     private var page: FirstRunCopy.Page { FirstRunCopy.page(step) }
@@ -43,26 +43,34 @@ struct FirstRunView: View {
     }
 
     private var header: some View {
-        HStack(spacing: Theme.gap) {
-            if step != .welcome {
-                HeaderButton(icon: .back, label: "Back", identifier: "firstRun.back") { model.setup.back() }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: Theme.gap) {
+                if step != .welcome {
+                    HeaderButton(icon: .back, label: "Back", identifier: "firstRun.back") { model.setup.back() }
+                }
+                if !textSize.isAccessibilitySize { stepNumber.padding(.leading, step == .welcome ? 12 : 0) }
+                Spacer(minLength: 0)
+                Button("Later") { model.setup.leave() }
+                    .font(Theme.rowTitle)
+                    .foregroundStyle(Theme.textSoft)
+                    .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                    .contentShape(Rectangle())
+                    .accessibilityHint("Closes these pages. You can go on with them from Ask or from Setup.")
+                    .accessibilityIdentifier("firstRun.later")
             }
-            Text("Step \(step.number) of \(SetupProgress.Step.allCases.count)")
-                .font(Theme.meta.weight(.semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .accessibilityIdentifier("firstRun.step")
-            Spacer(minLength: 0)
-            Button("Later") { model.setup.leave() }
-                .font(Theme.rowTitle)
-                .foregroundStyle(Theme.textSoft)
-                .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
-                .contentShape(Rectangle())
-                .accessibilityHint("Closes these pages. You can go on with them from Ask or from Setup.")
-                .accessibilityIdentifier("firstRun.later")
+            // Large text: the step needs the whole width.
+            if textSize.isAccessibilitySize { stepNumber.padding(.leading, 12) }
         }
-        .padding(.leading, step == .welcome ? 20 : 8)
+        .padding(.leading, 8)
         .padding(.trailing, 16)
         .padding(.top, 8)
+    }
+
+    private var stepNumber: some View {
+        Text("Step \(step.number) of \(SetupProgress.Step.allCases.count)")
+            .font(Theme.meta.weight(.semibold))
+            .foregroundStyle(Theme.textSecondary)
+            .accessibilityIdentifier("firstRun.step")
     }
 }
 
@@ -86,7 +94,7 @@ private struct FirstRunList: View {
             SectionLabel(text: title.text)
             VStack(alignment: .leading, spacing: Theme.gap) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.gap) {
+                    AdaptiveStack(alignment: .firstTextBaseline) {
                         Image.decorative(icon, size: Theme.iconStandard).foregroundStyle(Theme.textSecondary)
                         Text(line.text)
                             .font(Theme.body)
@@ -260,11 +268,17 @@ private struct SetupScreens: ViewModifier {
                     .preferredColorScheme(.dark)
             }
             .setupPages(active: !model.setup.isFirstRunOpen && !model.showingRun && !model.showingWorkflowRun)
+            // A control or the Lock Screen widget opened Ask: nothing of the setup stays over it.
+            // `initial`: it may have started Jarvis, before this view was there.
+            .onChange(of: model.askOpenings, initial: true) { _, count in
+                guard count > 0 else { return }
+                model.setupPage = nil
+                if model.setup.isFirstRunOpen { model.setup.leave() }
+            }
             .onChange(of: model.setup.refusedStarts) { _, _ in
                 tab = .ask
                 guard let notice = model.setup.notice else { return }
-                let words = "\(notice.title.text). \(notice.sentence.text)"
-                AccessibilityNotification.Announcement(words).post()
+                announce("\(notice.title.text). \(notice.sentence.text)")
             }
     }
 }

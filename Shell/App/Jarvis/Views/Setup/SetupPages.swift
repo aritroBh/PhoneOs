@@ -116,7 +116,7 @@ private struct SetupGuideStep: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.gap) {
+        AdaptiveStack(alignment: .firstTextBaseline) {
             Group {
                 if let number {
                     Text("\(number)").font(Theme.rowTitle).foregroundStyle(Theme.textSecondary)
@@ -124,7 +124,7 @@ private struct SetupGuideStep: View {
                     Image.decorative(.info, size: Theme.iconStandard).foregroundStyle(Theme.textSecondary)
                 }
             }
-            .frame(minWidth: Theme.iconDisplay)
+            .frame(minWidth: Theme.iconDisplay, alignment: .leading)
             VStack(alignment: .leading, spacing: 6) {
                 Text(step.text.text).font(Theme.body).foregroundStyle(Theme.textPrimary)
                 if let command = step.command {
@@ -141,7 +141,7 @@ private struct SetupGuideStep: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(Theme.gutter)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -157,13 +157,13 @@ struct SetupStateLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {
-            HStack(alignment: .center, spacing: Theme.gapSmall) {
+            AdaptiveStack(spacing: Theme.gapSmall) {
                 SetupStateIcon(state: row.state)
                 Text(row.state.sentence.text)
                     .font(Theme.body)
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if case .working(_, let progress?) = row.state { SetupProgressBar(progress: progress) }
         }

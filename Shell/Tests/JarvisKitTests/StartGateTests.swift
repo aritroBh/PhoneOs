@@ -135,6 +135,26 @@ struct StartGateTests {
         #expect(gate.asked.isEmpty)
     }
 
+    @Test("on the lock screen: a start that came to nothing shows no activity and keeps nothing awake")
+    func background() async throws {
+        let gate = StartGate(Self.runnerMissing)
+        let h = BackgroundHarness("gate-background", rules: .init(approve: [.firstUse, .systemSetting]), gate: gate)
+        defer { h.cleanUp() }
+        _ = try await value(of: h.app.center.start("Turn off Wi-Fi").get(), "the refused start")
+        let evening = try h.app.library.save(WorkflowDraft(name: "Evening", trigger: TriggerDraft(), steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        _ = try await value(of: h.app.runner.start(id: evening.id).get(), "the refused workflow")
+        try await h.settle()
+        #expect(h.screen.now.starts == 0 && h.screen.now.history.isEmpty)
+        #expect(h.running.currentRun == nil)
+        #expect(h.phone.now.log.isEmpty, "it made a sound: \(h.phone.now.log)")
+        try await h.expectReleased("a refused start")
+
+        gate.block = nil
+        _ = try await value(of: h.app.center.start("Turn off Wi-Fi").get(), "the run")
+        try await h.settle()
+        #expect(h.screen.now.starts == 1)
+    }
+
     /// The words of a result go to a device that may see what Jarvis sees; any other one
     /// learns that the task failed, as for every result.
     @Test("a paired device is told the sentence; a start by the owner that came to nothing is not reported to it")

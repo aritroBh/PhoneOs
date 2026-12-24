@@ -120,12 +120,15 @@ enum GalleryScreens {
         .then("first-run-worked", pages: true, .tap("firstRun.tryIt"), .tap("confirm.approve"), .wait("run.status"), .tap("run.newTask"), .wait("firstRun.result")),
     ]
 
-    static let setupPages: [GalleryScreen] = [
+    static let setupNotices: [GalleryScreen] = [
         .start("ask-not-ready", with: setup("fresh"), .wait("ask.setup.text")),
         .then("ask-task-refused", .tap("ask.suggestion.0"), .waitText("ask.setup.text", contains: "did not start")),
         .start("ask-downloading", with: setup("downloading"), .wait("ask.setup.text")),
         .start("ask-ending", with: setup("ending"), .wait("ask.setup.text")),
         .then("setup-installation", pages: true, .tap("ask.setup.fix"), .wait("setup.guide.title")),
+    ]
+
+    static let setupPages: [GalleryScreen] = [
         .start("setup-ready", pages: true, .tab("Control"), .tap("control.setup"), .wait("setup.title")),
         .start("setup-missing", with: setup("states-1"), pages: true, .tab("Control"), .tap("control.setup"), .wait("setup.title")),
         .start("setup-runner", with: setup("states-1"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
@@ -135,6 +138,6 @@ enum GalleryScreens {
     ]
 
     /// Every list, in the order of the contact sheet.
-    static let all: [GalleryScreen] = firstRun + setupPages + ask + run + questions + skills + workflows + workflowEditor + apps + control + remote + controller
-        + activityAndAway
+    static let all: [GalleryScreen] = firstRun + setupNotices + setupPages + ask + run + questions + skills + workflows + workflowEditor + apps + control
+        + remote + controller + activityAndAway
 }
