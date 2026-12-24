@@ -274,7 +274,9 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// The Live Activity names the app Jarvis works in. Off by default: the lock screen is
     /// read by others. A value that cannot be decoded reads as off.
     public var liveActivityAppName: Bool
-    // [native tools] fields
+    /// Which groups of native tools are on and which Shortcuts Jarvis may run ("Connections").
+    /// Nothing is on by default; what cannot be decoded reads as off.
+    public var connections: ConnectionSettings
     // [setup] fields
     // [voice background] fields
     /// Voice: listen for "Hey Jarvis" while Jarvis is in front. Off by default; push to talk
@@ -316,7 +318,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         onDeviceModel: String? = nil,
         liveActivity: Bool = true,
         liveActivityAppName: Bool = false,
-        // [native tools] parameters
+        connections: ConnectionSettings = ConnectionSettings(),
         // [setup] parameters
         // [voice background] parameters
         voiceWakeWord: Bool = false,
@@ -325,7 +327,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         self.onDeviceModel = onDeviceModel
         self.liveActivity = liveActivity
         self.liveActivityAppName = liveActivityAppName
-        // [native tools] values
+        self.connections = connections
         // [setup] values
         // [voice background] values
         self.voiceWakeWord = voiceWakeWord
@@ -376,7 +378,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case onDeviceModel = "on_device_model"
         case liveActivity = "live_activity"
         case liveActivityAppName = "live_activity_app_name"
-        // [native tools] keys
+        case connections
         // [setup] keys
         // [voice background] keys
         case voiceWakeWord = "voice_wake_word"
@@ -430,7 +432,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         onDeviceModel = (try? c.decodeIfPresent(String.self, forKey: .onDeviceModel)) ?? d.onDeviceModel
         liveActivity = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivity)) ?? d.liveActivity
         liveActivityAppName = (try? c.decodeIfPresent(Bool.self, forKey: .liveActivityAppName)) ?? d.liveActivityAppName
-        // [native tools] decoding
+        connections = (try? c.decodeIfPresent(ConnectionSettings.self, forKey: .connections)) ?? d.connections
         // [setup] decoding
         // [voice background] decoding
         // Voice: a value that cannot be used reads as the default, which listens and says
