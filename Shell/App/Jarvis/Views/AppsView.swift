@@ -103,7 +103,7 @@ struct AppsView: View {
     }
 
     private var modelDetail: String {
-        model.launch.playground ? "Scripted demo model" : model.modelScreen.chosenName
+        model.launch.playground ? "Scripted demo model" : model.chosenModelName
     }
 
     private var endpoints: some View {

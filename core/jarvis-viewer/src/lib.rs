@@ -7,6 +7,8 @@
 //!
 //! - [`reducer`]: the driver's updates (core types: `Effect`, `Event`, `Progress`, the
 //!   prompt text, run start and end) → [`ViewerTimeline`], with the privacy rules.
+//! - `shown`: how much of an observed screen the view takes (no more than the model is
+//!   shown) and which control a touch lands on (the core's own hit test).
 //! - [`privacy`]: what may be shown of labels, typed text and links; calls
 //!   `jarvis_safety` directly.
 //! - [`wire`]: the timeline types and their versioned JSON wire format, streamed to a
@@ -43,6 +45,7 @@ pub mod prompt;
 pub mod reducer;
 pub mod replay;
 pub mod scene;
+mod shown;
 pub mod wire;
 
 pub use approval::{ApprovalMark, ApprovalTarget, UNMARKED_CAPTION};

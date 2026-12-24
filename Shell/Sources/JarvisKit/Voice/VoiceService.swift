@@ -391,9 +391,9 @@ public final class VoiceService {
             report(session, Self.taskEnd(outcome.outcome))
         case .sessionRefused(let session, _):
             // Only voice's own request waits for this answer; it was never said to have
-            // started. What is missing stands on the phone.
+            // started. What is missing stands on the phone, and that is what is said.
             guard session.voiceRequest != nil else { return }
-            report(session, .startRefused(busy: false))
+            report(session, .notReady)
         case .workflowRefused:
             break
         case .workflowStarted:
@@ -412,7 +412,7 @@ public final class VoiceService {
     private func report(_ session: TaskCenter.Session, _ event: VoiceTaskEvent) {
         let token = session.voiceRequest.flatMap { tokens[$0] }
         switch event {
-        case .finishedOk, .failed, .stopped, .startRefused:
+        case .finishedOk, .failed, .stopped, .startRefused, .notReady:
             if let id = session.voiceRequest { tokens[id] = nil }
         default:
             break

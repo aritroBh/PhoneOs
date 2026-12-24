@@ -147,11 +147,22 @@ final class SetupUITests: QATestCase {
     // MARK: - Every state (F1)
 
     /// The Setup page in every state each check can have: what VoiceOver reads for each line, and
-    /// a button exactly where the owner can do something.
+    /// a button exactly where the owner can do something. In two halves, because every column is
+    /// a launch of its own (about 10 s, on a slow machine twice that).
     @MainActor
-    func testEveryStateOfEveryCheck() async throws {
-        executionTimeAllowance = 480 // one launch per column, about 10 s each on a slow machine
-        for column in 0..<SetupFixture.columns {
+    func testEveryStateOfEveryCheckFirstHalf() async throws {
+        try await checkColumns(0..<SetupFixture.columns / 2)
+    }
+
+    @MainActor
+    func testEveryStateOfEveryCheckSecondHalf() async throws {
+        try await checkColumns(SetupFixture.columns / 2..<SetupFixture.columns)
+    }
+
+    @MainActor
+    private func checkColumns(_ columns: Range<Int>) async throws {
+        executionTimeAllowance = 480
+        for column in columns {
             let name = "\(SetupFixture.columnPrefix)\(column)"
             let app = launch(name)
             openTab("Control", in: app)
@@ -210,7 +221,8 @@ final class SetupUITests: QATestCase {
         expect("ask.setup.text", says: "Your task did not start. Two things are missing: the runner and a model.", in: app)
         XCTAssertFalse(app.staticTexts["run.title"].exists, "the run view came up")
         XCTAssertFalse(app.buttons["confirm.approve"].exists, "something was asked")
-        XCTAssertEqual(composer.value as? String, "Turn off Wi-Fi", "the owner has to type it again")
+        let back = expectation(for: NSPredicate(format: "value == %@", "Turn off Wi-Fi"), evaluatedWith: composer)
+        XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 10), .completed, "the owner has to type it again: \(composer.value ?? "")")
         // Nothing of it is in the history either.
         app.buttons["ask.history"].tap()
         require(app.staticTexts["activity.empty"], "an empty Activity", in: app)
@@ -221,6 +233,22 @@ final class SetupUITests: QATestCase {
         require(app.staticTexts["setup.title"], "the Setup page", in: app)
         reach("setup.fix.runner", in: app)
         expect("setup.guide.title", says: SetupGuide.runner.title.text, in: app)
+    }
+
+    /// At the largest text size a suggested task is far below the card: a start that came to
+    /// nothing brings the reason back into view.
+    @MainActor
+    func testTheReasonComesIntoViewAtTheLargestText() {
+        let app = launch(SetupFixture.fresh, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        reach("ask.suggestion.1", in: app)
+        expect("ask.setup.text", says: "Your task did not start", in: app)
+        let window = app.windows.firstMatch.frame
+        let card = element("ask.setup.text", in: app)
+        let deadline = Date().addingTimeInterval(10)
+        while !(card.frame.minY > window.minY && card.frame.minY < window.midY), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(card.frame.minY > window.minY && card.frame.minY < window.midY, "the reason is at \(card.frame), the screen is \(window)")
     }
 
     /// One thing missing: its own sentence. (A download has nothing to tap but the page.)

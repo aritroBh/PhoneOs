@@ -117,7 +117,15 @@ private struct ConnectionCard: View {
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let notice = model.connectionNotice(group) { NoticeLine(group: group, notice: notice) }
+            if let notice = model.connectionNotice(group) {
+                NoticeLine(group: group, notice: notice)
+            } else if let permission = model.connections.permissions[group] {
+                Text(isAsking ? "iOS is asking you." : permission.words)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("connections.\(group.rawValue).permission")
+            }
             if group == .alarms, !model.connections.alarms.isEmpty { AlarmList() }
         }
         .padding(.horizontal, Theme.gutter)
@@ -178,13 +186,16 @@ private struct AlarmList: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("connections.alarm.\(index)")
                 } trailing: {
-                    Button("Cancel") { model.cancelAlarm(alarm.id) }
-                        .font(Theme.meta.weight(.semibold))
-                        .foregroundStyle(Theme.errorText)
-                        .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
-                        .contentShape(Rectangle())
-                        .accessibilityLabel("Cancel \(title(alarm))")
-                        .accessibilityIdentifier("connections.alarm.\(index).cancel")
+                    Button { model.cancelAlarm(alarm.id) } label: {
+                        Text("Cancel")
+                            .font(Theme.meta.weight(.semibold))
+                            .foregroundStyle(Theme.errorText)
+                            .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cancel \(title(alarm))")
+                    .accessibilityIdentifier("connections.alarm.\(index).cancel")
                 }
                 .padding(.vertical, 4)
             }

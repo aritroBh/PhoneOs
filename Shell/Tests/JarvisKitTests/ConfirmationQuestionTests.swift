@@ -83,6 +83,40 @@ struct ConfirmationQuestionTests {
         #expect(ConfirmationQuestion(request).lines.map(\.text) == ["Pay"])
     }
 
+    /// VIEW-7: a model server that does not hold the model to the schema lets a reply name an
+    /// element its action does not use; the core ignores it, and so must the sheet.
+    @Test("the sheet names a control only when the question is about that control")
+    func askedElement() {
+        var live = LiveRun()
+        live.sight = [.init(index: 2, role: "Button", label: "Show on the map"), .init(index: 3, role: "TextField", label: "", placeholder: "Search"),
+                      .init(index: 4, role: "Image", label: "")]
+        func asked(_ reply: String, about element: UInt32?) -> String? {
+            live.apply(.reply(reply))
+            let target = ConfirmTarget(element: element, node: nil, frame: nil, point: nil, digest: "")
+            return live.askedElement(for: ConfirmRequest(category: .firstUse, summary: "x", app: "a", phoneOnly: false, rows: [],
+                                                         stage: .whole, verb: .other, target: target))
+        }
+        #expect(asked(#"{"action":"open_app","app":"Maps","element":2}"#, about: nil) == nil)
+        #expect(asked(#"{"action":"open_url","url":"https://example.com","element":2}"#, about: nil) == nil)
+        #expect(asked(#"{"action":"tap","element":2}"#, about: 2) == "Button \u{201C}Show on the map\u{201D}")
+        #expect(asked(#"{"action":"type","element":3,"text":"x"}"#, about: 3) == "TextField \u{201C}Search\u{201D}")
+        #expect(asked(#"{"action":"tap","element":4}"#, about: 4) == "Image")
+        // A question about another control than the one the reply named (a learned step asks
+        // with the numbers of a screen the model was not shown).
+        #expect(asked(#"{"action":"tap","element":2}"#, about: 3) == nil)
+        // VIEW-13: nor is the step or the list marked with the element such a reply names.
+        live.apply(.reply(#"{"action":"open_app","app":"Maps","element":2}"#))
+        #expect(live.chosen == nil && live.chosenVerb == "open_app")
+        live.apply(.update(.effect(.act(command: .launchApp(bundleId: "com.apple.Maps")), number: 1)))
+        #expect(live.steps.last?.label.contains("Show on the map") == false, "\(live.steps)")
+        for verb in ["tap", "long_press", "type", "clear", "scroll", "swipe"] {
+            live.apply(.reply(#"{"action":"\#(verb)","element":2}"#))
+            #expect(live.chosen == 2, "\(verb)")
+        }
+        // No target at all: a request built from words alone.
+        #expect(live.askedElement(for: ConfirmRequest(category: .delete, summary: "Delete 3 photos", app: "x")) == nil)
+    }
+
     @Test("the real core's questions reach the gate with their rows, stage, kind and target")
     func realCoreRows() async throws {
         let h = Harness()

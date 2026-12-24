@@ -6,7 +6,15 @@ import JarvisCore
 // mapping of the frame's scene. Everything else the view draws comes in view points.
 // Platform-free (no CoreGraphics) and total: NaN, infinity and empty rectangles give `nil`.
 
-extension CoreLiveScene {
+/// Where a screen lies in the view. The same for every frame of an animation over it, so what is
+/// drawn with nothing else (the outline of the screen) need not be drawn again.
+public struct ScreenPlacement: Sendable, Equatable {
+    /// The screen's size in points.
+    public var screenSize: Size
+    /// View points per screen point, and where the screen's corner is in the view.
+    public var scale: Double
+    public var origin: Point
+
     /// `frame` (screen points) in view points, clipped to the screen first; `nil` when
     /// nothing of it is on the screen.
     public func viewRect(_ frame: Rect) -> Rect? {
@@ -19,4 +27,11 @@ extension CoreLiveScene {
         return Rect(x: origin.x + left * scale, y: origin.y + top * scale,
                     width: (right - left) * scale, height: (bottom - top) * scale)
     }
+}
+
+extension CoreLiveScene {
+    public var placement: ScreenPlacement { ScreenPlacement(screenSize: screenSize, scale: scale, origin: origin) }
+
+    /// `frame` in view points (`ScreenPlacement.viewRect(_:)`).
+    public func viewRect(_ frame: Rect) -> Rect? { placement.viewRect(frame) }
 }

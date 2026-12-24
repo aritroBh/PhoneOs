@@ -117,14 +117,11 @@ struct RunView: View {
                     Button("New task") { model.dismissRun() }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("run.newTask")
-                    Button("Run again") {
-                        let task = live.task
-                        let skill = model.lastSkill
-                        model.dismissRun()
-                        model.runAgain(task, skill: skill)
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("run.runAgain")
+                    Button("Run again") { model.runAgain(live.task, skill: model.lastSkill) }
+                        .buttonStyle(PrimaryButtonStyle())
+                        // Pressed already: Jarvis looks whether everything is there.
+                        .disabled(model.isRunning)
+                        .accessibilityIdentifier("run.runAgain")
                 }
             }
         }

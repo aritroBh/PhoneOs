@@ -62,6 +62,9 @@ public struct SetupGuide: Sendable, Equatable {
                      note: "A restart usually removes the developer files that the runner needs; the Mac puts them back."),
                 Step("On the Mac, in the folder of Jarvis, run this command.", command: "Shell/scripts/install-on-iphone.sh --start"),
             ]),
+            Part("If iOS says that it is no longer available", steps: [
+                Step("Renew Jarvis and the runner.", note: "The seven days of the installation are over. The line Installation in Setup shows how."),
+            ]),
             Part("While the runner works", ordered: false, steps: [
                 Step("iOS shows “Automation Running” on the screen."),
                 Step("Holding both volume buttons stops the runner at any time."),
@@ -99,6 +102,12 @@ public struct SetupGuide: Sendable, Equatable {
             Part("If Jarvis and the runner are from different versions", steps: [
                 Step("Connect this iPhone to the Mac and unlock it."),
                 Step("On the Mac, in the folder of Jarvis, run this command.", command: "Shell/scripts/install-on-iphone.sh"),
+            ]),
+            Part("With another Apple ID", steps: [
+                Step("First make a backup in this Jarvis: tap Control, then Backup.", note: BackupText.beforeNewAccount),
+                Step("Save the file in Files or on a computer."),
+                Step("Install Jarvis and the runner with the new Apple ID."),
+                Step("In the new Jarvis tap Control, Backup, Restore a backup, and choose the file."),
             ]),
             Part("What is different on this iPhone since you installed Jarvis", ordered: false, steps: [
                 Step("Developer Mode is on.",

@@ -58,10 +58,96 @@ private let standardReplies: [String: LoopCtrlStub.Reply] = [
         "format": "jpeg", "encoding": "base64", "data": .string(jpegBytes.base64EncodedString()),
         "pixel_width": 786, "pixel_height": 1704, "point_width": 393, "point_height": 852, "scale": 2,
     ]) },
+    "reset": { _ in ok(["message": "reset"]) },
 ]
 
 private func replies(_ overrides: [String: LoopCtrlStub.Reply]) -> [String: LoopCtrlStub.Reply] {
     standardReplies.merging(overrides) { _, new in new }
+}
+
+/// A phone that can be turned, behind a runner that does what LoopCtrl's source does (read, not
+/// run): it keeps the screen's size from its first look until `reset`, and `visible_only` leaves
+/// out what lies outside that size. `page_source` with `bundle_id` reads that app only.
+private final class TurnedPhone: Sendable {
+    struct Element: Sendable {
+        var line: String
+        var x, y: Double
+        init(_ line: String, _ x: Double, _ y: Double, _ width: Double, _ height: Double) {
+            self.line = "  \(line), {{\(x), \(y)}, {\(width), \(height)}}"
+            (self.x, self.y) = (x, y)
+        }
+    }
+
+    static let portrait = Size(width: 402, height: 874)
+    static let landscape = Size(width: 874, height: 402)
+
+    let turned: Mutex<Bool>
+    let page: Mutex<[Element]>
+    let front = Mutex("com.example.shop")
+    /// Runs when the runner has answered `device_info`.
+    let afterInfo = Mutex<(@Sendable () -> Void)?>(nil)
+    /// Whether the tree's first line says how large the app is.
+    let saysSize = Mutex(true)
+    private let kept = Mutex<Size?>(nil)
+
+    init(turned: Bool = false, _ page: [Element]) {
+        self.turned = Mutex(turned)
+        self.page = Mutex(page)
+    }
+
+    var size: Size { turned.withLock { $0 } ? Self.landscape : Self.portrait }
+
+    /// The size LoopCtrl would cut with now.
+    private func cutSize() -> Size {
+        kept.withLock { k in
+            let size = k ?? self.size
+            k = size
+            return size
+        }
+    }
+
+    func source(of app: String?) -> LoopCtrlStub.Reply {
+        { [self] params in
+            let front = front.withLock { $0 }
+            if let asked = params["bundle_id"]?.stringValue, asked != front {
+                return rpcError(-32000, "\(asked) is not in front")
+            }
+            let cut = cutSize()
+            let elements = page.withLock { $0 }.filter { $0.x < cut.width && $0.y < cut.height }.map(\.line)
+            let first = saysSize.withLock { $0 } ? "Application, label: 'Shop', {{0, 0}, {\(size.width), \(size.height)}}" : "Other, {{0, 0}, {0, 0}}"
+            return ok(["format": "text", "source": .string(([first] + elements).joined(separator: "\n")), "keyboard": ["visible": false]])
+        }
+    }
+
+    func replies(tap: @escaping @Sendable () -> Void = {}) -> [String: LoopCtrlStub.Reply] {
+        [
+            "device_info": { [self] _ in
+                defer { afterInfo.withLock { $0 }?() }
+                return ok(["system": ["foreground_app": .string(front.withLock { $0 }), "screen_locked": false],
+                           "orientation": .string(turned.withLock { $0 } ? "landscape_left" : "portrait")])
+            },
+            "page_source": source(of: nil),
+            "reset": { [self] _ in
+                kept.withLock { $0 = nil }
+                return ok(["message": "reset"])
+            },
+            "screenshot": { [self] _ in ok([
+                "format": "jpeg", "data": .string(jpegBytes.base64EncodedString()), "scale": 3,
+                "pixel_width": .number(size.width * 3), "pixel_height": .number(size.height * 3),
+                "point_width": .number(size.width), "point_height": .number(size.height),
+            ]) },
+            "tap": { _ in
+                tap()
+                return ok(["message": "tapped"])
+            },
+        ]
+    }
+
+    static let cart = [Element("Button, label: 'Checkout'", 100, 700, 200, 50)]
+    static let checkout = [
+        Element("StaticText, label: 'Checkout'", 390, 12, 94, 20), Element("Button, label: 'Place order'", 60, 180, 220, 50),
+        Element("StaticText, label: 'Total $512.40'", 600, 190, 180, 30),
+    ]
 }
 
 /// One command and the request it must become.
@@ -74,7 +160,10 @@ struct CommandCase: Sendable, CustomTestStringConvertible {
 
 @Suite("LoopCtrlRunner against a stub JSON-RPC server", .timeLimit(.minutes(1)))
 struct LoopCtrlRunnerTests {
-    @Test("snapshot: page_source + device_info, screen size learned once from a screenshot")
+    /// Before: the size came from a screenshot at the first look and stayed for the run, so a
+    /// phone that was turned had half its screen cut off (review TAP-5). It is the size of the
+    /// app in the tree's first line now, and no screenshot is needed for it.
+    @Test("snapshot: device_info + page_source of that app, the screen's size from the tree")
     func snapshotShape() async throws {
         let stub = try LoopCtrlStub(standardReplies)
         let runner = stub.runner { $0.appNames = [settingsBundle: "Settings"] }
@@ -87,21 +176,23 @@ struct LoopCtrlRunnerTests {
         #expect(first.keyboardVisible == false)
         #expect(first.orientation == .portrait)
         #expect(first.screenshot == nil)
-        #expect(first.notes.contains { $0.contains("learned from a screenshot") })
-        #expect(try stub.methods() == ["device_info", "page_source", "screenshot"])
+        #expect(first.notes.isEmpty)
+        // `reset`: a runner that has served for days may keep a size from before the phone was turned.
+        #expect(try stub.methods() == ["device_info", "reset", "page_source"])
 
         let second = try await runner.snapshot(includeScreenshot: false)
         #expect(second.notes.isEmpty)
-        #expect(try stub.methods() == ["device_info", "page_source", "screenshot", "device_info", "page_source"])
+        #expect(try stub.methods() == ["device_info", "reset", "page_source", "device_info", "page_source"])
 
-        let request = try #require(stub.server.requests.dropFirst().first, "the page_source request")
+        let request = try #require(stub.server.requests.dropFirst(2).first, "the page_source request")
         #expect(request.method == "POST")
         #expect(request.path == "/rpc")
         #expect(request.headers["content-type"] == "application/json")
         let body = try request.json()
         #expect(body["jsonrpc"] == "2.0")
         #expect(body["id"]?.numberValue != nil)
-        #expect(body["params"] == ["visible_only": true, "max_children": 50])
+        // The app by its id: read by "whatever is in front" the tree could be another app's (TAP-9).
+        #expect(body["params"] == ["visible_only": true, "max_children": 50, "bundle_id": .string(settingsBundle)])
         let ids = try stub.bodies().compactMap { $0["id"]?.numberValue }
         #expect(Set(ids).count == ids.count, "request ids are unique")
     }
@@ -116,15 +207,134 @@ struct LoopCtrlRunnerTests {
         #expect(shot.pixelWidth == 786 && shot.pixelHeight == 1704)
         #expect(shot.scale == 2)
         #expect(observation.screenSize == Size(width: 393, height: 852))
-        #expect(try stub.methods() == ["device_info", "page_source", "screenshot"])
+        #expect(try stub.methods() == ["device_info", "reset", "page_source", "screenshot"])
     }
 
-    @Test("a configured screen size needs no screenshot")
+    /// Before: a configured size was used whatever the tree said, which is wrong on a turned
+    /// phone. It stands in for the tree now, not over it.
+    @Test("a configured screen size is used, without a screenshot, when the tree does not say one")
     func configuredSize() async throws {
-        let stub = try LoopCtrlStub(standardReplies)
+        let tree = "Window, {{0, 0}, {440, 956}}\n  Button, label: 'OK', {{10, 10}, {60, 40}}"
+        let stub = try LoopCtrlStub(replies(["page_source": { _ in ok(["format": "text", "source": .string(tree), "keyboard": ["visible": false]]) }]))
         let observation = try await stub.runner { $0.screenSize = Size(width: 440, height: 956) }.snapshot(includeScreenshot: false)
         #expect(observation.screenSize == Size(width: 440, height: 956))
-        #expect(try stub.methods() == ["device_info", "page_source"])
+        #expect(try stub.methods() == ["device_info", "reset", "page_source"])
+
+        let said = try LoopCtrlStub(standardReplies)
+        #expect(try await said.runner { $0.screenSize = Size(width: 440, height: 956) }.snapshot(includeScreenshot: false).screenSize
+            == Size(width: 393, height: 852))
+    }
+
+    @Test("a phone that is turned: the size and the whole tree follow, there and back")
+    func turned() async throws {
+        let phone = TurnedPhone(TurnedPhone.checkout)
+        let stub = try LoopCtrlStub(phone.replies())
+        let runner = stub.runner()
+        let upright = try await runner.snapshot(includeScreenshot: false)
+        #expect(upright.screenSize == TurnedPhone.portrait)
+        #expect(!upright.source!.contains("$512.40"), "at x = 600 it is not on an upright screen")
+
+        phone.turned.withLock { $0 = true }
+        for _ in 1...2 {
+            let sideways = try await runner.snapshot(includeScreenshot: false)
+            #expect(sideways.screenSize == TurnedPhone.landscape)
+            #expect(sideways.source!.contains("$512.40"), "the right half was cut off: \(sideways.source!)")
+        }
+        // Read twice only in the look that found it turned.
+        #expect(try stub.methods().filter { $0 == "page_source" }.count == 4)
+
+        phone.turned.withLock { $0 = false }
+        #expect(try await runner.snapshot(includeScreenshot: false).screenSize == TurnedPhone.portrait)
+    }
+
+    @Test("a runner that kept the size from before this run is told to forget it at the first look")
+    func staleSizeFromBefore() async throws {
+        let phone = TurnedPhone(TurnedPhone.checkout)
+        let stub = try LoopCtrlStub(phone.replies())
+        _ = try await stub.runner().snapshot(includeScreenshot: false) // another run, upright
+        phone.turned.withLock { $0 = true }
+        let observation = try await stub.runner().snapshot(includeScreenshot: false)
+        #expect(observation.source!.contains("$512.40"))
+    }
+
+    @Test("a picture for the Live view between two looks does not hide that the phone was turned")
+    func turnedUnderTheLiveView() async throws {
+        let phone = TurnedPhone(TurnedPhone.checkout)
+        let stub = try LoopCtrlStub(phone.replies())
+        let runner = stub.runner()
+        _ = try await runner.snapshot(includeScreenshot: false)
+        phone.turned.withLock { $0 = true }
+        _ = try await runner.viewerScreenshot()
+        #expect(try await runner.snapshot(includeScreenshot: false).source!.contains("$512.40"))
+    }
+
+    @Test("a tree that does not say its size: a screenshot says it, at every look")
+    func sizeFromScreenshot() async throws {
+        let phone = TurnedPhone(TurnedPhone.checkout)
+        phone.saysSize.withLock { $0 = false }
+        let stub = try LoopCtrlStub(phone.replies())
+        let runner = stub.runner()
+        let upright = try await runner.snapshot(includeScreenshot: false)
+        #expect(upright.screenSize == TurnedPhone.portrait)
+        #expect(upright.screenshot == nil, "nobody asked for a picture")
+        #expect(upright.notes.contains { $0.contains("taken from a screenshot") })
+        phone.turned.withLock { $0 = true }
+        let sideways = try await runner.snapshot(includeScreenshot: false)
+        #expect(sideways.screenSize == TurnedPhone.landscape && sideways.source!.contains("$512.40"))
+    }
+
+    @Test("a runner that cannot forget its size gives no look: half a screen is never taken for a whole one")
+    func cannotForget() async throws {
+        var answers = TurnedPhone(TurnedPhone.checkout).replies()
+        answers["reset"] = nil
+        let stub = try LoopCtrlStub(answers)
+        let runner = stub.runner()
+        await #expect(throws: LoopCtrlError.rpcError(method: "reset", code: -32601, message: "unknown method reset")) {
+            _ = try await runner.snapshot(includeScreenshot: false)
+        }
+    }
+
+    @Test("an app that comes to the front in the middle of a look is not read under the name of the one before")
+    func appChangesInALook() async throws {
+        let phone = TurnedPhone(TurnedPhone.cart)
+        let stub = try LoopCtrlStub(phone.replies())
+        let runner = stub.runner()
+        phone.afterInfo.withLock { $0 = { phone.front.withLock { $0 = "com.example.bank" } } }
+        await #expect(throws: LoopCtrlError.rpcError(method: "page_source", code: -32000, message: "com.example.shop is not in front")) {
+            _ = try await runner.snapshot(includeScreenshot: false)
+        }
+        #expect(try await runner.snapshot(includeScreenshot: false).appBundleId == "com.example.bank")
+    }
+
+    @Test("an order on a turned phone is asked with its amount")
+    func turnedCheckout() async throws {
+        let phone = TurnedPhone(TurnedPhone.cart)
+        let stub = try LoopCtrlStub(phone.replies(tap: {
+            // The checkout opens, and the owner turns the phone to read it. Then the order is made.
+            let ordered = phone.turned.withLock { t in
+                defer { t = true }
+                return t
+            }
+            phone.page.withLock { $0 = ordered ? [] : TurnedPhone.checkout }
+        }))
+        let model = FakeModel { request, _ in
+            if let order = elementIndex(request.user, role: "Button", label: "Place order") { return tapJSON(order) }
+            if let checkout = elementIndex(request.user, role: "Button", label: "Checkout") { return tapJSON(checkout) }
+            return #"{"thought":"nothing to tap","action":"fail","reason":"no button"}"#
+        }
+        let gate = FakeGate()
+        let config = try SessionConfigBuilder.make(capabilities: model.capabilities, knownApps: [AppInfo(bundleId: "com.example.shop", name: "Shop")],
+                                                   adjustPolicy: { $0.firstUseApproval = false })
+        let driver = try SessionDriver(
+            config: config, task: TaskSpec(id: "t", text: "Order what is in my cart"), memoryJSON: "",
+            dependencies: DriverDependencies(runner: stub.runner(), model: model, tools: ToolRegistry(), human: gate, memory: RecordingMemory(),
+                                             screenshots: ScreenshotStore()),
+            configuration: DriverConfiguration(observeRetryDelay: .milliseconds(10), lockWatchInterval: nil)
+        )
+        _ = await driver.run()
+        let order = try #require(gate.confirms.last { $0.summary.contains("Place order") }, "\(gate.confirms.map(\.summary))")
+        #expect(order.summary.contains("$512.40"), "\(order.summary)")
+        #expect(order.category == .payment)
     }
 
     @Test("lenient decoding: object foreground_app, missing keyboard and orientation become notes")

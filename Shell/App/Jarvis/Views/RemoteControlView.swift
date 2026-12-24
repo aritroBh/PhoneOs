@@ -403,6 +403,10 @@ private struct PairingSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var error: String?
+    /// The devices that were paired when the sheet opened, and whether one has waited for the
+    /// owner's Confirm since: they tell how the code came to its end.
+    @State private var before: Set<String> = []
+    @State private var waited = false
 
     var body: some View {
         SheetPage(detents: [.large]) {
@@ -420,7 +424,7 @@ private struct PairingSheet: View {
                         }
                     }
                 } else {
-                    ended(model.remoteDevices.isEmpty ? "This code has expired. Close this and tap Pair a device for a new one." : "Done. The code no longer works.")
+                    ended(RemotePairingEnd(before: before, now: model.remoteDevices, waited: waited).text)
                 }
             }
             if let error {
@@ -433,6 +437,10 @@ private struct PairingSheet: View {
             }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("remote.pair.cancel")
+        }
+        .onAppear { before = Set(model.remoteDevices.map(\.id)) }
+        .onChange(of: model.remotePending.isEmpty, initial: true) { _, none in
+            if !none { waited = true }
         }
     }
 
@@ -516,7 +524,7 @@ struct RemoteAuditView: View {
                     Text("Nothing yet.").font(Theme.body).foregroundStyle(Theme.textSecondary)
                         .accessibilityIdentifier("remote.audit.empty")
                 } else {
-                    VStack(spacing: 0) {
+                    LongList(count: model.remoteAudit.count) {
                         ForEach(Array(model.remoteAudit.enumerated()), id: \.element.id) { index, record in
                             if index > 0 { Divider().overlay(Theme.bezel) }
                             row(record).accessibilityIdentifier("remote.audit.row.\(index)")

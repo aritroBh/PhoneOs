@@ -36,7 +36,7 @@ use crate::error::JarvisError;
 use crate::guard::{guarded, panic_message};
 use crate::types::{
     ClientEvent, ClientMessage, ClientReceived, DeviceInfo, HubEffect, LocalEvent, PairingOffer,
-    PendingDevice, RemotePermissions, RiskCategory,
+    PendingDevice, RemoteHeartbeat, RemotePermissions, RemoteTaskProblem, RiskCategory,
 };
 
 /// Maps a store or credentials loading error without echoing any input (the input holds
@@ -250,6 +250,18 @@ impl JarvisRemoteHub {
                 .open_pairing(now_ms, &entropy)
                 .map_err(|e| hub_error(e, None))?;
             Ok(offer.into())
+        })
+    }
+
+    /// The mark for the phone's Bonjour announcement (one TXT entry): the devices paired with
+    /// this phone recognise it (`remotePhoneRecognised`) and find the phone again when its
+    /// address, port or name changed; nobody else learns anything from it, not even how many
+    /// devices are paired. Announce a new one whenever the listener starts and whenever a
+    /// device was paired or removed. `entropy` as for `openPairing`.
+    pub fn announcement(&self, entropy: Vec<u8>) -> Result<String, JarvisError> {
+        let entropy = Zeroizing::new(entropy);
+        self.with("announcement", |h| {
+            h.announcement(&entropy).map_err(|e| hub_error(e, None))
         })
     }
 
@@ -734,6 +746,47 @@ pub fn new_device_remote_permissions() -> Result<RemotePermissions, JarvisError>
     guarded("new_device_remote_permissions", || {
         Ok(r::RemotePermissions::NEW_DEVICE.into())
     })
+}
+
+/// Whether `mark`, found in a phone's Bonjour announcement, is that of the phone this device
+/// is paired with (`credentialsJson` from `ClientEvent.paired`). It only says which phone to
+/// dial: the connect handshake proves the phone. Unreadable credentials recognise nothing.
+#[uniffi::export]
+pub fn remote_phone_recognised(credentials_json: String, mark: String) -> bool {
+    let json = Zeroizing::new(credentials_json);
+    guarded("remote_phone_recognised", || {
+        Ok(r::ClientCredentials::from_json(&json).is_ok_and(|c| c.recognises(&mark)))
+    })
+    .unwrap_or(false)
+}
+
+/// Why the phone would refuse `text` as a task, or `nil` when it would take it (whether this
+/// device may start tasks is another question). Ask before sending: a refused text is still
+/// the owner's to shorten.
+#[uniffi::export]
+pub fn remote_task_problem(text: String) -> Result<Option<RemoteTaskProblem>, JarvisError> {
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    guarded("remote_task_problem", || {
+        Ok(match r::task_text(&text) {
+            Ok(_) => None,
+            Err(r::TaskTextProblem::Empty) => Some(RemoteTaskProblem::Empty),
+            Err(r::TaskTextProblem::TooLong { chars }) => Some(RemoteTaskProblem::TooLong {
+                characters: count(chars),
+                limit: count(r::MAX_TASK_TEXT_CHARS),
+            }),
+        })
+    })
+}
+
+/// How a device and the phone notice that the other side is gone.
+#[uniffi::export]
+pub fn remote_heartbeat() -> RemoteHeartbeat {
+    RemoteHeartbeat {
+        ping_interval_ms: r::PING_INTERVAL_MS,
+        max_unanswered_pings: r::MAX_UNANSWERED_PINGS,
+        answer_timeout_ms: r::ANSWER_TIMEOUT_MS,
+        phone_idle_timeout_ms: r::IDLE_TIMEOUT_MS,
+    }
 }
 
 /// The fewest entropy bytes the remote calls accept (32).

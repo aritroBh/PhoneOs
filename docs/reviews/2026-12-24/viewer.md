@@ -4,13 +4,13 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| VIEW-1 | medium | The Live view names and outlines a different control than the one Jarvis tapped (tab bars, menus and headers over a page) | reported |
-| VIEW-2 | medium | Text of Home Screen widgets reaches the Live view and every watching device | reported |
-| VIEW-3 | medium | Jarvis's own screen (the task's exact words, full links) is streamed to devices that may only watch the layout | reported |
-| VIEW-4 | medium | A run the owner has dismissed stays in the remote hub and is sent to a device that starts watching later | reported |
-| VIEW-5 | low | Stop, then Watch again within one round trip: the controller says "Stopped." while the phone keeps streaming | reported |
-| VIEW-6 | low | The picture beside a question never outlines a notification banner on the Home Screen | reported |
-| VIEW-7 | low | The approval sheet can print the line of a control the question is not about | reported |
+| VIEW-1 | medium | The Live view names and outlines a different control than the one Jarvis tapped (tab bars, menus and headers over a page) | fixed in 94131b6 |
+| VIEW-2 | medium | Text of Home Screen widgets reaches the Live view and every watching device | fixed in 94131b6 (screen text 6adefb1) |
+| VIEW-3 | medium | Jarvis's own screen (the task's exact words, full links) is streamed to devices that may only watch the layout | fixed in 94131b6 (app 7ecc22f, 20d1b5a) |
+| VIEW-4 | medium | A run the owner has dismissed stays in the remote hub and is sent to a device that starts watching later | fixed in 7ecc22f (app 20d1b5a) |
+| VIEW-5 | low | Stop, then Watch again within one round trip: the controller says "Stopped." while the phone keeps streaming | fixed in 6adefb1 |
+| VIEW-6 | low | The picture beside a question never outlines a notification banner on the Home Screen | fixed in 94131b6 |
+| VIEW-7 | low | The approval sheet can print the line of a control the question is not about | fixed in 7ecc22f |
 
 ## VIEW-1. The Live view names and outlines a different control than the one Jarvis tapped (tab bars, menus and headers over a page)
 

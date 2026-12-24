@@ -26,9 +26,9 @@ final class RealToolsProbeTests: ConnectionsTestCase {
         XCTAssertFalse(springboard.alerts.firstMatch.exists, "iOS asks before the switch was touched", line: line)
         touchSwitch(group, in: app, line: line)
         // The words of the button that allows, by framework and iOS version.
-        let yes = springboard.buttons.matching(NSPredicate(format: "label IN %@", [
-            "Allow Full Access", "Allow While Using App", "Allow", "Continue", "OK",
-        ])).firstMatch
+        let yes = springboard.buttons.matching(NSPredicate(
+            format: "label IN {'Allow Full Access', 'Allow While Using App', 'Allow', 'Continue', 'OK'}"
+        )).firstMatch
         if yes.waitForExistence(timeout: 15) {
             let question = springboard.alerts.firstMatch.label
             record("question-\(group)", question + "\n\n" + springboard.debugDescription)
