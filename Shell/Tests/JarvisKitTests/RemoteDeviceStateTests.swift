@@ -1,0 +1,328 @@
+import Foundation
+import JarvisCore
+import Synchronization
+import Testing
+@testable import JarvisKit
+
+// What a paired device shows is true now, and is only what it may see now: the question,
+// the wait for an unlock, whether a task runs, the screen text. The real service, hub and
+// client with the controller's model; the phone is the demo phone, staged by the test.
+// (docs/reviews/2026-12-24/remote.md, REM-2, 4, 5, 8 and 9; viewer.md, VIEW-4.)
+
+/// An owner who leaves every question on the screen.
+private let silentOwner = ScriptedOwner.Rules(approve: [], decline: [], yes: nil)
+private let locked = "Waiting for the phone to be unlocked"
+
+@Suite("A paired device shows the phone's state now", .timeLimit(.minutes(1)))
+@MainActor
+struct RemoteDeviceStateTests {
+    // MARK: - REM-2
+
+    @Test("a question given up because the phone locked goes from the device; after the unlock it is asked under a new id")
+    func lockWithdrawsTheQuestion() async throws {
+        let phone = StagedPhone()
+        let r = RemoteHarness("state-lock", rules: silentOwner, demoRunner: { _, _ in phone },
+                              configuration: RemoteHarness.quickLockChecks)
+        defer { r.cleanUp() }
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(approve: true))
+        try r.ownerStarts()
+        try await eventually("the question") { c.state.canAnswer }
+        let asked = try #require(c.state.question?.requestId)
+
+        phone.setLocked(true)
+        try await eventually("the device to say that the phone is locked") { c.state.statusTitle == locked }
+        #expect(c.state.question == nil && !c.state.canAnswer)
+        #expect(c.received.contains(.confirmResolved(requestId: asked)))
+        #expect(!c.state.entries.contains { $0.text == "Answered" }, "nobody answered: \(c.state.entries.map(\.text))")
+
+        phone.setLocked(false)
+        try await eventually("the question again") { c.state.canAnswer }
+        #expect(c.state.question?.requestId != asked)
+    }
+
+    // MARK: - REM-4
+
+    @Test("permissions taken away during a task and given back after it: the device sees that the phone is free")
+    func permissionsBackAfterTheTask() async throws {
+        let hold = Latch()
+        defer { hold.release() }
+        let phone = StagedPhone()
+        phone.holdLooks(hold)
+        let r = RemoteHarness("state-perms", demoRunner: { _, _ in phone })
+        defer { r.cleanUp() }
+        let c = r.controller()
+        let id = try await r.pair(c)
+        let task = try r.ownerStarts()
+        try await eventually("the running task on the device") { c.state.isBusy }
+
+        try await r.allow(c, id, .device(start: false, progress: false))
+        #expect(!c.state.isBusy, "it may not know any more whether a task runs")
+        hold.release()
+        _ = try await value(of: task, "the task")
+        try await r.allow(c, id, .device())
+        try await eventually("the device to see that the phone is free") { c.state.canStartTask }
+        try c.startTask("Turn off Wi-Fi")
+        try await eventually("its own task") { r.base.center.session?.origin.remoteTaskId != nil }
+    }
+
+    @Test("permissions given during a task: the device sees the task and can stop it")
+    func permissionsGivenDuringATask() async throws {
+        let hold = Latch()
+        defer { hold.release() }
+        let phone = StagedPhone()
+        phone.holdLooks(hold)
+        let r = RemoteHarness("state-given", demoRunner: { _, _ in phone })
+        defer { r.cleanUp() }
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(start: false, progress: false))
+        let task = try r.ownerStarts()
+        try await eventually("the hub to know the task") { (try? r.probe?.isBusy()) == true }
+        try await r.allow(c, id, .device())
+        try await eventually("the running task on the device") { c.state.canStop }
+        try c.stop()
+        let outcome = try await value(of: task, "the stopped task")
+        #expect(outcome.outcome.status == .cancelled)
+    }
+
+    // MARK: - REM-5
+
+    @Test("a wait for an unlock is shown after a reconnect, and gone after a reconnect once the phone is unlocked")
+    func waitAcrossReconnects() async throws {
+        let phone = StagedPhone()
+        phone.setLocked(true)
+        let r = RemoteHarness("state-wait", rules: silentOwner, demoRunner: { _, _ in phone },
+                              configuration: RemoteHarness.quickLockChecks)
+        defer { r.cleanUp() }
+        let secrets = InMemorySecretStore()
+        let c = r.controller(secrets: secrets)
+        try await r.pair(c)
+        try r.ownerStarts()
+        try await eventually("the wait") { c.state.statusTitle == locked }
+
+        // Away and back while the phone still waits.
+        c.disconnect()
+        c.reconnect()
+        try await eventually("the wait after the reconnect") { c.state.statusTitle == locked }
+
+        // Away, unlocked meanwhile, back: the task has gone on to its question, which this
+        // device is told about but may not answer.
+        c.disconnect()
+        phone.setLocked(false)
+        try await eventually("the question on the phone") { r.base.center.broker.pendingConfirmation != nil }
+        c.reconnect()
+        try await eventually("the welcome") { c.state.isConnected && c.state.question != nil }
+        #expect(c.state.progress?.waitingForUnlock != true)
+        r.base.center.broker.cancelAll()
+    }
+
+    @Test("what a connection said about the task goes with it")
+    func progressGoesWithItsConnection() async throws {
+        let phone = StagedPhone()
+        phone.setLocked(true)
+        let r = RemoteHarness("state-progress", rules: silentOwner, demoRunner: { _, _ in phone },
+                              configuration: RemoteHarness.quickLockChecks)
+        defer { r.cleanUp() }
+        let c = r.controller()
+        try await r.pair(c)
+        try r.ownerStarts()
+        try await eventually("the wait") { c.state.statusTitle == locked }
+        c.disconnect()
+        #expect(c.state.progress == nil)
+        c.reconnect()
+        try await eventually("the wait again") { c.state.statusTitle == locked }
+        r.transport.failListener()
+        c.dropConnectionForTesting()
+        try await eventually("the loss") { !c.state.isConnected }
+        #expect(c.state.progress == nil)
+    }
+
+    // MARK: - REM-8
+
+    @Test("remote control switched on during a task never sends the screen of the task before it")
+    func noScreenOfAnEarlierTask() async throws {
+        let before = StagedPhone(words: "MAIL-A")
+        let now = StagedPhone(words: "NOTES-B")
+        let phones = PhonesInTurn([before, now])
+        let r = RemoteHarness("state-oldscreen", demoRunner: { _, _ in phones.next() })
+        defer { r.cleanUp() }
+        let secrets = InMemorySecretStore()
+        let c = r.controller(secrets: secrets)
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(text: true))
+        _ = try await value(of: try r.ownerStarts(), "the first task")
+        try await eventually("its end on the device") { if case .ended = c.state.activity { true } else { false } }
+        #expect(RemoteHarness.progress(c).contains { $0.screenText?.contains("MAIL-A") == true }, "the scenario")
+
+        r.service.setEnabled(false)
+        let hold = Latch()
+        defer { hold.release() }
+        now.holdCommands(hold)
+        let task = try r.ownerStarts()
+        try await waitUntil { hold.entered > 0 }
+        // On again while the second task's first command is on its way.
+        r.service.setEnabled(true)
+        try await eventually("the listener") { r.transport.isListening }
+        let mark = c.received.count
+        c.reconnect()
+        try await eventually("the device") { c.state.canStop }
+        hold.release()
+        _ = try await value(of: task, "the second task")
+        try await eventually("its end on the device") { if case .ended = c.state.activity { true } else { false } }
+        let sent = RemoteHarness.progress(c, after: mark).compactMap(\.screenText)
+        #expect(!sent.contains { $0.contains("MAIL-A") }, "\(sent)")
+        #expect(sent.contains { $0.contains("NOTES-B") }, "the screen it is on is still sent: \(sent)")
+    }
+
+    // MARK: - REM-9
+
+    @Test("\u{201C}See what Jarvis sees\u{201D} switched off: what it showed is gone from the device")
+    func screenTextGoesWithItsPermission() async throws {
+        let phone = StagedPhone(words: "MAIL-A")
+        let r = RemoteHarness("state-text", rules: silentOwner, demoRunner: { _, _ in phone })
+        defer { r.cleanUp() }
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(text: true))
+        try r.ownerStarts()
+        try await eventually("the question") { c.state.question != nil }
+        #expect(c.state.progress?.screenText?.contains("MAIL-A") == true, "the scenario")
+        #expect(c.state.entries.contains { $0.text.contains(DemoPhone.appName) || $0.text.contains(DemoPhone.bundleId) }, "the scenario")
+
+        try await r.allow(c, id, .device())
+        try await eventually("the general state") { c.state.progress?.coarse == true }
+        #expect(c.state.question != nil, "that a question is open it may still know")
+        // Nothing of it anywhere: not in the state, not in the lines of what happened.
+        var kept = ""
+        dump(c.state, to: &kept)
+        #expect(!kept.contains("MAIL-A"))
+        #expect(!kept.contains(DemoPhone.appName) && !kept.contains(DemoPhone.bundleId), "\(c.state.entries.map(\.text))")
+        #expect(!c.received.contains { String(describing: $0).contains("MAIL-A") }, "the messages kept for the tests hold it too")
+    }
+
+    @Test("without screen text a device that may answer keeps the words of what it may answer, and of nothing else")
+    func wordsThatApprovalShows() async throws {
+        let r = RemoteHarness("state-words", rules: silentOwner)
+        defer { r.cleanUp() }
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(text: true, approve: true))
+        let task = try r.ownerStarts("Delete my account")
+        try await eventually("a question it may answer") { c.state.canAnswer }
+        let first = try #require(c.state.question?.summary)
+        try c.answer(approved: true, to: c.state.question?.requestId)
+        try await eventually("a question for the phone only") { c.state.question?.category == .delete }
+        let second = try #require(c.state.question?.summary)
+        #expect(first != second && !c.state.canAnswer, "the scenario")
+
+        try await r.allow(c, id, .device(approve: true))
+        try await eventually("the general line") { c.state.question?.summary == "Waiting for confirmation (delete)" }
+        let lines = c.state.entries.map(\.text)
+        #expect(lines.contains("Asks: \(first)"), "\(lines)")
+        #expect(!lines.contains { $0.contains(second) } && lines.contains("Asks on the phone: Delete"), "\(lines)")
+        r.base.center.cancelSession()
+        _ = try await value(of: task, "the end")
+    }
+
+    @Test("\u{201C}Approve for you\u{201D} switched off while a question is open: Approve and Decline go; on again: they come")
+    func answerButtonsFollowThePermission() async throws {
+        let r = RemoteHarness("state-approve", rules: silentOwner)
+        defer { r.cleanUp() }
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(approve: true))
+        try r.ownerStarts()
+        try await eventually("the question") { c.state.canAnswer }
+        try await r.allow(c, id, .device())
+        try await eventually("the question without its answers") { c.state.question?.canApprove == false }
+        #expect(!c.state.canAnswer)
+        try await r.allow(c, id, .device(approve: true))
+        try await eventually("the answers again") { c.state.canAnswer }
+    }
+
+    @Test("\u{201C}Watch the screen layout\u{201D} switched off: the picture goes from the device")
+    func pictureGoesWithItsPermission() async throws {
+        let r = RemoteHarness("state-watch")
+        defer { r.cleanUp() }
+        let phone = FedPhoneViewer(r)
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        try await eventually("the picture") { c.state.live == .watching }
+        _ = try await value(of: try r.ownerStarts(), "the task")
+        try await eventually("its steps") {
+            !phone.viewer.timeline.steps.isEmpty && c.live.model.timeline.steps.count == phone.viewer.timeline.steps.count
+        }
+        try r.service.setWatchScreen(deviceId: id, false)
+        try await eventually("the end") { c.state.live == .ended(.permissionRevoked) }
+        #expect(c.live.model.timeline == .empty)
+        #expect(c.live.model.cachedScreenCount == 0)
+    }
+
+    // MARK: - VIEW-4
+
+    @Test("a run the owner has dismissed is not sent to a device that starts watching later")
+    func dismissedRunIsGone() async throws {
+        let r = RemoteHarness("state-dismissed")
+        defer { r.cleanUp() }
+        let phone = FedPhoneViewer(r)
+        let c = r.controller()
+        let id = try await r.pair(c)
+        _ = try await value(of: try r.ownerStarts(), "the task")
+        #expect(!phone.viewer.timeline.steps.isEmpty, "the scenario")
+        phone.dismiss()
+
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        try await eventually("the picture") { c.state.live == .watching }
+        #expect(c.live.model.timeline.steps.isEmpty && c.live.model.timeline.screens.isEmpty, "\(c.live.model.timeline)")
+    }
+
+    @Test("a device that watches when the owner dismisses the run loses the picture too")
+    func dismissedWhileWatched() async throws {
+        let r = RemoteHarness("state-dismissed-watched")
+        defer { r.cleanUp() }
+        let phone = FedPhoneViewer(r)
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        _ = try await value(of: try r.ownerStarts(), "the task")
+        try await eventually("its steps") { !c.live.model.timeline.steps.isEmpty }
+        phone.dismiss()
+        try await eventually("the empty picture") {
+            c.live.model.timeline.steps.isEmpty && c.live.model.timeline.screens.isEmpty
+        }
+        #expect(c.state.live == .watching)
+    }
+}
+
+/// The phone's Live view as the app keeps it: a fresh one per task, every event of a run
+/// through the service, and a fresh one when the owner dismisses the run.
+@MainActor
+private final class FedPhoneViewer {
+    private(set) var viewer = LiveViewModel()
+    private let service: RemoteControlService
+
+    init(_ r: RemoteHarness) {
+        service = r.service
+        r.base.center.observe { [weak self] event in
+            guard let self else { return }
+            switch event {
+            case .sessionStarted: self.fresh()
+            case .session(_, let runEvent): self.service.feedLiveView(self.viewer, runEvent)
+            default: break
+            }
+        }
+    }
+
+    func dismiss() { fresh() }
+
+    private func fresh() {
+        viewer = LiveViewModel()
+        service.resetLiveView(to: viewer)
+    }
+}

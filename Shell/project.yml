@@ -13,7 +13,8 @@
 # Jarvis's own runner (docs/JARVIS-RUNNER.md): the UI-test target JarvisRunner serves the
 # typed tree to the app over authenticated loopback. It shares App/RunnerXCUITest (the
 # XCUITest runner) with JarvisUITests and App/RunnerNetwork (loopback TCP, the Keychain) with
-# both test bundles and the app. On an iPhone it serves whenever it is started. The Jarvis scheme builds
+# both test bundles and the app. (App/RemoteNetwork, remote control's sockets and Bonjour, is
+# in the app and in JarvisUITests, which tests it on the simulator.) On an iPhone it serves whenever it is started. The Jarvis scheme builds
 # it for testing but never runs it; its own scheme JarvisRunner runs it, with
 # JARVIS_RUNNER_SERVE=1 for the simulator, where it serves only when told to.
 #
@@ -61,6 +62,7 @@ targets:
     sources:
       - path: App/Jarvis
       - path: App/JarvisShared
+      - path: App/RemoteNetwork
       - path: App/RunnerNetwork
     info:
       path: App/Generated/Jarvis-Info.plist
@@ -73,6 +75,8 @@ targets:
         # leaves this key alone: the app works out its runner's id from the two
         # (Sources/JarvisKit/Support/JarvisBundleIds.swift).
         JarvisBuiltBundleId: $(JARVIS_BUNDLE_ID)
+        # Shown in Control > About; from scripts/bootstrap.sh (Config/Build.xcconfig).
+        JarvisCommit: $(JARVIS_COMMIT)
         # The first screen's ground colour (Theme.ground), from the asset catalog.
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -107,6 +111,25 @@ targets:
         NSUserTrackingUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         # Sign-in probes (Playground, App/Jarvis/Playground/CredentialFixtures.swift).
         NSFaceIDUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
+        # The owner's backup file (Sources/JarvisKit/Backup/BackupFile.swift; a test compares the
+        # identifier and the ending): "Open in Jarvis" in Files, Mail and other apps. The
+        # identifier is not made from the bundle id: under a new signing account that is another
+        # one, and two Jarvis on one phone must mean the same type. Opened in place: iOS then
+        # leaves no copy of the file in Jarvis's inbox.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.jarvis-phone-agent.backup
+            UTTypeDescription: Jarvis backup
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - jarvisbackup
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Jarvis backup
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - app.jarvis-phone-agent.backup
+        LSSupportsOpeningDocumentsInPlace: true
         # [on-device model] keys
         # A task goes on while another app is in front (Sources/JarvisKit/Background): Jarvis
         # plays silence then, and only then. The Live Activity shows the run; no push.
@@ -200,6 +223,7 @@ targets:
     platform: iOS
     sources:
       - path: App/JarvisUITests
+      - path: App/RemoteNetwork
       - path: App/RunnerXCUITest
       - path: App/RunnerNetwork
     info:
@@ -235,9 +259,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID).runner
         TEST_TARGET_NAME: Jarvis
-        # Xcode puts a separate file with debug symbols into the runner's app, next to the test
-        # bundle, where a signing tool takes it for something to sign.
-        DEBUG_INFORMATION_FORMAT: dwarf
         # Started by its icon or by devicectl, the runner must use the iPhone's own copy of
         # Apple's test libraries (it comes with the developer disk image, under
         # /System/Developer); with a copy of Xcode's inside, only Xcode can start it. Xcode 26

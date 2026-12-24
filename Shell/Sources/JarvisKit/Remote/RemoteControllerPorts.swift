@@ -90,6 +90,44 @@ public enum RemotePhoneAddress: Sendable, Hashable, Codable, CustomStringConvert
         return .success(.host(host, port: port))
     }
 
+    /// The address with these bytes (4 or 16, network byte order), written as it can be typed
+    /// and dialled again; `nil` for anything else. `zone`: the interface a link-local IPv6
+    /// address belongs to (it means nothing without one). An IPv4 address mapped into IPv6 is
+    /// written as the IPv4 address it is.
+    public static func reached(_ bytes: [UInt8], zone: String?, port: UInt16) -> RemotePhoneAddress? {
+        func dotted(_ b: ArraySlice<UInt8>) -> String { b.map(String.init).joined(separator: ".") }
+        switch bytes.count {
+        case 4:
+            return .host(dotted(bytes[...]), port: port)
+        case 16:
+            if bytes[0..<10].allSatisfy({ $0 == 0 }), bytes[10] == 0xFF, bytes[11] == 0xFF {
+                return .host(dotted(bytes[12...]), port: port)
+            }
+            let isLinkLocal = bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80
+            guard !isLinkLocal || zone?.isEmpty == false else { return nil }
+            return .host(ipv6Text(bytes) + (isLinkLocal ? "%\(zone ?? "")" : ""), port: port)
+        default:
+            return nil
+        }
+    }
+
+    /// The usual short form: groups without leading zeros, the longest run of zero groups
+    /// (two or more) as `::`.
+    private static func ipv6Text(_ bytes: [UInt8]) -> String {
+        let groups = stride(from: 0, to: 16, by: 2).map { UInt16(bytes[$0]) << 8 | UInt16(bytes[$0 + 1]) }
+        var best = 0..<0
+        var start = 0
+        while start < 8 {
+            guard groups[start] == 0 else { start += 1; continue }
+            var end = start
+            while end < 8, groups[end] == 0 { end += 1 }
+            if end - start > max(1, best.count) { best = start..<end }
+            start = end
+        }
+        func text(_ g: ArraySlice<UInt16>) -> String { g.map { String($0, radix: 16) }.joined(separator: ":") }
+        return best.isEmpty ? text(groups[...]) : text(groups[..<best.lowerBound]) + "::" + text(groups[best.upperBound...])
+    }
+
     /// Whether the resolver could read `host` as a number: it starts with a digit, or its
     /// last label does (`inet_aton` forms, a trailing dot included).
     static func looksNumeric(_ host: String) -> Bool {
@@ -158,9 +196,15 @@ public enum RemotePhoneAddress: Sendable, Hashable, Codable, CustomStringConvert
 public protocol RemoteConnection: Sendable {
     /// Bytes from the phone, in order; ends when either side closes.
     var incoming: AsyncStream<Data> { get }
+    /// Where the phone was reached, when it can be dialled there again (`nil`: not known).
+    var reachedAt: RemotePhoneAddress? { get }
     /// Sends bytes to the phone (nothing after `close`).
     func write(_ bytes: Data)
     func close()
+}
+
+extension RemoteConnection {
+    public var reachedAt: RemotePhoneAddress? { nil }
 }
 
 /// Why a connection could not be opened.
@@ -184,6 +228,14 @@ public enum RemoteDialError: Error, Sendable, Equatable, CustomStringConvertible
 /// tests and the simulator's QA mode use `InMemoryRemoteDialer`.
 public protocol RemoteDialer: Sendable {
     func dial(_ address: RemotePhoneAddress) async throws -> any RemoteConnection
+    /// Looks for a phone that announces itself on this network with a mark `isMine` accepts,
+    /// for at most `time`: where it can be dialled, `nil` when none was found. Nothing is
+    /// sent to any phone. The default finds none (a dialer without announcements).
+    func find(for time: Duration, _ isMine: @escaping @Sendable (String) -> Bool) async -> RemotePhoneAddress?
+}
+
+extension RemoteDialer {
+    public func find(for time: Duration, _ isMine: @escaping @Sendable (String) -> Bool) async -> RemotePhoneAddress? { nil }
 }
 
 extension InMemoryRemoteEndpoint: RemoteConnection {}

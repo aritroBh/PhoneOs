@@ -3,8 +3,8 @@ import Testing
 @testable import JarvisKit
 
 /// Another app or a page can hand Jarvis a link. The app itself compiles on a Mac only, so what
-/// it takes in is read from its source here: one place, two kinds of link, and neither can
-/// start a task or answer a question.
+/// it takes in is read from its source here: one place, two kinds of link and a file, and none
+/// of them can start a task or answer a question.
 @Suite("Links into the app")
 struct LinkEntryTests {
     private static let shell = URL(fileURLWithPath: #filePath)
@@ -34,12 +34,18 @@ struct LinkEntryTests {
         #expect(found == ["AppModel+Background.swift: .onOpenURL { model.opened(url: $0) }"])
     }
 
-    @Test("that place knows the widget's two links and a Shortcut's answer, and no more")
+    @Test("that place knows a file, the widget's two links and a Shortcut's answer, and no more")
     func whatItDoes() throws {
         let lines = try #require(try sources().first { $0.name == "AppModel+Background.swift" }).lines
         let start = try #require(lines.firstIndex { $0.contains("func opened(url: URL) {") })
         let body = lines[(start + 1)...].prefix { $0 != "    }" }.map { $0.trimmingCharacters(in: .whitespaces) }
-        #expect(body == ["if let entry = AskEntry(url: url) { open(entry) } else { native.returns.receive(url) }"])
+        // The file part came with backups ("Open in Jarvis"; before, files did nothing). A file
+        // only opens the restore sheet, which changes nothing before the owner's touches on it
+        // (`BackupRestoreTests`).
+        #expect(body == ["if url.isFileURL { openBackup(url) } else if let entry = AskEntry(url: url) { open(entry) } else { native.returns.receive(url) }"])
+        let backup = try #require(try sources().first { $0.name == "AppModel+Backup.swift" }).lines
+        let opens = try #require(backup.firstIndex { $0.contains("func openBackup(_ file: URL) {") })
+        #expect(backup[(opens + 1)...].prefix { $0 != "    }" }.last?.trimmingCharacters(in: .whitespaces) == "openedBackup = restoring(.success(file))")
         // A page cannot open the widget's links: their scheme is not registered. Of its own
         // scheme only an answer that is waited for counts (`ShortcutToolTests`).
         #expect(AskEntry.allCases.allSatisfy { $0.url.scheme != ShortcutReturns.scheme })

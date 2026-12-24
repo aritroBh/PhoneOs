@@ -1,0 +1,27 @@
+[package]
+name = "jarvis-backup"
+description = "The owner's backup file: its format and encryption, and what a restore may change."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+jarvis-memory.workspace = true
+jarvis-proto.workspace = true
+jarvis-safety.workspace = true
+jarvis-skills.workspace = true
+argon2.workspace = true
+chacha20poly1305.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+jarvis-proto = { workspace = true, features = ["test-util"] }
+jarvis-testkit.workspace = true
+
+[lints]
+workspace = true

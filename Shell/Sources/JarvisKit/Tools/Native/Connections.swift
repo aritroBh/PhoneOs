@@ -40,7 +40,7 @@ public enum ConnectionGroup: String, Codable, Sendable, CaseIterable, Identifiab
     public var note: String? {
         switch self {
         case .calendar, .reminders, .contacts, .music, .device: nil
-        case .alarms: "An alarm's title shows on the lock screen when it rings, as in Clock. A timer rings like an alarm; no countdown is shown."
+        case .alarms: "They ring in silent mode and in a Focus, as those of Clock do. What one is for shows on the lock screen when it rings; a timer counts down there without it."
         case .location: "To name the place, iOS sends its position to Apple. Nothing else leaves the phone."
         case .shortcuts: "A Shortcut can do anything you built into it. Jarvis comes back to the front when it ends."
         }

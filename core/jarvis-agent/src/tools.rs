@@ -220,15 +220,18 @@ fn coerce(name: &str, v: &Value, kind: &ParamKind) -> Result<Value, ToolError> {
         }
         _ => {}
     }
+    // A whole number, also one written as `5.0`.
+    let whole = |f: f64| (f.fract() == 0.0 && f.abs() < 9.0e15).then(|| Value::from(f as i64));
     match (kind, v) {
         (ParamKind::String, Value::String(_)) => Some(v.clone()),
         (ParamKind::String, Value::Number(n)) => Some(Value::String(n.to_string())),
         (ParamKind::Integer, Value::Number(n)) if n.is_i64() || n.is_u64() => Some(v.clone()),
-        (ParamKind::Integer, Value::Number(n)) => n
-            .as_f64()
-            .filter(|f| f.fract() == 0.0 && f.abs() < 9.0e15)
-            .map(|f| Value::from(f as i64)),
-        (ParamKind::Integer, Value::String(s)) => s.trim().parse::<i64>().ok().map(Value::from),
+        (ParamKind::Integer, Value::Number(n)) => n.as_f64().and_then(whole),
+        (ParamKind::Integer, Value::String(s)) => {
+            let s = s.trim();
+            let exact = s.parse::<i64>().ok().map(Value::from);
+            exact.or_else(|| s.parse().ok().and_then(whole))
+        }
         (ParamKind::Number, Value::Number(_)) => Some(v.clone()),
         (ParamKind::Number, Value::String(s)) => s
             .trim()
@@ -409,6 +412,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(args, json!({"title": "Milk", "minutes": 5}));
+        // The parser keeps what no JSON number keeps as it is as a text.
+        let given = json!({"title": "12.50", "minutes": "5.0"});
+        let (_, args) = check_call(&tools, "reminder_add", &given).unwrap();
+        assert_eq!(args, json!({"title": "12.50", "minutes": 5}));
         assert_eq!(
             check_call(&tools, "nope", &json!({})).unwrap_err(),
             ToolError::Unknown("nope".into())
