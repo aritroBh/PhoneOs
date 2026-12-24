@@ -270,7 +270,11 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `JarvisSettings.awayAcknowledged`), dims to 0 after saving the brightness and the idle-timer
   setting, restores them on exit, on leaving the foreground and on terminate, re-dims on return;
   double exits never write 0. `AwayModeCopy` holds the owner-facing costs (PLAN §3.1).
-  No wake word is built and nothing claims one.
+- **Voice** (`Voice/`): `VoiceService` runs the core's `JarvisVoice`; `KeywordWakeWord` gives the
+  microphone's sound to the core's keyword engine and the speech recogniser what follows a
+  detection; `MicrophoneRoute` decides who gets which piece of sound (one tap, one owner). All
+  three run on Linux with recorded sound (`WakeWordRecordingTests`); the rules are in
+  `docs/ARCHITECTURE.md`, "Voice".
 - **`AppAccessCatalog.make`** (`App/AppAccess.swift`): one row per app from the trust list, the
   known apps and the tools that declare an app. Screen = not denied (by the owner or the core's
   `deniedApps`); app actions = registered `.shortcut` tools for the app; direct = registered

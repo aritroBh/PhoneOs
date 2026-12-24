@@ -245,7 +245,6 @@ private struct SetupPages: ViewModifier {
             set: { page in if active, model.prompt == nil { model.setupPage = page } }
         )) { page in
             SetupPageSheet(page: page)
-                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }

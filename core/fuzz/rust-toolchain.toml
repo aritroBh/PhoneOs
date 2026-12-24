@@ -1,0 +1,5 @@
+# Fuzzing only: libFuzzer's coverage instrumentation needs a nightly compiler. The core
+# itself is pinned in ../rust-toolchain.toml and never built with this one.
+[toolchain]
+channel = "nightly-2026-12-24"
+profile = "minimal"

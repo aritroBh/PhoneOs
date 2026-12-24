@@ -20,6 +20,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
     var liveViewScreenshots: Bool?
     var approvalScreenshots: Bool?
     var voiceWakeWord: Bool?
+    var voiceListenInBackground: Bool?
     var voiceSpeakAnswers: SpeakAnswersOption?
     var liveActivity: Bool?
     var liveActivityAppName: Bool?
@@ -41,6 +42,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
         case liveViewScreenshots = "live_view_screenshots"
         case approvalScreenshots = "approval_screenshots"
         case voiceWakeWord = "voice_wake_word"
+        case voiceListenInBackground = "voice_listen_in_background"
         case voiceSpeakAnswers = "voice_speak_answers"
         case liveActivity = "live_activity"
         case liveActivityAppName = "live_activity_app_name"
@@ -76,6 +78,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
         liveViewScreenshots = settings.liveViewScreenshots
         approvalScreenshots = settings.approvalScreenshots
         voiceWakeWord = settings.voiceWakeWord
+        voiceListenInBackground = settings.voiceListenInBackground
         voiceSpeakAnswers = settings.voiceSpeakAnswers
         liveActivity = settings.liveActivity
         liveActivityAppName = settings.liveActivityAppName
@@ -137,6 +140,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case liveViewScreenshots(Bool)
         case approvalScreenshots(Bool)
         case voiceWakeWord(Bool)
+        case voiceListenInBackground(Bool)
         case voiceSpeakAnswers(SpeakAnswersOption)
         case liveActivity(Bool)
         case liveActivityAppName(Bool)
@@ -164,6 +168,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case .liveViewScreenshots(let on): settings.liveViewScreenshots = on
         case .approvalScreenshots(let on): settings.approvalScreenshots = on
         case .voiceWakeWord(let on): settings.voiceWakeWord = on
+        case .voiceListenInBackground(let on): settings.voiceListenInBackground = on
         case .voiceSpeakAnswers(let option): settings.voiceSpeakAnswers = option
         case .liveActivity(let on): settings.liveActivity = on
         case .liveActivityAppName(let on): settings.liveActivityAppName = on
@@ -248,6 +253,10 @@ extension BackupSettings {
         if let on = voiceWakeWord {
             add("voice_wake_word", "Listen for \u{201C}Hey Jarvis\u{201D}", now: settings.voiceWakeWord, then: on,
                 loosens: on, .voiceWakeWord(on))
+        }
+        if let on = voiceListenInBackground {
+            add("voice_listen_in_background", "Listen while I use other apps", now: settings.voiceListenInBackground, then: on,
+                loosens: on, .voiceListenInBackground(on))
         }
         if let option = voiceSpeakAnswers, option != settings.voiceSpeakAnswers {
             add("voice_speak_answers", "Read answers aloud", now: settings.voiceSpeakAnswers.title, then: option.title,
