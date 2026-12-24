@@ -1,0 +1,5403 @@
+# Harmless interface labels, 200 per language: what interfaces write in that language for an
+# English label that asks nothing. Read by jarvis-observe/tests/languages_survey.rs.
+# language	English	label
+de	Settings	Einstellungen
+de	Back	Zurück
+de	Search	Suchen
+de	General	Allgemein
+de	Privacy	Datenschutz
+de	Notifications	Benachrichtigungen
+de	Help	Hilfe
+de	Edit	Bearbeiten
+de	Close	Schließen
+de	Cancel	Abbrechen
+de	Comments	Kommentare
+de	Calls	Anrufe
+de	Replies	Antworten
+de	Payments	Zahlungen
+de	Invitations	Einladungen
+de	Subscription	Abonnement
+de	Blocked	Blockiert
+de	Posts	Beiträge
+de	Balance	Saldo
+de	Reviews	Rezensionen
+de	Public	Öffentlich
+de	Deleted	Gelöscht
+de	Downloading	Download
+de	Delivered	Zugestellt
+de	Pending	Ausstehend
+de	Completed	Abgeschlossen
+de	Failed	Fehlgeschlagen
+de	Billing	Rechnung
+de	Delivery	Lieferung
+de	Price	Preis
+de	Total	Gesamt
+de	Subtotal	Zwischensumme
+de	Quantity	Menge
+de	Discount	Rabatt
+de	Saved	Gespeichert
+de	Received	Erhalten
+de	Missed	Verpasst
+de	Incoming	Eingehend
+de	Outgoing	Ausgehend
+de	About	Über
+de	Home	Startseite
+de	Details	Details
+de	Menu	Menü
+de	Skip	Überspringen
+de	Later	Später
+de	Not Now	Jetzt nicht
+de	Done	Fertig
+de	Next	Weiter
+de	OK	OK
+de	Yes	Ja
+de	No	Nein
+de	Name	Name
+de	Title	Titel
+de	Description	Beschreibung
+de	Notes	Notizen
+de	Date	Datum
+de	Time	Zeit
+de	Day	Tag
+de	Week	Woche
+de	Month	Monat
+de	Year	Jahr
+de	Today	Heute
+de	Yesterday	Gestern
+de	Now	jetzt
+de	Never	Niemals
+de	Always	Immer
+de	Everyone	Jedem
+de	Nobody	Niemand
+de	My Contacts	Meine Kontakte
+de	Contacts	KONTAKTE
+de	Contact	Kontakt
+de	Phone	Telefon
+de	Email	E-Mail-Adresse
+de	Website	Website
+de	Address	Adresse
+de	City	Stadt
+de	Country	Land
+de	State	Bundesland
+de	Street	Straße
+de	Zip Code	ZIP-Code
+de	Language	Sprache
+de	Languages	SPRACHEN
+de	Region	Region
+de	Theme	Theme
+de	Light	Hell
+de	Dark	Dunkel
+de	Automatic	Automatisch
+de	System	System
+de	Default	Standard
+de	Custom	Benutzerdefiniert
+de	Other	Sonstiges
+de	None	Keine
+de	All	Alle
+de	More	Mehr
+de	Less	Weniger
+de	Show More	Mehr anzeigen
+de	Show Less	Weniger anzeigen
+de	Show All	Alle anzeigen
+de	Select	Wählen
+de	Select All	Alle auswählen
+de	Deselect All	Alle abwählen
+de	Sort	Sortierung
+de	Sort By	Sortieren nach
+de	Filter	Filtern
+de	Filters	Filter
+de	Refresh	Aktualisieren
+de	Reload	Neu laden
+de	Loading	Wird geladen
+de	Recent	Letzte
+de	Favorites	Favoriten
+de	Bookmarks	Lesezeichen
+de	Reading List	Leseliste
+de	History	Verlauf
+de	Downloads	Downloads
+de	Tabs	Tabs
+de	New Tab	Neuer Tab
+de	Private	Privat
+de	Private Browsing	Privater Modus
+de	Desktop Site	Desktop-Website
+de	Find in Page	In Seite suchen
+de	Photos	Fotos
+de	Photo	Foto
+de	Videos	Videos
+de	Video	Video
+de	Camera	Kamera
+de	Gallery	Galerie
+de	Albums	Alben
+de	Files	Dateien
+de	File	Datei
+de	Folder	Ordner
+de	Folders	ORDNER
+de	New Folder	Neuer Ordner
+de	Document	Dokument
+de	Music	Musik
+de	Audio	Audio
+de	Sound	Ton
+de	Sounds	Töne
+de	Notification	Benachrichtigung
+de	Mute	Stumm
+de	Unmute	Ton an
+de	Play	Abspielen
+de	Pause	Pausieren
+de	Stop	Stopp
+de	Repeat	Wiederholen
+de	Shuffle	Zufallswiedergabe
+de	Speed	Geschwindigkeit
+de	Quality	Qualität
+de	Size	Größe
+de	Color	Farbe
+de	Colors	Farben
+de	Text	Text
+de	Bold	Fett
+de	Italic	Kursiv
+de	Underline	Unterstreichen
+de	Strikethrough	Durchstreichen
+de	Left	Links
+de	Right	Rechts
+de	Center	Zentriert
+de	Top	Oben
+de	Bottom	Unten
+de	Width	Breite
+de	Height	Höhe
+de	Map	Karte
+de	Location	Standort
+de	Directions	Wegbeschreibung
+de	Calendar	Kalender
+de	Reminders	Erinnerungen
+de	Translate	Übersetzen
+de	Translation	Übersetzung
+de	Emoji	Emoji
+de	Stickers	STICKER
+de	Sticker	Sticker
+de	Appearance	Erscheinungsbild
+de	Wallpaper	Hintergrundbild
+de	Display	Anzeige
+de	Brightness	Helligkeit
+de	Data	Daten
+de	Wi-Fi	WLAN
+de	Cellular	Mobil
+de	Accessibility	Barrierefreiheit
+de	Keyboard	Tastatur
+de	Security	Sicherheit
+de	Profile	Profil
+de	Account	Konto
+de	Accounts	Konten
+de	Members	Mitglieder
+de	Member	Mitglied
+de	Users	Benutzer
+de	Admin	Admin
+de	Administrators	Administratoren
+de	Group	Gruppe
+de	Groups	Gruppen
+de	New Group	Neue Gruppe
+de	Channel	KANAL
+de	Channels	KANÄLE
+de	Chat	Unterhaltung
+de	New Chat	Neuer Chat
+de	Messages	Nachrichten
+de	Message	Nachricht
+de	Unread	Ungelesen
+fr	Settings	Paramètres
+fr	Back	Retour
+fr	Search	Rechercher
+fr	General	Général
+fr	Privacy	Vie privée
+fr	Notifications	Notifications
+fr	Help	Aide
+fr	Edit	Modifier
+fr	Close	Fermer
+fr	Cancel	Annuler
+fr	Comments	Commentaires
+fr	Calls	Appels
+fr	Replies	Réponses
+fr	Payments	Paiements
+fr	Invitations	Invitations
+fr	Subscription	Abonnement
+fr	Blocked	Bloqué
+fr	Posts	Publications
+fr	Balance	Solde
+fr	Reviews	Avis
+fr	Public	Public
+fr	Deleted	Supprimé
+fr	Downloading	Téléchargement
+fr	Delivered	Distribué
+fr	Pending	En attente
+fr	Completed	Terminée
+fr	Failed	Échec
+fr	Billing	Facturation
+fr	Delivery	Livraison
+fr	Price	Prix
+fr	Total	Total
+fr	Subtotal	Sous-total
+fr	Quantity	Quantité
+fr	Discount	Remise
+fr	Saved	Enregistrée
+fr	Received	Reçu
+fr	Missed	Manqué
+fr	Incoming	Entrant
+fr	Outgoing	Sortant
+fr	About	À propos
+fr	Home	Accueil
+fr	Details	Détails
+fr	Menu	Menu
+fr	Skip	Passer
+fr	Later	Plus tard
+fr	Done	Terminé
+fr	Next	Suivant
+fr	Previous	Précédent
+fr	OK	OK
+fr	Yes	Oui
+fr	No	Non
+fr	Name	Nom
+fr	Title	Titre
+fr	Description	Description
+fr	Notes	Notes
+fr	Date	Date
+fr	Time	Heure
+fr	Day	Jour
+fr	Week	Semaine
+fr	Month	Mois
+fr	Year	Année
+fr	Today	Aujourd'hui
+fr	Yesterday	hier
+fr	Now	maintenant
+fr	Never	Jamais
+fr	Always	Toujours
+fr	Everyone	Tout le monde
+fr	Nobody	Personne
+fr	My Contacts	Mes contacts
+fr	Contacts	les contacts
+fr	Contact	Contact
+fr	Phone	Téléphone
+fr	Email	Adresse e-mail
+fr	Website	Site web
+fr	Address	Adresse
+fr	City	Ville
+fr	Country	Pays
+fr	State	État
+fr	Street	Rue
+fr	Zip Code	Code postal
+fr	Language	Langue
+fr	Languages	LANGUES
+fr	Region	Région
+fr	Theme	Thème
+fr	Light	Clair
+fr	Dark	Sombre
+fr	Automatic	Automatique
+fr	System	Système
+fr	Default	Par défaut
+fr	Custom	Personnalisé
+fr	Other	Autre
+fr	None	Aucun
+fr	All	Tout
+fr	More	Plus
+fr	Less	Moins
+fr	Show More	Afficher plus
+fr	Show Less	Afficher moins d’informations
+fr	Show All	Tout afficher
+fr	View All	Afficher tout
+fr	Select	Sélectionner
+fr	Select All	Tout sélectionner
+fr	Deselect All	Tout désélectionner
+fr	Sort	Trier
+fr	Sort By	Trier par
+fr	Filter	Filtrer
+fr	Filters	Filtres
+fr	Refresh	Actualiser
+fr	Loading	Chargement
+fr	Recent	Récent
+fr	Recents	Récents
+fr	Favorites	Favoris
+fr	Bookmarks	Marque-pages
+fr	Reading List	Liste de lecture
+fr	History	Historique
+fr	Downloads	Téléchargements
+fr	Tabs	Onglets
+fr	New Tab	Nouvel onglet
+fr	Private	Privé
+fr	Private Browsing	Navigation privée
+fr	Desktop Site	Version ordinateur
+fr	Find in Page	Rechercher dans la page
+fr	Photos	Photos
+fr	Photo	une photo
+fr	Videos	VIDÉOS
+fr	Video	Vidéo
+fr	Camera	Caméra
+fr	Gallery	Galerie
+fr	Files	Fichiers
+fr	File	Fichier
+fr	Folder	Dossier
+fr	Folders	DOSSIERS
+fr	New Folder	Nouveau dossier
+fr	Document	Document
+fr	Music	Musique
+fr	Audio	Sons
+fr	Voice	Voix
+fr	Sound	Son
+fr	Notification	Notification
+fr	Mute	Couper le son
+fr	Unmute	Activer
+fr	Play	Lire
+fr	Pause	Mette en pause
+fr	Stop	Arrêter
+fr	Repeat	Répéter
+fr	Shuffle	Lecture aléatoire
+fr	Speed	Vitesse
+fr	Quality	Qualité
+fr	Size	Taille
+fr	Color	Couleur
+fr	Colors	Colorées
+fr	Text	Texte
+fr	Bold	Gras
+fr	Italic	Italique
+fr	Underline	Souligner
+fr	Strikethrough	Barrer
+fr	Left	restant
+fr	Right	À droite
+fr	Center	Centrer
+fr	Top	En haut
+fr	Bottom	En bas
+fr	Width	Largeur
+fr	Height	Hauteur
+fr	Map	Plan
+fr	Location	Emplacement
+fr	Directions	Itinéraire
+fr	Calendar	Calendrier
+fr	Reminders	Rappels
+fr	Timer	Minuteur
+fr	Translate	Traduire
+fr	Translation	Traduction
+fr	Emoji	Émojis
+fr	Stickers	Autocollants
+fr	Sticker	Autocollant
+fr	Appearance	Apparence
+fr	Wallpaper	Fond d’écran
+fr	Display	Affichage
+fr	Brightness	Luminosité
+fr	Data	Données
+fr	Cellular	Cellulaire
+fr	Accessibility	Accessibilité
+fr	Keyboard	Clavier
+fr	Security	Sécurité
+fr	Profile	Profil
+fr	Account	Compte
+fr	Accounts	Comptes
+fr	Members	Membres
+fr	Member	Membre
+fr	Users	Utilisateurs
+fr	User	Utilisateur
+fr	Admin	Administrateur
+fr	Administrators	Administrateurs
+fr	Group	Groupe
+fr	Groups	Groupes
+fr	New Group	Nouveau groupe
+fr	Channel	CANAL
+fr	Channels	CANAUX
+fr	Chat	messages
+fr	Chats	ÉCHANGES
+fr	New Chat	Nouvel échange
+fr	Messages	Messages
+es	Settings	Ajustes
+es	Back	Atrás
+es	Search	Buscar
+es	General	General
+es	Privacy	Privacidad
+es	Notifications	Notificaciones
+es	Help	Ayuda
+es	Edit	Editar
+es	Close	Cerrar
+es	Cancel	Cancelar
+es	Comments	Comentarios
+es	Calls	Llamadas
+es	Replies	Respuestas
+es	Payments	Pagos
+es	Invitations	Invitaciones
+es	Subscription	Suscripción
+es	Blocked	Bloqueado
+es	Posts	Entradas
+es	Balance	Saldo
+es	Reviews	Valoraciones
+es	Public	Público
+es	Deleted	Borrado
+es	Downloading	Descargando
+es	Delivered	Enviado
+es	Pending	Pendiente
+es	Completed	Completado
+es	Failed	Fallido
+es	Billing	Facturación
+es	Delivery	Entrega
+es	Price	Precio
+es	Total	Total
+es	Subtotal	Subtotal
+es	Quantity	Cantidad
+es	Discount	Descuento
+es	Saved	Guardada
+es	Received	Recibido
+es	Missed	Perdida
+es	Incoming	Entrante
+es	Outgoing	Saliente
+es	About	Acerca de
+es	Home	Inicio
+es	Details	Detalles
+es	Menu	Menú
+es	Skip	Omitir
+es	Later	Más tarde
+es	Not Now	Ahora no
+es	Done	Listo
+es	Next	Siguiente
+es	Previous	Anterior
+es	OK	OK
+es	Yes	Sí
+es	No	No
+es	Name	Nombre
+es	Title	Título
+es	Description	Descripción
+es	Notes	Notas
+es	Date	Fecha
+es	Time	Hora
+es	Day	Día
+es	Week	Semana
+es	Month	Mes
+es	Year	Año
+es	Today	Hoy
+es	Yesterday	Ayer
+es	Now	ahora
+es	Never	Nunca
+es	Always	Siempre
+es	Everyone	Todos
+es	Nobody	Nadie
+es	My Contacts	Mis contactos
+es	Contacts	CONTACTOS
+es	Contact	Contacto
+es	Phone	Teléfono
+es	Email	Correo electrónico
+es	Website	Sitio web
+es	Address	Dirección
+es	City	Ciudad
+es	Country	País
+es	State	Estado
+es	Street	Calle
+es	Zip Code	Código postal
+es	Language	Idioma
+es	Languages	IDIOMAS
+es	Region	Región
+es	Theme	Tema
+es	Light	Claro
+es	Dark	Oscuro
+es	Automatic	Automático
+es	System	Sistema
+es	Default	Por defecto
+es	Custom	Personalizado
+es	Other	Otro
+es	None	Ninguno
+es	All	Todo
+es	More	Más
+es	Less	Menos
+es	Show More	Mostrar más
+es	Show Less	Mostrar menos
+es	Show All	Mostrar todo
+es	See All	Ver todo
+es	View All	Ver todos
+es	Select	Seleccionar
+es	Select All	Seleccionar todo
+es	Deselect All	Deseleccionar todo
+es	Sort	Ordenar
+es	Sort By	Ordenar por
+es	Filter	Filtrar
+es	Filters	Filtros
+es	Refresh	Actualizar
+es	Reload	Recargar
+es	Loading	Cargando
+es	Recent	Reciente
+es	Recents	Recientes
+es	Favorites	Favoritos
+es	Bookmarks	Marcadores
+es	Reading List	Lista de lectura
+es	History	Historial
+es	Downloads	Descargas
+es	Tabs	Pestañas
+es	New Tab	Nueva pestaña
+es	Private	Privado
+es	Private Browsing	Navegación privada
+es	Desktop Site	Sitio de escritorio
+es	Find in Page	Buscar en la página
+es	Photos	Fotos
+es	Photo	Foto
+es	Video	Vídeo
+es	Camera	Cámara
+es	Gallery	Galería
+es	Album	Álbum
+es	Albums	Álbumes
+es	Files	Archivos
+es	File	Archivo
+es	Folder	Carpeta
+es	Folders	CARPETAS
+es	New Folder	Nueva carpeta
+es	Document	Documento
+es	Music	Música
+es	Audio	Audio
+es	Voice	Voz
+es	Sound	Sonido
+es	Sounds	Sonidos
+es	Notification	Aviso
+es	Mute	Silenciar
+es	Unmute	Activar
+es	Play	Reproducir
+es	Pause	Pausar
+es	Stop	Detener
+es	Repeat	Repetir
+es	Shuffle	Aleatorio
+es	Speed	Velocidad
+es	Quality	Calidad
+es	Size	Tamaño
+es	Color	Color
+es	Colors	Colores
+es	Text	Texto
+es	Bold	Negrita
+es	Italic	Cursiva
+es	Underline	Subrayado
+es	Strikethrough	Tachado
+es	Left	Izquierda
+es	Right	Derecha
+es	Center	Centro
+es	Top	Arriba
+es	Bottom	Abajo
+es	Width	Ancho
+es	Height	Alto
+es	Map	Mapa
+es	Location	Ubicación
+es	Directions	Cómo llegar
+es	Calendar	Calendario
+es	Reminders	Recordatorios
+es	Timer	Temporizador
+es	Translate	Traducir
+es	Translation	Traducción
+es	Emoji	Emojis
+es	Sticker	Pegatina
+es	Appearance	Apariencia
+es	Wallpaper	Fondo de pantalla
+es	Display	Mostrar
+es	Brightness	Brillo
+es	Data	Datos
+es	Cellular	Móvil
+es	Accessibility	Accesibilidad
+es	Keyboard	Teclado
+es	Security	Seguridad
+es	Profile	Perfil
+es	Account	Cuenta
+es	Accounts	Cuentas
+es	Members	Miembros
+es	Member	Miembro
+es	Users	Usuarios
+es	User	usuario
+es	Admin	Administrador
+es	Administrators	Administradores
+es	Group	Grupo
+es	Groups	Grupos
+es	New Group	Nuevo grupo
+es	Channel	CANAL
+es	Channels	CANALES
+pt	Settings	Configurações
+pt	Back	Voltar
+pt	Search	Pesquisa
+pt	General	Geral
+pt	Privacy	Privacidade
+pt	Notifications	Notificações
+pt	Help	Ajuda
+pt	Edit	Editar
+pt	Close	Fechar
+pt	Cancel	Cancelar
+pt	Comments	Comentários
+pt	Calls	Chamadas
+pt	Replies	Respostas
+pt	Payments	Pagamentos
+pt	Invitations	Convites
+pt	Subscription	Assinatura
+pt	Blocked	Bloqueado
+pt	Posts	Posts
+pt	Balance	Saldo
+pt	Reviews	Avaliações
+pt	Public	Público
+pt	Deleted	Excluído
+pt	Downloading	Baixando
+pt	Delivered	Entregue
+pt	Pending	Pendente
+pt	Completed	Concluído
+pt	Failed	Falhou
+pt	Billing	Cobrança
+pt	Delivery	Entrega
+pt	Price	Preço
+pt	Total	Total
+pt	Subtotal	Subtotal
+pt	Quantity	Quantidade
+pt	Discount	Desconto
+pt	Saved	Salvo
+pt	Received	Recebido
+pt	Missed	Perdida
+pt	Incoming	Entrada
+pt	Outgoing	Saída
+pt	About	Sobre
+pt	Home	Início
+pt	Details	Detalhes
+pt	Menu	Menu
+pt	Skip	Pular
+pt	Later	Mais tarde
+pt	Not Now	Agora não
+pt	Next	Seguinte
+pt	Previous	Anterior
+pt	OK	OK
+pt	Yes	Sim
+pt	No	Não
+pt	Name	Nome
+pt	Title	Título
+pt	Description	Descrição
+pt	Notes	Notas
+pt	Date	Data
+pt	Time	Hora
+pt	Day	Dia
+pt	Week	Semana
+pt	Month	Mês
+pt	Year	Ano
+pt	Today	Hoje
+pt	Yesterday	Ontem
+pt	Now	agora
+pt	Never	Nunca
+pt	Always	Sempre
+pt	Everyone	Todos
+pt	Nobody	Ninguém
+pt	My Contacts	Contatos
+pt	Contacts	CONTATOS
+pt	Contact	Contato
+pt	Phone	Telefone
+pt	Email	E-mail
+pt	Website	Site
+pt	Address	Endereço
+pt	City	Cidade
+pt	Country	País
+pt	State	Estado
+pt	Street	Rua
+pt	Zip Code	CEP
+pt	Language	Idioma
+pt	Languages	IDIOMAS
+pt	Region	Região
+pt	Theme	Tema
+pt	Light	Claro
+pt	Dark	Escuro
+pt	Automatic	Automático
+pt	System	Sistema
+pt	Default	Padrão
+pt	Custom	Personalizado
+pt	Other	Outro
+pt	None	Nenhum
+pt	All	Tudo
+pt	More	Mais
+pt	Less	Menos
+pt	Show More	Mostrar mais
+pt	Show Less	Mostrar menos
+pt	Show All	Mostrar tudo
+pt	See All	Ver tudo
+pt	Select	Selecionar
+pt	Select All	Selecionar tudo
+pt	Deselect All	Desmarcar tudo
+pt	Sort	Ordenar
+pt	Sort By	Listar por
+pt	Filter	Filtrar
+pt	Filters	Filtros
+pt	Refresh	Atualizar
+pt	Reload	Recarregar
+pt	Loading	Carregando
+pt	Recent	RECENTE
+pt	Recents	Recentes
+pt	Favorites	Favoritos
+pt	Reading List	Lista de leitura
+pt	History	Histórico
+pt	Downloads	Downloads
+pt	Tabs	Abas
+pt	New Tab	Nova aba
+pt	Private	Privado
+pt	Private Browsing	Navegação privada
+pt	Desktop Site	Site de computador
+pt	Find in Page	Procurar na página
+pt	Photos	Fotos
+pt	Photo	FOTO
+pt	Videos	VÍDEOS
+pt	Video	Vídeo
+pt	Camera	Câmera
+pt	Gallery	Galeria
+pt	Album	Álbum
+pt	Albums	Álbuns
+pt	Files	Arquivos
+pt	File	Arquivo
+pt	Folder	Pasta
+pt	Folders	PASTAS
+pt	New Folder	Nova pasta
+pt	Document	Documento
+pt	Music	Música
+pt	Audio	Áudio
+pt	Voice	Voz
+pt	Sound	Som
+pt	Sounds	Sons
+pt	Notification	Notificação
+pt	Mute	Tirar o som
+pt	Unmute	Ativar Som
+pt	Play	Tocar
+pt	Pause	Pausar
+pt	Stop	Parar
+pt	Repeat	Repetir
+pt	Shuffle	Aleatório
+pt	Speed	Velocidade
+pt	Quality	Qualidade
+pt	Size	Tamanho
+pt	Color	Cor
+pt	Colors	Cores
+pt	Text	Texto
+pt	Bold	Negrito
+pt	Italic	Itálico
+pt	Underline	Sublinhado
+pt	Strikethrough	Tachado
+pt	Left	Esquerda
+pt	Right	Direita
+pt	Center	Centro
+pt	Top	Topo
+pt	Bottom	Fundo
+pt	Width	Largura
+pt	Height	Altura
+pt	Map	Mapa
+pt	Location	Localização
+pt	Directions	Direções
+pt	Calendar	Calendário
+pt	Reminders	Lembretes
+pt	Translate	Traduzir
+pt	Translation	Tradução
+pt	Emoji	Emojis
+pt	Sticker	Figurinha
+pt	Appearance	Aparência
+pt	Display	Ecrã
+pt	Brightness	Brilho
+pt	Data	Dados
+pt	Cellular	MÓVEL
+pt	Keyboard	Teclado
+pt	Security	Segurança
+pt	Profile	Perfil
+pt	Account	Conta
+pt	Accounts	Contas
+pt	Members	Membros
+pt	Member	Membro
+pt	Users	Usuários
+pt	User	usuário
+pt	Admin	Admin
+pt	Administrators	Admins
+pt	Group	Grupo
+pt	Groups	Grupos
+pt	New Group	Novo Grupo
+pt	Channel	CANAL
+pt	Channels	CANAIS
+pt	Chat	Bate-papo
+pt	Chats	CONVERSAS
+pt	New Chat	Novo Chat
+pt	Messages	Mensagens
+pt	Message	Mensagem
+it	Settings	Impostazioni
+it	Back	Indietro
+it	Search	Cerca
+it	General	Generale
+it	Privacy	Privacy
+it	Notifications	Notifiche
+it	Help	Aiuto
+it	Edit	Modifica
+it	Close	Chiudi
+it	Cancel	Annulla
+it	Comments	Commenti
+it	Calls	Chiamate
+it	Replies	Risposte
+it	Payments	Pagamenti
+it	Invitations	Inviti
+it	Subscription	Abbonamento
+it	Blocked	Bloccati
+it	Posts	Post
+it	Balance	Saldo
+it	Reviews	Recensioni
+it	Public	Pubblico
+it	Deleted	Eliminato
+it	Downloading	Scarico
+it	Delivered	Consegnato
+it	Pending	In attesa
+it	Completed	Completato
+it	Failed	Operazione non riuscita
+it	Billing	Fatturazione
+it	Delivery	Consegna
+it	Price	Prezzo
+it	Total	Totale
+it	Subtotal	Subtotale
+it	Quantity	Quantità
+it	Discount	Sconto
+it	Saved	Salvata
+it	Received	Ricevuto
+it	Missed	Persa
+it	Incoming	In entrata
+it	Outgoing	In uscita
+it	About	Informazioni
+it	Home	Pagina iniziale
+it	Details	Dettagli
+it	Menu	Menu
+it	Skip	Salta
+it	Later	Più tardi
+it	Not Now	Non adesso
+it	Done	Fatto
+it	Next	Avanti
+it	Previous	Precedente
+it	OK	OK
+it	Yes	Sì
+it	No	No
+it	Name	Nome
+it	Title	Titolo
+it	Description	Descrizione
+it	Notes	Note
+it	Date	Data
+it	Time	Orario
+it	Day	Giorno
+it	Week	Settimana
+it	Month	Mese
+it	Year	Anno
+it	Today	Oggi
+it	Yesterday	Ieri
+it	Now	ora
+it	Never	Mai
+it	Always	Sempre
+it	Everyone	Tutti
+it	Nobody	Nessuno
+it	My Contacts	Miei contatti
+it	Contacts	CONTATTI
+it	Contact	Contatto
+it	Phone	Telefono
+it	Email	Email
+it	Website	Sito web
+it	Address	Indirizzo
+it	City	Città
+it	Country	Paese
+it	State	Stato
+it	Street	Via
+it	Zip Code	Codice ZIP
+it	Language	Lingua
+it	Languages	LINGUE
+it	Region	Regione
+it	Theme	Tema
+it	Light	Chiaro
+it	Dark	Scuro
+it	Automatic	Automatico
+it	System	Sistema
+it	Default	Predefinito
+it	Custom	Personalizzato
+it	Other	Altro
+it	All	Tutte
+it	Less	Meno opzioni
+it	Show More	Mostra altro
+it	Show Less	Nascondi dettagli
+it	Show All	Mostra tutto
+it	See All	Vedi tutti
+it	View All	Visualizza tutto
+it	Select	Seleziona
+it	Select All	Seleziona tutto
+it	Deselect All	Deseleziona tutti
+it	Sort	Ordina
+it	Sort By	Ordina per
+it	Filter	Filtra
+it	Filters	Filtri
+it	Refresh	Aggiorna
+it	Reload	Ricarica
+it	Loading	Caricamento
+it	Recent	RECENTI
+it	Recents	Recenti
+it	Favorites	Preferiti
+it	Bookmarks	Segnalibri
+it	Reading List	Elenco lettura
+it	History	Cronologia
+it	Downloads	Download
+it	Tabs	Schede
+it	New Tab	Nuova scheda
+it	Private	Privato
+it	Private Browsing	Navigazione anonima
+it	Desktop Site	Sito desktop
+it	Find in Page	Trova nella pagina
+it	Photos	Foto
+it	Videos	VIDEO
+it	Video	Video
+it	Camera	Fotocamera
+it	Gallery	Galleria
+it	Albums	Album
+it	Files	File
+it	Folder	Cartella
+it	Folders	CARTELLE
+it	New Folder	Nuova cartella
+it	Document	Documento
+it	Music	Musica
+it	Audio	Audio
+it	Voice	Vocali
+it	Sound	Suono
+it	Sounds	Suoni
+it	Notification	Notifica
+it	Mute	Silenzia
+it	Unmute	Riattiva
+it	Play	Riproduci
+it	Pause	Pausa
+it	Stop	Interrompi
+it	Repeat	Ripeti
+it	Shuffle	Casuale
+it	Speed	Velocità
+it	Quality	Qualità
+it	Size	Dimensione
+it	Color	Colore
+it	Colors	Colori
+it	Text	Testo
+it	Bold	Grassetto
+it	Italic	Corsivo
+it	Underline	Sottolineato
+it	Strikethrough	Barrato
+it	Left	Sinistra
+it	Right	Destra
+it	Center	Centro
+it	Top	In alto
+it	Bottom	In basso
+it	Width	Larghezza
+it	Height	Altezza
+it	Map	Mappa
+it	Location	Posizione
+it	Directions	Indicazioni
+it	Calendar	Calendario
+it	Reminders	Promemoria
+it	Translate	Traduci
+it	Translation	Traduzione
+it	Emoji	Emoji
+it	Stickers	Sticker
+it	Sticker	Adesivo
+it	Appearance	Aspetto
+it	Wallpaper	Sfondo
+it	Display	Schermo
+it	Brightness	Luminosità
+it	Data	Dati
+it	Cellular	CELLULARE
+it	Accessibility	Accessibilità
+it	Keyboard	Tastiera
+it	Security	Sicurezza
+it	Profile	Profilo
+it	Account	Account
+it	Members	Membri
+it	Member	Membro
+it	Users	Utenti
+it	User	Utente
+it	Admin	Amministratore
+it	Administrators	Amministratori
+it	Group	Gruppo
+it	Groups	Gruppi
+it	New Group	Nuovo gruppo
+it	Channel	CANALE
+it	Channels	CANALI
+it	Chat	chat
+it	Chats	CHAT
+it	New Chat	Nuova chat
+it	Messages	Messaggi
+it	Message	Messaggio
+nl	Settings	Instellingen
+nl	Back	Terug
+nl	Search	Zoeken
+nl	General	Algemeen
+nl	Privacy	Privacy
+nl	Notifications	Meldingen
+nl	Help	Help
+nl	Edit	Bewerken
+nl	Close	Sluiten
+nl	Cancel	Annuleren
+nl	Comments	Opmerkingen
+nl	Calls	Oproepen
+nl	Replies	Antwoorden
+nl	Payments	Betalingen
+nl	Invitations	Uitnodigingen
+nl	Subscription	Abonnement
+nl	Blocked	Geblokkeerd
+nl	Posts	Berichten
+nl	Balance	Saldo
+nl	Reviews	Beoordelingen
+nl	Public	Publiek
+nl	Deleted	Verwijderd
+nl	Downloading	Downloaden
+nl	Delivered	Afgeleverd
+nl	Pending	In behandeling
+nl	Completed	Voltooid
+nl	Failed	Mislukt
+nl	Billing	facturatie
+nl	Delivery	Levering
+nl	Price	Prijs
+nl	Total	Totaal
+nl	Subtotal	Subtotaal
+nl	Quantity	Aantal
+nl	Discount	Korting
+nl	Saved	Bewaard
+nl	Received	Ontvangen
+nl	Missed	Gemist
+nl	Incoming	Inkomend
+nl	Outgoing	Uitgaand
+nl	About	Over
+nl	Home	Home
+nl	Details	Details
+nl	Menu	Menu
+nl	Skip	Overslaan
+nl	Later	Later
+nl	Not Now	Niet nu
+nl	Done	Gereed
+nl	Next	Volgende
+nl	Previous	Vorige
+nl	OK	OK
+nl	Yes	Ja
+nl	No	Nee
+nl	Name	Naam
+nl	Title	Titel
+nl	Description	Beschrijving
+nl	Notes	notities
+nl	Date	Datum
+nl	Time	Tijd
+nl	Day	Dag
+nl	Week	Week
+nl	Month	Maand
+nl	Year	Jaar
+nl	Today	Vandaag
+nl	Yesterday	Gisteren
+nl	Now	nu
+nl	Never	Nooit
+nl	Always	Altijd
+nl	Everyone	Iedereen
+nl	Nobody	Niemand
+nl	My Contacts	Contacten
+nl	Contacts	CONTACTEN
+nl	Contact	Contact
+nl	Phone	Telefoon
+nl	Email	E-mailadres
+nl	Website	Website
+nl	Address	Adres
+nl	City	Plaats
+nl	Country	Land
+nl	State	Staat
+nl	Street	Straat
+nl	Zip Code	Postcode
+nl	Language	Taal
+nl	Languages	Talen
+nl	Region	Regio
+nl	Theme	Thema
+nl	Light	Licht
+nl	Dark	Donker
+nl	Automatic	Automatisch
+nl	System	Systeem
+nl	Default	Standaard
+nl	Custom	Aangepast
+nl	Other	Overige
+nl	None	Geen
+nl	All	Alles
+nl	More	Meer
+nl	Less	Minder
+nl	Show More	Meer tonen
+nl	Show Less	Minder tonen
+nl	Show All	Alles tonen
+nl	See All	Alle tonen
+nl	View All	Alles bekijken
+nl	Select	Selecteer
+nl	Select All	Alles selecteren
+nl	Deselect All	Alles deselecteren
+nl	Sort	Sorteren op
+nl	Filter	Filter
+nl	Filters	Filters
+nl	Refresh	Vernieuwen
+nl	Loading	Laden
+nl	Recent	RECENTE
+nl	Recents	Recent
+nl	Favorites	Favorieten
+nl	Bookmarks	Bladwijzers
+nl	Reading List	Leeslijst
+nl	History	Geschiedenis
+nl	Downloads	Downloads
+nl	Tabs	Tabbladen
+nl	New Tab	Nieuw tabblad
+nl	Private	Privé
+nl	Private Browsing	Privénavigatie
+nl	Desktop Site	Desktopwebsite
+nl	Find in Page	Zoeken op pagina
+nl	Photos	FOTO'S
+nl	Photo	Foto
+nl	Videos	VIDEO'S
+nl	Video	deze video
+nl	Gallery	Galerij
+nl	Files	Bestanden
+nl	File	Bestand
+nl	Folder	Map
+nl	Folders	MAPPEN
+nl	New Folder	Nieuwe map
+nl	Music	Muziek
+nl	Audio	Geluid
+nl	Voice	Spraak
+nl	Sounds	Geluiden
+nl	Notification	Melding
+nl	Mute	Geluid uit
+nl	Unmute	Geluid aan
+nl	Play	Afspelen
+nl	Pause	Pauze
+nl	Stop	Stoppen
+nl	Repeat	Herhalen
+nl	Shuffle	Willekeurig
+nl	Speed	Snelheid
+nl	Quality	Kwaliteit
+nl	Size	Afmetingen
+nl	Color	Kleur
+nl	Colors	Kleuren
+nl	Text	Tekst
+nl	Bold	Vet
+nl	Italic	Cursief
+nl	Underline	Onderstrepen
+nl	Strikethrough	Doorstrepen
+nl	Left	Links
+nl	Right	Rechts
+nl	Center	Midden
+nl	Top	Boven
+nl	Bottom	Onder
+nl	Width	Breedte
+nl	Height	Hoogte
+nl	Map	Kaart
+nl	Location	Locatie
+nl	Directions	Routebeschrijving
+nl	Calendar	Kalender
+nl	Reminders	Herinneringen
+nl	Translate	Vertalen
+nl	Translation	Vertaling
+nl	Sticker	sticker
+nl	Appearance	Vormgeving
+nl	Wallpaper	Achtergrond
+nl	Display	Beeldscherm
+nl	Brightness	Helderheid
+nl	Wi-Fi	Wifi
+nl	Cellular	MOBIEL
+nl	Accessibility	Toegankelijkheid
+nl	Keyboard	Toetsenbord
+nl	Security	Beveiliging
+nl	Profile	Profiel
+nl	Account	Account
+nl	Accounts	Accounts
+nl	Members	Leden
+nl	Member	Lid
+nl	Users	Gebruikers
+nl	User	gebruiker
+nl	Admin	Beheerder
+nl	Administrators	Beheerders
+nl	Group	Groep
+nl	Groups	Groepen
+nl	New Group	Nieuwe groep
+nl	Channel	Kanaal
+nl	Channels	Kanalen
+nl	Chat	chat
+nl	Chats	Chats
+nl	New Chat	Nieuwe chat
+nl	Message	Bericht
+nl	Unread	ongelezen
+nl	Read	gelezen
+nl	Archive	Archiveer
+nl	Archived	Gearchiveerd
+sv	Settings	Inställningar
+sv	Back	Tillbaka
+sv	Search	Sök
+sv	General	Allmänt
+sv	Privacy	Integritet
+sv	Notifications	Aviseringar
+sv	Help	Hjälp
+sv	Edit	Ändra
+sv	Close	Stäng
+sv	Cancel	Avbryt
+sv	Comments	Kommentarer
+sv	Calls	Samtal
+sv	Replies	Svar
+sv	Payments	Betalningar
+sv	Invitations	Inbjudningar
+sv	Subscription	Abonnemang
+sv	Blocked	Blockerad
+sv	Posts	Inlägg
+sv	Balance	Saldo
+sv	Reviews	Recensioner
+sv	Public	Publik
+sv	Deleted	Borttagen
+sv	Downloading	Hämtar
+sv	Delivered	Levererat
+sv	Pending	Väntar
+sv	Completed	Slutförd
+sv	Failed	Misslyckades
+sv	Billing	Fakturering
+sv	Delivery	Leverans
+sv	Price	Pris
+sv	Total	Totalt
+sv	Subtotal	Delsumma
+sv	Quantity	Antal
+sv	Discount	Rabatt
+sv	Saved	Sparad
+sv	Received	Mottaget
+sv	Missed	Missat
+sv	Incoming	Inkommande
+sv	Outgoing	Utgående
+sv	About	Om
+sv	Home	Hem
+sv	Details	Detaljer
+sv	Menu	Meny
+sv	Skip	Hoppa över
+sv	Later	Senare
+sv	Not Now	Inte nu
+sv	Done	Klar
+sv	Next	Nästa
+sv	Previous	Föregående
+sv	OK	OK
+sv	Yes	Ja
+sv	No	Nej
+sv	Name	Namn
+sv	Title	Titel
+sv	Description	Beskrivning
+sv	Notes	Anteckningar
+sv	Date	Datum
+sv	Time	Tid
+sv	Day	Dag
+sv	Week	Vecka
+sv	Month	Månad
+sv	Year	År
+sv	Today	Idag
+sv	Yesterday	Igår
+sv	Now	nu
+sv	Never	Aldrig
+sv	Always	Alltid
+sv	Everyone	Alla
+sv	Nobody	Inga
+sv	My Contacts	Mina kontakter
+sv	Contacts	KONTAKTER
+sv	Contact	Kontakt
+sv	Phone	Telefon
+sv	Email	E-post
+sv	Website	Webbplats
+sv	Address	Adress
+sv	City	Ort
+sv	Country	Land
+sv	State	Delstat
+sv	Street	Gata
+sv	Zip Code	Postnummer
+sv	Language	Språk
+sv	Languages	SPRÅK
+sv	Region	Region
+sv	Theme	Tema
+sv	Light	Ljust
+sv	Dark	Mörkt
+sv	Automatic	Automatisk
+sv	System	System
+sv	Default	Standard
+sv	Custom	Anpassad
+sv	Other	Annat
+sv	None	Ingen
+sv	More	Mer
+sv	Less	Mindre
+sv	Show More	Visa mer
+sv	Show Less	Visa mindre
+sv	Show All	Visa alla
+sv	Select	Välj
+sv	Select All	Välj alla
+sv	Deselect All	Avmarkera alla
+sv	Sort	Sortera
+sv	Sort By	Sortera efter
+sv	Filter	Filter
+sv	Refresh	Uppdatera
+sv	Reload	Ladda om
+sv	Loading	Laddar
+sv	Recent	SENAST
+sv	Recents	Senaste
+sv	Favorites	Favoriter
+sv	Bookmarks	Bokmärken
+sv	Reading List	Läslista
+sv	History	Historik
+sv	Downloads	Hämtningar
+sv	Tabs	Flikar
+sv	New Tab	Ny flik
+sv	Private	Privat
+sv	Private Browsing	Privat surfning
+sv	Desktop Site	Webbplats för datorer
+sv	Find in Page	Hitta på sidan
+sv	Photos	Bilder
+sv	Photo	Foto
+sv	Videos	VIDEOR
+sv	Video	Video
+sv	Camera	Kamera
+sv	Gallery	Galleri
+sv	Albums	Album
+sv	Files	Filer
+sv	File	Fil
+sv	Folder	Mapp
+sv	Folders	MAPPAR
+sv	New Folder	Ny mapp
+sv	Document	Dokument
+sv	Music	Musik
+sv	Audio	Ljud
+sv	Voice	Tal
+sv	Notification	Avisering
+sv	Mute	Tysta
+sv	Unmute	Ljud På
+sv	Play	Spela
+sv	Pause	Pausa
+sv	Stop	Stoppa
+sv	Repeat	Upprepa
+sv	Shuffle	Blanda
+sv	Speed	Hastighet
+sv	Quality	Kvalitet
+sv	Size	Storlek
+sv	Color	Färg
+sv	Colors	Färger
+sv	Text	Text
+sv	Bold	Fet
+sv	Italic	Kursiv
+sv	Underline	Understreck
+sv	Strikethrough	Genomstrykning
+sv	Left	Vänster
+sv	Right	Höger
+sv	Center	Centrera
+sv	Top	Toppen
+sv	Bottom	Botten
+sv	Width	Bredd
+sv	Height	Höjd
+sv	Map	Karta
+sv	Location	Plats
+sv	Directions	Vägbeskrivning
+sv	Calendar	Kalender
+sv	Reminders	Påminnelser
+sv	Translate	Översätt
+sv	Translation	Översättning
+sv	Emoji	EMOJI
+sv	Stickers	DEKALER
+sv	Sticker	Dekal
+sv	Appearance	Utseende
+sv	Wallpaper	Bakgrundsbild
+sv	Display	Visa
+sv	Brightness	Ljusstyrka
+sv	Wi-Fi	Wifi
+sv	Cellular	MOBILDATA
+sv	Accessibility	Tillgänglighet
+sv	Keyboard	Tangentbord
+sv	Security	Säkerhet
+sv	Profile	Profil
+sv	Account	Konto
+sv	Accounts	Konton
+sv	Members	Medlemmar
+sv	Member	Medlem
+sv	Users	Användare
+sv	Admin	Administratör
+sv	Administrators	Administratörer
+sv	Group	Grupp
+sv	Groups	Grupper
+sv	New Group	Ny grupp
+sv	Channel	KANAL
+sv	Channels	KANALER
+sv	Chat	Chatt
+sv	Chats	CHATTAR
+sv	New Chat	Ny chatt
+sv	Messages	Meddelanden
+sv	Message	Meddelande
+sv	Unread	oläst
+sv	Read	Läs
+da	Settings	Indstillinger
+da	Back	Tilbage
+da	Search	Søg
+da	General	Generelt
+da	Privacy	Privatliv
+da	Notifications	Notifikationer
+da	Help	Hjælp
+da	Edit	Rediger
+da	Close	Luk
+da	Cancel	Annuller
+da	Comments	Kommentarer
+da	Calls	OPKALD
+da	Replies	Svar
+da	Payments	BETALINGER
+da	Invitations	Invitationer
+da	Subscription	Abonnement
+da	Blocked	Blokeret
+da	Posts	Opslag
+da	Balance	Saldo
+da	Reviews	Anmeldelser
+da	Public	Offentlig
+da	Deleted	Slettet
+da	Downloading	Downloader
+da	Delivered	Leveret
+da	Pending	Afventer
+da	Completed	Gennemført
+da	Failed	Mislykkedes
+da	Billing	Fakturering
+da	Delivery	Levering
+da	Price	Pris
+da	Total	I alt
+da	Subtotal	Subtotal
+da	Quantity	Antal
+da	Discount	Rabat
+da	Saved	Gemt
+da	Received	Modtaget
+da	Missed	Ubesvaret
+da	Incoming	Indgående
+da	Outgoing	Udgående
+da	About	Om
+da	Home	Hjem
+da	Details	Oplysninger
+da	Menu	Menu
+da	Skip	Spring over
+da	Later	Senere
+da	Not Now	Ikke nu
+da	Done	Færdig
+da	Next	Næste
+da	Previous	Forrige
+da	OK	OK
+da	Yes	Ja
+da	No	Nej
+da	Name	Navn
+da	Title	Titel
+da	Description	Beskrivelse
+da	Notes	noter
+da	Date	Dato
+da	Time	Tidspunkt
+da	Day	Dag
+da	Month	Måned
+da	Year	År
+da	Today	I dag
+da	Yesterday	I går
+da	Now	nu
+da	Never	Aldrig
+da	Always	Altid
+da	Everyone	Alle
+da	Nobody	Ingen
+da	My Contacts	Mine kontakter
+da	Contacts	KONTAKTER
+da	Contact	Kontakt
+da	Phone	Telefon
+da	Email	E-mail
+da	Website	Websted
+da	Address	Adresse
+da	City	By
+da	Country	Land
+da	State	Stat
+da	Street	Gade
+da	Zip Code	Postnummer
+da	Language	Sprog
+da	Languages	SPROG
+da	Region	Region
+da	Theme	Tema
+da	Light	Lys
+da	Dark	Mørk
+da	Automatic	Automatisk
+da	Default	Standard
+da	Custom	Tilpasset
+da	Other	Andet
+da	More	Mere
+da	Less	Mindre
+da	Show More	Vis mere
+da	Show Less	Vis mindre
+da	Show All	Vis alle
+da	Select	Vælg
+da	Select All	Vælg alle
+da	Deselect All	Fravælg alle
+da	Sort	Sortér
+da	Sort By	Sorter efter
+da	Filter	Filtrer
+da	Refresh	Opdater
+da	Reload	Genindlæs
+da	Loading	Indlæser
+da	Recent	SENESTE
+da	Recents	Seneste
+da	Favorites	Favoritter
+da	Bookmarks	Bogmærker
+da	Reading List	Læseliste
+da	History	Historik
+da	Downloads	Hentninger
+da	Tabs	Faneblade
+da	New Tab	Nyt faneblad
+da	Private	Privat
+da	Private Browsing	Privat browsing
+da	Desktop Site	Desktop-version
+da	Find in Page	Find på side
+da	Photos	Fotos
+da	Photo	Billede
+da	Videos	VIDEOER
+da	Video	en video
+da	Camera	Kamera
+da	Gallery	Galleri
+da	Albums	Albummer
+da	Files	FILER
+da	File	Fil
+da	Folder	Mappe
+da	Folders	MAPPER
+da	New Folder	Ny mappe
+da	Music	Musik
+da	Audio	Lyd
+da	Voice	Tale
+da	Notification	Notifikation
+da	Mute	Lydløs
+da	Unmute	Slå lyden til
+da	Play	Afspil
+da	Pause	Sæt på pause
+da	Stop	Stop
+da	Repeat	Gentag
+da	Shuffle	Tilfældig rækkefølge
+da	Speed	Hastighed
+da	Quality	Kvalitet
+da	Size	Størrelse
+da	Color	farve
+da	Colors	Farver
+da	Text	Tekst
+da	Bold	Fed
+da	Italic	Kursiv
+da	Underline	Understreget
+da	Strikethrough	Gennemstreget
+da	Left	Venstre
+da	Right	Højre
+da	Center	Centreret
+da	Top	Top
+da	Bottom	Bund
+da	Width	Bredde
+da	Height	Højde
+da	Map	Kort
+da	Location	Placering
+da	Directions	Rutevejledning
+da	Calendar	Kalender
+da	Reminders	Påmindelser
+da	Translate	Oversæt
+da	Translation	Oversættelse
+da	Emoji	emojis
+da	Stickers	Klistermærker
+da	Sticker	Klistermærke
+da	Appearance	Udseende
+da	Wallpaper	Baggrund
+da	Display	Skærm
+da	Brightness	Lysstyrke
+da	Cellular	MOBILDATA
+da	Keyboard	Tastatur
+da	Security	Sikkerhed
+da	Profile	Profil
+da	Account	Konto
+da	Accounts	Konti
+da	Members	Medlemmer
+da	Member	Medlem
+da	Users	Brugere
+da	User	bruger
+da	Admin	Administrator
+da	Administrators	Administratorer
+da	Group	Gruppe
+da	Groups	Grupper
+da	New Group	Ny gruppe
+da	Channel	KANAL
+da	Channels	KANALER
+da	Chat	chat
+da	New Chat	Ny chat
+da	Messages	Beskeder
+da	Message	Besked
+da	Unread	Ulæst
+da	Read	læst
+da	Archive	Arkiver
+da	Archived	Arkiveret
+da	Draft	Kladde
+da	Inbox	Indbakke
+da	Pinned	Fastgjort
+da	Pin	Fastgør
+no	Settings	Innstillinger
+no	Back	Tilbake
+no	Search	Søk
+no	General	Generelt
+no	Privacy	Personvern
+no	Notifications	Varsler
+no	Help	Hjelp
+no	Edit	Rediger
+no	Close	Lukk
+no	Cancel	Avbryt
+no	Comments	Kommentarer
+no	Calls	ANROP
+no	Replies	Svar
+no	Payments	BETALINGER
+no	Invitations	Invitasjoner
+no	Subscription	Abonnement
+no	Blocked	Blokkert
+no	Posts	Innlegg
+no	Balance	Saldo
+no	Reviews	Omtaler
+no	Public	Offentlig
+no	Deleted	Slettet
+no	Downloading	Laster ned
+no	Delivered	Levert
+no	Pending	Ventende
+no	Completed	Fullført
+no	Failed	Mislyktes
+no	Billing	Fakturering
+no	Delivery	Levering
+no	Price	Pris
+no	Total	Totalt
+no	Subtotal	Delsum
+no	Quantity	Antall
+no	Discount	Rabatt
+no	Saved	Lagret
+no	Received	Mottatt
+no	Missed	Tapt
+no	Incoming	Innkommende
+no	Outgoing	Utgående
+no	About	Om
+no	Home	Hjem
+no	Details	Detaljer
+no	Menu	Meny
+no	Skip	Hopp over
+no	Later	Senere
+no	Not Now	Ikke nå
+no	Done	Ferdig
+no	Next	Neste
+no	Previous	Forrige
+no	OK	OK
+no	Yes	Ja
+no	No	Nei
+no	Name	Navn
+no	Title	Tittel
+no	Description	Beskrivelse
+no	Notes	notater
+no	Date	Dato
+no	Time	Tidspunkt
+no	Day	Dag
+no	Month	Måned
+no	Year	År
+no	Today	I dag
+no	Yesterday	I går
+no	Now	nå
+no	Never	Aldri
+no	Always	Alltid
+no	Everyone	Alle
+no	Nobody	Ingen
+no	My Contacts	Mine kontakter
+no	Contacts	KONTAKTER
+no	Contact	Kontakt
+no	Phone	Telefon
+no	Email	E-post
+no	Website	Nettsted
+no	Address	Adresse
+no	City	Sted
+no	Country	Land
+no	State	Stat
+no	Street	Gate
+no	Zip Code	Postnummer
+no	Language	Språk
+no	Region	Fylke
+no	Theme	Tema
+no	Light	Lys
+no	Dark	Mørk
+no	Automatic	Automatisk
+no	System	System
+no	Default	Standard
+no	Custom	Tilpasset
+no	Other	Annet
+no	More	Mer
+no	Less	Mindre
+no	Show More	Vis mer
+no	Show Less	Vis mindre
+no	Show All	Vis alle
+no	Select	Velg
+no	Select All	Velg alle
+no	Deselect All	Velg ingen
+no	Sort	Sorter
+no	Sort By	Sorter etter
+no	Filter	Filter
+no	Refresh	Oppdater
+no	Loading	Laster inn
+no	Recent	NYLIGE
+no	Recents	Nylige
+no	Favorites	Favoritter
+no	Bookmarks	Bokmerker
+no	Reading List	Leseliste
+no	History	Historikk
+no	Downloads	Nedlastinger
+no	Tabs	Faner
+no	New Tab	Ny fane
+no	Private	Privat
+no	Private Browsing	Privat nettlesing
+no	Desktop Site	Datamaskinversjon
+no	Find in Page	Søk på siden
+no	Photos	Bilder
+no	Photo	FOTO
+no	Videos	VIDEOER
+no	Video	en video
+no	Camera	Kamera
+no	Gallery	Galleri
+no	Albums	Albumer
+no	Files	FILER
+no	File	Fil
+no	Folder	Mappe
+no	Folders	MAPPER
+no	New Folder	Ny mappe
+no	Music	Musikk
+no	Audio	Lyd
+no	Voice	Tale
+no	Notification	Varsel
+no	Mute	Lydløs
+no	Unmute	Slå på
+no	Play	Spill av
+no	Pause	Pause
+no	Stop	Stopp
+no	Repeat	Gjenta
+no	Shuffle	Tilfeldig rekkefølge
+no	Speed	Hastighet
+no	Quality	Kvalitet
+no	Size	Størrelse
+no	Color	farge
+no	Colors	Farger
+no	Text	Tekst
+no	Bold	Fet
+no	Italic	Kursiv
+no	Underline	Understreking
+no	Strikethrough	Gjennomstreking
+no	Left	Venstre
+no	Right	Høyre
+no	Center	Sentrer
+no	Top	Topp
+no	Bottom	Bunn
+no	Width	Bredde
+no	Height	Høyde
+no	Map	Kart
+no	Directions	Veibeskrivelse
+no	Calendar	Kalender
+no	Reminders	Påminnelser
+no	Timer	Nedtelling
+no	Translate	Oversett
+no	Translation	Oversettelse
+no	Stickers	Klistremerker
+no	Sticker	Klistremerke
+no	Appearance	Utseende
+no	Wallpaper	Bakgrunnsbilde
+no	Brightness	Lysstyrke
+no	Cellular	MOBILNETT
+no	Keyboard	Tastatur
+no	Security	Sikkerhet
+no	Profile	Profil
+no	Account	Konto
+no	Accounts	Kontoer
+no	Members	Medlemmer
+no	Member	Medlem
+no	Users	Brukere
+no	User	bruker
+no	Admin	Administrator
+no	Administrators	Administratorer
+no	Group	Gruppe
+no	Groups	Grupper
+no	New Group	Ny gruppe
+no	Channel	KANAL
+no	Channels	KANALER
+no	Chat	Samtaler
+no	Chats	SAMTALER
+no	New Chat	Ny samtale
+no	Messages	Meldinger
+no	Message	Melding
+no	Unread	Ulest
+no	Read	lest
+no	Archive	Til arkiv
+no	Archived	Arkiverte
+no	Draft	Utkast
+no	Inbox	Innboks
+no	Pinned	Festet
+no	Pin	Fest
+no	Unpin	Løsne
+no	Status	Status
+pl	Settings	Ustawienia
+pl	Back	Wróć
+pl	Search	Szukaj
+pl	General	Ogólne
+pl	Privacy	Prywatność
+pl	Notifications	Powiadomienia
+pl	Help	Pomoc
+pl	Edit	Edytuj
+pl	Close	Zamknij
+pl	Cancel	Anuluj
+pl	Comments	Komentarze
+pl	Calls	Połączenia
+pl	Replies	Odpowiedzi
+pl	Payments	Płatności
+pl	Invitations	Zaproszenia
+pl	Subscription	Subskrypcja
+pl	Blocked	Zablokowane
+pl	Posts	Wpisy
+pl	Balance	Saldo
+pl	Reviews	Opinie
+pl	Public	Publiczna
+pl	Deleted	Usunięto
+pl	Downloading	Pobieranie
+pl	Delivered	Dostarczona
+pl	Pending	Oczekujące
+pl	Completed	Zrealizowane
+pl	Failed	Nieudane
+pl	Billing	rozliczeniowy
+pl	Delivery	Dostawa
+pl	Price	Cena
+pl	Total	Razem
+pl	Subtotal	Suma częściowa
+pl	Quantity	Ilość
+pl	Discount	Rabat
+pl	Saved	Zapisano
+pl	Received	odebrane
+pl	Missed	Nieodeb
+pl	Incoming	Przychodzące
+pl	Outgoing	Wychodzące
+pl	About	O Firefoksie
+pl	Home	Ekran główny
+pl	Details	Szczegóły
+pl	Menu	Menu
+pl	Skip	Pomiń
+pl	Later	Później
+pl	Not Now	Nie teraz
+pl	Done	Gotowe
+pl	Next	Dalej
+pl	Previous	Poprzednie
+pl	OK	OK
+pl	Yes	Tak
+pl	No	Nie
+pl	Name	Nazwa
+pl	Title	Tytuł
+pl	Description	Opis
+pl	Notes	Notatki
+pl	Date	Data
+pl	Time	Czas
+pl	Day	Dzień
+pl	Week	Tydzień
+pl	Month	Miesiąc
+pl	Year	Rok
+pl	Today	Dzisiaj
+pl	Yesterday	Wczoraj
+pl	Now	teraz
+pl	Never	Nigdy
+pl	Always	Zawsze
+pl	Everyone	Wszyscy
+pl	Nobody	Nikt
+pl	My Contacts	Moje kontakty
+pl	Contacts	KONTAKTY
+pl	Contact	Kontakt
+pl	Phone	Telefon
+pl	Email	E-mail
+pl	Website	Witryna
+pl	Address	Adres
+pl	City	Miasto
+pl	Country	Kraj
+pl	State	Stan
+pl	Street	Ulica
+pl	Zip Code	Kod pocztowy
+pl	Language	Język
+pl	Languages	JĘZYKI
+pl	Region	Region
+pl	Theme	Motyw
+pl	Light	Jasny
+pl	Dark	Ciemny
+pl	Automatic	Automatyczny
+pl	System	Systemowy
+pl	Default	Domyślne
+pl	Custom	Własne
+pl	Other	Inne
+pl	None	Brak
+pl	All	Wszystkie
+pl	More	Więcej
+pl	Less	Mniej
+pl	Show More	Pokaż więcej
+pl	Show Less	Pokaż mniej
+pl	Show All	Pokaż wszystko
+pl	View All	Zobacz wszystko
+pl	Select	Zaznacz
+pl	Select All	Zaznacz wszystko
+pl	Deselect All	Odznacz wszystkie
+pl	Sort	Sortuj
+pl	Sort By	Sortuj według
+pl	Filter	Filtr
+pl	Filters	Filtry
+pl	Refresh	Odśwież
+pl	Loading	Wczytywanie
+pl	Recent	OSTATNIE
+pl	Recents	Ostatnie
+pl	Favorites	Ulubione
+pl	Bookmarks	Zakładki
+pl	Reading List	Czytelnia
+pl	History	Historia
+pl	Downloads	Pobrane
+pl	Tabs	Karty
+pl	New Tab	Nowa karta
+pl	Private	Prywatne
+pl	Private Browsing	Tryb prywatny
+pl	Desktop Site	Wersja na komputery
+pl	Find in Page	Znajdź na stronie
+pl	Photos	Zdjęcia
+pl	Photo	Zdjęcie
+pl	Videos	WIDEO
+pl	Video	Wideo
+pl	Camera	Aparat
+pl	Gallery	Galeria
+pl	Albums	Albumy
+pl	Files	Pliki
+pl	File	Plik
+pl	Folder	Folder
+pl	Folders	FOLDERY
+pl	New Folder	Nowy folder
+pl	Document	Dokument
+pl	Music	Muzyka
+pl	Audio	Audio
+pl	Voice	Głosowe
+pl	Sound	Dźwięk
+pl	Sounds	Dźwięki
+pl	Notification	Powiadomienie
+pl	Mute	Wycisz
+pl	Unmute	Włącz
+pl	Play	Odtwórz
+pl	Pause	Wstrzymaj
+pl	Stop	Zatrzymaj
+pl	Repeat	Powtórz
+pl	Shuffle	Losowo
+pl	Speed	Prędkość
+pl	Quality	JAKOŚĆ
+pl	Size	Rozmiar
+pl	Color	Kolor
+pl	Colors	Kolory
+pl	Text	Tekst
+pl	Bold	Pogrubienie
+pl	Italic	Kursywa
+pl	Underline	Podkreślenie
+pl	Strikethrough	Przekreślenie
+pl	Left	Do lewej
+pl	Right	Do prawej
+pl	Center	Do środka
+pl	Top	Na górze
+pl	Bottom	Na dole
+pl	Width	Szerokość
+pl	Height	Wysokość
+pl	Map	Mapa
+pl	Location	Lokalizacja
+pl	Directions	Wskazówki
+pl	Calendar	Kalendarz
+pl	Reminders	Przypomnienia
+pl	Timer	Minutnik
+pl	Translate	Tłumacz
+pl	Translation	Tłumaczenie
+pl	Emoji	Emoji
+pl	Stickers	Naklejki
+pl	Sticker	Naklejka
+pl	Appearance	Wygląd
+pl	Wallpaper	Tapeta
+pl	Brightness	Jasność
+pl	Data	Dane
+pl	Cellular	KOMÓRKOWY
+pl	Accessibility	Ułatwienia dostępu
+pl	Keyboard	Klawiatura
+pl	Security	Bezpieczeństwo
+pl	Profile	Profil
+pl	Account	Konto
+pl	Accounts	Konta
+pl	Members	Członkowie
+pl	Member	Członek
+pl	Users	Użytkownicy
+pl	User	Użytkownik
+pl	Admin	Administrator
+pl	Administrators	Administratorzy
+pl	Group	Grupa
+pl	Groups	Grupy
+pl	New Group	Nowa grupa
+pl	Channel	KANAŁ
+pl	Channels	KANAŁY
+pl	Chat	czat
+pl	Chats	CZATY
+cs	Settings	Nastavení
+cs	Back	Zpět
+cs	Search	Hledat
+cs	General	Obecné
+cs	Privacy	Soukromí
+cs	Notifications	Oznámení
+cs	Help	Nápověda
+cs	Edit	Upravit
+cs	Close	Zavřít
+cs	Cancel	Zrušit
+cs	Comments	Komentáře
+cs	Calls	Hovory
+cs	Replies	Odpovědi
+cs	Payments	Platby
+cs	Invitations	Pozvánky
+cs	Subscription	Předplatné
+cs	Blocked	Blokováno
+cs	Posts	Příspěvky
+cs	Balance	Zůstatek
+cs	Reviews	Recenze
+cs	Public	Veřejný
+cs	Deleted	Smazáno
+cs	Downloading	Stahování
+cs	Delivered	Doručeno
+cs	Pending	Čeká se
+cs	Completed	Dokončeno
+cs	Failed	Selhalo
+cs	Billing	Fakturace
+cs	Delivery	Doručení
+cs	Price	Cena
+cs	Total	Celkem
+cs	Subtotal	Mezisoučet
+cs	Quantity	Množství
+cs	Discount	Sleva
+cs	Saved	Uloženo
+cs	Received	Přijato
+cs	Missed	Zmeškané
+cs	Incoming	Příchozí
+cs	Outgoing	Odchozí
+cs	About	O aplikaci
+cs	Home	Domů
+cs	Details	Podrobnosti
+cs	Menu	Nabídka
+cs	Skip	Přeskočit
+cs	Later	Později
+cs	Not Now	Teď ne
+cs	Done	Hotovo
+cs	Next	Další
+cs	Previous	Předchozí
+cs	OK	OK
+cs	Yes	Ano
+cs	No	Ne
+cs	Name	Název
+cs	Description	Popis
+cs	Notes	Poznámky
+cs	Date	Datum
+cs	Time	Čas
+cs	Day	Den
+cs	Week	Týden
+cs	Month	Měsíc
+cs	Year	Rok
+cs	Today	Dnes
+cs	Yesterday	Včera
+cs	Now	nyní
+cs	Never	Nikdy
+cs	Always	Vždy
+cs	Everyone	Všichni
+cs	Nobody	Nikdo
+cs	My Contacts	Mé kontakty
+cs	Contacts	KONTAKTY
+cs	Contact	Kontakt
+cs	Phone	Telefon
+cs	Email	E-mail
+cs	Website	Server
+cs	Address	Adresa
+cs	City	Město
+cs	Country	Země
+cs	State	Stát
+cs	Street	Ulice
+cs	Zip Code	PSČ
+cs	Language	Jazyk
+cs	Languages	JAZYKY
+cs	Region	Region
+cs	Theme	Motiv
+cs	Light	Světlé
+cs	Dark	Tmavé
+cs	Automatic	Automatický
+cs	System	Systém
+cs	Default	Výchozí
+cs	Custom	Vlastní
+cs	Other	Jiné
+cs	None	Žádný
+cs	All	Vše
+cs	More	Více
+cs	Less	Méně
+cs	Show More	Zobrazit více
+cs	Show Less	Zobrazit méně
+cs	Show All	Zobrazit vše
+cs	Select	Vybrat
+cs	Select All	Vybrat vše
+cs	Deselect All	Zrušit výběr všech
+cs	Sort	Řadit podle
+cs	Filter	Filtr
+cs	Filters	Filtry
+cs	Refresh	Obnovit
+cs	Reload	Znovu načíst
+cs	Loading	Načítání
+cs	Recent	NEDÁVNÉ
+cs	Recents	Nedávné
+cs	Favorites	Oblíbené
+cs	Bookmarks	Záložky
+cs	Reading List	Seznam ke čtení
+cs	History	Historie
+cs	Tabs	Karty
+cs	New Tab	Nový panel
+cs	Private	Soukromý
+cs	Private Browsing	Anonymní prohlížení
+cs	Desktop Site	Verze stránky pro počítač
+cs	Find in Page	Najít na stránce
+cs	Photos	Fotografie
+cs	Photo	Fotka
+cs	Videos	VIDEA
+cs	Video	Video
+cs	Camera	Kamera
+cs	Gallery	Galerie
+cs	Albums	Alba
+cs	Files	Soubory
+cs	File	Soubor
+cs	Folder	Složka
+cs	Folders	SLOŽKY
+cs	New Folder	Nová složka
+cs	Document	Dokument
+cs	Music	Hudba
+cs	Audio	Zvuk
+cs	Voice	Hlas
+cs	Sounds	Zvuky
+cs	Mute	Ztlumit
+cs	Play	Přehrát
+cs	Pause	Pozastavit
+cs	Stop	Zastavit
+cs	Repeat	Opakovat
+cs	Shuffle	Náhodně
+cs	Speed	Rychlost
+cs	Quality	Kvalita
+cs	Size	Velikost
+cs	Color	Barva
+cs	Colors	Barevné
+cs	Text	Text
+cs	Bold	Tučně
+cs	Italic	Kurzíva
+cs	Underline	Podtržení
+cs	Strikethrough	Přeškrtnuté
+cs	Left	Vlevo
+cs	Right	Vpravo
+cs	Center	Na střed
+cs	Top	Nahoře
+cs	Bottom	Dole
+cs	Width	Šířka
+cs	Height	Výška
+cs	Map	Mapa
+cs	Location	Poloha
+cs	Directions	Navigace
+cs	Calendar	Kalendář
+cs	Reminders	Připomínky
+cs	Timer	Časovač
+cs	Translate	Přeložit
+cs	Translation	Překlad
+cs	Emoji	Emoji
+cs	Stickers	Samolepky
+cs	Sticker	Samolepka
+cs	Appearance	Vzhled
+cs	Wallpaper	Tapeta
+cs	Display	Zobrazení
+cs	Brightness	Jas
+cs	Cellular	Mobilní
+cs	Accessibility	Přístupnost
+cs	Keyboard	Klávesnice
+cs	Security	Zabezpečení
+cs	Profile	Profil
+cs	Account	Účet
+cs	Accounts	Účty
+cs	Members	Členové
+cs	Member	Člen
+cs	Users	Uživatelé
+cs	User	Uživatel
+cs	Admin	Správce
+cs	Administrators	Správci
+cs	Group	Skupina
+cs	Groups	Skupiny
+cs	New Group	Nová skupina
+cs	Channel	KANÁL
+cs	Channels	KANÁLY
+cs	Chat	konverzaci
+cs	Chats	KONVERZACE
+cs	New Chat	Nová konverzace
+cs	Messages	Zprávy
+cs	Message	Zpráva
+cs	Unread	Nepřečtené
+cs	Read	přečteno
+cs	Archive	Archivovat
+ro	Settings	Setări
+ro	Back	Înapoi
+ro	Search	Căutare
+ro	General	General
+ro	Privacy	Confidențialitate
+ro	Notifications	Notificări
+ro	Help	Ajutor
+ro	Edit	Editează
+ro	Close	Închide
+ro	Cancel	Anulează
+ro	Comments	Comentarii
+ro	Calls	APELURI
+ro	Replies	Răspunsuri
+ro	Payments	Plăți
+ro	Invitations	Invitații
+ro	Subscription	Abonament
+ro	Blocked	Blocat
+ro	Posts	Postări
+ro	Balance	Sold
+ro	Reviews	Recenzii
+ro	Public	Public
+ro	Deleted	Șters
+ro	Downloading	Descărcare
+ro	Delivered	Livrat
+ro	Pending	În așteptare
+ro	Completed	Finalizat
+ro	Failed	Eșuată
+ro	Billing	Facturare
+ro	Delivery	Livrare
+ro	Price	Preț
+ro	Total	Total
+ro	Subtotal	Subtotal
+ro	Quantity	Cantitate
+ro	Discount	Reducere
+ro	Saved	Salvate
+ro	Received	Primit
+ro	Missed	Ratat
+ro	Outgoing	Trimise
+ro	About	Despre
+ro	Home	Acasă
+ro	Details	Detalii
+ro	Menu	Meniu
+ro	Skip	Omite
+ro	Later	Mai târziu
+ro	Not Now	Nu acum
+ro	Done	Gata
+ro	Next	Următorul
+ro	Previous	Anterioară
+ro	OK	OK
+ro	Yes	Da
+ro	No	Nu
+ro	Name	Nume
+ro	Title	Titlu
+ro	Description	Descriere
+ro	Notes	notițe
+ro	Date	Dată
+ro	Time	Oră
+ro	Day	Zi
+ro	Week	Săptămână
+ro	Month	Lună
+ro	Year	An
+ro	Today	Astăzi
+ro	Yesterday	Ieri
+ro	Now	acum
+ro	Never	Niciodată
+ro	Always	Întotdeauna
+ro	Everyone	Toată lumea
+ro	Nobody	Nimeni
+ro	My Contacts	Contactele mele
+ro	Contacts	CONTACTE
+ro	Contact	Contact
+ro	Phone	Telefon
+ro	Email	E-mail
+ro	Website	Site web
+ro	Address	Adresă
+ro	City	Oraș
+ro	Country	Țară
+ro	State	Stat
+ro	Street	Stradă
+ro	Zip Code	Cod poștal
+ro	Language	Limbă
+ro	Languages	LIMBI
+ro	Region	Regiune
+ro	Theme	Temă
+ro	Light	Luminos
+ro	Dark	Întunecat
+ro	Automatic	Automat
+ro	System	Sistem
+ro	Default	Implicit
+ro	Custom	Personalizat
+ro	Other	Altele
+ro	None	Niciunul
+ro	All	Toate
+ro	More	Mai multe
+ro	Less	Mai puțin
+ro	Show More	Afișează mai multe
+ro	Show Less	Mai puține
+ro	Show All	Afișează tot
+ro	See All	Vezi toate
+ro	View All	Vezi tot
+ro	Select	Selectează
+ro	Select All	Selectează tot
+ro	Deselect All	Deselectează tot
+ro	Sort	Sortează
+ro	Sort By	Sortează după
+ro	Filter	Filtrează
+ro	Filters	Filtre
+ro	Refresh	Reîmprospătează
+ro	Reload	Reîncarcă
+ro	Loading	Încărcare
+ro	Recent	RECENTE
+ro	Recents	Recente
+ro	Favorites	Favorite
+ro	Bookmarks	Marcaje
+ro	Reading List	Listă de citire
+ro	History	Istoric
+ro	Downloads	Descărcări
+ro	Tabs	File
+ro	New Tab	Filă nouă
+ro	Private	Privat
+ro	Private Browsing	Navigare privată
+ro	Desktop Site	Versiune pentru desktop
+ro	Find in Page	Caută în pagină
+ro	Photos	Fotografii
+ro	Photo	FOTO
+ro	Videos	Video
+ro	Video	Clip
+ro	Camera	Cameră
+ro	Gallery	Galerie
+ro	Albums	Albume
+ro	Files	Fișiere
+ro	File	Fișier
+ro	Folder	Dosar
+ro	Folders	DOSARE
+ro	New Folder	Dosar nou
+ro	Music	Muzică
+ro	Audio	Audio
+ro	Voice	Vocale
+ro	Sound	Sunet
+ro	Notification	Notificare
+ro	Mute	Dezactivați notificările
+ro	Unmute	Pornește
+ro	Play	Redă
+ro	Pause	Pauză
+ro	Stop	Oprește
+ro	Repeat	Repetă
+ro	Shuffle	Amestecă
+ro	Speed	Viteză
+ro	Quality	CALITATE
+ro	Size	Dimensiune
+ro	Color	Culoare
+ro	Colors	Culori
+ro	Text	Text
+ro	Bold	Aldin
+ro	Italic	Cursiv
+ro	Underline	Subliniat
+ro	Strikethrough	Tăiat cu o linie
+ro	Left	Stânga
+ro	Right	Dreapta
+ro	Center	Centru
+ro	Top	Sus
+ro	Bottom	Jos
+ro	Width	Lățime
+ro	Height	Înălțime
+ro	Map	Hartă
+ro	Location	Locație
+ro	Directions	Indicații
+ro	Reminders	Mementouri
+ro	Timer	Contor
+ro	Translate	Traducere
+ro	Stickers	Sticker
+ro	Appearance	Aspect
+ro	Wallpaper	Imagine de fundal
+ro	Display	Afișaj
+ro	Brightness	Luminozitate
+ro	Data	Date
+ro	Cellular	DATE
+ro	Keyboard	Tastatură
+ro	Security	Securitate
+ro	Profile	Profil
+ro	Account	Cont
+ro	Accounts	Conturi
+ro	Members	Membri
+ro	Member	Membru
+ro	Users	Utilizatori
+ro	User	utilizator
+ro	Admin	Admin
+ro	Administrators	Administratori
+ro	Group	Grup
+ro	Groups	Grupuri
+ro	New Group	Grup nou
+ro	Channel	CANAL
+ro	Channels	CANALE
+ro	Chat	Conversație
+ro	Chats	CONVERSAȚII
+ro	New Chat	Conversație nouă
+ro	Messages	Mesaje
+ro	Message	Mesaj
+ro	Unread	Necitite
+ro	Read	citit
+hu	Settings	Beállítások
+hu	Back	Vissza
+hu	Search	Keresés
+hu	General	Általános
+hu	Privacy	Adatvédelem
+hu	Notifications	Értesítések
+hu	Help	Súgó
+hu	Edit	Szerkesztés
+hu	Close	Bezárás
+hu	Cancel	Mégse
+hu	Comments	Hozzászólások
+hu	Calls	Hívások
+hu	Replies	Válaszok
+hu	Payments	FIZETÉSEK
+hu	Invitations	Meghívók
+hu	Subscription	Előfizetés
+hu	Blocked	Blokkolva
+hu	Posts	Bejegyzések
+hu	Balance	Egyenleg
+hu	Reviews	Értékelések
+hu	Public	Nyilvános
+hu	Deleted	Törölt
+hu	Downloading	Letöltés
+hu	Delivered	Kézbesítve
+hu	Pending	Függőben
+hu	Completed	Teljesítve
+hu	Failed	Sikertelen
+hu	Billing	Számlázás
+hu	Delivery	Szállítás
+hu	Price	Ár
+hu	Total	Összesen
+hu	Subtotal	Részösszeg
+hu	Quantity	Mennyiség
+hu	Discount	Kedvezmény
+hu	Saved	Mentve
+hu	Received	Fogadva
+hu	Missed	Nem fogadott
+hu	Incoming	Bejövő
+hu	Outgoing	Kimenő
+hu	About	Névjegy
+hu	Home	Kezdőlap
+hu	Details	Részletek
+hu	Menu	Menü
+hu	Skip	Kihagyás
+hu	Later	Később
+hu	Not Now	Most nem
+hu	Done	Kész
+hu	Next	Következő
+hu	Previous	Előző
+hu	OK	OK
+hu	Yes	Igen
+hu	No	Nem
+hu	Name	Név
+hu	Title	Cím
+hu	Description	Leírás
+hu	Notes	jegyzetek
+hu	Date	Dátum
+hu	Time	Idő
+hu	Day	Nap
+hu	Week	Hét
+hu	Month	Hónap
+hu	Year	Év
+hu	Today	Ma
+hu	Yesterday	Tegnap
+hu	Now	most
+hu	Never	Soha
+hu	Always	Mindig
+hu	Everyone	Mindenki
+hu	Nobody	Senki
+hu	My Contacts	Névjegyeim
+hu	Contacts	NÉVJEGYEK
+hu	Contact	Kapcsolat
+hu	Phone	Telefon
+hu	Email	E-mail
+hu	Website	Webhely
+hu	City	Város
+hu	Country	Ország
+hu	State	Állam
+hu	Street	Utca
+hu	Zip Code	Irányítószám
+hu	Language	Nyelv
+hu	Languages	NYELVEK
+hu	Region	Régió
+hu	Theme	Téma
+hu	Light	Világos
+hu	Dark	Sötét
+hu	Automatic	Automatikus
+hu	System	Rendszer
+hu	Default	Alapértelmezett
+hu	Custom	Egyéni
+hu	Other	Egyéb
+hu	None	Nincs
+hu	All	Összes
+hu	More	Több
+hu	Less	Kevesebb
+hu	Show More	Több megjelenítése
+hu	Show Less	Kevesebb megjelenítése
+hu	Show All	Összes megjelenítése
+hu	View All	Összes megtekintése
+hu	Select	KIVÁLASZT
+hu	Select All	Összes kiválasztása
+hu	Deselect All	Kijelölés megszüntetése
+hu	Sort	Rendezés
+hu	Filter	Szűrő
+hu	Filters	Szűrők
+hu	Refresh	Frissítés
+hu	Loading	Betöltés
+hu	Recent	Aktuális
+hu	Recents	Legutóbbiak
+hu	Favorites	Kedvencek
+hu	Bookmarks	Könyvjelzők
+hu	Reading List	Olvasási lista
+hu	History	Előzmények
+hu	Downloads	Letöltések
+hu	Tabs	Lapok
+hu	New Tab	Új lap
+hu	Private	Privát
+hu	Private Browsing	Privát böngészés
+hu	Desktop Site	Asztali oldal
+hu	Find in Page	Keresés az oldalon
+hu	Photos	Fényképek
+hu	Photo	Kép
+hu	Videos	VIDEÓK
+hu	Video	Videó
+hu	Camera	Kamera
+hu	Gallery	Galéria
+hu	Albums	Albumok
+hu	Files	Fájlok
+hu	File	Fájl
+hu	Folder	Mappa
+hu	Folders	MAPPÁK
+hu	New Folder	Új mappa
+hu	Document	Dokumentum
+hu	Music	Zene
+hu	Audio	Audió
+hu	Voice	Hang
+hu	Sounds	Hangok
+hu	Notification	Értesítés
+hu	Mute	Némítás
+hu	Unmute	Feloldás
+hu	Play	Lejátszás
+hu	Pause	Szünet
+hu	Stop	Leállítás
+hu	Repeat	Ismétlődés
+hu	Shuffle	Keverés
+hu	Speed	Sebesség
+hu	Quality	Minőség
+hu	Size	Méret
+hu	Color	Szín
+hu	Colors	Színek
+hu	Text	Szöveg
+hu	Bold	Félkövér
+hu	Italic	Dőlt
+hu	Underline	Aláhúzás
+hu	Strikethrough	Áthúzás
+hu	Left	Balra
+hu	Right	Jobbra
+hu	Center	Középre
+hu	Top	Felül
+hu	Bottom	Alul
+hu	Width	Szélesség
+hu	Height	Magasság
+hu	Map	Térkép
+hu	Location	Hely
+hu	Directions	Útvonalak
+hu	Calendar	Naptár
+hu	Reminders	Emlékeztetők
+hu	Timer	Időzítő
+hu	Translate	Fordítás
+hu	Emoji	Emodzsi
+hu	Stickers	Matricák
+hu	Sticker	Matrica
+hu	Appearance	Megjelenés
+hu	Wallpaper	Háttérkép
+hu	Display	Megjelenítés
+hu	Brightness	Fényerő
+hu	Data	Adatok
+hu	Cellular	Mobilinternet
+hu	Accessibility	Akadálymentesség
+hu	Keyboard	Billentyűzet
+hu	Security	Biztonság
+hu	Profile	Profil
+hu	Account	Fiók
+hu	Accounts	Fiókok
+hu	Members	Tagok
+hu	Member	Tag
+hu	Users	Felhasználók
+hu	User	Felhasználó
+hu	Admin	Adminisztrátor
+hu	Administrators	Adminisztrátorok
+hu	Group	Csoport
+hu	Groups	Csoportok
+hu	New Group	Új csoport
+hu	Channel	CSATORNA
+hu	Channels	CSATORNÁK
+hu	Chat	csevegés
+hu	Chats	CSEVEGÉSEK
+hu	New Chat	Új csevegés
+hu	Messages	Üzenetek
+hu	Message	Üzenet
+tr	Settings	Ayarlar
+tr	Back	Geri
+tr	Search	Ara
+tr	General	Genel
+tr	Privacy	Gizlilik
+tr	Notifications	Bildirimler
+tr	Help	Yardım
+tr	Edit	Düzenle
+tr	Close	Kapat
+tr	Cancel	Vazgeç
+tr	Comments	Yorumlar
+tr	Calls	ARAMALAR
+tr	Replies	Yanıtlar
+tr	Payments	Ödemeler
+tr	Invitations	Davetler
+tr	Subscription	Abonelik
+tr	Blocked	Engellenmiş
+tr	Posts	yayın
+tr	Balance	Bakiye
+tr	Reviews	Değerlendirmeler
+tr	Deleted	Silindi
+tr	Downloading	İndiriliyor
+tr	Delivered	Teslim edildi
+tr	Pending	Beklemede
+tr	Completed	Tamamlandı
+tr	Failed	Başarısız
+tr	Billing	fatura
+tr	Delivery	Teslimat
+tr	Price	Fiyat
+tr	Total	Toplam
+tr	Subtotal	Ara toplam
+tr	Quantity	Miktar
+tr	Discount	İndirim
+tr	Saved	Kayıtlı
+tr	Received	Alındı
+tr	Missed	Cevapsız
+tr	Incoming	Gelen
+tr	Outgoing	Giden
+tr	About	Hakkında
+tr	Home	Başlangıç
+tr	Details	Ayrıntılar
+tr	Menu	Menü
+tr	Skip	Geç
+tr	Later	Sonra
+tr	Not Now	Şimdi Değil
+tr	Done	Bitti
+tr	Next	İleri
+tr	Previous	Önceki
+tr	OK	Tamam
+tr	Yes	Evet
+tr	No	Hayır
+tr	Name	Ad
+tr	Title	Başlık
+tr	Description	Açıklama
+tr	Notes	notlar
+tr	Date	Tarih
+tr	Time	Zaman
+tr	Day	Gün
+tr	Week	Hafta
+tr	Month	Ay
+tr	Year	Yıl
+tr	Today	Bugün
+tr	Yesterday	Dün
+tr	Now	şimdi
+tr	Never	Asla
+tr	Always	Her zaman
+tr	Everyone	Herkes
+tr	Nobody	Hiç Kimse
+tr	My Contacts	Kişilerim
+tr	Contacts	Kişiler
+tr	Contact	Kişi
+tr	Phone	Telefon
+tr	Email	E-posta
+tr	Website	Web sitesi
+tr	Address	Adres
+tr	City	Şehir
+tr	Country	Ülke
+tr	State	Eyalet
+tr	Street	Cadde
+tr	Zip Code	Posta kodu
+tr	Language	Dil
+tr	Languages	Diller
+tr	Region	Bölge
+tr	Theme	Tema
+tr	Light	Açık
+tr	Dark	Karanlık
+tr	Automatic	Otomatik
+tr	System	Sistem
+tr	Default	Varsayılan
+tr	Custom	Özel
+tr	Other	Diğer
+tr	None	Yok
+tr	All	Tümü
+tr	More	Daha fazla
+tr	Less	Daha az
+tr	Show More	Daha fazla göster
+tr	Show Less	Daha az göster
+tr	Show All	Tümünü göster
+tr	View All	Tümünü Görüntüle
+tr	Select	Seç
+tr	Select All	Tümünü seç
+tr	Deselect All	Seçimi temizle
+tr	Sort	Sırala
+tr	Sort By	Sıralama şekli
+tr	Filter	Filtre
+tr	Filters	Filtreler
+tr	Refresh	Yenile
+tr	Reload	Tazele
+tr	Loading	Yükleniyor
+tr	Recent	EN SON
+tr	Recents	En Son
+tr	Favorites	Favoriler
+tr	Bookmarks	Yer imleri
+tr	Reading List	Okuma Listesi
+tr	History	Geçmiş
+tr	Downloads	İndirmeler
+tr	Tabs	Sekmeler
+tr	New Tab	Yeni Sekme
+tr	Private	Gizli
+tr	Private Browsing	Gizli Gezinti
+tr	Desktop Site	Masaüstü sitesi
+tr	Find in Page	Sayfada bul
+tr	Photos	Fotoğraflar
+tr	Photo	Fotoğraf
+tr	Videos	Videolar
+tr	Video	VİDEO
+tr	Camera	Kamera
+tr	Gallery	Galeri
+tr	Album	Albüm
+tr	Albums	Albümler
+tr	Files	Dosyalar
+tr	File	Dosya
+tr	Folder	Klasör
+tr	New Folder	Yeni klasör
+tr	Music	Müzik
+tr	Audio	Ses
+tr	Notification	Bildirim
+tr	Mute	Sesi Kapat
+tr	Unmute	Sesi Aç
+tr	Play	Oynat
+tr	Pause	Duraklat
+tr	Stop	Durdur
+tr	Repeat	Tekrarla
+tr	Shuffle	Karıştır
+tr	Speed	Hız
+tr	Quality	Kalite
+tr	Size	Boyut
+tr	Color	Renk
+tr	Colors	Renkler
+tr	Text	Metin
+tr	Bold	Kalın
+tr	Italic	Eğik
+tr	Underline	Altı çizili
+tr	Strikethrough	Üstü çizili
+tr	Left	Sol
+tr	Right	Sağ
+tr	Center	Orta
+tr	Top	Üstte
+tr	Bottom	Altta
+tr	Width	Genişlik
+tr	Height	Yükseklik
+tr	Map	Harita
+tr	Location	Konum
+tr	Directions	Yol Tarifi
+tr	Calendar	Takvim
+tr	Reminders	Hatırlatıcılar
+tr	Timer	Zamanlayıcı
+tr	Translate	Çevir
+tr	Translation	Çeviri
+tr	Emoji	ifade
+tr	Stickers	Çıkartmalar
+tr	Sticker	Çıkartma
+tr	Appearance	Görünüm
+tr	Wallpaper	Duvar kâğıdı
+tr	Brightness	Parlaklık
+tr	Data	Veri
+tr	Wi-Fi	KABLOSUZ
+tr	Cellular	HÜCRESEL
+tr	Keyboard	Klavye
+tr	Security	Güvenlik
+tr	Profile	Profil
+tr	Account	Hesap
+tr	Accounts	Hesaplar
+tr	Members	Üyeler
+tr	Member	Üye
+tr	Users	Kullanıcılar
+tr	User	kullanıcı
+tr	Admin	Yönetici
+tr	Administrators	Yöneticiler
+tr	Group	Grup
+tr	Groups	Gruplar
+tr	New Group	Yeni Grup
+tr	Channel	KANAL
+tr	Channels	KANALLAR
+tr	Chat	Sohbet
+tr	Chats	SOHBETLER
+tr	New Chat	Yeni Sohbet
+tr	Messages	Mesajlar
+tr	Message	Mesaj
+tr	Unread	Okunmamış
+el	Settings	Ρυθμίσεις
+el	Back	Πίσω
+el	Search	Αναζήτηση
+el	General	Γενικά
+el	Privacy	Ιδιωτικότητα
+el	Notifications	Ειδοποιήσεις
+el	Help	Βοήθεια
+el	Edit	Επεξεργασία
+el	Close	Κλείσιμο
+el	Cancel	Ακύρωση
+el	Comments	Σχόλια
+el	Calls	Κλήσεις
+el	Replies	Απαντήσεις
+el	Payments	Πληρωμές
+el	Invitations	invitations
+el	Subscription	Συνδρομή
+el	Blocked	Αποκλεισμένο
+el	Posts	Αναρτήσεις
+el	Balance	Υπόλοιπο
+el	Reviews	Αξιολογήσεις
+el	Public	Δημόσιο
+el	Deleted	Διαγράφηκε
+el	Downloading	Γίνεται λήψη
+el	Delivered	Παραδόθηκε
+el	Pending	Σε εκκρεμότητα
+el	Completed	Ολοκληρώθηκε
+el	Failed	Αποτυχία
+el	Billing	Χρέωση
+el	Delivery	Παράδοση
+el	Price	Τιμή
+el	Total	Σύνολο
+el	Subtotal	Υποσύνολο
+el	Quantity	Ποσότητα
+el	Discount	Έκπτωση
+el	Saved	Αποθηκευμένα
+el	Received	Ελήφθη
+el	Missed	Αναπάντητη
+el	Incoming	Εισερχόμενα
+el	Outgoing	Εξερχόμενα
+el	About	Πληροφοριες
+el	Home	Αρχική
+el	Details	Στοιχεία
+el	Menu	Μενού
+el	Skip	Παράλειψη
+el	Later	Αργότερα
+el	Not Now	Όχι τώρα
+el	Done	Τέλος
+el	Next	Επόμενο
+el	Previous	Προηγούμενη
+el	OK	OK
+el	Yes	Ναι
+el	No	Όχι
+el	Name	Όνομα
+el	Title	Τίτλος
+el	Description	Περιγραφή
+el	Notes	Σημειώσεις
+el	Date	Ημερομηνία
+el	Time	Ώρα
+el	Day	Ημέρα
+el	Week	Εβδομάδα
+el	Month	Μήνας
+el	Year	Έτος
+el	Today	Σήμερα
+el	Yesterday	Χθες
+el	Now	τώρα
+el	Never	Ποτέ
+el	Always	Πάντα
+el	Everyone	Όλοι
+el	Nobody	Κανείς
+el	My Contacts	Οι επαφές μου
+el	Contacts	ΕΠΑΦΕΣ
+el	Contact	Επαφή
+el	Phone	Τηλέφωνο
+el	Email	Email
+el	Website	Ιστότοπος
+el	Address	Διεύθυνση
+el	City	Πόλη
+el	Country	Χώρα
+el	State	Πολιτεία
+el	Street	Οδός
+el	Zip Code	Ταχ. κώδικας
+el	Language	Γλώσσα
+el	Languages	ΓΛΩΣΣΕΣ
+el	Region	Περιφέρεια
+el	Theme	Θέμα
+el	Light	Ανοιχτόχρωμο
+el	Dark	Σκούρο
+el	Automatic	Αυτόματη
+el	System	Σύστημα
+el	Default	Προεπιλογή
+el	Custom	Προσαρμοσμένο
+el	Other	Άλλο
+el	None	Κανένα
+el	All	Όλα
+el	More	Περισσότερα
+el	Less	Λιγότερα
+el	Show More	Εμφάνιση περισσότερων
+el	Show Less	Εμφάνιση λιγότερων
+el	Show All	Εμφάνιση όλων
+el	See All	Προβολή όλων
+el	Select	Επιλογή
+el	Select All	Επιλογή όλων
+el	Deselect All	Αποεπιλογή όλων
+el	Sort	Ταξινόμηση
+el	Sort By	Ταξινόμηση κατά
+el	Filter	Φίλτρο
+el	Filters	Φίλτρα
+el	Refresh	Ανανέωση
+el	Loading	Φόρτωση
+el	Recent	ΠΡΟΣΦΑΤΑ
+el	Recents	Πρόσφατα
+el	Favorites	Αγαπημένα
+el	Bookmarks	Σελιδοδείκτες
+el	Reading List	Λίστα ανάγνωσης
+el	History	Ιστορικό
+el	Downloads	Λήψεις
+el	Tabs	Καρτέλες
+el	New Tab	Νέα καρτέλα
+el	Private	Ιδιωτικό
+el	Private Browsing	Ιδιωτική περιήγηση
+el	Desktop Site	Έκδοση για υπολογιστές
+el	Find in Page	Εύρεση στη σελίδα
+el	Photos	Φωτογραφίες
+el	Photo	Φωτογραφία
+el	Videos	ΒΙΝΤΕΟ
+el	Video	Βίντεο
+el	Camera	Κάμερα
+el	Gallery	Πολυμέσα
+el	Album	Άλμπουμ
+el	Files	Αρχεία
+el	File	Αρχείο
+el	Folder	Φάκελος
+el	Folders	ΦΑΚΕΛΟΙ
+el	New Folder	Νέος φάκελος
+el	Document	Έγγραφο
+el	Music	Μουσική
+el	Audio	Ήχος
+el	Voice	Φωνητικά
+el	Sounds	Ήχοι
+el	Notification	Ειδοποίηση
+el	Mute	Σίγαση
+el	Unmute	Άρση σίγασης
+el	Play	Αναπαραγωγή
+el	Pause	Παύση
+el	Stop	Διακοπή
+el	Repeat	Επανάληψη
+el	Shuffle	Τυχαία σειρά
+el	Speed	Ταχύτητα
+el	Quality	Ποιότητα
+el	Size	Μέγεθος
+el	Color	Χρώμα
+el	Colors	Χρώματα
+el	Text	Κείμενο
+el	Bold	Έντονα
+el	Italic	Πλάγια
+el	Underline	Υπογράμμιση
+el	Strikethrough	Διακριτή διαγραφή
+el	Left	Αριστερά
+el	Right	Δεξιά
+el	Center	Στο κέντρο
+el	Top	Πάνω
+el	Bottom	Κάτω
+el	Width	Πλάτος
+el	Height	Ύψος
+el	Map	Χάρτης
+el	Location	Τοποθεσία
+el	Directions	Οδηγίες
+el	Calendar	Ημερολόγιο
+el	Reminders	Υπενθυμίσεις
+el	Timer	Χρονόμετρο
+el	Translate	Μετάφραση
+el	Emoji	Εικονίδια
+el	Stickers	Αυτοκόλλητα
+el	Sticker	Αυτοκόλλητο
+el	Appearance	Εμφάνιση
+el	Wallpaper	Ταπετσαρία
+el	Display	Προβολή
+el	Brightness	Φωτεινότητα
+el	Data	Δεδομένα
+el	Cellular	ΔΕΔΟΜΕΝΑ ΚΙΝΗΤΗΣ
+el	Accessibility	Προσβασιμότητα
+el	Keyboard	Πληκτρολόγιο
+el	Security	Ασφάλεια
+el	Profile	Προφίλ
+el	Account	Λογαριασμός
+el	Accounts	Λογαριασμοί
+el	Members	Μέλη
+el	Member	Μέλος
+el	Users	Χρήστες
+el	User	χρήστης
+el	Admin	Διαχειριστής
+el	Administrators	Διαχειριστές
+el	Group	Ομάδα
+el	Groups	Ομάδες
+el	New Group	Νέα ομάδα
+el	Channel	ΚΑΝΑΛΙ
+el	Channels	ΚΑΝΑΛΙΑ
+el	Chat	Συνομιλία
+el	Chats	ΣΥΝΟΜΙΛΙΕΣ
+el	New Chat	Νέα συνομιλία
+ru	Settings	Настройки
+ru	Back	Назад
+ru	Search	Поиск
+ru	General	Общие
+ru	Privacy	Конфиденциальность
+ru	Notifications	Уведомления
+ru	Help	Помощь
+ru	Edit	Изменить
+ru	Close	Закрыть
+ru	Cancel	Отмена
+ru	Comments	Комментарии
+ru	Calls	Звонки
+ru	Replies	Ответы
+ru	Payments	Платежи
+ru	Invitations	Приглашения
+ru	Subscription	Подписка
+ru	Blocked	Заблокировано
+ru	Posts	Посты
+ru	Balance	Баланс
+ru	Reviews	Отзывы
+ru	Public	Публичная
+ru	Deleted	Удалено
+ru	Downloading	Загрузка
+ru	Delivered	Доставлено
+ru	Pending	В обработке
+ru	Completed	Завершено
+ru	Failed	Неудача
+ru	Billing	Платёж
+ru	Delivery	Доставка
+ru	Price	Цена
+ru	Total	Итого
+ru	Subtotal	Подытог
+ru	Quantity	Количество
+ru	Discount	Скидка
+ru	Saved	Избранное
+ru	Received	Получен
+ru	Missed	Пропущ
+ru	Incoming	Входящий
+ru	Outgoing	Списания
+ru	About	О программе
+ru	Home	Домой
+ru	Details	Подробно
+ru	Menu	Меню
+ru	Skip	Пропустить
+ru	Later	Позже
+ru	Not Now	Не сейчас
+ru	Done	Готово
+ru	Next	Далее
+ru	OK	OK
+ru	Yes	Да
+ru	No	Нет
+ru	Name	Название
+ru	Description	Описание
+ru	Notes	заметка
+ru	Date	Дата
+ru	Time	Время
+ru	Day	День
+ru	Week	Неделя
+ru	Month	Месяц
+ru	Year	Год
+ru	Today	Сегодня
+ru	Yesterday	Вчера
+ru	Now	сейчас
+ru	Never	Никогда
+ru	Always	Всегда
+ru	Everyone	Все
+ru	Nobody	Никто
+ru	My Contacts	Контакты
+ru	Contacts	КОНТАКТЫ
+ru	Contact	Контакт
+ru	Phone	Телефон
+ru	Email	Электронная почта
+ru	Website	Веб-сайт
+ru	Address	Адрес
+ru	City	Город
+ru	Country	Страна
+ru	State	Штат
+ru	Street	Улица
+ru	Zip Code	Индекс
+ru	Language	Язык
+ru	Languages	ЯЗЫКИ
+ru	Region	Регион
+ru	Theme	Тема
+ru	Light	Светлая
+ru	Dark	Тёмная
+ru	Automatic	Автоматически
+ru	System	Системная
+ru	Default	По умолчанию
+ru	Custom	Другая
+ru	Other	Другое
+ru	More	Ещё
+ru	Less	Меньше
+ru	Show More	Показать больше
+ru	Show Less	Показать меньше
+ru	Show All	Показать все
+ru	View All	Смотреть все
+ru	Select	Выбрать
+ru	Select All	Выбрать все
+ru	Deselect All	Снять выделение со всех
+ru	Sort	Сортировка
+ru	Sort By	Сортировать
+ru	Filter	Фильтр
+ru	Filters	Фильтры
+ru	Refresh	Обновить
+ru	Recent	НЕДАВНИЕ
+ru	Recents	Недавние
+ru	Favorites	Избранные
+ru	Bookmarks	Закладки
+ru	Reading List	Список для чтения
+ru	History	История
+ru	Downloads	Загрузки
+ru	Tabs	Вкладки
+ru	New Tab	Новая вкладка
+ru	Private	Приватные
+ru	Private Browsing	Приватный просмотр
+ru	Desktop Site	Вид для ПК
+ru	Find in Page	Найти на странице
+ru	Photos	Фото
+ru	Videos	ВИДЕО
+ru	Video	Видео
+ru	Camera	Камера
+ru	Gallery	Галерея
+ru	Album	Альбом
+ru	Albums	Альбомы
+ru	Files	Файлы
+ru	File	Файл
+ru	Folder	Папка
+ru	Folders	ПАПКИ
+ru	New Folder	Новая папка
+ru	Document	Документ
+ru	Music	Музыка
+ru	Audio	Звук
+ru	Voice	Голосовые
+ru	Notification	Уведомление
+ru	Mute	Выключить звук
+ru	Play	Воспроизвести
+ru	Pause	Пауза
+ru	Stop	Остановить
+ru	Repeat	Зациклить
+ru	Shuffle	В случайном порядке
+ru	Speed	Скорость
+ru	Quality	Качество
+ru	Size	Размер
+ru	Color	Цвет
+ru	Colors	Цвета
+ru	Text	Текст
+ru	Bold	Жирный
+ru	Italic	Курсив
+ru	Underline	Подчёркнутый
+ru	Strikethrough	Зачёркнутый
+ru	Left	осталось
+ru	Right	По правому краю
+ru	Center	По центру
+ru	Top	Сверху
+ru	Bottom	Внизу
+ru	Width	Ширина
+ru	Height	Высота
+ru	Map	Карта
+ru	Location	Местоположение
+ru	Directions	Маршруты
+ru	Calendar	Календарь
+ru	Reminders	Напоминания
+ru	Timer	Таймер
+ru	Translate	Перевести
+ru	Translation	Перевод
+ru	Emoji	Эмодзи
+ru	Stickers	Стикеры
+ru	Sticker	Стикер
+ru	Appearance	Внешний вид
+ru	Wallpaper	Обои
+ru	Display	Экран
+ru	Brightness	Яркость
+ru	Data	Данные
+ru	Cellular	Моб. сеть
+ru	Accessibility	Доступность
+ru	Keyboard	Клавиатура
+ru	Security	Безопасность
+ru	Profile	Профиль
+ru	Account	Аккаунт
+ru	Accounts	Учётные записи
+ru	Members	Участники
+ru	Member	Участник
+ru	Users	Пользователи
+ru	User	Пользователь
+ru	Admin	Администратор
+ru	Administrators	Администраторы
+ru	Group	Группа
+ru	Groups	Группы
+ru	Channel	КАНАЛ
+ru	Channels	КАНАЛЫ
+ru	Chat	как чат
+ru	Chats	ЧАТЫ
+ru	New Chat	Новый чат
+ru	Messages	Сообщения
+ru	Message	Сообщение
+ru	Unread	непрочитано
+ru	Read	прочитано
+ru	Archive	В архив
+ru	Archived	Архивированные
+ru	Draft	Черновик
+uk	Settings	Налаштування
+uk	Back	Назад
+uk	Search	Пошук
+uk	General	Загальні
+uk	Privacy	Приватність
+uk	Notifications	Сповіщення
+uk	Help	Довідка
+uk	Edit	Змінити
+uk	Close	Закрити
+uk	Cancel	Скасувати
+uk	Comments	Коментарі
+uk	Calls	Виклики
+uk	Replies	Відповіді
+uk	Payments	Платежі
+uk	Subscription	Підписка
+uk	Blocked	Заблоковано
+uk	Posts	Дописи
+uk	Balance	Баланс
+uk	Reviews	Відгуки
+uk	Public	Публічний
+uk	Deleted	Видалено
+uk	Downloading	Завантаження
+uk	Delivered	Доставлено
+uk	Pending	Обробляється
+uk	Completed	Завершено
+uk	Failed	Не вдалося
+uk	Billing	Платіж
+uk	Delivery	Доставка
+uk	Price	Ціна
+uk	Total	Загалом
+uk	Subtotal	Підсумок
+uk	Quantity	Кількість
+uk	Discount	Знижка
+uk	Saved	Збережене
+uk	Received	Отримано
+uk	Missed	Пропущені
+uk	Incoming	Вхідні
+uk	Outgoing	Вихідні
+uk	About	Про програму
+uk	Home	Домівка
+uk	Details	Деталі
+uk	Menu	Меню
+uk	Skip	Пропустити
+uk	Later	Пізніше
+uk	Not Now	Не зараз
+uk	Done	Готово
+uk	Next	Далі
+uk	Previous	Попередній
+uk	OK	OK
+uk	Yes	Так
+uk	No	Ні
+uk	Name	Назва
+uk	Description	Опис
+uk	Notes	примітки
+uk	Date	Дата
+uk	Time	Час
+uk	Day	День
+uk	Week	Тиждень
+uk	Month	Місяць
+uk	Year	Рік
+uk	Today	Сьогодні
+uk	Yesterday	Вчора
+uk	Now	зараз
+uk	Never	Ніколи
+uk	Always	Завжди
+uk	Everyone	Усі
+uk	Nobody	Ніхто
+uk	My Contacts	Мої контакти
+uk	Contacts	КОНТАКТИ
+uk	Contact	Контакт
+uk	Phone	Телефон
+uk	Email	Електронна пошта
+uk	Website	Вебсайт
+uk	Address	Адреса
+uk	City	Місто
+uk	Country	Країна
+uk	State	Штат
+uk	Street	Вулиця
+uk	Zip Code	Поштовий індекс
+uk	Language	Мова
+uk	Languages	МОВИ
+uk	Region	Регіон
+uk	Theme	Тема
+uk	Light	Світла
+uk	Dark	Темна
+uk	Automatic	Автоматично
+uk	System	Системний
+uk	Default	Типово
+uk	Custom	Власна
+uk	Other	Інше
+uk	None	Немає
+uk	All	Всі
+uk	More	Більше
+uk	Less	Менше
+uk	Show More	Показати більше
+uk	Show Less	Показати менше
+uk	Show All	Показати все
+uk	See All	Дивитись все
+uk	View All	Переглянути все
+uk	Select	Вибрати
+uk	Select All	Вибрати все
+uk	Deselect All	Зняти все
+uk	Sort	Сортувати
+uk	Sort By	Порядок контактів
+uk	Filter	Фільтр
+uk	Filters	Фільтри
+uk	Refresh	Оновити
+uk	Recent	НЕДАВНІ
+uk	Recents	Недавні
+uk	Favorites	Улюблені
+uk	Bookmarks	Закладки
+uk	Reading List	Список читання
+uk	History	Історія
+uk	Tabs	Вкладки
+uk	New Tab	Нова вкладка
+uk	Private	Приватний
+uk	Private Browsing	Приватний перегляд
+uk	Desktop Site	Версія для комп'ютера
+uk	Find in Page	Знайти на сторінці
+uk	Photos	Фотографії
+uk	Photo	ФОТО
+uk	Videos	ВІДЕО
+uk	Video	Відео
+uk	Camera	Камера
+uk	Gallery	Галерея
+uk	Album	Альбом
+uk	Albums	Альбоми
+uk	Files	Файли
+uk	File	Файл
+uk	Folder	Тека
+uk	Folders	ПАПКИ
+uk	New Folder	Нова тека
+uk	Document	Документ
+uk	Music	Музика
+uk	Audio	Аудіо
+uk	Voice	Голосові
+uk	Sound	Звук
+uk	Sounds	Звуки
+uk	Mute	Глушити
+uk	Unmute	Сповіщати
+uk	Play	Відтворити
+uk	Pause	Призупинити
+uk	Stop	Зупинити
+uk	Repeat	Зациклити
+uk	Shuffle	Випадковий
+uk	Speed	Швидкість
+uk	Quality	Якість
+uk	Size	Розмір
+uk	Color	Колір
+uk	Colors	Кольори
+uk	Text	Текст
+uk	Bold	Жирний
+uk	Italic	Курсив
+uk	Underline	Підкреслений
+uk	Strikethrough	Закреслений
+uk	Left	лишилося
+uk	Right	По правому краю
+uk	Center	По центру
+uk	Top	Вгорі
+uk	Bottom	Внизу
+uk	Width	Ширина
+uk	Height	Висота
+uk	Map	Карта
+uk	Location	Місце
+uk	Directions	Маршрути
+uk	Calendar	Календар
+uk	Reminders	Нагадування
+uk	Timer	Таймер
+uk	Translate	Переклад
+uk	Emoji	Емоджі
+uk	Stickers	Наліпки
+uk	Sticker	Наліпка
+uk	Appearance	Вигляд
+uk	Wallpaper	Шпалери
+uk	Brightness	Яскравість
+uk	Data	Дані
+uk	Cellular	МОБІЛЬНА МЕРЕЖА
+uk	Accessibility	Доступність
+uk	Keyboard	Клавіатура
+uk	Security	Безпека
+uk	Profile	Профіль
+uk	Account	Обліковий запис
+uk	Accounts	Облікові записи
+uk	Members	УЧАСНИКИ
+uk	Member	Учасник
+uk	Users	Користувачі
+uk	User	Користувач
+uk	Admin	Адміністратор
+uk	Administrators	Адміністратори
+uk	Group	Група
+uk	Groups	Групи
+uk	New Group	Нова група
+uk	Channel	КАНАЛ
+uk	Channels	КАНАЛИ
+uk	Chat	в чаті
+uk	Chats	ЧАТИ
+uk	New Chat	Новий чат
+uk	Messages	Повідомлення
+uk	Unread	непрочитане
+uk	Read	прочитане
+id	Settings	Pengaturan
+id	Back	Kembali
+id	Search	Cari
+id	General	Umum
+id	Privacy	Privasi
+id	Notifications	Notifikasi
+id	Help	Bantuan
+id	Edit	Edit
+id	Close	Tutup
+id	Cancel	Batalkan
+id	Comments	Komentar
+id	Calls	Panggilan
+id	Replies	Balasan
+id	Payments	Pembayaran
+id	Invitations	Undangan
+id	Subscription	Langganan
+id	Blocked	Diblokir
+id	Posts	Postingan
+id	Balance	Saldo
+id	Reviews	Ulasan
+id	Public	Publik
+id	Deleted	Dihapus
+id	Downloading	Mengunduh
+id	Delivered	Sampai
+id	Pending	Tertunda
+id	Completed	Selesai
+id	Failed	Gagal
+id	Billing	Penagihan
+id	Delivery	Pengiriman
+id	Price	Harga
+id	Total	Total
+id	Subtotal	Subtotal
+id	Quantity	Kuantitas
+id	Discount	Diskon
+id	Saved	Tersimpan
+id	Received	Diterima
+id	Missed	Tak Terjawab
+id	Incoming	Masuk
+id	Outgoing	Keluar
+id	About	Tentang
+id	Home	Beranda
+id	Details	Detail
+id	Menu	Menu
+id	Skip	Lewati
+id	Later	Nanti
+id	Next	Selanjutnya
+id	Previous	Sebelumnya
+id	OK	OK
+id	Yes	Ya
+id	No	Tidak
+id	Name	Nama
+id	Title	Judul
+id	Description	Deskripsi
+id	Notes	catatan
+id	Date	Tanggal
+id	Time	Waktu
+id	Day	Hari
+id	Week	Minggu
+id	Month	Bulan
+id	Year	Tahun
+id	Today	Hari Ini
+id	Yesterday	Kemarin
+id	Now	sekarang
+id	Never	Tidak Pernah
+id	Always	Selalu
+id	Everyone	Semuanya
+id	Nobody	Tidak Ada
+id	My Contacts	Kontak Saya
+id	Contacts	KONTAK
+id	Contact	Kontak
+id	Phone	Telepon
+id	Email	Surel
+id	Website	Situs Web
+id	Address	Alamat
+id	City	Kota
+id	Country	Negara
+id	State	Negara Bagian
+id	Street	Jalan
+id	Zip Code	Kode Pos
+id	Language	Bahasa
+id	Languages	BAHASA
+id	Region	Wilayah
+id	Theme	Tema
+id	Light	Terang
+id	Dark	Gelap
+id	Automatic	Otomatis
+id	System	Sistem
+id	Default	Bawaan
+id	Custom	Kustom
+id	Other	Lainnya
+id	All	Semua
+id	Less	Lebih sedikit
+id	Show More	Tampilkan lebih banyak
+id	Show Less	Tampilkan Lebih Sedikit
+id	Show All	Tampilkan Semua
+id	See All	Lihat Semua
+id	Select	Pilih
+id	Select All	Pilih Semua
+id	Deselect All	Batalkan semua pilihan
+id	Sort	Urutkan
+id	Sort By	Urutkan berdasarkan
+id	Filter	Filter
+id	Refresh	Segarkan
+id	Reload	Muat ulang
+id	Loading	Memuat
+id	Recent	TERKINI
+id	Recents	Terbaru
+id	Favorites	Favorit
+id	Bookmarks	Markah
+id	Reading List	Daftar Baca
+id	History	Riwayat
+id	Downloads	Unduhan
+id	Tabs	Tab
+id	New Tab	Tab Baru
+id	Private	Pribadi
+id	Private Browsing	Penjelajahan Pribadi
+id	Desktop Site	Situs Desktop
+id	Find in Page	Temukan di Laman
+id	Photos	Foto
+id	Photo	FOTO
+id	Videos	VIDEO
+id	Video	Video
+id	Camera	Kamera
+id	Gallery	Galeri
+id	Albums	Album
+id	Files	File
+id	File	Berkas
+id	Folder	Folder
+id	Folders	FOLDER
+id	New Folder	Folder Baru
+id	Document	Dokumen
+id	Music	Musik
+id	Audio	Audio
+id	Voice	Suara
+id	Notification	Pemberitahuan
+id	Mute	Bisukan
+id	Unmute	Bunyikan
+id	Play	Main
+id	Pause	Jeda
+id	Stop	Hentikan
+id	Repeat	Ulangi
+id	Shuffle	Acak
+id	Speed	Kecepatan
+id	Quality	Kualitas
+id	Size	Ukuran
+id	Color	Warna
+id	Text	Teks
+id	Bold	Tebal
+id	Italic	Miring
+id	Underline	Garis Bawah
+id	Strikethrough	Coret
+id	Left	Kiri
+id	Right	Kanan
+id	Center	Tengah
+id	Top	Atas
+id	Bottom	Bawah
+id	Width	Lebar
+id	Height	Tinggi
+id	Map	Peta
+id	Location	Lokasi
+id	Directions	Arah
+id	Calendar	Kalender
+id	Reminders	Pengingat
+id	Translate	Terjemahkan
+id	Translation	Terjemahan
+id	Emoji	Emoji
+id	Stickers	Stiker
+id	Appearance	Penampilan
+id	Wallpaper	Wallpaper
+id	Display	Tampilan
+id	Brightness	Kecerahan
+id	Cellular	Data
+id	Accessibility	Aksesibilitas
+id	Keyboard	Papan Ketik
+id	Security	Keamanan
+id	Profile	Profil
+id	Account	Akun
+id	Members	Anggota
+id	Users	Pengguna
+id	Admin	Admin
+id	Group	Grup
+id	New Group	Grup Baru
+id	Channels	CHANNEL
+id	Chat	Obrolan
+id	Chats	OBROLAN
+id	New Chat	Obrolan Baru
+id	Messages	Pesan
+id	Unread	Belum dibaca
+id	Read	dibaca
+id	Archive	Arsipkan
+id	Archived	Diarsipkan
+id	Draft	Draf
+id	Inbox	Kotak surat
+id	Pinned	Disematkan
+id	Pin	Semat
+id	Unpin	Lepas
+id	Status	Status
+id	Online	Daring
+id	Offline	Luring
+id	Active	Aktif
+vi	Settings	Cài đặt
+vi	Back	Quay lại
+vi	Search	Tìm kiếm
+vi	General	Tổng quát
+vi	Privacy	Quyền riêng tư
+vi	Notifications	Thông báo
+vi	Help	Trợ giúp
+vi	Edit	Sửa
+vi	Close	Đóng
+vi	Cancel	Hủy
+vi	Comments	Bình luận
+vi	Calls	Cuộc gọi
+vi	Replies	Trả lời
+vi	Payments	Thanh toán
+vi	Invitations	Thiệp mời
+vi	Subscription	Đăng ký
+vi	Blocked	Đã chặn
+vi	Posts	Bài viết
+vi	Balance	Số dư
+vi	Reviews	Đánh giá
+vi	Public	Công khai
+vi	Deleted	Đã xóa
+vi	Downloading	Đang tải
+vi	Delivered	Đã gửi
+vi	Pending	Đang chờ
+vi	Completed	Hoàn tất
+vi	Failed	Thất bại
+vi	Billing	hoa-don
+vi	Delivery	Chuyển đến
+vi	Price	Giá
+vi	Total	Tổng
+vi	Subtotal	Tạm tính
+vi	Quantity	Số lượng
+vi	Discount	Giảm giá
+vi	Saved	Đã lưu
+vi	Received	Đã nhận
+vi	Missed	Nhỡ
+vi	Incoming	Đến
+vi	Outgoing	Đi
+vi	About	Giới thiệu
+vi	Home	Trang chủ
+vi	Details	Chi tiết
+vi	Menu	Trình đơn
+vi	Skip	Bỏ qua
+vi	Later	Để sau
+vi	Done	Xong
+vi	Next	Tiếp
+vi	Previous	Trước
+vi	OK	OK
+vi	Yes	Có
+vi	No	Không
+vi	Name	Tên
+vi	Title	Tiêu đề
+vi	Description	Mô tả
+vi	Notes	Ghi chú
+vi	Date	Ngày
+vi	Time	Thời gian
+vi	Week	Tuần
+vi	Month	Tháng
+vi	Year	Năm
+vi	Today	Hôm nay
+vi	Yesterday	Hôm qua
+vi	Now	mới đây
+vi	Never	Không bao giờ
+vi	Always	Luôn luôn
+vi	Everyone	Mọi người
+vi	Nobody	Không ai cả
+vi	My Contacts	Danh bạ
+vi	Contacts	DANH BẠ
+vi	Phone	Điện thoại
+vi	Email	Email
+vi	Website	Trang web
+vi	Address	Địa chỉ
+vi	City	Thành phố
+vi	Country	Quốc gia
+vi	State	Bang
+vi	Street	Phố
+vi	Zip Code	Mã bưu chính
+vi	Language	Ngôn ngữ
+vi	Languages	NGÔN NGỮ
+vi	Region	Vùng
+vi	Theme	Chủ đề
+vi	Light	Sáng
+vi	Dark	Tối
+vi	Automatic	Tự động
+vi	System	Hệ thống
+vi	Default	Mặc định
+vi	Custom	Tùy chỉnh
+vi	Other	Khác
+vi	None	Không có
+vi	All	Tất cả
+vi	More	Thêm
+vi	Less	Ít hơn
+vi	Show More	Xem thêm
+vi	Show Less	Hiện ít hơn
+vi	Show All	Hiển thị tất cả
+vi	See All	Xem tất cả
+vi	Select	Chọn
+vi	Select All	Chọn tất cả
+vi	Deselect All	Bỏ chọn tất cả
+vi	Sort	Sắp xếp
+vi	Sort By	Sắp xếp theo
+vi	Filter	Lọc
+vi	Filters	Bộ lọc
+vi	Refresh	Làm mới
+vi	Reload	Tải lại
+vi	Recent	GẦN ĐÂY
+vi	Recents	Gần đây
+vi	Favorites	Yêu thích
+vi	Bookmarks	Dấu trang
+vi	Reading List	Danh sách đọc
+vi	History	Lịch sử
+vi	Downloads	Tải xuống
+vi	Tabs	Thẻ
+vi	New Tab	Thẻ mới
+vi	Private	Riêng tư
+vi	Private Browsing	Duyệt web riêng tư
+vi	Desktop Site	Trang web cho máy tính
+vi	Find in Page	Tìm trong trang
+vi	Photos	ẢNH
+vi	Videos	VIDEO
+vi	Video	Truyền hình
+vi	Camera	Máy ảnh
+vi	Gallery	Thư viện
+vi	Albums	Album
+vi	Files	FILE
+vi	File	Tập tin
+vi	Folder	Thư mục
+vi	Folders	THƯ MỤC
+vi	New Folder	Thư mục mới
+vi	Document	Tài liệu
+vi	Music	Nhạc
+vi	Audio	Âm thanh
+vi	Voice	Thoại
+vi	Sound	Âm báo
+vi	Mute	Tắt tiếng
+vi	Unmute	Bật tiếng
+vi	Play	Phát
+vi	Pause	Tạm dừng
+vi	Stop	Dừng
+vi	Repeat	Lặp lại
+vi	Shuffle	Ngẫu nhiên
+vi	Speed	Tốc độ
+vi	Quality	Chất lượng
+vi	Size	Kích cỡ
+vi	Color	Màu sắc
+vi	Text	Chữ
+vi	Bold	Đậm
+vi	Italic	Nghiêng
+vi	Underline	Gạch chân
+vi	Strikethrough	Gạch ngang
+vi	Left	Trái
+vi	Right	Phải
+vi	Center	Giữa
+vi	Top	Ở trên
+vi	Bottom	Ở dưới
+vi	Width	Chiều rộng
+vi	Height	Chiều cao
+vi	Map	Bản đồ
+vi	Location	Vị trí
+vi	Directions	Tìm đường
+vi	Calendar	Lịch
+vi	Reminders	Nhắc nhở
+vi	Timer	Hẹn giờ
+vi	Translate	Dịch
+vi	Emoji	Biểu tượng cảm xúc
+vi	Stickers	Nhãn dán
+vi	Appearance	Giao diện
+vi	Wallpaper	Hình nền
+vi	Display	Hiển thị
+vi	Brightness	Độ sáng
+vi	Data	Dữ liệu
+vi	Cellular	DI ĐỘNG
+vi	Keyboard	Bàn phím
+vi	Security	Bảo mật
+vi	Profile	Hồ sơ
+vi	Account	Tài khoản
+vi	Members	Thành viên
+vi	Users	Người dùng
+vi	User	người dùng
+vi	Admin	Quản trị
+vi	Administrators	Quản trị viên
+vi	Group	Nhóm
+vi	New Group	Nhóm mới
+vi	Channel	Kênh
+vi	Channels	KÊNH
+vi	Chat	Trò chuyện
+vi	Chats	CHAT
+vi	New Chat	Chat mới
+vi	Messages	Tin nhắn
+vi	Unread	Chưa đọc
+vi	Read	Đã đọc
+vi	Archive	Lưu trữ
+vi	Archived	Đã lưu trữ
+vi	Draft	Nháp
+vi	Inbox	Hộp thư
+vi	Pinned	Đã ghim
+vi	Pin	Ghim
+vi	Unpin	Bỏ ghim
+vi	Status	Trạng thái
+ar	Settings	الإعدادات
+ar	Back	رجوع
+ar	Search	بحث
+ar	General	عام
+ar	Privacy	الخصوصية
+ar	Notifications	الإشعارات
+ar	Help	مساعدة
+ar	Edit	تحرير
+ar	Close	إغلاق
+ar	Cancel	إلغاء
+ar	Comments	التعليقات
+ar	Calls	المكالمات
+ar	Replies	الردود
+ar	Payments	المدفوعات
+ar	Subscription	اشتراك
+ar	Blocked	محجوبة
+ar	Posts	منشورات
+ar	Balance	الرصيد
+ar	Reviews	المراجعات
+ar	Deleted	تم الحذف
+ar	Downloading	يتم التنزيل
+ar	Delivered	تم إرسالها
+ar	Pending	معلق
+ar	Completed	مكتمل
+ar	Failed	فشل
+ar	Billing	billing
+ar	Delivery	التسليم
+ar	Price	السعر
+ar	Total	الإجمالي
+ar	Subtotal	المجموع الفرعي
+ar	Quantity	الكمية
+ar	Discount	خصم
+ar	Saved	المحفوظة
+ar	Received	تم استلامها
+ar	Missed	فائتة
+ar	Incoming	واردة
+ar	Outgoing	صادرة
+ar	About	حول
+ar	Home	البداية
+ar	Details	تفاصيل
+ar	Menu	قائمة
+ar	Skip	تخطي
+ar	Later	لاحقًا
+ar	Not Now	ليس الآن
+ar	Done	تم
+ar	Next	التالي
+ar	Previous	السابق
+ar	OK	موافق
+ar	Yes	نعم
+ar	No	لا
+ar	Name	الاسم
+ar	Title	العنوان
+ar	Description	الوصف
+ar	Notes	الملاحظات
+ar	Date	التاريخ
+ar	Time	الوقت
+ar	Day	اليوم
+ar	Week	أسبوع
+ar	Month	الشهر
+ar	Year	السنة
+ar	Yesterday	أمس
+ar	Now	الآن
+ar	Never	أبدًا
+ar	Always	دائمًا
+ar	Everyone	الجميع
+ar	Nobody	لا أحد
+ar	My Contacts	جهات اتصالي
+ar	Contacts	جهات الاتصال
+ar	Contact	جهة اتصال
+ar	Phone	الهاتف
+ar	Email	البريد الإلكتروني
+ar	Website	الموقع
+ar	City	المدينة
+ar	Country	الدولة
+ar	State	الولاية
+ar	Street	الشارع
+ar	Zip Code	الرمز البريدي
+ar	Language	اللغة
+ar	Languages	اللغات
+ar	Region	المنطقة
+ar	Theme	السمة
+ar	Light	فاتح
+ar	Dark	داكن
+ar	Automatic	تلقائي
+ar	System	النظام
+ar	Default	افتراضي
+ar	Custom	مخصص
+ar	Other	أخرى
+ar	None	لا شيء
+ar	All	الكل
+ar	More	أكثر
+ar	Less	أقل
+ar	Show More	عرض المزيد
+ar	Show Less	عرض أقل
+ar	Show All	أظهر الكل
+ar	See All	اعرض الكل
+ar	View All	عرض الكل
+ar	Select All	تحديد الكل
+ar	Deselect All	ألغِ تحديد الكل
+ar	Sort	فرز
+ar	Sort By	ترتيب حسب
+ar	Filter	تصفية
+ar	Filters	الفلاتر
+ar	Refresh	تحديث
+ar	Reload	أعِد التحميل
+ar	Loading	جار التحميل
+ar	Recent	الأخيرة
+ar	Favorites	المفضلة
+ar	Bookmarks	العلامات
+ar	Reading List	قائمة القراءة
+ar	Downloads	التنزيلات
+ar	Tabs	الألسنة
+ar	New Tab	لسان جديد
+ar	Private	خاص
+ar	Private Browsing	التصفح الخاص
+ar	Find in Page	ابحث في الصفحة
+ar	Photos	الصور
+ar	Photo	صورة
+ar	Videos	الفيديو
+ar	Video	فيديو
+ar	Camera	الكاميرا
+ar	Album	مجلد
+ar	Albums	الألبومات
+ar	Files	الملفات
+ar	File	ملف
+ar	Folders	المجلدات
+ar	New Folder	مجلّد جديد
+ar	Music	صوت
+ar	Audio	الصوت
+ar	Voice	رسائل صوتية
+ar	Notification	تنبيه
+ar	Mute	كتم
+ar	Unmute	إلغاء الكتم
+ar	Play	تشغيل
+ar	Pause	إيقاف مؤقت
+ar	Stop	أوقِف
+ar	Repeat	التكرار
+ar	Shuffle	عشوائي
+ar	Speed	السرعة
+ar	Quality	الجودة
+ar	Size	الحجم
+ar	Color	اللون
+ar	Colors	ألوان
+ar	Text	نص
+ar	Bold	عريض
+ar	Italic	مائل
+ar	Underline	تسطير
+ar	Strikethrough	مشطوب
+ar	Left	يسار
+ar	Right	يمين
+ar	Center	وسط
+ar	Top	أعلى
+ar	Bottom	أسفل
+ar	Width	العرض
+ar	Height	الارتفاع
+ar	Map	الخريطة
+ar	Directions	الاتجاهات
+ar	Calendar	التقويم
+ar	Reminders	التذكيرات
+ar	Timer	المؤقت
+ar	Translate	الترجمة
+ar	Emoji	الرموز
+ar	Stickers	ملصقات
+ar	Sticker	ملصق
+ar	GIF	صورة متحركة
+ar	Appearance	المظهر
+ar	Wallpaper	الخلفية
+ar	Brightness	السطوع
+ar	Data	بيانات
+ar	Wi-Fi	Wi-Fi
+ar	Cellular	خلوي
+ar	Keyboard	لوحة المفاتيح
+ar	Security	الأمان
+ar	Profile	الملف الشخصي
+ar	Account	الحساب
+ar	Members	الأعضاء
+ar	Member	عضو
+ar	Users	المستخدمين
+ar	User	مستخدم
+ar	Admin	مشرف
+ar	Administrators	المشرفون
+ar	Group	المجموعة
+ar	Groups	المجموعات
+ar	New Group	مجموعة جديدة
+ar	Channel	قناة
+ar	Channels	قنوات
+ar	Chat	محادثة
+ar	Chats	محادثات
+ar	New Chat	محادثة جديدة
+ar	Messages	رسائل
+ar	Message	رسالة
+ar	Unread	غير مقروء
+ar	Read	قراءة
+ar	Archive	أرشفة
+ar	Archived	المؤرشفة
+ar	Draft	مسودة
+ar	Pinned	مثبّتة
+ar	Pin	ثبّت
+ar	Unpin	ألغِ التثبيت
+ar	Status	الحالة
+he	Settings	הגדרות
+he	Back	חזרה
+he	Search	חיפוש
+he	General	כללי
+he	Privacy	פרטיות
+he	Notifications	התראות
+he	Help	עזרה
+he	Edit	עריכה
+he	Close	סגור
+he	Cancel	ביטול
+he	Comments	תגובות
+he	Calls	שיחות
+he	Replies	תשובות
+he	Payments	תשלומים
+he	Invitations	הזמנות
+he	Subscription	מינוי
+he	Blocked	חסום
+he	Posts	פוסטים
+he	Balance	יתרה
+he	Reviews	חוות דעת
+he	Public	ציבורי
+he	Deleted	נמחק
+he	Downloading	מוריד
+he	Delivered	נמסר
+he	Pending	ממתין
+he	Completed	הושלם
+he	Failed	נכשל
+he	Billing	חיוב
+he	Delivery	משלוח
+he	Price	מחיר
+he	Total	סה"כ
+he	Subtotal	סכום ביניים
+he	Quantity	כמות
+he	Discount	הנחה
+he	Saved	נשמר
+he	Received	התקבל
+he	Missed	לא נענו
+he	Incoming	נכנסת
+he	Outgoing	יוצאת
+he	About	אודות
+he	Home	בית
+he	Details	פרטים
+he	Menu	תפריט
+he	Skip	דלג
+he	Later	מאוחר יותר
+he	Not Now	לא כעת
+he	Done	סיום
+he	Next	הבא
+he	Previous	הקודם
+he	OK	אישור
+he	Yes	כן
+he	No	לא
+he	Name	שם
+he	Title	כותרת
+he	Description	תיאור
+he	Notes	הערות
+he	Date	תאריך
+he	Time	זמן
+he	Day	יום
+he	Week	שבוע
+he	Month	חודש
+he	Year	שנה
+he	Today	היום
+he	Tomorrow	מחר
+he	Yesterday	אתמול
+he	Now	עכשיו
+he	Never	לעולם לא
+he	Always	תמיד
+he	Everyone	כולם
+he	Nobody	אף אחד
+he	My Contacts	אנשי הקשר שלי
+he	Contacts	אנשי קשר
+he	Contact	איש קשר
+he	Phone	טלפון
+he	Email	דוא״ל
+he	Website	אתר
+he	Address	כתובת
+he	City	עיר
+he	Country	מדינה
+he	Street	רחוב
+he	Zip Code	מיקוד
+he	Language	שפה
+he	Languages	שפות
+he	Region	אזור
+he	Theme	ערכת נושא
+he	Light	בהיר
+he	Dark	כהה
+he	Automatic	אוטומטי
+he	System	מערכת
+he	Default	ברירת מחדל
+he	Custom	מותאם אישית
+he	Other	אחר
+he	None	ללא
+he	All	הכל
+he	More	עוד
+he	Less	פחות
+he	Show More	הצג עוד
+he	Show Less	הצג פחות
+he	Show All	הצג הכל
+he	See All	צפייה בהכל
+he	View All	להציג הכול
+he	Select	בחר
+he	Select All	בחר הכל
+he	Deselect All	ביטול בחירה מהכול
+he	Sort	מיון
+he	Sort By	מיין לפי
+he	Filter	סינון
+he	Filters	מסננים
+he	Refresh	רענן
+he	Reload	טעינה מחדש
+he	Loading	טוען
+he	Recent	אחרונים
+he	Favorites	מועדפים
+he	Bookmarks	סימניות
+he	Reading List	רשימת קריאה
+he	History	היסטוריה
+he	Downloads	הורדות
+he	Tabs	לשוניות
+he	New Tab	לשונית חדשה
+he	Private	פרטי
+he	Private Browsing	גלישה פרטית
+he	Desktop Site	אתר למחשבים
+he	Find in Page	חיפוש בדף
+he	Photos	תמונות
+he	Photo	תמונה
+he	Videos	סרטונים
+he	Video	וידאו
+he	Camera	מצלמה
+he	Gallery	גלריה
+he	Album	אלבום
+he	Albums	אלבומים
+he	Files	קבצים
+he	File	קובץ
+he	Folder	תיקייה
+he	Folders	תיקיות
+he	New Folder	תיקייה חדשה
+he	Document	מסמך
+he	Music	מוזיקה
+he	Audio	אודיו
+he	Voice	קול
+he	Sound	צליל
+he	Sounds	צלילים
+he	Notification	הודעה
+he	Mute	השתק
+he	Unmute	בטל השתקה
+he	Play	הפעל
+he	Pause	השהה
+he	Stop	עצור
+he	Repeat	חזור
+he	Shuffle	ערבוב
+he	Speed	מהירות
+he	Quality	איכות
+he	Size	גודל
+he	Color	צבע
+he	Colors	צבעים
+he	Text	טקסט
+he	Bold	מודגש
+he	Italic	נטוי
+he	Underline	קו תחתון
+he	Strikethrough	קו חוצה
+he	Left	נותר
+he	Right	ימין
+he	Center	מרכז
+he	Top	למעלה
+he	Bottom	למטה
+he	Width	רוחב
+he	Height	גובה
+he	Map	מפה
+he	Location	מיקום
+he	Directions	הוראות הגעה
+he	Calendar	לוח שנה
+he	Reminders	תזכורות
+he	Timer	שעון עצר
+he	Translate	תרגום
+he	Emoji	אימוג'י
+he	Stickers	מדבקות
+he	Sticker	מדבקה
+he	Appearance	מראה
+he	Wallpaper	רקע
+he	Display	תצוגה
+he	Brightness	בהירות
+he	Data	נתונים
+he	Cellular	סלולרי
+he	Accessibility	נגישות
+he	Keyboard	מקלדת
+he	Security	אבטחה
+he	Profile	פרופיל
+he	Account	חשבון
+he	Members	חברים
+he	Member	חבר
+he	Users	משתמשים
+he	User	משתמש
+he	Admin	מנהל
+he	Administrators	מנהלים
+he	Group	קבוצה
+he	Groups	קבוצות
+he	New Group	קבוצה חדשה
+he	Channel	ערוץ
+he	Channels	ערוצים
+he	Chat	צ'אט
+hi	Settings	सेटिंग
+hi	Back	वापस
+hi	Search	खोजें
+hi	General	साधारण
+hi	Privacy	गोपनीयता
+hi	Notifications	अधिसूचना
+hi	Help	सहायता
+hi	Edit	संपादित करें
+hi	Close	बंद करें
+hi	Cancel	रद्द करें
+hi	Comments	कमेंट
+hi	Calls	कॉल
+hi	Replies	जवाब
+hi	Payments	भुगतान
+hi	Subscription	सब्सक्रिप्शन
+hi	Blocked	अवरोधित
+hi	Posts	पोस्ट
+hi	Balance	बैलेंस
+hi	Public	सार्वजनिक
+hi	Downloading	डाउनलोड हो रहा है
+hi	Delivered	डिलीवर हुआ
+hi	Pending	बाकी है
+hi	Completed	पूर्ण
+hi	Failed	विफल
+hi	Price	क़ीमत
+hi	Total	कुल
+hi	Subtotal	आंशिक योग
+hi	Quantity	मात्रा
+hi	Saved	सहेजे गए
+hi	Received	मिला
+hi	Missed	छूटी
+hi	Incoming	इनकमिंग
+hi	Outgoing	आउटगोइंग
+hi	About	परिचय
+hi	Home	मुख्य
+hi	Details	विवरण
+hi	Menu	मेन्यू
+hi	Skip	छोड़ें
+hi	Later	बाद में
+hi	Not Now	अभी नहीं
+hi	Next	अगला
+hi	OK	ठीक
+hi	Yes	हाँ
+hi	No	नहीं
+hi	Name	नाम
+hi	Title	शीर्षक
+hi	Notes	नोट
+hi	Date	तारीख
+hi	Time	समय
+hi	Day	डे
+hi	Month	महीना
+hi	Year	साल
+hi	Today	आज
+hi	Yesterday	कल
+hi	Now	अभी
+hi	Never	कभी नहीं
+hi	Always	हमेशा
+hi	Everyone	सभी
+hi	Nobody	कोई नहीं
+hi	My Contacts	मेरे संपर्क
+hi	Contacts	संपर्क
+hi	Phone	फोन
+hi	Email	ईमेल
+hi	Website	वेबसाइट
+hi	Address	पता
+hi	City	शहर
+hi	Country	देश
+hi	State	राज्य
+hi	Street	सड़क
+hi	Zip Code	पिन कोड
+hi	Language	भाषा
+hi	Languages	भाषाएँ
+hi	Theme	थीम
+hi	Light	लाइट
+hi	Dark	डार्क
+hi	Automatic	ऑटोमैटिक
+hi	System	सिस्टम
+hi	Default	डिफ़ॉल्ट
+hi	Custom	कस्टम
+hi	Other	अन्य
+hi	None	रिक्त
+hi	More	अधिक
+hi	Less	कम
+hi	Show More	और दिखाएँ
+hi	Show Less	कम दिखाएँ
+hi	Show All	सभी दिखाएँ
+hi	See All	सभी देखें
+hi	Select	चुनें
+hi	Select All	सभी चुनें
+hi	Deselect All	सभी का चयन हटाएँ
+hi	Sort	क्रम
+hi	Filter	फ़िल्टर
+hi	Refresh	रिफ़्रेश करें
+hi	Reload	फिर लोड करें
+hi	Loading	लोड हो रहा है
+hi	Recent	हालिया
+hi	Favorites	पसंदीदा
+hi	Bookmarks	बुकमार्क
+hi	Reading List	पाठ सूची
+hi	History	इतिहास
+hi	Downloads	डाउनलोड
+hi	Tabs	टैब
+hi	New Tab	नया टैब
+hi	Private	निजी
+hi	Find in Page	पृष्ठ में ढूँढें
+hi	Photos	तस्वीरें
+hi	Photo	जोड़ें
+hi	Videos	वीडियो
+hi	Camera	कैमरा
+hi	Gallery	गैलरी
+hi	Album	एल्बम
+hi	Files	फ़ाइलें
+hi	File	फ़ाइल
+hi	Folder	फ़ोल्डर
+hi	New Folder	नया फोल्डर
+hi	Music	संगीत
+hi	Audio	ऑडियो
+hi	Voice	वॉइस
+hi	Sound	साउंड
+hi	Mute	म्यूट करें
+hi	Unmute	मौन हटाएँ
+hi	Play	चलाएँ
+hi	Pause	रोकें
+hi	Repeat	दोहराएँ
+hi	Shuffle	शफ़ल
+hi	Speed	स्पीड
+hi	Quality	क्वालिटी
+hi	Color	रंग
+hi	Text	टेक्स्ट
+hi	Bold	गाढ़ा
+hi	Italic	तिरछा
+hi	Underline	अंडरलाइन
+hi	Strikethrough	स्ट्राइकथ्रू
+hi	Left	बाएँ
+hi	Right	दाएँ
+hi	Center	बीच में
+hi	Top	टॉप
+hi	Map	मैप
+hi	Location	स्थान
+hi	Directions	रास्ता
+hi	Calendar	कैलेंडर
+hi	Reminders	अनुस्मारक
+hi	Timer	टाइमर
+hi	Translate	अनुवाद करें
+hi	Translation	अनुवाद
+hi	Emoji	इमोजी
+hi	Stickers	स्टिकर
+hi	Appearance	दिखावट
+hi	Wallpaper	वॉलपेपर
+hi	Display	दिखाएँ
+hi	Brightness	ब्राइटनेस
+hi	Data	डेटा
+hi	Wi-Fi	Wi-Fi
+hi	Cellular	मोबाइल डेटा
+hi	Keyboard	कीबोर्ड
+hi	Security	सुरक्षा
+hi	Profile	प्रोफ़ाइल
+hi	Account	खाता
+hi	Members	सदस्य
+hi	User	यूज़र
+hi	Admin	एडमिन
+hi	Group	ग्रुप
+hi	Groups	समूह
+hi	New Group	नया समूह
+hi	Channel	चैनल
+hi	Chat	चैट
+hi	New Chat	नई चैट
+hi	Messages	संदेश
+hi	Unread	अपठित
+hi	Read	पठित
+hi	Archive	आर्काइव करें
+hi	Archived	आर्काइव की गई
+hi	Draft	ड्राफ्ट
+hi	Pinned	पिन किया गया
+hi	Pin	पिन
+hi	Unpin	पिन हटाएँ
+hi	Status	स्टेटस
+hi	Online	ऑनलाइन
+hi	Active	सक्रिय
+hi	Inactive	इनएक्टिव
+hi	Enabled	चालू
+hi	Disabled	बंद
+hi	Info	जानकारी
+hi	Support	सपोर्ट
+hi	Terms of Service	सेवा की शर्तें
+hi	Privacy Policy	गोपनीयता नीति
+hi	Learn More	अधिक जानें
+hi	Read more	और पढ़ें
+hi	Overview	अवलोकन
+hi	Statistics	आँकड़े
+hi	No results	कोई नतीजा नहीं
+hi	Recommended	सुझाया गया
+hi	Popular	लोकप्रिय
+hi	New	नया
+hi	Tag	टैग
+hi	Topics	टॉपिक
+hi	Shipping	भेजा जा रहा है
+hi	Image	इमेज
+hi	Preview	पूर्वावलोकन
+hi	Open	खोलें
+th	Settings	การตั้งค่า
+th	Back	ย้อนกลับ
+th	Search	ค้นหา
+th	General	ทั่วไป
+th	Privacy	ความเป็นส่วนตัว
+th	Notifications	การแจ้งเตือน
+th	Help	วิธีใช้
+th	Edit	แก้ไข
+th	Close	ปิด
+th	Cancel	ยกเลิก
+th	Comments	ความคิดเห็น
+th	Calls	การโทร
+th	Replies	การตอบกลับ
+th	Payments	การชำระเงิน
+th	Subscription	การสมัครรับ
+th	Blocked	ปิดกั้น
+th	Posts	โพสต์
+th	Balance	ยอด
+th	Reviews	รีวิว
+th	Public	สาธารณะ
+th	Deleted	ลบ
+th	Downloading	กำลังดาวน์โหลด
+th	Delivered	ส่งถึงแล้ว
+th	Pending	รอดำเนินการ
+th	Completed	เสร็จสมบูรณ์
+th	Failed	ล้มเหลว
+th	Billing	billing
+th	Delivery	การส่งมอบ
+th	Price	ราคา
+th	Total	ทั้งหมด
+th	Subtotal	รวมย่อย
+th	Quantity	จำนวน
+th	Discount	ส่วนลด
+th	Saved	บันทึกแล้ว
+th	Received	ได้รับ
+th	Missed	ไม่ได้รับ
+th	Incoming	ขาเข้า
+th	Outgoing	ขาออก
+th	About	เกี่ยวกับ
+th	Home	หน้าแรก
+th	Details	รายละเอียด
+th	Menu	เมนู
+th	Skip	ข้าม
+th	Later	ภายหลัง
+th	Not Now	ไม่ใช่ตอนนี้
+th	Done	เสร็จสิ้น
+th	Next	ถัดไป
+th	Previous	ก่อนหน้า
+th	OK	ตกลง
+th	Yes	ใช่
+th	No	ไม่
+th	Name	ชื่อ
+th	Description	คำอธิบาย
+th	Notes	โน้ต
+th	Date	วันที่
+th	Time	เวลา
+th	Day	วัน
+th	Week	สัปดาห์
+th	Month	เดือน
+th	Year	ปี
+th	Today	วันนี้
+th	Yesterday	เมื่อวานนี้
+th	Now	ตอนนี้
+th	Never	ไม่เลย
+th	Always	เสมอ
+th	Everyone	ทุกคน
+th	Nobody	ไม่มีใคร
+th	My Contacts	ผู้ติดต่อของฉัน
+th	Contacts	ผู้ติดต่อ
+th	Phone	โทรศัพท์
+th	Email	อีเมล
+th	Website	เว็บไซต์
+th	Address	ที่อยู่
+th	City	เมือง
+th	Country	ประเทศ
+th	State	สถานะ
+th	Street	ถนน
+th	Zip Code	รหัสไปรษณีย์
+th	Language	ภาษา
+th	Region	ภูมิภาค
+th	Theme	ธีม
+th	Light	สว่าง
+th	Dark	มืด
+th	Automatic	อัตโนมัติ
+th	System	ระบบ
+th	Default	ค่าเริ่มต้น
+th	Custom	กำหนดเอง
+th	Other	อื่น ๆ
+th	None	ไม่มี
+th	More	เพิ่มเติม
+th	Less	น้อยลง
+th	Show More	แสดงเพิ่มเติม
+th	Show Less	แสดงน้อยลง
+th	Show All	แสดงทั้งหมด
+th	See All	ดูทั้งหมด
+th	Select	เลือก
+th	Select All	เลือกทั้งหมด
+th	Deselect All	ไม่เลือกทั้งหมด
+th	Sort	เรียง
+th	Sort By	เรียงตาม
+th	Filter	ตัวกรอง
+th	Refresh	รีเฟรช
+th	Reload	โหลดใหม่
+th	Loading	กำลังโหลด
+th	Recent	ล่าสุด
+th	Favorites	รายการโปรด
+th	Bookmarks	ที่คั่นหน้า
+th	Reading List	รายการอ่าน
+th	History	ประวัติ
+th	Downloads	ดาวน์โหลด
+th	Tabs	แท็บ
+th	New Tab	แท็บใหม่
+th	Private	ส่วนตัว
+th	Private Browsing	การเรียกดูแบบส่วนตัว
+th	Desktop Site	ไซต์เดสก์ท็อป
+th	Find in Page	ค้นหาในหน้า
+th	Photos	รูปภาพ
+th	Videos	วิดีโอ
+th	Camera	กล้อง
+th	Gallery	คลังรูปภาพ
+th	Album	อัลบั้ม
+th	Files	ไฟล์
+th	Folder	โฟลเดอร์
+th	New Folder	โฟลเดอร์ใหม่
+th	Music	เพลง
+th	Audio	เสียง
+th	Mute	ไม่รับแจ้งเตือน
+th	Unmute	เปิดเสียง
+th	Play	เล่น
+th	Pause	หยุดชั่วคราว
+th	Stop	หยุด
+th	Repeat	ทำซ้ำ
+th	Shuffle	สุ่ม
+th	Speed	ความเร็ว
+th	Quality	คุณภาพ
+th	Size	ขนาด
+th	Color	สี
+th	Text	ข้อความ
+th	Bold	ตัวหนา
+th	Italic	ตัวเอียง
+th	Underline	ขีดเส้นใต้
+th	Strikethrough	ขีดฆ่า
+th	Left	เหลือ
+th	Right	ชิดขวา
+th	Center	กึ่งกลาง
+th	Top	ด้านบน
+th	Bottom	ด้านล่าง
+th	Width	ความกว้าง
+th	Height	ความสูง
+th	Map	แผนที่
+th	Location	ตำแหน่งที่ตั้ง
+th	Directions	เส้นทาง
+th	Calendar	ปฏิทิน
+th	Reminders	การเตือนความจำ
+th	Timer	ตัวจับเวลา
+th	Translate	แปล
+th	Translation	การแปล
+th	Emoji	อีโมจิ
+th	Stickers	สติกเกอร์
+th	Appearance	รูปลักษณ์
+th	Wallpaper	รูปพื้นหลัง
+th	Display	การแสดงผล
+th	Brightness	ความสว่าง
+th	Data	ข้อมูล
+th	Wi-Fi	Wi-Fi
+th	Cellular	ข้อมูลมือถือ
+th	Keyboard	แป้นพิมพ์
+th	Security	ความปลอดภัย
+th	Profile	โปรไฟล์
+th	Account	บัญชี
+th	Members	สมาชิก
+th	Users	ผู้ใช้
+th	Admin	ผู้ดูแล
+th	Group	กลุ่ม
+th	New Group	กลุ่มใหม่
+th	Channel	ช่อง
+th	Chat	แชท
+th	New Chat	แชทใหม่
+th	Unread	ยังไม่ได้อ่าน
+th	Read	อ่านแล้ว
+th	Archive	เก็บถาวร
+th	Archived	เก็บถาวรแล้ว
+th	Draft	ฉบับร่าง
+th	Pinned	ปักหมุดอยู่
+th	Pin	ปักหมุด
+th	Unpin	ถอนหมุด
+th	Online	ออนไลน์
+th	Active	ใช้งานอยู่
+th	Inactive	ไม่ได้ใช้งาน
+th	Enabled	เปิดใช้งาน
+th	On	เปิด
+th	Version	รุ่น
+th	FAQ	คำถามที่พบบ่อย
+th	Support	การสนับสนุน
+th	Terms of Service	ข้อกำหนดในการให้บริการ
+th	Privacy Policy	นโยบายความเป็นส่วนตัว
+th	Learn More	เรียนรู้เพิ่มเติม
+th	Read more	อ่านเพิ่มเติม
+th	Overview	ภาพรวม
+th	Summary	สรุป
+ja	Settings	設定
+ja	Back	戻る
+ja	Search	検索
+ja	General	一般
+ja	Privacy	プライバシー
+ja	Notifications	通知
+ja	Help	ヘルプ
+ja	Edit	編集
+ja	Close	閉じる
+ja	Cancel	キャンセル
+ja	Comments	コメント
+ja	Calls	通話
+ja	Replies	返信
+ja	Payments	支払い
+ja	Invitations	招待状
+ja	Subscription	照会
+ja	Blocked	ブロック
+ja	Posts	投稿
+ja	Balance	残高
+ja	Reviews	レビュー
+ja	Public	公開
+ja	Deleted	削除済み
+ja	Downloading	ダウンロード中
+ja	Delivered	送信済み
+ja	Pending	保留中
+ja	Completed	完了
+ja	Failed	失敗
+ja	Billing	請求
+ja	Delivery	配送
+ja	Price	価格
+ja	Total	合計
+ja	Subtotal	小計
+ja	Quantity	数量
+ja	Discount	割引
+ja	Saved	保存
+ja	Received	受信
+ja	Missed	不在
+ja	Incoming	入金
+ja	Outgoing	出金
+ja	About	製品情報
+ja	Home	ホーム
+ja	Details	詳細
+ja	Menu	メニュー
+ja	Skip	スキップ
+ja	Later	あとで
+ja	Not Now	今はしない
+ja	Next	次へ
+ja	Previous	前
+ja	OK	OK
+ja	Yes	はい
+ja	No	いいえ
+ja	Name	名前
+ja	Title	タイトル
+ja	Description	説明
+ja	Notes	メモ
+ja	Date	日付
+ja	Time	時刻
+ja	Day	日
+ja	Week	週
+ja	Month	月
+ja	Year	年
+ja	Today	今日
+ja	Yesterday	昨日
+ja	Now	今
+ja	Never	使用しない
+ja	Always	常に
+ja	Everyone	全員
+ja	Nobody	許可しない
+ja	My Contacts	連絡先
+ja	Phone	電話番号
+ja	Email	メール
+ja	Website	ウェブサイト
+ja	Address	住所
+ja	City	市区町村
+ja	Country	国
+ja	State	州
+ja	Street	通り
+ja	Zip Code	郵便番号
+ja	Language	言語
+ja	Region	地域
+ja	Theme	テーマ
+ja	Light	ライト
+ja	Dark	ダーク
+ja	Automatic	自動
+ja	System	システム
+ja	Default	デフォルト
+ja	Custom	カスタム
+ja	Other	その他
+ja	None	なし
+ja	All	すべて
+ja	Less	詳細を隠す
+ja	Show More	さらに表示
+ja	Show Less	折りたたむ
+ja	Show All	すべて表示
+ja	Select	選択
+ja	Select All	すべて選択
+ja	Deselect All	全選択を解除
+ja	Sort	並べ替え
+ja	Sort By	並べ替え：
+ja	Filter	フィルター
+ja	Refresh	更新
+ja	Reload	再読み込み
+ja	Loading	読み込み中
+ja	Recent	最近
+ja	Favorites	お気に入り
+ja	Bookmarks	ブックマーク
+ja	Reading List	リーディングリスト
+ja	History	履歴
+ja	Downloads	ダウンロード
+ja	Tabs	タブ
+ja	New Tab	新規タブ
+ja	Private	非公開
+ja	Private Browsing	プライベートブラウジング
+ja	Desktop Site	デスクトップサイト
+ja	Find in Page	ページ内検索
+ja	Photos	写真一覧
+ja	Photo	写真
+ja	Videos	ビデオ
+ja	Camera	カメラ
+ja	Gallery	ギャラリー
+ja	Album	アルバム
+ja	Files	ファイル
+ja	Folder	フォルダー
+ja	Folders	フォルダ
+ja	New Folder	新規フォルダー
+ja	Document	ドキュメント
+ja	Music	音楽
+ja	Audio	音声
+ja	Sound	通知音
+ja	Sounds	音
+ja	Mute	ミュート
+ja	Unmute	ミュートを解除
+ja	Play	再生
+ja	Pause	一時停止
+ja	Stop	中止
+ja	Repeat	繰り返し
+ja	Shuffle	シャッフル
+ja	Speed	速度
+ja	Quality	品質
+ja	Size	サイズ
+ja	Color	色
+ja	Colors	カラー
+ja	Text	テキスト
+ja	Bold	太字
+ja	Italic	斜体
+ja	Underline	下線
+ja	Strikethrough	打ち消し線
+ja	Left	退出
+ja	Right	右揃え
+ja	Center	中央揃え
+ja	Top	画面上部
+ja	Bottom	画面下部
+ja	Width	幅
+ja	Height	高さ
+ja	Map	地図
+ja	Location	位置情報
+ja	Directions	経路
+ja	Calendar	カレンダー
+ja	Reminders	予定
+ja	Timer	タイマー
+ja	Translate	翻訳
+ja	Emoji	絵文字
+ja	Stickers	ステッカー
+ja	Appearance	外観
+ja	Wallpaper	壁紙
+ja	Display	画面表示
+ja	Brightness	明るさ
+ja	Data	データ
+ja	Wi-Fi	Wi-Fi
+ja	Cellular	モバイル
+ja	Accessibility	アクセシビリティー
+ja	Keyboard	キーボード
+ja	Security	セキュリティ
+ja	Profile	プロフィール
+ja	Account	アカウント
+ja	Accounts	口座
+ja	Members	メンバー
+ja	Users	ユーザー
+ja	User	連絡先以外
+ja	Admin	管理者
+ja	Group	グループ
+ja	New Group	新しいグループ
+ja	Channel	チャンネル
+ja	Chat	チャット
+ja	New Chat	新しいチャット
+ja	Messages	メッセージ
+ja	Unread	未読
+ja	Read	既読
+ja	Archive	アーカイブ
+ja	Draft	下書き
+ja	Inbox	受信箱
+ja	Pinned	固定
+ja	Pin	PIN
+ja	Unpin	ピン留めを外す
+ja	Status	ステータス
+ja	Online	オンライン
+ja	Offline	オフライン
+ja	Active	有効
+ja	Inactive	無効
+ja	On	オン
+ko	Settings	설정
+ko	Back	뒤로
+ko	Search	검색
+ko	General	일반
+ko	Privacy	개인정보 보호
+ko	Notifications	알림
+ko	Help	도움말
+ko	Edit	편집
+ko	Close	닫기
+ko	Cancel	취소
+ko	Comments	댓글
+ko	Calls	전화
+ko	Replies	답변
+ko	Payments	결제
+ko	Invitations	초대
+ko	Subscription	구독
+ko	Blocked	차단됨
+ko	Posts	게시물
+ko	Balance	잔액
+ko	Reviews	상품평
+ko	Public	공개
+ko	Deleted	삭제됨
+ko	Downloading	다운로드 중
+ko	Delivered	전송됨
+ko	Pending	대기 중
+ko	Completed	완료됨
+ko	Failed	실패
+ko	Billing	청구
+ko	Delivery	전달
+ko	Price	가격
+ko	Total	합계
+ko	Subtotal	소계
+ko	Quantity	수량
+ko	Discount	할인
+ko	Saved	저장됨
+ko	Received	받음
+ko	Missed	부재중
+ko	Outgoing	발신
+ko	About	정보
+ko	Home	홈
+ko	Details	상세 정보
+ko	Menu	메뉴
+ko	Skip	건너뛰기
+ko	Later	나중에
+ko	Not Now	지금 안 함
+ko	Done	완료
+ko	Next	다음
+ko	Previous	이전
+ko	OK	확인
+ko	Yes	예
+ko	No	아니오
+ko	Name	이름
+ko	Title	제목
+ko	Description	설명
+ko	Notes	노트
+ko	Date	날짜
+ko	Time	시간
+ko	Day	일
+ko	Week	주
+ko	Month	월
+ko	Year	년
+ko	Today	오늘
+ko	Yesterday	어제
+ko	Now	지금
+ko	Never	허용 안함
+ko	Always	항상
+ko	Everyone	모두
+ko	Nobody	없음
+ko	My Contacts	내 연락처
+ko	Contacts	연락처
+ko	Phone	전화번호
+ko	Email	이메일
+ko	Website	웹 사이트
+ko	Address	주소
+ko	City	도시
+ko	Country	국가
+ko	Street	도로
+ko	Zip Code	우편번호
+ko	Language	언어
+ko	Region	지역
+ko	Theme	테마
+ko	Light	밝은
+ko	Dark	다크
+ko	Automatic	자동
+ko	System	시스템
+ko	Default	기본
+ko	Custom	사용자 정의
+ko	Other	기타
+ko	More	더보기
+ko	Show More	더 보기
+ko	Show Less	간단히 보기
+ko	Show All	모두 보기
+ko	Select	선택
+ko	Select All	모두 선택
+ko	Deselect All	모두 선택해제
+ko	Sort	정렬
+ko	Sort By	정렬 기준
+ko	Filter	필터
+ko	Refresh	새로 고침
+ko	Loading	읽는 중
+ko	Recent	최근
+ko	Favorites	즐겨찾기
+ko	Bookmarks	북마크
+ko	Reading List	읽기 목록
+ko	History	기록
+ko	Downloads	다운로드
+ko	Tabs	탭
+ko	New Tab	새 탭
+ko	Private	사생활 보호 탭
+ko	Private Browsing	사생활 보호 모드
+ko	Desktop Site	데스크톱 사이트
+ko	Find in Page	페이지내 검색
+ko	Photos	사진
+ko	Videos	동영상
+ko	Video	영상
+ko	Camera	카메라
+ko	Gallery	갤러리
+ko	Album	앨범
+ko	Albums	사진첩
+ko	Files	파일
+ko	Folder	폴더
+ko	New Folder	신규 폴더
+ko	Music	음악
+ko	Audio	오디오
+ko	Voice	음성
+ko	Sound	소리
+ko	Mute	소리 끔
+ko	Unmute	알림 켜기
+ko	Play	재생
+ko	Pause	일시정지
+ko	Stop	정지
+ko	Repeat	반복
+ko	Shuffle	임의 재생
+ko	Speed	속도
+ko	Quality	품질
+ko	Size	크기
+ko	Color	색상
+ko	Text	텍스트
+ko	Bold	굵게
+ko	Italic	기울임꼴
+ko	Underline	밑줄
+ko	Strikethrough	취소선
+ko	Left	남음
+ko	Right	오른쪽 맞춤
+ko	Center	가운데 맞춤
+ko	Top	위
+ko	Bottom	아래
+ko	Width	넓이
+ko	Height	높이
+ko	Map	지도
+ko	Location	위치
+ko	Directions	가는 길
+ko	Calendar	캘린더
+ko	Reminders	리마인더
+ko	Timer	타이머
+ko	Translate	번역
+ko	Emoji	이모지
+ko	Stickers	스티커
+ko	Appearance	모양
+ko	Wallpaper	배경 화면
+ko	Display	화면
+ko	Brightness	밝기
+ko	Data	데이터
+ko	Wi-Fi	Wi-Fi
+ko	Cellular	셀룰러
+ko	Keyboard	키보드
+ko	Security	보안
+ko	Profile	프로필
+ko	Account	계정
+ko	Members	멤버
+ko	Users	사용자
+ko	Admin	관리자
+ko	Group	그룹
+ko	New Group	그룹 만들기
+ko	Channel	채널
+ko	Chat	대화
+ko	New Chat	새 대화
+ko	Messages	메시지
+ko	Unread	읽지 않음
+ko	Read	읽음
+ko	Archive	아카이브
+ko	Archived	보관됨
+ko	Draft	임시저장
+ko	Inbox	받은 메시지
+ko	Pinned	고정됨
+ko	Pin	고정
+ko	Unpin	고정 해제
+ko	Status	상태
+ko	Online	온라인
+ko	Active	활성화
+ko	Inactive	비활성
+ko	Enabled	활성화됨
+ko	Disabled	비활성화됨
+ko	On	켜기
+ko	Off	끄기
+ko	Version	버전
+ko	FAQ	자주 묻는 질문
+ko	Support	지원
+ko	Terms of Service	이용 약관
+ko	Privacy Policy	개인정보 보호정책
+zh-Hans	Settings	设置
+zh-Hans	Back	返回
+zh-Hans	Search	搜索
+zh-Hans	General	常规
+zh-Hans	Privacy	隐私
+zh-Hans	Notifications	通知
+zh-Hans	Help	帮助
+zh-Hans	Edit	编辑
+zh-Hans	Close	关闭
+zh-Hans	Cancel	取消
+zh-Hans	Comments	评论
+zh-Hans	Calls	通话
+zh-Hans	Replies	回复
+zh-Hans	Payments	付款
+zh-Hans	Invitations	邀请
+zh-Hans	Subscription	订阅
+zh-Hans	Blocked	屏蔽
+zh-Hans	Posts	帖子
+zh-Hans	Balance	余额
+zh-Hans	Reviews	评价
+zh-Hans	Public	公开
+zh-Hans	Deleted	已删除
+zh-Hans	Downloading	正在下载
+zh-Hans	Delivered	送达
+zh-Hans	Pending	处理中
+zh-Hans	Completed	已完成
+zh-Hans	Failed	失败
+zh-Hans	Billing	账单
+zh-Hans	Delivery	交付
+zh-Hans	Price	价格
+zh-Hans	Total	总计
+zh-Hans	Subtotal	小计
+zh-Hans	Quantity	数量
+zh-Hans	Discount	折扣
+zh-Hans	Saved	已保存
+zh-Hans	Received	已收到
+zh-Hans	Missed	未接
+zh-Hans	Incoming	接收
+zh-Hans	Outgoing	出账
+zh-Hans	About	关于
+zh-Hans	Home	主页
+zh-Hans	Details	详情
+zh-Hans	Menu	菜单
+zh-Hans	Skip	跳过
+zh-Hans	Later	稍后提醒
+zh-Hans	Not Now	以后
+zh-Hans	Done	完成
+zh-Hans	Next	下一步
+zh-Hans	Previous	上一个
+zh-Hans	OK	确定
+zh-Hans	Yes	是
+zh-Hans	No	否
+zh-Hans	Name	名称
+zh-Hans	Title	标题
+zh-Hans	Description	描述
+zh-Hans	Notes	备注
+zh-Hans	Date	日期
+zh-Hans	Time	时间
+zh-Hans	Day	日
+zh-Hans	Week	周
+zh-Hans	Month	月
+zh-Hans	Year	年
+zh-Hans	Today	今天
+zh-Hans	Yesterday	昨天
+zh-Hans	Now	刚刚
+zh-Hans	Never	不开启
+zh-Hans	Always	一律启用
+zh-Hans	Everyone	所有人
+zh-Hans	Nobody	不允许任何人
+zh-Hans	My Contacts	我的联系人
+zh-Hans	Contacts	联系人
+zh-Hans	Phone	电话
+zh-Hans	Email	邮箱
+zh-Hans	Website	站点
+zh-Hans	Address	地址
+zh-Hans	City	城市
+zh-Hans	Country	国家/地区
+zh-Hans	State	州
+zh-Hans	Street	街道
+zh-Hans	Zip Code	邮政编码
+zh-Hans	Language	语言
+zh-Hans	Region	地区
+zh-Hans	Theme	主题
+zh-Hans	Light	浅色
+zh-Hans	Dark	深色
+zh-Hans	Automatic	自动
+zh-Hans	System	系统
+zh-Hans	Default	默认
+zh-Hans	Custom	自定义
+zh-Hans	Other	其他
+zh-Hans	None	无
+zh-Hans	All	全部
+zh-Hans	More	更多
+zh-Hans	Less	折叠
+zh-Hans	Show More	显示更多
+zh-Hans	Show Less	显示更少
+zh-Hans	Show All	显示全部
+zh-Hans	See All	查看全部
+zh-Hans	View All	查看所有
+zh-Hans	Select	选择
+zh-Hans	Select All	全选
+zh-Hans	Deselect All	取消全选
+zh-Hans	Sort	排序
+zh-Hans	Sort By	排序方式：
+zh-Hans	Filter	筛选
+zh-Hans	Refresh	刷新
+zh-Hans	Loading	加载中
+zh-Hans	Recent	最近
+zh-Hans	Favorites	收藏
+zh-Hans	Bookmarks	书签
+zh-Hans	Reading List	阅读列表
+zh-Hans	History	历史
+zh-Hans	Downloads	下载
+zh-Hans	Tabs	标签页
+zh-Hans	New Tab	新标签页
+zh-Hans	Private	私密
+zh-Hans	Private Browsing	隐私浏览
+zh-Hans	Desktop Site	桌面版网站
+zh-Hans	Find in Page	页内查找
+zh-Hans	Photos	照片
+zh-Hans	Videos	视频
+zh-Hans	Camera	摄像头
+zh-Hans	Gallery	相册
+zh-Hans	Files	文件
+zh-Hans	Folder	文件夹
+zh-Hans	New Folder	新建文件夹
+zh-Hans	Document	文档
+zh-Hans	Music	音乐
+zh-Hans	Audio	音频
+zh-Hans	Voice	语音
+zh-Hans	Sound	声音
+zh-Hans	Mute	静音
+zh-Hans	Unmute	取消静音
+zh-Hans	Play	播放
+zh-Hans	Pause	暂停
+zh-Hans	Stop	停止
+zh-Hans	Repeat	重复
+zh-Hans	Shuffle	随机
+zh-Hans	Speed	速度
+zh-Hans	Quality	质量
+zh-Hans	Size	尺寸
+zh-Hans	Color	颜色
+zh-Hans	Colors	色彩
+zh-Hans	Text	文本
+zh-Hans	Bold	粗体
+zh-Hans	Italic	斜体
+zh-Hans	Underline	下划线
+zh-Hans	Strikethrough	删除线
+zh-Hans	Left	剩余
+zh-Hans	Right	右对齐
+zh-Hans	Center	居中对齐
+zh-Hans	Top	顶部
+zh-Hans	Bottom	底部
+zh-Hans	Width	宽度
+zh-Hans	Height	高度
+zh-Hans	Map	地图
+zh-Hans	Location	位置
+zh-Hans	Directions	路线
+zh-Hans	Calendar	日历
+zh-Hans	Reminders	提醒
+zh-Hans	Timer	计时器
+zh-Hans	Translate	翻译
+zh-Hans	Emoji	表情符号
+zh-Hans	Stickers	表情
+zh-Hans	Sticker	贴纸
+zh-Hans	Appearance	外观
+zh-Hans	Wallpaper	壁纸
+zh-Hans	Display	屏幕显示
+zh-Hans	Brightness	亮度
+zh-Hans	Data	资料
+zh-Hans	Cellular	蜂窝网络
+zh-Hans	Accessibility	无障碍功能
+zh-Hans	Keyboard	键盘
+zh-Hans	Security	安全
+zh-Hans	Profile	个人资料
+zh-Hans	Account	账户
+zh-Hans	Members	成员
+zh-Hans	Users	用户
+zh-Hans	Admin	管理员
+zh-Hans	Group	群组
+zh-Hans	New Group	新建群组
+zh-Hans	Channel	频道
+zh-Hans	Chat	聊天
+zh-Hans	New Chat	新聊天
+zh-Hans	Messages	消息
+zh-Hans	Unread	未读
+zh-Hans	Read	已读
+zh-Hans	Archive	归档
+zh-Hans	Draft	草稿
+zh-Hans	Inbox	收件箱
+zh-Hans	Pinned	已置顶
+zh-Hans	Pin	固定
+zh-Hans	Unpin	取消置顶
+zh-Hans	Status	状态
+zh-Hans	Online	在线
+zh-Hans	Offline	离线
+zh-Hans	Active	活跃
+zh-Hans	Inactive	停用
+zh-Hans	Enabled	已启用
+zh-Hans	Disabled	已停用
+zh-Hant	Settings	設定
+zh-Hant	Back	返回
+zh-Hant	Search	搜尋
+zh-Hant	General	一般
+zh-Hant	Privacy	隱私
+zh-Hant	Notifications	通知
+zh-Hant	Help	說明
+zh-Hant	Edit	編輯
+zh-Hant	Close	關閉
+zh-Hant	Cancel	取消
+zh-Hant	Comments	留言
+zh-Hant	Calls	通話
+zh-Hant	Replies	回覆
+zh-Hant	Payments	付款
+zh-Hant	Invitations	邀請
+zh-Hant	Subscription	訂閱
+zh-Hant	Blocked	封鎖
+zh-Hant	Posts	動態
+zh-Hant	Balance	餘額
+zh-Hant	Reviews	商品評價
+zh-Hant	Public	公開
+zh-Hant	Deleted	已刪除
+zh-Hant	Downloading	下載中
+zh-Hant	Delivered	已送達
+zh-Hant	Pending	待處理
+zh-Hant	Completed	已完成
+zh-Hant	Failed	失敗
+zh-Hant	Billing	帳單
+zh-Hant	Delivery	到貨
+zh-Hant	Price	價格
+zh-Hant	Total	總計
+zh-Hant	Subtotal	小計
+zh-Hant	Quantity	數量
+zh-Hant	Discount	折扣
+zh-Hant	Saved	已儲存
+zh-Hant	Received	已收到
+zh-Hant	Missed	未接
+zh-Hant	Incoming	撥入
+zh-Hant	Outgoing	撥出
+zh-Hant	About	關於
+zh-Hant	Home	首頁
+zh-Hant	Details	詳細資訊
+zh-Hant	Menu	選單
+zh-Hant	Skip	略過
+zh-Hant	Later	稍後
+zh-Hant	Not Now	現在不要
+zh-Hant	Done	完成
+zh-Hant	Next	下一步
+zh-Hant	Previous	上一篇
+zh-Hant	OK	確定
+zh-Hant	Yes	是
+zh-Hant	No	否
+zh-Hant	Name	名稱
+zh-Hant	Title	標題
+zh-Hant	Description	描述
+zh-Hant	Notes	備註
+zh-Hant	Date	日期
+zh-Hant	Time	時間
+zh-Hant	Day	日
+zh-Hant	Week	週
+zh-Hant	Month	月
+zh-Hant	Year	年
+zh-Hant	Today	今天
+zh-Hant	Yesterday	昨天
+zh-Hant	Now	現在
+zh-Hant	Never	永不開啟
+zh-Hant	Always	總是開啟
+zh-Hant	Everyone	所有人
+zh-Hant	Nobody	沒有人
+zh-Hant	My Contacts	我的聯絡人
+zh-Hant	Contacts	聯絡人
+zh-Hant	Phone	電話
+zh-Hant	Email	電子郵件
+zh-Hant	Website	網站
+zh-Hant	Address	地址
+zh-Hant	City	城市
+zh-Hant	Country	國家
+zh-Hant	State	州別
+zh-Hant	Street	街道
+zh-Hant	Zip Code	郵遞區號
+zh-Hant	Language	語言
+zh-Hant	Region	區域
+zh-Hant	Theme	佈景主題
+zh-Hant	Light	亮色
+zh-Hant	Dark	暗色
+zh-Hant	Automatic	自動
+zh-Hant	System	系統
+zh-Hant	Default	預設
+zh-Hant	Custom	自訂
+zh-Hant	Other	其他
+zh-Hant	None	無
+zh-Hant	All	全部
+zh-Hant	More	更多
+zh-Hant	Less	更少
+zh-Hant	Show More	顯示更多
+zh-Hant	Show Less	顯示更少
+zh-Hant	Show All	顯示全部
+zh-Hant	See All	檢視全部
+zh-Hant	Select	選擇
+zh-Hant	Select All	全選
+zh-Hant	Deselect All	取消選擇全部
+zh-Hant	Sort	排序
+zh-Hant	Sort By	排序依照：
+zh-Hant	Filter	篩選器
+zh-Hant	Filters	篩選條件
+zh-Hant	Refresh	重新整理
+zh-Hant	Reload	重新載入
+zh-Hant	Loading	載入中
+zh-Hant	Recent	最近
+zh-Hant	Favorites	最愛
+zh-Hant	Bookmarks	書籤
+zh-Hant	Reading List	閱讀清單
+zh-Hant	History	紀錄
+zh-Hant	Downloads	下載
+zh-Hant	Tabs	分頁
+zh-Hant	New Tab	新分頁
+zh-Hant	Private Browsing	隱私瀏覽
+zh-Hant	Desktop Site	桌面版網站
+zh-Hant	Find in Page	在頁面中搜尋
+zh-Hant	Photos	照片
+zh-Hant	Videos	影片
+zh-Hant	Camera	相機
+zh-Hant	Gallery	圖庫
+zh-Hant	Album	相簿
+zh-Hant	Files	檔案
+zh-Hant	Folder	資料夾
+zh-Hant	New Folder	新增資料夾
+zh-Hant	Document	文件
+zh-Hant	Music	音樂
+zh-Hant	Audio	音訊
+zh-Hant	Voice	語音
+zh-Hant	Sound	聲音
+zh-Hant	Sounds	音效
+zh-Hant	Mute	靜音
+zh-Hant	Unmute	取消靜音
+zh-Hant	Play	播放
+zh-Hant	Pause	暫停
+zh-Hant	Stop	停止
+zh-Hant	Repeat	重複
+zh-Hant	Shuffle	隨機播放
+zh-Hant	Speed	速度
+zh-Hant	Quality	品質
+zh-Hant	Size	大小
+zh-Hant	Color	顏色：
+zh-Hant	Colors	色彩
+zh-Hant	Text	文字
+zh-Hant	Bold	粗體
+zh-Hant	Italic	斜體
+zh-Hant	Underline	底線
+zh-Hant	Strikethrough	刪除線
+zh-Hant	Left	剩餘
+zh-Hant	Right	右對齊
+zh-Hant	Center	居中對齊
+zh-Hant	Top	頂端
+zh-Hant	Bottom	底部
+zh-Hant	Width	寬度
+zh-Hant	Height	高度
+zh-Hant	Map	地圖
+zh-Hant	Location	位置
+zh-Hant	Directions	導航
+zh-Hant	Calendar	月曆
+zh-Hant	Reminders	提醒事項
+zh-Hant	Timer	計時器
+zh-Hant	Translate	翻譯
+zh-Hant	Emoji	表情符號
+zh-Hant	Stickers	貼圖
+zh-Hant	Appearance	外觀
+zh-Hant	Wallpaper	背景圖
+zh-Hant	Display	顯示
+zh-Hant	Brightness	亮度
+zh-Hant	Data	資料
+zh-Hant	Cellular	行動網路
+zh-Hant	Accessibility	可近用性
+zh-Hant	Keyboard	鍵盤
+zh-Hant	Security	安全性
+zh-Hant	Profile	個人資料
+zh-Hant	Account	帳號
+zh-Hant	Members	成員
+zh-Hant	Users	使用者
+zh-Hant	Admin	管理員
+zh-Hant	Group	群組
+zh-Hant	New Group	建立群組
+zh-Hant	Channel	頻道
+zh-Hant	Chat	聊天紀錄
+zh-Hant	Chats	聊天
+zh-Hant	New Chat	新聊天
+zh-Hant	Messages	訊息
+zh-Hant	Unread	未讀
+zh-Hant	Read	已讀
+zh-Hant	Archive	封存
+zh-Hant	Archived	已封存
+zh-Hant	Draft	草稿
+zh-Hant	Inbox	收件箱
+zh-Hant	Pinned	已置頂
+zh-Hant	Pin	釘選
+zh-Hant	Unpin	取消釘選
+zh-Hant	Status	狀態
+zh-Hant	Online	線上
+zh-Hant	Offline	離線
+zh-Hant	Active	已啟用

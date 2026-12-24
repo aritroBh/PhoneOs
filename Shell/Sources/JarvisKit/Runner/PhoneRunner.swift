@@ -30,6 +30,15 @@ public protocol PhoneRunner: Sendable {
     /// nothing is sent) instead of sending it unchecked. Default `false`.
     var verifiesFrontApp: Bool { get }
 
+    /// `true` when `perform` takes the `GesturePermit` directly before every event it sends to
+    /// the phone. Only then does a permit that nobody took mean that nothing happened. Default
+    /// `false`.
+    var takesGesturePermit: Bool { get }
+
+    /// The bundle id of the app a call of this runner is waiting for now (`nil`: none, or it
+    /// cannot tell). Read from outside while that call hangs, so it must not wait for it.
+    var waitsFor: String? { get }
+
     /// Whether the phone is locked now. `SessionDriver` polls it while the session waits for
     /// an unlock and while it waits for the model or the owner (a lock then interrupts the
     /// wait). Runners that cannot tell return `.unknown` (the default); the driver then
@@ -58,6 +67,12 @@ extension PhoneRunner {
 
     /// Default: the runner may not be able to tell which app is in front.
     public var verifiesFrontApp: Bool { false }
+
+    /// Default: `perform` does not ask before an event.
+    public var takesGesturePermit: Bool { false }
+
+    /// Default: the runner cannot tell.
+    public var waitsFor: String? { nil }
 
     /// Default: the runner cannot tell.
     public func lockState() async throws -> DeviceLockState { .unknown }

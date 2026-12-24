@@ -26,7 +26,7 @@ public enum SetupFixture {
     }
 
     private static let gigabyte: Int64 = 1_000_000_000
-    private static let download = ModelNeeds.file(storage: 33 * gigabyte / 10, memory: 36 * gigabyte / 10)
+    private static let download = ModelNeeds.file(storage: 33 * gigabyte / 10, memory: 13 * gigabyte / 10)
 
     private static func room(storage: Int64?, memory: Int64? = 64 * gigabyte / 10, for model: ModelNeeds = download) -> ReadinessState {
         RoomCheck.state(model: model, room: PhoneRoom(freeStorage: storage, memoryLimit: memory))
@@ -34,9 +34,9 @@ public enum SetupFixture {
 
     /// Every state each check can show, the first one with nothing to do.
     public static let states: [ReadinessCheckID: [ReadinessState]] = [
-        .runner: [.ready, .neverStarted, .notRunning, .silent, .busy, .wrongKey, .otherBuild, .notAllowed, .failing(""), .unknown].map(RunnerCheck.state),
+        .runner: [.ready, .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing(""), .unknown].map(RunnerCheck.state),
         .room: [
-            room(storage: 41 * gigabyte), room(storage: 3 * gigabyte), room(storage: nil), room(storage: 41 * gigabyte, memory: 35 * gigabyte / 10),
+            room(storage: 41 * gigabyte), room(storage: 3 * gigabyte), room(storage: nil), room(storage: 41 * gigabyte, memory: 15 * gigabyte / 10),
             room(storage: nil, for: .file(storage: 0, memory: 0)), room(storage: nil, for: .elsewhere), room(storage: nil, for: .partOfIOS),
         ],
         .model: ([

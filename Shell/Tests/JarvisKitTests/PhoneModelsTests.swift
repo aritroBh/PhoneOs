@@ -97,7 +97,7 @@ struct PhoneModelsRefusalTests {
         h.settings = before.settings
         #expect(h.library.state() == .installed)
         #expect(h.refusal == "Small cannot run on this iPhone. It needs 1 MB of memory, and iOS leaves Jarvis 0 MB for a model. "
-            + "Installed with Xcode or iloader, Jarvis gets more, and it would fit. Choose a smaller model in Control, On-device model.")
+            + "Choose a smaller model in Control, On-device model.")
         await #expect(throws: ModelUnavailable.self) { _ = try await h.models.prepare(h.settings) }
         #expect(h.engine.opens == 0)
     }
@@ -234,6 +234,12 @@ struct TryItTests {
         #expect(trial.milliseconds == 4_230)
         #expect(trial.summary == "Replied in 4.2 s \u{00B7} read 700 tokens, wrote 20")
         #expect(!h.runtime.isInUse("small") && !h.models.isTrying)
+
+        // Behind another app the engine rests in between: that says nothing about the model.
+        h.engine.state.withLock { $0.waitedMs = 3_000 }
+        #expect(try await h.models.tryIt(h.settings, isBusy: false) { throw WaitTimeout() }.get().milliseconds == 1_230)
+        h.engine.state.withLock { $0.waitedMs = 9_000 }
+        #expect(try await h.models.tryIt(h.settings, isBusy: false) { throw WaitTimeout() }.get().milliseconds == 0)
     }
 
     @Test("not while a task runs; a failure is a sentence; a server is asked like any other")

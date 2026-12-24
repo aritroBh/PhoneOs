@@ -12,15 +12,15 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-6 | high | iOS 27: the search field that floats at the bottom is refused, and the rows under it are tapped | in progress: core |
 | IPH-7 | high | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | open, runner |
 | IPH-8 | medium | Typed text arrives incomplete and is reported as typed: first character alone, then the rest, else the visible keys | open, typing, runner |
-| IPH-9 | medium | The silent sound stops (call, alarm, Siri, headphones) and iOS suspends Jarvis five seconds later | open, background |
+| IPH-9 | medium | The silent sound stops (call, alarm, Siri, headphones) and iOS suspends Jarvis five seconds later | fixed in `b0a9167`; left: the model does not pause while the sound is gone (engine), the runner as a rescuer (GAP-23) |
 | IPH-10 | high | iOS 27 keeps counting the memory of an unloaded model: every reload adds up to 500 MB | open, engine |
 | IPH-11 | low | A blocked Apple ID or a runner that is refused: offer the backup with the reminder on day 5 | fixed in `25a81c8` |
 | IPH-12 | medium | The runner can be wrong about the app in front for seconds: ask what lies at the point of the tap | open, runner |
-| IPH-13 | medium | The Live Activity stands still while Jarvis works: only a running clock and Stop, questions as notifications | open, background |
+| IPH-13 | medium | The Live Activity stands still while Jarvis works: only a running clock and Stop, questions as notifications | fixed in `cbd5985` and `9c8016f` |
 | IPH-14 | medium | The microphone cannot be opened again behind another app: keep its engine running between two listens | open, wake word, voice |
 | IPH-15 | medium | The model turns ten times slower when memory is short: log page-ins and speed at every step | open, engine |
 | IPH-16 | note | A model of this size fails half of the tasks by tapping: native tools and learned routines come first | open, everyday tasks |
-| IPH-17 | low | Two documents disagree on whether llama.cpp takes over when Apple's model stops answering | open, on-device model |
+| IPH-17 | low | Two documents disagree on whether llama.cpp takes over when Apple's model stops answering | fixed in 35262cd: nothing takes over |
 | IPH-18 | medium | Some apps show almost nothing to the element list: read the picture's text then | open, open |
 | IPH-19 | medium | Heat: nothing reads the phone's temperature state | open, engine, background |
 | IPH-20 | medium | The iPhone locks itself while the model thinks, because reading the screen is no touch | open, runner |
