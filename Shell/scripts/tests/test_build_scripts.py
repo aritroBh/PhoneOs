@@ -421,6 +421,14 @@ class OldBash(Scripts):
                     if '"${%s[@]}"' % array in bare:
                         self.fail(f"{name}:{number}: {array} may be empty here")
 
+    def test_no_script_quotes_words_with_printf(self):
+        """`printf %q` of bash 3.2 looks at single bytes. On a Mac a folder called 日本 came out half as
+        it is and half as numbers: no text any more, and nothing to paste."""
+        files = subprocess.run(["git", "ls-files", "*.sh"], cwd=REPO, text=True, stdout=subprocess.PIPE, check=True).stdout.split()
+        used = [f"{name}:{number}" for name in files for number, line in enumerate(read(os.path.join(REPO, name)).splitlines(), 1)
+                if "%q" in line and not line.lstrip().startswith("#")]
+        self.assertEqual(used, [])
+
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--as"]:
