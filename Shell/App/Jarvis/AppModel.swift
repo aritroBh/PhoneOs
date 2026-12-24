@@ -256,7 +256,7 @@ final class AppModel: ObservableObject {
     var chosenModelName = ""
     /// "Try it", while it runs.
     @ObservationIgnored var modelTrial: Task<Void, Never>?
-    @ObservationIgnored var memoryWarningObserver: NSObjectProtocol?
+    @ObservationIgnored var modelObservers: [any NSObjectProtocol] = []
 
     // Backups (AppModel+Backup.swift)
     @ObservationIgnored private(set) lazy var backups = BackupService(
