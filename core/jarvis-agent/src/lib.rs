@@ -52,4 +52,6 @@ pub use session::{
     Session, APPROVAL_SETTLE_MS, MAX_MODEL_RETRIES, MAX_REPLANS, MAX_STALE_APPROVALS,
     MAX_STALE_LOOKS, MAX_TYPING_LOOKS, TYPING_LOOK_MS, VERIFY_SETTLE_MS,
 };
-pub use typing::{check_typed, correction_deletes, MismatchKind, TypedVerdict};
+pub use typing::{
+    arrived_inside, check_typed, repair, same_when_formatted, MismatchKind, Repair, TypedVerdict,
+};
