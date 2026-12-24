@@ -700,9 +700,14 @@ final class AppModel: ObservableObject {
     }
 
     /// "Run now" on a skill's page: asks for its parameters first when it has any. Returns why
-    /// it cannot start (the owner's rules cannot be read, something else runs, no model).
+    /// it cannot start (the owner's rules cannot be read, something else runs). What a task
+    /// lacks is said on Ask, with the button for it, before anybody fills in a value.
     func runNow(_ skill: Skill) -> String? {
-        if let refusal = center.workflowRefusal ?? center.modelRefusal { return refusal.description }
+        if let refusal = center.workflowRefusal { return refusal.description }
+        guard setup.report.knownBlock(for: .task) == nil else {
+            setup.startWasBlocked(for: .task)
+            return nil
+        }
         if !skill.params.isEmpty {
             skillChoice = .arguments(task: nil, candidate: nil, skill: skill, params: skill.params)
             return nil

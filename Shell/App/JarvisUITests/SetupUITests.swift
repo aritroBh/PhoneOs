@@ -240,6 +240,17 @@ final class SetupUITests: QATestCase {
         expect("setup.guide.title", says: SetupGuide.runner.title.text, in: app)
     }
 
+    /// The same for a skill started on its own page: the reason and its button are on Ask.
+    @MainActor
+    func testASkillWithSomethingMissingSaysSo() {
+        let app = launch(SetupFixture.fresh, extra: ["-jarvis-seed-examples"])
+        openTab("Skills", in: app)
+        reach("skills.row.send-the-shopping-list", in: app)
+        reach("skill.detail.run", in: app)
+        expect("ask.setup.text", says: "Your task did not start. Two things are missing: the runner and a model.", in: app)
+        XCTAssertFalse(app.staticTexts["skill.args.title"].exists, "values were asked for a task that cannot start")
+    }
+
     /// At the largest text size a suggested task is far below the card: a start that came to
     /// nothing brings the reason back into view.
     @MainActor
