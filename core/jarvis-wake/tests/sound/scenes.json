@@ -1,0 +1,55 @@
+[
+ {
+  "file": "said.wav",
+  "text": "Hey Jarvis, set a timer for ten minutes.",
+  "start": 1.5,
+  "phrase_end": 2.06,
+  "end": 3.39,
+  "wake": true
+ },
+ {
+  "file": "said.wav",
+  "text": "Hey Jarvis!",
+  "start": 5.39,
+  "phrase_end": 6.21,
+  "end": 6.21,
+  "wake": true
+ },
+ {
+  "file": "said.wav",
+  "text": "Hey Jarvis, what's the weather tomorrow?",
+  "start": 8.21,
+  "phrase_end": 8.77,
+  "end": 9.78,
+  "wake": true
+ },
+ {
+  "file": "not-said.wav",
+  "text": "Hey Travis, over here.",
+  "start": 1.5,
+  "end": 2.36,
+  "wake": false
+ },
+ {
+  "file": "not-said.wav",
+  "text": "The service was very slow.",
+  "start": 3.56,
+  "end": 4.85,
+  "wake": false
+ },
+ {
+  "file": "not-said.wav",
+  "text": "I told Jarvis about it yesterday.",
+  "start": 6.05,
+  "end": 7.33,
+  "wake": false
+ },
+ {
+  "file": "not-said.wav",
+  "text": "Hurstwood walked the floor mentally arranging the chief points of his situation.",
+  "start": 8.53,
+  "end": 13.365,
+  "wake": false,
+  "source": "LibriSpeech 2277-149896-0002"
+ }
+]
