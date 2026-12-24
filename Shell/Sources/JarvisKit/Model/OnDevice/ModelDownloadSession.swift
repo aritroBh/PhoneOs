@@ -13,8 +13,10 @@ import FoundationNetworking
 public final class ModelDownloadSession: ModelTransferring {
     private let session: URLSession
     private let reports: Reports
+    private let files: ModelFiles
 
     public init(files: ModelFiles, configuration: URLSessionConfiguration) {
+        self.files = files
         reports = Reports(files: files)
         // No queue given: the session makes one that calls the delegate in order.
         session = URLSession(configuration: configuration, delegate: reports, delegateQueue: nil)
@@ -33,7 +35,8 @@ public final class ModelDownloadSession: ModelTransferring {
 
     public func start(_ pieces: [ModelPieceRequest]) async {
         let known = await running()
-        for piece in pieces where !known.contains(piece.id) {
+        // (In this order: a piece is on the disk before the system takes its task off the list.)
+        for piece in pieces where !known.contains(piece.id) && !files.holds(piece) {
             var request = URLRequest(url: piece.url, cachePolicy: .reloadIgnoringLocalCacheData)
             if let range = piece.rangeHeader { request.setValue(range, forHTTPHeaderField: "Range") }
             // The bytes of the file, not a compressed form of them: a range counts those.

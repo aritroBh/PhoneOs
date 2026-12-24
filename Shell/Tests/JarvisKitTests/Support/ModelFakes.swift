@@ -70,7 +70,7 @@ final class FakeTransfer: ModelTransferring {
 
     func start(_ pieces: [ModelPieceRequest]) async {
         let new = state.withLock { s -> [ModelPieceRequest] in
-            let new = pieces.filter { s.running[$0.id] == nil }
+            let new = pieces.filter { s.running[$0.id] == nil && !files.holds($0) }
             for piece in new { s.running[piece.id] = piece }
             s.started += new
             return new
@@ -99,9 +99,11 @@ final class FakeTransfer: ModelTransferring {
 
     /// Piece `id` has arrived: its range out of `content` (or `answer` in place of it).
     func arrive(_ id: ModelPieceID, _ content: Data, answer: Data? = nil, status: Int? = nil) {
-        guard let request = state.withLock({ $0.running.removeValue(forKey: id) }) else { return }
+        guard let request = state.withLock({ $0.running[id] }) else { return }
         let part = answer ?? content.subdata(in: Int(request.range.lowerBound)..<Int(request.range.upperBound))
         let location = FileManager.default.temporaryDirectory.appendingPathComponent("transfer-\(UUID().uuidString)")
+        // As in the system: the file is in its place before the task is off the list.
+        defer { state.withLock { $0.running[id] = nil } }
         do {
             try part.write(to: location)
             try files.takeIn(location, as: id)
@@ -205,6 +207,7 @@ final class LibraryHarness {
     let transfer: FakeTransfer
     let storage: FakeStorage
     let network: FakeNetwork
+    let memory: FakeMemory
     let sleep = ManualSleep()
     private(set) var library: ModelLibrary
     private(set) var installedCalls: [String] = []
@@ -220,8 +223,9 @@ final class LibraryHarness {
         transfer = FakeTransfer(files: files, serving: serving ? content : nil)
         storage = FakeStorage(free)
         self.network = FakeNetwork(network)
+        memory = FakeMemory(limit: memoryLimit)
         library = ModelLibrary(files: files, catalog: catalog ?? [entry], transfer: transfer, storage: storage, network: self.network,
-                               memory: FakeMemory(limit: memoryLimit), pieceBytes: Self.pieceBytes,
+                               memory: memory, pieceBytes: Self.pieceBytes,
                                sleep: { [sleep] in try await sleep.sleep($0) })
         library.onInstalled = { [weak self] in self?.installedCalls.append($0) }
     }
@@ -308,12 +312,14 @@ final class FakeEngine: LocalModelEngine {
 
     let state = Mutex(State())
     let isBuiltIn: Bool
+    let suitsProcessor: Bool
     private let answer: Answer
     /// While closed, every reply is held (it ends when opened or stopped).
     let gate = Gate()
 
-    init(isBuiltIn: Bool = true, answer: @escaping Answer = { _ in #"{"action":"look"}"# }) {
+    init(isBuiltIn: Bool = true, suitsProcessor: Bool = true, answer: @escaping Answer = { _ in #"{"action":"look"}"# }) {
         self.isBuiltIn = isBuiltIn
+        self.suitsProcessor = suitsProcessor
         self.answer = answer
     }
 
@@ -426,11 +432,17 @@ private final class FakeLoadedModel: LoadedModel {
     }
 }
 
-struct FakeMemory: ModelMemoryReading {
-    var available: Int64?
-    var limit: Int64?
-    func availableBytes() -> Int64? { available }
-    func limitBytes() -> Int64? { limit }
+final class FakeMemory: ModelMemoryReading {
+    let available: Mutex<Int64?>
+    let limit: Mutex<Int64?>
+
+    init(available: Int64? = nil, limit: Int64? = nil) {
+        self.available = Mutex(available)
+        self.limit = Mutex(limit)
+    }
+
+    func availableBytes() -> Int64? { available.withLock { $0 } }
+    func limitBytes() -> Int64? { limit.withLock { $0 } }
 }
 
 final class FakeApple: AppleModelSource {

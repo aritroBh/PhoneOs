@@ -246,6 +246,21 @@ struct LocalModelMemoryTests {
         try await waitUntil { h.engine.alive == 0 }
     }
 
+    @Test("behind another app with nothing to do, an idle model goes at once and one that works stays")
+    func behindAnotherApp() async throws {
+        let h = try RuntimeHarness("behind")
+        defer { h.cleanUp() }
+        let provider = try await h.runtime.lend(h.model)
+        h.runtime.restsBehindAnotherApp()
+        #expect(try await provider.generate(request()) == "reply")
+        #expect(h.engine.alive == 1)
+        provider.finish()
+        try await waitUntil { h.sleep.waiting == 1 }
+        #expect(h.engine.alive == 1, "in front it stays for the next task")
+        h.runtime.restsBehindAnotherApp()
+        try await waitUntil { h.engine.alive == 0 }
+    }
+
     @Test("another choice gives the old model back: at once, or when its task has ended")
     func anotherChoice() async throws {
         let h = try RuntimeHarness("another-choice")
@@ -337,12 +352,24 @@ struct LocalModelLoadTests {
             _ = try await short.runtime.lend(short.model)
             Issue.record("loaded without the memory for it")
         } catch let error as ModelUnavailable {
-            #expect(error.description.hasPrefix("There is not enough free memory for Small: it needs 1 MB, and Jarvis may use 1 MB now."))
+            // Other apps have no part in this number (before: "Close other apps").
+            #expect(error.description == "Jarvis has too little memory left for Small: it needs 1 MB, and iOS leaves 1 MB. "
+                + "Close Jarvis in the app switcher and open it again, or choose a smaller model in Control, On-device model.")
         }
         #expect(short.engine.opens == 0)
         let enough = try RuntimeHarness("load-memory-enough", memory: 1_000_000)
         defer { enough.cleanUp() }
         _ = try await enough.runtime.lend(enough.model)
+    }
+
+    @Test("a file that iOS does not map is not called damaged")
+    func notMapped() async throws {
+        let h = try RuntimeHarness("load-not-mapped")
+        defer { h.cleanUp() }
+        h.engine.state.withLock { $0.openError = .BadFile(reason: "mmap failed: Cannot allocate memory") }
+        await #expect(throws: ModelUnavailable("iOS did not let Jarvis open the file of Small. Close Jarvis in the app switcher, open it again and try once more.")) {
+            _ = try await h.runtime.lend(h.model)
+        }
     }
 
     @Test("Stop while the model loads returns at once; the loaded model then waits for the next task")

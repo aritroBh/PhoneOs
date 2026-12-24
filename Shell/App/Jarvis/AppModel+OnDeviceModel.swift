@@ -61,14 +61,34 @@ extension AppModel {
         let library = phoneModels.library
         library.onChange = { [weak self] in self?.mirrorModels() }
         library.onInstalled = { [weak self] in self?.modelInstalled($0) }
-        memoryWarningObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.phoneModels.runtime.memoryWarning() }
+        modelObservers = [
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.phoneModels.runtime.memoryWarning() }
+            },
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.restIfBehindAnotherApp() }
+            },
+        ]
+        _ = center.observe { [weak self] event in
+            switch event {
+            case .sessionFinished, .sessionRefused, .workflowFinished, .workflowRefused: self?.restIfBehindAnotherApp()
+            case .sessionStarted, .session, .workflowStarted: break
+            }
         }
         refreshAppleModel()
         mirrorModels()
         Task { await library.start() }
+    }
+
+    /// Behind another app with nothing left to do, Jarvis is suspended in a moment: the loaded
+    /// model goes first. Between two steps of a workflow it stays (`isBusy`).
+    private func restIfBehindAnotherApp() {
+        guard UIApplication.shared.applicationState == .background, !center.isBusy, modelTrial == nil else { return }
+        phoneModels.runtime.restsBehindAnotherApp()
     }
 
     /// Jarvis is in front again: the owner may have unlocked the phone, or switched Apple
@@ -249,6 +269,7 @@ extension AppModel {
             }
             modelTrial = nil
             modelScreen.isTrying = false
+            restIfBehindAnotherApp()
             switch result {
             case .success(let trial): modelScreen.trial = trial
             case .failure(let why): modelScreen.trialProblem = why.description

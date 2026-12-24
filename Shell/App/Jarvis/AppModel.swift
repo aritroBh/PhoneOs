@@ -222,7 +222,7 @@ final class AppModel: ObservableObject {
     @Published var modelScreen = ModelScreenState()
     /// "Try it", while it runs.
     var modelTrial: Task<Void, Never>?
-    var memoryWarningObserver: NSObjectProtocol?
+    var modelObservers: [any NSObjectProtocol] = []
 
     // Background running, the Live Activity, the controls (AppModel+Background.swift)
     /// The one audio session: voice and what keeps Jarvis awake share it.
