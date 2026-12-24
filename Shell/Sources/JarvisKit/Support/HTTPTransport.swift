@@ -21,12 +21,15 @@ public enum HTTPTransportError: Error, Equatable, Sendable, CustomStringConverti
     case tooLarge(limit: Int)
     /// The request did not complete; the message says why.
     case failed(String)
+    /// Nobody is at the address, or the connection broke off: the other end may be starting
+    /// again.
+    case gone(String)
 
     public var description: String {
         switch self {
         case .notHTTP: "the answer is not HTTP"
         case .tooLarge(let limit): "the answer is larger than \(limit / 1_048_576) MB"
-        case .failed(let why): why
+        case .failed(let why), .gone(let why): why
         }
     }
 
@@ -34,8 +37,12 @@ public enum HTTPTransportError: Error, Equatable, Sendable, CustomStringConverti
     var isAnAnswer: Bool {
         switch self {
         case .notHTTP, .tooLarge: true
-        case .failed: false
+        case .failed, .gone: false
         }
+    }
+
+    var isGone: Bool {
+        if case .gone = self { true } else { false }
     }
 }
 
@@ -158,7 +165,11 @@ public struct URLSessionTransport: HTTPTransport {
         }
 
         func complete(_ response: URLResponse?) {
-            guard let http = response as? HTTPURLResponse else { return finish(.failure(HTTPTransportError.notHTTP)) }
+            // Apple's URLSession takes any bytes for an HTTP/0.9 answer: status 200 and not one
+            // header field. Every runner and model server sends some.
+            guard let http = response as? HTTPURLResponse, !http.allHeaderFields.isEmpty else {
+                return finish(.failure(HTTPTransportError.notHTTP))
+            }
             finish(.success((state.withLock { $0.body }, http)))
         }
     }
@@ -195,7 +206,10 @@ public struct URLSessionTransport: HTTPTransport {
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
             guard let exchange = exchange(of: task) else { return }
             if let error {
-                exchange.finish(.failure(HTTPTransportError.failed(URLSessionTransport.words(for: error, at: exchange.address))))
+                let why = URLSessionTransport.words(for: error, at: exchange.address)
+                let code = (error as? URLError)?.code
+                let gone = code == .cannotConnectToHost || code == .networkConnectionLost
+                exchange.finish(.failure(gone ? HTTPTransportError.gone(why) : .failed(why)))
             } else {
                 exchange.complete(task.response)
             }

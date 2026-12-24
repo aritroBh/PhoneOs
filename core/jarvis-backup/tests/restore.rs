@@ -307,6 +307,25 @@ fn a_damaged_entry_and_a_retired_routine_stay_on_the_phone() {
         .map(|l| (l.name.as_str(), l.why))
         .collect();
     assert_eq!(names, [("bad", Why::Unreadable), ("", Why::Unreadable)]);
+
+    // A routine no restore would take is not said to be in the file.
+    let mut old = empty_phone();
+    let mut empty = flow("open the gate", "com.example.gate");
+    empty.steps.clear();
+    old.memory.flows.upsert(empty);
+    old.memory
+        .flows
+        .upsert(flow("open garden", "com.example.garden"));
+    let collected = collect(&old).unwrap();
+    assert_eq!(collected.routines, 1);
+    assert_eq!(
+        collected.left_out,
+        [LeftOut {
+            kind: PartKind::Routines,
+            name: "open the gate".to_owned(),
+            why: Why::Unreadable
+        }]
+    );
 }
 
 #[test]
@@ -376,6 +395,49 @@ fn the_same_file_twice_changes_nothing_the_second_time() {
             Merged::default()
         );
     }
+}
+
+/// Nothing on the phone goes, but for an entry it cannot read any more: that one the owner
+/// gets back from the file, and reads so first.
+#[test]
+fn a_readable_item_takes_the_place_of_one_the_phone_cannot_read() {
+    let mut old = empty_phone();
+    for id in ["garden", "gate"] {
+        let skill = Skill {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            ..Skill::default()
+        };
+        old.skills.add(skill).unwrap();
+        let workflow = Workflow {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            steps: vec![Step::Wait { ms: 1 }],
+            ..Workflow::default()
+        };
+        old.workflows.add(workflow).unwrap();
+    }
+    let backup = backup_of(&old, 1);
+    let damaged = |key: &str| {
+        format!(
+            r#"{{"schema_version":1,"{key}":[{{"id":"gate","name":42}},{{"id":"own","name":43}}]}}"#
+        )
+    };
+    let phone = Phone::read(&damaged("skills"), &damaged("workflows"), "").unwrap();
+    let plan = backup.plan(&phone, NOW);
+    let skills = plan.skills.iter();
+    let workflows = plan.workflows.iter();
+    let said: Vec<(&str, Fate, bool)> = skills
+        .map(|l| (l.skill.id.as_str(), l.fate, l.replaces_unreadable))
+        .chain(workflows.map(|l| (l.workflow.id.as_str(), l.fate, l.replaces_unreadable)))
+        .collect();
+    let (garden, gate) = (("garden", Fate::Added, false), ("gate", Fate::Added, true));
+    assert_eq!(said, [garden, gate, garden, gate]);
+
+    let after = restored(&phone, &backup, EVERYTHING);
+    assert_eq!((after.skills.len(), after.workflows.len()), (2, 2));
+    assert_eq!(after.skills.damaged_ids(), [Some("own".to_owned())]);
+    assert_eq!(after.workflows.damaged_ids(), [Some("own".to_owned())]);
 }
 
 /// What the owner reads about an item the phone has already: the same one, or another one
@@ -627,6 +689,11 @@ fn a_routine_of_another_shape_is_refused() {
     change("an endless label", &|f| {
         f.steps[1].label = "x".repeat(2_001);
     });
+    change("more text than a routine may hold in all", &|f| {
+        let mut step = f.steps[1].clone();
+        step.label = "x".repeat(2_000);
+        f.steps = vec![step; 9];
+    });
     change("an endless app of a step", &|f| {
         f.steps[1].app_bundle_id = "x".repeat(257);
     });
@@ -665,7 +732,9 @@ fn a_routine_of_another_shape_is_refused() {
         assert_eq!(backup.refused, [(PartKind::Routines, 1)], "{what}");
     }
 
-    // At its limits it still comes over.
+    // At its limits it still comes over: every text as long as it may be, and as many steps.
+    // (Not all of it at once: that was one routine of 285 KB, and `jarvis_memory::MAX_FLOW_TEXT`
+    // allows 16 KB, because the memory is read whole before every task.)
     let longest = [
         literal("x".repeat(2_000)),
         field("x".repeat(200)),
@@ -677,19 +746,24 @@ fn a_routine_of_another_shape_is_refused() {
     let mut full = good;
     full.intent_key = "x".repeat(500);
     full.app_bundle_id = "x".repeat(256);
-    full.steps = (0..64)
-        .map(|i| FlowStep {
+    let step = full.steps[1].clone();
+    let mut at_a_limit = vec![vec![step.clone(); 64]];
+    at_a_limit.extend(longest.map(|action| {
+        vec![FlowStep {
             label: "x".repeat(2_000),
             app_bundle_id: "x".repeat(256),
             role: Some(Role::Other("x".repeat(200))),
-            action: longest[i % longest.len()].clone(),
-            ..full.steps[1].clone()
-        })
-        .collect();
-    let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
-    let backup = open_forged(&[("routines", 1, json)]).unwrap();
-    assert_eq!(backup.refused, []);
-    assert_eq!(backup.plan(&empty_phone(), NOW).routines.len(), 1);
+            action,
+            ..step.clone()
+        }]
+    }));
+    for steps in at_a_limit {
+        full.steps = steps;
+        let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
+        let backup = open_forged(&[("routines", 1, json)]).unwrap();
+        assert_eq!(backup.refused, []);
+        assert_eq!(backup.plan(&empty_phone(), NOW).routines.len(), 1);
+    }
 }
 
 #[test]

@@ -48,7 +48,8 @@ public func startPromptWarmUp(for model: any ModelProvider, system: String) {
 /// `response_format` of type `json_schema`. With `.gbnfGrammar` the GBNF goes in a
 /// top-level `grammar` field (a llama.cpp server extension). When the server refuses the
 /// format, the request is sent again with less (`json_object` with the schema beside it,
-/// then no format), and what worked is kept for this client's later requests.
+/// then no format), and what worked is kept for this client's later requests. A server that
+/// is loading its model or being restarted is asked again after a pause.
 public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
     /// Server and model settings.
     public struct Configuration: Sendable {
@@ -107,11 +108,14 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
     private let screenshots: ScreenshotStore
     private let annotator: any ScreenshotAnnotator
     private let transport: any HTTPTransport
+    private let pause: @Sendable (Duration) async throws -> Void
 
     /// What this client has learned about its server.
     private struct ServerState {
         /// The server rejected `cache_prompt` (automatic mode only).
         var noCachePrompt = false
+        /// The server rejected the field that asks for no thinking.
+        var noThinkingField = false
         /// The strongest reply constraint the server has not refused.
         var constraint: ReplyConstraint
         var warmInFlight = false
@@ -125,16 +129,19 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
     /// server that never stops writing must not take the phone's memory.
     static let maxResponseBytes = 4 * 1_048_576
 
-    /// A client. `screenshots` must be the store the `SessionDriver` writes to.
+    /// A client. `screenshots` must be the store the `SessionDriver` writes to. `pause` is for
+    /// tests; it waits otherwise.
     public init(
         configuration: Configuration,
         screenshots: ScreenshotStore,
         annotator: any ScreenshotAnnotator = NoAnnotation(),
-        transport: (any HTTPTransport)? = nil
+        transport: (any HTTPTransport)? = nil,
+        pause: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         self.configuration = configuration
         self.screenshots = screenshots
         self.annotator = annotator
+        self.pause = pause ?? { try await Task.sleep(for: $0) }
         self.transport = transport ?? URLSessionTransport(timeout: configuration.timeout, maxResponseBytes: Self.maxResponseBytes)
         server = Mutex(ServerState(constraint: ReplyConstraint(configuration.capabilities.constrainedDecoding)))
     }
@@ -142,17 +149,21 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
     /// A refused field costs one more HTTP call, made with the full `configuration.timeout`:
     /// the refusal was an answer, not a timeout. The caller's own deadline (the driver's
     /// per-call timeout) covers `generate` as a whole. Every round but the last gives one
-    /// thing up, so there are at most four.
+    /// thing up, so there are at most five.
     public func generate(_ request: ModelRequest) async throws -> String {
         let body = try await chatRequest(for: request)
         while true {
             let constraint = body.constraint(server.withLock { $0.constraint })
             let cachePrompt = sendsCachePrompt
+            let noThinking = !server.withLock { $0.noThinkingField }
             do {
-                return try await post(try body.encoded(constraint, cachePrompt: cachePrompt), timeout: configuration.timeout)
+                return try await post(try body.encoded(constraint, cachePrompt: cachePrompt, noThinking: noThinking),
+                                      timeout: configuration.timeout, patient: true)
             } catch let ModelError.httpStatus(code, text) {
-                switch Self.refused(code: code, text, constraint: constraint, cachePrompt: cachePrompt && configuration.promptCaching == .automatic) {
+                switch Self.refused(code: code, text, constraint: constraint,
+                                    cachePrompt: cachePrompt && configuration.promptCaching == .automatic, noThinking: noThinking) {
                 case .cachePrompt: server.withLock { $0.noCachePrompt = true }
+                case .noThinking: server.withLock { $0.noThinkingField = true }
                 case .constraint: server.withLock { $0.constraint = constraint.next }
                 case nil: throw ModelError.httpStatus(code, body: text)
                 }
@@ -163,6 +174,7 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
     /// A field of a request that a server may not know.
     enum Refused: Equatable {
         case cachePrompt
+        case noThinking
         case constraint
     }
 
@@ -172,18 +184,21 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
     /// Servers refuse a reply format in their own words, and llama-cpp-python answers 500
     /// for it, so its names count with every error status. An answer that only says there
     /// was a field too many means one that is not in the OpenAI API: `cache_prompt` first,
-    /// then `grammar`.
-    static func refused(code: Int, _ text: String, constraint: ReplyConstraint, cachePrompt: Bool) -> Refused? {
+    /// then the one about thinking, then `grammar`.
+    static func refused(code: Int, _ text: String, constraint: ReplyConstraint, cachePrompt: Bool, noThinking: Bool) -> Refused? {
         let t = text.lowercased()
         func says(_ words: String...) -> Bool { words.contains { t.contains($0) } }
         let badRequest = code == 400 || code == 422
-        if cachePrompt, badRequest, says("cache_prompt") { return .cachePrompt }
+        // Named, but the owner wants it sent (`PromptCaching.on`): reported as it is.
+        if badRequest, says("cache_prompt") { return cachePrompt ? .cachePrompt : nil }
+        if noThinking, code >= 400, says("chat_template_kwargs", "enable_thinking") { return .noThinking }
         if constraint != .none, code >= 400,
            says("response_format", "json_schema", "json schema", "json_object", "grammar") {
             return .constraint
         }
         if badRequest, says("unrecognized", "unknown field", "extra fields", "additional properties") {
             if cachePrompt { return .cachePrompt }
+            if noThinking { return .noThinking }
             if constraint == .grammar { return .constraint }
         }
         return nil
@@ -198,7 +213,29 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         }
     }
 
-    private func post(_ body: Data, timeout: TimeInterval) async throws -> String {
+    /// How long to wait before the same request is sent again to a server that is not ready,
+    /// when `waited` has passed so far; `nil`: the failure is reported.
+    ///
+    /// llama.cpp's server answers 503 until it has loaded its model, which can take minutes: it
+    /// is asked again for two and a half (the driver ends a call after three). A server that is
+    /// being restarted has nobody at its address for a moment. The core repeats a failed call
+    /// twice, at once, so a server that is switched off is reported after 12 seconds.
+    static func pause(_ why: NotReady, waited: Duration) -> Duration? {
+        switch why {
+        case .loading: waited < .seconds(150) ? (waited < .seconds(6) ? .seconds(2) : .seconds(4)) : nil
+        case .noServer: waited < .seconds(4) ? (waited == .zero ? .seconds(1) : .seconds(3)) : nil
+        }
+    }
+
+    /// Why a server cannot take a request yet.
+    enum NotReady: Equatable {
+        case loading
+        case noServer
+    }
+
+    /// Sends `body` and returns the reply. `patient`: a server that is not ready is asked again
+    /// (`pause`).
+    private func post(_ body: Data, timeout: TimeInterval, patient: Bool) async throws -> String {
         var http = URLRequest(url: ModelEndpoint.url(configuration.baseURL, configuration.path))
         http.httpMethod = "POST"
         http.timeoutInterval = timeout
@@ -208,21 +245,29 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
             http.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
         http.httpBody = body
-        let data: Data
-        let response: HTTPURLResponse
-        do {
-            (data, response) = try await transport.send(http)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as HTTPTransportError where error.isAnAnswer {
-            throw ModelError.malformedResponse(error.description)
-        } catch {
-            throw ModelError.transport(String(describing: error))
+        var waited = Duration.zero
+        while true {
+            let failure: ModelError
+            let notReady: NotReady?
+            do {
+                let (data, response) = try await transport.send(http)
+                if (200..<300).contains(response.statusCode) { return try Self.replyText(data) }
+                failure = .httpStatus(response.statusCode, body: data.snippet())
+                notReady = response.statusCode == 503 ? .loading : nil
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as ModelError {
+                throw error
+            } catch let error as HTTPTransportError where error.isAnAnswer {
+                throw ModelError.malformedResponse(error.description)
+            } catch {
+                failure = .transport(String(describing: error))
+                notReady = (error as? HTTPTransportError)?.isGone == true ? .noServer : nil
+            }
+            guard patient, let notReady, let next = Self.pause(notReady, waited: waited) else { throw failure }
+            waited += next
+            try await pause(next)
         }
-        guard (200..<300).contains(response.statusCode) else {
-            throw ModelError.httpStatus(response.statusCode, body: data.snippet())
-        }
-        return try Self.replyText(data)
     }
 
     public func warmUp(system: String, force: Bool) async {
@@ -240,6 +285,7 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         }
         guard go else { return }
         let cachePrompt = sendsCachePrompt
+        let noThinking = !server.withLock { $0.noThinkingField }
         let body = chatRequest(fields: [
             "model": .string(configuration.model),
             "messages": [
@@ -254,10 +300,14 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         // first of {reply, deadline} resumes the waiter and the other is cancelled.
         await Deadline.race(seconds: timeout) { [self] in
             do {
-                _ = try await post(try body.encoded(.none, cachePrompt: cachePrompt), timeout: timeout)
-            } catch ModelError.httpStatus(let code, let text)
-                where Self.refused(code: code, text, constraint: .none, cachePrompt: cachePrompt && configuration.promptCaching == .automatic) == .cachePrompt {
-                server.withLock { $0.noCachePrompt = true }
+                _ = try await post(try body.encoded(.none, cachePrompt: cachePrompt, noThinking: noThinking), timeout: timeout, patient: false)
+            } catch ModelError.httpStatus(let code, let text) {
+                switch Self.refused(code: code, text, constraint: .none,
+                                    cachePrompt: cachePrompt && configuration.promptCaching == .automatic, noThinking: noThinking) {
+                case .cachePrompt: server.withLock { $0.noCachePrompt = true }
+                case .noThinking: server.withLock { $0.noThinkingField = true }
+                case .constraint, nil: break
+                }
             } catch {}
         }
         server.withLock { $0.warmInFlight = false }
@@ -306,7 +356,9 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         ], schema: request.jsonSchema, grammar: request.grammar)
     }
 
-    /// `choices[0].message.content` of a response body.
+    /// `choices[0].message.content` of a response body. An empty one with thinking beside it, or
+    /// one the server ended at `max_tokens`, comes back as that thinking in its own marks: the
+    /// core then tells a reply that was cut off from one that says nothing.
     static func replyText(_ data: Data) throws -> String {
         guard let json = try? JSONValue(parsing: data), case .object = json else {
             throw ModelError.malformedResponse("not a JSON object: \(data.snippet(120))")
@@ -320,7 +372,15 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
         guard let first = choices.first else {
             throw ModelError.malformedResponse("empty choices")
         }
-        guard let content = first["message"]?["content"] else {
+        let message = first["message"]
+        let said = message?["content"]
+        if said == nil || said == .null || said == .string("") {
+            // llama.cpp and vLLM name it `reasoning_content`, Ollama and others `reasoning`.
+            let thinking = message?["reasoning_content"]?.stringValue ?? message?["reasoning"]?.stringValue ?? ""
+            let cutOff = first["finish_reason"] == "length"
+            if cutOff || !thinking.isEmpty { return "<think>" + thinking + (cutOff ? "" : "</think>") }
+        }
+        guard let content = said else {
             throw ModelError.malformedResponse("choices[0].message.content missing")
         }
         switch content {

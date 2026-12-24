@@ -428,3 +428,55 @@ fn profile_placeholders_are_stored_as_profile_slots() {
     let flow = rec.finish(true, 1).unwrap();
     assert!(matches!(flow.steps[1].action, FlowAction::HandBack { .. }));
 }
+
+/// Recovery: names and links come from pages, which can make them as long as they like. The
+/// whole memory is read before every task and written after it, so one page could have made
+/// every later start slow, for good.
+#[test]
+fn a_session_with_more_text_than_a_flow_may_hold_is_not_learned() {
+    let long = |n: usize| "Buy now ".repeat(n / 8);
+    let page = |label: &str| {
+        screen(
+            "com.apple.mobilesafari",
+            vec![
+                el(1, Role::Button, label, 11),
+                el(2, Role::Link, "Next", 12),
+            ],
+        )
+    };
+    let record = |steps: &[(Action, Option<u32>, &str)]| {
+        let mut rec = Recorder::new("buy the usual");
+        for (action, element, label) in steps {
+            rec_step(&mut rec, action.clone(), *element, &page(label));
+        }
+        rec
+    };
+    let tap = Action::Tap { element: 1 };
+    let open = |n: usize| Action::OpenUrl {
+        url: format!("https://example.com/?q={}", "a".repeat(n)),
+    };
+
+    // The names real apps give their rows are learned as before, also in the longest flow.
+    let row = long(200);
+    let steps = vec![(tap.clone(), Some(1), row.as_str()); 64];
+    assert!(record(&steps).finish(true, 1).is_some());
+
+    let huge = long(5_000_000);
+    for steps in [
+        vec![(tap.clone(), Some(1), huge.as_str())],
+        vec![
+            (open(5_000_000), None, "Buy"),
+            (tap.clone(), Some(1), "Buy"),
+        ],
+        // Each is fine by itself.
+        vec![(open(1_000), None, "Buy"); 20],
+    ] {
+        let rec = record(&steps);
+        assert!(rec.non_recordable_reason().is_some());
+        assert_eq!(rec.finish(true, 1), None);
+    }
+    // The task's own words count too.
+    let mut rec = Recorder::new(long(MAX_FLOW_TEXT + 100));
+    rec_step(&mut rec, tap, Some(1), &page("Buy"));
+    assert_eq!(rec.finish(true, 1), None);
+}

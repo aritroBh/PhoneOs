@@ -91,6 +91,16 @@ fn made_opened_planned_and_merged() {
             backup.plan(stores(), 5).unwrap().skills[0].fate,
             BackupFate::Here
         );
+        assert!(!plan.skills[0].replaces_unreadable && !plan.workflows[0].replaces_unreadable);
+        let unreadable =
+            |key: &str, id: &str| format!(r#"{{"{key}":[{{"id":"{id}","name":42}}]}}"#);
+        let damaged = BackupStores {
+            skills_json: unreadable("skills", &plan.skills[0].skill.id),
+            workflows_json: unreadable("workflows", &plan.workflows[0].workflow.id),
+            memory_json: String::new(),
+        };
+        let plan = backup.plan(damaged, 5).unwrap();
+        assert!(plan.skills[0].replaces_unreadable && plan.workflows[0].replaces_unreadable);
 
         let take = |on| BackupTake {
             skills: on,

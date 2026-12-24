@@ -594,24 +594,41 @@ struct HTTPTransportFaultTests {
     func sentences() async throws {
         let refusing = try RefusingPort()
         let transport = URLSessionTransport(timeout: 1)
-        #expect(await failure(transport, URLRequest(url: refusing.baseURL)) == .failed("nothing answers at 127.0.0.1:\(refusing.port)"))
+        #expect(await failure(transport, URLRequest(url: refusing.baseURL)) == .gone("nothing answers at 127.0.0.1:\(refusing.port)"))
 
         let server = try StubHTTPServer { request in
             switch request.path {
             case "/slow": StubHTTPServer.Response(status: 200, body: Data("{}".utf8), delay: 3)
             case "/short": StubHTTPServer.Response(status: 200, body: Self.megabyte, sendOnly: 10)
-            case "/closes": StubHTTPServer.Response(status: 200, body: Data(), raw: Data())
-            default: StubHTTPServer.Response(status: 200, body: Data(), raw: Data("SSH-2.0-OpenSSH_9.9\r\n\r\n".utf8))
+            default: StubHTTPServer.Response(status: 200, body: Data(), raw: Data())
             }
         }
         defer { server.stop() }
         #expect(await failure(transport, request(server, "slow")) == .failed("no answer from 127.0.0.1:\(server.port) in time"))
-        for path in ["short", "closes", "other"] {
+        for path in ["short", "closes"] {
             let error = await failure(transport, request(server, path))
             #expect(error != nil, "/\(path) was taken for an answer")
             let text = error.map(\.description) ?? ""
             #expect(!text.isEmpty && text.count < 200, "/\(path): \(text)")
             for word in notForTheOwner { #expect(!text.contains(word), "/\(path): \(text)") }
+        }
+    }
+
+    /// Apple's URLSession reports such bytes as status 200 (HTTP/0.9), FoundationNetworking as an
+    /// error.
+    @Test("something that does not speak HTTP is not taken for an answer")
+    func notHTTP() async throws {
+        let server = try StubHTTPServer { _ in
+            StubHTTPServer.Response(status: 200, body: Data(), raw: Data("SSH-2.0-OpenSSH_9.9\r\n\r\n".utf8))
+        }
+        defer { server.stop() }
+        do {
+            let (data, response) = try await URLSessionTransport(timeout: 5).send(request(server))
+            Issue.record("status \(response.statusCode), headers \(response.allHeaderFields), \(data.count) bytes")
+        } catch {
+            let text = "\(error)"
+            #expect(error is HTTPTransportError && text.count < 200, "\(text)")
+            for word in notForTheOwner { #expect(!text.contains(word), "\(text)") }
         }
     }
 

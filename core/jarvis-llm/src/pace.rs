@@ -97,9 +97,10 @@ impl Use {
             }
             let (gap, more) = (now - last.when, used.saturating_sub(last.used));
             let steps = u32::try_from(gap.as_nanos() / LOOK.as_nanos()).unwrap_or(u32::MAX - 1);
-            // No more of them than are remembered: a night without a call is one long gap.
+            // No more of them than the longest window needs, and one before it: a night without a
+            // call is one long gap.
             let most = u32::try_from(LONGEST_WINDOW.as_nanos() / LOOK.as_nanos()).unwrap_or(1);
-            for i in steps.saturating_sub(most) + 1..=steps {
+            for i in steps.saturating_sub(most + 1) + 1..=steps {
                 let share = |of: Duration| (of / (steps + 1)).saturating_mul(i);
                 self.looks.push_back(Look {
                     when: last.when + share(gap),
@@ -659,6 +660,109 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_gap_is_filled_evenly_and_only_as_far_back_as_is_remembered() {
+        let mut uses = Use::default();
+        let seen = |uses: &Use| -> Vec<_> {
+            let look = |l: &Look| (l.when.as_secs(), l.used.as_secs(), l.idle);
+            uses.looks.iter().map(look).collect()
+        };
+        uses.look(s(100), s(10), false);
+        uses.look(s(103), s(11), false);
+        uses.look(s(115), s(17), true);
+        let filled = [
+            (100, 10, false),
+            (103, 11, false),
+            (107, 13, true),
+            (111, 15, true),
+            (115, 17, true),
+        ];
+        assert_eq!(seen(&uses), filled);
+        // The clock stands still, or runs back: nothing new.
+        uses.look(s(115), s(18), true);
+        uses.look(s(90), s(18), true);
+        assert_eq!(seen(&uses), filled);
+
+        // A day later, a tenth of a processor all the time.
+        let now = s(115 + 86_400);
+        uses.look(now, s(17 + 8_640), true);
+        let looks = &uses.looks;
+        assert!(looks.len() <= 123, "{}", looks.len());
+        for (a, b) in looks.iter().zip(looks.iter().skip(1)) {
+            let (time, used) = (b.when - a.when, b.used - a.used);
+            assert!(time <= LOOK && b.idle);
+            assert!((used.as_secs_f64() / time.as_secs_f64() - 0.1).abs() < 1e-3);
+        }
+        // One look is as old as the longest window or older, and only one.
+        assert!(looks[0].when + LONGEST_WINDOW <= now);
+        assert!(looks[1].when + LONGEST_WINDOW >= now);
+    }
+
+    /// A quick model looks thousands of times a second. What it used between two pauses is
+    /// kept in few looks, and every pause in full, however short.
+    #[test]
+    fn many_looks_take_little_memory_and_no_pause_is_lost() {
+        let mut uses = Use::default();
+        let ms = Duration::from_millis;
+        let (mut now, mut used) = (ms(0), ms(0));
+        uses.look(now, used, false);
+        for i in 0..40_000 {
+            (now, used) = (now + ms(1), used + ms(2));
+            uses.look(now, used, false);
+            // Now and then 7 ms of rest, with a seventh of a processor used.
+            if i % 100 == 0 {
+                (now, used) = (now + ms(7), used + ms(1));
+                uses.look(now, used, true);
+            }
+        }
+        let looks = &uses.looks;
+        // 400 pauses with a look at their beginning and one at their end, and for the 40
+        // seconds between them two looks in every tenth of a second.
+        assert!(looks.len() < 2 * 400 + 2 * 400, "{}", looks.len());
+        assert_eq!(looks.iter().filter(|l| l.idle).count(), 400);
+        let rest = uses.rest(s(60)).as_secs_f64();
+        assert!((rest - 60.0 / 7.0).abs() < 0.01, "{rest}");
+    }
+
+    #[test]
+    fn the_rest_of_the_apps_use_is_that_of_the_last_idle_minute() {
+        let mut uses = Use::default();
+        uses.look(s(0), s(0), false);
+        // Less than a second says nothing, and what was used while the engine worked is not
+        // the rest's.
+        uses.look(s(10), s(20), false);
+        uses.look(Duration::from_millis(10_999), s(21), true);
+        assert_eq!(uses.rest(s(60)), Duration::ZERO);
+        // A second in all, half of a processor.
+        let mut uses = Use::default();
+        uses.look(s(10), s(20), false);
+        uses.look(s(11), Duration::from_millis(20_500), true);
+        assert_eq!(uses.rest(s(60)), s(30));
+        // Ten minutes of heavy use, some work, and then two minutes that used little: they are
+        // all that counts.
+        uses.look(s(611), s(620), true);
+        uses.look(s(620), s(640), false);
+        uses.look(s(740), s(652), true);
+        let rest = uses.rest(s(60)).as_secs_f64();
+        assert!((rest - 6.0).abs() < 1e-3, "{rest}");
+    }
+
+    #[test]
+    fn work_may_fill_the_limit_to_the_last_millisecond() {
+        let mut uses = Use::default();
+        uses.look(s(0), s(0), false);
+        uses.look(s(4), s(20), false);
+        let (limit, now) = (limit(CpuScope::App, 30, 60), (s(4), s(20)));
+        let from = |cost, since| uses.fits(&limit, cost, Duration::ZERO, now, since);
+        assert_eq!(from(s(10), None), None);
+        // With one more the first look has to leave the window. That is enough: nothing was
+        // used after the second.
+        let more = s(10) + Duration::from_millis(1);
+        assert_eq!(from(more, None), Some(s(64)));
+        // What was used before counting began does not matter.
+        assert_eq!(from(more, Some(now)), None);
+    }
+
     /// Calls of every kind, with pauses, work of the app's own and evaluations that never
     /// cost the same: no window of the trace, wherever it begins, holds more than the limit.
     #[test]
@@ -773,6 +877,40 @@ mod tests {
         pieces(&second.call(NEVER), &clock, 3, s(2));
         assert!(clock.waited() > s(40), "{:?}", clock.waited());
         assert!(clock.most(s(60)).0 <= s(30));
+    }
+
+    /// A model that has not evaluated anything yet is taken to need a quarter of the limit.
+    #[test]
+    fn the_first_piece_of_a_model_needs_a_quarter_of_the_limit_free() {
+        for (used, waits) in [(22, false), (23, true)] {
+            let clock = Hand::default();
+            let pacer = pacer(&clock);
+            let first = pacer.call(NEVER);
+            clock.work(s(used));
+            drop(first);
+            let call = pacer.call(NEVER);
+            assert!(!call.cancelled());
+            call.before(1).unwrap();
+            assert_eq!(clock.waited() > Duration::ZERO, waits, "after {used} s");
+        }
+    }
+
+    /// What an evaluation will cost is told from the last ones by the number of its tokens.
+    #[test]
+    fn a_token_fits_where_a_long_piece_does_not() {
+        let clock = Hand::default();
+        let pacer = pacer(&clock);
+        let call = pacer.call(NEVER);
+        // 28 of the 30 seconds, for 14 pieces: no other fits, but ten single tokens do.
+        pieces(&call, &clock, 14, s(2));
+        for _ in 0..10 {
+            call.before(1).unwrap();
+            clock.work(s(2) * units(1) / units(128));
+            call.after(1);
+        }
+        assert_eq!(clock.waited(), Duration::ZERO);
+        call.before(128).unwrap();
+        assert!(clock.waited() > s(40), "{:?}", clock.waited());
     }
 
     /// Counted by thread, all calls count as if one thread computed them, and only that: two
@@ -926,8 +1064,11 @@ mod tests {
         assert_eq!(pacer.progress(), working);
         pieces(&call, &clock, 1, s(2));
         let after = pacer.progress();
+        // Not longer than needed: 28 seconds were used in the first 14, and the next piece may
+        // need 2.5. So the first piece has to leave the window, which ends with second 61.
+        assert_eq!(after.waited_ms, 47_000);
         assert_eq!(after.waited_ms, millis(clock.waited()));
-        assert!(after.waited_ms > 40_000 && after.waiting_ms.is_none());
+        assert_eq!(after.waiting_ms, None);
         assert_eq!(call.waited(), clock.waited());
 
         call.begins(Phase::Reply, 2_000, 2_000);
@@ -957,6 +1098,9 @@ mod tests {
             assert!(matches!(r, Err(LlmError::Unsupported { .. })), "{r:?}");
             assert_eq!(lock(&pacer.state).limits, [CpuLimit::STRICT]);
         }
+        let longest = limit(CpuScope::App, 1, 600);
+        pacer.set_limits(&[longest]).unwrap();
+        assert_eq!(lock(&pacer.state).limits, [longest]);
     }
 
     /// A clock whose waits last until something wakes them, and that says when one begins.
@@ -1012,6 +1156,20 @@ mod tests {
             wake(&pacer, &cancelled);
             call.join().unwrap()
         })
+    }
+
+    #[test]
+    fn a_cancelled_call_says_so_and_evaluates_nothing_more() {
+        let clock = Hand::default();
+        let pacer = pacer(&clock);
+        let cancelled = Cell::new(false);
+        let asked = || cancelled.get();
+        let call = pacer.call(&asked);
+        assert!(!call.cancelled());
+        call.before(1).unwrap();
+        cancelled.set(true);
+        assert!(call.cancelled());
+        assert_eq!(call.before(1), Err(LlmError::Cancelled));
     }
 
     #[test]
