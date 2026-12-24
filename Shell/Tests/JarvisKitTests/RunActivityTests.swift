@@ -96,7 +96,7 @@ struct RunActivityContentTests {
         let h = BackgroundHarness("activity-app", rules: .init(approve: []))
         defer { h.cleanUp() }
         #expect(!h.settings.liveActivityAppName)
-        _ = try h.app.center.start("Turn off Wi-Fi")
+        _ = h.app.center.start("Turn off Wi-Fi")
         try await eventually("the question") { h.app.owner.broker.pending != nil }
         try await h.beat(2)
         #expect(h.screen.now.up?.state.appName == nil)
