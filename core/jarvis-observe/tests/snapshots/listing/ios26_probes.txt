@@ -9,7 +9,7 @@ App: com.apple.springboard
 == alert_sign_in_consent_springboard
 App: com.apple.springboard
 [1] StaticText "“Jarvis” Wants to Use “127.0.0.1” to Sign In" @ 90,417 260x42
-[2] StaticText "This allows the app and website to share information about you." @ 90,467 260x38 tap 220,473
+[2] StaticText "This allows the app and website to share information about you." @ 90,467 260x38
 [3] Button "Cancel" @ 76,525 140x48
 [4] Button "Continue" @ 224,525 140x48
 … more below; scroll down

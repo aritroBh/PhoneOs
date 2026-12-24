@@ -321,6 +321,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::backend::Vocabulary;
     use crate::fake::{Fake, BATCH};
     use crate::template::{frame, ALL};
     use crate::types::Template;
@@ -461,6 +462,90 @@ mod tests {
         }
     }
 
+    /// Warming up again counts what is new, and says 0 only when nothing is left to do.
+    #[test]
+    fn warming_up_for_another_system_prompt_evaluates_what_differs() {
+        for reuse in BOTH {
+            let mut e = engine(reuse);
+            let first = e.warm_up(SYSTEM, NEVER).unwrap();
+            let longer = format!("{SYSTEM} Be brief.");
+            let all = fixed(&e, &longer);
+            let before = e.backend().evaluated;
+            let more = e.warm_up(&longer, NEVER).unwrap();
+            assert_eq!(e.backend().evaluated - before, more as usize);
+            match reuse {
+                // Only the end differs: the new words and the template's marker after them.
+                PrefixReuse::Truncate => assert!(more > 0 && more < all - first + 20),
+                PrefixReuse::SavedState => assert_eq!(more, all),
+            }
+            assert_eq!(counted(&mut e, &ask("hi")).0.text, "hi");
+        }
+    }
+
+    /// Without a saved state the memory holds the prompt only until the first request.
+    #[test]
+    fn a_state_that_cannot_be_saved_leaves_warming_up_to_be_done_again() {
+        let mut e = engine(PrefixReuse::SavedState);
+        e.backend().saving = false;
+        let all = fixed(&e, SYSTEM);
+        assert_eq!(e.warm_up(SYSTEM, NEVER).unwrap(), all);
+        let (r, _) = counted(&mut e, &ask("one"));
+        assert_eq!((r.text.as_str(), r.reused_tokens), ("one", all));
+        e.backend().saving = true;
+        assert!(e.warm_up(SYSTEM, NEVER).unwrap() > 0);
+        let (r, _) = counted(&mut e, &ask("two"));
+        assert_eq!((r.text.as_str(), r.reused_tokens), ("two", all));
+        assert_eq!(e.warm_up(SYSTEM, NEVER).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_system_prompt_may_fill_the_context_but_for_one_token() {
+        for reuse in BOTH {
+            let mut e = with_template(Template::ChatMl, reuse, 200);
+            let around = fixed(&e, "x") as usize - 1;
+            let full = "x".repeat(199 - around);
+            assert_eq!(e.warm_up(&full, NEVER), Ok(199));
+            assert_eq!(
+                e.warm_up(&format!("{full}x"), NEVER),
+                Err(LlmError::TooLong {
+                    prompt_tokens: 200,
+                    limit: 199
+                })
+            );
+        }
+    }
+
+    /// What a call waited is told apart from what it worked, in the prompt and in the reply.
+    #[test]
+    fn a_reply_says_how_long_it_waited() {
+        /// Waits one second before each evaluation, by its own account.
+        struct Waiting(Cell<u64>);
+        impl Control for Waiting {
+            fn cancelled(&self) -> bool {
+                false
+            }
+            fn begins(&self, _: Phase, _: usize, _: usize) {}
+            fn before(&self, _: usize) -> Result<(), LlmError> {
+                self.0.set(self.0.get() + 1);
+                Ok(())
+            }
+            fn after(&self, _: usize) {}
+            fn waited(&self) -> Duration {
+                Duration::from_secs(self.0.get())
+            }
+        }
+        for reuse in BOTH {
+            let mut e = engine(reuse);
+            let waiting = Waiting(Cell::new(0));
+            let r = e.generate(&ask("four"), &waiting).unwrap();
+            assert_eq!(r.text, "four");
+            assert_eq!(r.waited_ms, waiting.0.get() * 1_000);
+            assert!(r.waited_ms >= 6_000, "{r:?}");
+            // Waited for longer than there was time: nothing is left for the work.
+            assert_eq!((r.prompt_ms, r.reply_ms), (0, 0));
+        }
+    }
+
     #[test]
     fn another_system_prompt_replaces_the_one_kept() {
         for reuse in BOTH {
@@ -545,6 +630,15 @@ mod tests {
         assert!(prompt_tokens > limit && (prompt_tokens as usize) < huge.len());
         assert!(e.warm_up(&huge, NEVER).is_err());
         assert!(e.warm_up(&"x".repeat(600), NEVER).is_err());
+        // Never "has 412 tokens, 412 fit", however near the first count is to the limit.
+        let longest = e.backend().longest_token();
+        for length in 412 * longest - 2 * longest..412 * longest + 2 * longest {
+            let r = e.generate(&ask(&"x".repeat(length)), NEVER);
+            assert!(
+                matches!(r, Err(LlmError::TooLong { prompt_tokens, limit: 412 }) if prompt_tokens > 412),
+                "{r:?}"
+            );
+        }
         assert_eq!(e.backend().evaluated, 0);
         // A reply limit as large as the context leaves room for no prompt.
         let greedy = Request {

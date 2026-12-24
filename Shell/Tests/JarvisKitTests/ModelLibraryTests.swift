@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 import Synchronization
 import Testing
 @testable import JarvisKit
@@ -261,24 +262,28 @@ struct ModelDownloadRulesTests {
         #expect(why.contains("could not find out how much space is free"))
     }
 
-    @Test("a model that would not fit with more memory either does not send anybody to install Jarvis anew")
+    @Test("a model that is too large is so with every limit: what the memory entitlement adds is room to spare")
     func farTooLarge() async {
         let content = modelBytes(3_500)
         let small = modelEntry(content: content)
         let huge = LocalModelEntry(id: "huge", name: "Huge", note: "", url: small.url, bytes: small.bytes, sha256: small.sha256, licence: nil,
                                    licenceURL: nil, template: .chatML, contextTokens: 4_096, memoryBytes: 6_000_000_000)
-        let h = LibraryHarness("far-too-large", content: content, catalog: [huge], memoryLimit: 3_376 << 20)
-        defer { h.cleanUp() }
-        await h.library.start()
-        #expect(h.item()?.obstacle == "It needs 6.0 GB of memory, and iOS leaves Jarvis 2.7 GB for a model.")
+        for limit in [3_376, 6_144] as [Int64] {
+            let h = LibraryHarness("far-too-large", content: content, catalog: [huge], memoryLimit: limit << 20)
+            defer { h.cleanUp() }
+            await h.library.start()
+            #expect(h.item()?.obstacle == "It needs 6.0 GB of memory, and iOS leaves Jarvis 2.7 GB for a model.")
+        }
     }
 
-    @Test("a model leaves a fifth of the limit free, and what Jarvis needs itself; more than 6,144 MB is not counted on")
+    @Test("a model leaves a fifth of the limit free, and what Jarvis needs itself; more than 3,376 MB is not planned with")
     func memoryRule() {
-        // The two limits of docs/research/iphone/memory.md, in MB as iOS counts them.
+        // The two limits of docs/research/iphone/memory.md, in MB as iOS counts them. Before,
+        // four fifths of the raised one were planned with too: more than the 4.6 GB for which
+        // an iPhone ended an app under that limit.
         #expect(ModelMemory.room(under: 3_376 << 20) == 2_681_994_060)
-        #expect(ModelMemory.room(under: 6_144 << 20) == 5_003_960_752)
-        #expect(ModelMemory.room(under: 8_192 << 20) == ModelMemory.room(under: 6_144 << 20))
+        #expect(ModelMemory.room(under: 6_144 << 20) == ModelMemory.room(under: 3_376 << 20))
+        #expect(ModelMemory.room(under: 2_048 << 20) == 1_567_986_916)
         #expect(ModelMemory.room(under: 100_000_000) == 0)
     }
 
@@ -292,7 +297,7 @@ struct ModelDownloadRulesTests {
         defer { h.cleanUp() }
         await h.library.start()
         // (Before the rule left room to spare: "and iOS gives Jarvis 1 MB here.")
-        let why = "It needs 1 MB of memory, and iOS leaves Jarvis 0 MB for a model. Installed with Xcode or iloader, Jarvis gets more, and it would fit."
+        let why = "It needs 1 MB of memory, and iOS leaves Jarvis 0 MB for a model."
         #expect(h.item()?.obstacle == why)
         #expect(await h.library.download(h.entry.id) == .refused("Small cannot run on this iPhone. \(why)"))
         #expect(h.transfer.started.isEmpty && h.state() == .notInstalled)
@@ -795,6 +800,24 @@ struct ModelFilesOnDiskTests {
         _ = try #require(later.library.usable("small")).check(stop: StopFlag())
     }
 
+    @Test("what a new version of Jarvis knows about an installed file holds for it, as long as it is the same file")
+    func catalogLearns() async throws {
+        let h = try await installed("catalog-learns")
+        defer { h.cleanUp() }
+        var known = h.entry
+        known.memoryBytes = 2_000_000
+        let later = h.reopened(catalog: [known])
+        await later.library.start()
+        #expect(later.state() == .installed)
+        #expect(later.item()?.entry == known && later.library.usable("small")?.entry == known)
+
+        // Another file under the same id: the installed one is still what it was.
+        let another = h.reopened(catalog: [modelEntry(content: modelBytes(3_500, seed: 5), name: "Another")])
+        await another.library.start()
+        #expect(another.item()?.entry == h.entry && another.library.usable("small")?.entry == h.entry)
+        _ = try #require(another.library.usable("small")).check(stop: StopFlag())
+    }
+
     @Test("deleting: refused while a task uses the model, given back first otherwise")
     func delete() async throws {
         let h = try await installed("delete")
@@ -870,6 +893,42 @@ struct OwnModelFileTests {
         let again = h.reopened()
         await again.library.start()
         #expect(again.state(id) == .installed)
+    }
+
+    @Test("the engine is asked about a file before it is kept: what it needs is recorded, and one it cannot run is not taken")
+    func engineAsked() async throws {
+        let h = LibraryHarness("own-engine")
+        defer { h.cleanUp() }
+        let engine = FakeEngine()
+        let models = PhoneModels(library: h.library, runtime: LocalModelRuntime(engine: engine))
+        await h.library.start()
+        engine.state.withLock { $0.need = .success(612_000_000) }
+        let id = try await h.library.importFile(try file(h, "a.gguf", modelBytes(2_000, seed: 1)), name: "a.gguf").get()
+        #expect(h.item(id)?.entry.memoryBytes == 612_000_000)
+        let asked = try #require(engine.state.withLock { $0.asked.first })
+        #expect(asked.options == LocalModelOptions(contextTokens: 6_400, threads: 0, template: .fromFile))
+        #expect(asked.path.hasPrefix(h.files.incoming.path), "asked about a file outside Jarvis's own folder")
+
+        let refusals: [(LocalModelError, String)] = [
+            (.Unsupported(reason: "the model file's chat template is not one of the known ones"),
+             "Jarvis cannot run this file: the model file's chat template is not one of the known ones."),
+            (.BadFile(reason: "tensor 7 is missing"),
+             "This file is damaged, or it is not a model Jarvis can read (tensor 7 is missing)."),
+            (.Failed(reason: "no answer"), "Jarvis could not look into this file (no answer)."),
+        ]
+        let other = try file(h, "b.gguf", modelBytes(2_000, seed: 2))
+        for (error, why) in refusals {
+            engine.state.withLock { $0.need = .failure(error) }
+            #expect(await h.library.importFile(other, name: "b.gguf") == .failure(ModelUnavailable(why)))
+            #expect(h.incoming.isEmpty && !h.library.isImporting)
+        }
+        #expect(h.library.items.filter(\.isOwnFile).map(\.id) == [id])
+
+        // A build without the engine has nobody to ask.
+        engine.state.withLock { $0.need = .failure(.NotBuiltIn) }
+        let unasked = try await h.library.importFile(other, name: "b.gguf").get()
+        #expect(h.item(unasked)?.entry.memoryBytes == LocalModelCatalog.standard.map(\.memoryBytes).max())
+        _ = models
     }
 
     @Test("a file of the catalog brought by the owner is still only their own file")

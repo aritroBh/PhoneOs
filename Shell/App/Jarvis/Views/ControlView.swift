@@ -402,7 +402,7 @@ private struct BackgroundSection: View {
             .card()
             footnote("The lock screen shows that a task runs, since when, and a Stop button, never what the task is about.",
                      "background.activity.footnote")
-            footnote("While a task runs Jarvis plays silence, because iOS stops an app in the background that makes no sound; the iPhone does not sleep meanwhile, which uses battery, and it ends a few seconds after the task.",
+            footnote("While a task runs Jarvis plays silence, because iOS stops an app in the background that makes no sound; the iPhone does not sleep meanwhile, which uses battery, so connect the charger for a long task.",
                      "background.audio.footnote")
         }
     }
