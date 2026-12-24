@@ -9,7 +9,10 @@
 //! - nothing of the Home Screen in edit mode, the App Library or an open folder (the session
 //!   reads those as a screen it cannot read, `jarvis_safety::home_screen_mode`);
 //! - nothing of Jarvis's own screens while the run does not drive them (they show the task
-//!   in the owner's words, its steps with whole links, the approval sheet).
+//!   in the owner's words, its steps with whole links, the approval sheet);
+//! - nothing of an app the owner's rules deny (`jarvis_safety::check_app`: a password
+//!   manager, a bank): the session ends at the first look at one, before the model is asked,
+//!   but that look has been taken.
 //!
 //! A step's target is looked up on the list the core makes of that screen, with
 //! `jarvis_safety::control_at`, which is what the core itself asks where a point lands. The
@@ -18,7 +21,7 @@
 
 use jarvis_observe::{compact_view, CompactView};
 use jarvis_proto as p;
-use jarvis_safety::{control_at, home_screen_mode, home_view, ScreenTree};
+use jarvis_safety::{check_app, control_at, home_screen_mode, home_view, ScreenTree};
 
 /// How much of an observed screen the view shows.
 #[derive(Debug, Clone)]
@@ -48,13 +51,20 @@ pub(crate) struct CurrentScreen {
 
 impl CurrentScreen {
     /// `own_apps`: Jarvis's own bundle ids while the run does not drive them, matched
-    /// exactly, as the session does.
-    pub fn new(raw: p::Screen, observation: u64, typed: bool, own_apps: &[String]) -> Self {
+    /// exactly, as the session does. `rules`: the owner's rules for the run.
+    pub fn new(
+        raw: p::Screen,
+        observation: u64,
+        typed: bool,
+        own_apps: &[String],
+        rules: &p::Policy,
+    ) -> Self {
         let own = own_apps
             .iter()
             .any(|id| !id.is_empty() && *id == raw.app_bundle_id);
+        let withheld = own || check_app(rules, &raw.app_bundle_id).is_denied();
         let part = match home_view(&raw) {
-            _ if own => Part::Nothing,
+            _ if withheld => Part::Nothing,
             Some(_) if home_screen_mode(&raw.root).is_some() => Part::Nothing,
             Some(home) => Part::Home(Box::new(home)),
             None => Part::Whole,
@@ -84,6 +94,17 @@ impl CurrentScreen {
 
     /// The control a touch at `point` lands on, on a typed screen.
     pub fn touched(&mut self, point: p::Point) -> Option<Touched> {
+        self.list()?.at(point)
+    }
+
+    /// The control a drag belongs to: the one it stays on. Most drags belong to none. The
+    /// core scrolls a page from wherever there is room, and starts many drags beside the
+    /// thing they move, so the control under the start says nothing.
+    pub fn dragged(&mut self, from: p::Point, to: p::Point) -> Option<Touched> {
+        self.list()?.along(from, to)
+    }
+
+    fn list(&mut self) -> Option<&List> {
         if !self.typed {
             return None;
         }
@@ -91,7 +112,7 @@ impl CurrentScreen {
             let list = List::of(self.shown()?);
             self.list = Some(Box::new(list));
         }
-        self.list.as_ref()?.at(point)
+        self.list.as_deref()
     }
 }
 
@@ -130,6 +151,28 @@ impl List {
     }
 
     fn at(&self, point: p::Point) -> Option<Touched> {
+        let element = match self.control(point) {
+            Some(control) => control?,
+            // No control there: what the model tapped is a text or a picture of its list.
+            None => self
+                .seen
+                .screen
+                .elements
+                .iter()
+                .filter(|e| e.frame.contains(point))
+                .min_by(|a, b| a.frame.area().total_cmp(&b.frame.area()))?,
+        };
+        Some(self.outline(element))
+    }
+
+    fn along(&self, from: p::Point, to: p::Point) -> Option<Touched> {
+        let (start, end) = (self.control(from)??, self.control(to)??);
+        (start.index == end.index).then(|| self.outline(start))
+    }
+
+    /// The listed control at `point`: `None` when there is none, `Some(None)` on the keyboard
+    /// or on something drawn over a control (the core touches neither).
+    fn control(&self, point: p::Point) -> Option<Option<&p::Element>> {
         let v = &self.seen;
         let tree = ScreenTree {
             sources: &v.sources,
@@ -139,24 +182,20 @@ impl List {
             nodes: &v.nodes,
             inputs: &v.inputs,
         };
-        let element = match control_at(point, &v.screen, Some(&tree)) {
-            Ok(Some(control)) => control,
-            // No control there: what the model tapped is a text or a picture of its list.
-            Ok(None) => v
-                .screen
-                .elements
-                .iter()
-                .filter(|e| e.frame.contains(point))
-                .min_by(|a, b| a.frame.area().total_cmp(&b.frame.area()))?,
-            // On the keyboard, or on something drawn over a control: the core taps neither.
-            Err(_) => return None,
-        };
-        Some(Touched {
+        match control_at(point, &v.screen, Some(&tree)) {
+            Ok(Some(control)) => Some(Some(control)),
+            Ok(None) => None,
+            Err(_) => Some(None),
+        }
+    }
+
+    fn outline(&self, element: &p::Element) -> Touched {
+        Touched {
             role: element.role.clone(),
             frame: element.frame,
             secure: element.secure,
             words: self.words_of(element),
-        })
+        }
     }
 
     fn words_of(&self, element: &p::Element) -> Option<String> {
