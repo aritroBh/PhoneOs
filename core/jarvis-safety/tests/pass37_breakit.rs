@@ -312,7 +312,7 @@ fn best_time(s: &CompactScreen) -> f64 {
     };
     (0..3)
         .map(|_| {
-            let t = std::time::Instant::now();
+            let t = jarvis_testkit::CpuTimer::now();
             let d = evaluate(&Policy::default(), &at, s, None);
             assert!(!matches!(d, Decision::Allow));
             t.elapsed().as_secs_f64()

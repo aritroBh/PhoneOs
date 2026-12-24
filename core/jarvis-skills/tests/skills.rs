@@ -398,7 +398,7 @@ fn a_megabyte_snapshot_is_refused_or_loaded_quickly() {
         "n".repeat(1_000_000),
         "t ".repeat(500_000)
     );
-    let started = std::time::Instant::now();
+    let started = jarvis_testkit::CpuTimer::now();
     let (s, issues) = SkillStore::from_json_with_issues(&huge).unwrap();
     assert!(s.is_empty());
     assert_eq!(issues.len(), 1);

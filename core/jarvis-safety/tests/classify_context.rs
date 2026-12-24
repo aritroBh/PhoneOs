@@ -820,7 +820,8 @@ fn rows_ask_and_carousels_and_grids_do_not() {
 #[test]
 fn classifying_a_huge_screen_reads_it_once() {
     use jarvis_proto::Rect;
-    use std::time::{Duration, Instant};
+    use jarvis_testkit::CpuTimer;
+    use std::time::Duration;
     let mut els = Vec::new();
     for i in 0..5000u32 {
         let role = if i % 3 == 0 {
@@ -853,10 +854,10 @@ fn classifying_a_huge_screen_reads_it_once() {
         direction: Direction::Left,
         element: None,
     };
-    let t = Instant::now();
+    let t = CpuTimer::now();
     let r1 = classify(&point, &s, None);
     let tap_point = t.elapsed();
-    let t = Instant::now();
+    let t = CpuTimer::now();
     let r2 = classify(&swipe, &s, None);
     let swiped = t.elapsed();
     println!("5,000 elements: tap_point {tap_point:?}, swipe {swiped:?}");

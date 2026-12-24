@@ -10,8 +10,9 @@
 
 mod common;
 
+use jarvis_testkit::CpuTimer;
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::*;
 use jarvis_proto::OutcomeStatus;
@@ -156,7 +157,7 @@ fn s9_matching_at_the_limits_is_fast() {
     // Fails at the first literal, after the whole table was filled for every trigger.
     let failing = "c ".to_owned() + &"b ".repeat(249);
     assert_eq!(matching.chars().count(), 500);
-    let t = Instant::now();
+    let t = CpuTimer::now();
     let m = st.match_task(&matching);
     assert_eq!(m.len(), 500);
     assert!(st.match_task(&failing).is_empty());
