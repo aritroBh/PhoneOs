@@ -16,14 +16,15 @@ final class RunnerScreen {
 
     private let controller = RunnerScreenController()
     private var window: UIWindow?
-    private var observer: (any NSObjectProtocol)?
+    private var observers: [any NSObjectProtocol] = []
 
     init() {
-        // Started in the background (Xcode does), the app has no scene until the owner opens it.
-        observer = NotificationCenter.default.addObserver(
-            forName: UIScene.willEnterForegroundNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.attach() }
+        // Started in the background (Xcode does), the app has no scene until the owner opens it;
+        // made while the app is still opening, it has none yet.
+        observers = [UIScene.willEnterForegroundNotification, UIScene.didActivateNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.attach() }
+            }
         }
         attach()
     }
@@ -34,7 +35,7 @@ final class RunnerScreen {
     }
 
     private func attach() {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let scene = UIApplication.ifThere?.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         guard let scene, window?.windowScene !== scene else { return }
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .normal + 1 // over the empty window of Xcode's app
@@ -42,6 +43,14 @@ final class RunnerScreen {
         window.rootViewController = controller
         window.makeKeyAndVisible()
         self.window = window
+    }
+}
+
+extension UIApplication {
+    /// `UIApplication.shared`, or `nil` as long as UIKit has not made it: the code of a test
+    /// bundle can run that early.
+    static var ifThere: UIApplication? {
+        UIApplication.perform(NSSelectorFromString("sharedApplication"))?.takeUnretainedValue() as? UIApplication
     }
 }
 
