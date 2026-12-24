@@ -94,8 +94,13 @@ public final class TaskCenter {
         case sessionStarted(Session)
         case session(Session, RunEvent)
         case sessionFinished(Session, TaskRunOutcome)
+        /// Something the task needs is missing: it did not start, and nothing of it ran. No
+        /// other event of this session came or comes.
+        case sessionRefused(Session, ReadinessBlock)
         case workflowStarted(WorkflowSlot)
         case workflowFinished(WorkflowSlot, WorkflowOutcome)
+        /// The same for a workflow.
+        case workflowRefused(WorkflowSlot, ReadinessBlock)
     }
 
     /// Why a start was refused.
@@ -122,6 +127,7 @@ public final class TaskCenter {
     private let attention: any OwnerAttention
     private let settings: @MainActor () -> JarvisSettings
     private let settingsProblem: @MainActor () -> String?
+    private let missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
 
     public private(set) var session: Session?
     public private(set) var workflow: WorkflowSlot?
@@ -132,14 +138,20 @@ public final class TaskCenter {
     /// `settingsProblem` says why the owner's rules cannot be used (`SettingsGate.refusal`);
     /// while it returns a text, every session and workflow start is refused with it, so no
     /// task runs under defaults because the rules could not be read.
+    ///
+    /// `missing` looks at what a task needs (`ReadinessList.block(for: .task)`) and says what is
+    /// missing. It is asked at every start, whoever asked for the task, before anything of it
+    /// runs or shows; what was true a minute ago does not count. `nil`: nothing is looked at.
     public init(coordinator: JarvisCoordinator, broker: HumanPromptBroker, attention: any OwnerAttention = NoOwnerAttention(),
                 settings: @escaping @MainActor () -> JarvisSettings,
-                settingsProblem: @escaping @MainActor () -> String? = { nil }) {
+                settingsProblem: @escaping @MainActor () -> String? = { nil },
+                missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)? = nil) {
         self.coordinator = coordinator
         self.broker = broker
         self.attention = attention
         self.settings = settings
         self.settingsProblem = settingsProblem
+        self.missing = missing
         // What an earlier launch did not live to finish goes into the history, before anything
         // new can start. Nothing of it is started again.
         coordinator.ledger.recover()
@@ -175,6 +187,11 @@ public final class TaskCenter {
     /// its steps. The returned task ends after
     /// `.sessionFinished` went to every observer. `voiceRequest`: voice's id for its request
     /// when voice asks (kept on the session).
+    ///
+    /// When something the task needs is missing, the observers get `.sessionRefused` in place of
+    /// every other event, and the returned task ends with `.notStarted` and the sentence that
+    /// says what it is. The session holds its slot while Jarvis looks (a second start is
+    /// refused as busy).
     public func start(_ text: String, skill: SkillContext? = nil, origin: TaskOrigin = .owner,
                       voiceRequest: UInt64? = nil)
         -> Result<Task<TaskRunOutcome, Never>, Refusal> {
@@ -187,6 +204,26 @@ public final class TaskCenter {
         }
         let current = Session(id: UUID(), text: trimmed, skill: skill, origin: origin, voiceRequest: voiceRequest)
         session = current
+        let task: Task<TaskRunOutcome, Never>
+        if let missing {
+            task = Task { @MainActor [weak self] () -> TaskRunOutcome in
+                if let block = await missing(origin) {
+                    self?.sessionRefused(current, block)
+                    return .notStarted(block.sentence.text)
+                }
+                guard let run = self?.begin(current) else { return .notStarted("Jarvis went away.") }
+                // Stop pressed while Jarvis looked reaches the run like a stop at any other time.
+                return await withTaskCancellationHandler { await run.value } onCancel: { run.cancel() }
+            }
+        } else {
+            task = begin(current)
+        }
+        sessionTask = task
+        return .success(task)
+    }
+
+    /// Announces `current` and runs it to its end.
+    private func begin(_ current: Session) -> Task<TaskRunOutcome, Never> {
         emit(.sessionStarted(current))
 
         // Events arrive on the driver's executor; a stream keeps their order on the way to
@@ -201,16 +238,14 @@ public final class TaskCenter {
         let broker = broker
         let attention = attention
         let settings = settings()
-        let task = Task { @MainActor [weak self] () -> TaskRunOutcome in
-            let outcome = await coordinator.run(task: trimmed, settings: settings, skill: skill, origin: origin,
+        return Task { @MainActor [weak self] () -> TaskRunOutcome in
+            let outcome = await coordinator.run(task: current.text, settings: settings, skill: current.skill, origin: current.origin,
                                                 human: broker, attention: attention) { _ = sink.yield($0) }
             sink.finish()
             await consumer.value
             self?.sessionEnded(current, outcome)
             return outcome
         }
-        sessionTask = task
-        return .success(task)
     }
 
     /// Runs a session to the end (a workflow step). Cancelling the calling task stops the
@@ -237,6 +272,13 @@ public final class TaskCenter {
         emit(.sessionFinished(ended, outcome))
     }
 
+    private func sessionRefused(_ refused: Session, _ block: ReadinessBlock) {
+        guard session?.id == refused.id else { return }
+        session = nil
+        sessionTask = nil
+        emit(.sessionRefused(refused, block))
+    }
+
     /// Stops the running session (the driver delivers Cancel to the core at once).
     public func cancelSession() {
         sessionTask?.cancel()
@@ -254,12 +296,33 @@ public final class TaskCenter {
     }
 
     /// Takes the workflow slot (refused while anything runs, and while the owner's rules
-    /// cannot be used).
-    public func beginWorkflow(_ slot: WorkflowSlot) -> Refusal? {
+    /// cannot be used). With `announced` false the observers hear of it only from
+    /// `announceWorkflow` or `refuseWorkflow`: the runner first looks whether something is missing.
+    public func beginWorkflow(_ slot: WorkflowSlot, announced: Bool = true) -> Refusal? {
         if let refusal = workflowRefusal { return refusal }
         workflow = slot
-        emit(.workflowStarted(slot))
+        if announced { emit(.workflowStarted(slot)) }
         return nil
+    }
+
+    /// Whether starts look for what is missing at all.
+    var looksForMissing: Bool { missing != nil }
+
+    /// What a task for `origin` lacks now.
+    func missingForTask(_ origin: TaskOrigin) async -> ReadinessBlock? {
+        await missing?(origin)
+    }
+
+    func announceWorkflow(_ slot: WorkflowSlot) {
+        guard workflow?.runId == slot.runId else { return }
+        emit(.workflowStarted(slot))
+    }
+
+    /// Gives the slot back: something the workflow's tasks need is missing.
+    func refuseWorkflow(_ slot: WorkflowSlot, _ block: ReadinessBlock) {
+        guard workflow?.runId == slot.runId else { return }
+        workflow = nil
+        emit(.workflowRefused(slot, block))
     }
 
     /// Gives the slot back and reports the outcome.

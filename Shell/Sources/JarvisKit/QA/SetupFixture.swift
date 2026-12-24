@@ -1,0 +1,118 @@
+import Foundation
+
+/// The setup without a phone: states chosen by name (`-jarvis-setup <name>`, playground mode
+/// only), for the UI tests and the pictures of every screen. The words are the real checks':
+/// each state is what the check says about a value it can meet.
+public enum SetupFixture {
+    /// Nothing is missing. What playground mode uses when no name is given.
+    public static let ready = "ready"
+    /// A phone on which Jarvis was just installed.
+    public static let fresh = "fresh"
+    /// The same after the runner was started: starting it has started Jarvis anew.
+    public static let runnerStarted = "runner-started"
+    public static let downloading = "downloading"
+    /// Nothing is missing, and the installation ends tomorrow.
+    public static let ending = "ending"
+    /// `states-0`, `states-1`, …: in the nth, every check is in its nth state (`states`).
+    public static let columnPrefix = "states-"
+
+    /// 24 December 2026, 12:00 in the calendar's time zone; the installation ends at 18:40.
+    private static func date(day: Int, hour: Int, minute: Int = 0) -> Date {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute)) ?? Date()
+    }
+
+    private static func installation(daysBefore: Int) -> ReadinessState {
+        Installation.state(end: date(day: 24, hour: 18, minute: 40), now: date(day: 24 - daysBefore, hour: 12), calendar: .current)
+    }
+
+    private static let gigabyte: Int64 = 1_000_000_000
+    private static let download = ModelNeeds(storage: 27 * gigabyte / 10, memory: 31 * gigabyte / 10)
+
+    private static func room(storage: Int64?, memory: Int64? = 5 * gigabyte) -> ReadinessState {
+        RoomCheck.state(model: download, room: PhoneRoom(freeStorage: storage, freeMemory: memory))
+    }
+
+    /// Every state each check can show, the first one with nothing to do.
+    public static let states: [ReadinessCheckID: [ReadinessState]] = [
+        .runner: [.ready, .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .failing(""), .unknown].map(RunnerCheck.state),
+        .room: [
+            room(storage: 41 * gigabyte), room(storage: 3 * gigabyte), room(storage: nil), room(storage: 41 * gigabyte, memory: 2 * gigabyte),
+            RoomCheck.state(model: ModelNeeds(storage: 0, memory: nil), room: PhoneRoom(freeStorage: nil, freeMemory: nil)),
+            RoomCheck.state(model: nil, room: PhoneRoom(freeStorage: nil, freeMemory: nil)),
+        ],
+        .model: [
+            ModelReadiness.ready, .none, .downloading(progress: 0.42), .paused(progress: 0.42), .verifying(progress: 0.8), .damaged, .loading,
+            .noEngine, .connectedAnswers, .connectedSilent, .connectedNotTried, .downloading(progress: nil), .paused(progress: nil),
+        ].map(ModelCheck.state),
+        .installation: [6, 2, 1, 0, -1].map(installation) + [Installation.state(end: nil, now: date(day: 1, hour: 0), calendar: .current)],
+        .notifications: [NotificationAccess.allowed, .notDetermined, .denied, .unknown].map(NotificationsCheck.state),
+        .background: BackgroundReadiness.allCases.map(BackgroundCheck.state),
+        .voice: VoiceReadiness.allCases.map(VoiceCheck.state),
+        .localNetwork: LocalNetworkReadiness.allCases.map(LocalNetworkCheck.state),
+        .away: [true, false].map { AwayCheck.state(explained: $0) },
+    ]
+
+    /// How many `states-n` it takes to see every state of every check.
+    public static var columns: Int { states.values.map(\.count).max() ?? 0 }
+
+    /// The checks of fixture `name`, in the app's order; an unknown name counts as `ready`.
+    public static func checks(_ name: String) -> [any ReadinessCheck] {
+        // The texts come from the real checks; what they would read is never asked for.
+        let real: [any ReadinessCheck] = [
+            RunnerCheck(read: { .unknown }, start: {}), RoomCheck(model: { nil }, room: { PhoneRoom(freeStorage: nil, freeMemory: nil) }),
+            ModelCheck(read: { .none }, start: {}), InstallationCheck(end: { nil }), NotificationsCheck(read: { .unknown }, ask: {}),
+            BackgroundCheck(read: { .notBuiltIn }), VoiceCheck(read: { .notAsked }, ask: {}), LocalNetworkCheck(read: { .notUsed }),
+            AwayCheck(explained: { false }),
+        ]
+        return real.map { FixedCheck($0, state(of: $0.id, in: name)) }
+    }
+
+    static func state(of id: ReadinessCheckID, in name: String) -> ReadinessState {
+        let all = states[id] ?? []
+        let first = all.first ?? .ready("Ready.")
+        if name.hasPrefix(columnPrefix), let n = Int(name.dropFirst(columnPrefix.count)), n >= 0, !all.isEmpty {
+            // A check with fewer states than columns starts again.
+            return all[n % all.count]
+        }
+        switch (name, id) {
+        case (fresh, .runner): return RunnerCheck.state(.neverStarted)
+        case (fresh, .model), (runnerStarted, .model): return ModelCheck.state(.none)
+        case (fresh, .notifications), (runnerStarted, .notifications): return NotificationsCheck.state(.notDetermined)
+        case (fresh, .voice), (runnerStarted, .voice): return VoiceCheck.state(.notAsked)
+        case (fresh, .away), (runnerStarted, .away): return AwayCheck.state(explained: false)
+        case (downloading, .model): return ModelCheck.state(.downloading(progress: 0.42))
+        case (ending, .installation): return installation(daysBefore: 1)
+        default: return first
+        }
+    }
+}
+
+/// A check in a fixed state, with the texts of a real one. The owner's tap brings it to "ready",
+/// as an answer to iOS's question would.
+private actor FixedCheck: ReadinessCheck {
+    nonisolated let id: ReadinessCheckID
+    nonisolated let title: SetupText
+    nonisolated let noun: SetupText
+    nonisolated let purpose: SetupText
+    nonisolated let needs: ReadinessNeeds
+    /// It answers at once; on a crowded test machine "at once" can take a while.
+    nonisolated let timeLimit: Duration = .seconds(60)
+    private var state: ReadinessState
+
+    init(_ check: any ReadinessCheck, _ state: ReadinessState) {
+        id = check.id
+        title = check.title
+        noun = check.noun
+        purpose = check.purpose
+        needs = check.needs
+        self.state = state
+    }
+
+    func look() async -> ReadinessState { state }
+
+    @MainActor func act(_ action: SetupAction) async { await answered() }
+
+    private func answered() {
+        state = SetupFixture.state(of: id, in: SetupFixture.ready)
+    }
+}

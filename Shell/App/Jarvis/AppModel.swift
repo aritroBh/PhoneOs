@@ -764,6 +764,9 @@ final class AppModel: ObservableObject {
         case .workflowFinished:
             refreshWorkflows()
             Task { await refresh() }
+        case .sessionRefused, .workflowRefused:
+            // Something is missing and nothing ran: the setup's notice says what (AppModel+Setup).
+            break
         }
         isRunning = center.isBusy
     }

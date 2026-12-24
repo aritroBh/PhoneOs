@@ -17,13 +17,13 @@ public enum ModelReadiness: Sendable, Equatable {
     case loading
     /// This build has no engine that runs a model on the phone.
     case noEngine
-    /// The owner uses a model on their own computer, and it answers.
-    case computerAnswers
+    /// The owner connected a model that runs somewhere else (their own computer), and it answers.
+    case connectedAnswers
     /// The same, and it does not answer.
-    case computerSilent
+    case connectedSilent
     /// The same, and Jarvis has not tried to reach it: iOS asks about the local network at the
     /// first try, so that try waits for the owner's tap.
-    case computerNotTried
+    case connectedNotTried
 }
 
 /// The model that reads the screen and chooses the next step.
@@ -38,7 +38,7 @@ public struct ModelCheck: ReadinessCheck {
     private let start: @MainActor @Sendable () async -> Void
 
     /// `start`: what the state's action does when Jarvis can do it itself (go on with the
-    /// download, try the computer for the first time).
+    /// download, look for a connected model for the first time).
     public init(read: @escaping @Sendable () async -> ModelReadiness, start: @escaping @MainActor @Sendable () async -> Void) {
         self.read = read
         self.start = start
@@ -68,12 +68,12 @@ public struct ModelCheck: ReadinessCheck {
             .working("The model is getting ready.", progress: nil)
         case .noEngine:
             .unavailable("This version of Jarvis cannot run a model on the phone yet.")
-        case .computerAnswers:
-            .ready("The model on your computer answers.")
-        case .computerSilent:
-            .needsOwner("The model on your computer does not answer.", SetupAction("Check the address", .page(.model)))
-        case .computerNotTried:
-            .needsOwner("Jarvis has not looked for the model on your computer yet.", SetupAction("Look for it", .systemQuestion))
+        case .connectedAnswers:
+            .ready("The model you connected answers.")
+        case .connectedSilent:
+            .needsOwner("The model you connected does not answer.", SetupAction("Check its address", .page(.model)))
+        case .connectedNotTried:
+            .needsOwner("Jarvis has not looked for the model you connected yet.", SetupAction("Look for it", .systemQuestion))
         }
     }
 

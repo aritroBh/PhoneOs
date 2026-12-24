@@ -63,6 +63,28 @@ final class RecordingNotifier: WorkflowNotifier {
     }
 }
 
+/// Stands in for the look at what a task needs (`TaskCenter`'s `missing`).
+@MainActor
+final class StartGate {
+    /// What the look finds; `nil`: nothing is missing.
+    var block: ReadinessBlock?
+    /// Who asked, one entry per look.
+    private(set) var asked: [TaskOrigin] = []
+    /// When set, a look hangs on it.
+    var hang: Latch?
+
+    init(_ block: ReadinessBlock? = nil, hang: Latch? = nil) {
+        self.block = block
+        self.hang = hang
+    }
+
+    func look(_ origin: TaskOrigin) async -> ReadinessBlock? {
+        asked.append(origin)
+        if let hang { await hang.hang() }
+        return block
+    }
+}
+
 /// Everything a workflow or remote test needs, on the demo backend (DemoPhone + scripted
 /// model) and the real core.
 @MainActor
@@ -91,6 +113,7 @@ final class AppHarness {
          clock: any MonotonicClock = SystemMonotonicClock(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
          settingsProblem: @escaping @MainActor () -> String? = { nil },
+         gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
         // A relaunch: new objects over what the dead process left on the disk.
@@ -103,8 +126,10 @@ final class AppHarness {
             demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: nil, viewerFrames: ViewerFrameStore(),
             approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, files: self.files
         )
+        var missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
+        if let gate { missing = { await gate.look($0) } }
         center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { JarvisSettings() },
-                            settingsProblem: settingsProblem)
+                            settingsProblem: settingsProblem, missing: missing)
         skills = SkillLibrary(fileURL: paths.skills, files: self.files)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
         runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep)
@@ -333,9 +358,10 @@ final class RemoteHarness {
 
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), random: any RandomSource = GeneratorRandomSource(),
          settingsProblem: @escaping @MainActor () -> String? = { nil },
+         gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          clock: (@Sendable () -> UInt64)? = nil) {
-        base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, demoRunner: demoRunner)
+        base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner)
         secrets = RecordingSecretStore(log: log)
         let transport = RecordingTransport(self.transport, log: log)
         let probes = self.probes

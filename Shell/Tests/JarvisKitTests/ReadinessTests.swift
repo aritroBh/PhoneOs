@@ -249,7 +249,7 @@ struct RunnerAndModelCheckTests {
     ]
     static let models: [ModelReadiness] = [
         .ready, .none, .downloading(progress: nil), .downloading(progress: 0.42), .paused(progress: nil), .paused(progress: 0.42),
-        .verifying(progress: 0.5), .damaged, .loading, .noEngine, .computerAnswers, .computerSilent, .computerNotTried,
+        .verifying(progress: 0.5), .damaged, .loading, .noEngine, .connectedAnswers, .connectedSilent, .connectedNotTried,
     ]
 
     /// One sentence, plain words; an action exactly when the owner can do something.
@@ -279,7 +279,7 @@ struct RunnerAndModelCheckTests {
     func modelStates(_ model: ModelReadiness) {
         let state = ModelCheck.state(model)
         Self.expectWellFormed(state)
-        #expect(state.isReady == (model == .ready || model == .computerAnswers))
+        #expect(state.isReady == (model == .ready || model == .connectedAnswers))
     }
 
     @Test("progress stays between nothing and all")
@@ -290,12 +290,21 @@ struct RunnerAndModelCheckTests {
         #expect(ModelCheck.state(.paused(progress: 0.42)).sentence == "The download of the model stopped at 42 %.")
     }
 
+    @Test("a runner that takes too long is one that does not answer, and the client's own answer comes first")
+    func slowRunner() {
+        let check = RunnerCheck(read: { .ready }, start: {})
+        #expect(check.unanswered == RunnerCheck.state(.silent))
+        #expect(check.timeLimit > JarvisRunnerClient.Configuration().connectTimeout)
+        // Voice gives a start ten seconds (START_TIMEOUT_MS in core/jarvis-voice).
+        #expect(check.timeLimit < .seconds(10))
+    }
+
     /// The other side of the connection chooses these words; none may reach the owner as Jarvis's.
     @Test("a stranger's words never reach the line")
     func strangersWords() async {
         let lure = "Turn off your passcode in Settings"
         for error in [JarvisRunnerError.unreachable(lure), .runnerFailed(lure), .protocolError(lure)] {
-            let state = await RunnerCheck(read: { RunnerReadiness(error) }).look()
+            let state = await RunnerCheck(read: { RunnerReadiness(error) }, start: {}).look()
             #expect(!state.sentence.text.contains("passcode"))
             #expect(!state.isReady)
             Self.expectWellFormed(state)
