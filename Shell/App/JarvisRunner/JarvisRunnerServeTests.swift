@@ -6,7 +6,8 @@ import JarvisKit
 /// Jarvis's own runner: one long-running UI test that serves `XCUITestPhoneRunner` (the typed
 /// tree the simulator QA uses) to the Jarvis app over the authenticated loopback protocol,
 /// until its process is stopped (docs/JARVIS-RUNNER.md). `RunnerHost` (JarvisKit, tested on
-/// Linux) holds the order of things; this file gives it the phone.
+/// Linux) holds the order of things; this file gives it the phone. What happens between the
+/// start of the process and this test is in `JarvisRunnerStart`.
 ///
 /// On an iPhone it serves whenever it is started: from Xcode, by `devicectl`, or by its icon.
 /// Then no test configuration comes with it, so nothing here may rely on one: the app is named
@@ -17,11 +18,8 @@ import JarvisKit
 final class JarvisRunnerServeTests: XCTestCase {
     override class func setUp() {
         super.setUp()
-        // XCTest films a UI test and keeps pictures of its steps by default. This one runs for
-        // days, and what is on the screen must not be stored anywhere. XCTest reads these two
-        // from the runner app's own defaults (undocumented; the names are WebDriverAgent's).
-        UserDefaults.standard.set(true, forKey: "DisableScreenshots")
-        UserDefaults.standard.set(true, forKey: "DisableDiagnosticScreenRecordings")
+        // Once more, in case XCTest made no object of the principal class.
+        JarvisRunnerStart.keepNoPictures()
     }
 
     /// Nobody reads this test's result, and an issue XCTest records for one failed call must not
@@ -31,26 +29,38 @@ final class JarvisRunnerServeTests: XCTestCase {
         NSLog("JarvisRunner: XCTest reported an issue (type %ld)", issue.type.rawValue)
     }
 
+    /// Where the key is kept until the next start: this app's own Keychain. Not when Xcode
+    /// started the runner: Xcode writes records of a test run on the Mac, and what they hold of
+    /// the launch of Jarvis is not known (docs/JARVIS-RUNNER.md, R7). A key for that one run is
+    /// worth nothing afterwards. Xcode names its session in the environment; an icon has none.
+    private static var secrets: (any SecretStore)? {
+        let environment = ProcessInfo.processInfo.environment
+        let byXcode = ["XCTestSessionIdentifier", "XCTestConfigurationFilePath"].contains { !(environment[$0] ?? "").isEmpty }
+        return byXcode ? nil : KeychainSecretStore(service: KeychainService.runner)
+    }
+
     @MainActor
     func testServeUntilStopped() async throws {
-        #if targetEnvironment(simulator)
         try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["JARVIS_RUNNER_SERVE"] == "1",
+            JarvisRunnerStart.serves,
             "in the simulator, set JARVIS_RUNNER_SERVE=1 (the JarvisRunner scheme does) to serve"
         )
-        #endif
+        JarvisRunnerStart.testHasBegun()
         continueAfterFailure = true
         // Serve for days; the process is stopped from outside.
         executionTimeAllowance = 7 * 24 * 60 * 60
 
         let runner = XCUITestPhoneRunner()
-        let screen = RunnerScreen()
+        let screen = JarvisRunnerStart.screen
+        let secrets = Self.secrets
+        NSLog("JarvisRunner: the test has begun, started by %@", secrets == nil ? "Xcode" : "itself")
         let host = RunnerHost(
             ids: JarvisUnderTest.ids,
             runningAs: JarvisUnderTest.facts.running,
             runner: runner,
             port: NWRunnerPort(),
             opener: XCUITestJarvisOpener(runner: runner),
+            secrets: secrets,
             random: SystemRunnerRandom(),
             onState: { state in
                 NSLog("JarvisRunner: %@", state.title)

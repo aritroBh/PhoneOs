@@ -1,0 +1,41 @@
+{
+  "gemma-4-e2b": {
+    "template": "gemma4",
+    "litert": {
+      "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/c6a1202a829ddd234650c1adaebfa7215c935c8b/gemma-4-E2B-it.litertlm",
+      "sha256": "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415",
+      "weights": "2, 4 and 8 bit, trained for it (Google)"
+    },
+    "llama": {
+      "url": "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf",
+      "sha256": "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634",
+      "weights": "Q4_0, trained for it (Google)"
+    }
+  },
+  "qwen3.5-2b": {
+    "template": "qwen3.5",
+    "litert": {
+      "url": "https://huggingface.co/litert-community/Qwen3.5-2B/resolve/ccf3e3e5a0c1a6f290fe65cb278cb1c8861fee3a/Qwen3.5-2B_int8.litertlm",
+      "sha256": "c2438cb9c050220e667366b4beeca4daac56e693b226420674f53fc40f007c49",
+      "weights": "8 bit (the only processor version published)"
+    },
+    "llama": {
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
+      "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+      "weights": "Q4_K_M"
+    }
+  },
+  "qwen3.5-4b": {
+    "template": "qwen3.5",
+    "litert": {
+      "url": "https://huggingface.co/litert-community/Qwen3.5-4B/resolve/cc2969e35beb85edf9e63c157cd9d24b26d91698/Qwen3.5-4B_mixed_int4.litertlm",
+      "sha256": "878e5d1926ecc4930e24c62de43a7038edeeb0c57446231086b139892984a5fd",
+      "weights": "4 bit, some layers 8 bit"
+    },
+    "llama": {
+      "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "weights": "Q4_K_M"
+    }
+  }
+}

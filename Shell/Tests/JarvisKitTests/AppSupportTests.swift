@@ -475,16 +475,35 @@ struct CoordinatorTests {
 
     @Test("probes: any HTTP answer is reachable; a closed port and a bad URL are not")
     func probes() async throws {
-        let server = try StubHTTPServer { _ in .text("nope", status: 404) }
+        let server = try StubHTTPServer { r in r.path == "/v1/models" ? .json(["data": []]) : .text("nope", status: 404) }
         defer { server.stop() }
         let probe = ConnectionProbe(timeout: 2)
         // Any answer counts, also the 404 this server gives. Was "runner answered HTTP 404",
         // which reads as a failure under the word Connected.
         #expect(await probe.runner(server.baseURL.absoluteString) == .reachable("The runner answers."))
-        #expect(await probe.model(server.baseURL.absoluteString).isReachable)
-        #expect(server.requests.map(\.path) == ["/whoami", "/v1/models"])
+        #expect(await probe.model(server.baseURL.absoluteString) == .reachable("The model answers."))
+        #expect(await probe.model(server.baseURL.absoluteString + "/v1").isReachable)
+        #expect(server.requests.map(\.path) == ["/whoami", "/v1/models", "/v1/models"])
         #expect(!(await probe.runner("http://127.0.0.1:1")).isReachable)
         #expect(!(await probe.model("ftp://x")).isReachable)
+    }
+
+    /// Before, a model server's 404 counted as reachable: the check was green and every task
+    /// failed. 404 says that nothing at this address speaks the API the model calls use.
+    @Test("a model server that answers 404 is not reachable, and the reason names the address")
+    func modelProbe404() async throws {
+        let server = try StubHTTPServer { _ in .text("nope", status: 404) }
+        defer { server.stop() }
+        let status = await ConnectionProbe(timeout: 2).model(server.baseURL.absoluteString)
+        guard case .unreachable(let why) = status else {
+            Issue.record("expected unreachable, got \(status)")
+            return
+        }
+        #expect(why.contains(server.baseURL.absoluteString + "/v1/models"))
+        // A server that wants a key is there.
+        let locked = try StubHTTPServer { _ in .text("no key", status: 401) }
+        defer { locked.stop() }
+        #expect(await ConnectionProbe(timeout: 2).model(locked.baseURL.absoluteString).isReachable)
     }
 }
 

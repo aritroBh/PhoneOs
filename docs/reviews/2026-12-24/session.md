@@ -5,7 +5,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | RUN-1 | high | A learned routine taps a switch without looking at its state: it does the opposite and reports success | reported |
-| RUN-2 | high | A command that was carried out but answered too late is recorded as failed: the routine learned from it leaves that step out, and a sent message is reported as not sent | reported |
+| RUN-2 | high | A command that was carried out but answered too late is recorded as failed: the routine learned from it leaves that step out, and a sent message is reported as not sent | in work (recovery); since `1b2f929` the model is told that it may have happened |
 | RUN-3 | high | `wait` counts as "something worked": after a declined purchase or a failed step the task still ends as Success, and the incomplete routine is learned | reported |
 | RUN-4 | high | A session in which the owner declined a step still teaches a routine under the same words: the next request "succeeds" without doing anything | reported |
 | RUN-5 | medium | The stuck counter runs over the whole task: a task with three equal rounds fails after two | reported |
@@ -15,10 +15,10 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | RUN-9 | medium | Return alone can never be pressed: `type` with an empty text and submit is always refused | reported |
 | RUN-10 | medium | A text longer than about 230 tokens can never be typed: the reply is cut at 256 tokens and the model is told that its thought was too long | reported |
 | RUN-11 | medium | `clear` reports "ok" while text is left in the field, so the new text is added to the old one | reported |
-| RUN-12 | medium | A request longer than 600 characters is cut silently: its last instructions never reach the model | reported |
+| RUN-12 | medium | A request longer than 600 characters is cut silently: its last instructions never reach the model | in work (recovery) |
 | RUN-13 | medium | A question asked a second time is answered "Done (saved routine)." instead of with the answer | reported |
 | RUN-14 | low | Text typed into a focused field that shows no value is reported as "failed: nothing changed", and the model types it again | reported |
-| RUN-15 | low | The same tool call or the same question can be repeated 40 times without a warning | reported |
+| RUN-15 | low | The same tool call or the same question can be repeated 40 times without a warning | questions fixed in `1b2f929`; tool calls open |
 
 ## RUN-1. A learned routine taps a switch without looking at its state: it does the opposite and reports success
 

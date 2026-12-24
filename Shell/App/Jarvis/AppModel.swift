@@ -491,32 +491,27 @@ final class AppModel: ObservableObject {
 
     // MARK: - Asking
 
-    /// The owner's request from Ask: `resolveUtterance` decides whether a workflow or a
-    /// skill runs it, whether to ask which one, or whether values are missing (ignored while
-    /// something runs).
-    func ask(_ text: String) {
+    /// The owner's request from Ask: a workflow or a skill runs it, or a sheet asks which one
+    /// or for missing values, or it is refused (`AskDesk`).
+    @discardableResult
+    func ask(_ text: String) -> AskDesk.Answer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !center.isBusy else { return }
         setupError = nil
-        do {
-            switch try workflows.resolve(trimmed) {
-            case .plain:
-                startRun(trimmed, skill: nil)
-            case .runWorkflow(let workflow):
-                startWorkflow(workflow.id)
-            case .runSkill(_, let context):
-                startRun(trimmed, skill: context)
-            case .askArguments(let candidate):
-                skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill,
-                                         params: candidate.missingParams)
-            case .choose(let workflows, let candidates):
-                skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
-            }
-        } catch {
-            // The matcher failing must not stop the owner's task: run it as words.
-            startRun(trimmed, skill: nil)
-            setupError = "Skills and workflows could not be matched (\(error)); the task ran as you said it."
+        let answer = AskDesk(workflows: workflows, center: center, runner: workflowRunner).ask(trimmed)
+        switch answer {
+        case .startedTask(let note):
+            requestNotificationPermission()
+            setupError = note
+        case .startedWorkflow:
+            break
+        case .askArguments(let candidate):
+            skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
+        case .choose(let workflows, let candidates):
+            skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
+        case .refused(let why):
+            setupError = why
         }
+        return answer
     }
 
     /// The owner picked `candidate` in the chooser.
@@ -870,7 +865,7 @@ final class AppModel: ObservableObject {
         let memoryJSON = await coordinator.memoryJSON()
         defer {
             refreshSkills()
-            refreshPromotable(memoryJSON: memoryJSON)
+            Task { await refreshPromotable(memoryJSON: memoryJSON) }
         }
         do {
             return .success(try skills.promote(flowId: flowID, memoryJSON: memoryJSON, name: name))
@@ -881,16 +876,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func refreshPromotable(memoryJSON: String) {
+    /// Which finished tasks left a routine that could become a skill. One call for the whole
+    /// history, and not on the main actor: it was one reading of the whole memory per task and
+    /// routine here, seconds with the screen frozen after some weeks of use.
+    private func refreshPromotable(memoryJSON: String) async {
         let promoted = Set(skillList.flatMap(\.flowKeys))
         let open = memory.flows.filter { !promoted.contains($0.intentKey) }.map(\.id)
-        var result: [String: String] = [:]
-        for record in history where record.status == .success && record.isWorkflow != true && result[record.task] == nil {
-            if let flowID = SkillLibrary.learnedFlowID(forTask: record.task, memoryJSON: memoryJSON, flowIDs: open) {
-                result[record.task] = flowID
-            }
-        }
-        promotableFlows = result
+        let tasks = Set(history.filter { $0.status == .success && $0.isWorkflow != true }.map(\.task))
+        promotableFlows = await Task.detached(priority: .userInitiated) {
+            SkillLibrary.learnedFlowIDs(forTasks: Array(tasks), memoryJSON: memoryJSON, flowIDs: open)
+        }.value
     }
 
     // MARK: - Workflows
@@ -1398,7 +1393,7 @@ final class AppModel: ObservableObject {
         toolSpecs = await coordinator.toolSpecs()
         refreshSkills()
         refreshWorkflows()
-        refreshPromotable(memoryJSON: await coordinator.memoryJSON())
+        await refreshPromotable(memoryJSON: coordinator.memoryJSON())
         mirrorRemote()
         refreshStorage()
     }
@@ -1444,8 +1439,8 @@ final class AppModel: ObservableObject {
     }
 
     /// While Jarvis is in front it keeps looking for its own runner, so a runner that comes up
-    /// is found without a touch and one that went is noticed. Not while a task runs: that one
-    /// talks to the runner itself.
+    /// is found without a touch and one that went is noticed. While a task runs it looks once,
+    /// when Jarvis comes to the front; the task talks to the runner itself.
     private func watchRunner(_ on: Bool) {
         runnerWatch?.cancel()
         runnerWatch = nil
