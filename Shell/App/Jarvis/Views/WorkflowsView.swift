@@ -379,7 +379,7 @@ struct WorkflowDetailView: View {
         .toolbar {
             if let workflow {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit") { editing = WorkflowDraft(workflow: workflow) }
+                    Button("Edit") { editing = WorkflowDraft(workflow: workflow, skills: model.skillList) }
                         .accessibilityIdentifier("workflow.detail.edit")
                 }
             }
@@ -541,12 +541,15 @@ struct WorkflowEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: WorkflowDraft
+    /// What the form opened with: as long as nothing was changed, a swipe closes it.
+    @State private var initial: WorkflowDraft
     @State private var error: WorkflowLibraryError?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
 
     init(initial: WorkflowDraft) {
         _draft = State(initialValue: initial)
+        _initial = State(initialValue: initial)
     }
 
     private func message(for field: WorkflowField) -> String? {
@@ -625,6 +628,7 @@ struct WorkflowEditorView: View {
             }
         }
         .presentationBackground(Theme.ground)
+        .interactiveDismissDisabled(draft != initial)
     }
 
     @ViewBuilder private var triggerEditor: some View {
@@ -832,7 +836,7 @@ private struct StepEditor: View {
                 ForEach(model.skillList, id: \.id) { skill in
                     ChoiceChip(title: skill.name, selected: step.wrappedValue.skillId == skill.id,
                                identifier: id(index, "skill.\(skill.id)")) {
-                        step.wrappedValue.skillId = skill.id
+                        step.wrappedValue.choose(skill)
                     }
                 }
             }

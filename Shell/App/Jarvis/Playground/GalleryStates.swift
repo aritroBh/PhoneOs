@@ -12,6 +12,8 @@ struct GalleryStates {
     var regularTabs = false
     /// `-jarvis-seed-examples`: skills, workflows and past tasks as after a few weeks of use.
     var seedExamples = false
+    /// `-jarvis-seed-long-texts`: a workflow whose texts are as long as they may be.
+    var seedLongTexts = false
     /// `-jarvis-seed-damaged-rules`: a rules file that cannot be used (Ask shows the warning).
     var seedDamagedRules = false
     /// `-jarvis-seed-unreadable-memory`: what Jarvis learned cannot be read, so a task is
@@ -25,6 +27,9 @@ struct GalleryStates {
     /// `-jarvis-demo-pictures`: the demo phone has a screen to photograph, and the Live view
     /// shows it.
     var demoPictures = false
+    /// `-jarvis-long-tap-guard`: `strayTapGuard` holds back for 8 s, long enough for a test on a
+    /// slow simulator to tap into it.
+    var longTapGuard = false
     /// `-jarvis-bold-text` and `-jarvis-increase-contrast`: the two accessibility settings of
     /// the phone, set for this app's windows only (a test cannot reach the Settings app's
     /// switches quickly, and text size has a launch argument of its own).
@@ -35,11 +40,13 @@ struct GalleryStates {
         guard arguments.contains("-jarvis-playground") else { return }
         regularTabs = arguments.contains("-jarvis-regular-tabs")
         seedExamples = arguments.contains("-jarvis-seed-examples")
+        seedLongTexts = arguments.contains("-jarvis-seed-long-texts")
         seedDamagedRules = arguments.contains("-jarvis-seed-damaged-rules")
         seedUnreadableMemory = arguments.contains("-jarvis-seed-unreadable-memory")
         demoSlow = arguments.contains("-jarvis-demo-slow")
         demoStaysLocked = arguments.contains("-jarvis-demo-stays-locked")
         demoPictures = arguments.contains("-jarvis-demo-pictures")
+        longTapGuard = arguments.contains("-jarvis-long-tap-guard")
         boldText = arguments.contains("-jarvis-bold-text")
         increaseContrast = arguments.contains("-jarvis-increase-contrast")
     }
@@ -53,14 +60,18 @@ struct GalleryStates {
         demoStaysLocked ? Int.max : startsLocked ? 12 : 0
     }
 
+    /// Seconds.
+    var strayTapWait: Double { longTapGuard ? 8 : Theme.strayTapWait }
+
     var demoPicture: DemoPhone.Picture? { demoPictures ? DemoPagePicture.draw : nil }
 
     /// Writes the seeded files. Called before anything reads them.
     func seed(_ paths: JarvisPaths) {
-        guard seedExamples || seedDamagedRules || seedUnreadableMemory else { return }
+        guard seedExamples || seedLongTexts || seedDamagedRules || seedUnreadableMemory else { return }
         do {
             try FileManager.default.createDirectory(at: paths.directory, withIntermediateDirectories: true)
             if seedExamples { try ExampleData.write(to: paths) }
+            if seedLongTexts { try ExampleData.writeLongTexts(to: paths) }
             if seedDamagedRules { try Data("{\"policy_mode\":\"no such mode\"}".utf8).write(to: paths.settings) }
             // A folder where the file should be: it is there and cannot be read.
             if seedUnreadableMemory { try FileManager.default.createDirectory(at: paths.demoMemory, withIntermediateDirectories: true) }

@@ -10,27 +10,6 @@ struct AskView: View {
     @State private var showingActivity = false
     @Environment(\.dynamicTypeSize) private var textSize
 
-    /// Tasks to offer: the demo tasks in playground mode, else recent distinct tasks.
-    private var suggestions: [String] {
-        if model.launch.playground { return ["Turn off Wi-Fi", "Delete my account"] }
-        var seen: [String] = []
-        for record in model.history where !seen.contains(record.task) {
-            seen.append(record.task)
-            if seen.count == 3 { break }
-        }
-        return seen
-    }
-
-    /// Whether a learned flow exists for `task`. The core's intent key also folds spelling
-    /// variants; this compares lowercase words only, which is enough for a badge.
-    private func isLearned(_ task: String) -> Bool {
-        let words = task.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-        return model.memory.flows.contains { flow in
-            let key = flow.intentKey.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-            return !key.isEmpty && (key == words || words.contains(key))
-        }
-    }
-
     var body: some View {
         NavigationStack {
             content
@@ -92,10 +71,10 @@ struct AskView: View {
                     }
                     StorageCard()
                     // [setup] card
-                    if !suggestions.isEmpty {
+                    if !model.suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")
-                            ForEach(Array(suggestions.enumerated()), id: \.offset) { index, task in
+                            ForEach(Array(model.suggestions.enumerated()), id: \.offset) { index, task in
                                 suggestionRow(task, index: index)
                             }
                         }
@@ -135,7 +114,7 @@ struct AskView: View {
     }
 
     private func suggestionRow(_ task: String, index: Int) -> some View {
-        let learned = isLearned(task)
+        let learned = model.learnedTasks.contains(task)
         return Button {
             model.start(task)
         } label: {
@@ -214,6 +193,12 @@ struct AskView: View {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             model.askWantsKeyboard = false
+        }
+        // The sheet that asked for more was closed, and nothing was started.
+        .onChange(of: model.wordsNotStarted) { _, words in
+            guard let words else { return }
+            if text.isEmpty { text = words }
+            model.wordsNotStarted = nil
         }
     }
 
@@ -379,10 +364,8 @@ private struct ChoiceRow<Tile: View>: View {
 private struct VoiceTranscriptRow: View {
     @EnvironmentObject private var model: AppModel
     var transcript: VoiceService.Transcript
-    @State private var text = ""
+    @State private var draft = TranscriptDraft()
 
-    /// The core's request cap (a longer request is refused, never cut).
-    private static let maxChars = Int(clamping: voiceTimings().maxRequestChars)
     /// The count is shown once the transcript is long.
     private static let countFrom = 80
     /// Lines the field grows to: about 32 characters a line at 16 pt on the narrowest
@@ -402,25 +385,26 @@ private struct VoiceTranscriptRow: View {
                 // The whole transcript, never one line that hides its end: the field grows
                 // to `Self.maxLines` (enough for the core's request cap at this font on a
                 // phone) and scrolls past that.
-                TextField("", text: $text, axis: .vertical)
+                TextField("", text: $draft.text, axis: .vertical)
                     .lineLimit(1...Self.maxLines)
                     .font(Theme.field)
                     .fieldBox(radius: Theme.radiusField)
                     .accessibilityLabel("What Jarvis heard")
                     .accessibilityIdentifier("voice.transcript.text")
-                if text.count > Self.countFrom {
-                    Text("\(text.count) of \(Self.maxChars) characters")
+                if draft.length > Self.countFrom {
+                    Text(draft.isTooLong ? "\(draft.length) of \(draft.maxLength) characters. Shorten it to start."
+                                         : "\(draft.length) of \(draft.maxLength) characters")
                         .font(Theme.meta)
-                        .foregroundStyle(text.count > Self.maxChars ? Theme.textPrimary : Theme.textTertiary)
+                        .foregroundStyle(draft.isTooLong ? Theme.warning : Theme.textTertiary)
                         .accessibilityIdentifier("voice.transcript.count")
                 }
                 AdaptiveStack {
                     Button("Discard") { model.discardVoiceTranscript() }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("voice.transcript.discard")
-                    Button("Start") { model.confirmVoiceTranscript(text) }
+                    Button("Start") { model.confirmVoiceTranscript(draft.text) }
                         .buttonStyle(PrimaryButtonStyle())
-                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || model.isRunning)
+                        .disabled(!draft.canStart || model.isRunning)
                         .accessibilityIdentifier("voice.transcript.start")
                 }
             } else {
@@ -433,7 +417,7 @@ private struct VoiceTranscriptRow: View {
         .padding(Theme.gap)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(radius: Theme.radiusElement)
-        .onAppear { text = transcript.text }
-        .onChange(of: transcript) { _, new in text = new.text }
+        .onAppear { draft.show(transcript) }
+        .onChange(of: transcript) { _, new in draft.show(new) }
     }
 }

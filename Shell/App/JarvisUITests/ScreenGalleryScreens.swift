@@ -11,6 +11,7 @@
 enum GalleryScreens {
     private static let slow = "-jarvis-demo-slow"
     private static let examples = "-jarvis-seed-examples"
+    private static let longTexts = "-jarvis-seed-long-texts"
 
     static let ask: [GalleryScreen] = [
         .start("ask", .wait("ask.prompt")),
@@ -23,7 +24,7 @@ enum GalleryScreens {
     ]
 
     static let run: [GalleryScreen] = [
-        .start("approval-first-use", with: [slow], .tap("ask.suggestion.0"), .wait("confirm.approve")),
+        .start("approval-first-use", with: [slow], .tap("ask.suggestion.0"), .ready("confirm.approve")),
         .then("run-working", .tap("confirm.approve"), .wait("run.step.1")),
         .then("run-done", pages: true, .wait("run.status")),
         .then("run-done-elements", .tap("run.view.elements"), .wait("run.sight")),
@@ -36,7 +37,7 @@ enum GalleryScreens {
     ]
 
     static let questions: [GalleryScreen] = [
-        .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete")),
+        .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete"), .ready("confirm.approve")),
         .then("approval-full-screen", .tap("confirm.preview"), .wait("confirm.preview.close")),
         .then("run-declined", .tap("confirm.preview.close"), .tap("confirm.decline"), .wait("run.status")),
         .start("question", .type("Ask me which network to turn off", into: "ask.composer"), .tap("ask.send"), .wait("question.text")),
@@ -58,9 +59,11 @@ enum GalleryScreens {
         .start("workflows-none", .tab("Workflows"), .wait("workflows.empty")),
         .start("workflows", with: [examples], pages: true, .tab("Workflows"), .wait("workflows.row.goodnight")),
         .then("workflow-details", pages: true, .tap("workflows.row.goodnight"), .wait("workflow.detail.name")),
-        .then("workflow-question", .tap("workflow.detail.run"), .wait("yesno.yes")),
-        .then("workflow-approval", .tap("yesno.yes"), .wait("confirm.approve")),
+        .then("workflow-question", .tap("workflow.detail.run"), .ready("yesno.yes")),
+        .then("workflow-approval", .tap("yesno.yes"), .ready("confirm.approve")),
         .then("workflow-done", pages: true, .tap("confirm.approve"), .wait("workflow.run.status")),
+        .start("workflow-long-question", with: [longTexts], .tab("Workflows"), .tapFirst("workflows.row."), .tap("workflow.detail.run"), .ready("yesno.yes")),
+        .then("workflow-long-notification", pages: true, .tap("yesno.yes"), .wait("workflow.run.status")),
         .start("workflow-warning", with: [examples], pages: true, .tab("Workflows"), .tap("workflows.row.weekly-review"), .wait("workflow.detail.warnings")),
     ]
 

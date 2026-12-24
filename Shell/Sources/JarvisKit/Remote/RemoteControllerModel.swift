@@ -551,10 +551,14 @@ public final class RemoteControllerModel {
 
     /// Answers the pending question, only where the phone said this device may (never a
     /// payment, purchase, credentials, account change, delete, unreadable control or any
-    /// phone-only question: those are answered on the phone).
-    public func answer(approved: Bool) throws {
+    /// phone-only question: those are answered on the phone). `requestId` is the question the
+    /// owner read: when another one has taken its place, nothing is sent.
+    public func answer(_ requestId: UInt64, approved: Bool) throws {
         guard state.isConnected else { throw RemoteControllerError.notConnected }
         guard let question = state.question else { throw RemoteControllerError.notAllowed("Nothing is being asked.") }
+        guard question.requestId == requestId else {
+            throw RemoteControllerError.notAllowed("The phone asks something else now. Read it before you answer.")
+        }
         guard question.canApprove else { throw RemoteControllerError.notAllowed("Answer this on the phone.") }
         try send(.decision(requestId: question.requestId, approved: approved))
         note(.question, approved ? "Approved from this device" : "Declined from this device")

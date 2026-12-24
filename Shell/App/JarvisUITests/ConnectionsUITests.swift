@@ -73,6 +73,7 @@ final class ConnectionsUITests: QATestCase {
     private func approve(_ text: String, in app: XCUIApplication, line: UInt = #line) {
         let title = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "confirm.title", text)).firstMatch
         require(title, "the question \"\(text)\"", timeout: 30, in: app, line: line)
+        requireEnabled(app.buttons["confirm.approve"], "Approve", in: app, line: line)
         app.buttons["confirm.approve"].tap()
     }
 

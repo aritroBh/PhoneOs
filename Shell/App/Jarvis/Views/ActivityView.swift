@@ -12,8 +12,7 @@ struct ActivityView: View {
     private var days: [(title: String, records: [TaskRecord])] {
         let calendar = Calendar.current
         var groups: [(String, [TaskRecord])] = []
-        // A workflow's sessions are listed under its entry, not on their own.
-        for record in model.history where !record.isWorkflowSession {
+        for record in TaskRecord.listed(in: model.history) {
             let title: String
             if calendar.isDateInToday(record.finishedAt) {
                 title = "Today"
@@ -29,11 +28,6 @@ struct ActivityView: View {
             }
         }
         return groups.map { (title: $0.0, records: $0.1) }
-    }
-
-    /// The sessions a workflow entry groups, in order.
-    private func sessions(of record: TaskRecord) -> [TaskRecord] {
-        (record.sessionIds ?? []).compactMap { id in model.history.first { $0.id == id } }
     }
 
     var body: some View {
@@ -82,7 +76,7 @@ struct ActivityView: View {
                                     promoting = record
                                 }
                                 if record.isWorkflow == true {
-                                    ForEach(sessions(of: record)) { session in
+                                    ForEach(record.sessions(in: model.history)) { session in
                                         ActivityRow(record: session, canPromote: false, nested: true) {}
                                     }
                                 }

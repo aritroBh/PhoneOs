@@ -39,7 +39,8 @@ struct ControllerView: View {
                     pairingCard
                 } else {
                     if state.isConnected {
-                        if let question = state.question { QuestionCard(question: question, error: $error) }
+                        // One card per question, so that the next one starts its wait anew.
+                        if let question = state.question { QuestionCard(question: question, error: $error).id(question.requestId) }
                         taskCard
                         liveSection
                     }
@@ -55,12 +56,10 @@ struct ControllerView: View {
         .onAppear {
             model.controllerActivate()
             if deviceName.isEmpty { deviceName = model.controllerDefaultDeviceName }
-            if !model.launch.playground && !state.isPaired { browser.start() }
+            lookForPhones()
         }
         .onDisappear { browser.stop() }
-        .onChange(of: state.isPaired) { _, paired in
-            if paired { browser.stop() }
-        }
+        .onChange(of: state.isPaired) { _, _ in lookForPhones() }
         .confirmationDialog("Forget this phone?", isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { model.controllerForget() }
                 .accessibilityIdentifier("controller.confirmForget")
@@ -68,6 +67,11 @@ struct ControllerView: View {
         } message: {
             Text("This device can then no longer reach that phone. To control it again you have to pair again. Remove this device on that phone too.")
         }
+    }
+
+    /// The phones on this Wi-Fi are listed while the pairing card is there (also after Forget).
+    private func lookForPhones() {
+        if state.isPaired { browser.stop() } else if !model.launch.playground { browser.start() }
     }
 
     // MARK: Status
@@ -497,12 +501,14 @@ private struct QuestionCard: View {
                 .accessibilityIdentifier("controller.question.summary")
             if question.canApprove {
                 AdaptiveStack {
-                    Button("Decline") { error = model.controllerAnswer(approved: false) }
+                    Button("Decline") { error = model.controllerAnswer(question, approved: false) }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("controller.decline")
-                    Button("Approve") { error = model.controllerAnswer(approved: true) }
+                    // The next question takes this one's place as soon as it is answered.
+                    Button("Approve") { error = model.controllerAnswer(question, approved: true) }
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("controller.approve")
+                        .strayTapGuard()
                 }
             } else {
                 Label {

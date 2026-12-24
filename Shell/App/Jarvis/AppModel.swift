@@ -114,6 +114,9 @@ final class AppModel: ObservableObject {
             if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
             modelSettingsChanged(from: oldValue)
             if settings.connections != oldValue.connections { Task { await readToolSpecs() } }
+            // The tiles speak of who was asked; nobody has asked the new runner or server yet.
+            if settings.runnerKind != oldValue.runnerKind || settings.runnerBaseURL != oldValue.runnerBaseURL { runnerStatus = .unknown }
+            if settings.modelBaseURL != oldValue.modelBaseURL, !modelIsOnThisPhone { modelStatus = .unknown }
             if settings.runnerKind != oldValue.runnerKind { watchRunner(appIsActive) }
         }
     }
@@ -156,6 +159,13 @@ final class AppModel: ObservableObject {
     @Published var skillChoice: SkillChoice?
     /// Finished tasks whose learned flow can become a skill: task text → flow id.
     @Published private(set) var promotableFlows: [String: String] = [:]
+    /// The tasks Ask offers: the demo phone's in playground mode, else the owner's last ones.
+    @Published private(set) var suggestions: [String] = []
+    /// Those of them that Jarvis has learned, as the core matches a task to what it learned.
+    @Published private(set) var learnedTasks: Set<String> = []
+    /// What was typed on Ask when its sheet was closed without starting anything (AskView puts
+    /// it back into the field and clears it here).
+    @Published var wordsNotStarted: String?
 
     // Workflows
     @Published private(set) var workflowList: [Workflow] = []
@@ -358,6 +368,9 @@ final class AppModel: ObservableObject {
     /// The start chosen in the Ask sheet, made when the sheet has gone.
     private var pendingStart: PendingStart?
 
+    /// What was typed on Ask, while a sheet asks for more.
+    private var askedWords: String?
+
     private enum PendingStart {
         case task(String, SkillContext?)
         case workflow(String)
@@ -443,6 +456,7 @@ final class AppModel: ObservableObject {
         // `center` first: it puts what an earlier launch did not live to finish into the history.
         center.observe { [weak self] event in self?.taskEvent(event) }
         self.history = coordinator.ledger.records()
+        refreshSuggestions()
         refreshSkills()
         refreshWorkflows()
         // The brightness must come back even when the app is closed from the switcher.
@@ -522,8 +536,10 @@ final class AppModel: ObservableObject {
         case .startedWorkflow:
             break
         case .askArguments(let candidate):
+            askedWords = trimmed
             skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
         case .choose(let workflows, let candidates):
+            askedWords = trimmed
             skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
         case .refused(let why):
             setupError = why
@@ -565,14 +581,21 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The sheet is gone (chosen, or swiped away: then nothing runs).
+    /// The sheet is gone (chosen, or swiped away: then nothing runs). Words from Ask that
+    /// started nothing go back to where they were typed.
     func skillSheetDismissed() {
-        guard let start = pendingStart else { return }
+        // The chooser made way for the values sheet.
+        guard skillChoice == nil else { return }
+        let start = pendingStart
+        let words = askedWords
         pendingStart = nil
-        switch start {
-        case .task(let text, let skill): startRun(text, skill: skill)
-        case .workflow(let id): startWorkflow(id)
+        askedWords = nil
+        let started = switch start {
+        case .task(let text, let skill)?: startRun(text, skill: skill) != nil
+        case .workflow(let id)?: startWorkflow(id) == nil
+        case nil: false
         }
+        if !started, let words { wordsNotStarted = words }
     }
 
     /// Values entered for a skill. Returns the core's reason when it refuses them.
@@ -595,9 +618,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// "Run now" on a skill's page: asks for its parameters first when it has any.
+    /// "Run now" on a skill's page: asks for its parameters first when it has any. Returns why
+    /// it cannot start (the owner's rules cannot be read, something else runs, no model).
     func runNow(_ skill: Skill) -> String? {
-        guard !center.isBusy else { return TaskCenter.Refusal.busy.description }
+        if let refusal = center.workflowRefusal ?? center.modelRefusal { return refusal.description }
         if !skill.params.isEmpty {
             skillChoice = .arguments(task: nil, candidate: nil, skill: skill, params: skill.params)
             return nil
@@ -783,7 +807,7 @@ final class AppModel: ObservableObject {
             lastTask = session.text
             lastSkill = session.skill
             live = LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
-                           heardByVoice: session.origin.isVoice)
+                           heardByVoice: session.origin.isVoice, requestedBy: session.origin.remoteDeviceName)
             resetViewer(framesEnabled: settings.liveViewScreenshots)
             if session.origin.workflow == nil { showingRun = true }
         case .session(_, let runEvent):
@@ -893,15 +917,19 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Which finished tasks left a routine that could become a skill. One call for the whole
-    /// history, and not on the main actor: it was one reading of the whole memory per task and
-    /// routine here, seconds with the screen frozen after some weeks of use.
+    /// Which finished tasks left a routine that could become a skill, and which tasks on Ask
+    /// Jarvis has learned. One call for the whole history, and not on the main actor: it was
+    /// one reading of the whole memory per task and routine here, seconds with the screen
+    /// frozen after some weeks of use.
     private func refreshPromotable(memoryJSON: String) async {
         let promoted = Set(skillList.flatMap(\.flowKeys))
+        let all = memory.flows.map(\.id)
         let open = memory.flows.filter { !promoted.contains($0.intentKey) }.map(\.id)
         let tasks = Set(history.filter { $0.status == .success && $0.isWorkflow != true }.map(\.task))
-        promotableFlows = await Task.detached(priority: .userInitiated) {
-            SkillLibrary.learnedFlowIDs(forTasks: Array(tasks), memoryJSON: memoryJSON, flowIDs: open)
+        let offered = suggestions
+        (promotableFlows, learnedTasks) = await Task.detached(priority: .userInitiated) {
+            (SkillLibrary.learnedFlowIDs(forTasks: Array(tasks), memoryJSON: memoryJSON, flowIDs: open),
+             Set(SkillLibrary.learnedFlowIDs(forTasks: offered, memoryJSON: memoryJSON, flowIDs: all).keys))
         }.value
     }
 
@@ -1178,7 +1206,10 @@ final class AppModel: ObservableObject {
 
     func controllerStart(_ text: String) -> String? { controllerAction { try controller.startTask(text) } }
     func controllerStop() -> String? { controllerAction { try controller.stop() } }
-    func controllerAnswer(approved: Bool) -> String? { controllerAction { try controller.answer(approved: approved) } }
+    /// `question`: the one that was on the screen when the owner touched the button.
+    func controllerAnswer(_ question: RemoteControllerModel.Question, approved: Bool) -> String? {
+        controllerAction { try controller.answer(question.requestId, approved: approved) }
+    }
     func controllerWatch(_ on: Bool) -> String? {
         controllerAction {
             if on {
@@ -1406,6 +1437,7 @@ final class AppModel: ObservableObject {
 
     func refresh() async {
         history = coordinator.ledger.records()
+        refreshSuggestions()
         memory = await coordinator.memorySnapshot()
         await readToolSpecs()
         refreshSkills()
@@ -1413,6 +1445,11 @@ final class AppModel: ObservableObject {
         await refreshPromotable(memoryJSON: coordinator.memoryJSON())
         mirrorRemote()
         refreshStorage()
+    }
+
+    private func refreshSuggestions() {
+        let offered = launch.playground ? ["Turn off Wi-Fi", "Delete my account"] : TaskRecord.suggestions(from: history)
+        if offered != suggestions { suggestions = offered }
     }
 
     /// What the owner should know about Jarvis's own files (`StorageCard`).
@@ -1437,17 +1474,20 @@ final class AppModel: ObservableObject {
             return
         }
         let probe = ConnectionProbe()
-        if settings.runnerKind == .jarvis {
-            async let model = modelConnection(probe)
-            showRunner(await ownRunnerWatch.look())
-            modelStatus = await model
-            return
-        }
-        runnerReadiness = .unknown
-        async let runner = probe.runner(settings.runnerBaseURL)
+        // An answer that comes after the owner chose another runner or typed another address is
+        // not about that one.
+        let asked = settings
         async let model = modelConnection(probe)
-        runnerStatus = await runner
-        modelStatus = await model
+        if asked.runnerKind == .jarvis {
+            showRunner(await ownRunnerWatch.look())
+        } else {
+            runnerReadiness = .unknown
+            let runner = await probe.runner(asked.runnerBaseURL)
+            if settings.runnerKind == asked.runnerKind, settings.runnerBaseURL == asked.runnerBaseURL { runnerStatus = runner }
+        }
+        let found = await model
+        if settings.modelBackend == asked.modelBackend, settings.onDeviceModel == asked.onDeviceModel,
+           settings.modelBaseURL == asked.modelBaseURL { modelStatus = found }
     }
 
     /// One look is one cheap authenticated request: the runner proved the key and answered.

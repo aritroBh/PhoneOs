@@ -361,6 +361,17 @@ class QATestCase: XCTestCase {
         let tree = (try? app.snapshot()).map { UiTreeBuilder.dump(UiTreeBuilder.build(SnapshotCopy.copy($0), screenSize: nil).root) } ?? "(no snapshot)"
         XCTFail("\(what) did not appear within \(timeout) s. Screen:\n\(tree)", file: file, line: line)
     }
+
+    /// `require`, and then waits until the control can be used: Approve and the buttons of a
+    /// finished run cannot for a moment (`strayTapGuard`), and a tap on them would do nothing.
+    @MainActor
+    func requireEnabled(_ control: XCUIElement, _ what: String, timeout: TimeInterval = 10, in app: XCUIApplication,
+                        file: StaticString = #filePath, line: UInt = #line) {
+        require(control, what, timeout: timeout, in: app, file: file, line: line)
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: control)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: timeout), .completed, "\(what) cannot be used after \(timeout) s",
+                       file: file, line: line)
+    }
 }
 
 /// Locking and waking the simulator (no passcode). Shared by the lock probe and the
