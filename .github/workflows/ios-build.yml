@@ -70,6 +70,14 @@ jobs:
         timeout-minutes: 30
         run: Shell/scripts/device-build.sh --skip-bootstrap
 
+      # What Xcode on this machine says about installing and starting apps on an iPhone:
+      # Shell/scripts/install-on-iphone.sh relies on it. Printed, never a reason to fail.
+      - name: Facts for the installation
+        if: always()
+        timeout-minutes: 5
+        continue-on-error: true
+        run: Shell/scripts/device-facts.sh
+
       # In the log itself: whoever fixes a compile error reads job logs, not artifacts.
       - name: Compiler errors
         if: failure()
