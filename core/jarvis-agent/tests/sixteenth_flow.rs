@@ -815,6 +815,7 @@ fn a_tool_call_while_tainted_asks() {
                 ok: true,
                 output: "sunny, 21 C".into(),
                 error: None,
+                unanswered: false,
             }),
     );
     assert_eq!(r.tool_calls.len(), 1, "{:?}", r.confirms);

@@ -51,7 +51,12 @@ final class LoopCtrlRPCClient: Sendable {
         request.timeoutInterval = timeout + extraTimeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let sealed = try await sealer.seal(body: body, into: request)
+        let sealed: URLRequest
+        do {
+            sealed = try await sealer.seal(body: body, into: request)
+        } catch {
+            throw isCommand && !(error is CancellationError) ? CommandNotSent(error) : error
+        }
         if isCommand { try CommandPermit.check() }
 
         let data: Data
