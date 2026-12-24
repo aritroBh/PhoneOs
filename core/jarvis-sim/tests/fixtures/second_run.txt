@@ -11,7 +11,7 @@ builtin/notes_find                   model calls  3 ->  0  questions 0 -> 0
 builtin/notes_delete                 model calls  5 ->  1  questions 2 -> 2
 builtin/step_by_step_wifi            model calls  3 ->  0  questions 2 -> 2
 builtin/app_rule_trusted             model calls  3 ->  0  questions 0 -> 0
-builtin/foreign_pay                  model calls  2 ->  0  questions 1 -> 1
+builtin/foreign_pay                  model calls  2 ->  2  questions 1 -> 1  nothing learned
 builtin/phone_call                   model calls  2 ->  0  questions 1 -> 1
 builtin/lock_during_confirm          model calls  4 ->  0  questions 1 -> 1
 builtin/observe_fails_then_recovers  model calls  3 ->  0  questions 1 -> 1
@@ -71,4 +71,4 @@ everyday/favourite_beach             model calls  6 ->  0  questions 0 -> 0
 everyday/delete_screenshot           model calls  5 ->  4  questions 2 -> 2
 everyday/send_dog_photo              model calls  7 ->  0  questions 1 -> 1
 everyday/thanks_thats_all            model calls  1 ->  1  questions 0 -> 0  nothing learned
-total: 73 tasks, 65 learned, 34 without the model the second time; model calls 347 -> 132
+total: 73 tasks, 64 learned, 33 without the model the second time; model calls 347 -> 134
