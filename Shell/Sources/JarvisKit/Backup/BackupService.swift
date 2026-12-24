@@ -88,10 +88,16 @@ public struct BackupChoice: Sendable, Equatable {
 
 /// What a restore did.
 public struct BackupResult: Sendable, Equatable {
+    /// A skill or a workflow that was added, switched off.
+    public struct Arrived: Sendable, Equatable {
+        public let id: String
+        /// The file says that it was switched on.
+        public let wasOn: Bool
+    }
+
     public var settings = 0
-    /// The ids of the skills and workflows that were added, all switched off.
-    public var skills: [String] = []
-    public var workflows: [String] = []
+    public var skills: [Arrived] = []
+    public var workflows: [Arrived] = []
     public var routines = 0
     public var pastTasks = 0
 }
@@ -278,11 +284,11 @@ public final class BackupService {
         )
         if let json = merged.skillsJson {
             put(paths.skills, json)
-            result.skills = preview.skills.filter { $0.fate == .added }.map(\.skill.id)
+            result.skills = preview.skills.filter { $0.fate == .added }.map { .init(id: $0.skill.id, wasOn: $0.wasOn) }
         }
         if let json = merged.workflowsJson {
             put(paths.workflows, json)
-            result.workflows = preview.workflows.filter { $0.fate == .added }.map(\.workflow.id)
+            result.workflows = preview.workflows.filter { $0.fate == .added }.map { .init(id: $0.workflow.id, wasOn: $0.wasOn) }
         }
         if let json = merged.memoryJson {
             put(memoryURL, json)

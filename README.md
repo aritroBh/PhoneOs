@@ -10,7 +10,7 @@ Jarvis uses your iPhone for you. You type or say what you want ("turn on Dark Mo
 
 ## Where it stands
 
-Built and tested on Linux and in the iPhone simulator. **It has not run on a real iPhone yet**; what only the phone can answer is in [docs/spikes](docs/spikes/README.md). The model that runs on the iPhone itself is being built; until it is there, Jarvis needs a model server you run. Open checks: [docs/QA.md](docs/QA.md).
+Built and tested on Linux and in the iPhone simulator. **It has not run on a real iPhone yet**; one test in Jarvis (Control > Phone test) measures what only the phone can answer and writes one report ([docs/PHONE-TEST.md](docs/PHONE-TEST.md)), and what it cannot do is in [docs/spikes](docs/spikes/README.md). The model that runs on the iPhone itself is being built; until it is there, Jarvis needs a model server you run. Open checks: [docs/QA.md](docs/QA.md).
 
 ## How it is made
 

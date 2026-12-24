@@ -565,11 +565,13 @@ fn all_events() -> Vec<p::Event> {
             ok: true,
             output: "created".to_owned(),
             error: None,
+            unanswered: false,
         }),
         p::Event::ToolResult(p::ToolResult {
             ok: false,
             output: String::new(),
             error: Some("denied".to_owned()),
+            unanswered: false,
         }),
         p::Event::phone_decision(true),
         p::Event::phone_decision(false),

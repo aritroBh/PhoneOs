@@ -491,9 +491,20 @@ struct LoopCtrlRunnerTests {
     @Test("an auth error asks for pairing")
     func authError() async throws {
         let stub = try LoopCtrlStub(["tap": { _ in rpcError(-32099, "bad envelope") }])
-        await #expect(throws: LoopCtrlError.authenticationRequired("bad envelope")) {
+        // The runner did not even look at the command: it certainly did not happen.
+        await #expect {
             _ = try await stub.runner().perform(.tap(x: 1, y: 2))
+        } throws: { error in
+            (error as? CommandNotSent)?.underlying as? LoopCtrlError == .authenticationRequired("bad envelope")
         }
+    }
+
+    @Test("a runner that gave up waiting for its own typing: nobody knows what was typed")
+    func runnerTimeout() async throws {
+        let stub = try LoopCtrlStub(["type": { _ in rpcError(-32000, "Request timed out after 6s") }])
+        let result = try await stub.runner().perform(.typeText(text: "a long text"))
+        #expect(!result.ok)
+        #expect(result.failure == .unanswered)
     }
 
     @Test("snapshot calls turn runner errors into rpcError")

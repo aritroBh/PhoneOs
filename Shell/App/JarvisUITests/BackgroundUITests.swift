@@ -55,9 +55,11 @@ final class BackgroundUITests: QATestCase {
         waitForLine("run", stopped, in: app)
         XCTAssertEqual(status.label, "Stopped")
 
-        app.buttons["run.runAgain"].tap()
+        let again = app.buttons["run.runAgain"]
+        requireEnabled(again, "Run again", in: app)
+        again.tap()
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the question of the second run", timeout: 30, in: app)
+        requireEnabled(approve, "the question of the second run", timeout: 30, in: app)
         waitForLine("sheet", "awake=on for=question,run .* > stopped 1/40 > working.* > needsOK 1/40", in: app)
         approve.tap()
         let done = expectation(for: NSPredicate(format: "label == %@", "Done"), evaluatedWith: status)
@@ -111,7 +113,8 @@ final class BackgroundUITests: QATestCase {
     /// With ActivityKit and the audio session of the simulator (`-jarvis-real-background`). iOS
     /// takes the activity; no word of the task is on the Home Screen; the island's part of its
     /// tree is the same at two different steps, because an approval given there is bound to the
-    /// exact tree; and the activity of a Jarvis that was killed goes at the next start.
+    /// exact tree; a question left open there posts its notification; and the activity of a
+    /// Jarvis that was killed goes at the next start.
     @MainActor
     func testTheRealLiveActivityTellsNothingOfTheTaskAndIsNotLeftBehind() throws {
         let app = launchPlayground(extraArguments: ["-jarvis-background-qa", "-jarvis-real-background"])
@@ -125,17 +128,18 @@ final class BackgroundUITests: QATestCase {
         }
         ask("Delete my account", in: app)
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use question", timeout: 30, in: app)
-        waitForLine("sheet", "awake=.* activity=working.* > needsOK 1/40 up=1", in: app)
+        requireEnabled(approve, "the first-use question", timeout: 30, in: app)
+        waitForLine("sheet", "awake=.* activity=working.* > needsOK 1/40 up=1 notices=none", in: app)
         let first = try leaveForTheHomeScreen("first-question")
         for word in ["account", "Delete", "Demo Settings", "Let Jarvis"] {
             XCTAssertFalse(first.contains(word), "\"\(word)\" is on the Home Screen")
         }
 
         app.activate()
-        require(approve, "the first question again", timeout: 20, in: app)
+        requireEnabled(approve, "the first question again", timeout: 20, in: app)
         approve.tap()
-        waitForLine("sheet", "awake=.* activity=.* > needsOK 1/40.* > needsOK [2-9]/40 up=1", in: app)
+        // While the first question was open behind the Home Screen, the owner was told of it.
+        waitForLine("sheet", "awake=.* activity=.* > needsOK 1/40.* > needsOK [2-9]/40 up=1 notices=jarvis.needs-your-ok.*", in: app)
         let second = try leaveForTheHomeScreen("second-question")
         XCTAssertEqual(Self.island(of: second), Self.island(of: first), "the island changed the Home Screen's tree between two steps")
 
@@ -143,8 +147,8 @@ final class BackgroundUITests: QATestCase {
         app.terminate()
         app.launch()
         ask("Delete my account", in: app)
-        waitForLine("sheet", "awake=.* activity=working.* > needsOK 1/40 up=1", in: app)
+        waitForLine("sheet", "awake=.* activity=working.* > needsOK 1/40 up=1 notices=none", in: app)
         app.buttons["background.qa.sheet.stop"].tap()
-        waitForLine("run", "awake=off for=nothing activity=working.* > needsOK 1/40 > stopped 1/40 up=0", in: app)
+        waitForLine("run", "awake=off for=nothing activity=working.* > needsOK 1/40 > stopped 1/40 up=0 notices=none", in: app)
     }
 }

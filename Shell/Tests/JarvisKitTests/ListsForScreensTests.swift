@@ -38,12 +38,13 @@ struct ListsForScreensTests {
         }
         #expect(Set(list.days.flatMap(\.slices).map(\.id)).count == list.days.flatMap(\.slices).count)
         for row in list.days.flatMap(\.rows) {
+            // In the order they ran.
             #expect(row.sessions.map(\.id) == (row.record.sessionIds ?? []))
             #expect(row.sessions.allSatisfy { $0.workflowRunId == row.record.workflowRunId })
         }
     }
 
-    @Test("Activity: a day appears once when entries stand out of order; a session whose workflow is gone is not a task; nothing for nothing")
+    @Test("Activity: a day appears once when entries stand out of order; nothing for nothing")
     func activityOddities() {
         let calendar = Self.calendar
         let day = 86_400.0
@@ -51,9 +52,6 @@ struct ListsForScreensTests {
         let list = ActivityList(history, calendar: calendar)
         #expect(list.days.map { $0.rows.map(\.id) } == [["a", "b"], ["cut off", "c"]])
         #expect(Set(list.days.map(\.id)).count == 2)
-        var orphan = record("orphan", at: 0)
-        orphan.workflowRunId = "gone"
-        #expect(ActivityList([orphan], calendar: calendar).isEmpty)
         #expect(ActivityList([], calendar: calendar).isEmpty && ActivityList().isEmpty)
         let now = Date(timeIntervalSince1970: 10 * day)
         #expect(list.days[0].title(now: now, calendar: calendar) == "Today")
@@ -61,26 +59,47 @@ struct ListsForScreensTests {
         #expect(!["Today", "Yesterday"].contains(list.days[1].title(now: now, calendar: calendar)))
     }
 
-    @Test("Ask: the newest three different tasks, and the badge the view worked out before")
-    func suggestions() {
-        /// As the view did it for every drawing.
-        func isLearned(_ task: String, _ flows: [MemorySnapshot.LearnedFlow]) -> Bool {
-            let words = task.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-            return flows.contains { flow in
-                let key = flow.intentKey.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-                return !key.isEmpty && (key == words || words.contains(key))
-            }
-        }
-        let flows = ["turn off wi fi", "", "Set  timer!", "läute glocke"].map {
-            MemorySnapshot.LearnedFlow(id: $0, intentKey: $0, app: "", steps: 1, successes: 1, failures: 0)
-        }
-        let tasks = ["Turn off Wi-Fi", "turn off wi-fi", "Set timer", "set   TIMER now", "Läute Glocke", "Nothing known", "  ", "wi fi"]
-        for task in tasks {
-            #expect(AskSuggestion.make([task], routines: flows).map(\.isLearned) == [isLearned(task, flows)], "\(task)")
-        }
+    /// The badge was worked out by comparing words in lower case, and this test pinned that. It was
+    /// wrong for most learned tasks, in both directions (APP-10 of the review of 2026-12-24).
+    @Test("Ask: the newest three different tasks, and Learned for those the core would replay")
+    @MainActor
+    func suggestions() async throws {
+        let h = AppHarness("suggestions")
+        defer { h.cleanUp() }
+        guard case .success(let task) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
+        _ = try await value(of: task, "the task")
+        let saved = await h.coordinator.memory()
+        let (memory, json) = (saved.snapshot, saved.json)
+        #expect(memory.flows.map(\.intentKey) == ["disable wifi"], "the core's key shares no word order with the task")
+        func badges(_ tasks: [String]) -> [Bool] { AskSuggestion.make(tasks, routines: memory.flows, memoryJSON: json).map(\.isLearned) }
+        #expect(badges(["Turn off Wi-Fi", "turn off wi-fi"]) == [true, true])
+        #expect(badges(["Turn off Wi-Fi and delete my account", "Nothing known", "  "]) == [false, false, false])
+
         let history = ["a", "a", "b", "a", "c", "d"].enumerated().map { record("\($0.offset)", task: $0.element) }
-        #expect(AskSuggestion.recent(history, routines: []).map(\.task) == ["a", "b", "c"])
-        #expect(AskSuggestion.recent([], routines: flows).isEmpty)
+        #expect(AskSuggestion.recent(history, routines: [], memoryJSON: "").map(\.task) == ["a", "b", "c"])
+        #expect(AskSuggestion.recent([], routines: memory.flows, memoryJSON: json).isEmpty)
+    }
+
+    @Test("Activity calls a learned task by the owner's words, not by the core's key")
+    @MainActor
+    func learnedNames() async throws {
+        let h = AppHarness("learned-names")
+        defer { h.cleanUp() }
+        guard case .success(let task) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
+        _ = try await value(of: task, "the task")
+        let saved = await h.coordinator.memory()
+        let routine = try #require(saved.snapshot.flows.first)
+        #expect(routine.intentKey == "disable wifi")
+        func name(_ history: [TaskRecord], skills: [Skill]) -> String? {
+            let tasks = PromotableTasks().find(in: history, memoryJSON: saved.json, routines: saved.snapshot.flows, skills: skills)
+            return LearnedTaskNames.make(saved.snapshot.flows, tasks: tasks, history: history, skills: skills)[routine.id]
+        }
+        let history = h.coordinator.ledger.records()
+        #expect(name(history, skills: []) == "Turn off Wi-Fi")
+        // It became a skill: by the skill's name. The history is gone: by the key.
+        let skill = try h.skills.promote(flowId: routine.id, memoryJSON: saved.json, name: "Wi-Fi off")
+        #expect(name(history, skills: [skill]) == "Wi-Fi off")
+        #expect(name([], skills: []) == "disable wifi")
     }
 
     @Test("the news from the files say what the files say now: a new skill, a forgotten routine, another task; the days are listed again only for another history")

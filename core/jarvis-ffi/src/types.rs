@@ -392,6 +392,10 @@ pub struct ToolResult {
     pub ok: bool,
     pub output: String,
     pub error: Option<String>,
+    /// The call was made and whether the tool ran is not known (no answer in time); `ok` is
+    /// false then. Defaults to `false`, so existing Swift initializers keep compiling.
+    #[uniffi(default = false)]
+    pub unanswered: bool,
 }
 
 /// Text-only or screenshot request.
@@ -1097,6 +1101,8 @@ pub enum WorkflowEvent {
     WaitElapsed,
     /// The owner stopped the run (accepted in every state).
     Cancel,
+    /// Nobody answered `askOwner` (it timed out or was withdrawn): the run stops there.
+    NotAnswered,
 }
 
 /// The one thing the shell must do next for a workflow run.

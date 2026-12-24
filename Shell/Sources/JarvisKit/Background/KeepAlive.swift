@@ -55,6 +55,8 @@ public final class KeepAlive {
         public static let question = Reason("question")
         /// The run waits for the owner to unlock the phone.
         public static let unlock = Reason("unlock")
+        /// The phone test runs (docs/PHONE-TEST.md).
+        public static let phoneTest = Reason("phone_test")
     }
 
     public enum State: String, Sendable, Equatable {

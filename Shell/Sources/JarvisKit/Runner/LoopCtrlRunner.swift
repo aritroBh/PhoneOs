@@ -334,7 +334,16 @@ public final class LoopCtrlRunner: PhoneRunner {
 
     public func perform(_ command: RunnerCommand) async throws -> RunnerResult {
         let (method, params, extra) = Self.request(for: command, launch: configuration.launchStrategy)
-        switch try await client.call(method, params, extraTimeout: extra, isCommand: true) {
+        let reply: RPCReply
+        do {
+            reply = try await client.call(method, params, extraTimeout: extra, isCommand: true)
+        } catch let error as LoopCtrlError {
+            // Refused before it was looked at: nothing happened. Any other error may be the
+            // answer that got lost, not the command.
+            if case .authenticationRequired = error { throw CommandNotSent(error) }
+            throw error
+        }
+        switch reply {
         case .result:
             // Success is a result dictionary (usually with `message`) [source].
             return RunnerResult(ok: true, error: nil)
@@ -347,6 +356,10 @@ public final class LoopCtrlRunner: PhoneRunner {
             // minutes. A runner that cannot say whether the phone is locked is believed.
             if LoopCtrlAPI.lockedRefusalWords.contains(where: lowered.contains), (try? await lockState()) != .unlocked {
                 return .deviceLocked(text)
+            }
+            // The runner stopped waiting for its own gesture or typing: it may go on.
+            if LoopCtrlAPI.timeoutWords.contains(where: lowered.contains) {
+                return .unanswered(text)
             }
             return RunnerResult(ok: false, error: text)
         }

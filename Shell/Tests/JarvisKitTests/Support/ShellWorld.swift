@@ -280,12 +280,12 @@ final class ShellWorld {
         // A Wait step's minute passes at once.
         let clock = ManualClock()
         app = AppHarness(
-            name, rules: ScriptedOwner.Rules(approve: [], decline: [], yes: nil), clock: clock,
+            name, rules: ScriptedOwner.Rules(approve: [], decline: [], yes: nil), askTimeout: .milliseconds(250), clock: clock,
             sleep: { duration in
                 try await Task.sleep(for: .milliseconds(2))
                 clock.advance(by: duration)
             },
-            answerLimit: .milliseconds(250), gate: gate, demoRunner: { _, _ in ChaosPhone(chaos) }, demoModel: { ChaosModel($0, chaos) },
+            gate: gate, demoRunner: { _, _ in ChaosPhone(chaos) }, demoModel: { ChaosModel($0, chaos) },
             configuration: Self.limits, maxLockedWaitMs: 250, attention: CountingAttention(chaos: chaos), relaunchOf: dead?.app, files: files
         )
         scheduler = WorkflowScheduler(library: app.library, stateURL: app.coordinator.paths.workflowSchedule, files: app.files)
@@ -297,10 +297,11 @@ final class ShellWorld {
         let transport = transport
         remote = RemoteControlService(secrets: secrets, random: GeneratorRandomSource(), transport: { transport }, phoneName: "Phone",
                                       center: app.center, runner: app.runner, tickInterval: .seconds(3_600))
-        app.center.observe { [weak self] in self?.heard($0) }
-        // As the app: a run at its scheduled time is the scheduled run, whoever started it.
-        app.runner.onStart = { [weak self] id in
-            if let self { self.scheduler.startedElsewhere(id, at: self.time) }
+        app.center.observe { [weak self] event in
+            guard let self else { return }
+            // As the app: the scheduler hears of every start, whoever asked for it.
+            self.scheduler.heard(event, at: self.time)
+            self.heard(event)
         }
     }
 

@@ -334,6 +334,17 @@ private final class RawConnector: RunnerConnector {
     }
 }
 
+/// The reason with which `body` says that its command never left (`CommandNotSent`); `nil` when
+/// it ended in any other way.
+func whyNotSent(_ body: () async throws -> Void) async -> JarvisRunnerError? {
+    do {
+        try await body()
+        return nil
+    } catch {
+        return (error as? CommandNotSent)?.underlying as? JarvisRunnerError
+    }
+}
+
 @Suite("Jarvis runner protocol (shell)", .timeLimit(.minutes(1)))
 struct JarvisRunnerTests {
     @Test("the whole PhoneRunner surface crosses intact: typed tree, results with their failures, lock, front app, screenshots")
@@ -402,7 +413,7 @@ struct JarvisRunnerTests {
         let fake = TypedFakeRunner()
         let client = makeClient(PipeConnector(makeServer(fake)), key: otherKey)
         await #expect(throws: JarvisRunnerError.unauthenticated) { try await client.snapshot(includeScreenshot: false) }
-        await #expect(throws: JarvisRunnerError.unauthenticated) { try await client.perform(.tap(x: 1, y: 1)) }
+        #expect(await whyNotSent { _ = try await client.perform(.tap(x: 1, y: 1)) } == .unauthenticated)
         #expect(fake.calls.isEmpty)
     }
 
@@ -412,7 +423,7 @@ struct JarvisRunnerTests {
         let squatter = makeServer(forged, key: otherKey)
         let client = makeClient(PipeConnector(squatter))
         await #expect(throws: JarvisRunnerError.unauthenticated) { try await client.snapshot(includeScreenshot: false) }
-        await #expect(throws: JarvisRunnerError.unauthenticated) { try await client.perform(.typeText(text: "secret")) }
+        #expect(await whyNotSent { _ = try await client.perform(.typeText(text: "secret")) } == .unauthenticated)
         #expect(forged.calls.isEmpty, "the client sent a request to an unauthenticated server")
         #expect(!client.isConnected)
     }
@@ -679,9 +690,10 @@ struct JarvisRunnerTests {
         let connector = FlakyConnector(makeServer(fake), refuse: [0])
         let client = makeClient(connector)
         #expect(client.verifiesFrontApp)
-        await #expect(throws: JarvisRunnerError.self) {
+        // The error says itself that nothing was sent.
+        #expect(await whyNotSent {
             _ = try await FrontAppGuard().perform(.tap(x: 1, y: 2), expect: CommandExpect(bundleId: "dev.jarvis.app"), on: client)
-        }
+        } != nil)
         #expect(connector.attempts.withLock { $0 } == 1, "the command was sent after the failed read")
         #expect(fake.calls.isEmpty)
     }
@@ -696,9 +708,9 @@ struct JarvisRunnerTests {
         let connector = FlakyConnector(makeServer(fake), refuse: [0])
         let client = makeClient(connector)
         let expect = CommandExpect(bundleId: "dev.jarvis.app")
-        await #expect(throws: JarvisRunnerError.self) {
+        #expect(await whyNotSent {
             _ = try await FrontAppGuard().perform(.tap(x: 1, y: 2), expect: expect, on: client)
-        }
+        } != nil)
         let sentAnyway = try await client.perform(.tap(x: 1, y: 2), expect: expect)
         #expect(sentAnyway.failure == .stale)
         #expect(fake.state.withLock { $0.commands }.isEmpty, "an unchecked command ran")
@@ -840,10 +852,9 @@ struct JarvisRunnerTests {
         let holder = makeClient(PipeConnector(server))
         #expect(try await holder.lockState() == .unlocked)
         let second = makeClient(PipeConnector(server))
-        // Busy for good.
-        await #expect(throws: JarvisRunnerError.unreachable("the connection closed before the runner proved the key")) {
-            _ = try await second.perform(.tap(x: 1, y: 2))
-        }
+        // Busy for good: the driver hears that the tap certainly did not happen.
+        #expect(await whyNotSent { _ = try await second.perform(.tap(x: 1, y: 2)) }
+            == .unreachable("the connection closed before the runner proved the key"))
         #expect(fake.state.withLock { $0.commands.isEmpty })
         // Busy for a moment: the command arrives, once.
         let refusals = events.events.withLock { $0.filter { $0 == .refusedBusy }.count }

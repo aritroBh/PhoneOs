@@ -109,10 +109,10 @@ final class AppHarness {
     }
 
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), limits: RunLimits? = nil,
+         askTimeout: Duration? = nil,
          libraryNow: @escaping @Sendable () -> Date = Date.init,
          clock: any MonotonicClock = SystemMonotonicClock(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
-         answerLimit: Duration? = DriverConfiguration().humanTimeout,
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          modelProblem: @escaping @MainActor () -> String? = { nil },
          gate: StartGate? = nil,
@@ -126,6 +126,8 @@ final class AppHarness {
         self.files = files ?? FaultyFiles()
         owner = ScriptedOwner(rules)
         let paths = JarvisPaths(directory: dir)
+        // As the app does at every launch: the kill may have come in the middle of a save.
+        if dead != nil { paths.removeLeftovers() }
         coordinator = JarvisCoordinator(
             paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: configuration,
             demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: maxLockedWaitMs, viewerFrames: ViewerFrameStore(),
@@ -137,8 +139,8 @@ final class AppHarness {
                             settingsProblem: settingsProblem, modelProblem: modelProblem, missing: missing)
         skills = SkillLibrary(fileURL: paths.skills, files: self.files)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
-        runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep,
-                                answerLimit: answerLimit)
+        runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, askTimeout: askTimeout,
+                                sleep: sleep)
     }
 
     /// Stops whatever a test left running (a failed test must not leave a session waiting
