@@ -9,15 +9,15 @@ extension PhoneTest {
     private func now() -> UInt64 { ports.clock.nowMs() }
     private func seconds(since ms: UInt64) -> Double { Double(now() &- min(ms, now())) / 1_000 }
 
-    /// Processor seconds in any 60 that are safe behind another app, whichever way iOS counts
-    /// (it ends an app at 48; docs/research/iphone/cpu-speed.md).
+    /// Processor seconds of all threads in any 60 that are safe behind another app, whichever way
+    /// iOS counts (it ends an app at 48; docs/research/iphone/cpu-limit.md).
     static let safeProcessorSeconds = 30.0
 
     func body(of id: PhoneTestStepID) async throws {
         switch id {
         case .phone: keep(await ports.facts.installation())
         case .memory: memory()
-        case .chip: keep(ports.facts.chip())
+        case .chip: await chip()
         case .speedFront: try await speed(behind: false)
         case .appleFront: try await appleInFront()
         case .runnerStart: try await runnerStart()
@@ -37,7 +37,8 @@ extension PhoneTest {
         case .soundAgain: try await soundAgain()
         case .work: try await work()
         case .limitTwo: try await limit(threads: 2, share: 0.6, for: times.limitTwo)
-        case .limitOne: try await limitOne()
+        case .limitNew: try await limitAfterTwo(for: times.limitNew, newThreadEvery: .seconds(20))
+        case .limitOne: try await limitAfterTwo(for: times.limitOne)
         case .runnerBusy: try await runnerBusy()
         case .night: try await night()
         }
@@ -54,10 +55,41 @@ extension PhoneTest {
                 PhoneTestReading("limit_mb", PhoneTestMemory.megabytes(free + current.used))
             )
         }
-        keep(
-            PhoneTestReading("used_mb", PhoneTestMemory.megabytes(current.used)),
-            ports.facts.hasMemoryEntitlement().map { PhoneTestReading("entitlement", $0) } ?? PhoneTestReading("entitlement", "unknown")
-        )
+        keep(PhoneTestReading("used_mb", PhoneTestMemory.megabytes(current.used)))
+        keep(ports.facts.memoryLimits())
+    }
+
+    private func chip() async {
+        keep(ports.facts.chip())
+        keep(processorLimit())
+        keep(PhoneTestReading("held_share", await ports.facts.heldShare(for: times.speedPiece) ?? .nan))
+    }
+
+    /// What iOS says it allows at this moment.
+    private func processorLimit() -> [PhoneTestReading] {
+        let limit = ports.meters.processorLimit()
+        return [
+            PhoneTestReading("limit_percent", limit.map { Double($0.percent) } ?? .nan),
+            PhoneTestReading("limit_over_s", limit.map { Double($0.seconds) } ?? .nan),
+        ]
+    }
+
+    /// What works on `threads` threads: the installed model when it can be opened, else the fixed
+    /// load.
+    private func load(threads: Int) async throws -> any PhoneTestLoad {
+        if !modelFailed, let model = await ports.model() {
+            do {
+                try await model.prepare(threads: threads)
+                return model
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                modelFailed = true
+                keep(PhoneTestReading("model", error as? PhoneTestProblem == .tooLittleMemory ? "too_little_memory" : "not_opened"))
+            }
+        }
+        try await ports.fixedLoad.prepare(threads: threads)
+        return ports.fixedLoad
     }
 
     /// The names of the speed's readings, per number of threads.
@@ -69,13 +101,21 @@ extension PhoneTest {
 
     private func speed(behind: Bool) async throws {
         if behind { try await goBehind() } else { try await bringJarvis() }
-        keep(PhoneTestReading("works_with", ports.load.kind))
+        if behind {
+            // Both may be other than in front.
+            keep(processorLimit())
+            let memory = ports.meters.memory()
+            if let free = memory.free { keep(PhoneTestReading("limit_mb", PhoneTestMemory.megabytes(free + memory.used))) }
+        }
         for speed in Self.speeds {
             let cost = Double(speed.threads) * times.speedPiece.inSeconds
+            // Opening a model is work too, and not part of what is measured.
+            if behind { try await calmDown(before: 10) }
+            let load = try await load(threads: speed.threads)
+            keep(PhoneTestReading("works_with", load.kind))
             if behind { try await calmDown(before: cost) }
-            try await ports.load.prepare(threads: speed.threads)
             let before = ports.meters.processorSeconds()
-            let done = try await ports.load.work(threads: speed.threads, for: times.speedPiece)
+            let done = try await load.work(threads: speed.threads, for: times.speedPiece)
             let used = ports.meters.processorSeconds() - before
             var readings = [
                 PhoneTestReading(speed.rate, done.rate),
@@ -91,9 +131,9 @@ extension PhoneTest {
     }
 
     private func appleInFront() async throws {
-        let (state, context) = try await ports.appleModel.state()
+        let (state, planned) = await ports.appleModel.state()
         keep(PhoneTestReading("state", state))
-        if let context { keep(PhoneTestReading("context", context)) }
+        if let planned { keep(PhoneTestReading("planned_tokens", planned)) }
         guard state == "available" else { return }
         try await bringJarvis()
         let (answer, ms) = await askApple()
@@ -108,37 +148,35 @@ extension PhoneTest {
 
     // MARK: - The runner
 
-    /// The owner starts the runner by its icon. When that works, this process does not live to see
-    /// it: the runner opens Jarvis afresh, and `launched(byRunner:)` finishes the step.
+    /// The owner starts the runner by its icon. A runner with a new key starts Jarvis again to
+    /// hand it over: then this process does not live to see it, and `launched(byRunner:)` finishes
+    /// the step. One that has its key from before only brings Jarvis to the front.
     private func runnerStart() async throws {
         let answered = await runner.answers() != nil
         keep(PhoneTestReading("ran_before", answered))
         try await bringJarvis()
         var wasAway = false
         try await ask(.startRunner(isRunning: answered), limit: times.waitForRunner) {
-            if !ports.screen.isInFront { wasAway = true }
-            return wasAway && ports.screen.isInFront
+            if scene == .background { wasAway = true }
+            return wasAway && isInFront
         }
-        // The owner is back, and Jarvis was not opened afresh. The runner's screen may have been
-        // in front only just now, so it gets a moment more.
-        try await pause(.seconds(8))
-        runnerStarted(nil)
+        // When it was the owner who came back, the runner may be on its way and about to start
+        // Jarvis again, in the middle of the next step.
+        _ = try await wait(.seconds(20), every: .seconds(1)) { await self.runner.answers() != nil }
+        runnerStarted(openedBy: "owner")
     }
 
     /// Writes down how the start went. Also called at the next start of Jarvis, for the step that
-    /// was running when the last one ended.
-    func runnerStarted(_ start: RunnerStart?) {
+    /// was running when the last one ended. The runner corrects it when it says that it was the
+    /// one that brought Jarvis to the front (`runnerSays`).
+    func runnerStarted(openedBy who: PhoneTestWord) {
         let id = PhoneTestStepID.runnerStart
         let waited = record?[id]?.startedAt.map { ports.clock.date().timeIntervalSince($0) } ?? 0
-        var readings = [PhoneTestReading("opened_by", start == nil ? "owner" : "runner"), PhoneTestReading("waited_s", waited)]
-        if let start {
-            if start.processMs > 0 { readings.append(PhoneTestReading("runner_ready_s", Double(start.readyMs - start.processMs) / 1_000)) }
-            readings.append(PhoneTestReading("jarvis_open_s", Double(now() &- min(now(), start.openedMs)) / 1_000))
-        }
         // All of it in one save: a start that was written down half would look like another one.
         change { record in
             record.change(id) { step in
-                for reading in readings { step.readings.keep(reading) }
+                step.readings.keep(PhoneTestReading("opened_by", who))
+                step.readings.keep(PhoneTestReading("waited_s", waited))
                 step.state = .done
                 step.seconds = PhoneTestValue.rounded(waited)
             }
@@ -146,10 +184,27 @@ extension PhoneTest {
         save()
     }
 
+    /// The runner's own times belong to the step in which it was started.
+    private func runnerSays(_ facts: RunnerFacts) {
+        let id = PhoneTestStepID.runnerStart
+        guard let step = record?[id], step.state == .done, let asked = step.startedAt else { return }
+        var readings: [PhoneTestReading] = []
+        if let started = facts.startedMs {
+            readings.append(PhoneTestReading("runner_ready_s", Double(facts.begunMs - min(started, facts.begunMs)) / 1_000))
+        }
+        if let opened = facts.openedMs {
+            readings.append(PhoneTestReading("jarvis_open_s", Double(opened - min(facts.begunMs, opened)) / 1_000))
+            readings.append(PhoneTestReading("afresh", facts.openedAfresh))
+            if ports.clock.date().addingTimeInterval(-seconds(since: opened)) > asked { readings.append(PhoneTestReading("opened_by", "runner")) }
+        }
+        keep(readings, in: id)
+    }
+
+    /// The sound is on since the test began; here is written down whether that worked.
     private func sound() async throws {
         try await bringJarvis()
-        let answer = try await ports.sound.start()
-        keep(PhoneTestReading("plays", answer.isPlaying), PhoneTestReading("code", answer.code))
+        let plays = try await wait(.seconds(5)) { await self.ports.sound.isPlaying() }
+        keep(PhoneTestReading("plays", plays), PhoneTestReading("code", plays ? 0 : await ports.sound.errorCode()))
     }
 
     private func runnerLink() async throws {
@@ -166,9 +221,12 @@ extension PhoneTest {
         )
         // Something of iOS over Jarvis: its question about the local network would show here.
         let look = try await runner.look()
+        if let facts = look.facts { runnerSays(facts) }
         keep(
             PhoneTestReading("question_up", look.place == .question),
-            PhoneTestReading("lock", word(try await runner.lockState()))
+            PhoneTestReading("lock", word(try await runner.lockState())),
+            // iOS may tell apps that a screen that is being read is being recorded.
+            PhoneTestReading("captured", ports.screen.isCaptured)
         )
     }
 
@@ -191,14 +249,10 @@ extension PhoneTest {
         for row in [0.2, 0.5, 0.8] {
             for column in [0.15, 0.5, 0.85] {
                 let x = (screen.width * column).rounded(), y = (screen.height * row).rounded()
-                pad.show(.mark(x: x, y: y))
-                try await pause(.milliseconds(300))
-                let sent = now()
-                guard case .done = try await runner.touchJarvis(x: x, y: y) else { continue }
-                guard try await wait(.seconds(3), until: { !self.pad.touches.isEmpty }), let touch = pad.touches.first else { continue }
+                guard let touch = try await touchMark(x: x, y: y) else { continue }
                 landed += 1
                 off.append(((touch.x - x) * (touch.x - x) + (touch.y - y) * (touch.y - y)).squareRoot())
-                took.append(Double(touch.atMs &- min(touch.atMs, sent)))
+                took.append(touch.afterMs)
             }
         }
         keep(
@@ -206,6 +260,29 @@ extension PhoneTest {
             PhoneTestReading("off_max", off.max() ?? .nan), PhoneTestReading("off", median(off) ?? .nan),
             PhoneTestReading("took_ms", median(took) ?? .nan), PhoneTestReading("took_max_ms", took.max() ?? .nan)
         )
+        // The test framework likes to wait until nothing moves any more: does it, before a touch?
+        var moving: [Double] = []
+        for _ in 0..<2 {
+            if let touch = try await touchMark(x: (screen.width / 2).rounded(), y: (screen.height / 2).rounded(), moving: true) {
+                moving.append(touch.afterMs)
+            }
+        }
+        keep(PhoneTestReading("moving_sent", 2), PhoneTestReading("moving_ms", moving))
+    }
+
+    /// Shows a mark on Jarvis's page and has it touched: where the touch came, and how long after
+    /// it was asked for; `nil` when none came.
+    private func touchMark(x: Double, y: Double, moving: Bool = false) async throws -> (x: Double, y: Double, afterMs: Double)? {
+        pad.show(.mark(x: x, y: y, moving: moving))
+        try await pause(.milliseconds(300))
+        let sent = now()
+        do {
+            guard case .done = try await runner.touchJarvis(x: x, y: y) else { return nil }
+        } catch PhoneTestProblem.tookTooLong {
+            return nil
+        }
+        guard try await wait(.seconds(3), until: { !self.pad.touches.isEmpty }), let touch = pad.touches.first else { return nil }
+        return (touch.x, touch.y, Double(touch.atMs &- min(touch.atMs, sent)))
     }
 
     private func typing() async throws {
@@ -217,7 +294,7 @@ extension PhoneTest {
         guard case .done = try await runner.touchJarvis(x: middle.x, y: middle.y),
               try await wait(.seconds(5), until: { self.pad.isFocused }) else { throw PhoneTestProblem.notThere }
         var missing: [Double] = [], extra: [Double] = [], took: [Double] = []
-        for _ in 0..<3 {
+        for _ in 0..<times.counts.sentences {
             pad.empty()
             took.append(try await runner.typeInJarvis())
             // What is still on its way gets two seconds.
@@ -236,7 +313,7 @@ extension PhoneTest {
 
     private func settings() async throws {
         keep(PhoneTestReading("open_ms", try await show(.settings)))
-        let last = try await read(5) { $0.place == .settings }
+        let last = try await read { $0.place == .settings }
         keep(PhoneTestReading("search_field", last.hasSearchField))
         guard last.hasSearchField else { return }
         // Into the search field and out of it again. Nothing is chosen.
@@ -268,10 +345,22 @@ extension PhoneTest {
             keep(PhoneTestReading("activity", error == .notAllowed ? "not_allowed" : error == .notInThisBuild ? "not_in_this_build" : "failed"))
         }
         keep(PhoneTestReading("open_ms", try await show(.home)))
-        _ = try await read(5) { $0.place == .home }
-        guard hasActivity else { return }
+        _ = try await read { $0.place == .home }
+        if hasActivity { try await watchActivity() }
+        // Home is Jarvis's way out of any app: does it come every time?
+        var came = 0
+        for _ in 0..<times.counts.homes {
+            _ = try await show(.settings)
+            _ = try await show(.home)
+            if try await wait(.seconds(3), until: { try await self.runner.look().place == .home }) { came += 1 }
+        }
+        keep(PhoneTestReading("home_pressed", times.counts.homes), PhoneTestReading("home_came", came))
+    }
+
+    /// Changes the number in the Live Activity from behind the Home Screen and looks for it there.
+    private func watchActivity() async throws {
         var seen: [Double] = []
-        let updates = 6
+        let updates = times.counts.updates
         for number in 1...updates {
             let sent = now()
             await ports.activity.update(number: number)
@@ -298,18 +387,19 @@ extension PhoneTest {
         }
         keep(PhoneTestReading("named_by", (named ?? .unknown).word), PhoneTestReading("page_seen", there))
         guard there else { throw PhoneTestProblem.notThere }
-        _ = try await read(5) { $0.place == .page }
+        _ = try await read { $0.place == .page }
     }
 
-    /// Reads the screen `times` times and writes down how long it took and how big it is.
-    private func read(_ times: Int, where holds: (PhoneTestRunner.Look) -> Bool) async throws -> PhoneTestRunner.Look {
+    /// Reads the screen several times and writes down how long it took and how big it is.
+    private func read(where holds: (PhoneTestRunner.Look) -> Bool) async throws -> PhoneTestRunner.Look {
         var took: [Double] = []
-        var last: PhoneTestRunner.Look?
-        for _ in 0..<times {
+        var first: PhoneTestRunner.Look?, last: PhoneTestRunner.Look?
+        for _ in 0..<times.counts.reads {
             let look = try await runner.look()
             // The first look after opening an app may still show the one before.
             if holds(look) {
                 took.append(look.milliseconds)
+                first = first ?? look
                 last = look
             }
             try await pause(.milliseconds(500))
@@ -319,6 +409,10 @@ extension PhoneTest {
             PhoneTestReading("read_ms", took), PhoneTestReading("elements", last.elements), PhoneTestReading("depth", last.depth),
             PhoneTestReading("characters", last.characters), PhoneTestReading("cut", last.isCut)
         )
+        // What a read costs the runner: iOS limits its processor time like Jarvis's.
+        if took.count > 1, let before = first?.facts?.processorMs, let after = last.facts?.processorMs, after >= before {
+            keep(PhoneTestReading("runner_busy_ms", Double(after - before) / Double(took.count - 1)))
+        }
         return last
     }
 
@@ -339,20 +433,31 @@ extension PhoneTest {
     }
 
     private func thereAndBack() async throws {
+        try await bringJarvis()
+        // On the screen of every iPhone, and nowhere near an edge.
+        let x = 160.0, y = 300.0
+        pad.show(.mark(x: x, y: y))
         _ = try await show(.settings)
-        var there: [Double] = [], back: [Double] = []
-        for _ in 0..<3 {
+        var there: [Double] = [], back: [Double] = [], landed = 0
+        for _ in 0..<times.counts.visits {
+            pad.forgetTouches()
             var began = now()
             _ = try await runner.openJarvis()
-            guard try await wait(.seconds(10), until: { self.ports.screen.isInFront }) else { throw PhoneTestProblem.tookTooLong }
-            there.append(seconds(since: began) * 1_000)
+            // At once: does an app that has only just come to the front lose the first touch?
+            let touched = try? await runner.touchJarvis(x: x, y: y)
+            guard try await wait(.seconds(10), until: { self.isInFront }) else { throw PhoneTestProblem.tookTooLong }
+            there.append(Double(sceneSinceMs &- min(sceneSinceMs, began)))
+            if case .done? = touched, try await wait(.seconds(1), until: { !self.pad.touches.isEmpty }) { landed += 1 }
             try await pause(.milliseconds(500))
             began = now()
             _ = try await show(.settings)
             back.append(seconds(since: began) * 1_000)
             try await pause(.milliseconds(500))
         }
-        keep(PhoneTestReading("to_jarvis_ms", there), PhoneTestReading("back_ms", back))
+        keep(
+            PhoneTestReading("to_jarvis_ms", there), PhoneTestReading("back_ms", back),
+            PhoneTestReading("first_taps", times.counts.visits), PhoneTestReading("first_taps_landed", landed)
+        )
     }
 
     private func dark() async throws {
@@ -417,7 +522,7 @@ extension PhoneTest {
     // MARK: - Behind another app, alone
 
     private func appleBehind() async throws {
-        let (state, _) = try await ports.appleModel.state()
+        let state = await ports.appleModel.state().word
         guard state == "available" else { throw PhoneTestProblem.notNeeded }
         try await goBehind()
         var answered = 0, took: [Double] = [], stoppedBy: PhoneTestWord = "nothing"
@@ -440,33 +545,31 @@ extension PhoneTest {
         )
     }
 
+    /// The session is taken away as by a phone call. How soon does Jarvis have it back, by itself
+    /// and from behind another app?
     private func soundAgain() async throws {
-        guard ports.sound.isPlaying else { throw PhoneTestProblem.notThere }
+        guard await ports.sound.isPlaying() else { throw PhoneTestProblem.notThere }
         try await goBehind()
-        await ports.sound.stop()
-        try await pause(.seconds(1))
-        var answer = try await ports.sound.start()
-        keep(PhoneTestReading("after_1s", answer.isPlaying), PhoneTestReading("code_1s", answer.code))
-        if !answer.isPlaying {
-            try await pause(.seconds(4))
-            answer = try await ports.sound.start()
-            keep(PhoneTestReading("after_5s", answer.isPlaying), PhoneTestReading("code_5s", answer.code))
-        }
-        if !answer.isPlaying {
-            // From the front it always works, and the test needs it for what follows.
+        let began = now()
+        await ports.sound.interrupt()
+        // Without the sound iOS lets Jarvis run for about half a minute.
+        let back = try await wait(.seconds(20), every: .milliseconds(250)) { await self.ports.sound.isPlaying() }
+        keep(PhoneTestReading("plays_again", back), PhoneTestReading("back_after_s", back ? seconds(since: began) : .nan))
+        if !back {
+            keep(PhoneTestReading("code", await ports.sound.errorCode()))
+            // In front it always works, and what follows needs it.
             try await bringJarvis()
-            _ = try await ports.sound.start()
         }
     }
 
     /// Two threads, a quarter of the time: 30 processor seconds in every 60.
     private func work() async throws {
         try await goBehind()
-        let load = ports.load
         let threads = 2
         let turn = times.workTurn
         let piece = Duration.milliseconds(Int(turn.inSeconds * Self.safeProcessorSeconds / 60 / Double(threads) * 1_000))
-        try await load.prepare(threads: threads)
+        try await calmDown(before: 10)
+        let load = try await load(threads: threads)
         keep(PhoneTestReading("works_with", load.kind), PhoneTestReading("battery_before", ports.screen.battery ?? .nan),
              PhoneTestReading("charging", ports.screen.isCharging))
         let began = now()
@@ -521,44 +624,55 @@ extension PhoneTest {
 
     // MARK: - Ticked by the owner
 
-    private func limitOne() async throws {
+    private func limitAfterTwo(for duration: Duration, newThreadEvery: Duration? = nil) async throws {
         // Ended already with two threads: iOS counts all of them together, and there is nothing
         // left to find out.
         if record?[.limitTwo]?.ending?.cause == .processor { throw PhoneTestProblem.notNeeded }
-        try await limit(threads: 1, share: 1, for: times.limitOne)
+        try await limit(threads: 1, share: 1, for: duration, newThreadEvery: newThreadEvery)
     }
 
-    /// Computes until the time is over or iOS ends Jarvis.
-    private func limit(threads: Int, share: Double, for duration: Duration) async throws {
+    /// Computes until the time is over or iOS ends Jarvis, on the same threads from beginning to
+    /// end, or on a new one every so often: iOS seems to count each thread by itself.
+    private func limit(threads: Int, share: Double, for duration: Duration, newThreadEvery: Duration? = nil) async throws {
         try await goBehind()
         // The minute before must not count.
         try await calmDown(before: Self.safeProcessorSeconds - 3)
+        await ports.fixedLoad.finish()
         keep(
             PhoneTestReading("threads", threads), PhoneTestReading("share", share), PhoneTestReading("charging", ports.screen.isCharging),
-            PhoneTestReading("sound", ports.sound.isPlaying)
+            PhoneTestReading("sound", await ports.sound.isPlaying()),
+            // When iOS ends Jarvis, the record says how long the step ran: this much of it was the
+            // waiting before.
+            PhoneTestReading("began_after_s", record?.running?.startedAt.map { ports.clock.date().timeIntervalSince($0) } ?? .nan)
         )
         let turn = Duration.seconds(1)
         let began = now()
+        var threadBegan = began
         while now() &- began < duration.wholeMilliseconds {
             let turnBegan = now()
-            // The touch that keeps the iPhone awake must not make a pause.
-            async let touched: Awake? = keepAwake()
+            if let newThreadEvery, turnBegan &- threadBegan >= newThreadEvery.wholeMilliseconds {
+                await ports.fixedLoad.finish()
+                threadBegan = turnBegan
+            }
             _ = try await ports.fixedLoad.work(threads: threads, for: .milliseconds(Int(turn.inSeconds * share * 1_000)))
-            _ = await touched
+            // About a second in every twenty: too short a pause to matter for the limit.
+            await keepAwake()
             let spent = Duration.milliseconds(Int64(clamping: now() &- turnBegan))
             if spent < turn { try await pause(turn - spent) }
         }
         keep(PhoneTestReading("survived", true), PhoneTestReading("highest_60", pulse.totals.highest60))
+        await ports.fixedLoad.finish()
         try await calmDown(before: Self.safeProcessorSeconds - 3)
     }
 
     private func runnerBusy() async throws {
         try await goBehind()
         let began = now()
-        var reads = 0, ended = false
+        var reads = 0, ended = false, first: RunnerFacts?, last: RunnerFacts?
         while now() &- began < times.runnerBusy.wholeMilliseconds, !ended {
             do {
-                _ = try await runner.look()
+                last = try await runner.look().facts ?? last
+                first = first ?? last
                 reads += 1
             } catch PhoneTestProblem.noRunner {
                 ended = true
@@ -569,12 +683,15 @@ extension PhoneTest {
         let lasted = seconds(since: began)
         // It may only have lost the connection.
         if ended { ended = try await !wait(.seconds(15), every: .seconds(3)) { await self.runner.answers() != nil } }
-        keep(PhoneTestReading("reads", reads), PhoneTestReading("lasted_s", lasted), PhoneTestReading("ended", ended))
+        // Seconds of a processor per second: 0.8 is where iOS's limit lies.
+        let share = lasted > 0 ? Double((last?.processorMs ?? 0) - min(first?.processorMs ?? 0, last?.processorMs ?? 0)) / 1_000 / lasted : .nan
+        keep(
+            PhoneTestReading("reads", reads), PhoneTestReading("lasted_s", lasted), PhoneTestReading("share", first == nil ? .nan : share),
+            PhoneTestReading("ended", ended)
+        )
     }
 
     private func night() async throws {
-        // Nobody wants a notification at three in the morning; the pulse says when Jarvis ended.
-        staysSilent = true
         if await runner.answers() != nil { _ = try? await show(.home) }
         let began = now()
         let gapsBefore = pulse.totals.gaps
@@ -594,7 +711,7 @@ extension PhoneTest {
                 PhoneTestReading("gaps", pulse.totals.gaps - gapsBefore), PhoneTestReading("battery_after", ports.screen.battery ?? .nan)
             )
             // The owner has opened Jarvis: the night is over.
-            if ports.screen.isInFront, ports.screen.isUnlocked { break }
+            if isInFront, ports.screen.isUnlocked { break }
         }
     }
 
@@ -603,11 +720,13 @@ extension PhoneTest {
     /// Jarvis comes to the front: the runner brings it there, else the owner has to.
     func bringJarvis() async throws {
         behind = nil
-        if ports.screen.isInFront { return }
-        if (try? await runner.openJarvis()) != nil, try await wait(.seconds(10), until: { self.ports.screen.isInFront }) { return }
+        // On its way: it has just been opened, or iOS has something over it for a moment.
+        if scene == .covered { _ = try await wait(.seconds(5)) { self.isInFront } }
+        if isInFront { return }
+        if (try? await runner.openJarvis()) != nil, try await wait(.seconds(10), until: { self.isInFront }) { return }
         await ports.notices.call(.openJarvis)
         // Nothing can go on without it, so this waits as long as it takes.
-        try await ask(.openJarvis, limit: .seconds(24 * 60 * 60)) { self.ports.screen.isInFront }
+        try await ask(.openJarvis, limit: .seconds(24 * 60 * 60)) { self.isInFront }
     }
 
     /// Another app comes to the front; returns how long that took, in milliseconds.
@@ -621,21 +740,28 @@ extension PhoneTest {
         }
         behind = app
         lastTouchMs = now()
-        guard try await wait(.seconds(10), until: { !self.ports.screen.isInFront }) else { throw PhoneTestProblem.notThere }
+        guard try await wait(.seconds(10), until: { self.scene == .background }) else { throw PhoneTestProblem.notThere }
         return seconds(since: began) * 1_000
     }
 
     /// For the steps that need another app in front, whichever it is: the test's own page, where
     /// a touch does nothing. Without a runner the owner goes to the Home Screen, once.
     private func goBehind() async throws {
-        if behind == .page, !ports.screen.isInFront { return }
+        if behind == .page, scene == .background { return }
         if await runnerAnswers() {
             _ = try await show(.page)
             return
         }
         behind = nil
-        if !ports.screen.isInFront { return }
-        try await ask(.goHome, limit: times.waitForRunner) { !self.ports.screen.isInFront }
+        if scene == .background { return }
+        // Asked once: an owner who left it out is not asked again at the next step.
+        if staysInFront { throw PhoneTestProblem.leftOut }
+        do {
+            try await ask(.goHome, limit: times.waitForRunner) { self.scene == .background }
+        } catch {
+            staysInFront = true
+            throw error
+        }
     }
 
     func needRunner() async throws {
@@ -683,7 +809,7 @@ extension PhoneTest {
     @discardableResult
     private func keepAwake() async -> Awake? {
         guard let behind else { return nil }
-        if ports.screen.isInFront {
+        if isInFront {
             let since = inFrontSinceMs ?? now()
             inFrontSinceMs = since
             if now() &- since >= 15_000 {

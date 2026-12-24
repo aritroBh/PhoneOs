@@ -20,24 +20,30 @@ public struct PhoneTestSystemClock: PhoneTestClock {
     public func sleep(for duration: Duration) async throws { try await Task.sleep(for: duration) }
 }
 
-/// Facts that do not change while the test runs.
+/// Facts about this iPhone and this installation.
 @MainActor
 public protocol PhoneTestFacts: AnyObject {
-    /// Model, versions, how the app was signed, battery.
+    /// Model, versions, how the app was signed.
     func installation() async -> [PhoneTestReading]
     /// The instructions of the chip, and what the engine says it was built with.
     func chip() -> [PhoneTestReading]
-    /// The entitlement for more memory is in the signature; `nil` when it cannot be read.
-    func hasMemoryEntitlement() -> Bool?
+    /// The most memory iOS gives an app on this iPhone, without and with Apple's entitlement, and
+    /// whether this installation was signed with it.
+    func memoryLimits() -> [PhoneTestReading]
+    /// The share of a processor a busy thread gets in `duration` after iOS was asked to hold it to
+    /// one half; `nil` when iOS does not take that.
+    func heldShare(for duration: Duration) async -> Double?
 }
 
-/// The screen, the battery, and whether Jarvis is in front.
+/// The screen, the battery, and where Jarvis is.
 @MainActor
 public protocol PhoneTestScreen: AnyObject {
-    /// Jarvis is the app in front and can be touched.
-    var isInFront: Bool { get }
+    /// Where Jarvis is when the test begins or goes on; from then on `PhoneTest.moved(to:)` says it.
+    var scene: AppScene { get }
     /// The iPhone is unlocked, as far as Jarvis itself can tell (its files are readable).
     var isUnlocked: Bool { get }
+    /// iOS tells Jarvis that the screen is being recorded or mirrored.
+    var isCaptured: Bool { get }
     /// 0 to 1.
     var brightness: Double { get set }
     /// The iPhone does not lock itself while Jarvis is in front.
@@ -47,38 +53,11 @@ public protocol PhoneTestScreen: AnyObject {
     var isCharging: Bool { get }
 }
 
-/// The silent sound that keeps Jarvis running behind another app.
-@MainActor
-public protocol PhoneTestSound: AnyObject {
-    /// Starts it; `ok`, or a word for the error with its number in `code`.
-    func start() async throws(PhoneTestProblem) -> PhoneTestSoundAnswer
-    /// Stops it, and asks iOS for the seconds it gives an app to finish something, so that
-    /// Jarvis is still there to start it again.
-    func stop() async
-    var isPlaying: Bool { get }
-}
-
-public struct PhoneTestSoundAnswer: Sendable, Equatable {
-    public var isPlaying: Bool
-    /// The error's number, 0 when there is none.
-    public var code: Int
-
-    public init(isPlaying: Bool, code: Int = 0) {
-        self.isPlaying = isPlaying
-        self.code = code
-    }
-}
-
 /// Notifications of the test. None of them says anything about a task.
 @MainActor
 public protocol PhoneTestNotices: AnyObject {
-    /// iOS's own question, when it was never asked; whether notifications are allowed.
-    func ask() async -> Bool
-    /// Shows "the phone test has stopped" by itself after `delay`, whatever happens to Jarvis
-    /// until then; each call replaces the one before.
-    func warn(after delay: Duration) async
-    /// Takes the warning back.
-    func cancelWarning() async
+    /// iOS's own question whether Jarvis may post any, when it was never asked.
+    func ask() async
     /// A banner now, while another app is in front (step `banner`).
     func showBanner() async throws(PhoneTestProblem)
     func removeBanner() async
@@ -90,7 +69,7 @@ public enum PhoneTestCall: Sendable, Equatable, CaseIterable {
     case openJarvis
     case done
 
-    public var title: String { "Phone test" }
+    public static let title = "Phone test"
 
     public var text: String {
         switch self {
@@ -98,9 +77,6 @@ public enum PhoneTestCall: Sendable, Equatable, CaseIterable {
         case .done: "The test is done. The report is in Jarvis."
         }
     }
-
-    /// The text of the warning that comes by itself.
-    public static let stopped = "The test has stopped. Open Jarvis: it goes on by itself."
 }
 
 /// A Live Activity that shows a number.
@@ -115,8 +91,8 @@ public protocol PhoneTestActivity: AnyObject {
 /// Apple's own model.
 @MainActor
 public protocol PhoneTestAppleModel: AnyObject {
-    /// `available`, or a word for the reason why not, and its window in tokens.
-    func state() async throws(PhoneTestProblem) -> (word: PhoneTestWord, contextTokens: Int?)
+    /// `available`, or a word for the reason why not, and the tokens the core would plan with.
+    func state() async -> (word: PhoneTestWord, plannedTokens: Int?)
     /// One small request: `answered`, or a word for the error.
     func ask() async -> PhoneTestWord
 }
@@ -136,7 +112,7 @@ public protocol PhoneTestLoad: Sendable {
     func prepare(threads: Int) async throws
     /// Works without a pause on `threads` threads for about `duration`.
     func work(threads: Int, for duration: Duration) async throws -> PhoneTestWork
-    /// Gives back what `prepare` took.
+    /// Gives back what `prepare` took, and the threads that worked: the next work gets new ones.
     func finish() async
 }
 
@@ -177,18 +153,20 @@ public struct PhoneTestPorts {
     public var activity: any PhoneTestActivity
     public var appleModel: any PhoneTestAppleModel
     public var exits: any PhoneTestExits
-    /// The installed model when there is one the engine runs, else the fixed load.
-    public var load: any PhoneTestLoad
-    /// The fixed load: the limit steps need work whose length is known.
+    /// The model tasks run on, when there is one in this build and on this iPhone. The same object
+    /// as long as it is the same model: it stays open from one step to the next.
+    public var model: @MainActor () async -> (any PhoneTestLoad)?
+    /// Work of a known length, for the limit steps and where there is no model.
     public var fixedLoad: any PhoneTestLoad
     /// Serves the empty page for Safari on this iPhone and returns its address.
-    public var page: () throws -> URL
+    public var page: @MainActor () throws -> URL
 
     public init(
         clock: any PhoneTestClock = PhoneTestSystemClock(), meters: PhoneTestMeters, facts: any PhoneTestFacts,
         screen: any PhoneTestScreen, runner: PhoneTestRunner, sound: any PhoneTestSound, notices: any PhoneTestNotices,
         activity: any PhoneTestActivity, appleModel: any PhoneTestAppleModel, exits: any PhoneTestExits,
-        load: any PhoneTestLoad, fixedLoad: any PhoneTestLoad = PhoneTestFixedLoad(), page: @escaping () throws -> URL
+        model: @escaping @MainActor () async -> (any PhoneTestLoad)?, fixedLoad: any PhoneTestLoad = PhoneTestFixedLoad(),
+        page: @escaping @MainActor () throws -> URL
     ) {
         self.clock = clock
         self.meters = meters
@@ -200,7 +178,7 @@ public struct PhoneTestPorts {
         self.activity = activity
         self.appleModel = appleModel
         self.exits = exits
-        self.load = load
+        self.model = model
         self.fixedLoad = fixedLoad
         self.page = page
     }

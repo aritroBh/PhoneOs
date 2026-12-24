@@ -61,6 +61,14 @@ struct ControlView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.activity")
+                        RowDivider()
+                        NavigationLink {
+                            PhoneTestView()
+                        } label: {
+                            NavRow(icon: .phoneTest, title: "Phone test", detail: "What this iPhone can do")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.phoneTest")
                         if model.launch.showsPlayground {
                             // The Playground tab takes the Workflows slot in QA builds.
                             RowDivider()

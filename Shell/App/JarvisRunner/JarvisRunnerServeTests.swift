@@ -69,7 +69,8 @@ final class JarvisRunnerServeTests: XCTestCase {
             onEvent: { event in
                 // Kinds and reasons only: never the key, a tree, typed text or a URL.
                 NSLog("JarvisRunner: %@", String(describing: event))
-            }
+            },
+            startedMs: ProcessorTime.processStartedMs()
         )
         screen.openJarvis = { Task { await host.openJarvis() } }
 

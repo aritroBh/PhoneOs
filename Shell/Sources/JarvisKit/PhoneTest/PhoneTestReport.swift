@@ -38,7 +38,7 @@ public enum PhoneTestReport {
         if let model = version("model") { parts.append(model) }
         if let system = version("ios") { parts.append("iOS \(system)") }
         if let app = version("jarvis") { parts.append("Jarvis \(app)") }
-        parts.append(stamp(record.startedAt))
+        parts.append(stamp(record.startedAt, " ") + " UTC")
         let end = record.finishedAt ?? record.steps.compactMap(\.startedAt).max() ?? record.startedAt
         parts.append("\(Int((max(0, end.timeIntervalSince(record.startedAt)) / 60).rounded())) minutes")
         return parts.joined(separator: ", ")
@@ -86,13 +86,13 @@ public enum PhoneTestReport {
         return String(rounded)
     }
 
-    private static func stamp(_ date: Date) -> String {
-        // The iPhone's own time zone would say where the owner is.
+    /// In world time: the iPhone's own time zone would say where the owner is.
+    private static func stamp(_ date: Date, _ between: String) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? calendar.timeZone
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         func two(_ n: Int?) -> String { (n ?? 0) < 10 ? "0\(n ?? 0)" : "\(n ?? 0)" }
-        return "\(c.year ?? 0)-\(two(c.month))-\(two(c.day)) \(two(c.hour)):\(two(c.minute)) UTC"
+        return "\(c.year ?? 0)-\(two(c.month))-\(two(c.day))\(between)\(two(c.hour)):\(two(c.minute))"
     }
 
     /// What is counted over all steps and all starts of Jarvis.
@@ -154,6 +154,8 @@ public enum PhoneTestReport {
         }
     }
 
+    /// No value holds a space or a quotation mark, so the reader can mend what a mail program does
+    /// to long lines.
     private static func machineLines(_ record: PhoneTestRecord, _ pulse: PhoneTestBeat?) -> [String] {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -162,7 +164,7 @@ public enum PhoneTestReport {
             (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         }
         var lines = [line(Head(
-            started: stamp(record.startedAt), finished: record.finishedAt != nil, quick: record.quick, ticked: record.ticked,
+            started: stamp(record.startedAt, "T") + "Z", finished: record.finishedAt != nil, quick: record.quick, ticked: record.ticked,
             totals: Values(readings: summary(record, pulse))
         ))]
         for step in record.steps {

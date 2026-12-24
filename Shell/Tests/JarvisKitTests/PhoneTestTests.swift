@@ -23,22 +23,35 @@ struct PhoneTestTests {
         #expect(record.steps.map(\.id) == PhoneTestStepID.allCases.filter { !$0.isTicked })
         for step in record.steps { #expect(step.state == .done, "\(step.id): \(step.state) \(String(describing: step.problem)) \(step.readings)") }
         #expect(phone.ownerActs == 2, "start the runner, lock once")
-        #expect(record.launches == 2, "the runner opened Jarvis afresh")
+        #expect(record.launches == 2, "the runner started Jarvis again to give it the key")
         let minutes = Double(phone.gauges.nowMs - began) / 60_000
         #expect((10...20).contains(minutes), "\(minutes) minutes")
-        #expect(phone.warnings == 0, "Jarvis never fell silent")
+        #expect(phone.life?.holdsSound == false, "the sound is given back")
         #expect(phone.brightness == 0.6, "the brightness is back")
         #expect(phone.settingsText.isEmpty, "the search field of Settings is as empty as before")
 
         #expect(readings(record, .runnerStart).word("opened_by") == "runner")
         #expect(readings(record, .runnerStart).number("runner_ready_s") == 4.5)
+        #expect(readings(record, .runnerStart).number("jarvis_open_s") == 1.5)
+        #expect(readings(record, .runnerStart).flag("afresh") == true)
+        #expect(readings(record, .chip).number("held_share") == 0.51)
+        #expect(readings(record, .chip).word("limit_percent") == "none", "in front there is no limit")
+        #expect(readings(record, .speedBehind).number("limit_percent") == 80 && readings(record, .speedBehind).number("limit_over_s") == 60)
+        #expect(readings(record, .speedBehind).number("limit_mb") == 3_400)
+        #expect(readings(record, .speedBehind).word("works_with") == "fixed_load")
         #expect(readings(record, .taps).number("landed") == 9)
         #expect(readings(record, .taps).number("off_max") == 0)
-        #expect(readings(record, .typing).numbers("missing") == [0, 0, 0])
+        #expect(readings(record, .taps).numbers("moving_ms")?.count == 2)
+        #expect(readings(record, .typing).numbers("missing") == [0, 0, 0, 0, 0])
         #expect(readings(record, .settings).number("missing") == 0)
+        #expect(readings(record, .settings).number("runner_busy_ms") == 150)
         #expect(readings(record, .settings).flag("emptied") == true)
         #expect(readings(record, .settings).numbers("read_ms")?.count == 5)
         #expect(readings(record, .home).number("updates_seen") == 6)
+        #expect(readings(record, .home).number("home_came") == 4)
+        #expect(readings(record, .thereAndBack).numbers("to_jarvis_ms")?.count == 3)
+        #expect(readings(record, .thereAndBack).number("first_taps_landed") == 3)
+        #expect(readings(record, .soundAgain).flag("plays_again") == true)
         #expect(readings(record, .page).word("named_by") == "framework")
         #expect(readings(record, .banner).flag("held_back") == true)
         #expect(readings(record, .lock).flag("goes_on") == true)
@@ -126,11 +139,11 @@ struct PhoneTestTests {
         // the folder is synced.
         let saves = whole.calls.indices.filter { whole.calls[$0] == .write(".record.json.saving") }
         #expect(saves.count > 5, "\(whole.calls)")
-        // Every second one: they are all made the same way, and this is the slowest test here.
-        for (n, save) in saves.enumerated().filter({ $0.offset % 2 == 0 || $0.offset < 6 }) {
+        // Every third one: they are all made the same way, and this is the slowest test here.
+        for (n, save) in saves.enumerated().filter({ $0.offset % 3 == 0 || $0.offset < 5 }) {
             // Each save is cut at another of its four calls; every fifth write in its middle.
             let fault: FaultyFiles.Fault = n % 5 == 4 ? .killHalfway : .kill
-            let at = save + (fault == .kill ? (n / 2 + n) % 4 : 0)
+            let at = save + (fault == .kill ? (n / 3 + n) % 4 : 0)
             let files = FaultyFiles(fault, at: at)
             if life == 1, n == 0 {
                 // The very first save is lost: there is no test to go on with, and nothing ran.
@@ -146,7 +159,7 @@ struct PhoneTestTests {
         }
     }
 
-    @Test("the limit counts all threads together: iOS ends Jarvis in the first step, the second is not needed; per thread: the other way round; no limit: both survive",
+    @Test("the limit counts all threads together: iOS ends Jarvis in the first step, the others are not needed; per thread: only the one that is busy all the time ends it, and new threads do not; no limit: all survive",
           arguments: [PhoneTraits.Limit.together, .perThread, .none])
     func limit(kind: PhoneTraits.Limit) async throws {
         let phone = TestPhone("limit-\(kind)", traits: PhoneTraits(limit: kind))
@@ -155,19 +168,19 @@ struct PhoneTestTests {
         phone.opensAgainAfter = 90
         phone.open().test.start(ticked: ["limit"])
         let record = try await phone.untilDone()
-        let two = try #require(record[.limitTwo]), one = try #require(record[.limitOne])
+        let two = try #require(record[.limitTwo]), new = try #require(record[.limitNew]), one = try #require(record[.limitOne])
         switch kind {
         case .together:
             #expect(two.state == .ended && two.ending?.byPulse == .processor, "\(two)")
             #expect((35...60).contains(two.ending?.afterSeconds ?? 0) || (two.ending?.processor60 ?? 0) >= 40)
-            #expect(one.state == .skipped && one.problem == .notNeeded)
-            #expect(phone.warnings == 1, "the owner was called back by the notification that comes by itself")
+            for step in [new, one] { #expect(step.state == .skipped && step.problem == .notNeeded) }
         case .perThread:
-            #expect(two.state == .done && two.readings.flag("survived") == true, "\(two)")
+            for step in [two, new] { #expect(step.state == .done && step.readings.flag("survived") == true, "\(step)") }
             #expect(one.state == .ended && one.ending?.byPulse == .processor, "\(one)")
         case .none:
-            #expect(two.state == .done && one.state == .done)
+            #expect(two.state == .done && new.state == .done && one.state == .done)
         }
+        #expect(record.runnerMinutes > 10, "the runner was there all the time, also before the end: \(record.runnerMinutes)")
         // Nothing else was ended by it: the other steps keep their pace.
         #expect(record.steps.filter { $0.state == .ended }.count == (kind == .none ? 0 : 1))
     }
@@ -196,6 +209,61 @@ struct PhoneTestTests {
         #expect(ending.counted(in: counts) == nil)
     }
 
+    @Test("a runner that has its key from before brings Jarvis to the front as it is: nothing starts again, and the report says that it was the runner")
+    func runnerBringsJarvis() async throws {
+        let phone = TestPhone("as-it-is", traits: PhoneTraits(start: .bringsJarvis(after: 25)))
+        defer { phone.cleanUp() }
+        phone.open().test.start(ticked: [], quick: true)
+        let record = try await phone.untilDone()
+        #expect(record.launches == 1 && phone.lives == 1)
+        #expect(record[.runnerStart]?.state == .done)
+        #expect(readings(record, .runnerStart).word("opened_by") == "runner")
+        #expect(readings(record, .runnerStart).flag("afresh") == false)
+        #expect(record[.runnerLink]?.state == .done)
+    }
+
+    @Test("the installed model does the work when it can be opened; when it does not fit, the fixed load does, and the report says why")
+    func models() async throws {
+        for model in [PhoneTraits.Model.works, .doesNotFit] {
+            let phone = TestPhone("model-\(model)", traits: PhoneTraits(model: model))
+            defer { phone.cleanUp() }
+            phone.open().test.start(ticked: [], quick: true)
+            let record = try await phone.untilDone()
+            for id in [PhoneTestStepID.speedFront, .speedBehind, .work] {
+                #expect(readings(record, id).word("works_with") == (model == .works ? "model" : "fixed_load"), "\(id)")
+                #expect(record[id]?.state == .done, "\(id)")
+            }
+            #expect(readings(record, .speedFront).word("model") == (model == .works ? nil : "too_little_memory"))
+        }
+    }
+
+    @Test("something of iOS's covers Jarvis for a while: the step in which it came says so")
+    func covered() async throws {
+        let phone = TestPhone("covered")
+        defer { phone.cleanUp() }
+        phone.atStep = { [unowned phone] in
+            if $0 == .settings { phone.life?.test.stop() }
+            guard $0 == .taps else { return }
+            phone.at(0.5) { phone.isCovered = true }
+            phone.at(3.5) { phone.isCovered = false }
+        }
+        phone.open().test.start(ticked: [])
+        let record = try await phone.untilDone()
+        #expect((3...3.5).contains(readings(record, .taps).number("covered_s") ?? 0))
+        #expect(record.steps.filter { $0.readings.number("covered_s") != nil }.map(\.id) == [.taps])
+    }
+
+    @Test("iOS does not let the sound start again: the report has its error, and the test goes on from the front")
+    func soundStaysAway() async throws {
+        let phone = TestPhone("sound-away", traits: PhoneTraits(soundComesBack: false))
+        defer { phone.cleanUp() }
+        phone.open().test.start(ticked: [], quick: true)
+        let record = try await phone.untilDone()
+        #expect(readings(record, .soundAgain).flag("plays_again") == false)
+        #expect(readings(record, .soundAgain).number("code") == 560_557_684)
+        #expect(record[.work]?.state == .done)
+    }
+
     @Test("without a runner everything else is still measured, and the owner is asked once to go to the Home Screen")
     func withoutRunner() async throws {
         for start in [PhoneTraits.Start.nothingComes, .leftOut] {
@@ -218,6 +286,19 @@ struct PhoneTestTests {
         }
     }
 
+    @Test("an owner who does not go to the Home Screen is asked once: everything behind another app is left out")
+    func staysInFront() async throws {
+        let phone = TestPhone("in-front", traits: PhoneTraits(start: .leftOut, ownerGoesHome: false))
+        defer { phone.cleanUp() }
+        phone.open().test.start(ticked: ["limit"])
+        let record = try await phone.untilDone()
+        #expect(phone.ownerActs == 2, "the runner, the Home Screen")
+        for id in [PhoneTestStepID.speedBehind, .appleBehind, .soundAgain, .work, .limitTwo] {
+            #expect(record[id]?.problem == .leftOut, "\(id): \(String(describing: record[id]))")
+        }
+        #expect(record[.speedFront]?.state == .done)
+    }
+
     @Test("the runner is gone after the lock: the step says so, the rest goes on without it")
     func lockEndsRunner() async throws {
         let phone = TestPhone("lock", traits: PhoneTraits(lockEndsRunner: true))
@@ -232,11 +313,12 @@ struct PhoneTestTests {
 
     @Test("what goes wrong is measured, not hidden: lost characters, a touch beside its mark, a Live Activity that stands still, a banner nobody may show")
     func badPhone() async throws {
-        let phone = TestPhone("bad", traits: PhoneTraits(losesEvery: 10, touchIsOff: 7, activityArrives: false, noticesAllowed: false))
+        let phone = TestPhone("bad", traits: PhoneTraits(losesEvery: 10, touchIsOff: 7, activityArrives: false, losesFirstTouch: true, noticesAllowed: false))
         defer { phone.cleanUp() }
         phone.open().test.start(ticked: [])
         let record = try await phone.untilDone()
-        #expect(readings(record, .typing).numbers("missing") == [4, 4, 4])
+        #expect(readings(record, .typing).numbers("missing") == [4, 4, 4, 4, 4])
+        #expect(readings(record, .thereAndBack).number("first_taps_landed") == 0)
         #expect(readings(record, .settings).number("missing") == 4)
         #expect(readings(record, .taps).number("off_max") == 7)
         #expect(readings(record, .home).word("activity") == "not_seen")
@@ -251,6 +333,8 @@ struct PhoneTestTests {
         let record = try await phone.untilDone()
         #expect(readings(record, .runnerBusy).flag("ended") == true)
         #expect(readings(record, .runnerBusy).number("reads") == 60)
+        let share = try #require(readings(record, .runnerBusy).number("share"))
+        #expect(share > 0.3 && share < 0.8, "\(share)")
     }
 
     @Test("a sound that does not hold: iOS stops Jarvis behind the other app, the pulse shows how long, and after the second time the owner is not called again")
@@ -291,7 +375,7 @@ struct PhoneTestTests {
         #expect(record[.home]?.problem == .stopped)
         #expect(record[.work]?.problem == .stopped)
         #expect(phone.store.report()?.contains("left out, the test was stopped before") == true)
-        #expect(phone.warningAtMs == nil, "no warning comes after the end")
+        #expect(phone.life?.holdsSound == false, "the sound is given back")
         #expect(phone.life?.test.refusal == nil)
     }
 

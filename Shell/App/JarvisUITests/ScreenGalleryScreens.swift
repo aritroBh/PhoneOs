@@ -82,6 +82,14 @@ enum GalleryScreens {
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
     ]
 
+    /// Playground: the short test over simulated parts, and there is no runner.
+    static let phoneTest: [GalleryScreen] = [
+        .start("phone-test", pages: true, .tab("Control"), .tap("control.phoneTest"), .wait("phoneTest.title")),
+        .then("phone-test-runner", pages: true, .tap("phoneTest.start"), .waitText("phoneTest.instruction.title", contains: "runner")),
+        .then("phone-test-home-screen", .tap("phoneTest.leaveOut"), .waitText("phoneTest.instruction.title", contains: "Home Screen")),
+        .then("phone-test-done", pages: true, .tap("phoneTest.leaveOut"), .wait("phoneTest.done.title")),
+    ]
+
     private static let model = "test-model-one"
 
     static let models: [GalleryScreen] = [
@@ -123,6 +131,6 @@ enum GalleryScreens {
     ]
 
     /// Every list, in the order of the contact sheet.
-    static let all: [GalleryScreen] = ask + run + questions + skills + workflows + workflowEditor + apps + control + models + remote + controller
+    static let all: [GalleryScreen] = ask + run + questions + skills + workflows + workflowEditor + apps + control + phoneTest + models + remote + controller
         + activityAndAway
 }

@@ -52,7 +52,8 @@ struct PhoneTestPartsTests {
         }
         #expect(Set(PhoneTestStepID.choices.flatMap(\.steps)) == Set(PhoneTestStepID.allCases.filter(\.isTicked)), "every risky step can be ticked")
         #expect(PhoneTestStepID.plan(ticked: []).allSatisfy { !$0.isTicked }, "nothing risky runs unasked")
-        #expect(Array(PhoneTestStepID.allCases.suffix(4)) == PhoneTestStepID.allCases.filter(\.isTicked), "the risky ones come last")
+        let ticked = PhoneTestStepID.allCases.filter(\.isTicked)
+        #expect(Array(PhoneTestStepID.allCases.suffix(ticked.count)) == ticked, "the risky ones come last")
 
         // docs/PHONE-TEST.md numbers the questions Q1, Q2, ...
         let table = try String(contentsOf: Self.repository.appendingPathComponent("docs/PHONE-TEST.md"), encoding: .utf8)
@@ -174,14 +175,17 @@ struct PhoneTestPartsTests {
         #expect(counts - counts == PhoneTestExitCounts())
     }
 
-    @Test("what the runner says about its start: three numbers in their order, and nothing else")
-    func runnerStart() {
-        let start = RunnerStart(processMs: 10, readyMs: 20, openedMs: 30)
-        #expect(RunnerStart(environment: start.environment) == start)
-        for text in ["", "1 2", "1 2 3 4", "3 2 1", "1 2 x", "-1 2 3", "1  3", String(repeating: "1", count: 70)] {
-            #expect(RunnerStart(environment: [RunnerStart.environmentVariable: text]) == nil, "\(text)")
-        }
-        #expect(RunnerStart(environment: [:]) == nil)
+    @Test("what the runner says about itself: numbers in their order, and nothing else")
+    func runnerFacts() {
+        for facts in [
+            RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 30, openedAfresh: true, processorMs: 4_500), RunnerFacts(startedMs: nil, begunMs: 20),
+            RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 20),
+        ] { #expect(RunnerFacts(note: facts.note) == facts, "\(facts.note)") }
+        for note in [
+            "", "runner:", "runner: begun=20", "runner: processor=1", "runner: begun=x processor=1", "runner: begun=20 begun=21 processor=1",
+            "runner: started=30 begun=20 processor=1", "runner: begun=20 opened=10 processor=1", "runner: begun=-1 processor=1",
+            "front app: begun=20 processor=1", "runner: begun=20 processor=1 said=Mum=1", "runners: begun=20 processor=1",
+        ] { #expect(RunnerFacts(note: note) == nil, "\(note)") }
     }
 
     // MARK: - The runner that can only do what is harmless
@@ -351,15 +355,200 @@ struct PhoneTestPartsTests {
         let many = try await load.work(threads: 4, for: .milliseconds(20))
         // Each thread does at least one round, whatever the machine is busy with.
         #expect(many.units >= 4 * 64 * 32_768 / 1_000_000)
-        #expect(PhoneTestProcessor.secondsUsed() > 0)
+        #expect(ProcessorTime.used() > 0)
     }
 
-    @Test("a build without the engine cannot open a model, and says so instead of ending")
-    func modelLoad() async {
-        guard !localModelsBuiltIn() else { return }
-        let load = PhoneTestModelLoad(path: "/nonexistent.gguf")
-        await #expect(throws: LocalModelError.self) { try await load.prepare(threads: 2) }
+    /// iOS seems to count the processor time of every thread by itself. A limit step on threads
+    /// that are new every second would find no limit where there is one.
+    @Test("the fixed load's threads stay from one piece of work to the next, and only finish makes the next ones new")
+    func threadsStay() async throws {
+        let load = PhoneTestFixedLoad()
+        for _ in 0..<3 { _ = try await load.work(threads: 2, for: .milliseconds(1)) }
+        #expect(load.threadsMade == 2)
+        _ = try await load.work(threads: 1, for: .milliseconds(1))
+        #expect(load.threadsMade == 2)
         await load.finish()
+        _ = try await load.work(threads: 1, for: .milliseconds(1))
+        #expect(load.threadsMade == 3)
+    }
+
+    @Test("a processor's limits that the system does not tell are unknown, not zero")
+    func processorUnknown() async {
+        #if !canImport(Darwin)
+        #expect(ProcessorTime.limit() == nil && ProcessorTime.processStartedMs() == nil && ProcessorTime.system("hw.ncpu") == nil)
+        #expect(await PhoneTestFixedLoad.heldShare(for: .milliseconds(1)) == nil)
+        #endif
+    }
+
+    private func usable(_ dir: URL, _ content: Data) throws -> UsableModel {
+        let file = dir.appendingPathComponent("small.gguf")
+        try content.write(to: file)
+        let stamp = try #require(ModelFile.stamp(file))
+        return UsableModel(entry: modelEntry(content: content), isOwnFile: false, file: file, modifiedNs: stamp.modifiedNs)
+    }
+
+    @Test("the model is opened with the number of threads asked for, once for each, never two at a time, and on a thread of its own")
+    func modelLoad() async throws {
+        let dir = try folder("model")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = FakeEngine()
+        let load = PhoneTestModelLoad(try usable(dir, modelBytes(2_000)), engine: engine, memory: FakeMemory(available: 1 << 40))
+        for threads in [1, 1, 2, 4] {
+            // 100 new tokens in 1 s and 20 written in 2 s, for every call of the fake engine.
+            let done = try await load.work(threads: threads, for: .seconds(4))
+            #expect(done.units == 120 && done.seconds == 3 && done.promptRate == 100 && done.replyRate == 10)
+            #expect(engine.alive == 1)
+        }
+        #expect(engine.state.withLock { $0.opens.map(\.options.threads) } == [1, 2, 4])
+        let requests = engine.requests
+        #expect(requests[0].user != requests[1].user, "the prompt before would not be read again")
+        #expect(engine.threads == [PhoneTestModelLoad.threadName], "\(engine.threads)")
+        await load.finish()
+        #expect(engine.alive == 0)
+    }
+
+    @Test("a file that is not the recorded one is never opened, a model without room for it is not loaded, and a build without the engine says so")
+    func modelRefused() async throws {
+        let dir = try folder("model-refused")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = FakeEngine()
+        let model = try usable(dir, modelBytes(2_000))
+        let small = PhoneTestModelLoad(model, engine: engine, memory: FakeMemory(available: 1))
+        await #expect(throws: PhoneTestProblem.tooLittleMemory) { try await small.prepare(threads: 2) }
+
+        // Swapped between two openings: the hash is not computed again, but the file is another.
+        let load = PhoneTestModelLoad(model, engine: engine, memory: FakeMemory())
+        try await load.prepare(threads: 1)
+        try modelBytes(2_000, seed: 9).write(to: dir.appendingPathComponent("small.gguf"))
+        await #expect(throws: WrongModelFile.self) { try await load.prepare(threads: 2) }
+        await #expect(throws: WrongModelFile.self) { try await PhoneTestModelLoad(model, engine: engine, memory: FakeMemory()).prepare(threads: 1) }
+        #expect(engine.opens == 1)
+
+        if !localModelsBuiltIn() {
+            let real = PhoneTestModelLoad(try usable(dir, modelBytes(2_000)), memory: FakeMemory())
+            await #expect(throws: LocalModelError.self) { try await real.prepare(threads: 2) }
+        }
+    }
+
+    @Test("a test that is stopped ends the reply the model is writing")
+    func modelStopped() async throws {
+        let dir = try folder("model-stopped")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = FakeEngine()
+        let load = PhoneTestModelLoad(try usable(dir, modelBytes(2_000)), engine: engine, memory: FakeMemory())
+        try await load.prepare(threads: 1)
+        engine.gate.close()
+        let work = Task { try await load.work(threads: 1, for: .seconds(1)) }
+        try await waitUntil { engine.requests.count == 1 && engine.state.withLock { $0.began == 2 } }
+        work.cancel()
+        await #expect(throws: CancellationError.self) { try await work.value }
+        try await waitUntil { engine.state.withLock { $0.stops == 1 && $0.ended == 2 } }
+    }
+
+    // MARK: - The sound
+
+    @Test("the sound is the one tasks use: taken away as by a call, it comes back by itself, and it ends with the test")
+    @MainActor
+    func sound() async throws {
+        let h = await AwakeHarness()
+        let sound = PhoneTestKeepAlive(h.awake, audio: h.audio)
+        #expect(await !sound.isPlaying())
+        sound.hold()
+        try await h.until(.on)
+        #expect(await sound.isPlaying())
+        try await h.leave()
+        try await h.run(10)
+        await sound.interrupt()
+        #expect(await !sound.isPlaying())
+        #expect(!h.phone.now.isActive, "the session is closed as well")
+        try await h.run(3)
+        #expect(await sound.isPlaying(), "\(h.phone.now.log)")
+        #expect(await sound.errorCode() == 0)
+
+        h.phone.set { $0.failingActivations = 100 }
+        await sound.interrupt()
+        try await h.run(3)
+        #expect(await !sound.isPlaying())
+        #expect(await sound.errorCode() != 0)
+        h.phone.set { $0.failingActivations = 0 }
+
+        sound.letGo()
+        try await h.run(5)
+        #expect(!h.phone.now.keepsRunning && h.awake.reasons.isEmpty)
+    }
+
+    // MARK: - What stands on the product's own parts
+
+    @Test("Apple's model is asked through the provider tasks use, and its errors become words of the report, never their text")
+    @MainActor
+    func apple() async {
+        #expect(await PhoneTestApple(FakeApple(.available)).ask() == "answered")
+        let state = await PhoneTestApple(FakeApple(.available)).state()
+        #expect(state.word == "available" && state.plannedTokens == 4_096)
+        for (availability, word) in [(.notSupported, "not_supported"), (.switchedOff, "switched_off"), (.notReady, "not_ready"), (.other, "other")]
+            as [(AppleModelAvailability, PhoneTestWord)] {
+            let state = await PhoneTestApple(FakeApple(availability)).state()
+            #expect(state.word == word && state.plannedTokens == nil)
+        }
+        let words = AppleModelProblem.allCases.map { PhoneTestApple.word(for: ModelError.onDevice($0.words)) }
+        #expect(Set(words).count == AppleModelProblem.allCases.count && !words.contains("failed"))
+        #expect(PhoneTestApple.word(for: ModelError.onDevice(AppleModelProblem.tooOften.words)) == "rate_limited")
+        #expect(PhoneTestApple.word(for: ModelError.onDevice("Mum is calling")) == "failed")
+    }
+
+    @Test("the Live Activity is a run's, with the number as its step; the owner's switch and iOS can both refuse it")
+    @MainActor
+    func liveActivity() async throws {
+        let shown = SimulatedRunActivity()
+        let activity = PhoneTestLiveActivity(shown) { true }
+        try await activity.start()
+        #expect(shown.now.up?.run == PhoneTestRunner.activityRun)
+        await activity.update(number: 3)
+        #expect(shown.now.up?.state == RunActivityState(phase: .working, step: 3, maxSteps: 6))
+        await activity.end()
+        #expect(shown.now.up == nil)
+
+        shown.set { $0.refuses = true }
+        await #expect(throws: PhoneTestProblem.notAllowed) { try await activity.start() }
+        await #expect(throws: PhoneTestProblem.notAllowed) { try await PhoneTestLiveActivity(SimulatedRunActivity()) { false }.start() }
+        #expect(PhoneTestRunner.activityNumber(in: PhoneTestRunner.activityText(3)) == 3)
+    }
+
+    @Test("how the app was signed: the form of its id, the days left, whether the profile raises the memory limit")
+    func installation() throws {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        func profile(_ entitlements: String) -> Data {
+            Data("""
+            0\u{82}<?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict>
+            <key>ExpirationDate</key><date>\(now.addingTimeInterval(6.5 * 86_400).ISO8601Format())</date>
+            <key>Entitlements</key><dict>\(entitlements)</dict>
+            <key>TeamIdentifier</key><array><string>A1B2C3D4E5</string></array>
+            </dict></plist>\u{0}\u{31}
+            """.utf8)
+        }
+        func signing(_ running: String, team: String? = "A1B2C3D4E5") -> [PhoneTestReading] {
+            PhoneTestInstallation.signing(JarvisBundleFacts(running: running, built: "org.example.helper", team: team), profile: profile(""), now: now)
+        }
+        #expect(signing("org.example.helper").word("id_form") == "as_built")
+        #expect(signing("org.example.helper").number("days_left") == 6.5)
+        #expect(signing("org.example.helper.A1B2C3D4E5").word("id_form") == "with_team")
+        #expect(signing("com.somebody.renamed").word("id_form") == "other")
+        #expect(PhoneTestInstallation.signing(JarvisBundleFacts(running: "a", built: "", team: nil), profile: nil, now: now).word("days_left") == "none")
+
+        let system = { (name: String) in ["kern.max_task_pmem": 3_376, "kern.entitled_max_task_pmem": 6_144][name] }
+        let key = "<key>com.apple.developer.kernel.increased-memory-limit</key>"
+        let raised = PhoneTestInstallation.memoryLimits(profile: profile(key + "<true/>"), system: system)
+        #expect(raised.flag("entitlement") == true && raised.number("normal_limit_mb") == 3_376 && raised.number("raised_limit_mb") == 6_144)
+        #expect(PhoneTestInstallation.memoryLimits(profile: profile(""), system: system).flag("entitlement") == false)
+        let unknown = PhoneTestInstallation.memoryLimits(profile: Data("x".utf8)) { _ in nil }
+        #expect(unknown.word("entitlement") == "unknown" && unknown.word("normal_limit_mb") == "none")
+
+        let chip = PhoneTestInstallation.chip(engine: true) { name in
+            ["hw.optional.arm.FEAT_DotProd": 1, "hw.optional.arm.FEAT_I8MM": 1, "hw.optional.arm.FEAT_SME": 0, "hw.optional.arm.sme_max_svl_b": 64][name]
+        }
+        #expect(chip.flag("dotprod") == true && chip.flag("i8mm") == true && chip.flag("sme") == false && chip.flag("sme2") == false)
+        #expect(chip.number("sme_bits") == 512 && chip.word("fast_cores") == "none")
     }
 
     // MARK: - The report
@@ -372,7 +561,8 @@ struct PhoneTestPartsTests {
     @Test("the example the reader is tested with is what the test writes today")
     @MainActor
     func example() async throws {
-        let phone = TestPhone("example")
+        // What is expected of iOS (docs/research/iphone/cpu-limit.md).
+        let phone = TestPhone("example", traits: PhoneTraits(limit: .perThread))
         defer { phone.cleanUp() }
         phone.open().test.start(ticked: ["limit"])
         _ = try await phone.untilDone()

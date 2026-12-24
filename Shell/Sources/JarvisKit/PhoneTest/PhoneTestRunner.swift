@@ -88,6 +88,8 @@ public final class PhoneTestRunner: Sendable {
         var typed: Typed?
         /// The highest number of the test's Live Activity on the screen.
         var activityNumber: Int?
+        /// What the runner says about itself.
+        var facts: RunnerFacts?
     }
 
     /// The two signals the runner judges the lock by (`LockSignals`).
@@ -134,10 +136,12 @@ public final class PhoneTestRunner: Sendable {
         var losses = 0
         var firstMs: UInt64?
         var lastMs: UInt64?
+        /// Up to the last end of Jarvis.
+        var earlierMinutes = 0.0
 
         var minutes: Double {
-            guard let firstMs, let lastMs, lastMs >= firstMs else { return 0 }
-            return Double(lastMs - firstMs) / 60_000
+            guard let firstMs, let lastMs, lastMs >= firstMs else { return earlierMinutes }
+            return max(earlierMinutes, Double(lastMs - firstMs) / 60_000)
         }
     }
 
@@ -173,6 +177,7 @@ public final class PhoneTestRunner: Sendable {
         let now = clock.nowMs()
         state.withLock { s in
             s.contact.losses = losses
+            s.contact.earlierMinutes = minutes
             s.contact.firstMs = minutes > 0 ? now &- min(now, UInt64(minutes * 60_000)) : nil
         }
     }
@@ -390,6 +395,7 @@ public final class PhoneTestRunner: Sendable {
             if let named = Self.namedBy(note) { look.namedBy = named }
             if let signals = Self.signals(note) { look.signals = signals }
             if note.hasPrefix(Self.bannerNote) { look.banner = true }
+            if let facts = RunnerFacts(note: note) { look.facts = facts }
         }
     }
 
@@ -415,7 +421,10 @@ public final class PhoneTestRunner: Sendable {
         return Signals(notification: answer(after: "lockstate)="), lockScreen: answer(after: "lock screen="))
     }
 
-    /// What the Live Activity shows for number `n` of the test (`PhoneTestActivity.update`).
+    /// The run of the test's Live Activity. Under this name, and no other, the activity's small
+    /// form lets the runner read the number (App/JarvisActivity/RunLiveActivity.swift).
+    public static let activityRun = "phone-test"
+    /// What it can be read as there, for step `number`.
     public static func activityText(_ number: Int) -> String { "Test \(number)" }
 
     /// The number in a label that holds `activityText`.

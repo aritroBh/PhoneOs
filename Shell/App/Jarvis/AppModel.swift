@@ -43,6 +43,9 @@ struct LaunchOptions {
     /// `-jarvis-model-little-memory` (with `-jarvis-playground`): iOS gives Jarvis less memory
     /// than the models need.
     var modelLittleMemory: Bool
+    /// `-jarvis-phone-test-quick`: the phone test goes through its steps with short times and asks
+    /// for no permission.
+    var phoneTestQuick: Bool
     /// The screen gallery's states (playground mode only).
     var gallery: GalleryStates
 
@@ -64,6 +67,7 @@ struct LaunchOptions {
         modelNeeded = arguments.contains("-jarvis-model-needed")
         modelOnMobileData = arguments.contains("-jarvis-model-mobile-data")
         modelLittleMemory = arguments.contains("-jarvis-model-little-memory")
+        phoneTestQuick = arguments.contains("-jarvis-phone-test-quick")
         gallery = GalleryStates(arguments: arguments)
     }
 }
@@ -215,6 +219,12 @@ final class AppModel: ObservableObject {
     @Published var askWantsKeyboard = false
     /// Playground: the background UI tests' line.
     @Published var backgroundQA = ""
+
+    // The phone test (PhoneTest/AppModel+PhoneTest.swift)
+    private(set) lazy var phoneTest = makePhoneTest()
+    let phoneTestParts = PhoneTestParts()
+    /// What its screens show.
+    @Published var phoneTestState = PhoneTestState()
     // [native tools]
     // [setup]
     // [voice background]
@@ -238,7 +248,7 @@ final class AppModel: ObservableObject {
     private let memoryTransport = InMemoryRemoteTransport()
     /// Jarvis's own runner (docs/JARVIS-RUNNER.md), used when `settings.runnerKind` is
     /// `.jarvis`: one client (it reconnects by itself), its key in the Keychain.
-    private let ownRunner: JarvisRunnerClient
+    let ownRunner: JarvisRunnerClient
     /// Looks for it while Jarvis is in front (`watchRunner`).
     private var runnerWatch: Task<Void, Never>?
     private var seededRemote: InProcessRemote?
@@ -253,7 +263,7 @@ final class AppModel: ObservableObject {
     /// The one entry every task takes (Ask, Siri, Run now, workflow steps, paired devices).
     private(set) lazy var center = TaskCenter(coordinator: coordinator, broker: broker, attention: UnlockNotifier(),
                                               settings: { [weak self] in self?.settings ?? JarvisSettings() },
-                                              settingsProblem: { [weak self] in self?.settingsGate.refusal },
+                                              settingsProblem: { [weak self] in self?.phoneTest.refusal ?? self?.settingsGate.refusal },
                                               modelProblem: { [weak self] in self?.modelProblem })
     private(set) lazy var workflowRunner: WorkflowRunner = {
         let runner = WorkflowRunner(library: workflows, center: center,
@@ -324,12 +334,17 @@ final class AppModel: ObservableObject {
         return service
     }()
 
-    /// The core's voice settings: the owner's, with the wake word on for the scripted UI test.
+    /// The core's voice settings: the owner's, with the wake word on for the scripted UI test and
+    /// off while the phone test runs.
     private var voiceSettings: VoiceSettings {
         var s = settings.voice
         if launch.playground && launch.voiceScripted { s.wakeWord = true }
+        if phoneTestState.isRunning { s.wakeWord = false }
         return s
     }
+
+    /// Something other than the owner's settings changed `voiceSettings`.
+    func voiceSettingsChanged() { voice.setSettings(voiceSettings) }
 
     private lazy var away = AwayModeController(
         display: UIKitAwayDisplay(), acknowledged: settings.awayAcknowledged, proximity: settings.awayProximity
@@ -374,9 +389,11 @@ final class AppModel: ObservableObject {
         // (candidate R2, docs/JARVIS-RUNNER.md); kept in the Keychain, never logged.
         let ownRunnerKeys = ProvisionedRunnerKeySource(store: KeychainSecretStore(service: KeychainService.runner))
         var runnerKeyProblem: String?
+        /// The runner started this process to give it a key.
+        var isByRunner = false
         if !launch.playground {
             do {
-                try ownRunnerKeys.adopt(environment: ProcessInfo.processInfo.environment)
+                isByRunner = try ownRunnerKeys.adopt(environment: ProcessInfo.processInfo.environment)
             } catch {
                 // The value is never repeated; the stored key (if any) stays.
                 runnerKeyProblem = "Jarvis's runner passed a key this build cannot use (\(error))."
@@ -473,6 +490,7 @@ final class AppModel: ObservableObject {
         Task { [weak self] in await self?.voice.start() }
         startPhoneModels()
         startBackground()
+        startPhoneTest(byRunner: isByRunner)
         // [native tools] start
         // [setup] start
         // [voice background] start
@@ -1322,6 +1340,7 @@ final class AppModel: ObservableObject {
     }
 
     private func appWillTerminate() {
+        phoneTest.closing()
         away.appWillTerminate()
         awayPhase = away.phase
     }
@@ -1448,11 +1467,14 @@ final class AppModel: ObservableObject {
         let watch = ownRunnerWatch
         runnerWatch = Task { [weak self] in
             await watch.run(
-                skip: { [weak self] in await self?.isRunning ?? true },
+                skip: { [weak self] in await self?.usesRunner ?? true },
                 report: { [weak self] in await self?.showRunner($0) }
             )
         }
     }
+
+    /// A task or the phone test talks to the runner itself.
+    private var usesRunner: Bool { isRunning || phoneTestState.isRunning }
 
     private func showRunner(_ readiness: RunnerReadiness) {
         guard settings.runnerKind == .jarvis else { return }

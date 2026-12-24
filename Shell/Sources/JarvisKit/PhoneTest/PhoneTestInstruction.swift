@@ -44,37 +44,3 @@ public enum PhoneTestInstruction: Sendable, Equatable {
         }
     }
 }
-
-/// What the runner says about its own start, handed to Jarvis beside the key when it opens it
-/// (`RunnerHost`): three times on the clock both processes read. Only numbers.
-public struct RunnerStart: Sendable, Equatable {
-    /// The variable in the launch environment.
-    public static let environmentVariable = "JARVIS_RUNNER_START"
-
-    /// When its process started; 0 when it could not find out.
-    public var processMs: UInt64
-    /// When its test began. The test framework lets a test begin only once the runner's app is in
-    /// the back.
-    public var readyMs: UInt64
-    /// When it opened Jarvis.
-    public var openedMs: UInt64
-
-    public init(processMs: UInt64, readyMs: UInt64, openedMs: UInt64) {
-        self.processMs = processMs
-        self.readyMs = readyMs
-        self.openedMs = openedMs
-    }
-
-    /// Reads the variable; `nil` when it is not there or not three numbers in their order.
-    public init?(environment: [String: String]) {
-        guard let text = environment[Self.environmentVariable], text.utf8.count <= 64 else { return nil }
-        let parts = text.split(separator: " ", omittingEmptySubsequences: false)
-        let numbers = parts.compactMap { UInt64($0) }
-        guard parts.count == 3, numbers.count == 3, numbers[0] <= numbers[1], numbers[1] <= numbers[2] else { return nil }
-        self.init(processMs: numbers[0], readyMs: numbers[1], openedMs: numbers[2])
-    }
-
-    public var environment: [String: String] {
-        [Self.environmentVariable: "\(processMs) \(readyMs) \(openedMs)"]
-    }
-}

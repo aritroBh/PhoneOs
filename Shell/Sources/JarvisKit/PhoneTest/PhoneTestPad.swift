@@ -6,8 +6,8 @@ import Foundation
 public final class PhoneTestPad {
     public enum Mode: Sendable, Equatable {
         case hidden
-        /// A mark at a point of the screen.
-        case mark(x: Double, y: Double)
+        /// A mark at a point of the screen. `moving`: beside something that never stands still.
+        case mark(x: Double, y: Double, moving: Bool = false)
         /// A text field.
         case field
     }
@@ -23,6 +23,8 @@ public final class PhoneTestPad {
 
     /// What stands in the field, written by the view.
     public private(set) var text = ""
+    /// Goes up when the view has to empty the field.
+    public private(set) var emptied = 0
     /// The field takes the keyboard's input.
     public var isFocused = false
     /// The middle of the field on the screen, once it is laid out.
@@ -55,6 +57,9 @@ public final class PhoneTestPad {
 
     func empty() {
         text = ""
+        emptied += 1
         onChange?()
     }
+
+    func forgetTouches() { touches = [] }
 }

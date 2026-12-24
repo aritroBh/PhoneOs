@@ -29,7 +29,7 @@ struct RunLiveActivity: Widget {
             } compactLeading: {
                 IslandMark(look: look)
             } compactTrailing: {
-                IslandStep(look: look)
+                IslandStep(look: look, isPhoneTest: context.attributes.isPhoneTest)
             } minimal: {
                 IslandMark(look: look)
             }
@@ -170,6 +170,9 @@ private struct StopButton: View {
 // and the look after it. So these two views never change what is in the tree: a fixed size,
 // and nothing for accessibility to read. VoiceOver reads the state on the lock screen and in
 // the expanded island.
+//
+// One exception: the phone test asks whether an update arrives here, and the runner has to read
+// the number for that. No task runs then, and no approval depends on the home screen.
 
 private struct IslandMark: View {
     var look: RunLook
@@ -189,6 +192,7 @@ private struct IslandStep: View {
     private static let width: CGFloat = 34
 
     var look: RunLook
+    var isPhoneTest: Bool
 
     var body: some View {
         Text(look.step > 0 ? "\(look.step)" : "·")
@@ -198,6 +202,8 @@ private struct IslandStep: View {
             .minimumScaleFactor(0.7)
             .frame(width: Self.width, height: Theme.iconDisplay)
             .dynamicTypeSize(.large)
-            .accessibilityHidden(true)
+            .accessibilityHidden(!isPhoneTest)
+            // `PhoneTestRunner.activityText`.
+            .accessibilityLabel("Test \(look.step)")
     }
 }

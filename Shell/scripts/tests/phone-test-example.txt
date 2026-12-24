@@ -1,6 +1,6 @@
 Jarvis phone test
 
-iPhone18,2, iOS 27.1, Jarvis 0.1.0, 2026-12-11 14:40 UTC, 15 minutes
+iPhone18,2, iOS 27.1, Jarvis 0.1.0, 2026-12-11 14:40 UTC, 22 minutes
 It holds numbers, times, versions and words of Jarvis's own. Nothing that was on the screen, no names.
 
 1. This iPhone and this installation: measured, 0 s
@@ -21,6 +21,8 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    free: 3300 MB
    limit: 3400 MB
    used: 100 MB
+   normal limit: 3376 MB
+   raised limit: 6144 MB
    entitlement: no
 
 3. What the chip can do: measured, 0 s
@@ -32,9 +34,12 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    fast cores: 2
    small cores: 4
    engine: no
+   limit percent: none
+   limit over: none
+   held share: 0.51
 
 4. Speed, Jarvis in front: measured, 13.5 s
-   load: load
+   works with: fixed load
    rate 1: 100
    busy 1: 1
    rate 2: 200
@@ -44,20 +49,21 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
 
 5. Apple's own model, Jarvis in front: measured, 0.7 s
    state: available
-   context: 8192
+   planned tokens: 5242
    answer: answered
    ms: 700
 
-6. Starting the runner by its icon: measured, 30 s
+6. Silent sound that keeps Jarvis awake: measured, 0 s
+   plays: yes
+   code: 0
+
+7. Starting the runner by its icon: measured, 30 s
    ran before: no
    opened by: runner
    waited: 30 s
-   ready: 4.5 s
-   open: 0.7 s
-
-7. Silent sound that keeps Jarvis awake: measured, 0 s
-   plays: yes
-   code: 0
+   runner ready: 4.5 s
+   jarvis open: 1.5 s
+   afresh: yes
 
 8. Connection to the runner: measured, 1.8 s
    connect: 40 ms
@@ -66,20 +72,23 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    ask max: 40 ms
    question up: no
    lock: unlocked
+   captured: no
 
-9. Where a tap lands: measured, 4.62 s
+9. Where a tap lands: measured, 5.58 s
    sent: 9
    landed: 9
    off max: 0
    off: 0
    took: 180 ms
    took max: 180 ms
+   moving sent: 2
+   moving: 180, 180 ms
 
-10. Typing a sentence: measured, 0.76 s
+10. Typing a sentence: measured, 1.12 s
    characters: 40
-   missing: 0, 0, 0
-   extra: 0, 0, 0
-   took: 180, 180, 180 ms
+   missing: 0, 0, 0, 0, 0
+   extra: 0, 0, 0, 0, 0
+   took: 180, 180, 180, 180, 180 ms
 
 11. Reading Settings, typing into its search field: measured, 6.62 s
    open: 180 ms
@@ -88,23 +97,27 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    depth: 2
    characters: 305
    cut: no
+   runner busy: 150 ms
    search field: yes
    type: 180 ms
    missing: 0
    extra: 0
    emptied: yes
 
-12. Reading the Home Screen, Live Activity: measured, 9.12 s
+12. Reading the Home Screen, Live Activity: measured, 11.6 s
    open: 180 ms
    read: 260, 260, 260, 260, 260 ms
    elements: 30
    depth: 2
    characters: 205
    cut: no
+   runner busy: 150 ms
    activity: seen
    updates: 6
    updates seen: 6
-   seen: 820 ms
+   seen after: 820 ms
+   home pressed: 4
+   home came: 4
 
 13. Reading a page in Safari: measured, 4.28 s
    open: 180 ms
@@ -115,15 +128,18 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    depth: 3
    characters: 73
    cut: no
+   runner busy: 150 ms
 
 14. A notification banner: measured, 6.86 s
    seen: yes
-   seen: 1380 ms
+   seen after: 1380 ms
    held back: yes
 
-15. Bringing Jarvis to the front and back: measured, 4.3 s
+15. Bringing Jarvis to the front and back: measured, 5.02 s
    to jarvis: 180, 180, 180 ms
    back: 180, 180, 180 ms
+   first taps: 3
+   first taps landed: 3
 
 16. Dark screen while another app is in front: measured, 10.58 s
    brightness: 0
@@ -139,10 +155,13 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    files locked: yes
    jarvis slept: no
    goes on: yes
-   goes on: 0.26 s
+   goes on after: 0.26 s
 
 18. Speed, Jarvis behind another app: measured, 13.72 s
-   load: load
+   limit percent: 80
+   limit over: 60 s
+   limit: 3400 MB
+   works with: fixed load
    rate 1: 90
    busy 1: 1
    rate 2: 180
@@ -159,63 +178,81 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    charging: no
    again in front: answered
 
-20. Starting the silent sound again: measured, 1 s
-   after 1s: yes
-   code 1s: 0
+20. Starting the silent sound again: measured, 2 s
+   plays again: yes
+   back after: 2 s
 
-21. Ten minutes of work: measured, 608 s
-   load: load
+21. Ten minutes of work: measured, 634 s
+   works with: fixed load
    battery before: 0.82
    charging: no
    speed: 180, 180, 180, 180, 180, 180, 180, 180, 180, 180
    heat: 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
    serious after: none
    highest 60: 30
-   read: 260, 260, 260, 260, 260 ms
+   read: 260, 260, 260, 260, 260, 260 ms
    missed touches: 0
    battery after: 0.82
    still unlocked: yes
 
-22. Processor limit, two threads: Jarvis ended during this step after 87.53 s, because of too much processor time (counted by iOS)
+22. Processor limit, two threads: measured, 267 s
    threads: 2
    share: 0.6
    charging: no
    sound: yes
+   began after: 58.1 s
+   survived: yes
+   highest 60: 72
 
-23. Processor limit, one thread: left out, an earlier step answered it
+23. Processor limit, a new thread every 20 seconds: measured, 207 s
+   threads: 1
+   share: 1
+   charging: no
+   sound: yes
+   began after: 0 s
+   survived: yes
+   highest 60: 72
+
+24. Processor limit, one thread: Jarvis ended during this step after 46.79 s, because of too much processor time (counted by iOS)
+   threads: 1
+   share: 1
+   charging: no
+   sound: yes
+   began after: 0 s
 
 Over the whole test
    starts of jarvis: 3
-   runner minutes: 0
+   runner minutes: 20.43
    runner losses: 0
-   behind: 825 s
+   behind: 1288 s
    gaps: 0
    longest gap: 0 s
-   highest 60: 44.8
+   highest 60: 72
 
 ---- for the builders ----
-{"finished":true,"jarvis_phone_test":1,"quick":false,"started":"2026-12-11 14:40 UTC","ticked":["limit"],"totals":{"behind_s":825.01,"gaps":0,"highest_60":44.8,"longest_gap_s":0,"runner_losses":0,"runner_minutes":0,"starts_of_jarvis":3}}
+{"finished":true,"jarvis_phone_test":1,"quick":false,"started":"2026-12-11T14:40Z","ticked":["limit"],"totals":{"behind_s":1287.8,"gaps":0,"highest_60":72,"longest_gap_s":0,"runner_losses":0,"runner_minutes":20.433,"starts_of_jarvis":3}}
 {"seconds":0,"state":"done","step":"phone","values":{"build":"24B83","days_left":6.4,"debugger":false,"extension":false,"id_form":"as_built","ios":"27.1","jarvis":"0.1.0","keychain":true,"model":"iPhone18,2","notifications":"allowed","release":true}}
-{"seconds":0,"state":"done","step":"memory","values":{"entitlement":false,"free_at_start_mb":3300,"free_mb":3300,"limit_mb":3400,"used_mb":100}}
-{"seconds":0,"state":"done","step":"chip","values":{"dotprod":true,"engine":false,"fast_cores":2,"i8mm":true,"small_cores":4,"sme":true,"sme2":true,"sme_bits":512}}
-{"seconds":13.5,"state":"done","step":"speed_front","values":{"busy_1":1,"busy_2":2,"busy_4":4,"load":"load","rate_1":100,"rate_2":200,"rate_4":260}}
-{"seconds":0.7,"state":"done","step":"apple_front","values":{"answer":"answered","context":8192,"ms":700,"state":"available"}}
-{"seconds":30,"state":"done","step":"runner_start","values":{"open_s":0.7,"opened_by":"runner","ran_before":false,"ready_s":4.5,"waited_s":30}}
+{"seconds":0,"state":"done","step":"memory","values":{"entitlement":false,"free_at_start_mb":3300,"free_mb":3300,"limit_mb":3400,"normal_limit_mb":3376,"raised_limit_mb":6144,"used_mb":100}}
+{"seconds":0,"state":"done","step":"chip","values":{"dotprod":true,"engine":false,"fast_cores":2,"held_share":0.51,"i8mm":true,"limit_over_s":"none","limit_percent":"none","small_cores":4,"sme":true,"sme2":true,"sme_bits":512}}
+{"seconds":13.5,"state":"done","step":"speed_front","values":{"busy_1":1,"busy_2":2,"busy_4":4,"rate_1":100,"rate_2":200,"rate_4":260,"works_with":"fixed_load"}}
+{"seconds":0.7,"state":"done","step":"apple_front","values":{"answer":"answered","ms":700,"planned_tokens":5242,"state":"available"}}
 {"seconds":0,"state":"done","step":"sound","values":{"code":0,"plays":true}}
-{"seconds":1.8,"state":"done","step":"runner_link","values":{"answers":10,"ask_max_ms":40,"ask_ms":40,"connect_ms":40,"lock":"unlocked","question_up":false}}
-{"seconds":4.62,"state":"done","step":"taps","values":{"landed":9,"off":0,"off_max":0,"sent":9,"took_max_ms":180,"took_ms":180}}
-{"seconds":0.76,"state":"done","step":"typing","values":{"characters":40,"extra":[0,0,0],"missing":[0,0,0],"took_ms":[180,180,180]}}
-{"seconds":6.62,"state":"done","step":"settings","values":{"characters":305,"cut":false,"depth":2,"elements":46,"emptied":true,"extra":0,"missing":0,"open_ms":180,"read_ms":[420,420,420,420,420],"search_field":true,"type_ms":180}}
-{"seconds":9.12,"state":"done","step":"home","values":{"activity":"seen","characters":205,"cut":false,"depth":2,"elements":30,"open_ms":180,"read_ms":[260,260,260,260,260],"seen_ms":820,"updates":6,"updates_seen":6}}
-{"seconds":4.28,"state":"done","step":"page","values":{"characters":73,"cut":false,"depth":3,"elements":7,"named_by":"framework","open_ms":180,"page_seen":true,"read_ms":[260,260,260,260,260]}}
-{"seconds":6.86,"state":"done","step":"banner","values":{"held_back":true,"seen":true,"seen_ms":1380}}
-{"seconds":4.3,"state":"done","step":"there_and_back","values":{"back_ms":[180,180,180],"to_jarvis_ms":[180,180,180]}}
+{"seconds":30,"state":"done","step":"runner_start","values":{"afresh":true,"jarvis_open_s":1.5,"opened_by":"runner","ran_before":false,"runner_ready_s":4.5,"waited_s":30}}
+{"seconds":1.8,"state":"done","step":"runner_link","values":{"answers":10,"ask_max_ms":40,"ask_ms":40,"captured":false,"connect_ms":40,"lock":"unlocked","question_up":false}}
+{"seconds":5.58,"state":"done","step":"taps","values":{"landed":9,"moving_ms":[180,180],"moving_sent":2,"off":0,"off_max":0,"sent":9,"took_max_ms":180,"took_ms":180}}
+{"seconds":1.12,"state":"done","step":"typing","values":{"characters":40,"extra":[0,0,0,0,0],"missing":[0,0,0,0,0],"took_ms":[180,180,180,180,180]}}
+{"seconds":6.62,"state":"done","step":"settings","values":{"characters":305,"cut":false,"depth":2,"elements":46,"emptied":true,"extra":0,"missing":0,"open_ms":180,"read_ms":[420,420,420,420,420],"runner_busy_ms":150,"search_field":true,"type_ms":180}}
+{"seconds":11.6,"state":"done","step":"home","values":{"activity":"seen","characters":205,"cut":false,"depth":2,"elements":30,"home_came":4,"home_pressed":4,"open_ms":180,"read_ms":[260,260,260,260,260],"runner_busy_ms":150,"seen_after_ms":820,"updates":6,"updates_seen":6}}
+{"seconds":4.28,"state":"done","step":"page","values":{"characters":73,"cut":false,"depth":3,"elements":7,"named_by":"framework","open_ms":180,"page_seen":true,"read_ms":[260,260,260,260,260],"runner_busy_ms":150}}
+{"seconds":6.86,"state":"done","step":"banner","values":{"held_back":true,"seen":true,"seen_after_ms":1380}}
+{"seconds":5.02,"state":"done","step":"there_and_back","values":{"back_ms":[180,180,180],"first_taps":3,"first_taps_landed":3,"to_jarvis_ms":[180,180,180]}}
 {"seconds":10.58,"state":"done","step":"dark","values":{"brightness":0,"stays_dark":true}}
-{"seconds":27.09,"state":"done","step":"lock","values":{"answers":18,"files_locked":true,"goes_on":true,"goes_on_s":0.26,"jarvis_slept":false,"lock_screen_s":0.32,"locked_s":22.76,"notification_s":0.32,"says_locked_s":0.06,"silences":0}}
-{"seconds":13.72,"state":"done","step":"speed_behind","values":{"busy_1":1,"busy_2":2,"busy_4":4,"load":"load","rate_1":90,"rate_2":180,"rate_4":234}}
+{"seconds":27.09,"state":"done","step":"lock","values":{"answers":18,"files_locked":true,"goes_on":true,"goes_on_after_s":0.26,"jarvis_slept":false,"lock_screen_s":0.32,"locked_s":22.76,"notification_s":0.32,"says_locked_s":0.06,"silences":0}}
+{"seconds":13.72,"state":"done","step":"speed_behind","values":{"busy_1":1,"busy_2":2,"busy_4":4,"limit_mb":3400,"limit_over_s":60,"limit_percent":80,"rate_1":90,"rate_2":180,"rate_4":234,"works_with":"fixed_load"}}
 {"seconds":28.7,"state":"done","step":"apple_behind","values":{"again_in_front":"answered","answered":7,"asked_at_most":15,"charging":false,"max_ms":700,"ms":700,"stopped_by":"rate_limited"}}
-{"seconds":1,"state":"done","step":"sound_again","values":{"after_1s":true,"code_1s":0}}
-{"seconds":607.82,"state":"done","step":"work","values":{"battery_after":0.82,"battery_before":0.82,"charging":false,"heat":[0,0,0,0,0,0,0,0,0,0],"highest_60":30,"load":"load","missed_touches":0,"read_ms":[260,260,260,260,260],"serious_after_s":"none","speed":[180,180,180,180,180,180,180,180,180,180],"still_unlocked":true}}
-{"ending":{"afterSeconds":87.53,"byPulse":"processor","bySystem":"processor","freeMB":3300,"processor60":44.8},"seconds":87.53,"state":"ended","step":"limit_two","values":{"charging":false,"share":0.6,"sound":true,"threads":2}}
-{"problem":"not_needed","seconds":0,"state":"skipped","step":"limit_one","values":{}}
-{"end":23}
+{"seconds":2,"state":"done","step":"sound_again","values":{"back_after_s":2,"plays_again":true}}
+{"seconds":633.9,"state":"done","step":"work","values":{"battery_after":0.82,"battery_before":0.82,"charging":false,"heat":[0,0,0,0,0,0,0,0,0,0],"highest_60":30,"missed_touches":0,"read_ms":[260,260,260,260,260,260],"serious_after_s":"none","speed":[180,180,180,180,180,180,180,180,180,180],"still_unlocked":true,"works_with":"fixed_load"}}
+{"seconds":266.74,"state":"done","step":"limit_two","values":{"began_after_s":58.1,"charging":false,"highest_60":72,"share":0.6,"sound":true,"survived":true,"threads":2}}
+{"seconds":207.4,"state":"done","step":"limit_new","values":{"began_after_s":0,"charging":false,"highest_60":72,"share":1,"sound":true,"survived":true,"threads":1}}
+{"ending":{"afterSeconds":46.79,"byPulse":"processor","bySystem":"processor","freeMB":3300,"processor60":45.8},"seconds":46.79,"state":"ended","step":"limit_one","values":{"began_after_s":0,"charging":false,"share":1,"sound":true,"threads":1}}
+{"end":24}

@@ -1,37 +1,15 @@
 import Foundation
 import JarvisCore
 import Synchronization
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
-
-public enum PhoneTestProcessor {
-    /// Processor time of all threads of this process since it started, in seconds.
-    public static func secondsUsed() -> Double {
-        var time = timespec()
-        guard clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &time) == 0 else { return 0 }
-        return Double(time.tv_sec) + Double(time.tv_nsec) / 1e9
-    }
-}
-
-/// Runs `body` on a thread of its own and waits for it without holding one of Swift's own
-/// threads: the work here lasts seconds.
-private func onOwnThread<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, any Error>) in
-        let thread = Thread { continuation.resume(with: Result(catching: body)) }
-        // What the engine's threads get when nobody says anything else would be lower than what
-        // it needs while the owner waits.
-        thread.qualityOfService = .userInitiated
-        thread.start()
-    }
-}
 
 /// A fixed load that needs no model: it multiplies small numbers and adds them up, which is what
 /// a quantised model spends most of its time on. Its speed says nothing about tokens; what counts
 /// is how it changes with the number of threads, behind another app and with the heat.
-public struct PhoneTestFixedLoad: PhoneTestLoad {
+///
+/// Its threads stay from one piece of work to the next until `finish`: iOS seems to count the
+/// processor time of every thread by itself (docs/research/iphone/cpu-limit.md), and one that has
+/// just begun has used none.
+public final class PhoneTestFixedLoad: PhoneTestLoad {
     /// Numbers per array: 32 KB, so the work stays in the fastest memory of every core.
     private static let length = 32_768
     /// Rounds between two looks at the clock: two million multiplications, under a millisecond on
@@ -66,28 +44,59 @@ public struct PhoneTestFixedLoad: PhoneTestLoad {
         }
     }
 
+    private struct Threads {
+        var workers: [BlockingWorker] = []
+        var made = 0
+    }
+
+    private let threads = Mutex(Threads())
+
     public init() {}
+
+    /// How many there have been (the tests look at it).
+    var threadsMade: Int { threads.withLock { $0.made } }
 
     public var kind: PhoneTestWord { "fixed_load" }
 
     public func work(threads: Int, for duration: Duration) async throws -> PhoneTestWork {
+        let count = min(max(threads, 1), 16)
+        let workers = self.threads.withLock { t in
+            while t.workers.count < count {
+                t.workers.append(BlockingWorker(name: "phone-test.work"))
+                t.made += 1
+            }
+            return Array(t.workers.prefix(count))
+        }
         let started = ContinuousClock.now
         let until = started + duration
-        let count = min(max(threads, 1), 16)
         let rounds = await withCheckedContinuation { (continuation: CheckedContinuation<Int, Never>) in
             let tally = Tally(threads: count) { continuation.resume(returning: $0) }
-            for _ in 0..<count {
-                let thread = Thread {
+            for worker in workers {
+                worker.add {
                     let (rounds, sum) = Self.multiply(until: until)
                     tally.add(rounds: rounds, sum: sum)
                 }
-                thread.qualityOfService = .userInitiated
-                thread.start()
             }
         }
         return PhoneTestWork(
             units: Double(rounds) * Double(Self.length) / 1_000_000, seconds: (ContinuousClock.now - started).inSeconds
         )
+    }
+
+    public func finish() async { threads.withLock { $0.workers = [] } }
+
+    /// The share of a processor a busy thread gets in `duration` after iOS was asked to hold it to
+    /// one half; `nil` when iOS does not take that. The thread ends with this call: the hold
+    /// cannot be taken back.
+    public static func heldShare(for duration: Duration) async -> Double? {
+        let worker = BlockingWorker(name: "phone-test.held")
+        return try? await worker.run { _ in
+            guard ProcessorTime.holdThisThread(toPercent: 50, over: .seconds(1)) else { return nil }
+            let started = ContinuousClock.now
+            let before = ProcessorTime.usedByThisThread()
+            _ = multiply(until: started + duration)
+            return (ProcessorTime.usedByThisThread() - before) / (ContinuousClock.now - started).inSeconds
+        }
     }
 
     private static func multiply(until: ContinuousClock.Instant) -> (rounds: Int, sum: Int32) {
@@ -113,30 +122,44 @@ public struct PhoneTestFixedLoad: PhoneTestLoad {
     }
 }
 
-/// The installed model, run by the engine Jarvis uses.
+/// The installed model on the engine Jarvis uses, opened with a number of threads of the test's
+/// choice. What a task goes through before a model is opened holds here as well: the file is
+/// compared with its record, and there must be room for it.
 public final class PhoneTestModelLoad: PhoneTestLoad {
     private struct Open {
         var threads: Int
-        var model: LocalModel
+        var model: any LoadedModel
         /// Prompt tokens per second of the last call, to choose the length of the next one.
         var promptRate: Double?
         var calls = 0
     }
 
-    private let path: String
-    private let template: LocalModelTemplate
-    private let open = Mutex<Open?>(nil)
-
-    /// `path`: a model file that was checked when it was installed.
-    public init(path: String, template: LocalModelTemplate = .fromFile) {
-        self.path = path
-        self.template = template
+    private struct State {
+        var open: Open?
+        /// The file that was compared with its record. Comparing means reading all of it, so it is
+        /// done once; that it is still the same file is looked at before and after every opening.
+        var checked: FileStamp?
     }
 
+    private let model: UsableModel
+    private let engine: any LocalModelEngine
+    private let memory: any ModelMemoryReading
+    private let worker = BlockingWorker(name: PhoneTestModelLoad.threadName)
+    private let state = Mutex(State())
+
+    public init(_ model: UsableModel, engine: any LocalModelEngine = CoreLocalEngine(), memory: any ModelMemoryReading) {
+        self.model = model
+        self.engine = engine
+        self.memory = memory
+    }
+
+    /// The id of the model (`LocalModelEntry.id`).
+    public var id: String { model.entry.id }
     public var kind: PhoneTestWord { "model" }
 
-    /// Room for the longest prompt used here and its reply.
-    private static let contextTokens: UInt32 = 2_048
+    /// At most 15 letters: Linux keeps no longer ones, and the tests look at it.
+    static let threadName = "phone-test.llm"
+
     /// Tokens of a reply: one action, as measured in docs/MODEL-EVAL.md, is about this long.
     private static let replyTokens: UInt32 = 40
     /// One line of the prompt is about this many tokens.
@@ -144,18 +167,21 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
     private static let system = "You are shown the list of controls of a screen. Answer with one line of JSON that names the control to tap."
 
     public func prepare(threads: Int) async throws {
-        if open.withLock({ $0?.threads }) == threads { return }
-        // Two copies of a model do not fit into the memory.
-        open.withLock { $0 = nil }
-        let (path, template) = (path, template)
-        let model = try await onOwnThread {
-            let model = try LocalModel.open(path: path, options: LocalModelOptions(
-                contextTokens: Self.contextTokens, threads: UInt32(max(threads, 1)), template: template
+        if state.withLock({ $0.open?.threads }) == threads { return }
+        try await worker.run { [self] stop in
+            // Two copies of a model do not fit into the memory.
+            state.withLock { $0.open = nil }
+            if let free = memory.availableBytes(), free < model.entry.memoryBytes { throw PhoneTestProblem.tooLittleMemory }
+            let stamp = try state.withLock({ $0.checked }) ?? model.check(stop: stop)
+            state.withLock { $0.checked = stamp }
+            guard model.isStill(stamp) else { throw WrongModelFile() }
+            let opened = try engine.open(path: model.file.path, options: LocalModelOptions(
+                contextTokens: model.entry.windowTokens, threads: UInt32(max(threads, 1)), template: model.entry.template.core
             ))
-            _ = try model.warmUp(system: Self.system)
-            return model
+            guard model.isStill(stamp) else { throw WrongModelFile() }
+            _ = try opened.warmUp(system: Self.system)
+            state.withLock { $0.open = Open(threads: threads, model: opened) }
         }
-        open.withLock { $0 = Open(threads: threads, model: model) }
     }
 
     public func work(threads: Int, for duration: Duration) async throws -> PhoneTestWork {
@@ -163,10 +189,11 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
         var tokens = 0.0, seconds = 0.0
         var prompt = (tokens: 0.0, ms: 0.0), reply = (tokens: 0.0, ms: 0.0)
         repeat {
-            guard let (model, call, rate) = open.withLock({ o -> (LocalModel, Int, Double?)? in
-                guard o != nil else { return nil }
-                o!.calls += 1
-                return (o!.model, o!.calls, o!.promptRate)
+            guard let (model, call, rate) = state.withLock({ s -> (any LoadedModel, Int, Double?)? in
+                guard var open = s.open else { return nil }
+                open.calls += 1
+                s.open = open
+                return (open.model, open.calls, open.promptRate)
             }) else { throw PhoneTestProblem.failed }
             // As long as the time allows, once the speed is known; short the first time. A third
             // of the time is left for the reply.
@@ -176,14 +203,20 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
                 system: Self.system, user: Self.screen(lines: lines, call: call), grammar: nil,
                 maxReplyTokens: Self.replyTokens, temperature: 0, seed: 1
             )
-            let answer = try await onOwnThread { try model.generate(request: request) }
+            let answer = try await withTaskCancellationHandler {
+                try await worker.run { _ in try model.generate(request: request) }
+            } onCancel: {
+                model.cancel()
+            }
             let fresh = Double(answer.promptTokens - min(answer.reusedTokens, answer.promptTokens))
             prompt = (prompt.tokens + fresh, prompt.ms + Double(answer.promptMs))
             reply = (reply.tokens + Double(answer.replyTokens), reply.ms + Double(answer.replyMs))
             tokens += fresh + Double(answer.replyTokens)
             seconds += Double(answer.promptMs + answer.replyMs) / 1_000
-            if answer.promptMs > 0 { open.withLock { $0?.promptRate = fresh * 1_000 / Double(answer.promptMs) } }
+            if answer.promptMs > 0 { state.withLock { $0.open?.promptRate = fresh * 1_000 / Double(answer.promptMs) } }
             try Task.checkCancellation()
+            // An engine that says it took no time would be asked for ever.
+            if answer.promptMs + answer.replyMs == 0 { break }
         } while seconds < duration.inSeconds * 0.7
         return PhoneTestWork(
             units: tokens, seconds: seconds,
@@ -192,7 +225,10 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
         )
     }
 
-    public func finish() async { open.withLock { $0 = nil } }
+    public func finish() async {
+        // On the model's thread, after what it still does.
+        try? await worker.run { [self] _ in state.withLock { $0.open = nil } }
+    }
 
     /// A made-up screen. `call` changes the first line, so nothing of it is kept from the call
     /// before.

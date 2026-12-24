@@ -155,7 +155,7 @@ struct RunnerHostTests {
 
         init(
             ids: JarvisBundleIds? = ids, refusals: Int = 0, reachesFront: Bool = true, runner: any PhoneRunner = PlainRunner(),
-            secrets: (any SecretStore)? = nil, random: any RandomSource = GeneratorRandomSource(),
+            secrets: (any SecretStore)? = nil, random: any RandomSource = GeneratorRandomSource(), startedMs: UInt64? = nil,
             inFront: @escaping @Sendable () async -> Void = {}
         ) {
             port = FakePort(journal, refusals: refusals)
@@ -163,7 +163,7 @@ struct RunnerHostTests {
             let journal = journal
             host = RunnerHost(
                 ids: ids, runningAs: "com.somebody.renamed", runner: runner, port: port, opener: opener, secrets: secrets, random: random,
-                onState: { journal.add("\($0)") }, clock: time.clock, sleep: time.sleep
+                onState: { journal.add("\($0)") }, clock: time.clock, startedMs: startedMs, processorSeconds: { 1.5 }, sleep: time.sleep
             )
         }
 
@@ -415,6 +415,41 @@ struct RunnerHostTests {
         let rig = Rig()
         await rig.host.openJarvis() // not started yet
         #expect(rig.journal.all.isEmpty)
+    }
+
+    /// Reads an empty screen.
+    private struct ReadingRunner: PhoneRunner {
+        func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+            let whole = Rect(x: 0, y: 0, width: 440, height: 956)
+            let root = UiNode(role: .application, label: nil, value: nil, identifier: nil, placeholder: nil, frame: whole, enabled: true,
+                              visible: true, hittable: true, focused: false, selected: false, secure: false, children: [])
+            return RunnerObservation(root: root, appBundleId: "org.example.helper", screenSize: Size(width: 440, height: 956), notes: ["its own note"])
+        }
+        func perform(_ command: RunnerCommand) async throws -> RunnerResult { RunnerResult(ok: true, error: nil) }
+        func frontBundleId() async throws -> String? { "org.example.helper" }
+    }
+
+    @Test("with every screen the runner says when it was started, when it could work, how it opened Jarvis, and what it has computed")
+    func saysItsFacts() async throws {
+        let app = AppSide()
+        let client = Mutex<JarvisRunnerClient?>(nil)
+        let rig = Rig(runner: ReadingRunner(), startedMs: 4_990_000, inFront: { _ = try? await client.withLock({ $0 })?.frontBundleId() })
+        let task = try await rig.start()
+        try app.keys.adopt(environment: rig.opener.environments.withLock { $0[0] })
+        client.withLock { $0 = app.client(rig.port, rig.time) }
+        func facts() async throws -> RunnerFacts? {
+            let seen = try await #require(client.withLock { $0 }).snapshot(includeScreenshot: false)
+            #expect(seen.notes.first == "its own note" && seen.notes.count == 2)
+            return seen.notes.last.flatMap(RunnerFacts.init(note:))
+        }
+        #expect(try await facts() == RunnerFacts(startedMs: 4_990_000, begunMs: 5_000_000, openedMs: 5_000_000, openedAfresh: true, processorMs: 1_500))
+
+        // "Open Jarvis" some time later finds a Jarvis that has the key.
+        rig.time.now.withLock { $0 += 60_000 }
+        await rig.host.openJarvis()
+        #expect(try await facts() == RunnerFacts(startedMs: 4_990_000, begunMs: 5_000_000, openedMs: 5_060_000, openedAfresh: false, processorMs: 1_500))
+        task.cancel()
+        await task.value
     }
 
     @Test("every state has words for the owner")

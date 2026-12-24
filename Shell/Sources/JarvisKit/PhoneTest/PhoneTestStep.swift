@@ -13,9 +13,9 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
     case chip
     case speedFront = "speed_front"
     case appleFront = "apple_front"
+    case sound
     /// The owner starts the runner by its icon.
     case runnerStart = "runner_start"
-    case sound
     case runnerLink = "runner_link"
     case taps
     case typing
@@ -33,6 +33,7 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
     /// Ten minutes at the pace the engine keeps behind another app.
     case work
     case limitTwo = "limit_two"
+    case limitNew = "limit_new"
     case limitOne = "limit_one"
     case runnerBusy = "runner_busy"
     case night
@@ -42,18 +43,18 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
     /// Runs only when the owner ticked it.
     public var isTicked: Bool {
         switch self {
-        case .limitTwo, .limitOne, .runnerBusy, .night: true
+        case .limitTwo, .limitNew, .limitOne, .runnerBusy, .night: true
         default: false
         }
     }
 
-    /// What ticking it means, in plain words. The two halves of the processor limit are one
-    /// choice: the second only runs when iOS did not end Jarvis in the first.
+    /// What ticking it means, in plain words. The three parts of the processor limit are one
+    /// choice: the second and third only run when iOS did not end Jarvis in the first.
     public static let choices: [Choice] = [
         Choice(
-            id: "limit", steps: [.limitTwo, .limitOne], title: "How much may Jarvis compute?",
-            warning: "iOS will probably close Jarvis once or twice. Nothing is lost: when a notification says that the test has stopped, tap it, and the test goes on. About 4 minutes more.",
-            seconds: 240
+            id: "limit", steps: [.limitTwo, .limitNew, .limitOne], title: "How much may Jarvis compute?",
+            warning: "iOS will close Jarvis once, perhaps twice. Nothing is lost: when a notification says that Jarvis was interrupted, tap it, and the test goes on. About 8 minutes more.",
+            seconds: 480
         ),
         Choice(
             id: "runner", steps: [.runnerBusy], title: "How much may the runner read?",
@@ -62,7 +63,7 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
         ),
         Choice(
             id: "night", steps: [.night], title: "Does it last a night?",
-            warning: "After the test Jarvis and the runner stay awake for eight hours. Put the iPhone on its charger and do not use it. The report comes in the morning.",
+            warning: "After the test Jarvis and the runner stay awake for eight hours. Put the iPhone on its charger and do not use it. If iOS closes Jarvis, a notification says so, also at night. The report comes in the morning.",
             seconds: 8 * 60 * 60
         ),
     ]
@@ -83,24 +84,26 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
         switch self {
         case .phone: [22]
         case .memory: [6]
-        case .chip: [14]
-        case .speedFront, .speedBehind: [7]
+        case .chip: [14, 28]
+        case .speedFront: [7]
+        case .speedBehind: [5, 6, 7]
         case .appleFront, .appleBehind: [16]
         case .runnerStart: [1]
         case .sound: [3]
-        case .runnerLink: [2, 21]
-        case .taps: [9]
+        case .runnerLink: [2, 21, 30]
+        case .taps: [9, 29]
         case .typing: [8]
-        case .settings: [8, 10]
-        case .home: [10, 15]
+        case .settings: [8, 10, 25]
+        case .home: [10, 15, 29]
         case .page: [10, 12]
         case .banner: [20]
-        case .thereAndBack: [19]
+        case .thereAndBack: [19, 29]
         case .dark: [23]
         case .lock: [11]
         case .soundAgain: [18]
         case .work: [2, 3, 13, 17]
         case .limitTwo: [4, 24]
+        case .limitNew: [27]
         case .limitOne: [5, 24]
         case .runnerBusy: [25]
         case .night: [26]
@@ -132,6 +135,7 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
         case .soundAgain: "Starting the silent sound again"
         case .work: "Ten minutes of work"
         case .limitTwo: "Processor limit, two threads"
+        case .limitNew: "Processor limit, a new thread every 20 seconds"
         case .limitOne: "Processor limit, one thread"
         case .runnerBusy: "The runner reading without a pause"
         case .night: "A night"
@@ -143,7 +147,7 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
         switch self {
         case .runnerLink, .taps, .typing, .settings, .home, .page, .banner, .thereAndBack, .dark, .lock, .runnerBusy: true
         case .phone, .memory, .chip, .speedFront, .appleFront, .runnerStart, .sound, .speedBehind, .appleBehind, .soundAgain,
-             .work, .limitTwo, .limitOne, .night: false
+             .work, .limitTwo, .limitNew, .limitOne, .night: false
         }
     }
 
@@ -151,7 +155,7 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
     var runsBehind: Bool {
         switch self {
         case .settings, .home, .page, .banner, .thereAndBack, .dark, .lock, .speedBehind, .appleBehind, .soundAgain, .work, .limitTwo,
-             .limitOne, .runnerBusy, .night: true
+             .limitNew, .limitOne, .runnerBusy, .night: true
         case .phone, .memory, .chip, .speedFront, .appleFront, .runnerStart, .sound, .runnerLink, .taps, .typing: false
         }
     }
@@ -163,9 +167,28 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
     }
 }
 
-/// How long the parts of the test take. `quick` goes through the same steps in about a minute:
-/// it shows that they work (the simulator's UI test), and measures nothing worth reading.
+/// How long the parts of the test take, and how often each is done. `quick` goes through the same
+/// steps in a minute or two: it shows that they work (the simulator's UI test), and measures
+/// nothing worth reading.
 public struct PhoneTestTimes: Sendable, Equatable {
+    /// How often something is done to get a number that holds.
+    public struct Counts: Sendable, Equatable {
+        /// Readings of each screen.
+        public var reads: Int
+        /// Sentences typed into Jarvis's own field.
+        public var sentences: Int
+        /// Numbers shown in the Live Activity.
+        public var updates: Int
+        /// Times Home is pressed.
+        public var homes: Int
+        /// Ways to Jarvis and back.
+        public var visits: Int
+
+        public static let standard = Counts(reads: 5, sentences: 5, updates: 6, homes: 4, visits: 3)
+        public static let quick = Counts(reads: 2, sentences: 2, updates: 2, homes: 1, visits: 1)
+    }
+
+    public var counts: Counts
     /// One measurement of the processor's speed, at each number of threads.
     public var speedPiece: Duration
     /// The owner looks for the runner's icon, closes a runner that is open, enters the passcode.
@@ -181,6 +204,7 @@ public struct PhoneTestTimes: Sendable, Equatable {
     public var work: Duration
     public var workTurn: Duration
     public var limitTwo: Duration
+    public var limitNew: Duration
     public var limitOne: Duration
     public var runnerBusy: Duration
     public var night: Duration
@@ -189,22 +213,24 @@ public struct PhoneTestTimes: Sendable, Equatable {
 
     /// Four seconds are long enough for a steady speed, and all three numbers of threads together
     /// (4 + 8 + 16 processor seconds) stay under the 30 in any 60 that are safe behind another
-    /// app. The limit steps are 2.5 and 1.5 times the 60 seconds iOS looks at.
+    /// app. The limit steps are 2.5 and 1.5 times the 60 seconds iOS looks at: at the end of them
+    /// iOS has had a full minute to act on.
     public static let standard = PhoneTestTimes(
-        speedPiece: .seconds(4), waitForRunner: .seconds(180), waitForLock: .seconds(120), appleEvery: .seconds(4), appleCalls: 15,
-        dark: .seconds(10), work: .seconds(600), workTurn: .seconds(10), limitTwo: .seconds(150), limitOne: .seconds(90),
-        runnerBusy: .seconds(120), night: .seconds(8 * 60 * 60), nightEvery: .seconds(60)
+        counts: .standard, speedPiece: .seconds(4), waitForRunner: .seconds(180), waitForLock: .seconds(120), appleEvery: .seconds(4), appleCalls: 15,
+        dark: .seconds(10), work: .seconds(600), workTurn: .seconds(10), limitTwo: .seconds(150), limitNew: .seconds(150),
+        limitOne: .seconds(90), runnerBusy: .seconds(120), night: .seconds(8 * 60 * 60), nightEvery: .seconds(60)
     )
 
     public static let quick = PhoneTestTimes(
-        speedPiece: .milliseconds(200), waitForRunner: .seconds(180), waitForLock: .seconds(120), appleEvery: .milliseconds(500),
-        appleCalls: 2, dark: .seconds(2), work: .seconds(12), workTurn: .seconds(4), limitTwo: .seconds(4), limitOne: .seconds(4),
-        runnerBusy: .seconds(4), night: .seconds(6), nightEvery: .seconds(2)
+        counts: .quick, speedPiece: .milliseconds(200), waitForRunner: .seconds(180), waitForLock: .seconds(120), appleEvery: .milliseconds(500),
+        appleCalls: 2, dark: .seconds(2), work: .seconds(12), workTurn: .seconds(4), limitTwo: .seconds(4), limitNew: .seconds(4),
+        limitOne: .seconds(4), runnerBusy: .seconds(4), night: .seconds(6), nightEvery: .seconds(2)
     )
 
-    public init(speedPiece: Duration, waitForRunner: Duration, waitForLock: Duration, appleEvery: Duration, appleCalls: Int,
-                dark: Duration, work: Duration, workTurn: Duration, limitTwo: Duration, limitOne: Duration, runnerBusy: Duration,
-                night: Duration, nightEvery: Duration) {
+    public init(counts: Counts, speedPiece: Duration, waitForRunner: Duration, waitForLock: Duration, appleEvery: Duration, appleCalls: Int,
+                dark: Duration, work: Duration, workTurn: Duration, limitTwo: Duration, limitNew: Duration, limitOne: Duration,
+                runnerBusy: Duration, night: Duration, nightEvery: Duration) {
+        self.counts = counts
         self.speedPiece = speedPiece
         self.waitForRunner = waitForRunner
         self.waitForLock = waitForLock
@@ -214,6 +240,7 @@ public struct PhoneTestTimes: Sendable, Equatable {
         self.work = work
         self.workTurn = workTurn
         self.limitTwo = limitTwo
+        self.limitNew = limitNew
         self.limitOne = limitOne
         self.runnerBusy = runnerBusy
         self.night = night

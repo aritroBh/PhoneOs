@@ -40,18 +40,19 @@ public final class PhoneTest {
     private let ownPulse: Bool
     /// How long Jarvis may have been away for the test to go on by itself.
     static let goesOnWithin: TimeInterval = 30 * 60
-    /// The warning that comes when Jarvis falls silent, and how often it is put off. Longer than
-    /// the longest single call of a step (a runner call may take 18 s, opening a model longer).
-    static let warnAfter: Duration = .seconds(60)
-    static let warnEvery: Duration = .seconds(15)
+    /// Something that covers Jarvis for less than this is Jarvis on its way to the front or back.
+    static let coveredFor: Duration = .seconds(2)
 
     /// Free memory when this process started, before it did anything.
     let memoryAtLaunch: PhoneTestMemory
     var times = PhoneTestTimes.standard
     private var loop: Task<Void, Never>?
-    private var warnedAtMs: UInt64?
-    /// The current step wants no warning (the night).
-    var staysSilent = false
+    /// Where Jarvis is, and since when.
+    private(set) var scene = AppScene.front
+    private(set) var sceneSinceMs: UInt64 = 0
+    var isInFront: Bool { scene == .front }
+    /// The model could not be opened: the fixed load does its work.
+    var modelFailed = false
     /// The owner touched the instruction's "leave out" button.
     private var leftOut = false
     /// What the test last opened in front of Jarvis, to keep the iPhone awake there.
@@ -60,6 +61,8 @@ public final class PhoneTest {
     /// The owner opened Jarvis while it should be behind another app, and when.
     var inFrontSinceMs: UInt64?
     var disturbances = 0
+    /// The owner did not go to the Home Screen when asked to.
+    var staysInFront = false
     /// The runner did not answer when it was needed last.
     var missedRunner = false
     /// The pulse's gaps when the step began, for the steps that need Jarvis awake.
@@ -95,9 +98,9 @@ public final class PhoneTest {
 
     public var reportURL: URL { store.reportURL }
 
-    /// Jarvis was started. `byRunner`: the runner opened it and says when it did what; `nil` when
-    /// anybody else did. Called once, before anything else.
-    public func launched(byRunner start: RunnerStart?) {
+    /// Jarvis was started. `byRunner`: by the runner, which gave it a key. Called once, before
+    /// anything else.
+    public func launched(byRunner: Bool) {
         guard let last = store.load() else { return }
         record = last
         guard last.finishedAt == nil else { return changed() }
@@ -109,13 +112,13 @@ public final class PhoneTest {
             change { $0.brightness = nil }
         }
         let interrupted = last.running
-        if interrupted?.id == .runnerStart, start != nil || interrupted?.startedAt.map({ now.timeIntervalSince($0) < Self.goesOnWithin }) ?? false {
-            // This is what the step waited for: the runner opens Jarvis afresh, or the owner came
-            // back and Jarvis had been ended behind the Home Screen.
-            runnerStarted(start)
+        if interrupted?.id == .runnerStart, byRunner || interrupted?.startedAt.map({ now.timeIntervalSince($0) < Self.goesOnWithin }) ?? false {
+            // This is what the step waited for: the runner starts Jarvis to give it a key, or it
+            // comes back after iOS had ended Jarvis behind the Home Screen.
+            runnerStarted(openedBy: byRunner ? "runner" : "owner")
         } else if let interrupted {
             let ending = PhoneTestEnding(beat: beat, stepStartedAt: interrupted.startedAt, now: now, uptimeMs: ports.clock.nowMs(),
-                                         byRunner: start != nil, counted: nil)
+                                         byRunner: byRunner, counted: nil)
             change { record in
                 record.change(interrupted.id) {
                     $0.state = .ended
@@ -146,6 +149,7 @@ public final class PhoneTest {
             ticked: PhoneTestStepID.choices.map(\.id).filter(ticked.contains), steps: steps
         )
         problem = nil
+        (staysInFront, missedRunner, modelFailed) = (false, false, false)
         pulse.goOn(from: nil)
         run()
     }
@@ -171,8 +175,19 @@ public final class PhoneTest {
         leftOut = true
     }
 
-    /// iOS moved Jarvis to the front, or away from it.
-    public func movedToFront(_ inFront: Bool) { pulse.set(behind: !inFront) }
+    /// iOS moved Jarvis to the front, behind another app, or put something over it.
+    public func moved(to new: AppScene) {
+        guard new != scene else { return }
+        let now = ports.clock.nowMs()
+        if scene == .covered, now &- sceneSinceMs >= Self.coveredFor.wholeMilliseconds, let step = record?.running {
+            // What it was cannot be known here; that it was there says that something of iOS's
+            // was in the way.
+            keep(PhoneTestReading("covered_s", (step.readings.number("covered_s") ?? 0) + Double(now &- sceneSinceMs) / 1_000))
+        }
+        (scene, sceneSinceMs) = (new, now)
+        // Covered, Jarvis is still the app in front.
+        pulse.set(behind: new == .background)
+    }
 
     public func memoryWarning() {
         if isRunning { pulse.memoryWarning() }
@@ -191,7 +206,7 @@ public final class PhoneTest {
         guard loop == nil, let record else { return }
         times = record.quick ? .quick : .standard
         phase = .running
-        pulse.set(behind: !ports.screen.isInFront)
+        moved(to: ports.screen.scene)
         if ownPulse { pulse.start() }
         loop = Task { await self.takeSteps() }
         changed()
@@ -200,14 +215,15 @@ public final class PhoneTest {
     private func takeSteps() async {
         ports.screen.stayAwake(true)
         // iOS may ask here, once: without notifications nobody is called back when Jarvis ends.
-        _ = await ports.notices.ask()
+        // Not in the short run: nobody is there to answer.
+        if record?.quick == false { await ports.notices.ask() }
+        ports.sound.hold()
         if record?.exits == nil {
             let counts = await ports.exits.counts() ?? PhoneTestExitCounts()
             change { $0.exits = counts }
         } else {
             await explainEndings()
         }
-        await warnLater()
         while !Task.isCancelled, let step = record?.next {
             await take(step.id)
         }
@@ -218,7 +234,6 @@ public final class PhoneTest {
     private func take(_ id: PhoneTestStepID) async {
         let began = ports.clock.nowMs()
         leftOut = false
-        staysSilent = false
         change { record in
             record.change(id) {
                 $0.state = .running
@@ -249,7 +264,7 @@ public final class PhoneTest {
             why = problem
             state = switch problem {
             case .noRunner, .notInThisBuild, .notAllowed, .notNeeded, .stopped, .leftOut: .skipped
-            case .tookTooLong, .notThere, .refused, .fellAsleep, .failed: .failed
+            case .tookTooLong, .notThere, .refused, .fellAsleep, .tooLittleMemory, .failed: .failed
             }
         } catch is CancellationError {
             (state, why) = (.skipped, .stopped)
@@ -292,16 +307,16 @@ public final class PhoneTest {
             change { $0.brightness = nil }
         }
         await ports.activity.end()
-        await ports.load.finish()
-        await ports.sound.stop()
+        await ports.model()?.finish()
+        await ports.fixedLoad.finish()
+        ports.sound.letGo()
         await ports.notices.removeBanner()
-        await ports.notices.cancelWarning()
         ports.screen.stayAwake(false)
         await explainEndings()
         save()
         saveReport()
         // The owner finds the report on the screen, or is called to it.
-        if !stopped, !ports.screen.isInFront, (try? await ports.runner.openJarvis()) == nil {
+        if !stopped, !isInFront, (try? await ports.runner.openJarvis()) == nil {
             await ports.notices.call(.done)
         }
         loop = nil
@@ -344,16 +359,14 @@ public final class PhoneTest {
         changed()
     }
 
-    /// The one way a step waits. It ends early when the test is stopped, it puts off the warning
-    /// that Jarvis has fallen silent, and it notices when iOS had put Jarvis to sleep: what a step
-    /// measured across that is worth nothing.
+    /// The one way a step waits. It ends early when the test is stopped, and it notices when iOS
+    /// had put Jarvis to sleep: what a step measured across that is worth nothing.
     func pause(_ duration: Duration) async throws {
         var left = duration
         while left > .zero {
             let part = min(left, .seconds(1))
             try await ports.clock.sleep(for: part)
             left -= part
-            await warnLater()
             if let gapsBefore, pulse.totals.gaps > gapsBefore { throw PhoneTestProblem.fellAsleep }
         }
         try Task.checkCancellation()
@@ -413,18 +426,6 @@ public final class PhoneTest {
         } catch {
             problem = problem ?? "The report could not be saved. It is still here on the screen."
         }
-    }
-
-    private func warnLater() async {
-        if staysSilent {
-            if warnedAtMs != nil { await ports.notices.cancelWarning() }
-            warnedAtMs = nil
-            return
-        }
-        let now = ports.clock.nowMs()
-        if let warnedAtMs, now &- warnedAtMs < Self.warnEvery.wholeMilliseconds { return }
-        warnedAtMs = now
-        await ports.notices.warn(after: Self.warnAfter)
     }
 
     private func changed() { onChange?() }

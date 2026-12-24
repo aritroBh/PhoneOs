@@ -30,19 +30,23 @@ public struct PhoneTestMeters: Sendable {
     public var date: @Sendable () -> Date
     /// Processor time of all threads of this process so far, in seconds.
     public var processorSeconds: @Sendable () -> Double
+    /// What iOS says it allows now (`ProcessorTime.limit`).
+    public var processorLimit: @Sendable () -> (percent: Int, seconds: Int)?
     public var memory: @Sendable () -> PhoneTestMemory
     public var heat: @Sendable () -> PhoneTestHeat
 
     public init(
         uptimeMs: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
         date: @escaping @Sendable () -> Date = { Date() },
-        processorSeconds: @escaping @Sendable () -> Double = PhoneTestProcessor.secondsUsed,
+        processorSeconds: @escaping @Sendable () -> Double = ProcessorTime.used,
+        processorLimit: @escaping @Sendable () -> (percent: Int, seconds: Int)? = ProcessorTime.limit,
         memory: @escaping @Sendable () -> PhoneTestMemory,
         heat: @escaping @Sendable () -> PhoneTestHeat
     ) {
         self.uptimeMs = uptimeMs
         self.date = date
         self.processorSeconds = processorSeconds
+        self.processorLimit = processorLimit
         self.memory = memory
         self.heat = heat
     }

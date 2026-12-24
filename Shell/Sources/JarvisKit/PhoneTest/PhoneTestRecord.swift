@@ -102,6 +102,8 @@ public enum PhoneTestProblem: String, Codable, Sendable, Error, Equatable {
     case refused
     /// iOS had stopped Jarvis behind the other app: the silent sound does not hold.
     case fellAsleep = "fell_asleep"
+    /// The model does not fit into what iOS has left for Jarvis.
+    case tooLittleMemory = "too_little_memory"
     /// Something else failed.
     case failed
 
@@ -118,6 +120,7 @@ public enum PhoneTestProblem: String, Codable, Sendable, Error, Equatable {
         case .notThere: "what it needs was not on the screen"
         case .refused: "the runner could not do it"
         case .fellAsleep: "iOS had put Jarvis to sleep behind the other app"
+        case .tooLittleMemory: "there was too little memory"
         case .failed: "it failed"
         }
     }
