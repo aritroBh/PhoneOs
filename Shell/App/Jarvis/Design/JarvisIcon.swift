@@ -31,7 +31,7 @@ enum JarvisIcon: String, CaseIterable {
     case runner = "iphone"
     case model = "laptopcomputer"
     case onDeviceModel = "cpu"
-    case phoneTest = "checklist"
+    case phoneTest = "speedometer"
     case lock = "lock"
     case shield = "shield"
     case denied = "xmark.shield"
