@@ -94,6 +94,11 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)
         }
+        // [on-device model] scene
+        // [background] scene
+        // [native tools] scene
+        // [setup] scene
+        // [voice background] scene
         .task {
             await model.refresh()
             model.startSchedulerLoop()

@@ -1,0 +1,91 @@
+name: ios-build
+
+# Builds the app and Jarvis's own runner for a real iPhone (arm64, unsigned) and keeps both as
+# .ipa files. Two purposes: the quickest answer to "does the Mac-only code compile" (no
+# simulator, no tests; a newer push cancels it), and something to install: sign the .ipa files
+# with your own Apple ID (docs/INSTALL.md).
+on:
+  push:
+    paths:
+      - "core/**"
+      - "Shell/**"
+      - ".github/workflows/ios-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  device-build:
+    if: github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode 26+
+        run: |
+          xcodebuild -version
+          major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
+          if [ "${major:-0}" -lt 26 ]; then
+            newest="$(printf '%s\n' /Applications/Xcode_*.app | sed -n 's|.*/Xcode_\([0-9][0-9.]*\)\.app$|\1 &|p' | sort -V | tail -n 1 | cut -d' ' -f2-)"
+            [ -n "$newest" ] || { echo "::error::no Xcode 26+ found under /Applications"; exit 1; }
+            echo "DEVELOPER_DIR=$newest/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+
+      - name: Rust targets
+        working-directory: core
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: ios
+          save-if: false
+          cache-on-failure: true
+
+      - name: Bootstrap (Rust core, bindings, xcframework)
+        timeout-minutes: 25
+        run: Shell/scripts/bootstrap.sh
+
+      - name: Install xcodegen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Build for iPhone (unsigned)
+        timeout-minutes: 30
+        run: Shell/scripts/device-build.sh --skip-bootstrap
+
+      # In the log itself: whoever fixes a compile error reads job logs, not artifacts.
+      - name: Compiler errors
+        if: failure()
+        run: |
+          for f in Shell/build/device/*.log; do
+            [ -f "$f" ] || continue
+            echo "::group::errors in $f"
+            grep -E "error:|\*\* (BUILD|TEST BUILD) FAILED" "$f" | sort -u | head -n 120 || true
+            echo "::endgroup::"
+          done
+          exit 0
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: jarvis-iphone-${{ github.run_number }}
+          path: |
+            Shell/build/device/*.ipa
+            Shell/build/device/*.log
+          if-no-files-found: warn
+          retention-days: 30

@@ -256,6 +256,11 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// outline of the screen only. On by default; a value that cannot be decoded reads as on
     /// (the default). Separate from `liveViewScreenshots`.
     public var approvalScreenshots: Bool
+    // [on-device model] fields
+    // [background] fields
+    // [native tools] fields
+    // [setup] fields
+    // [voice background] fields
     /// Voice: listen for "Hey Jarvis" while Jarvis is in front. Off by default; push to talk
     /// works without it. A value that cannot be decoded reads as off.
     public var voiceWakeWord: Bool
@@ -292,9 +297,19 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         remoteControlEnabled: Bool = false,
         liveViewScreenshots: Bool = false,
         approvalScreenshots: Bool = true,
+        // [on-device model] parameters
+        // [background] parameters
+        // [native tools] parameters
+        // [setup] parameters
+        // [voice background] parameters
         voiceWakeWord: Bool = false,
         voiceSpeakAnswers: SpeakAnswersOption = .never
     ) {
+        // [on-device model] values
+        // [background] values
+        // [native tools] values
+        // [setup] values
+        // [voice background] values
         self.voiceWakeWord = voiceWakeWord
         self.voiceSpeakAnswers = voiceSpeakAnswers
         self.policyMode = policyMode
@@ -340,6 +355,11 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case remoteControlEnabled = "remote_control_enabled"
         case liveViewScreenshots = "live_view_screenshots"
         case approvalScreenshots = "approval_screenshots"
+        // [on-device model] keys
+        // [background] keys
+        // [native tools] keys
+        // [setup] keys
+        // [voice background] keys
         case voiceWakeWord = "voice_wake_word"
         case voiceSpeakAnswers = "voice_speak_answers"
     }
@@ -379,6 +399,11 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         remoteControlEnabled = try Self.strict(c, .remoteControlEnabled, d.remoteControlEnabled)
         liveViewScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .liveViewScreenshots)) ?? d.liveViewScreenshots
         approvalScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .approvalScreenshots)) ?? d.approvalScreenshots
+        // [on-device model] decoding
+        // [background] decoding
+        // [native tools] decoding
+        // [setup] decoding
+        // [voice background] decoding
         // Voice: a value that cannot be used reads as the default, which listens and says
         // less (wake word off, answers never spoken).
         voiceWakeWord = (try? c.decodeIfPresent(Bool.self, forKey: .voiceWakeWord)) ?? d.voiceWakeWord

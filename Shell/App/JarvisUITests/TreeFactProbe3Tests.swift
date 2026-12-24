@@ -1313,7 +1313,8 @@ final class TreeFactProbe3Tests: Probe3Case {
     @MainActor
     func testP13f_TreeWhileRevealed() async throws {
         let sets = [Self.insetOneSet, Self.edgeOneSet, Self.insetTwoSet, Self.leadingOneSet]
-        try await revealProbe("p13f-revealed-tree", "P13f", sets, treeOnly: true, allowance: 180,
+        // 154 s on a quiet runner, 186 s on a busy one (it ran into its 180 s there).
+        try await revealProbe("p13f-revealed-tree", "P13f", sets, treeOnly: true, allowance: 360,
                               "With one row's actions revealed: are the action buttons in the tree, where (inside the row's Cell, siblings, another container), with which types, labels, identifiers and frames; does the Cell's frame move or shrink; does anything on the Cell (label, value, identifier, selected) say it is swiped; what does the runner's typed tree (the core's view) show?")
     }
 

@@ -165,6 +165,14 @@ final class AppModel: ObservableObject {
     /// Playground: final transcripts heard while a question was pending (the UI test reads it).
     @Published private(set) var voiceHeardDuringQuestion = 0
 
+    // Newer features keep their code in AppModel+<Feature>.swift; what must be stored in the
+    // class goes under the feature's mark, here and at the end of `init`.
+    // [on-device model]
+    // [background]
+    // [native tools]
+    // [setup]
+    // [voice background]
+
     // Away mode
     @Published private(set) var awayPhase: AwayModeController.Phase = .off
 
@@ -177,7 +185,7 @@ final class AppModel: ObservableObject {
     let coordinator: JarvisCoordinator
     let skills: SkillLibrary
     let workflows: WorkflowLibrary
-    private let paths: JarvisPaths
+    let paths: JarvisPaths
     private let settingsGate: SettingsGate
     private let historyStore: TaskHistoryStore
     private let coreDeniedApps: [String]
@@ -401,6 +409,11 @@ final class AppModel: ObservableObject {
         // read and nothing listens on a phone that launched locked.
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)
         Task { [weak self] in await self?.voice.start() }
+        // [on-device model] start
+        // [background] start
+        // [native tools] start
+        // [setup] start
+        // [voice background] start
     }
 
     private static func seedSkills(_ launch: LaunchOptions, at url: URL) {
@@ -1227,8 +1240,18 @@ final class AppModel: ObservableObject {
             // An NWListener often fails while the app is suspended: listen again.
             if remote.ensureListening() { mirrorRemote() }
             refreshNotificationAccess()
+            // [on-device model] active
+            // [background] active
+            // [native tools] active
+            // [setup] active
+            // [voice background] active
         } else {
             away.appLeftForeground()
+            // [on-device model] left
+            // [background] left
+            // [native tools] left
+            // [setup] left
+            // [voice background] left
         }
         awayPhase = away.phase
     }

@@ -42,6 +42,8 @@ struct AppsView: View {
 
                 addApp
 
+                // [on-device model] section
+                // [native tools] section
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     SectionLabel(text: "Connections")
                     HStack(spacing: Theme.gap) {

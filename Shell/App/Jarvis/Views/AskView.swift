@@ -84,6 +84,7 @@ struct AskView: View {
                         .card(fill: Theme.errorFill, radius: Theme.radiusElement)
                         .accessibilityIdentifier("ask.setupError")
                     }
+                    // [setup] card
                     if !suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")

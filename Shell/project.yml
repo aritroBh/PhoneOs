@@ -46,6 +46,7 @@ settings:
 packages:
   JarvisKit:
     path: .
+  # [on-device model] package
 
 targets:
   Jarvis:
@@ -93,6 +94,11 @@ targets:
         NSPhotoLibraryUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSPhotoLibraryAddUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSUserTrackingUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
+        # [on-device model] keys
+        # [background] keys
+        # [native tools] keys
+        # [setup] keys
+        # [voice background] keys
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.jarvis.app
@@ -107,6 +113,13 @@ targets:
       # App Shortcuts (without it: "Metadata extraction skipped. No AppIntents.framework
       # dependency found.", and Siri/Shortcuts never see the intent).
       - sdk: AppIntents.framework
+      # [on-device model] dependencies
+      # [background] dependencies
+      # [native tools] dependencies
+      # [setup] dependencies
+      # [voice background] dependencies
+
+  # [background] targets
 
   JarvisUITests:
     type: bundle.ui-testing

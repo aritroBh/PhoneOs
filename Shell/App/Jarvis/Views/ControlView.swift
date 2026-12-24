@@ -72,6 +72,11 @@ struct ControlView: View {
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("control.workflows")
                         }
+                        // [on-device model] row
+                        // [background] row
+                        // [native tools] row
+                        // [setup] row
+                        // [voice background] row
                         RowDivider()
                         Button {
                             model.requestAway()
@@ -154,6 +159,11 @@ struct ControlView: View {
                         }
                     }
 
+                    // [on-device model] section
+                    // [background] section
+                    // [native tools] section
+                    // [setup] section
+                    // [voice background] section
                     VStack(alignment: .leading, spacing: 8) {
                         SectionLabel(text: "How careful")
                         HStack(spacing: 2) {

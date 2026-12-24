@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # One command for the iPhone Simulator QA, used by CI (.github/workflows/ios.yml) and on a Mac.
 #
-#   scripts/sim-qa.sh [--only-testing ID]... [--skip-bootstrap] [--device NAME] [--out DIR]
+#   scripts/sim-qa.sh [--only-testing ID]... [--skip-testing ID]... [--skip-bootstrap]
+#                     [--device NAME] [--out DIR]
 #
 #   --only-testing ID   run only this test (repeatable), e.g. JarvisUITests/SomeTests/testFoo
+#   --skip-testing ID   leave this test or class out (repeatable). CI splits the suites over
+#                       machines with it: what one machine leaves out, another runs.
 #   --skip-bootstrap    do not rebuild the Rust core / xcframework (reuse Frameworks/)
 #   --device NAME       simulator device name to use instead of the automatic pick
 #   --out DIR           artifact directory (default: Shell/build/qa)
@@ -24,6 +27,7 @@ derived="$shell/build/DerivedData"
 skip_bootstrap=0
 device_name=""
 only_testing=()
+skip_testing=()
 
 die() { echo "sim-qa: $*" >&2; exit 2; }
 log() { echo "sim-qa: $*" >&2; }
@@ -34,10 +38,12 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --only-testing) [ "$#" -ge 2 ] || die "--only-testing needs a test identifier"
                     only_testing+=("-only-testing:$2"); shift 2 ;;
+    --skip-testing) [ "$#" -ge 2 ] || die "--skip-testing needs a test identifier"
+                    skip_testing+=("-skip-testing:$2"); shift 2 ;;
     --skip-bootstrap) skip_bootstrap=1; shift ;;
     --device) [ "$#" -ge 2 ] || die "--device needs a name"; device_name="$2"; shift 2 ;;
     --out) [ "$#" -ge 2 ] || die "--out needs a directory"; qa="$2"; shift 2 ;;
-    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
@@ -274,7 +280,8 @@ run_xcodebuild "$qa/xcodebuild-test.log" test-without-building "${common[@]}" \
   -test-timeouts-enabled YES \
   -default-test-execution-time-allowance 180 \
   -maximum-test-execution-time-allowance 480 \
-  ${only_testing[@]+"${only_testing[@]}"} || test_rc=$?
+  ${only_testing[@]+"${only_testing[@]}"} \
+  ${skip_testing[@]+"${skip_testing[@]}"} || test_rc=$?
 endgroup
 log "test-without-building exit code: $test_rc"
 
