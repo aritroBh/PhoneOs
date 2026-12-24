@@ -136,6 +136,93 @@ fn promote_a_flow_learned_by_a_session() {
     ));
 }
 
+/// The memory a session leaves after learning a flow, holding `n` flows: "turn off wifi 0",
+/// "turn off wifi 1"…; every fifth takes a value ("text {1} hello 5").
+fn memory_with_flows(n: usize) -> (String, Vec<String>) {
+    let mut memory: serde_json::Value = serde_json::from_str(&drive("").memory_json).unwrap();
+    let flow = memory["flows"]["flows"][0].clone();
+    let mut ids = Vec::new();
+    let flows: Vec<serde_json::Value> = (0..n)
+        .map(|i| {
+            let key = if i % 5 == 0 {
+                format!("text {{1}} hello {i}")
+            } else {
+                format!("disable wifi {i}")
+            };
+            let mut flow = flow.clone();
+            let id = jarvis_memory::flow_id(&key, SETTINGS);
+            flow["id"] = id.clone().into();
+            flow["intent_key"] = key.into();
+            ids.push(id);
+            flow
+        })
+        .collect();
+    memory["flows"]["flows"] = flows.into();
+    (memory.to_string(), ids)
+}
+
+/// Other words for the same task find its flow, and so do other values; the opposite does not.
+#[test]
+fn learned_flows_matches_like_the_skill_a_flow_would_become() {
+    let (memory, ids) = memory_with_flows(12);
+    let tasks = |texts: &[&str]| -> Vec<String> { texts.iter().map(|t| (*t).to_owned()).collect() };
+    let found = learned_flows(
+        memory.clone(),
+        ids.clone(),
+        tasks(&[
+            "Turn off Wi-Fi 3",
+            "please switch off the wifi 4",
+            "Text Mom hello 5",
+            "turn off wifi 99",
+            "turn on wifi 3",
+            "delete my account",
+            "",
+        ]),
+    )
+    .unwrap();
+    let expected: HashMap<String, String> = [
+        ("Turn off Wi-Fi 3", 3),
+        ("please switch off the wifi 4", 4),
+        ("Text Mom hello 5", 5),
+    ]
+    .into_iter()
+    .map(|(task, i)| (task.to_owned(), ids[i].clone()))
+    .collect();
+    assert_eq!(found, expected);
+
+    // Only the flows asked about count; an id the memory does not hold is skipped.
+    let some = vec![ids[4].clone(), "gone".to_owned()];
+    let found = learned_flows(memory, some, tasks(&["turn off wifi 3", "turn off wifi 4"]));
+    assert_eq!(
+        found.unwrap(),
+        HashMap::from([("turn off wifi 4".to_owned(), ids[4].clone())])
+    );
+    assert!(matches!(
+        learned_flows("{".into(), vec![], vec![]),
+        Err(JarvisError::InvalidMemory { .. })
+    ));
+}
+
+/// One reading per flow would grow with the square of their number: each flow makes the text
+/// longer as well. (For the number of tasks see
+/// `learned_flows_reads_the_memory_once_however_many_tasks_there_are`.)
+#[test]
+fn learned_flows_reads_the_memory_once_however_many_flows_there_are() {
+    let task = vec!["Turn off Wi-Fi 1".to_owned()];
+    let (small, few) = memory_with_flows(25);
+    let (large, many) = memory_with_flows(100);
+    let [quarter, whole] = jarvis_testkit::compare_cpu_time(
+        5,
+        || learned_flows(small.clone(), few.clone(), task.clone()).unwrap(),
+        || learned_flows(large.clone(), many.clone(), task.clone()).unwrap(),
+    );
+    assert!(
+        whole < quarter * 8.0,
+        "4 times the flows took {:.1} times as long",
+        whole / quarter
+    );
+}
+
 #[test]
 fn a_confined_skill_session_refuses_to_open_another_app() {
     let mut config = config();

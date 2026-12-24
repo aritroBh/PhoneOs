@@ -208,7 +208,7 @@ fn is_icon(role: &Role) -> bool {
 }
 
 /// Whether `node` is one of iOS's scroll indicators, whose value (the position) is left out.
-fn is_scroll_indicator(node: &UiNode) -> bool {
+pub(crate) fn is_scroll_indicator(node: &UiNode) -> bool {
     if !matches!(node.role, Role::Other(_)) {
         return false;
     }

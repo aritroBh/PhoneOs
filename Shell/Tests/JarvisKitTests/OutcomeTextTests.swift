@@ -25,6 +25,7 @@ struct OutcomeTextTests {
         ("Step 1 failed: Time budget used up..", "Step 1 did not work: Jarvis ran out of time for this task."),
         ("Step 1 failed: the skill \"x\" does not exist.", "Step 1 did not work: the skill \"x\" does not exist."),
         ("Stopped at step 2: \"the owner said yes\" did not hold.", "Stopped at step 2: you did not say yes."),
+        ("Stopped at step 1: the question was not answered.", "Stopped at step 1: nobody answered the question."),
         ("Stopped at step 2: \"the last step succeeded\" did not hold.", "Stopped at step 2: the step before it did not work."),
         ("Stopped at step 3: \"the last result mentions sunny\" did not hold.", "Stopped at step 3: the result did not mention “sunny”."),
     ])
@@ -46,7 +47,8 @@ struct OutcomeTextTests {
     func coreStillWritesThem() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
-        let sources = try ["core/jarvis-agent/src/session.rs", "core/jarvis-skills/src/run.rs", "Shell/Sources/JarvisKit/Driver/SessionDriver.swift"]
+        let sources = try ["core/jarvis-agent/src/session.rs", "core/jarvis-agent/src/session/routine.rs",
+                           "core/jarvis-skills/src/run.rs", "Shell/Sources/JarvisKit/Driver/SessionDriver.swift"]
             .map { try String(contentsOf: root.appendingPathComponent($0), encoding: .utf8) }.joined()
         for sentence in OwnerText.cores + OwnerText.whole.keys {
             #expect(sources.contains(sentence), "the core no longer writes: \(sentence)")

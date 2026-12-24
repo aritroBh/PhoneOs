@@ -19,7 +19,7 @@ mod lookup;
 mod render;
 mod runner_text;
 
-pub use compact::{compact, compact_view, CompactView};
+pub use compact::{compact, compact_view, CompactView, InputText};
 pub use diff::{diff, screen_hash, ScreenDiff};
 #[doc(hidden)]
 pub use digest::order_free_census;

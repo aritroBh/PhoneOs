@@ -103,6 +103,87 @@ final class ScreenBehaviourUITests: QATestCase {
         }
     }
 
+    /// The same for the form of a Shortcut, two pages further down.
+    @MainActor
+    func testASwipeKeepsAShortcutThatIsBeingTyped() throws {
+        let app = try GalleryWalk(test: self, look: .normal).open("shortcut-tried")
+        let name = app.textFields["shortcut.edit.name"]
+        pullDown(app.navigationBars["New Shortcut"], in: app)
+        XCTAssertFalse(name.waitForNonExistence(timeout: 3), "the swipe closed a form with changes")
+        app.navigationBars.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10), "Cancel did not close the form")
+    }
+
+    /// UI-4: iOS shows no run view while a sheet is open. A task that a paired device started then
+    /// ran unseen, its question waited unseen, and there was no Stop.
+    @MainActor
+    func testARunBehindAFormCanBeAnsweredAndStopped() {
+        let app = launch("-jarvis-seed-remote-device", "-jarvis-remote-starts", "-jarvis-demo-slow")
+        open("Skills", in: app)
+        require(app.buttons["skills.new"], "New skill", in: app)
+        app.buttons["skills.new"].tap()
+        let name = app.textFields["skill.edit.name"]
+        require(name, "the form", in: app)
+        name.tap()
+        name.typeText("Evening")
+
+        let start = app.buttons["qa.remoteStarts"]
+        require(start, "the paired device", timeout: 30, in: app)
+        start.tap()
+        let approve = app.buttons["confirm.approve"]
+        requireEnabled(approve, "the question over the form", timeout: 30, in: app)
+        approve.tap()
+
+        let bar = app.descendants(matching: .any)["run.bar"].firstMatch
+        require(bar, "the bar about the run", in: app)
+        XCTAssertTrue(bar.label.contains("Turn off Wi-Fi"), bar.label)
+        let stop = app.buttons["run.bar.stop"]
+        require(stop, "Stop", in: app)
+        stop.tap()
+        let stopped = expectation(for: NSPredicate(format: "label CONTAINS %@", "Jarvis has stopped"), evaluatedWith: bar)
+        wait(for: [stopped], timeout: 20)
+        XCTAssertEqual(name.value as? String, "Evening", "the form lost what was typed")
+
+        app.navigationBars.buttons["Cancel"].firstMatch.tap()
+        let status = app.staticTexts["run.status"]
+        require(status, "the run's result, once the form has gone", timeout: 20, in: app)
+        XCTAssertEqual(status.label, "Stopped")
+    }
+
+    /// UI-30: a second tap on Save, while the form was leaving, made the same skill twice.
+    @MainActor
+    func testSaveTappedTwiceMakesOneSkill() {
+        let app = launch()
+        open("Skills", in: app)
+        require(app.buttons["skills.new"], "New skill", in: app)
+        app.buttons["skills.new"].tap()
+        let name = app.textFields["skill.edit.name"]
+        require(name, "the form", in: app)
+        name.tap()
+        name.typeText("Evening")
+        let phrase = app.textFields["skill.edit.trigger.0"]
+        phrase.tap()
+        phrase.typeText("good evening")
+        app.navigationBars.buttons["Save"].firstMatch.doubleTap()
+        require(app.buttons["skills.row.evening"], "the new skill", in: app)
+        XCTAssertFalse(app.buttons["skills.row.evening-2"].waitForExistence(timeout: 2), "the skill was saved twice")
+    }
+
+    /// UI-22: a rule that could not be saved stood there as if it were, and the old one was back
+    /// at the next launch.
+    @MainActor
+    func testARuleThatIsNotSavedSaysSo() {
+        let app = launch("-jarvis-seed-unreadable-rules")
+        open("Control", in: app)
+        let rule = app.switches["rules.firstUse"].firstMatch
+        require(rule, "a rule", in: app)
+        for _ in 0..<5 where !rule.isHittable { app.swipeUp() }
+        rule.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        require(app.descendants(matching: .any)["rules.unsaved"].firstMatch, "why it is not saved", in: app)
+        open("Apps", in: app)
+        require(app.descendants(matching: .any)["rules.unsaved"].firstMatch, "the same beside the other rules", in: app)
+    }
+
     /// UI-9: Ask took the words out of its field and opened a sheet; when that was closed they
     /// were gone.
     @MainActor
@@ -141,11 +222,29 @@ final class ScreenBehaviourUITests: QATestCase {
         let corrected = field.value as? String
         XCTAssertFalse(start.isEnabled, "Start takes more than Jarvis can use")
 
-        open("Skills", in: app)
-        require(app.staticTexts["skills.title"], "Skills", in: app)
-        open("Ask", in: app)
+        // To Activity and back: its button is in reach although the keyboard is up.
+        app.buttons["ask.history"].tap()
+        require(app.staticTexts["activity.title"], "Activity", in: app)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         require(field, "the request, back on Ask", in: app)
         XCTAssertEqual(field.value as? String, corrected, "the correction is gone")
+    }
+
+    /// The keyboard covers the tab bar, and Return starts the task: without a way to put it away
+    /// the owner was held on Ask.
+    @MainActor
+    func testADragOnAskPutsTheKeyboardAway() {
+        let app = launch()
+        let composer = app.textFields["ask.composer"]
+        require(composer, "the composer", in: app)
+        composer.tap()
+        let keyboard = app.keyboards.firstMatch
+        require(keyboard, "the keyboard", in: app)
+        let top = app.staticTexts["ask.prompt"]
+        top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 4)))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "the keyboard stayed")
+        XCTAssertTrue(app.tabBars.buttons["Skills"].isHittable, "the tabs are still covered")
     }
 
     /// UI-16: with rules that cannot be used Run now did nothing and said nothing.

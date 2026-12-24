@@ -16,7 +16,7 @@ builtin/phone_call                   model calls  2 ->  0  questions 1 -> 1
 builtin/lock_during_confirm          model calls  4 ->  0  questions 1 -> 1
 builtin/observe_fails_then_recovers  model calls  3 ->  0  questions 1 -> 1
 builtin/dropped_chars_corrected      model calls  4 ->  0  questions 1 -> 1
-builtin/dropped_chars_twice          model calls  6 ->  0  questions 1 -> 1
+builtin/dropped_chars_reported       model calls  6 ->  0  questions 1 -> 1
 builtin/cart_add_once                model calls  3 ->  0  questions 0 -> 0
 builtin/switch_already_on            model calls  2 ->  0  questions 0 -> 0
 builtin/notes_two_scrolls            model calls  4 ->  0  questions 0 -> 0

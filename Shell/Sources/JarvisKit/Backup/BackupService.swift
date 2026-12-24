@@ -88,10 +88,16 @@ public struct BackupChoice: Sendable, Equatable {
 
 /// What a restore did.
 public struct BackupResult: Sendable, Equatable {
+    /// A skill or a workflow that was added, switched off.
+    public struct Arrived: Sendable, Equatable {
+        public let id: String
+        /// The file says that it was switched on.
+        public let wasOn: Bool
+    }
+
     public var settings = 0
-    /// The ids of the skills and workflows that were added, all switched off.
-    public var skills: [String] = []
-    public var workflows: [String] = []
+    public var skills: [Arrived] = []
+    public var workflows: [Arrived] = []
     public var routines = 0
     public var pastTasks = 0
 }
@@ -232,7 +238,7 @@ public final class BackupService {
     /// task can start in the middle.
     public func restore(_ backup: OpenedBackup, shown: BackupPreview, choice: BackupChoice) throws(BackupProblem) -> BackupResult {
         guard !isBusy() else { throw .busy }
-        if let refusal = settings.refusal { throw .storage(refusal) }
+        try problems { try rulesAreSaved() }
         // Finished tasks that are not in the history file yet go there first.
         _ = ledger.records()
         defer { settings.reload() }
@@ -278,11 +284,11 @@ public final class BackupService {
         )
         if let json = merged.skillsJson {
             put(paths.skills, json)
-            result.skills = preview.skills.filter { $0.fate == .added }.map(\.skill.id)
+            result.skills = preview.skills.filter { $0.fate == .added }.map { .init(id: $0.skill.id, wasOn: $0.wasOn) }
         }
         if let json = merged.workflowsJson {
             put(paths.workflows, json)
-            result.workflows = preview.workflows.filter { $0.fate == .added }.map(\.workflow.id)
+            result.workflows = preview.workflows.filter { $0.fate == .added }.map { .init(id: $0.workflow.id, wasOn: $0.wasOn) }
         }
         if let json = merged.memoryJson {
             put(memoryURL, json)
@@ -302,10 +308,17 @@ public final class BackupService {
     /// The core's stores as they are now. Throws when one cannot be read: a backup of a phone
     /// Jarvis cannot read would be an empty one that looks like a good one.
     private func stores() throws -> BackupStores {
-        if let refusal = settings.refusal { throw BackupProblem.storage(refusal) }
+        try rulesAreSaved()
         guard !skills.isWriteBlocked, !workflows.isWriteBlocked else { throw BackupProblem.storage(BackupText.unreadable) }
         let memory = try FileMemoryStore.queue(for: memoryURL).sync { try readMemory() }
         return BackupStores(skillsJson: try skills.snapshotJSON(), workflowsJson: try workflows.snapshotJSON(), memoryJson: memory)
+    }
+
+    /// Throws while the rules cannot be read, or while the owner's last change of them is not on
+    /// the disk: a backup would hold other rules than the screen shows, and a restore would drop
+    /// the change without a word.
+    private func rulesAreSaved() throws {
+        if let why = settings.refusal ?? settings.unsavedMessage { throw BackupProblem.storage(why) }
     }
 
     /// The memory's bytes, on its queue. A damaged one is left to the next run, which sets it

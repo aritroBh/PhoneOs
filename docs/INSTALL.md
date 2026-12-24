@@ -45,6 +45,8 @@ Way A does step 1, except the passcode. The iPhone must be online: Apple checks 
 
 Leave the runner open in the background; closing it in the app switcher stops it. **Holding both volume buttons ends it at any time.**
 
+**Then the phone test**, once: Control > Phone test > Start. In about 20 minutes, five of them yours, it measures what this iPhone lets Jarvis do and writes a report to share ([PHONE-TEST.md](PHONE-TEST.md)).
+
 ## Every 7 days, better on day 5
 
 Then the signature runs out and neither app opens. Your settings stay.
@@ -54,7 +56,7 @@ Then the signature runs out and neither app opens. Your settings stay.
 
 ## Before you change the Apple ID
 
-To iOS, a Jarvis signed with another Apple ID is another app: it starts without your skills, workflows, learned routines, settings and past tasks. Take them along while the old one still opens:
+To iOS, a Jarvis signed with another Apple ID is another app: it starts without your skills, workflows, learned tasks, settings and past tasks. Take them along while the old one still opens:
 
 1. In the old Jarvis: Control > **Backup**. Choose a passphrase, tap **Make the backup**, save the file in Files or on a computer.
 2. Sign and install both apps with the new Apple ID.
@@ -80,5 +82,6 @@ Open the runner. If it closes at once, the restart has removed the "developer di
 | "Stopped by iOS" | By both volume buttons, or by iOS itself | Close the runner in the app switcher, open it again |
 | "Cannot find its Jarvis", "Another version" | Different tools, ids or builds | Install both again, ids untouched |
 | "Not started yet", "Not running", "Not recognised" | No runner, or one with another key | Open the runner; tap Open Jarvis there |
+| "The runner is kept busy" | Another app keeps calling it | Close apps you do not know |
 
 Anything else: send the exact words, and in way A the log that the script names.

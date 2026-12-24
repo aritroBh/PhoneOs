@@ -18,7 +18,7 @@ use jarvis_memory::MemoryStore;
 use jarvis_observe::compact;
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
-    AppInfo, ConfirmRequest, Effect, Event, ImageRef, ModelOutput, ModelProfile, ModelRequest,
+    AppInfo, ConfirmRequest, Effect, Event, ImageRef, Key, ModelOutput, ModelProfile, ModelRequest,
     Observation, Outcome, Point, Policy, Role, RunnerCommand, RunnerResult, Screen, SessionConfig,
     TaskSpec, TimedEvent, ToolCall, ToolResult, UiNode,
 };
@@ -76,6 +76,16 @@ impl Phone {
     /// A phone whose screen never changes.
     pub fn still(screen: Screen) -> Self {
         Phone::new(screen, |_, _| Transition::Stay)
+    }
+
+    /// A phone on which only the text input that has focus changes: it shows what is typed
+    /// ([`edit_focused`]).
+    pub fn typing(screen: Screen) -> Self {
+        Phone::new(screen, |cmd, s| {
+            let mut after = s.clone();
+            edit_focused(&mut after, cmd);
+            Transition::Go(after)
+        })
     }
 }
 
@@ -403,6 +413,31 @@ pub fn focus_tapped(screen: &mut Screen, p: Point) {
     if !any_focused(&screen.root) {
         focus(&mut screen.root, p);
     }
+}
+
+/// What the keyboard does to the text input that has focus: typed text goes behind what it
+/// holds, Delete takes the last character. Any other command changes nothing.
+pub fn edit_focused(screen: &mut Screen, cmd: &RunnerCommand) {
+    fn focused(n: &mut UiNode) -> Option<&mut UiNode> {
+        if n.focused && n.role.is_text_input() {
+            return Some(n);
+        }
+        n.children.iter_mut().find_map(focused)
+    }
+    let Some(field) = focused(&mut screen.root) else {
+        return;
+    };
+    let mut value = field.value.take().unwrap_or_default();
+    match cmd {
+        RunnerCommand::TypeText { text, .. } => value.push_str(text),
+        RunnerCommand::PressKey {
+            key: Key::Delete, ..
+        } => {
+            value.pop();
+        }
+        _ => {}
+    }
+    field.value = (!value.is_empty()).then_some(value);
 }
 
 // ---------------------------------------------------------------------------------------

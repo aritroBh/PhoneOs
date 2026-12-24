@@ -40,7 +40,7 @@ struct BackupRestoreTests {
 
         restore.restore()
         guard case .done(let result) = restore.step else { throw WrongStep(step: "\(restore.step)") }
-        #expect(result.skills == new.skills.skills.map(\.id) && !result.skills.isEmpty && result.routines == 0)
+        #expect(result.skills.map(\.id) == new.skills.skills.map(\.id) && !result.skills.isEmpty && result.routines == 0)
         #expect(phones.changed == 1)
         // Another touch does nothing more.
         let once = new.everything
@@ -92,7 +92,7 @@ struct BackupRestoreTests {
         let before = new.everything
         restore.restore()
         #expect(new.everything == before && phones.changed == 0)
-        #expect(restore.problem == BackupProblem.outdated(try preview(restore)).message)
+        #expect(restore.problem == BackupProblem.outdated(try preview(restore)).message && restore.previews == 2)
         #expect(restore.choice.loosened.isEmpty && !restore.choice.routines && !restore.choice.pastTasks && restore.choice.skills)
         restore.restore()
         guard case .done = restore.step else { throw WrongStep(step: "\(restore.step)") }
@@ -179,12 +179,12 @@ struct BackupItemTests {
     @Test("counts and results read like sentences")
     func counts() {
         #expect(BackupText.holds(BackupContents(skills: 1, workflows: 0, routines: 7, pastTasks: 3, leftOut: []))
-            == "Your settings, 1 skill, no workflows and 7 learned routines.")
+            == "Your settings, 1 skill, no workflows and 7 learned tasks.")
         #expect(BackupText.summary([.added, .here, .added, .phoneKept, .noRoom])
             == "2 new, 1 already here, 1 with another version here, which stays, 1 without room here")
         #expect(BackupText.summary([]) == "")
-        #expect(BackupText.lines(BackupResult(settings: 1, skills: ["a", "b"], workflows: [], routines: 3, pastTasks: 1))
-            == ["1 setting was changed.", "2 skills were added, switched off.", "3 learned routines were added.", "1 past task was added to Activity."])
+        #expect(BackupText.lines(BackupResult(settings: 1, skills: ["a", "b"].map { .init(id: $0, wasOn: true) }, workflows: [], routines: 3, pastTasks: 1))
+            == ["1 setting was changed.", "2 skills were added, switched off.", "3 learned tasks were added.", "1 past task was added to Activity."])
         #expect(BackupText.lines(BackupResult()).isEmpty)
         for fate in [BackupFate.added, .here, .phoneKept, .noRoom] { #expect(!BackupText.words(fate).isEmpty) }
     }

@@ -115,7 +115,6 @@ lacks() { missing="$missing
 # rustup puts its programs there; a Terminal window opened before it does not look for them there.
 export PATH="$PATH:$HOME/.cargo/bin"
 
-rust_targets="aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin"
 
 # have TOOL: whether it is there, on this Mac or fetched before.
 have() {
@@ -141,16 +140,13 @@ get() {
 # What the build needs besides Xcode and Rust, and what can be had without asking the owner.
 # xcodegen and CMake are releases of their makers, pinned by their checksums.
 get_tools() {
-  local rust installed t
+  local rust
   rust="$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$shell/../core/rust-toolchain.toml")"
-  installed="$(rustup target list --installed --toolchain "$rust" 2>/dev/null || true)"
-  for t in $rust_targets; do
-    if grep -qx "$t" <<<"$installed"; then continue; fi
+  if ! rustup target list --installed --toolchain "$rust" 2>/dev/null | grep -x aarch64-apple-ios >/dev/null; then
     [ "$dry_run" -eq 1 ] || say "Getting Rust $rust for the iPhone ..."
-    quietly rust rustup toolchain install "$rust" --profile minimal --no-self-update --target "${rust_targets// /,}" \
+    quietly rust rustup toolchain install "$rust" --profile minimal --no-self-update --target aarch64-apple-ios \
       || explain "$logs/rust.log" "Rust's parts for the iPhone could not be installed."
-    break
-  done
+  fi
   get xcodegen "makes the Xcode project" env RUNNER_TEMP="$out/tools" GITHUB_PATH= "$here/install-xcodegen.sh"
   get cmake "builds the engine of the model" "$here/install-cmake.sh" "$out/tools"
 }
@@ -486,7 +482,7 @@ build() {
   fi
   # Refused in an earlier run: not asked for again.
   if [ -f "$out/$team.entitlements" ]; then less="$out/$team.entitlements"; fi
-  quietly bootstrap "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
+  quietly bootstrap env JARVIS_DEVICE_ONLY=1 "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
   quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
   xcode_build Jarvis -scheme Jarvis -configuration Release build
   # Release as well: the runner reads whole screens for days, and the app in it is built already.

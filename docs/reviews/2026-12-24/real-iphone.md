@@ -1,0 +1,55 @@
+# What a real iPhone would break: 2026-12-24
+
+Eleven questions about a real iPhone were researched, each result was corrected by a second researcher, and one more put the parts together: [the whole report](../../research/iphone/what-it-means.md) has the sources, the rules for the engine, the sound and the runner, and what only the phone can tell. This table is for the work.
+
+| Id | Severity | What | State |
+|---|---|---|---|
+| IPH-1 | high | iOS ends Jarvis when the model computes without pauses: the engine has no limiter | open, engine |
+| IPH-2 | medium | The runner does not start or come back: "Enable UI Automation" and closing iPhone Mirroring are missing from the first steps | open, install, setup |
+| IPH-3 | high | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | open, runner |
+| IPH-4 | high | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | open, runner |
+| IPH-5 | high | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | open, runner |
+| IPH-6 | high | iOS 27: the search field that floats at the bottom is refused, and the rows under it are tapped | in progress: core |
+| IPH-7 | high | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | open, runner |
+| IPH-8 | medium | Typed text arrives incomplete and is reported as typed: first character alone, then the rest, else the visible keys | open, typing, runner |
+| IPH-9 | medium | The silent sound stops (call, alarm, Siri, headphones) and iOS suspends Jarvis five seconds later | fixed in `b0a9167`; left: the model does not pause while the sound is gone (engine), the runner as a rescuer (GAP-23) |
+| IPH-10 | high | iOS 27 keeps counting the memory of an unloaded model: every reload adds up to 500 MB | open, engine |
+| IPH-11 | low | A blocked Apple ID or a runner that is refused: offer the backup with the reminder on day 5 | open, install, backup |
+| IPH-12 | medium | The runner can be wrong about the app in front for seconds: ask what lies at the point of the tap | open, runner |
+| IPH-13 | medium | The Live Activity stands still while Jarvis works: only a running clock and Stop, questions as notifications | fixed in `cbd5985` and `9c8016f` |
+| IPH-14 | medium | The microphone cannot be opened again behind another app: keep its engine running between two listens | open, wake word, voice |
+| IPH-15 | medium | The model turns ten times slower when memory is short: log page-ins and speed at every step | open, engine |
+| IPH-16 | note | A model of this size fails half of the tasks by tapping: native tools and learned routines come first | open, everyday tasks |
+| IPH-17 | low | Two documents disagree on whether llama.cpp takes over when Apple's model stops answering | open, on-device model |
+| IPH-18 | medium | Some apps show almost nothing to the element list: read the picture's text then | open, open |
+| IPH-19 | medium | Heat: nothing reads the phone's temperature state | open, engine, background |
+| IPH-20 | medium | The iPhone locks itself while the model thinks, because reading the screen is no touch | open, runner |
+| IPH-21 | medium | iOS ends the runner for processor time as well: a picture only when somebody asked for one | open, runner |
+| IPH-22 | note | HomeKit and Health would be missing in builds signed by iloader (no such tool exists yet) | open, tools |
+
+## Where each stands in the report
+
+| Id | Section |
+|---|---|
+| IPH-1 | 1.1 |
+| IPH-2 | 1.2 |
+| IPH-3 | 1.3 |
+| IPH-4 | 1.4 |
+| IPH-5 | 1.5 |
+| IPH-6 | 1.6 |
+| IPH-7 | 1.7 |
+| IPH-8 | 1.8 |
+| IPH-9 | 1.9, table "Interruptions" |
+| IPH-10 | 1.10 |
+| IPH-11 | 1.11 |
+| IPH-12 | 1.12 |
+| IPH-13 | 1.13 |
+| IPH-14 | 1.14 |
+| IPH-15 | 1.15 |
+| IPH-16 | 1.16 |
+| IPH-17 | 1.17 |
+| IPH-18 | 1.18 |
+| IPH-19 | 1.19, table "Heat" |
+| IPH-20 | 1.20 |
+| IPH-21 | 1.21 |
+| IPH-22 | 1.22 |

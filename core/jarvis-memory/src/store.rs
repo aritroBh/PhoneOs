@@ -382,8 +382,10 @@ fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
         FlowAction::Type {
             text: FlowText::Literal { text },
             ..
-        } => private(text) || !in_request(text),
-        FlowAction::OpenUrl { url } => private(url) || !(is_only_a_site(url) || in_request(url)),
+        } => !text.trim().is_empty() && (private(text) || !in_request(text)),
+        FlowAction::OpenUrl { url } => {
+            !url.is_empty() && (private(url) || !(is_only_a_site(url) || in_request(url)))
+        }
         _ => false,
     };
     // A flow learned under a skill typed the skill's words, which are not in the key.

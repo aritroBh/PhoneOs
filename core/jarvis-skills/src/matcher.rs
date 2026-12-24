@@ -17,8 +17,11 @@
 //!   at their first non-filler word (`text the mom hi` -> contact `mom`) and capture as few
 //!   words as possible; the last slot takes the rest as written, leading words included
 //!   (`text mom the train is late` -> message `the train is late`). Values are cut
-//!   from the original text. The score grows with the number of literal words (more
+//!   from the original text with the signs and symbols that belong to them (`+49 170`, `-5`,
+//!   `$20`, `C++`, see `written`). The score grows with the number of literal words (more
 //!   specific triggers win), between [`SCORE_SLOTTED_BASE`] and [`SCORE_EXACT`] (exclusive).
+//! - A slot may stand for one word of an equivalent phrase: `turn {state} the lights` matches
+//!   "turn off the lights", although "turn off" is compared as one word (see `Split`).
 //!
 //! Each skill reports its best trigger; disabled skills never match. Results are sorted by
 //! score, then id.
@@ -35,6 +38,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use jarvis_memory::EQUIVALENT_PHRASES;
 use serde::{Deserialize, Serialize};
 
 use crate::skill::{parse_trigger, Part, Skill};
@@ -123,6 +127,81 @@ pub(crate) struct CompiledTrigger {
     slotted: bool,
     /// Literal words in order.
     lits: Vec<String>,
+    split: Option<Split>,
+}
+
+/// A slot next to a literal word that together may be said as an equivalent phrase. In
+/// `turn {state} the lights` said as "turn off the lights", "turn off" reaches the matcher as
+/// the one word `disable` ([`EQUIVALENT_PHRASES`]). Such a trigger is also compiled with that
+/// word in the place of the literal and the slot; the slot's value is then the phrase's other
+/// word, as the owner wrote it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Split {
+    /// Index of the merged word in `parts`.
+    at: usize,
+    slot: String,
+    /// The word the slot stands for, in normal form ("off").
+    said: &'static str,
+    /// Whether that is the phrase's last word (`turn {state}`) or its first (`{verb} off`).
+    last: bool,
+}
+
+impl CompiledTrigger {
+    fn new(index: usize, parts: Vec<Part>, split: Option<Split>) -> Self {
+        let slotted = split.is_some() || parts.iter().any(|p| matches!(p, Part::Slot(_)));
+        let lits = parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::Lit(l) => Some(l.clone()),
+                Part::Slot(_) => None,
+            })
+            .collect();
+        Self {
+            index,
+            parts,
+            slotted,
+            lits,
+            split,
+        }
+    }
+
+    /// The trigger once more for every equivalent phrase that a literal and the slot beside
+    /// it may be said as. Not when that literal is the only one: `log {what}` is about logging
+    /// something and must not take "log in to my bank".
+    fn said_as_phrases(&self) -> Vec<Self> {
+        if self.lits.len() < 2 {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (at, pair) in self.parts.windows(2).enumerate() {
+            let (lit, slot, last) = match pair {
+                [Part::Lit(l), Part::Slot(s)] => (l, s, true),
+                [Part::Slot(s), Part::Lit(l)] => (l, s, false),
+                _ => continue,
+            };
+            for (phrase, merged) in EQUIVALENT_PHRASES {
+                let [first, second] = phrase else { continue };
+                let (fixed, said) = if last {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                if fixed != lit {
+                    continue;
+                }
+                let mut parts = self.parts.clone();
+                parts.splice(at..at + 2, [Part::Lit((*merged).to_owned())]);
+                let split = Split {
+                    at,
+                    slot: slot.clone(),
+                    said,
+                    last,
+                };
+                out.push(Self::new(self.index, parts, Some(split)));
+            }
+        }
+        out
+    }
 }
 
 /// A skill's triggers parsed once (unparsable triggers are left out; validation refuses
@@ -139,22 +218,12 @@ pub(crate) fn compile(skill: &Skill) -> CompiledSkill {
         .iter()
         .enumerate()
         .filter_map(|(index, t)| {
-            let parts = parse_trigger(t).ok()?;
-            let slotted = parts.iter().any(|p| matches!(p, Part::Slot(_)));
-            let lits = parts
-                .iter()
-                .filter_map(|p| match p {
-                    Part::Lit(l) => Some(l.clone()),
-                    Part::Slot(_) => None,
-                })
-                .collect();
-            Some(CompiledTrigger {
-                index,
-                parts,
-                slotted,
-                lits,
-            })
+            let trigger = CompiledTrigger::new(index, parse_trigger(t).ok()?, None);
+            let mut all = trigger.said_as_phrases();
+            all.insert(0, trigger);
+            Some(all)
         })
+        .flatten()
         .collect();
     CompiledSkill { triggers }
 }
@@ -402,7 +471,12 @@ fn match_slotted(
     for (ti, part) in t.parts.iter().enumerate() {
         match part {
             Part::Lit(_) => {
-                i = req.real_pos.get(c)? + 1;
+                let at = *req.real_pos.get(c)?;
+                if let Some(split) = t.split.as_ref().filter(|s| s.at == ti) {
+                    let value = split.value(req.text, req.ws.get(at)?)?;
+                    args.insert(split.slot.clone(), value.to_owned());
+                }
+                i = at + 1;
                 c += 1;
                 literals = literals.saturating_add(1);
             }
@@ -422,13 +496,103 @@ fn match_slotted(
                     i = last + 1;
                     (start, last)
                 };
-                let first = req.ws.get(start)?;
-                let last = req.ws.get(last)?;
-                let value = req.text.get(first.start..last.end)?.trim().to_owned();
-                args.insert(name.clone(), value);
+                let before_slot = matches!(t.parts.get(ti + 1), Some(Part::Slot(_)));
+                let value = written(req, start, last, !before_slot)?;
+                args.insert(name.clone(), value.to_owned());
             }
         }
     }
     let score = SCORE_SLOTTED_BASE + SCORE_PER_LITERAL * literals.min(6);
     Some((score.min(SCORE_EXACT - 1), args))
+}
+
+impl Split {
+    /// The slot's value in the merged word `w`: the phrase's other word as the owner wrote it.
+    /// `None` when they said the one word itself ("disable the lights"): a value is taken from
+    /// the request, never made up.
+    fn value<'t>(&self, text: &'t str, w: &Word) -> Option<&'t str> {
+        let mut said = text
+            .get(w.start..w.end)?
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty());
+        let (first, last) = (said.next()?, said.next_back()?);
+        let value = if self.last { last } else { first };
+        value.eq_ignore_ascii_case(self.said).then_some(value)
+    }
+}
+
+/// Marks that close a sentence or separate its parts, and dashes: at the edge of a value they
+/// are not part of it.
+fn is_mark(c: char) -> bool {
+    matches!(
+        c,
+        '.' | ',' | ';' | ':' | '!' | '\u{2026}' | '-' | '\u{2013}' | '\u{2014}' | '\u{2212}'
+    )
+}
+
+/// The value of a slot that captured the words `first..=last`, as the owner wrote it. Words
+/// are letters and digits only, so what stands around them is read here:
+///
+/// - what is written onto the value belongs to it: `+49 170`, `-5`, `$20`, `C++`, `20%`;
+/// - what stands alone before it does too ("text mom ❤ good night"), and what stands alone
+///   behind it when `takes_rest` (a literal or nothing follows, not another slot that would
+///   take it): `20 € to bob`, "good night ❤";
+/// - what is written onto the word before it does not (`Mom: hello`), nor do separators and
+///   closing marks ("mom - hello", "hello!"), nor quotes around the whole value.
+fn written<'t>(req: &Request<'t>, first: usize, last: usize, takes_rest: bool) -> Option<&'t str> {
+    let (start, end) = (req.ws.get(first)?.start, req.ws.get(last)?.end);
+    let previous = first.checked_sub(1).and_then(|p| req.ws.get(p));
+    let before = previous.map_or(0, |w| w.end);
+    let after = req.ws.get(last + 1).map_or(req.text.len(), |w| w.start);
+
+    let gap = req.text.get(before..start)?;
+    let mut own = match gap.find(char::is_whitespace) {
+        _ if previous.is_none() => gap,
+        Some(at) => gap.get(at..)?,
+        // Written onto the word before: after a colon it is the value's ("to:-5").
+        None => gap
+            .rfind(':')
+            .and_then(|at| gap.get(at + 1..))
+            .unwrap_or(""),
+    }
+    .trim_start();
+    // Separators that stand alone go; a minus that stands before a number stays ("- 5").
+    while let Some(at) = own.find(char::is_whitespace) {
+        let (alone, rest) = (own.get(..at)?, own.get(at..)?.trim_start());
+        let minus = rest.is_empty()
+            && matches!(alone, "-" | "\u{2212}")
+            && req.text.get(start..)?.starts_with(char::is_numeric);
+        if minus || !alone.chars().all(is_mark) {
+            break;
+        }
+        own = rest;
+    }
+
+    let mut tail = req.text.get(end..after)?;
+    if !takes_rest {
+        tail = tail.split(char::is_whitespace).next().unwrap_or("");
+    }
+    let tail = tail.trim_end_matches(|c: char| c.is_whitespace() || is_mark(c));
+    let value = req.text.get(start - own.len()..end + tail.len())?;
+    Some(without_outer_quotes(value))
+}
+
+/// `value` without the double quotes that enclose all of it, or without the one at its edge
+/// whose partner is outside. Quotes inside stay: `she said "hi"`.
+fn without_outer_quotes(value: &str) -> &str {
+    let quote = |c: char| {
+        matches!(
+            c,
+            '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{ab}' | '\u{bb}'
+        )
+    };
+    let count = value.chars().filter(|c| quote(*c)).count();
+    let (opened, closed) = (value.strip_prefix(quote), value.strip_suffix(quote));
+    match (count, opened, closed) {
+        (2, Some(inner), Some(_)) => inner.strip_suffix(quote).unwrap_or(inner),
+        (n, Some(inner), _) if n % 2 == 1 => inner,
+        (n, None, Some(inner)) if n % 2 == 1 => inner,
+        _ => value,
+    }
+    .trim()
 }

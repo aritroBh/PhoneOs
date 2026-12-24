@@ -1,6 +1,7 @@
 //! The Live view on real iOS 26 trees (the captures of the probe runs, as the runner sends
 //! them): it names and outlines the control the core taps, and it draws no more of a screen
-//! than the model is shown (review of 2026-12-24: VIEW-1, VIEW-2, VIEW-3, VIEW-6).
+//! than the model is shown (review of 2026-12-24: VIEW-1, VIEW-2, VIEW-3, VIEW-6, VIEW-8,
+//! VIEW-12).
 
 #![allow(
     clippy::unwrap_used,
@@ -188,6 +189,115 @@ fn every_tap_on_a_real_screen_names_the_control_the_core_tapped() {
         wrong.len(),
         wrong[..wrong.len().min(25)].join("\n")
     );
+}
+
+/// A drag moves what it stays on. The core scrolls a page from wherever there is room, and
+/// starts many of its drags beside the thing they move, so what lies under the start is not
+/// the target (VIEW-12). Every drag the model could ask for on every real screen. For an
+/// element that element is outlined, or nothing; for the page, nothing. The one exception is a
+/// control that holds the whole drag, which then moves that control: a row as wide as the
+/// screen under a sideways drag of the page, or one that lies over the element.
+#[test]
+fn a_drag_outlines_the_control_it_stays_on_or_nothing() {
+    use jarvis_safety::gestures::GestureKind;
+    use p::Direction::{Down, Left, Right, Up};
+    let (mut pages, mut drags, mut outlined, mut others) = (0, 0, 0, 0);
+    let mut wrong: Vec<String> = Vec::new();
+    for (name, raw) in captures() {
+        if jarvis_safety::home_screen_mode(&raw.root).is_some() {
+            continue;
+        }
+        let seen = shown(&raw);
+        let view = compact_view(&seen);
+        let bounds = ViewerRect::new(0.0, 0.0, raw.size.width, raw.size.height);
+        let targets = std::iter::once(None).chain(view.screen.elements.iter().map(Some));
+        let mut planned: Vec<(Option<&p::Element>, p::RunnerCommand)> = Vec::new();
+        for target in targets {
+            for direction in [Up, Down, Left, Right] {
+                let frame = target.map(|e| e.frame);
+                let kind = GestureKind::Scroll;
+                let drag = jarvis_safety::planned_drag(
+                    kind,
+                    direction,
+                    frame,
+                    &view.screen,
+                    Some(&tree(&view)),
+                );
+                let Ok(g) = drag else { continue };
+                planned.push((
+                    target,
+                    p::RunnerCommand::Swipe {
+                        from: g.from,
+                        to: g.to,
+                        duration_ms: g.duration_ms,
+                        expect: None,
+                    },
+                ));
+            }
+        }
+        for some in planned.chunks(200) {
+            let commands: Vec<_> = some.iter().map(|(_, c)| c.clone()).collect();
+            let reducer = run_on(config(200, false), &raw, &commands);
+            for ((target, command), step) in some.iter().zip(reducer.steps()) {
+                let got = step.target.as_ref().map(|t| t.frame);
+                let right = match target {
+                    None => {
+                        pages += 1;
+                        got.is_none_or(|g| holds(g, command))
+                    }
+                    Some(e) => {
+                        drags += 1;
+                        outlined += usize::from(got.is_some());
+                        let own = ViewerRect::from(e.frame).intersection(&bounds).unwrap();
+                        got.is_none_or(|g| {
+                            let itself = same(g, own);
+                            others += usize::from(!itself);
+                            itself || (holds(g, command) && !touches(&view, e, command))
+                        })
+                    }
+                };
+                if !right {
+                    let what = target.map(|e| (e.index, e.role.clone(), e.frame));
+                    wrong.push(format!("{name}: {what:?} {command:?} -> {:?}", step.target));
+                }
+            }
+        }
+    }
+    println!(
+        "{pages} drags of a page, {drags} of an element ({outlined} outlined, {others} of them \
+         a control over it), {} wrong",
+        wrong.len()
+    );
+    assert!(
+        pages > 300 && drags > 3_000 && outlined > 100,
+        "{pages} {drags} {outlined}"
+    );
+    assert!(
+        wrong.is_empty(),
+        "{} drags outline something else:\n{}",
+        wrong.len(),
+        wrong[..wrong.len().min(25)].join("\n")
+    );
+}
+
+/// A finger that starts `drag` touches `element`, as the core judges it.
+fn touches(view: &CompactView, element: &p::Element, drag: &p::RunnerCommand) -> bool {
+    let p::RunnerCommand::Swipe { from, .. } = drag else {
+        return false;
+    };
+    let at = jarvis_safety::control_at(*from, &view.screen, Some(&tree(view)));
+    matches!(at, Ok(Some(control)) if control.index == element.index)
+}
+
+/// Both ends of `drag` lie in `frame`.
+fn holds(frame: ViewerRect, drag: &p::RunnerCommand) -> bool {
+    let p::RunnerCommand::Swipe { from, to, .. } = drag else {
+        return false;
+    };
+    let inside = |v: f64, start: f64, length: f64| v >= start && v <= start + length;
+    [from, to]
+        .iter()
+        .all(|q| inside(q.x, frame.x, frame.width) && inside(q.y, frame.y, frame.height))
 }
 
 /// The shape behind most of them, by hand: a tab bar's button drawn over a list whose rows
@@ -407,6 +517,74 @@ fn an_app_is_jarvis_own_by_its_exact_id_only() {
         };
         let drawn = labels(run.reducer(config).timeline());
         assert!(drawn.iter().any(|l| l == TASK), "{own:?}: {drawn:?}");
+    }
+}
+
+// ---- VIEW-8 ---------------------------------------------------------------------------
+
+/// A session ends at the first look at an app the owner's rules deny, but that look has been
+/// taken: what a password manager shows must not be drawn from it, nor streamed.
+#[test]
+fn nothing_of_an_app_the_owner_denies_is_in_the_live_view() {
+    const SECRET: &str = "mybank.example, anna.mueller";
+    let look = |app: &str, typed: bool| {
+        let full = rect(0.0, 0.0, PHONE.width, PHONE.height);
+        let row = node(p::Role::Cell, Some(SECRET), rect(20.0, 100.0, 350.0, 50.0));
+        let root = node(p::Role::Application, Some("App"), full)
+            .children(vec![row])
+            .build();
+        let seen = p::Observation {
+            screen: p::Screen {
+                app_bundle_id: app.into(),
+                app_name: Some("App".into()),
+                size: PHONE,
+                root,
+                keyboard_visible: false,
+                orientation: p::Orientation::Portrait,
+                tree_cut: false,
+            },
+            screenshot: None,
+            device_locked: false,
+        };
+        if typed {
+            p::Event::Observed(seen)
+        } else {
+            p::Event::ObservedRunnerText(seen)
+        }
+    };
+    let bank = p::Policy {
+        app_rules: vec![p::AppRule {
+            bundle_id_prefix: "com.example.bank".into(),
+            level: p::TrustLevel::Denied,
+            name: None,
+        }],
+        ..p::Policy::default()
+    };
+    for (app, rules, drawn) in [
+        // Denied by the core's own list.
+        ("com.apple.Passwords", p::Policy::default(), false),
+        ("com.example.bank", bank.clone(), false),
+        ("com.example.bank", p::Policy::default(), true),
+        ("com.example.shop", bank, true),
+    ] {
+        for typed in [true, false] {
+            let mut run = Run::new("t");
+            run.observe(look(app, typed));
+            run.act(tap(100.0, 120.0));
+            let t = run
+                .reducer(ReducerConfig {
+                    rules: rules.clone(),
+                    ..config(200, false)
+                })
+                .timeline()
+                .clone();
+            assert_eq!(
+                json(&t).contains("mybank"),
+                drawn,
+                "{app} typed {typed}: {}",
+                json(&t)
+            );
+        }
     }
 }
 

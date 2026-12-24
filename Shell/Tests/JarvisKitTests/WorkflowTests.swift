@@ -522,6 +522,9 @@ struct WorkflowSchedulerTests {
         try await eventually("b") { !h.runner.isRunning }
         // The clock is corrected: Monday 07:40 again, inside the catch-up window.
         #expect(scheduler.tick(at: at(23, 7, 40), runner: h.runner) == nil, "Monday 07:30 fired a second time")
+        // The next day the workflow that fired on the wrong date runs again (WF-14).
+        #expect(scheduler.tick(at: at(24, 7, 35), runner: h.runner) == b.id, "silent until the date the clock showed")
+        try await eventually("b again") { !h.runner.isRunning }
     }
 
     @Test("an old state file without local slots still loads; entries of removed workflows are dropped")

@@ -20,6 +20,8 @@ public final class BackupRestore: Identifiable {
     }
 
     public private(set) var step = Step.opening
+    /// How many previews there have been: more than one when the phone changed meanwhile.
+    public private(set) var previews = 0
     /// Why the last touch did not do what it says, in the owner's words.
     public private(set) var problem: String?
     /// The passphrase is being tried, which takes a moment on purpose.
@@ -76,6 +78,7 @@ public final class BackupRestore: Identifiable {
         let backup = try await service.open(data, passphrase: passphrase)
         let preview = try service.preview(backup)
         opened = backup
+        previews += 1
         step = .preview(preview)
     }
 
@@ -93,6 +96,7 @@ public final class BackupRestore: Identifiable {
         } catch .outdated(let now) {
             choice.loosened = []
             choice.routines = false
+            previews += 1
             step = .preview(now)
             problem = BackupProblem.outdated(now).message
         } catch .unfinished {

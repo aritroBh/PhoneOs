@@ -33,14 +33,10 @@ struct FirstRunView: View {
         }
         .screenBackground()
         .task { await model.setup.watch() }
-        .setupPages(active: !model.showingRun)
-        .fullScreenCover(isPresented: $model.showingRun) {
-            RunView()
-                .environmentObject(model)
-                .preferredColorScheme(.dark)
-        }
-        .ownerPrompts(active: !model.showingRun)
-        .modifier(OpenedBackupScene(active: !model.showingRun))
+        .setupPages(active: model.covers.shown == nil)
+        .runCover(active: model.setup.isFirstRunOpen, above: 1)
+        .ownerPrompts(active: model.covers.shown == nil)
+        .modifier(OpenedBackupScene(active: model.covers.shown == nil))
     }
 
     private var header: some View {
@@ -125,13 +121,21 @@ private struct FirstRunRunner: View {
         if let row = model.setup.report[.runner] {
             SetupStateLine(row: row)
             if !row.state.isReady {
-                if let action = row.state.action, action.kind != .page(.runner) {
+                if let guide = guide(for: row.state.action) {
+                    SetupGuideParts(parts: guide.parts)
+                } else if let action = row.state.action {
                     SetupActionButton(action: action, check: .runner, identifier: "setup.fix.runner")
-                } else {
-                    SetupGuideParts(parts: SetupGuide.runner.parts)
                 }
             }
         }
+    }
+
+    /// The steps the runner's button would open, or how to start it while nothing is known yet;
+    /// `nil` where the button leads elsewhere.
+    private func guide(for action: SetupAction?) -> SetupGuide? {
+        guard let action else { return .runner }
+        guard case .page(let page) = action.kind, page.check == .runner else { return nil }
+        return SetupGuide.on(page)
     }
 }
 
@@ -273,7 +277,7 @@ private struct SetupScreens: ViewModifier {
                     .environmentObject(model)
                     .preferredColorScheme(.dark)
             }
-            .setupPages(active: !model.setup.isFirstRunOpen && !model.showingRun && !model.showingWorkflowRun)
+            .setupPages(active: !model.setup.isFirstRunOpen && model.covers.shown == nil)
             // A control or the Lock Screen widget opened Ask: nothing of the setup stays over it.
             // `initial`: it may have started Jarvis, before this view was there.
             .onChange(of: model.askOpenings, initial: true) { _, count in

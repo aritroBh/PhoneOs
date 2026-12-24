@@ -16,6 +16,7 @@ struct ConnectionsView: View {
                 ScreenTitle(title: "Connections",
                             subtitle: "With these Jarvis needs one step where the screen takes many. All of them are off until you turn them on, and iOS asks you then.",
                             identifier: "connections.title")
+                UnsavedRulesNote()
                 VStack(alignment: .leading, spacing: 10) {
                     SectionLabel(text: "On this iPhone")
                     ForEach(ConnectionGroup.allCases.filter { $0 != .shortcuts }) { ConnectionCard(group: $0) }
@@ -35,6 +36,7 @@ struct ConnectionsView: View {
         .task(id: model.appIsActive) { if model.appIsActive { await model.readConnections() } }
         .sheet(item: $editing) { shortcut in
             ShortcutEditorView(initial: shortcut)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -254,6 +256,8 @@ private struct ShortcutEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ListedShortcut
+    /// What the form opened with: as long as nothing was changed, a swipe closes it.
+    @State private var initial: ListedShortcut
     @State private var problem: ListedShortcut.Problem?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
@@ -264,6 +268,7 @@ private struct ShortcutEditorView: View {
 
     init(initial: ListedShortcut) {
         _draft = State(initialValue: initial)
+        _initial = State(initialValue: initial)
     }
 
     private var isListed: Bool { model.settings.connections.shortcuts.contains { $0.id == draft.id } }
@@ -323,6 +328,7 @@ private struct ShortcutEditorView: View {
             }
         }
         .presentationBackground(Theme.ground)
+        .interactiveDismissDisabled(draft != initial)
     }
 
     private func footnote(_ text: String) -> some View {

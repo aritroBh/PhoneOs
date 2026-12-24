@@ -2280,6 +2280,7 @@ impl From<sk::WorkflowEvent> for WorkflowEvent {
             sk::WorkflowEvent::Notified => WorkflowEvent::Notified,
             sk::WorkflowEvent::WaitElapsed => WorkflowEvent::WaitElapsed,
             sk::WorkflowEvent::Cancel => WorkflowEvent::Cancel,
+            sk::WorkflowEvent::NotAnswered => WorkflowEvent::NotAnswered,
         }
     }
 }
@@ -2300,6 +2301,7 @@ impl From<WorkflowEvent> for sk::WorkflowEvent {
             WorkflowEvent::Notified => sk::WorkflowEvent::Notified,
             WorkflowEvent::WaitElapsed => sk::WorkflowEvent::WaitElapsed,
             WorkflowEvent::Cancel => sk::WorkflowEvent::Cancel,
+            WorkflowEvent::NotAnswered => sk::WorkflowEvent::NotAnswered,
         }
     }
 }

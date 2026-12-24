@@ -30,6 +30,7 @@ struct ControlView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     ScreenTitle(title: "Control", subtitle: "What Jarvis may do. Only you can change it.",
                                 identifier: "control.title")
+                    UnsavedRulesNote()
 
                     if let warning = model.notificationAccess.warning {
                         // Same look as the rules problem on Ask.
@@ -61,6 +62,14 @@ struct ControlView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.activity")
+                        RowDivider()
+                        NavigationLink {
+                            PhoneTestView()
+                        } label: {
+                            NavRow(icon: .phoneTest, title: "Phone test", detail: "What this iPhone can do")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("control.phoneTest")
                         if model.launch.showsPlayground {
                             // The Playground tab takes the Workflows slot in QA builds.
                             RowDivider()
@@ -104,7 +113,6 @@ struct ControlView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("control.backup")
-                        // [voice background] row
                         RowDivider()
                         Button {
                             model.requestAway()
@@ -154,6 +162,13 @@ struct ControlView: View {
                                 get: { model.settings.voiceWakeWord },
                                 set: { model.setVoiceWakeWord($0) }
                             ), identifier: "voice.wakeWord")
+                            if model.settings.voiceWakeWord {
+                                Divider().overlay(Theme.bezel)
+                                SwitchRow(title: "Listen while I use other apps", icon: .microphone, isOn: Binding(
+                                    get: { model.settings.voiceListenInBackground },
+                                    set: { model.setVoiceListenInBackground($0) }
+                                ), identifier: "voice.listenInBackground")
+                            }
                             Divider().overlay(Theme.bezel)
                             TextAndTrailing {
                                 Text("Read answers aloud").font(Theme.body).foregroundStyle(Theme.textPrimary)
@@ -173,7 +188,16 @@ struct ControlView: View {
                             .frame(minHeight: 52)
                         }
                         .card()
-                        Text("Jarvis only listens while it is open in front of you. A video or another person can also say \u{201C}Hey Jarvis\u{201D}, so a task started by voice asks before it types anything, and only a tap can approve. A locked phone never reads answers aloud.")
+                        if model.settings.voiceWakeWord {
+                            Text("Listening while you use other apps uses more battery, and iOS shows the orange dot the whole time. Locking the phone ends it until you open Jarvis again, and a phone call can too.")
+                                .font(Theme.meta)
+                                .foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 4)
+                                .accessibilityIdentifier("voice.background.footnote")
+                        }
+                        Text((model.settings.voice.listensBehindOtherApps ? "" : "Jarvis only listens while it is open in front of you. ")
+                            + "A video or another person can also say \u{201C}Hey Jarvis\u{201D}, so a task started by voice asks before it types anything, and only a tap can approve. A locked phone never reads answers aloud.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -188,7 +212,6 @@ struct ControlView: View {
                     }
 
                     BackgroundSection()
-                    // [voice background] section
                     VStack(alignment: .leading, spacing: 8) {
                         SectionLabel(text: "How careful")
                         AdaptiveStack(spacing: 2) {
@@ -379,7 +402,7 @@ private struct BackgroundSection: View {
             .card()
             footnote("The lock screen shows that a task runs, since when, and a Stop button, never what the task is about.",
                      "background.activity.footnote")
-            footnote("While a task runs Jarvis plays silence, because iOS stops an app in the background that makes no sound; the iPhone does not sleep meanwhile, which uses battery, and it ends a few seconds after the task.",
+            footnote("While a task runs Jarvis plays silence, because iOS stops an app in the background that makes no sound; the iPhone does not sleep meanwhile, which uses battery, so connect the charger for a long task.",
                      "background.audio.footnote")
         }
     }

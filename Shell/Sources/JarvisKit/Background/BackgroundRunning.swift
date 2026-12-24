@@ -19,8 +19,8 @@ public struct BackgroundPorts {
 }
 
 /// Everything Jarvis does so that a run goes on, and is seen, while another app is in front:
-/// it keeps Jarvis awake (`KeepAlive`), tells the owner when a question waits
-/// (`OwnerNotices`) and shows the run in the Live Activity (`RunActivityController`).
+/// it keeps Jarvis awake (`KeepAlive`), tells the owner when a question waits and when the run
+/// has ended (`OwnerNotices`) and shows the run in the Live Activity (`RunActivityController`).
 ///
 /// It follows what is true, not a count of what began and ended: on every event of a run, on
 /// every change of the open question and on every beat it asks `TaskCenter` and the broker
@@ -36,6 +36,7 @@ public final class BackgroundRunning {
     private let center: TaskCenter
     private let settings: @MainActor () -> JarvisSettings
     private let stopRun: @MainActor () -> Void
+    private let workflowNotified: @MainActor () -> Bool
 
     private var tracker = RunActivityTracker()
     /// The question the owner was notified about.
@@ -43,14 +44,16 @@ public final class BackgroundRunning {
     private var observer: UUID?
 
     /// `settings`: read at every use, the owner may change them in the middle of a run.
-    /// `stopRun`: the app's Stop (the workflow with its task, or the task). `beats`: whether the
+    /// `stopRun`: the app's Stop (the workflow with its task, or the task). `workflowNotified`:
+    /// whether the workflow that ran last had a Notify step carried out. `beats`: whether the
     /// one-second beat runs by itself (tests drive it).
     public init(center: TaskCenter, ports: BackgroundPorts, settings: @escaping @MainActor () -> JarvisSettings,
-                stopRun: @escaping @MainActor () -> Void, clock: any MonotonicClock = SystemMonotonicClock(),
-                beats: Bool = true) {
+                stopRun: @escaping @MainActor () -> Void, workflowNotified: @escaping @MainActor () -> Bool = { false },
+                clock: any MonotonicClock = SystemMonotonicClock(), beats: Bool = true) {
         self.center = center
         self.settings = settings
         self.stopRun = stopRun
+        self.workflowNotified = workflowNotified
         audio = ports.audio
         notices = OwnerNotices(port: ports.notices)
         keepAlive = KeepAlive(audio: ports.audio, time: ports.time, notices: notices, clock: clock, beats: beats)
@@ -62,16 +65,20 @@ public final class BackgroundRunning {
     }
 
     /// At launch: takes away what a Jarvis that was closed in the middle of a run left behind
-    /// (nothing runs now), then follows what runs. That it was interrupted may stay to be read:
-    /// `KeepAlive` takes that away when Jarvis is opened.
+    /// (nothing runs now), then follows what runs. That it was interrupted, or how the last run
+    /// ended, may stay to be read until Jarvis is opened.
     public func start() {
         guard observer == nil else { return }
         observer = center.observe { [weak self] event in self?.taskEvent(event) }
+        center.beforeLeaving = { [keepAlive] in await keepAlive.silencePlays() }
         Task { [audio] in await audio.start() }
         activity.isOn = settings().liveActivity
         activity.start()
         notices.remove(.needsYourOK)
-        if keepAlive.scene != .background { notices.remove(.interrupted) }
+        if keepAlive.scene != .background {
+            notices.remove(.interrupted)
+            forgetTheEnd()
+        }
         follow()
     }
 
@@ -80,7 +87,9 @@ public final class BackgroundRunning {
     public func setScene(_ scene: AppScene) {
         keepAlive.setScene(scene)
         followQuestion()
-        if scene == .front { activity.cameToFront() }
+        guard scene == .front else { return }
+        activity.cameToFront()
+        forgetTheEnd()
     }
 
     /// The broker's open question changed.
@@ -120,8 +129,25 @@ public final class BackgroundRunning {
     // MARK: - Following
 
     private func taskEvent(_ event: TaskCenter.Event) {
+        let before = tracker
         tracker.apply(event, maxSteps: Int(settings().clampedMaxSteps))
+        if tracker.run != before.run { forgetTheEnd() }
+        if before.ended == nil, let end = tracker.ended.flatMap(OwnerNotice.end) { tell(end, after: event) }
         follow()
+    }
+
+    /// One notification at the end of a run, while Jarvis is behind another app or the phone is
+    /// locked; it goes when Jarvis is opened and when the next run begins. A workflow that told
+    /// the owner something itself and went to its end needs none: a second notification would
+    /// cover the owner's own words.
+    private func tell(_ end: OwnerNotice, after event: TaskCenter.Event) {
+        guard keepAlive.scene == .background else { return }
+        if case .workflowFinished = event, end == .done, workflowNotified() { return }
+        notices.post(end)
+    }
+
+    private func forgetTheEnd() {
+        for end in OwnerNotice.ends { notices.remove(end) }
     }
 
     private func follow() {

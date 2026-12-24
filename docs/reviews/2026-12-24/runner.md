@@ -4,12 +4,12 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| TAP-1 | high | A command that was carried out is reported as refused when the phone locks right after it, so it runs a second time | in work (recovery) |
-| TAP-2 | medium | After Stop, or any abandoned call, Jarvis's runner stays busy until the old call ends: new connections are refused and the next task fails | in work (recovery) |
+| TAP-1 | high | A command that was carried out is reported as refused when the phone locks right after it, so it runs a second time | fixed in `c2e3c3a` |
+| TAP-2 | medium | After Stop, or any abandoned call, Jarvis's runner stays busy until the old call ends: new connections are refused and the next task fails | fixed in `c2e3c3a` |
 | TAP-3 | medium | A long text is reported as failed while the phone is still typing it, and its Return is never pressed | reported |
 | TAP-4 | medium | On a turned phone the picture sent to the vision model lies on its side while the tree and the taps are landscape | wrong today: no picture reaches a model in this app (second reader); to do before vision is switched on |
 | TAP-5 | medium | The text runner keeps the screen size of its first screenshot after the phone is turned: half the screen is invisible and scrolling misses | fixed: the size comes with every tree, and LoopCtrl forgets its own when the phone was turned |
-| TAP-6 | medium | A refusal of the text runner that only mentions a lock is taken for a locked phone: Jarvis presses Home about a hundred times until the time limit and asks the owner to unlock an unlocked phone | in work (recovery) |
+| TAP-6 | medium | A refusal of the text runner that only mentions a lock is taken for a locked phone: Jarvis presses Home about a hundred times until the time limit and asks the owner to unlock an unlocked phone | fixed in `c2e3c3a` |
 | TAP-7 | low | "Show the real screen when Jarvis asks" never shows a screenshot with Jarvis's own runner, because its observations never say the phone is unlocked | in work (runner) |
 | TAP-8 | low | Typing can still start after the runner has already answered that it failed, or after Stop | fixed in `da2b4cd` (the check is Mac code: parsed, not run) |
 | TAP-9 | low | The parts of one look are read one after the other and never compared: a denied app's screen can go to the model under another app's name | in work (runner): the text runner reads the tree of the app it named; Jarvis's own runner still to compare the app before and after a picture |

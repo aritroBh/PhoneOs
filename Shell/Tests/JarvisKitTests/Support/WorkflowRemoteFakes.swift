@@ -109,6 +109,7 @@ final class AppHarness {
     }
 
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), limits: RunLimits? = nil,
+         askTimeout: Duration? = nil,
          libraryNow: @escaping @Sendable () -> Date = Date.init,
          clock: any MonotonicClock = SystemMonotonicClock(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
@@ -116,25 +117,30 @@ final class AppHarness {
          modelProblem: @escaping @MainActor () -> String? = { nil },
          gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
-         configuration: DriverConfiguration = DriverConfiguration(),
+         demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
+         configuration: DriverConfiguration = DriverConfiguration(), maxLockedWaitMs: UInt64? = nil,
+         attention: any OwnerAttention = NoOwnerAttention(),
          relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
         // A relaunch: new objects over what the dead process left on the disk.
         dir = dead?.dir ?? scratchDirectory(name)
         self.files = files ?? FaultyFiles()
         owner = ScriptedOwner(rules)
         let paths = JarvisPaths(directory: dir)
+        // As the app does at every launch: the kill may have come in the middle of a save.
+        if dead != nil { paths.removeLeftovers() }
         coordinator = JarvisCoordinator(
             paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: configuration,
-            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: nil, viewerFrames: ViewerFrameStore(),
-            approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, files: self.files
+            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: maxLockedWaitMs, viewerFrames: ViewerFrameStore(),
+            approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, demoModel: demoModel, files: self.files
         )
         var missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
         if let gate { missing = { await gate.look($0) } }
-        center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { JarvisSettings() },
+        center = TaskCenter(coordinator: coordinator, broker: owner.broker, attention: attention, settings: { JarvisSettings() },
                             settingsProblem: settingsProblem, modelProblem: modelProblem, missing: missing)
         skills = SkillLibrary(fileURL: paths.skills, files: self.files)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
-        runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep)
+        runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, askTimeout: askTimeout,
+                                sleep: sleep)
     }
 
     /// Stops whatever a test left running (a failed test must not leave a session waiting

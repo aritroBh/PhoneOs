@@ -1,0 +1,17 @@
+[package]
+name = "jarvis-wake"
+description = "The wake phrase \"hey Jarvis\", heard on the phone: a small keyword spotter in plain Rust, sans IO."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+# Counts what is allocated (tests/no_alloc.rs).
+stats_alloc = "0.1.10"
+
+[lints]
+workspace = true

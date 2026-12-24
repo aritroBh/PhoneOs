@@ -293,7 +293,7 @@ private struct PhoneScreen: View {
     private var displayAspect: Double { scene?.displayAspect ?? 393.0 / 852.0 }
 
     private var caption: some View {
-        CaptionPill(text: scene?.caption ?? "", tone: tone, pulsing: scene?.isIdle ?? false, identifierPrefix: identifierPrefix)
+        CaptionPill(text: OwnerText.caption(scene?.caption ?? ""), tone: tone, pulsing: scene?.isIdle ?? false, identifierPrefix: identifierPrefix)
     }
 
     var body: some View {

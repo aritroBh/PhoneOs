@@ -24,7 +24,9 @@ struct BackupServiceTests {
         #expect(new.workflows.workflows.map(\.steps) == old.workflows.workflows.map(\.steps))
         #expect(new.workflows.workflows.map(\.trigger) == old.workflows.workflows.map(\.trigger))
         #expect(!new.skills.skills.contains(where: \.enabled) && !new.workflows.workflows.contains(where: \.enabled))
-        #expect(result.skills == new.skills.skills.map(\.id) && result.workflows == new.workflows.workflows.map(\.id))
+        // The result says what arrived, and what had been on.
+        #expect(result.skills == old.skills.skills.map { .init(id: $0.id, wasOn: $0.enabled) })
+        #expect(result.workflows == old.workflows.workflows.map { .init(id: $0.id, wasOn: $0.enabled) })
         #expect(new.history.map(\.id) == old.history.map(\.id))
         #expect(new.history.allSatisfy { $0.fromBackup == true } && result.pastTasks == old.history.count)
 
@@ -247,6 +249,35 @@ struct BackupServiceTests {
             let partly = BackupPhone(over: old.dir, files: FaultyFiles { _, call in call == .read(name) ? .ioError : nil })
             await #expect(throws: BackupProblem.self, "\(name)") { _ = try await partly.backup() }
         }
+    }
+
+    @Test("while a change of the rules is not saved nothing is backed up or restored")
+    func unsavedRules() async throws {
+        let old = BackupPhone(), new = BackupPhone()
+        defer { old.cleanUp(); new.cleanUp() }
+        try old.fill(16)
+        try new.fill(17)
+        let opened = try await new.service.open(try await old.backup(), passphrase: nil)
+        let shown = try new.service.preview(opened)
+        var careful = new.gate.settings
+        careful.denyCategories = RiskCategoryOption.allCases
+        new.files.setFault { _, call in if case .write = call { .full } else { nil } }
+        #expect(throws: (any Error).self) { try new.gate.save(careful) }
+        new.files.setFault { _, _ in nil }
+        let before = new.everything
+        for refused in [{ _ = try new.service.contents() }, { _ = try new.service.preview(opened) },
+                        { _ = try new.service.restore(opened, shown: shown, choice: .everything) }] as [() throws -> Void] {
+            #expect { try refused() } throws: { ($0 as? BackupProblem) == .storage(new.gate.unsavedMessage ?? "") }
+        }
+        await #expect(throws: BackupProblem.self) { _ = try await new.backup() }
+        #expect(new.everything == before)
+
+        // There is room again: the change is saved, and stays through a restore.
+        new.gate.saveAgain()
+        #expect(new.gate.settings == careful)
+        _ = try new.service.contents()
+        try await new.restore(try await old.backup())
+        #expect(Set(new.gate.settings.denyCategories) == Set(RiskCategoryOption.allCases))
     }
 
     // MARK: - Killed

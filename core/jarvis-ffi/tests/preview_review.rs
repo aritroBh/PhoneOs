@@ -118,6 +118,7 @@ fn drive(
         frames_enabled: true,
         known_apps: vec![],
         own_apps: vec![],
+        rules: None,
     })
     .unwrap();
     let feed = |u: CoreViewerUpdate| {

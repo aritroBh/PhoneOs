@@ -237,6 +237,175 @@ fn over_long_and_empty_requests_match_nothing() {
     assert_eq!(s.match_task(&ok).len(), 1);
 }
 
+/// A skill with one slotted phrase, every slot required.
+fn slotted(id: &str, trigger: &str, slots: &[&str]) -> Skill {
+    Skill {
+        id: id.into(),
+        name: id.into(),
+        triggers: vec![trigger.into()],
+        params: slots.iter().map(|s| param(s, true)).collect(),
+        ..Skill::default()
+    }
+}
+
+/// The value of `slot` in the best match, which must be exact.
+fn captured(s: &jarvis_skills::SkillStore, request: &str, slot: &str) -> String {
+    let m = s.match_task(request);
+    let m = m
+        .first()
+        .unwrap_or_else(|| panic!("{request:?} matches nothing"));
+    assert!(m.exact, "{request:?}: {m:?}");
+    m.args
+        .get(slot)
+        .unwrap_or_else(|| panic!("{request:?} has no {slot}: {m:?}"))
+        .clone()
+}
+
+/// WF-7: "+49 170 1234567" arrived as "49 170 1234567" and "-5" as "5".
+#[test]
+fn a_value_keeps_the_signs_and_symbols_written_with_it() {
+    let s = store_with(vec![
+        slotted("call", "call {number}", &["number"]),
+        slotted("heat", "set the thermostat to {temp}", &["temp"]),
+        slotted("pay", "pay {who} {amount}", &["who", "amount"]),
+        slotted("give", "give {amount} to {who}", &["amount", "who"]),
+        slotted("search", "search for {query}", &["query"]),
+        text_skill(),
+    ]);
+    for (request, slot, value) in [
+        ("call +49 170 1234567", "number", "+49 170 1234567"),
+        ("call: +49 170 1234567.", "number", "+49 170 1234567"),
+        ("set the thermostat to -5", "temp", "-5"),
+        ("set the thermostat to \u{2212}5", "temp", "\u{2212}5"),
+        ("set the thermostat to - 5", "temp", "- 5"),
+        ("set the thermostat to:-5", "temp", "-5"),
+        ("set the thermostat to .5", "temp", ".5"),
+        ("set the thermostat to 20\u{b0}", "temp", "20\u{b0}"),
+        ("pay bob $20", "amount", "$20"),
+        ("pay bob $20", "who", "bob"),
+        ("pay bob 20 \u{20ac}.", "amount", "20 \u{20ac}"),
+        ("give $20 to bob", "amount", "$20"),
+        ("give 20 \u{20ac} to bob", "amount", "20 \u{20ac}"),
+        ("give -5% to bob", "amount", "-5%"),
+        ("search for C++", "query", "C++"),
+        ("search for C++!", "query", "C++"),
+        ("search for #jarvis", "query", "#jarvis"),
+        ("text mom are you home?", "message", "are you home?"),
+        ("text mom see you (soon)", "message", "see you (soon)"),
+        (
+            "text mom good night \u{2764}",
+            "message",
+            "good night \u{2764}",
+        ),
+        (
+            "text mom \u{2764} good night",
+            "message",
+            "\u{2764} good night",
+        ),
+        ("text mom \u{2764} good night", "contact", "mom"),
+        ("text mom on my way :)", "message", "on my way :)"),
+        ("text mom she said \"hi\"", "message", "she said \"hi\""),
+    ] {
+        assert_eq!(captured(&s, request, slot), value, "{request:?}");
+    }
+}
+
+/// What only separates a value from the words around it, or closes the sentence, is not part
+/// of the value (as before WF-7).
+#[test]
+fn separators_and_closing_marks_stay_out_of_a_value() {
+    let s = store_with(vec![
+        slotted("search", "search for {query}", &["query"]),
+        slotted("remind", "remind me to {task} at {time}", &["task", "time"]),
+        text_skill(),
+    ]);
+    for (request, slot, value) in [
+        ("Please text Mom: I'm running late!", "contact", "Mom"),
+        (
+            "Please text Mom: I'm running late!",
+            "message",
+            "I'm running late",
+        ),
+        ("text mom, running late...", "contact", "mom"),
+        ("text mom, running late...", "message", "running late"),
+        ("text mom - running late", "contact", "mom"),
+        ("text mom - running late", "message", "running late"),
+        ("text \"mom\" running late", "contact", "mom"),
+        ("search for \"cats and dogs\"", "query", "cats and dogs"),
+        ("\"search for cats\"", "query", "cats"),
+        (
+            "remind me to call the bank, please, at 5pm.",
+            "task",
+            "call the bank",
+        ),
+        ("remind me to call the bank, please, at 5pm.", "time", "5pm"),
+    ] {
+        assert_eq!(captured(&s, request, slot), value, "{request:?}");
+    }
+}
+
+/// WF-12: "turn off" is one word (`disable`) by the time a request is compared, so a phrase
+/// with a slot in the place of "off" never matched.
+#[test]
+fn a_slot_may_stand_for_one_word_of_an_equivalent_phrase() {
+    let s = store_with(vec![
+        slotted("lights", "turn {state} the lights", &["state"]),
+        slotted("wifi", "switch {state} wifi", &["state"]),
+        slotted("access", "log {way} of the portal", &["way"]),
+        slotted("verb", "{verb} off the heating", &["verb"]),
+        slotted(
+            "room",
+            "in the {room} turn {state} the fan",
+            &["room", "state"],
+        ),
+    ]);
+    for (request, id, slot, value) in [
+        ("turn off the lights", "lights", "state", "off"),
+        ("Please turn ON the lights!", "lights", "state", "ON"),
+        ("switch off the lights", "lights", "state", "off"),
+        ("switch on wifi", "wifi", "state", "on"),
+        ("turn off Wi-Fi", "wifi", "state", "off"),
+        ("log out of the portal", "access", "way", "out"),
+        ("switch off the heating", "verb", "verb", "switch"),
+        ("in the living room turn on the fan", "room", "state", "on"),
+        (
+            "in the living room turn on the fan",
+            "room",
+            "room",
+            "living room",
+        ),
+        // Not one of the equivalent phrases: matched before, matched still.
+        ("turn down the lights", "lights", "state", "down"),
+    ] {
+        let m = s.match_task(request);
+        assert_eq!(best(&m).skill_id, id, "{request:?}: {m:?}");
+        assert_eq!(captured(&s, request, slot), value, "{request:?}");
+    }
+    // The word is taken from the request, never made up; nothing else may stand beside it.
+    for request in [
+        "disable the lights",
+        "turn off the kitchen lights",
+        "turn the lights",
+        "turn off",
+    ] {
+        assert!(s.match_task(request).is_empty(), "{request:?}");
+    }
+}
+
+/// The same words with nothing else fixed in the phrase stay what they were: "log {what}" is
+/// about logging something, not about "log in to my bank".
+#[test]
+fn an_equivalent_phrase_is_not_taken_apart_for_a_phrase_of_one_word() {
+    let s = store_with(vec![
+        slotted("log", "log {what}", &["what"]),
+        slotted("turn", "turn {what}", &["what"]),
+    ]);
+    for request in ["log in to my bank", "log in", "turn off wifi", "turn off"] {
+        assert!(s.match_task(request).is_empty(), "{request:?}");
+    }
+    assert_eq!(captured(&s, "log 80 kg", "what"), "80 kg");
+}
+
 /// A store at the limits: 500 skills, 12 slotted triggers each of ~120 characters.
 fn worst_case_store() -> jarvis_skills::SkillStore {
     let skills: Vec<Skill> = (0..500)

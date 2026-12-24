@@ -6,11 +6,11 @@ import JarvisCore
 public enum BackupText {
     /// Why a backup is worth making.
     public static let purpose: SetupText =
-        "One file with what is yours in Jarvis. Make one before you sign Jarvis with another Apple ID: iOS then starts it empty. It also helps when the phone breaks."
+        "One file with what is yours in Jarvis. Make one now and then, and always before you sign Jarvis with another Apple ID: it then starts empty. From a Jarvis that no longer opens, or a broken phone, nothing can be taken out."
 
     /// For the installation screen (docs/INSTALL.md says the same).
     public static let beforeNewAccount: SetupText =
-        "To iOS a Jarvis signed with another Apple ID is a new app: it starts without your skills, workflows, learned routines, rules and past tasks. Once this Jarvis no longer opens, nothing can be taken out of it any more."
+        "To iOS a Jarvis signed with another Apple ID is a new app: it starts without your skills, workflows, learned tasks, rules and past tasks. Once this Jarvis no longer opens, nothing can be taken out of it any more."
 
     /// Above the way to a backup on the first page of the first run.
     public static let usedBefore: SetupText = "You used Jarvis before?"
@@ -28,7 +28,7 @@ public enum BackupText {
         Absent(what: "Connections to Calendar, Contacts and other apps", why: "iOS asks you for each one when you switch it on."),
         Absent(what: "Remote control", why: "It opens the phone to your network, so you switch it on yourself."),
         Absent(what: "The model, and the addresses of a model or runner on a computer", why: "They belong to this phone and this network."),
-        Absent(what: "Passwords, codes and card numbers", why: "A skill, workflow or routine that seems to hold one is left out."),
+        Absent(what: "Passwords, codes and card numbers", why: "A skill, workflow or learned task that seems to hold one is left out."),
         Absent(what: "Pictures of the screen", why: "Jarvis never stores them."),
     ]
 
@@ -42,7 +42,7 @@ public enum BackupText {
 
     /// Before a file without a passphrase.
     public static let openWarning: SetupText =
-        "Anyone who gets this file can read your skills, workflows, routines and rules, and change them before you restore it. If you lose a passphrase, nobody can open the file. Still without one?"
+        "Anyone who gets this file can read your skills, workflows, learned tasks and rules, and change them before you restore it. If you lose a passphrase, nobody can open the file. Still without one?"
 
     /// Before a file is opened, and above what it holds.
     public static let fromAnybody: SetupText =
@@ -55,7 +55,7 @@ public enum BackupText {
         "With these settings Jarvis asks less or may do more than now. Each one changes only if you switch it on here."
 
     public static let routines: SetupText =
-        "A learned routine runs without the model when you ask for a task in these words. Jarvis still asks before every risky step."
+        "When you ask for a learned task in these words, Jarvis repeats its steps instead of finding its own way. It still asks before every risky step."
 
     /// After a restore.
     public static let afterwards: SetupText =
@@ -99,19 +99,19 @@ public enum BackupText {
         case .settings: "settings"
         case .skills: "skills"
         case .workflows: "workflows"
-        case .routines: "learned routines"
+        case .routines: "learned tasks"
         case .history: "past tasks"
         }
     }
 
     // MARK: - Counts
 
-    /// "1 skill", "no learned routines".
+    /// "1 skill", "no learned tasks".
     public static func count(_ count: Int, _ kind: BackupPartKind) -> String {
         "\(count == 0 ? "no" : String(count)) \(count == 1 ? String(name(kind).dropLast()) : name(kind))"
     }
 
-    /// "Your settings, 4 skills, 1 workflow and 7 learned routines."
+    /// "Your settings, 4 skills, 1 workflow and 7 learned tasks."
     public static func holds(_ contents: BackupContents) -> String {
         "Your settings, \(count(contents.skills, .skills)), \(count(contents.workflows, .workflows)) and \(count(contents.routines, .routines))."
     }
@@ -153,7 +153,7 @@ public enum BackupText {
         let what = switch item.kind {
         case .skills: "The skill"
         case .workflows: "The workflow"
-        case .routines: "The learned routine"
+        case .routines: "The learned task"
         case .settings, .history: "An entry"
         }
         let name = item.name.isEmpty ? "without a readable name" : "\u{201C}\(oneLine(item.name, most: 60))\u{201D}"

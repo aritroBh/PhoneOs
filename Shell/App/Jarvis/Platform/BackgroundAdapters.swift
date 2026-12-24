@@ -77,11 +77,16 @@ final class SystemAudioSession: AudioSessionPort, @unchecked Sendable {
         if options.contains(.mixWithOthers) { system.insert(.mixWithOthers) }
         if options.contains(.duckOthers) { system.insert(.duckOthers) }
         if options.contains(.defaultToSpeaker) { system.insert(.defaultToSpeaker) }
+        if options.contains(.allowBluetoothA2DP) { system.insert(.allowBluetoothA2DP) }
         let name: AVAudioSession.Category = switch category {
         case .playback: .playback
         case .playAndRecord: .playAndRecord
         }
-        try AVAudioSession.sharedInstance().setCategory(name, mode: .default, options: system)
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(name, mode: .default, options: system)
+        // Otherwise iOS mutes haptics and system sounds, the listening cue among them, as long
+        // as the microphone is on.
+        if category == .playAndRecord { try? session.setAllowHapticsAndSystemSoundsDuringRecording(true) }
     }
 
     func activate() throws {
@@ -116,15 +121,19 @@ final class SystemAudioSession: AudioSessionPort, @unchecked Sendable {
     }
 
     var isPlayingSilence: Bool { lock.withLock { player?.isPlaying ?? false } }
+    var silencePosition: TimeInterval { lock.withLock { player?.currentTime ?? 0 } }
 
     var isOtherAudioPlaying: Bool { AVAudioSession.sharedInstance().isOtherAudioPlaying }
 
-    /// One second of silence as a WAV file in memory (8 kHz, 16 bit, one channel: the least
-    /// work for the audio hardware's driver), played over and over.
+    /// Ten seconds of silence as a WAV file in memory (8 kHz, 16 bit, one channel: the least
+    /// work for the audio hardware's driver; 160 kB), played over and over. Longer than the
+    /// second between two looks at `silencePosition`, which must not find the sound once round
+    /// and at the same place.
     private static let silence: Data = {
+        let seconds = 10
         let rate: UInt32 = 8_000
         let bytesPerSample: UInt16 = 2
-        let samples = Data(count: Int(rate) * Int(bytesPerSample))
+        let samples = Data(count: seconds * Int(rate) * Int(bytesPerSample))
         var wav = Data()
         func text(_ s: String) { wav.append(contentsOf: s.utf8) }
         func number<T: FixedWidthInteger>(_ n: T) { withUnsafeBytes(of: n.littleEndian) { wav.append(contentsOf: $0) } }
@@ -180,7 +189,7 @@ struct SystemNotices: NoticePort {
         guard await NotificationPermission.current() == .allowed else { return }
         let content = UNMutableNotificationContent()
         content.body = notice.text
-        content.sound = .default
+        content.sound = notice.makesSound ? .default : nil
         let trigger = delay > .zero
             ? UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(max(1, delay.components.seconds)), repeats: false)
             : nil
@@ -230,10 +239,6 @@ final class SystemRunActivity: RunActivityPort, @unchecked Sendable {
     /// as for ours.
     private let lock = NSLock()
     private var current: Activity<JarvisActivityAttributes>?
-    private let time: SystemBackgroundTime
-
-    @MainActor
-    init() { time = SystemBackgroundTime() }
 
     /// How many iOS shows now, without those that have ended (QA).
     static var up: Int {
@@ -256,19 +261,11 @@ final class SystemRunActivity: RunActivityPort, @unchecked Sendable {
         lock.withLock { current = activity }
     }
 
+    /// iOS drops it without an error while Jarvis runs behind other apps only because it plays
+    /// sound; the activity stays true without it (`staleAfter`).
     func update(_ state: RunActivityState, staleAfter: Duration) async {
         let activity = lock.withLock { current }
-        await holdingTime { await activity?.update(Self.content(state, staleAfter: staleAfter)) }
-    }
-
-    /// iOS drops, without an error, what an app says about its activity that runs behind others
-    /// "only playing background media". While Jarvis holds a background task, that is not its
-    /// only reason to run. Nobody is known to have tried whether this lets the update through:
-    /// it costs nothing, and the activity stays true without it (`staleAfter`).
-    private func holdingTime(_ tell: () async -> Void) async {
-        let id = await time.begin(expired: {})
-        await tell()
-        if let id { await time.end(id) }
+        await activity?.update(Self.content(state, staleAfter: staleAfter))
     }
 
     func end(_ state: RunActivityState, dismissAfter: Duration) async {
@@ -279,7 +276,7 @@ final class SystemRunActivity: RunActivityPort, @unchecked Sendable {
         let policy: ActivityUIDismissalPolicy = dismissAfter > .zero
             ? .after(Date(timeIntervalSinceNow: TimeInterval(dismissAfter.components.seconds)))
             : .immediate
-        await holdingTime { await activity?.end(Self.content(state, staleAfter: nil), dismissalPolicy: policy) }
+        await activity?.end(Self.content(state, staleAfter: nil), dismissalPolicy: policy)
     }
 
     private static func content(_ state: RunActivityState,

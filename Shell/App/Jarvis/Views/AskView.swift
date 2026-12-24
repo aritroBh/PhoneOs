@@ -48,6 +48,8 @@ struct AskView: View {
                                 Image.decorative(.warning, size: Theme.iconStandard)
                             }
                             .foregroundStyle(Theme.textPrimary)
+                            // Not on the card: the button in it would get this name instead of its own.
+                            .accessibilityIdentifier("ask.settingsProblem")
                             if model.settingsNeedReview {
                                 Button("I have checked my rules") { model.acknowledgeRulesReview() }
                                     .buttonStyle(SecondaryButtonStyle())
@@ -57,7 +59,6 @@ struct AskView: View {
                         .padding(Theme.gap)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .card(fill: Theme.warningFill, radius: Theme.radiusElement)
-                        .accessibilityIdentifier("ask.settingsProblem")
                     }
                     if let error = model.setupError, error != model.settingsProblem {
                         Label {

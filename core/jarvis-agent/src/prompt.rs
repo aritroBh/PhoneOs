@@ -236,9 +236,76 @@ pub(crate) const RESULT_SCROLL_END: &str = "failed: nothing changed (end of the 
 /// still in the field): it did not send.
 pub(crate) const RESULT_RETURN_NO_EFFECT: &str =
     "not done: the text is typed in the field, but pressing Return changed nothing, so nothing was sent. Do not type it again; tap the send or search button";
-/// Added to the result of a typing whose Return, one that sends nothing, had no visible
-/// effect.
-pub(crate) const RETURN_IDLE: &str = "; pressing Return changed nothing on the screen";
+/// The same when Return only wrote a line into the text.
+pub(crate) const RESULT_RETURN_NEW_LINE: &str =
+    "not done: the text is typed in the field, but Return only added a line to it, so nothing was sent. Do not type it again; tap the send button";
+/// Behind the result of a typing whose Return, one that sends nothing, had no visible effect.
+pub(crate) const RETURN_IDLE: &str = "pressing Return changed nothing on the screen";
+/// The same when Return only wrote a line into the text.
+pub(crate) const RETURN_NEW_LINE: &str = "Return only added a line to the text";
+/// Behind the result of a typing into a field that reports no value.
+pub(crate) const TYPED_UNSEEN: &str =
+    "typed, but this field does not show its text, so it could not be checked: do not type it again";
+/// Behind the result of a typing that arrived whole, but not at the end of what was there.
+pub(crate) const TYPED_INSIDE: &str =
+    "the text went into the middle of what the field held, not behind it";
+/// Behind the result of a typing after which the field is empty and the screen another one.
+pub(crate) const TYPED_TAKEN: &str =
+    "typed, and the field is empty again while the screen changed: the app seems to have taken the text. Check the screen; do not type it again without need";
+/// The same for a `type … submit`.
+pub(crate) const TYPED_TAKEN_NO_RETURN: &str =
+    "typed, and the field is empty again while the screen changed: the app seems to have taken the text, so Return was not pressed. Check the screen; do not type it again without need";
+/// Behind the result of a `type … submit` whose text was in the field already.
+pub(crate) const ALREADY_TYPED: &str =
+    "the text was in the field already, so it was not typed again, only Return was pressed";
+/// The result of a `type` whose text is in the field already.
+pub(crate) const RESULT_ALREADY_TYPED: &str =
+    "ok; the text is in the field already, so it was not typed again. To send it, tap the send button or press Return alone (type with text \"\" and submit:true)";
+/// Return alone on the Home Screen or in Spotlight.
+pub(crate) const RESULT_NO_BLIND_LAUNCH: &str =
+    "not done: Return here opens whatever is the top result. The text is in the search field; tap the result you want";
+/// Behind the result of a `clear` in a field that reports no value.
+pub(crate) const CLEARED_UNSEEN: &str =
+    "this field does not show its text: one character was deleted at most, and nobody can tell what is left";
+/// The result of a `clear` that left characters it could not reach.
+pub(crate) fn clear_partial(left: usize) -> String {
+    format!(
+        "partly done: the text is shorter, but {left} characters are left in the field. Use clear again before you type"
+    )
+}
+/// The result of a `clear` that deleted nothing.
+pub(crate) fn clear_failed(left: usize) -> String {
+    format!("failed: nothing was deleted, the field still holds its {left} characters")
+}
+/// The result of a `clear` one of whose Deletes got no answer.
+pub(crate) fn clear_unanswered(left: usize) -> String {
+    format!(
+        "interrupted: no answer from the phone's runner while it was deleting, so it may or may not have happened in full: {left} characters are left now. Look again before you go on"
+    )
+}
+/// The result of a typing that did not arrive as typed: how (`kind`), the text, what the field
+/// shows (`None`: not to be quoted), and how often what was missing was typed again.
+pub(crate) fn typing_failed(
+    kind: crate::typing::MismatchKind,
+    text: &str,
+    shows: Option<&str>,
+    retyped: u32,
+) -> String {
+    let shows = shows.map_or_else(String::new, |s| format!(", the field shows \"{s}\""));
+    let tried = match retyped {
+        0 => String::new(),
+        1 => "; it was typed again once".to_owned(),
+        n => format!("; it was typed again {n} times"),
+    };
+    let next = match kind {
+        crate::typing::MismatchKind::Missing => "",
+        _ => ". Go on if that will do; before you type it again, clear the field",
+    };
+    format!(
+        "failed: the typed text did not arrive intact ({}): expected \"{text}\"{shows}{tried}{next}",
+        kind.describe()
+    )
+}
 /// History result: a command was sent, no usable answer came, and no screen shows what
 /// became of it (`crate::evidence`).
 pub(crate) const RESULT_UNANSWERED: &str =
@@ -272,6 +339,20 @@ pub(crate) fn return_refused(error: &str) -> String {
     format!(
         "not done: the text is typed in the field, but Return was not pressed: {error}. Do not type it again; tap the send or search button, or press Return alone (type with text \"\" and submit:true)"
     )
+}
+/// A result about the Return of a `type … submit` for a step that had nothing to type: without
+/// the words about the text.
+pub(crate) fn of_return_alone(result: &str) -> String {
+    [
+        "the text was typed, but ",
+        "the text is typed in the field, but ",
+        ". Do not type it again",
+        ". Do not type the text again",
+    ]
+    .iter()
+    .fold(result.to_owned(), |result, words| {
+        result.replacen(words, "", 1)
+    })
 }
 /// The line a question carries when the same step (or one of the same kind in the same app)
 /// was already sent in this task and nobody knows what came of it. `typing`: the field does
