@@ -68,6 +68,8 @@ public final class WorkflowRunner {
         case core(String)
         /// The owner's rules cannot be used yet (`TaskCenter.Refusal.settingsUnavailable`).
         case settingsUnavailable(String)
+        /// A step runs a task and no model can (`TaskCenter.Refusal.modelUnavailable`).
+        case modelUnavailable(String)
 
         public var description: String {
             switch self {
@@ -75,7 +77,7 @@ public final class WorkflowRunner {
             case .busy(let why): why
             case .notFound(let key): "There is no workflow \u{201C}\(key)\u{201D}."
             case .core(let message): message
-            case .settingsUnavailable(let why): why
+            case .settingsUnavailable(let why), .modelUnavailable(let why): why
             }
         }
     }
@@ -127,10 +129,11 @@ public final class WorkflowRunner {
             return .failure(.core(String(describing: error)))
         }
         let slot = TaskCenter.WorkflowSlot(runId: UUID().uuidString, workflowId: workflow.id, name: workflow.name, origin: origin)
-        if let refusal = center.beginWorkflow(slot) {
+        if let refusal = center.beginWorkflow(slot, needsModel: workflow.runsTasks) {
             switch refusal {
             case .workflowRunning(let name): return .failure(.alreadyRunning(name))
             case .settingsUnavailable(let why): return .failure(.settingsUnavailable(why))
+            case .modelUnavailable(let why): return .failure(.modelUnavailable(why))
             case .emptyTask, .busy: return .failure(.busy(refusal.description))
             }
         }
@@ -298,4 +301,16 @@ public final class WorkflowRunner {
     }
 
     private func changed() { onChange?() }
+}
+
+extension Workflow {
+    /// Whether a step runs a task, which needs a model.
+    var runsTasks: Bool {
+        steps.contains { step in
+            switch step {
+            case .runSkill, .runTask: true
+            default: false
+            }
+        }
+    }
 }

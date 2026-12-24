@@ -403,6 +403,9 @@ struct CoordinatorTests {
     func badSettings() async {
         let coordinator = JarvisCoordinator(paths: JarvisPaths(directory: tempDirectory()), selection: .live)
         var settings = JarvisSettings()
+        // About a server's address: a server has to be chosen now that a fresh install runs
+        // on the phone.
+        settings.modelBackend = .openAICompatible
         settings.modelBaseURL = "not a url"
         let outcome = await coordinator.run(task: "x", settings: settings, human: HumanPromptBroker()) { _ in }
         guard case .notStarted(let why) = outcome else {

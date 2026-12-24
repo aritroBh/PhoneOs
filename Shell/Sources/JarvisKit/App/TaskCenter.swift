@@ -106,13 +106,16 @@ public final class TaskCenter {
         /// The owner's rules cannot be used yet (unreadable before the first unlock, or
         /// damaged and not yet reviewed); the text says why in plain words.
         case settingsUnavailable(String)
+        /// No model can run a task (none is installed, Apple's is switched off); the text
+        /// says what to do.
+        case modelUnavailable(String)
 
         public var description: String {
             switch self {
             case .emptyTask: "There is nothing to do."
             case .busy: "Jarvis is already running a task."
             case .workflowRunning(let name): "The workflow \u{201C}\(name)\u{201D} is running."
-            case .settingsUnavailable(let why): why
+            case .settingsUnavailable(let why), .modelUnavailable(let why): why
             }
         }
     }
@@ -122,6 +125,7 @@ public final class TaskCenter {
     private let attention: any OwnerAttention
     private let settings: @MainActor () -> JarvisSettings
     private let settingsProblem: @MainActor () -> String?
+    private let modelProblem: @MainActor () -> String?
 
     public private(set) var session: Session?
     public private(set) var workflow: WorkflowSlot?
@@ -132,14 +136,20 @@ public final class TaskCenter {
     /// `settingsProblem` says why the owner's rules cannot be used (`SettingsGate.refusal`);
     /// while it returns a text, every session and workflow start is refused with it, so no
     /// task runs under defaults because the rules could not be read.
+    ///
+    /// `modelProblem` says why no model can run a task (`PhoneModels.refusal`); while it
+    /// returns a text, every session and every workflow with a task in it is refused with it,
+    /// before anything happens.
     public init(coordinator: JarvisCoordinator, broker: HumanPromptBroker, attention: any OwnerAttention = NoOwnerAttention(),
                 settings: @escaping @MainActor () -> JarvisSettings,
-                settingsProblem: @escaping @MainActor () -> String? = { nil }) {
+                settingsProblem: @escaping @MainActor () -> String? = { nil },
+                modelProblem: @escaping @MainActor () -> String? = { nil }) {
         self.coordinator = coordinator
         self.broker = broker
         self.attention = attention
         self.settings = settings
         self.settingsProblem = settingsProblem
+        self.modelProblem = modelProblem
     }
 
     public var isBusy: Bool { session != nil || workflow != nil }
@@ -168,8 +178,8 @@ public final class TaskCenter {
     // MARK: - Sessions
 
     /// Starts `text` (under `skill`) for `origin`. Refused while the owner's rules cannot be
-    /// used, while a session runs, and while a workflow runs unless the session is one of
-    /// its steps. The returned task ends after
+    /// used, while a session runs, while a workflow runs unless the session is one of its
+    /// steps, and while no model can run it. The returned task ends after
     /// `.sessionFinished` went to every observer. `voiceRequest`: voice's id for its request
     /// when voice asks (kept on the session).
     public func start(_ text: String, skill: SkillContext? = nil, origin: TaskOrigin = .owner,
@@ -182,6 +192,7 @@ public final class TaskCenter {
         if let workflow, origin.workflow?.runId != workflow.runId {
             return .failure(.workflowRunning(workflow.name))
         }
+        if let why = modelProblem() { return .failure(.modelUnavailable(why)) }
         let current = Session(id: UUID(), text: trimmed, skill: skill, origin: origin, voiceRequest: voiceRequest)
         session = current
         emit(.sessionStarted(current))
@@ -242,12 +253,14 @@ public final class TaskCenter {
 
     // MARK: - Workflows
 
-    /// Takes the workflow slot (refused while anything runs, and while the owner's rules
-    /// cannot be used).
-    public func beginWorkflow(_ slot: WorkflowSlot) -> Refusal? {
+    /// Takes the workflow slot (refused while anything runs, while the owner's rules cannot
+    /// be used, and, when the workflow `needsModel` for one of its steps, while no model can
+    /// run a task: it would stop halfway).
+    public func beginWorkflow(_ slot: WorkflowSlot, needsModel: Bool = false) -> Refusal? {
         if let why = settingsProblem() { return .settingsUnavailable(why) }
         if let workflow { return .workflowRunning(workflow.name) }
         if session != nil { return .busy }
+        if needsModel, let why = modelProblem() { return .modelUnavailable(why) }
         workflow = slot
         emit(.workflowStarted(slot))
         return nil

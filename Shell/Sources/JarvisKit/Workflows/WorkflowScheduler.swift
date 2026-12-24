@@ -209,7 +209,7 @@ public final class WorkflowScheduler: Sendable {
             case .success:
                 markFired(fire)
                 return fire.workflow.id
-            case .failure(.alreadyRunning), .failure(.busy), .failure(.settingsUnavailable):
+            case .failure(.alreadyRunning), .failure(.busy), .failure(.settingsUnavailable), .failure(.modelUnavailable):
                 // Tried again at the next check, inside the window.
                 return nil
             case .failure(.notFound), .failure(.core):

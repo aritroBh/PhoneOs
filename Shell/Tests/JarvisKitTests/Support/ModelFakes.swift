@@ -1,0 +1,410 @@
+import Foundation
+import JarvisCore
+import Synchronization
+@testable import JarvisKit
+
+// Fakes of the model library's ports. The transfer stands in for the system's background
+// downloads and the server behind them: a test plays what arrives, what is cut and what drops.
+
+/// A model file for tests: `count` bytes that begin like a GGUF file and repeat nowhere near
+/// a piece's length, so a piece in the wrong place changes the file.
+func modelBytes(_ count: Int, seed: UInt8 = 1) -> Data {
+    var data = Data("GGUF".utf8)
+    var x = UInt32(seed) &* 2_654_435_761 | 1
+    while data.count < count {
+        // xorshift32: any fixed, non-repeating sequence does.
+        x ^= x << 13
+        x ^= x >> 17
+        x ^= x << 5
+        data.append(UInt8(truncatingIfNeeded: x))
+    }
+    return data.prefix(count)
+}
+
+func modelEntry(_ id: String = "small", content: Data, name: String = "Small", sha256: String? = nil) -> LocalModelEntry {
+    LocalModelEntry(
+        id: id, name: name, note: "A model for tests.",
+        url: URL(string: "https://models.example/\(id)/resolve/0123abcd/\(id).gguf"), bytes: Int64(content.count),
+        sha256: sha256 ?? SHA256Stream.hex(of: content), licence: "Apache 2.0", licenceURL: nil, template: .chatML,
+        contextTokens: 4_096, memoryBytes: 1_000_000
+    )
+}
+
+final class FakeTransfer: ModelTransferring {
+    struct State {
+        var running: [ModelPieceID: ModelPieceRequest] = [:]
+        /// Every piece asked for, in order (a piece that was running already is not in it).
+        var started: [ModelPieceRequest] = []
+        var stops: [(model: String, run: String, keepPartial: Bool)] = []
+    }
+
+    let state = Mutex(State())
+    private let files: ModelFiles
+    private let stream: AsyncStream<ModelTransferEvent>
+    private let sink: AsyncStream<ModelTransferEvent>.Continuation
+    /// When set, every piece that starts arrives at once, whole, cut out of this.
+    private let served: Mutex<Data?>
+
+    init(files: ModelFiles, serving content: Data? = nil) {
+        self.files = files
+        served = Mutex(content)
+        (stream, sink) = AsyncStream.makeStream(of: ModelTransferEvent.self)
+    }
+
+    func events() -> AsyncStream<ModelTransferEvent> { stream }
+    func running() async -> Set<ModelPieceID> { state.withLock { Set($0.running.keys) } }
+
+    func start(_ pieces: [ModelPieceRequest]) async {
+        let new = state.withLock { s -> [ModelPieceRequest] in
+            let new = pieces.filter { s.running[$0.id] == nil }
+            for piece in new { s.running[piece.id] = piece }
+            s.started += new
+            return new
+        }
+        guard let content = served.withLock({ $0 }) else { return }
+        for piece in new { arrive(piece.id, content) }
+    }
+
+    func stop(model: String, run: String, keepPartial: Bool) async {
+        state.withLock { s in
+            s.running = s.running.filter { $0.key.model != model || $0.key.run != run }
+            s.stops.append((model, run, keepPartial))
+        }
+    }
+
+    // What the test plays.
+
+    var started: [ModelPieceRequest] { state.withLock { $0.started } }
+    var runningIndexes: [Int] { state.withLock { $0.running.keys.map(\.index).sorted() } }
+    var stops: [(model: String, run: String, keepPartial: Bool)] { state.withLock { $0.stops } }
+
+    /// The request that is running for piece `index`.
+    func request(_ index: Int) -> ModelPieceRequest? {
+        state.withLock { s in s.running.values.first { $0.id.index == index } }
+    }
+
+    /// Piece `id` has arrived: its range out of `content` (or `answer` in place of it).
+    func arrive(_ id: ModelPieceID, _ content: Data, answer: Data? = nil, status: Int = 206) {
+        guard let request = state.withLock({ $0.running.removeValue(forKey: id) }) else { return }
+        let part = answer ?? content.subdata(in: Int(request.range.lowerBound)..<Int(request.range.upperBound))
+        let location = FileManager.default.temporaryDirectory.appendingPathComponent("transfer-\(UUID().uuidString)")
+        do {
+            try part.write(to: location)
+            try files.takeIn(location, as: id)
+        } catch {
+            sink.yield(.stopped(id, .other("\(error)")))
+            return
+        }
+        sink.yield(.finished(id, status: status))
+    }
+
+    func progress(_ id: ModelPieceID, bytes: Int64) { sink.yield(.received(id, bytes: bytes)) }
+
+    /// Every running piece ends early.
+    func dropAll(_ why: ModelTransferProblem = .connectionLost) {
+        let ids = state.withLock { s in
+            defer { s.running = [:] }
+            return s.running.keys.sorted { $0.index < $1.index }
+        }
+        for id in ids { sink.yield(.stopped(id, why)) }
+    }
+
+    /// A report the library must ignore or survive: sent as it is.
+    func report(_ event: ModelTransferEvent) { sink.yield(event) }
+}
+
+final class FakeStorage: ModelStorage {
+    let free: Mutex<Int64?>
+    init(_ free: Int64? = 1 << 50) { self.free = Mutex(free) }
+    func freeBytes(at url: URL) -> Int64? { free.withLock { $0 } }
+}
+
+final class FakeNetwork: ModelNetworkReading {
+    private let now: Mutex<ModelNetwork>
+    private let stream: AsyncStream<ModelNetwork>
+    private let sink: AsyncStream<ModelNetwork>.Continuation
+
+    init(_ network: ModelNetwork = .open) {
+        now = Mutex(network)
+        (stream, sink) = AsyncStream.makeStream(of: ModelNetwork.self)
+    }
+
+    func current() async -> ModelNetwork { now.withLock { $0 } }
+    func changes() -> AsyncStream<ModelNetwork> { stream }
+
+    func become(_ network: ModelNetwork) {
+        now.withLock { $0 = network }
+        sink.yield(network)
+    }
+}
+
+/// A sleep that ends when the test says so, and remembers what it was asked for.
+final class ManualSleep: Sendable {
+    private struct State {
+        var asked: [Duration] = []
+        var waiting: [Int: CheckedContinuation<Void, any Error>] = [:]
+        var next = 0
+    }
+
+    private let state = Mutex(State())
+
+    var asked: [Duration] { state.withLock { $0.asked } }
+    var waiting: Int { state.withLock { $0.waiting.count } }
+
+    func sleep(_ duration: Duration) async throws {
+        let id = state.withLock { s -> Int in
+            s.asked.append(duration)
+            s.next += 1
+            return s.next
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                let cancelled = state.withLock { s -> Bool in
+                    if Task.isCancelled { return true }
+                    s.waiting[id] = continuation
+                    return false
+                }
+                if cancelled { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            state.withLock { $0.waiting.removeValue(forKey: id) }?.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Every sleep ends now.
+    func wake() {
+        let all = state.withLock { s in
+            defer { s.waiting = [:] }
+            return Array(s.waiting.values)
+        }
+        all.forEach { $0.resume() }
+    }
+}
+
+/// A model library over fakes, in a folder of its own.
+@MainActor
+final class LibraryHarness {
+    let directory: URL
+    let files: ModelFiles
+    let content: Data
+    let entry: LocalModelEntry
+    let transfer: FakeTransfer
+    let storage: FakeStorage
+    let network: FakeNetwork
+    let sleep = ManualSleep()
+    private(set) var library: ModelLibrary
+    private(set) var installedCalls: [String] = []
+    /// Pieces of 1,000 bytes: `content` is four of them, the last one shorter.
+    static let pieceBytes: Int64 = 1_000
+
+    init(_ name: String, content: Data = modelBytes(3_500), catalog: [LocalModelEntry]? = nil, serving: Bool = false,
+         free: Int64? = 1 << 50, network: ModelNetwork = .open, directory: URL? = nil) {
+        self.directory = directory ?? scratchDirectory(name)
+        files = ModelFiles(directory: self.directory.appendingPathComponent("Models", isDirectory: true))
+        self.content = content
+        entry = catalog?.first ?? modelEntry(content: content)
+        transfer = FakeTransfer(files: files, serving: serving ? content : nil)
+        storage = FakeStorage(free)
+        self.network = FakeNetwork(network)
+        library = ModelLibrary(files: files, catalog: catalog ?? [entry], transfer: transfer, storage: storage, network: self.network,
+                               pieceBytes: Self.pieceBytes, sleep: { [sleep] in try await sleep.sleep($0) })
+        library.onInstalled = { [weak self] in self?.installedCalls.append($0) }
+    }
+
+    func state(_ id: String? = nil) -> ModelState? { library.items.first { $0.id == id ?? entry.id }?.state }
+    func item(_ id: String? = nil) -> ModelItem? { library.items.first { $0.id == id ?? entry.id } }
+
+    var finalFile: URL { files.model(entry.id) }
+    var hasFinalFile: Bool { FileManager.default.fileExists(atPath: finalFile.path) }
+    var incoming: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: files.incoming.path)) ?? []).sorted() }
+
+    /// Starts the library and the download, and waits until its pieces are asked for.
+    func begin() async throws {
+        await library.start()
+        guard await library.download(entry.id) == .started else { throw WaitTimeout() }
+        try await eventually("the pieces to be asked for") { !transfer.runningIndexes.isEmpty }
+    }
+
+    /// Piece `index` arrives whole, and the library has taken note of it.
+    func arrive(_ index: Int) async throws {
+        guard let request = transfer.request(index) else { throw WaitTimeout() }
+        transfer.arrive(request.id, content)
+    }
+
+    func waitFor(_ what: String, _ condition: @MainActor (ModelState?) -> Bool) async throws {
+        try await eventually(what) { condition(state()) }
+    }
+
+    /// Jarvis was closed and opened again: another library over the same folder, with a
+    /// transfer in which nothing runs.
+    func reopened(catalog: [LocalModelEntry]? = nil) -> LibraryHarness {
+        LibraryHarness("", content: content, catalog: catalog ?? [entry], directory: directory)
+    }
+
+    func cleanUp() { try? FileManager.default.removeItem(at: directory) }
+}
+
+extension ModelState {
+    var failure: String? {
+        if case .failed(let why) = self { return why }
+        return nil
+    }
+}
+
+// MARK: - The engine
+
+/// An engine without a model: it opens anything (or fails as told) and answers with a
+/// function of the test's.
+final class FakeEngine: LocalModelEngine {
+    typealias Answer = @Sendable (LocalRequest) throws -> String
+
+    struct State {
+        var opens: [(path: String, options: LocalModelOptions)] = []
+        var openError: LocalModelError?
+        /// Runs while a file is being opened (on the model's thread).
+        var duringOpen: (@Sendable () -> Void)?
+        /// Models alive now.
+        var alive = 0
+        /// The thread of every call that must not run on the main thread or in the pool.
+        var threads: Set<String> = []
+        var requests: [LocalRequest] = []
+        var warmUps: [String] = []
+        /// Stops that reached a call that was running.
+        var stops = 0
+        /// Calls that began and calls that ended.
+        var began = 0
+        var ended = 0
+    }
+
+    let state = Mutex(State())
+    let isBuiltIn: Bool
+    private let answer: Answer
+    /// While closed, every reply is held (it ends when opened or stopped).
+    let gate = Gate()
+
+    init(isBuiltIn: Bool = true, answer: @escaping Answer = { _ in #"{"action":"look"}"# }) {
+        self.isBuiltIn = isBuiltIn
+        self.answer = answer
+    }
+
+    var opens: Int { state.withLock { $0.opens.count } }
+    var alive: Int { state.withLock { $0.alive } }
+    var requests: [LocalRequest] { state.withLock { $0.requests } }
+    var threads: Set<String> { state.withLock { $0.threads } }
+
+    fileprivate func noteThread() {
+        let name = Thread.isMainThread ? "the main thread" : Thread.current.name ?? "a thread without a name"
+        state.withLock { _ = $0.threads.insert(name) }
+    }
+
+    func open(path: String, options: LocalModelOptions) throws -> any LoadedModel {
+        noteThread()
+        let (error, during) = state.withLock { s in
+            s.opens.append((path, options))
+            return (s.openError, s.duringOpen)
+        }
+        during?()
+        if let error { throw error }
+        return FakeLoadedModel(self)
+    }
+
+    fileprivate func reply(to request: LocalRequest) throws -> String { try answer(request) }
+
+    /// Holds calls like a model that is thinking.
+    final class Gate: Sendable {
+        private let condition = NSCondition()
+        private let closed = Mutex(false)
+
+        func close() { closed.withLock { $0 = true } }
+        func open() {
+            closed.withLock { $0 = false }
+            wake()
+        }
+
+        fileprivate func wake() {
+            condition.lock()
+            condition.broadcast()
+            condition.unlock()
+        }
+
+        /// Waits while the gate is closed; false when `stopped` said to end first.
+        fileprivate func pass(unless stopped: () -> Bool) -> Bool {
+            condition.lock()
+            defer { condition.unlock() }
+            while closed.withLock({ $0 }) {
+                if stopped() { return false }
+                condition.wait(until: Date(timeIntervalSinceNow: 0.01))
+            }
+            return !stopped()
+        }
+    }
+}
+
+/// Behaves like the core's `LocalModel`: one call at a time, and a stop ends the call that is
+/// running but is not remembered for a later one.
+private final class FakeLoadedModel: LoadedModel {
+    private let engine: FakeEngine
+    /// nil: no call is running. Otherwise whether it was told to stop.
+    private let call = Mutex<Bool?>(nil)
+
+    init(_ engine: FakeEngine) {
+        self.engine = engine
+        engine.state.withLock { $0.alive += 1 }
+    }
+
+    deinit {
+        engine.noteThread()
+        engine.state.withLock { $0.alive -= 1 }
+    }
+
+    private func running<T>(_ body: () throws -> T) throws -> T {
+        engine.noteThread()
+        engine.state.withLock { $0.began += 1 }
+        call.withLock { $0 = false }
+        defer {
+            call.withLock { $0 = nil }
+            engine.state.withLock { $0.ended += 1 }
+        }
+        guard engine.gate.pass(unless: { call.withLock { $0 == true } }) else { throw LocalModelError.Cancelled }
+        return try body()
+    }
+
+    func warmUp(system: String) throws -> UInt32 {
+        engine.state.withLock { $0.warmUps.append(system) }
+        return try running { 600 }
+    }
+
+    func generate(request: LocalRequest) throws -> LocalReply {
+        engine.state.withLock { $0.requests.append(request) }
+        return try running {
+            LocalReply(text: try engine.reply(to: request), promptTokens: 700, reusedTokens: 600, replyTokens: 20,
+                       promptMs: 1_000, replyMs: 2_000, stop: .endOfReply)
+        }
+    }
+
+    func cancel() {
+        let reached = call.withLock { running -> Bool in
+            guard running != nil else { return false }
+            running = true
+            return true
+        }
+        if reached { engine.state.withLock { $0.stops += 1 } }
+        engine.gate.wake()
+    }
+}
+
+struct FakeMemory: ModelMemoryReading {
+    var available: Int64?
+    func availableBytes() -> Int64? { available }
+}
+
+final class FakeApple: AppleModelSource {
+    let now: Mutex<AppleModelAvailability>
+    init(_ availability: AppleModelAvailability) { now = Mutex(availability) }
+    func availability() -> AppleModelAvailability { now.withLock { $0 } }
+    func makeProvider() -> any ModelProvider {
+        FakeModel(capabilities: ModelCapabilities(contextTokens: 4_096, supportsVision: false, constrainedDecoding: .jsonSchema)) { _, _ in
+            #"{"action":"look"}"#
+        }
+    }
+}

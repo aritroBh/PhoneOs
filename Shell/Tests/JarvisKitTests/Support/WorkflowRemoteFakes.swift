@@ -81,6 +81,7 @@ final class AppHarness {
          clock: any MonotonicClock = SystemMonotonicClock(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
          settingsProblem: @escaping @MainActor () -> String? = { nil },
+         modelProblem: @escaping @MainActor () -> String? = { nil },
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil) {
         dir = scratchDirectory(name)
         owner = ScriptedOwner(rules)
@@ -91,7 +92,7 @@ final class AppHarness {
             approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner
         )
         center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { JarvisSettings() },
-                            settingsProblem: settingsProblem)
+                            settingsProblem: settingsProblem, modelProblem: modelProblem)
         skills = SkillLibrary(fileURL: paths.skills)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, now: libraryNow)
         runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep)
