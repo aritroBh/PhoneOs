@@ -563,6 +563,7 @@ name = "jarvis-ffi"
 version = "0.1.0"
 dependencies = [
  "jarvis-agent",
+ "jarvis-llm",
  "jarvis-memory",
  "jarvis-observe",
  "jarvis-proto",
@@ -576,6 +577,13 @@ dependencies = [
  "thiserror",
  "uniffi",
  "zeroize",
+]
+
+[[package]]
+name = "jarvis-llm"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]
