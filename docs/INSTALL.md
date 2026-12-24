@@ -56,7 +56,7 @@ Then the signature runs out and neither app opens. Your settings stay.
 
 ## Before you change the Apple ID
 
-To iOS, a Jarvis signed with another Apple ID is another app: it starts without your skills, workflows, learned routines, settings and past tasks. Take them along while the old one still opens:
+To iOS, a Jarvis signed with another Apple ID is another app: it starts without your skills, workflows, learned tasks, settings and past tasks. Take them along while the old one still opens:
 
 1. In the old Jarvis: Control > **Backup**. Choose a passphrase, tap **Make the backup**, save the file in Files or on a computer.
 2. Sign and install both apps with the new Apple ID.
