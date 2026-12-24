@@ -758,6 +758,7 @@ fn any_settings(rng: &mut Rng) -> VoiceSettings {
             SpeakAnswers::WhenUnlocked
         },
         confirm_push_to_talk: rng.below(4) > 0,
+        listen_in_background: rng.below(2) == 0,
     }
 }
 
@@ -809,10 +810,11 @@ fn any_event(rng: &mut Rng, last_id: u64) -> VoiceEvent {
     }
 }
 
-/// After every step: no listening effect while locked, in the background or interrupted;
+/// After every step: no listening effect while locked, interrupted, or in the background
+/// without the owner's setting to listen there;
 /// no `Speak` during an interruption; the audio session is active before anything listens
-/// or speaks and alternates activate/deactivate; a `Voice` start never while locked, in
-/// the background or interrupted; a `Phone` start only for a touch; `Speak` ids strictly
+/// or speaks and alternates activate/deactivate; a `Voice` start never while one of
+/// those holds; a `Phone` start only for a touch; `Speak` ids strictly
 /// increase; no line holds the wake word; a deactivation never comes before a listening
 /// effect in the same step.
 #[test]
@@ -820,8 +822,10 @@ fn sound_random_sequences_keep_the_microphone_and_audio_invariants() {
     let mut rng = Rng(0xD1B5_4A32_D192_ED03);
     let mut listens = 0usize;
     for seq in 0..3_000 {
-        let mut session = VoiceSession::new(any_settings(&mut rng));
+        let initial = any_settings(&mut rng);
+        let mut session = VoiceSession::new(initial);
         let (mut locked, mut foreground, mut interrupted) = (false, true, false);
+        let mut in_background = initial.wake_word && initial.listen_in_background;
         let mut audio = false;
         let mut last_id = 0u64;
         let mut now: u64 = if rng.below(5) == 0 {
@@ -841,6 +845,9 @@ fn sound_random_sequences_keep_the_microphone_and_audio_invariants() {
             match &e {
                 VoiceEvent::LockChanged { locked: l } => locked = *l,
                 VoiceEvent::ForegroundChanged { active } => foreground = *active,
+                VoiceEvent::SettingsChanged(s) => {
+                    in_background = s.wake_word && s.listen_in_background;
+                }
                 VoiceEvent::AudioInterrupted { began, .. } => {
                     interrupted = *began;
                     if *began {
@@ -849,6 +856,9 @@ fn sound_random_sequences_keep_the_microphone_and_audio_invariants() {
                 }
                 _ => {}
             }
+            // Before the setting existed: `foreground` alone. The owner may now let Jarvis
+            // listen while other apps are used.
+            let here = foreground || in_background;
             let out = session.step(now, e.clone());
             let mut deactivated = false;
             for effect in &out {
@@ -866,7 +876,7 @@ fn sound_random_sequences_keep_the_microphone_and_audio_invariants() {
                     VoiceEffect::StartRecognizer | VoiceEffect::ArmWakeWord => {
                         listens += 1;
                         assert!(
-                            !locked && foreground && !interrupted,
+                            !locked && here && !interrupted,
                             "{ctx}: listens (locked {locked}, front {foreground}, \
                              interrupted {interrupted})"
                         );
@@ -887,7 +897,7 @@ fn sound_random_sequences_keep_the_microphone_and_audio_invariants() {
                             "{ctx}: Phone without a touch"
                         ),
                         _ => assert!(
-                            !locked && foreground && !interrupted,
+                            !locked && here && !interrupted,
                             "{ctx}: Voice start while it cannot listen"
                         ),
                     },

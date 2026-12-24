@@ -9,9 +9,9 @@ for debugging, and an ad hoc signature: one without a certificate, made by devic
 not left over from Xcode. It carries the entitlements of the target (App/NAME/NAME.entitlements),
 no more and no less: a sideloading tool gives an app only what its program asks for. For the app:
 the id it was built with is written in it, and every extension of project.yml is inside. For the
-runner: the test bundle is inside under the runner's own id, no copy of Apple's test libraries
-is, and it looks for them where the iPhone keeps its own (the developer disk image); that is the
-form that starts without Xcode.
+runner: the test bundle is inside, with an id that continues the runner's, no copy of Apple's
+test libraries is, and it looks for them where the iPhone keeps its own (the developer disk
+image); that is the form that starts without Xcode.
 
 Prints one line per package and one per problem; the exit status is 1 when there is a problem.
 It reads the files itself, so it runs on Linux too. No other tool is needed.
@@ -149,6 +149,8 @@ class Package:
                 self.bad("%s is outside Payload/" % name)
             if name.endswith("/embedded.mobileprovision"):
                 self.bad("a signature was left: %s" % name)
+            if re.match(r"Payload/[^/]+\.app/Extensions/", name):
+                self.bad("iloader and SideStore refuse an app with an Extensions folder (PlugIns is fine): %s" % name)
             if ".dSYM/" in name:
                 self.bad("debug symbols were left, which a signing tool takes for an extension: %s" % name)
         self.found = {}
@@ -235,9 +237,7 @@ def check_runner(package, app_id, project):
     if len(bundles) != 1:
         package.bad("the runner must hold one test bundle, found %d" % len(bundles))
         return
-    # The runner's own id, not the test bundle's: AltStore looks up a signing profile by the id of
-    # everything in PlugIns, and it has one for the app's.
-    info = package.bundle(bundles[0], runner_id)
+    info = package.bundle(bundles[0], runner_id + ".tests")
     if info:
         package.built_id(bundles[0], info, app_id)
     own = sorted({n[len(package.app) + 1:].split("/")[1] for n in package.names if n.startswith(package.app + "/Frameworks/")})

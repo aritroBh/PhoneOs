@@ -21,6 +21,10 @@
 #   MACOSX_DEPLOYMENT_TARGET    minimum macOS version for the Rust objects (default 15.0,
 #                               the Shell package's platform)
 #   CARGO_TARGET_DIR            honoured, like bootstrap.sh
+#   JARVIS_SIMULATOR_ONLY=1     only the simulator of this Mac's own processor: one Rust build
+#                               instead of up to five, for a run that does nothing but simulator
+#                               tests (about 3 minutes each on a 4-core Intel Mac). The result
+#                               serves neither an iPhone nor `swift test` on the Mac.
 #
 # Verified on Linux: the three staticlibs build without any Apple linker and the bindgen
 # steps work on them. NOT verified (needs a Mac): lipo and `xcodebuild -create-xcframework`.
@@ -45,20 +49,28 @@ installed="$(rustup target list --installed)"
 need_target() {
   grep -qx "$1" <<<"$installed" || die "Rust target $1 missing; run: rustup target add $1"
 }
-need_target aarch64-apple-ios
-need_target aarch64-apple-ios-sim
-need_target aarch64-apple-darwin
-sim_targets=(aarch64-apple-ios-sim)
-mac_targets=(aarch64-apple-darwin)
-if grep -qx x86_64-apple-ios <<<"$installed"; then
-  sim_targets+=(x86_64-apple-ios)
+slices=(ios-arm64 ios-sim macos)
+if [ "${JARVIS_SIMULATOR_ONLY:-0}" = 1 ]; then
+  slices=(ios-sim)
+  if [ "$(uname -m)" = x86_64 ]; then sim_targets=(x86_64-apple-ios); else sim_targets=(aarch64-apple-ios-sim); fi
+  need_target "${sim_targets[0]}"
+  log "JARVIS_SIMULATOR_ONLY=1: only ${sim_targets[0]}"
 else
-  log "x86_64-apple-ios not installed; simulator slice is arm64 only (rustup target add x86_64-apple-ios for Intel Macs)"
-fi
-if grep -qx x86_64-apple-darwin <<<"$installed"; then
-  mac_targets+=(x86_64-apple-darwin)
-else
-  log "x86_64-apple-darwin not installed; macOS slice is arm64 only"
+  need_target aarch64-apple-ios
+  need_target aarch64-apple-ios-sim
+  need_target aarch64-apple-darwin
+  sim_targets=(aarch64-apple-ios-sim)
+  mac_targets=(aarch64-apple-darwin)
+  if grep -qx x86_64-apple-ios <<<"$installed"; then
+    sim_targets+=(x86_64-apple-ios)
+  else
+    log "x86_64-apple-ios not installed; simulator slice is arm64 only (rustup target add x86_64-apple-ios for Intel Macs)"
+  fi
+  if grep -qx x86_64-apple-darwin <<<"$installed"; then
+    mac_targets+=(x86_64-apple-darwin)
+  else
+    log "x86_64-apple-darwin not installed; macOS slice is arm64 only"
+  fi
 fi
 
 mkdir -p "$out_arg"
@@ -102,11 +114,15 @@ make_slice() {
     cp "${libs[0]}" "$dir/libjarvis_core_ffi.a"
   fi
 }
-make_slice "$work/ios-arm64" aarch64-apple-ios
-make_slice "$work/ios-sim" "${sim_targets[@]}"
-make_slice "$work/macos" "${mac_targets[@]}"
+for slice in "${slices[@]}"; do
+  case "$slice" in
+    ios-arm64) make_slice "$work/ios-arm64" aarch64-apple-ios ;;
+    ios-sim) make_slice "$work/ios-sim" "${sim_targets[@]}" ;;
+    macos) make_slice "$work/macos" "${mac_targets[@]}" ;;
+  esac
+done
 
-# 2. Bindings, generated from the device library with the host-built generator. The
+# 2. Bindings, generated from the first library (the device's) with the host-built generator. The
 #    metadata UniFFI needs survives LTO in the static library (checked on Linux); do NOT
 #    strip symbols from the libraries before this step. The output is identical for all
 #    targets (checked on Linux: byte-identical Swift for ios and ios-sim).
@@ -119,7 +135,7 @@ bindgen="$target_dir/debug/uniffi-bindgen-swift"
 # `framework module`, wrong for library slices.)
 headers="$work/include"
 mkdir -p "$headers"
-lib0="$work/ios-arm64/libjarvis_core_ffi.a"
+lib0="$work/${slices[0]}/libjarvis_core_ffi.a"
 "$bindgen" "$lib0" "$work/swift" --swift-sources >&2
 "$bindgen" "$lib0" "$headers" --headers >&2
 "$bindgen" "$lib0" "$headers" --modulemap \
@@ -130,11 +146,11 @@ done
 
 # 3. The xcframework: one -library/-headers pair per platform variant.
 rm -rf "$out/JarvisCore.xcframework"
-xcodebuild -create-xcframework \
-  -library "$work/ios-arm64/libjarvis_core_ffi.a" -headers "$headers" \
-  -library "$work/ios-sim/libjarvis_core_ffi.a" -headers "$headers" \
-  -library "$work/macos/libjarvis_core_ffi.a" -headers "$headers" \
-  -output "$out/JarvisCore.xcframework" >&2
+libraries=()
+for slice in "${slices[@]}"; do
+  libraries+=(-library "$work/$slice/libjarvis_core_ffi.a" -headers "$headers")
+done
+xcodebuild -create-xcframework "${libraries[@]}" -output "$out/JarvisCore.xcframework" >&2
 cp "$work/swift/JarvisCore.swift" "$out/JarvisCore.swift"
 
 log "slices in $out/JarvisCore.xcframework:"
