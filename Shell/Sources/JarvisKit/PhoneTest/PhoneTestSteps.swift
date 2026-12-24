@@ -509,10 +509,7 @@ extension PhoneTest {
             PhoneTestReading("read_ms", took), PhoneTestReading("elements", last.elements), PhoneTestReading("depth", last.depth),
             PhoneTestReading("characters", last.characters), PhoneTestReading("cut", last.isCut)
         )
-        // What a read costs the runner: iOS limits its processor time like Jarvis's.
-        if took.count > 1, let before = first?.facts?.processorMs, let after = last.facts?.processorMs, after >= before {
-            keep(PhoneTestReading("runner_busy_ms", Double(after - before) / Double(took.count - 1)))
-        }
+        if let first, let cost = last.cost(since: first) { keep(PhoneTestReading("runner_busy_ms", cost)) }
         return last
     }
 
@@ -679,6 +676,7 @@ extension PhoneTest {
         let part = max(1, times.work.wholeMilliseconds / 10)
         var speeds: [Double] = [], heats: [Double] = [], reads: [Double] = []
         var units = 0.0, busy = 0.0, serious: Double?, missedTouches = 0
+        var firstLook: PhoneTestRunner.Look?, lastLook: PhoneTestRunner.Look?
         var cost = piece.inSeconds * Double(threads)
         let aloneFrom = load.restsByItself ? times.work.wholeMilliseconds / 5 * 4 : .max
         var alone = 0.0, rested = 0.0, most = 0.0
@@ -702,7 +700,9 @@ extension PhoneTest {
                 keep(PhoneTestReading("speed", speeds), PhoneTestReading("heat", heats))
             }
             switch await keepAwake() {
-            case .touched(let look)?: reads.append(look.milliseconds)
+            case .touched(let look)?:
+                reads.append(look.milliseconds)
+                (firstLook, lastLook) = (firstLook ?? look, look)
             case .missed?: missedTouches += 1
             case nil: break
             }
@@ -723,6 +723,8 @@ extension PhoneTest {
             heats.append(Double(ports.meters.heat().rawValue))
             keep(PhoneTestReading("speed", speeds), PhoneTestReading("heat", heats))
         }
+        // A look and a touch, as in a step of a task.
+        if let firstLook, let cost = lastLook?.cost(since: firstLook) { keep(PhoneTestReading("runner_step_ms", cost)) }
         let totals = pulse.totals
         let runnerSaysLocked = (try? await runner.lockState()) == .locked
         keep(

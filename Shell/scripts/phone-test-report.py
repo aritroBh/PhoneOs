@@ -416,8 +416,9 @@ def taps(r):
         todo.append("XCUITestPhoneRunner: taps get lost; hold each touch for 0.2 s")
     if off is not None and off > 3:
         todo.append("XCUITestPhoneRunner.point: correct the place (%.1f points)" % off)
-    if slowest is not None and slowest > 700:
-        todo.append("XCUITestPhoneRunner.Configuration.settleAfterAction from 700 ms to %d ms" % (round(slowest * 1.3 / 100) * 100))
+    if slowest is not None and slowest > 2000:
+        todo.append("Something holds a tap back: XCTest still waits for an app to be idle (XCTestHabits.withoutIdleWait), or the runner's checks "
+                    "before it are slow (XCUITestPhoneRunner.checkAndSend)")
     return change(said + ".", *todo) if todo else keep(said + ".")
 
 
@@ -428,7 +429,7 @@ def alerts(r):
         raise Unanswered("no alert came up")
     if answered:
         return change("The test framework pressed a button in %d of %d, and nobody was asked." % (answered, came),
-                      "XCUITestPhoneRunner.application: set doesNotHandleUIInterruptions on every XCUIApplication; no task in other apps before that")
+                      "XCTestHabits.leaveAlertsAlone: the switch does not work on this version of iOS; no task in other apps until it does")
     return keep("The test framework left all %d alone." % came)
 
 
@@ -444,7 +445,7 @@ def first_taps(r):
         took = tap.numbers("moving_ms")
         said.append("beside something that moves %d of %d landed%s" % (len(took), tap.number("moving_sent"), ", after " + ms(max(took)) if took else ""))
         if len(took) < tap.number("moving_sent") or max(took) > 2000:
-            todo.append("XCUITestPhoneRunner: the touch waits until nothing moves; send it without that wait")
+            todo.append("XCTestHabits.withoutIdleWait does not work on this version of iOS: the touch waits until nothing moves")
     if home.number("home_pressed") is not None:
         said.append("Home came %d of %d times" % (home.number("home_came"), home.number("home_pressed")))
         if home.number("home_came") < home.number("home_pressed"):
@@ -701,9 +702,12 @@ def runner_limit(r):
     if percent and seconds:
         said.append("it may use %d %% over %d s, says iOS" % (percent, seconds))
     # 30 s in any 60, as for the engine: iOS ends a process at 48.
-    a_minute = 30000 / max(costs) if costs and max(costs) else None
-    if a_minute:
-        said.append("a read costs it up to %s of processor time, so %d a minute are safe" % (ms(max(costs)), a_minute))
+    reads = 30000 / max(costs) if costs and max(costs) else None
+    step = r.step("work").number("runner_step_ms")
+    if reads:
+        said.append("a look costs it up to %s of processor time, so %d a minute are safe" % (ms(max(costs)), reads))
+    if step:
+        said.append("a look and a touch cost %s, so %d such steps a minute are" % (ms(step), 30000 / step))
     if busy.get("ended"):
         said.append("reading without a pause ended it after %.0f s" % (busy.number("lasted_s") or 0))
     elif busy.number("lasted_s"):
@@ -712,7 +716,7 @@ def runner_limit(r):
         raise Unanswered(busy.why_not())
     text = "; ".join(said)
     text = text[0].upper() + text[1:] + "."
-    if busy.get("ended") or (a_minute and a_minute < 30):
+    if busy.get("ended") or (reads and reads < 30) or (step and 30000 / step < 10):
         return change(text, "Hold the runner to 30 s of its processor time in any 60: pause between looks, and a picture only when somebody asked for one")
     return keep(text)
 

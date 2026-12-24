@@ -68,6 +68,8 @@ public final class PhoneTestRunner: Sendable {
     struct Look: Sendable, Equatable {
         var place: Place
         var milliseconds: Double
+        /// Counts the looks.
+        var number = 0
         var elements = 0
         var depth = 0
         /// Of every label, value and placeholder.
@@ -92,6 +94,13 @@ public final class PhoneTestRunner: Sendable {
         var level: Int?
         /// What the runner says about itself.
         var facts: RunnerFacts?
+
+        /// The milliseconds of processor time one look has cost the runner since `earlier`, with
+        /// what it did in between. iOS limits them like Jarvis's.
+        func cost(since earlier: Look) -> Double? {
+            guard number > earlier.number, let before = earlier.facts?.processorMs, let after = facts?.processorMs, after >= before else { return nil }
+            return Double(after - before) / Double(number - earlier.number)
+        }
     }
 
     /// The two signals the runner judges the lock by (`LockSignals`).
@@ -151,6 +160,7 @@ public final class PhoneTestRunner: Sendable {
 
     private struct State {
         var contact = Contact()
+        var looks = 0
         var answersNow = false
         /// Where the search field of Settings was in the last look.
         var searchField: Rect?
@@ -219,10 +229,14 @@ public final class PhoneTestRunner: Sendable {
 
     func look() async throws(PhoneTestProblem) -> Look {
         let (seen, milliseconds) = try await timed { try await $0.snapshot(includeScreenshot: false) }
-        state.withLock { $0.contact.permissionGone = false }
+        let number = state.withLock { s in
+            s.contact.permissionGone = false
+            s.looks += 1
+            return s.looks
+        }
         guard let root = seen.root else { throw .failed }
         let place = place(of: seen, root)
-        var look = Look(place: place, milliseconds: milliseconds)
+        var look = Look(place: place, milliseconds: milliseconds, number: number)
         look.width = seen.screenSize.width
         look.height = seen.screenSize.height
         look.keyboard = seen.keyboardVisible
