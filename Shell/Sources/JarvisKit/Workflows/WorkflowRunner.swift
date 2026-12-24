@@ -116,6 +116,17 @@ public final class WorkflowRunner {
 
     public var isRunning: Bool { task != nil }
 
+    /// Why no workflow can start now, whichever it is; `nil` when one can.
+    var blocked: TaskCenter.Refusal? {
+        if task != nil, let running = progress { return .workflowRunning(running.workflow.name) }
+        return center.workflowRefusal
+    }
+
+    /// Whether `workflow` has to wait for a model: one of its steps runs a task and no model can.
+    func waitsForModel(_ workflow: Workflow) -> Bool {
+        workflow.runsTasks && center.modelRefusal != nil
+    }
+
     /// Starts workflow `id`. Refused while a workflow or a task runs.
     public func start(id: String, origin: TaskOrigin = .owner) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
         if task != nil, let running = progress {
@@ -137,6 +148,7 @@ public final class WorkflowRunner {
             case .emptyTask, .busy: return .failure(.busy(refusal.description))
             }
         }
+        center.coordinator.ledger.open(.unfinished(workflowRun: slot.runId, name: slot.name, origin: origin, at: wallClock()))
         progress = Progress(runId: slot.runId, workflow: workflow, origin: origin, current: nil,
                             states: Array(repeating: .pending, count: workflow.steps.count), activity: .starting,
                             outcome: nil, sessionIds: [], notes: [])
@@ -266,7 +278,7 @@ public final class WorkflowRunner {
             durationMs: Int(clamping: clock.nowMs() &- startedMs), requestedBy: slot.origin.remoteDeviceName,
             finishedAt: wallClock()
         )
-        _ = try? TaskHistoryStore(fileURL: center.coordinator.paths.history).append(record)
+        center.coordinator.ledger.close(record)
         task = nil
         center.endWorkflow(slot, outcome: outcome)
         changed()

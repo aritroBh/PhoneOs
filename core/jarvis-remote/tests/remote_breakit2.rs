@@ -12,7 +12,7 @@
 
 mod common;
 
-use std::time::Instant;
+use jarvis_testkit::CpuTimer;
 
 use common::*;
 use jarvis_remote::{
@@ -332,14 +332,14 @@ fn sound_ten_thousand_forgeries_never_keep_the_key_out() {
         for (who, sink) in [(&bad, &mut forged_ns), (&unknown, &mut unknown_ns)] {
             let conn = rig.conn_id();
             let seed = rig.seed();
-            let t = Instant::now();
+            let t = CpuTimer::now();
             let fx = rig.hub.connection_opened(conn, rig.now, &seed);
             opened_ns += t.elapsed().as_nanos();
             let mut client = RemoteClient::connect(who.clone(), &rig.seed()).unwrap();
             let events = client.receive(&sends(&fx, conn)).unwrap();
             for ev in events {
                 if let ClientEvent::Send { bytes } = ev {
-                    let t = Instant::now();
+                    let t = CpuTimer::now();
                     let fx = rig.hub.receive(conn, &bytes, rig.now);
                     *sink += t.elapsed().as_nanos();
                     assert!(closed(&fx, conn).is_some());

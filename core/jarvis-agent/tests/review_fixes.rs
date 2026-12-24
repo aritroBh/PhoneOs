@@ -1170,7 +1170,8 @@ fn countdowns_quantities_and_banners_void_the_approval() {
 /// up to ~0.6 s before; the record is linear).
 #[test]
 fn a_huge_screen_is_gated_and_rechecked_quickly() {
-    use std::time::{Duration, Instant};
+    use jarvis_testkit::CpuTimer;
+    use std::time::Duration;
     let mut children = Vec::new();
     for i in 0..5000u32 {
         let y = 100.0 + f64::from(i % 15) * 40.0;
@@ -1197,15 +1198,15 @@ fn a_huge_screen_is_gated_and_rechecked_quickly() {
     let i = index_of(&s, "Pay");
     let mut d = Driver::new(config(), "Pay");
     d.step(Event::Start);
-    let t = Instant::now();
+    let t = CpuTimer::now();
     d.observed(&s);
     let observe = t.elapsed();
-    let t = Instant::now();
+    let t = CpuTimer::now();
     let asked = d.model(&format!(r#"{{"action":"tap","element":{i}}}"#));
     let ask = t.elapsed();
     assert!(matches!(asked, Effect::Confirm(_)), "{asked:?}");
     d.step(Event::phone_decision(true));
-    let t = Instant::now();
+    let t = CpuTimer::now();
     let acted = d.observed(&s);
     let recheck = t.elapsed();
     assert!(matches!(acted, Effect::Act(_)), "{acted:?}");

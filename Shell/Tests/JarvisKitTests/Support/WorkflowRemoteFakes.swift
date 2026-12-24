@@ -75,6 +75,16 @@ final class AppHarness {
     let library: WorkflowLibrary
     let notifier = RecordingNotifier()
     let runner: WorkflowRunner
+    /// The file calls of everything here. `kill()` ends them: the disk stays as it is.
+    let files: FaultyFiles
+
+    /// The process ends now: nothing this harness still does reaches the disk. What it left
+    /// running in memory is stopped, so it does not go on beside the relaunch.
+    func kill() {
+        files.kill()
+        runner.cancel()
+        center.cancelSession()
+    }
 
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), limits: RunLimits? = nil,
          libraryNow: @escaping @Sendable () -> Date = Date.init,
@@ -82,19 +92,22 @@ final class AppHarness {
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          modelProblem: @escaping @MainActor () -> String? = { nil },
-         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil) {
-        dir = scratchDirectory(name)
+         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
+         relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
+        // A relaunch: new objects over what the dead process left on the disk.
+        dir = dead?.dir ?? scratchDirectory(name)
+        self.files = files ?? FaultyFiles()
         owner = ScriptedOwner(rules)
         let paths = JarvisPaths(directory: dir)
         coordinator = JarvisCoordinator(
             paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: DriverConfiguration(),
             demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: nil, viewerFrames: ViewerFrameStore(),
-            approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner
+            approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, files: self.files
         )
         center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { JarvisSettings() },
                             settingsProblem: settingsProblem, modelProblem: modelProblem)
-        skills = SkillLibrary(fileURL: paths.skills)
-        library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, now: libraryNow)
+        skills = SkillLibrary(fileURL: paths.skills, files: self.files)
+        library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
         runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, sleep: sleep)
     }
 

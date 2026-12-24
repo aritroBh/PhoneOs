@@ -150,6 +150,9 @@ public final class TaskCenter {
         self.settings = settings
         self.settingsProblem = settingsProblem
         self.modelProblem = modelProblem
+        // What an earlier launch did not live to finish goes into the history, before anything
+        // new can start. Nothing of it is started again.
+        coordinator.ledger.recover()
     }
 
     public var isBusy: Bool { session != nil || workflow != nil }
@@ -253,14 +256,23 @@ public final class TaskCenter {
 
     // MARK: - Workflows
 
+    /// Why no workflow can start now (one runs, a task runs, the owner's rules cannot be
+    /// used); `nil` when one can.
+    public var workflowRefusal: Refusal? {
+        if let why = settingsProblem() { return .settingsUnavailable(why) }
+        if let workflow { return .workflowRunning(workflow.name) }
+        return session == nil ? nil : .busy
+    }
+
+    /// Why no task can start now for want of a model; `nil` when one can.
+    public var modelRefusal: Refusal? { modelProblem().map(Refusal.modelUnavailable) }
+
     /// Takes the workflow slot (refused while anything runs, while the owner's rules cannot
     /// be used, and, when the workflow `needsModel` for one of its steps, while no model can
     /// run a task: it would stop halfway).
     public func beginWorkflow(_ slot: WorkflowSlot, needsModel: Bool = false) -> Refusal? {
-        if let why = settingsProblem() { return .settingsUnavailable(why) }
-        if let workflow { return .workflowRunning(workflow.name) }
-        if session != nil { return .busy }
-        if needsModel, let why = modelProblem() { return .modelUnavailable(why) }
+        if let refusal = workflowRefusal { return refusal }
+        if needsModel, let refusal = modelRefusal { return refusal }
         workflow = slot
         emit(.workflowStarted(slot))
         return nil

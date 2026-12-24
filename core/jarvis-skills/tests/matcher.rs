@@ -9,7 +9,8 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use jarvis_testkit::CpuTimer;
+use std::time::Duration;
 
 use common::*;
 use jarvis_skills::{Ambiguity, Skill, SkillMatch, MAX_TASK_CHARS};
@@ -230,7 +231,7 @@ fn huge_and_adversarial_inputs_finish_fast() {
     let s = worst_case_store();
     // A megabyte of text: refused by the length cap without scanning it all.
     let mb = "a ".repeat(500_000);
-    let t = Instant::now();
+    let t = CpuTimer::now();
     assert!(s.match_task(&mb).is_empty());
     // A megabyte without spaces, and a megabyte of multi-byte characters.
     assert!(s.match_task(&"x".repeat(1_000_000)).is_empty());
@@ -247,7 +248,7 @@ fn huge_and_adversarial_inputs_finish_fast() {
     let mut adversarial = "b ".repeat(240);
     adversarial.push_str("end0 b");
     assert!(adversarial.chars().count() <= MAX_TASK_CHARS);
-    let t = Instant::now();
+    let t = CpuTimer::now();
     for _ in 0..3 {
         assert!(s.match_task(&adversarial).is_empty());
     }
