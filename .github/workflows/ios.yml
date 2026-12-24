@@ -35,7 +35,8 @@ jobs:
       image: macos-latest
       shard: app
       # Every class except the probes (probes.yml) and the screen gallery (gallery.yml), so a
-      # new test class runs without being listed anywhere.
+      # new test class runs without being listed anywhere. SpeedUITests measure in ios27.yml: one
+      # Mac's numbers are enough.
       tests: >-
         --skip-testing JarvisUITests/TreeFactProbe3Tests
         --skip-testing JarvisUITests/TreeFactProbeTests
@@ -46,3 +47,4 @@ jobs:
         --skip-testing JarvisUITests/ScreenGalleryUITests
         --skip-testing JarvisUITests/ScreenGalleryLargestTextUITests
         --skip-testing JarvisUITests/ScreenGalleryBoldContrastUITests
+        --skip-testing JarvisUITests/SpeedUITests
