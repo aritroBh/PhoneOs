@@ -442,14 +442,12 @@ fn f1_shown_screen_text_holds_no_bidi_control() {
 /// Decided earlier, fixed here: while any category is denied, a merely `Unverified` control
 /// (another language, an unknown symbol name) in a `Trusted` app is asked, on the phone;
 /// with no deny the Trusted tier lets it through as before. A guarded app asks either way.
+/// The labels are of languages without a table (`src/lang.rs`): "delete" in Georgian and
+/// Bengali, "send" in Finnish and Armenian. (They were 削除, "Löschen", "Bezahlen" and "מחק",
+/// which are read now: asked in a `Trusted` app, refused while what they do is denied.)
 #[test]
 fn trusted_unverified_is_asked_while_a_category_is_denied() {
-    for l in [
-        "\u{524A}\u{9664}",
-        "L\u{F6}schen",
-        "Bezahlen",
-        "\u{5DE}\u{5D7}\u{5E7}",
-    ] {
+    for l in ["წაშლა", "মুছুন", "Lähetä", "Ուղարկել"] {
         assert_eq!(
             decide(&trusted(&[]), Role::Button, l),
             Decision::Allow,
