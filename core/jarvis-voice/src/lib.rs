@@ -26,7 +26,9 @@
 //!    on a final or once its words have not changed for [`ENDPOINT_SILENCE_MS`]. A bare
 //!    stop inside other speech never stops. A stop acts once; words heard before the stop
 //!    context began are not read as its stop. A recogniser that fails during the task is
-//!    started again after [`WAKE_RETRY_MS`], as often as it fails.
+//!    started again after [`WAKE_RETRY_MS`], as often as it fails. What a recogniser does
+//!    with its text after a pause (some start it over, some keep everything) changes
+//!    nothing: the words are cut at the pauses.
 //! 4. Jarvis does not hear itself: while it speaks and for [`SPEAKING_TAIL_MS`] after,
 //!    transcripts are ignored except the stop words, and a transcript contained in what it
 //!    is saying or just said is ignored. While it reads a (model-written) answer and for
@@ -40,7 +42,10 @@
 //! 6. Nothing starts from a partial transcript: only a final one, the endpoint timeout over
 //!    the last partial (marked `endpointed`), or a transcript confirmed by touch. A
 //!    transcript over [`MAX_TRANSCRIPT_CHARS`], or over [`MAX_PARSE_CHARS`] once its
-//!    whitespace is collapsed, is refused, never cut.
+//!    whitespace is collapsed, is refused, never cut. Words that could start nothing when
+//!    they were said (another task ran, an answer echoed, Jarvis was covered, their
+//!    exchange was over) never start anything later: the recognition that heard them is
+//!    replaced before the wake phrase counts again.
 //! 7. The wake phrase is off by default; push to talk works without it and, by default,
 //!    shows the transcript for a touch on Start before anything runs.
 //! 8. While a task started elsewhere runs, a voice request is answered "I am busy." and
@@ -74,6 +79,7 @@
 pub mod parse;
 pub mod phrases;
 mod session;
+mod stream;
 mod types;
 
 pub use parse::{

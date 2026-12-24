@@ -2,6 +2,8 @@
 //! usual replies (speech finishing).
 #![allow(dead_code)]
 
+pub mod phone;
+
 use jarvis_proto::TaskOrigin;
 use jarvis_voice::{
     SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoiceSession, VoiceSettings,

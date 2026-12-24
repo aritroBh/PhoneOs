@@ -20,7 +20,7 @@ pub const WAKE_PHRASES: &[&[&str]] = &[
 ];
 
 /// The stop words, as words. Outside a stop context the whole request (after the wake
-/// phrase is stripped) must be one of them ([`Utterance::is_stop`]); in a stop context the
+/// phrase is stripped) must be made of them ([`Utterance::is_stop`]); in a stop context the
 /// session reads them with [`wake_then_stop`] and [`only_stop_words`]. "nevermind" is how
 /// recognisers often write "never mind".
 pub const STOP_PHRASES: &[&[&str]] = &[
@@ -65,11 +65,10 @@ pub struct Utterance {
 }
 
 impl Utterance {
-    /// The request is one of the stop words (and nothing else).
+    /// The request is made of stop words only, however often they are said ("stop", "Stop,
+    /// stop!", "stop. Jarvis, stop").
     pub fn is_stop(&self) -> bool {
-        STOP_PHRASES
-            .iter()
-            .any(|p| same_words(&self.request_words, p))
+        only_stop_words(&self.request_words)
     }
 
     /// Nothing after the wake phrase.
@@ -148,8 +147,9 @@ pub fn only_stop_words(words: &[String]) -> bool {
 }
 
 /// One word and where it is in the text (byte offsets).
-struct Word {
-    text: String,
+pub(crate) struct Word {
+    pub(crate) text: String,
+    pub(crate) start: usize,
     end: usize,
 }
 
@@ -206,7 +206,7 @@ fn wake_phrase_len(words: &[Word]) -> usize {
 
 /// The first [`MAX_TRANSCRIPT_CHARS`] characters of `text` with every whitespace run made one
 /// space, and whether `text` was longer than that bound.
-fn collapse_whitespace(text: &str) -> (String, bool) {
+pub(crate) fn collapse_whitespace(text: &str) -> (String, bool) {
     let mut out = String::with_capacity(text.len().min(4 * MAX_TRANSCRIPT_CHARS));
     let mut in_space = false;
     for (read, c) in text.chars().enumerate() {
@@ -294,9 +294,10 @@ fn bounded(text: &str) -> &str {
     }
 }
 
-fn words(text: &str) -> Vec<Word> {
+pub(crate) fn words(text: &str) -> Vec<Word> {
     let mut out = Vec::new();
     let mut cur = String::new();
+    let mut start = 0usize;
     let mut end = 0usize;
     for (i, raw) in text.char_indices() {
         if is_invisible(raw) || is_combining(raw) || is_apostrophe(raw) {
@@ -304,25 +305,29 @@ fn words(text: &str) -> Vec<Word> {
         }
         let folded = fold_char(raw);
         if folded.is_alphanumeric() {
+            if cur.is_empty() {
+                start = i;
+            }
             cur.extend(folded.to_lowercase());
             end = i + raw.len_utf8();
         } else if !cur.is_empty() {
             out.push(Word {
                 text: std::mem::take(&mut cur),
+                start,
                 end,
             });
         }
     }
     if !cur.is_empty() {
-        out.push(Word { text: cur, end });
+        out.push(Word {
+            text: cur,
+            start,
+            end,
+        });
     }
     out
 }
 
 fn starts_with(words: &[Word], phrase: &[&str]) -> bool {
     phrase.len() <= words.len() && words.iter().zip(phrase).all(|(w, p)| w.text == *p)
-}
-
-fn same_words(words: &[String], phrase: &[&str]) -> bool {
-    words.len() == phrase.len() && words.iter().zip(phrase).all(|(w, p)| w == p)
 }

@@ -292,14 +292,21 @@ fn the_stop_read_for_one_task_is_not_read_again_for_the_next() {
     v.partial("Jarvis, stop");
     v.wait(ENDPOINT_SILENCE_MS);
     assert_eq!(count(&v.log, &VoiceEffect::StopTask), 1);
-    v.other(TaskEvent::Stopped);
+    // Before: the same recognition went on over the next task, and its words were skipped by
+    // their number, which made Jarvis deaf when the recogniser had started its text over. Now
+    // the recognition is replaced when its task has ended: the shell drops by its id whatever
+    // it still reports.
+    let out = v.other(TaskEvent::Stopped);
+    assert!(has(&out, &VoiceEffect::DisarmWakeWord), "{out:?}");
+    assert!(has(&out, &VoiceEffect::ArmWakeWord), "{out:?}");
     v.speech_done();
-    // The wake word's stream goes on (no final yet); the next task starts.
     v.other(TaskEvent::Started);
-    v.partial("Jarvis, stop");
     v.wait(ENDPOINT_SILENCE_MS * 2);
-    v.partial("Jarvis, stop and so on");
     assert_eq!(count(&v.log, &VoiceEffect::StopTask), 1, "{:?}", v.log);
+    // The next task's own stop acts.
+    v.partial("Jarvis, stop");
+    v.wait(ENDPOINT_SILENCE_MS);
+    assert_eq!(count(&v.log, &VoiceEffect::StopTask), 2, "{:?}", v.log);
 }
 
 // ---- A start with an id never issued (the review's open item) --------------------------
