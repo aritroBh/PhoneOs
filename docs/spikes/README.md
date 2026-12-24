@@ -35,7 +35,7 @@ Put results in `docs/spikes/results/<spike>.md` or paste them into the chat. Do 
 ## Rules
 
 - Do not turn on automatic iOS updates and do not update iOS during Phase 0. Results are tied to one version.
-- Write down the version of every third-party tool you install (SideStore, LocalDevVPN, LoopCtrl or iCTRL, with the date).
+- Write down the version of every third-party tool you install (iloader, pymobiledevice3, LoopCtrl or iCTRL, with the date).
 - If a step in a third-party README no longer matches what you see, follow the tool's README and tell us what changed.
 - A failure is a result. Record it and move on.
 
@@ -45,4 +45,6 @@ Put results in `docs/spikes/results/<spike>.md` or paste them into the chat. Do 
 - iCTRL: https://github.com/OpenMinis/iCTRL
 - PhoneAgent: https://github.com/rounak/PhoneAgent
 - SideStore: https://github.com/SideStore/SideStore (docs linked from its README)
-- LocalDevVPN: check the LoopCtrl README Requirements section for the current link
+- iloader: https://iloader.app
+- pymobiledevice3: https://github.com/doronz88/pymobiledevice3
+- LocalDevVPN, which LoopCtrl's README names, left the App Store in December 2026; WireGuard or Clash Mi replace it (`docs/research/iphone/runner-alone.md`)

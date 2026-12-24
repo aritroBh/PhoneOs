@@ -6,6 +6,8 @@ import JarvisKit
 struct AskView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showingActivity = false
+    /// Brings the setup's card into view when a start came to nothing.
+    @State private var scroll = ScrollPosition(idType: String.self)
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -69,7 +71,7 @@ struct AskView: View {
                         .accessibilityIdentifier("ask.setupError")
                     }
                     StorageCard()
-                    SetupCard()
+                    SetupCard().id(SetupCard.place)
                     if !model.suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")
@@ -79,9 +81,15 @@ struct AskView: View {
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 20)
                 .padding(.top, 32)
                 .padding(.bottom, 24)
+            }
+            .scrollPosition($scroll)
+            .onChange(of: model.setup.refusedStarts) { _, _ in
+                showingActivity = false
+                withMotion(Theme.medium) { scroll.scrollTo(id: SetupCard.place, anchor: .top) }
             }
             if let transcript = model.voiceTranscript, !textSize.isAccessibilitySize {
                 VoiceTranscriptRow(transcript: transcript)

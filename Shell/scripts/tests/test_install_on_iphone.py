@@ -19,9 +19,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 UDID = "00008150-000A1B2C3D4E001C"
 TEAM, OTHER = "A1B2C3D4E5", "Z9Y8X7W6V5"
-TOOLS = ["uname", "xcodebuild", "xcrun", "xcodegen", "rustup", "cargo", "defaults", "security", "codesign", "sleep"]
+TOOLS = ["uname", "xcodebuild", "xcrun", "xcodegen", "rustup", "cargo", "defaults", "security", "codesign", "sleep", "open"]
 JARVIS, RUNNER = "Jarvis.app/Jarvis", "JarvisRunner-Runner.app/JarvisRunner-Runner"
-ME = "Shell/scripts/install-on-iphone.sh"
+ME = "~/PhoneOs/Shell/scripts/install-on-iphone.sh"
 MEMORY = "com.apple.developer.kernel.increased-memory-limit"
 # Calls that change nothing: what a dry run may make.
 READS = ("uname", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus", "xcrun --sdk iphoneos --show-sdk-version",
@@ -51,22 +51,27 @@ class Mac(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="jarvis install ")  # a space, as in many people's folders
         self.addCleanup(shutil.rmtree, self.root)
         self.fake = os.path.join(self.root, "fake")
+        self.temporary = os.path.join(self.root, "tmp")
+        os.makedirs(self.temporary)
         self.home = os.path.join(self.root, "home")
-        self.shell = os.path.join(self.root, "repo", "Shell")
+        self.repo = os.path.join(self.home, "PhoneOs")
+        self.shell = os.path.join(self.repo, "Shell")
         scripts = os.path.join(self.shell, "scripts")
-        for folder in (self.fake, self.home, os.path.join(self.root, "repo", "core"), os.path.join(scripts, "lib"), os.path.join(self.shell, "Config")):
+        for folder in (self.fake, os.path.join(self.repo, "core"), os.path.join(scripts, "lib"), os.path.join(self.shell, "Config")):
             os.makedirs(folder)
         shutil.copy(os.path.join(SCRIPTS, "install-on-iphone.sh"), scripts)
         shutil.copy(os.path.join(SCRIPTS, "lib", "iphone.py"), os.path.join(scripts, "lib"))
-        shutil.copy(os.path.join(HERE, "fake_mac.py"), os.path.join(scripts, "bootstrap.sh"))
-        os.chmod(os.path.join(scripts, "bootstrap.sh"), 0o755)
+        shutil.copy(os.path.join(SCRIPTS, "..", "..", "core", "rust-toolchain.toml"), os.path.join(self.repo, "core"))
+        for script in ("bootstrap.sh", "install-xcodegen.sh"):
+            shutil.copy(os.path.join(HERE, "fake_mac.py"), os.path.join(scripts, script))
+            os.chmod(os.path.join(scripts, script), 0o755)
         with open(os.path.join(self.shell, "project.yml"), "w", encoding="utf-8") as f:
             f.write("name: Jarvis\n")
         self.rights = os.path.join(self.shell, "App", "Jarvis", "Jarvis.entitlements")
         os.makedirs(os.path.dirname(self.rights))
         with open(self.rights, "wb") as f:
             plistlib.dump({MEMORY: True, "com.apple.security.application-groups": ["group.$(JARVIS_BUNDLE_ID)"]}, f)
-        with open(os.path.join(self.root, "repo", ".gitignore"), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.repo, ".gitignore"), "w", encoding="utf-8") as f:
             f.write("Shell/build/\nShell/Config/Local.xcconfig\n")
         for tool in TOOLS:
             self.add_tool(tool)
@@ -87,7 +92,7 @@ class Mac(unittest.TestCase):
         os.chmod(path, 0o755)
 
     def git(self, *arguments):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *arguments], cwd=os.path.join(self.root, "repo"), check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *arguments], cwd=self.repo, check=True)
 
     def commit(self):
         self.git("add", "-A")
@@ -103,12 +108,12 @@ class Mac(unittest.TestCase):
             if os.path.exists(path):
                 os.remove(path)
 
-    def run_script(self, *arguments):
+    def run_script(self, *arguments, home=None):
         # Only what every Mac has besides the fakes.
         path = os.path.join(self.fake, "bin") + ":/usr/bin:/bin"
         done = subprocess.run(
             ["/bin/bash", os.path.join(self.shell, "scripts", "install-on-iphone.sh"), *arguments], cwd=self.root,
-            env={"PATH": path, "HOME": self.home, "FAKE_MAC": self.fake, "LANG": "C.UTF-8", "TZ": "UTC"},
+            env={"PATH": path, "HOME": home or self.home, "FAKE_MAC": self.fake, "LANG": "C.UTF-8", "TZ": "UTC", "TMPDIR": self.temporary},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120, check=False)
         self.said = done.stdout.decode("utf-8")
         self.code = done.returncode
@@ -141,6 +146,7 @@ class WholeWay(Mac):
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
         self.says("My iPhone, iOS 27.1", "Team " + TEAM + ", installed as dev.jarvis.a1b2c3d4e5", "The runner is running and has opened Jarvis.",
+                  "Jarvis leads you through the rest", "both volume buttons",
                   "Signed until ", ME + " --refresh", ME + " --start")
         self.assertTrue(self.config().endswith("JARVIS_BUNDLE_ID = dev.jarvis.a1b2c3d4e5\nDEVELOPMENT_TEAM = " + TEAM + "\n"), self.config())
         self.assertNotIn("Somebody", self.config())
@@ -212,7 +218,8 @@ class GoingOn(Mac):
             f.write("# changed\n")
         builds_again("a changed file")
         builds_again("another id", "--bundle-id", "org.example.two")
-        builds_again("another iPhone", devices=[phone(udid="00008150-0000000000000002")])
+        # Named, because it is not the one of the first time.
+        builds_again("another iPhone", "--device", "My iPhone", devices=[phone(udid="00008150-0000000000000002")])
         builds_again("another Xcode", devices=[phone(udid="00008150-0000000000000002")], xcode="27.3")
 
     def test_builds_again_when_the_signature_is_running_out(self):
@@ -223,7 +230,7 @@ class GoingOn(Mac):
         self.assertEqual(len(self.calls("xcodebuild -project")), 2, self.said)
 
     def test_without_git_it_always_builds(self):
-        shutil.rmtree(os.path.join(self.root, "repo", ".git"))
+        shutil.rmtree(os.path.join(self.repo, ".git"))
         for _ in range(2):
             self.scenario()
             self.run_script()
@@ -241,13 +248,48 @@ class GoingOn(Mac):
 
 class ThisMac(Mac):
     def test_everything_missing_is_said_at_once_with_its_command(self):
-        os.remove(os.path.join(self.fake, "bin", "xcodegen"))
-        self.scenario(rust=["aarch64-apple-darwin"], sdk="", fail={"-checkFirstLaunchStatus": ""})
+        for tool in ("xcodegen", "rustup", "cargo"):
+            os.remove(os.path.join(self.fake, "bin", tool))
+        self.scenario(sdk="", fail={"-checkFirstLaunchStatus": ""})
         self.run_script()
-        self.stops("brew install xcodegen", "(cd core && rustup target add aarch64-apple-ios)", "(cd core && rustup target add aarch64-apple-ios-sim)",
-                   "xcodebuild -downloadPlatform iOS", "sudo xcodebuild -runFirstLaunch")
-        self.assertNotIn("target add aarch64-apple-darwin", self.said)
-        self.assertEqual(self.calls("xcrun devicectl"), [])
+        self.stops("https://sh.rustup.rs | sh -s -- -y", "xcodebuild -downloadPlatform iOS", "sudo xcodebuild -runFirstLaunch")
+        # What it gets by itself it neither asks for nor gets before the rest is there.
+        self.assertNotIn("xcodegen", self.said)
+        self.assertEqual(self.calls("xcrun devicectl") + self.calls("install-xcodegen.sh"), [])
+
+    def test_what_needs_no_owner_it_gets_by_itself(self):
+        """Each was a stop of its own: Homebrew, xcodegen, two of Rust's targets, a new Terminal window."""
+        os.remove(os.path.join(self.fake, "bin", "xcodegen"))
+        cargo_home = os.path.join(self.home, ".cargo", "bin")
+        os.makedirs(cargo_home)
+        for tool in ("rustup", "cargo"):
+            shutil.move(os.path.join(self.fake, "bin", tool), cargo_home)
+        self.scenario(rust=["aarch64-apple-darwin"])
+        self.run_script("--dry-run")
+        self.says("rustup toolchain install", "install-xcodegen.sh")
+        self.assertEqual(self.calls("rustup toolchain") + self.calls("install-xcodegen.sh"), [])
+        self.scenario(rust=["aarch64-apple-darwin"])
+        self.run_script()
+        self.assertEqual(self.code, 0, self.said)
+        with open(os.path.join(self.repo, "core", "rust-toolchain.toml"), encoding="utf-8") as f:
+            version = f.read().split('channel = "')[1].split('"')[0]
+        self.assertEqual(self.calls("rustup toolchain"), [
+            "rustup toolchain install " + version + " --profile minimal --no-self-update --target aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin"])
+        self.assertEqual(len(self.calls("install-xcodegen.sh")), 1)
+        self.assertEqual(len(self.calls("xcodegen generate")), 1)
+        self.scenario()
+        self.run_script("--refresh")
+        self.assertEqual(self.code, 0, self.said)
+        self.assertEqual(self.calls("rustup toolchain") + self.calls("install-xcodegen.sh"), [], "it fetched them again")
+
+    def test_what_cannot_be_fetched_stops(self):
+        os.remove(os.path.join(self.fake, "bin", "xcodegen"))
+        self.scenario(fail={"install-xcodegen.sh": "curl: (6) Could not resolve host: github.com"})
+        self.run_script()
+        self.stops("xcodegen", "could not be fetched", "internet connection", "brew install xcodegen", "Full log: ")
+        self.scenario(rust=[], fail={"toolchain install": "error: could not download file from 'https://static.rust-lang.org/x'"})
+        self.run_script()
+        self.stops("could not be reached", "internet connection", "Full log: ")
 
     def test_no_xcode_old_xcode_no_rust(self):
         self.scenario(xcode="")
@@ -256,10 +298,17 @@ class ThisMac(Mac):
         self.scenario(xcode="16.4")
         self.run_script()
         self.stops("Xcode 26 or newer (this is Xcode 16.4)")
-        os.remove(os.path.join(self.fake, "bin", "cargo"))
-        self.scenario()
+
+    def test_its_commands_can_be_pasted_anywhere(self):
+        """Seven days later the owner opens a new Terminal window, which starts in the home folder."""
         self.run_script()
-        self.stops("https://sh.rustup.rs")
+        self.says(ME + " --refresh")
+        self.scenario()
+        self.run_script("--start", "--bundle-id", "org.example.jarvis", home=os.path.join(self.root, "somewhere else"))
+        command = [line for line in self.said.splitlines() if line.endswith(" --start")][0].split("run ", 1)[1]
+        done = subprocess.run(["/bin/bash", "-c", command + " --help"], cwd="/", stdout=subprocess.PIPE, check=False)
+        self.assertEqual(done.returncode, 0, command)
+        self.assertIn("--refresh", done.stdout.decode())
 
     def test_starting_needs_neither_rust_nor_xcodegen(self):
         for tool in ("xcodegen", "rustup", "cargo"):
@@ -317,10 +366,57 @@ class ThePhone(Mac):
         self.run_script("--device", "Zoe")
         self.stops("no iPhone called \"Zoe\" is connected", "\"Zoë\"")
 
+    def test_the_iphone_of_the_first_time_is_the_one_afterwards(self):
+        self.run_script()
+        self.assertEqual(self.code, 0, self.said)
+        mine, other = phone(), phone("Another", "00008150-00000000000000AA")
+        mine["connectionProperties"]["transportType"] = "localNetwork"
+        # Without its cable, next to another one that has one.
+        self.scenario(devices=[other, mine])
+        self.run_script("--start")
+        self.assertEqual(self.code, 0, self.said)
+        self.assertEqual(len(self.calls("xcrun devicectl device process launch --device " + UDID)), 1, self.said)
+        self.scenario(devices=[other])
+        self.run_script("--refresh")
+        self.stops("the iPhone Jarvis was installed on from this Mac, \"My iPhone\", is not connected", "--device \"NAME\"")
+        # Named, another one takes its place.
+        self.scenario(devices=[other, mine])
+        self.run_script("--device", "Another")
+        self.assertEqual(self.code, 0, self.said)
+        self.scenario(devices=[other, mine])
+        self.run_script("--start")
+        self.assertEqual(len(self.calls("xcrun devicectl device process launch --device 00008150-00000000000000AA")), 1, self.said)
+
+    def test_an_iphone_on_the_wifi_only_when_it_is_named(self):
+        near = phone("Another")
+        near["connectionProperties"]["transportType"] = "localNetwork"
+        self.scenario(devices=[near])
+        self.run_script()
+        self.stops("no iPhone is connected with a cable", "On the same Wi-Fi: \"Another\"", "--device \"NAME\"")
+        self.scenario(devices=[near])
+        self.run_script("--device", "Another")
+        self.assertEqual(self.code, 0, self.said)
+
     def test_devices_without_the_expected_keys_are_passed_over(self):
         self.scenario(devices=[None, {}, {"hardwareProperties": None}, {"hardwareProperties": {"platform": "iOS", "deviceType": "iPhone"}}, phone()])
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
+
+
+class Clean(unittest.TestCase):
+    def test_a_log_without_names_and_without_control_characters(self):
+        """The owner is asked to send it, and the terminal shows its last lines."""
+        home = os.path.expanduser("~")
+        for said, kept in (
+            ("Signing Identity: \"Apple Development: ada@example.org (QQQQQQQQQQ)\"", "Signing Identity: \"Apple Development: (name) (QQQQQQQQQQ)\""),
+            ("Authority=Apple Development: Ada Lovelace (QQQQQQQQQQ)", "Authority=Apple Development: (name) (QQQQQQQQQQ)"),
+            ("account \"ada.love-lace+x@mail.example.org\"", "account \"(e-mail address)\""),
+            (home + "/PhoneOs/Icon-60@2x.png: note", "~/PhoneOs/Icon-60@2x.png: note"),
+            ("\x1b]0;gone\x07\x1b[2Kerror:\tünchanged 日本\u202e", "]0;gone[2Kerror:\tünchanged 日本"),
+        ):
+            done = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "lib", "iphone.py"), "clean"], input=(said + "\n").encode(),
+                                  stdout=subprocess.PIPE, check=True)
+            self.assertEqual(done.stdout.decode(), kept + "\n")
 
 
 class Layout(unittest.TestCase):
@@ -352,8 +448,9 @@ class WhoSigns(Mac):
     def test_nobody_yet(self):
         self.scenario(xcode_settings={})
         self.run_script()
-        self.stops("it is not known who signs", "Xcode > Settings > Accounts", "Open Shell/Jarvis.xcodeproj")
+        self.stops("it is not known who signs", "Xcode > Settings > Accounts", "open ~/PhoneOs/Shell/Jarvis.xcodeproj")
         self.assertEqual(len(self.calls("xcodegen generate")), 1, "the project the text names must be there")
+        self.assertEqual(self.calls("open"), ["open " + os.path.join(self.shell, "Jarvis.xcodeproj")])
         self.assertFalse(os.path.exists(self.local))
 
     def test_two_teams(self):
@@ -462,7 +559,23 @@ class Failures(Mac):
         ("-scheme JarvisRunner ", BUILD + "/x.app: errSecInternalComponent\nCommand CodeSign failed", "did not let Xcode use your signing key", "Always Allow"),
     ]
 
+    def test_a_locked_iphone_is_waited_for(self):
+        """It was a stop: an iPhone locks itself long before the first build is done."""
+        locked = next(log for _, log, cause, _ in self.KNOWN if cause == "the iPhone is locked")
+        for where in ("install app", "process launch"):
+            shutil.rmtree(os.path.join(self.shell, "build"), ignore_errors=True)
+            self.scenario(fail_first={where: [3, locked]})
+            self.run_script()
+            self.assertEqual(self.code, 0, self.said)
+            self.assertEqual(self.said.count("The iPhone is locked. Unlock it"), 1)
+            self.says("The runner is running and has opened Jarvis.")
+
     def test_known(self):
+        script = os.path.join(self.shell, "scripts", "install-on-iphone.sh")
+        with open(script, encoding="utf-8") as f:
+            text = f.read()
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(text.replace("\nunlock_wait=1800\n", "\nunlock_wait=9\n"))
         for where, log, cause, next_step in self.KNOWN:
             with self.subTest(cause):
                 shutil.rmtree(os.path.join(self.shell, "build"), ignore_errors=True)
@@ -508,7 +621,7 @@ class Failures(Mac):
         self.scenario(fail={"bootstrap.sh": "error: could not compile `jarvis-ffi`"})
         self.run_script()
         self.stops("The Rust core could not be built.", "could not compile")
-        self.scenario(fail={"xcodegen": "Spec validation error: x"})
+        self.scenario(fail={"xcodegen generate": "Spec validation error: x"})
         self.run_script()
         self.stops("The Xcode project could not be made.", "Spec validation error")
 
@@ -565,10 +678,11 @@ class Starting(Mac):
         self.assertEqual(self.calls("xcrun devicectl device process"), [])
 
 
-def side_by_side():
-    """Every class in a process of its own: a test mostly waits for the script it runs."""
-    classes = [n for n, c in sorted(globals().items()) if isinstance(c, type) and unittest.defaultTestLoader.getTestCaseNames(c)]
-    running = [(n, subprocess.Popen([sys.executable, os.path.abspath(__file__), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n in classes]
+def side_by_side(names, file):
+    """Every test class among `names` in a process of its own: a test mostly waits for the script
+    it runs."""
+    classes = [n for n, c in sorted(names.items()) if isinstance(c, type) and unittest.defaultTestLoader.getTestCaseNames(c)]
+    running = [(n, subprocess.Popen([sys.executable, os.path.abspath(file), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n in classes]
     failed = False
     for name, process in running:
         said = process.communicate()[0].decode("utf-8", "replace")
@@ -580,4 +694,4 @@ def side_by_side():
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         unittest.main()
-    sys.exit(side_by_side())
+    sys.exit(side_by_side(globals(), __file__))

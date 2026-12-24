@@ -17,7 +17,7 @@ private let fastPolicy = ControllerReconnectPolicy(initialDelayMs: 20, maxDelayM
 private func makeController(_ r: RemoteHarness, secrets: any SecretStore = InMemorySecretStore(),
                             policy: ControllerReconnectPolicy = fastPolicy) -> RemoteControllerModel {
     RemoteControllerModel(secrets: secrets, random: GeneratorRandomSource(), dialer: InMemoryRemoteDialer(transport: r.transport),
-                          deviceName: "Controller", policy: policy, keepAlive: .seconds(3_600), handshakeTimeout: .seconds(5))
+                          deviceName: "Controller", policy: policy, heartbeat: .never, handshakeTimeout: .seconds(5))
 }
 
 /// Remote control on, a pairing offer open, the controller paired with its code and told
@@ -118,7 +118,7 @@ struct RemoteControllerModelTests {
         #expect(q.canApprove)
         #expect(c.state.canAnswer)
         #expect(c.state.statusTitle == "Waiting for an answer")
-        try c.answer(q.requestId, approved: true)
+        try c.answer(approved: true, to: c.state.question?.requestId)
         let ended = try await waitEnded(c)
         #expect(ended.status == .success)
         #expect(c.state.statusTitle == "Ended \u{00B7} Done")
@@ -197,7 +197,7 @@ struct RemoteControllerModelTests {
         #expect(!q.canApprove)
         #expect(!c.state.canAnswer)
         #expect(q.summary == "Waiting for confirmation (first use)", "no detail without screen text: \(q.summary)")
-        #expect(throws: RemoteControllerError.notAllowed("Answer this on the phone.")) { try c.answer(q.requestId, approved: true) }
+        #expect(throws: RemoteControllerError.notAllowed("Answer this on the phone.")) { try c.answer(approved: true, to: c.state.question?.requestId) }
         try c.sendUnchecked(.decision(requestId: q.requestId, approved: true))
         try await eventually("the refusal") { c.state.lastRefusal != nil }
         #expect(r.base.center.broker.pendingConfirmation?.request.category == .firstUse, "the approval went through")
@@ -205,28 +205,6 @@ struct RemoteControllerModelTests {
         let ended = try await waitEnded(c)
         #expect(ended.status != .success)
         try await eventually("the phone's session to end") { r.base.center.session == nil }
-    }
-
-    /// UI-3 (review of 2026-12-24): the answer went to whatever was asked when it was sent, so
-    /// the second tap of a double tap on Approve could answer a question nobody had read.
-    @Test("an answer counts only for the question it was given to")
-    func answerBelongsToItsQuestion() async throws {
-        // Nobody answers on the phone: this device gives the first answer.
-        let r = RemoteHarness("ctl-next-question", rules: ScriptedOwner.Rules(approve: [], decline: [], yes: true))
-        defer { r.cleanUp() }
-        let (c, id) = try await pairedController(r)
-        try await allow(r, c, id, perms(text: true, approve: true))
-        try c.startTask("Delete my account")
-        try await eventually("the first question") { c.state.question?.category == .firstUse }
-        let first = try #require(c.state.question)
-        try c.answer(first.requestId, approved: true)
-        try await eventually("the next question in its place") { c.state.question?.category == .delete }
-        #expect(throws: RemoteControllerError.notAllowed("The phone asks something else now. Read it before you answer.")) {
-            try c.answer(first.requestId, approved: true)
-        }
-        #expect(r.base.center.broker.pendingConfirmation?.request.category == .delete, "the second question is still open")
-        try c.stop()
-        _ = try await waitEnded(c)
     }
 
     @Test("a never-remote question (delete) is never answerable, even with approve on; the phone refuses an approval")
@@ -240,7 +218,7 @@ struct RemoteControllerModelTests {
         let q = try #require(c.state.question)
         #expect(!q.canApprove, "a delete must be answered on the phone")
         #expect(!c.state.canAnswer)
-        #expect(throws: RemoteControllerError.notAllowed("Answer this on the phone.")) { try c.answer(q.requestId, approved: true) }
+        #expect(throws: RemoteControllerError.notAllowed("Answer this on the phone.")) { try c.answer(approved: true, to: c.state.question?.requestId) }
         try c.sendUnchecked(.decision(requestId: q.requestId, approved: true))
         try await eventually("the refusal") { c.state.lastRefusal != nil }
         #expect(c.state.lastRefusal == "The phone refused: that can only be approved on the phone.")

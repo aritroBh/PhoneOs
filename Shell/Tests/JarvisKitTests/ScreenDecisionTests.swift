@@ -118,14 +118,4 @@ struct ScreenDecisionTests {
         own.apply(.update(.started(TaskSpec(id: "t", text: "Write to Tom"))))
         #expect(own.requestedBy == nil && own.runAgainMark == nil)
     }
-
-    // MARK: UI-18: the end of a pairing
-
-    @Test("a code that ran out is not called done because another device is paired")
-    func pairingEnd() {
-        #expect(PairingEnd.text(before: ["mac"], now: ["mac"]).hasPrefix("No device was added"))
-        #expect(PairingEnd.text(before: [], now: []).hasPrefix("No device was added"))
-        #expect(PairingEnd.text(before: ["mac"], now: []).hasPrefix("No device was added"))
-        #expect(PairingEnd.text(before: ["mac"], now: ["mac", "ipad"]).hasPrefix("Done."))
-    }
 }

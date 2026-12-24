@@ -79,7 +79,7 @@ struct RemoteControlView: View {
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pairing, onDismiss: { model.cancelPairing() }) {
-            PairingSheet(before: Set(model.remoteDevices.map(\.id)))
+            PairingSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -403,12 +403,10 @@ private struct PairingSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var error: String?
-    /// The ids of the devices that were paired when the sheet opened.
-    @State private var before: Set<String>
-
-    init(before: Set<String>) {
-        _before = State(initialValue: before)
-    }
+    /// The devices that were paired when the sheet opened, and whether one has waited for the
+    /// owner's Confirm since: they tell how the code came to its end.
+    @State private var before: Set<String> = []
+    @State private var waited = false
 
     var body: some View {
         SheetPage(detents: [.large]) {
@@ -426,7 +424,7 @@ private struct PairingSheet: View {
                         }
                     }
                 } else {
-                    ended(PairingEnd.text(before: before, now: Set(model.remoteDevices.map(\.id))))
+                    ended(RemotePairingEnd(before: before, now: model.remoteDevices, waited: waited).text)
                 }
             }
             if let error {
@@ -439,6 +437,10 @@ private struct PairingSheet: View {
             }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("remote.pair.cancel")
+        }
+        .onAppear { before = Set(model.remoteDevices.map(\.id)) }
+        .onChange(of: model.remotePending.isEmpty, initial: true) { _, none in
+            if !none { waited = true }
         }
     }
 

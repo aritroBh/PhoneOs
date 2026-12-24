@@ -89,6 +89,9 @@ public struct LiveRun: Sendable, Equatable {
     /// Lock waits in this run so far.
     public var lockWaits: Int = 0
 
+    /// The actions that act on an element of the list.
+    private static let verbsWithElement: Set<String> = ["tap", "long_press", "type", "clear", "scroll", "swipe"]
+
     private var modelChoseSinceLastAct = false
     private var lastReplyAction: String?
 
@@ -116,6 +119,17 @@ public struct LiveRun: Sendable, Equatable {
         }
     }
 
+    /// The control `request` asks about, as the owner would call it ("Button “Delete
+    /// account”"), when the request came from a model step; for the confirmation sheet. The
+    /// core says which element that is, if any: a reply can name one that its action does not
+    /// use. Its number is that of the latest list only when the reply chose it there.
+    public func askedElement(for request: ConfirmRequest) -> String? {
+        guard let index = request.target?.element, index == chosen,
+              let element = sight.first(where: { $0.index == index }) else { return nil }
+        let name = element.label.isEmpty ? element.placeholder ?? "" : element.label
+        return name.isEmpty ? element.role : "\(element.role) \u{201C}\(name)\u{201D}"
+    }
+
     /// `SETTINGS · STEP 2`.
     public var caption: String {
         let app = (sightApp.flatMap(Self.appName) ?? app ?? "Jarvis").uppercased()
@@ -141,8 +155,10 @@ public struct LiveRun: Sendable, Equatable {
         case .reply(let text):
             modelChoseSinceLastAct = true
             if let json = Self.firstJSONObject(text) {
-                chosen = json["element"]?.numberValue.map(\.clampedUInt32)
                 chosenVerb = json["action"]?.stringValue
+                // A server that does not hold the model to the schema lets it name an element
+                // with an action that uses none; the core ignores that, and so does the screen.
+                chosen = Self.verbsWithElement.contains(chosenVerb ?? "") ? json["element"]?.numberValue.map(\.clampedUInt32) : nil
                 lastReplyAction = chosenVerb
             }
         case .update(let update):

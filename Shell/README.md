@@ -402,8 +402,9 @@ of this screen". Nothing of it reaches the encoded timeline, the history or a pa
 
 The sheet comes up over the run view, with Approve where a finger on its way to Stop lands. So
 Approve can be used only 0.7 s after it appeared (`strayTapGuard`, `Theme.strayTapWait`), and
-Decline at once. The same holds for Yes to a workflow's question, for Approve on a device that
-controls another phone, and for New task and Run again, which take Stop's place when a run ends.
+Decline at once. The same holds for Yes to a workflow's question, and for New task and Run
+again, which take Stop's place when a run ends. On a device that controls another phone a
+question can be answered after `RemoteControllerModel.timeToRead`.
 
 ## SessionDriver
 
@@ -583,7 +584,7 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   VoiceOver says on each screen, in its order).
 - What the screens do when a finger is quick or slips (a second tap on Stop, a swipe on a form):
   `ScreenBehaviourUITests`. What they show and when a control can be used is decided in JarvisKit
-  where possible (`ActivityList`, `AskSuggestion`, `AskDesk`, `TranscriptDraft`, `PairingEnd`, `LiveRun`) and
+  where possible (`ActivityList`, `AskSuggestion`, `AskDesk`, `TranscriptDraft`, `LiveRun`) and
   tested in `ScreenDecisionTests` and `ListsForScreensTests`.
 - Colours, their contrast and the text sizes: `Palette` (JarvisKit; `PaletteTests` computes
   4.5:1 for text and 3:1 for icons and edges) and `Theme` (text styles only, so all text

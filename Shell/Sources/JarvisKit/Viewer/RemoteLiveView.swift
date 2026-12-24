@@ -17,8 +17,9 @@ import Synchronization
 /// - **Bounded**: the core bounds the timeline (200 steps, only referenced screens, every
 ///   delta ≤ 48,000 bytes); the model caches at most `LiveViewModel.maxCachedScreens`
 ///   wireframes; this type keeps counters only.
-/// - **Ended**: the phone stopped the stream (`ended(reason)`): the owner turned the
-///   permission off, or the controller asked. The last picture stays until the next start.
+/// - **Ended**: the phone stopped the stream (`ended(reason)`). When the controller asked for
+///   it, the last picture stays until the next start; when the owner turned the permission
+///   off, the controller drops it (`withoutPicture()`).
 ///
 /// What a snapshot does not carry is documented in the core: the screens of older steps
 /// (those steps draw as "not available") and, for a very large wireframe, its least
@@ -89,6 +90,14 @@ public final class RemoteLiveView: Sendable {
 
     public init(model: LiveViewModel) {
         self.model = model
+    }
+
+    /// A view that stands where this one does and holds nothing of what it showed.
+    func withoutPicture() -> RemoteLiveView {
+        let fresh = RemoteLiveView()
+        let now = inner.withLock { $0 }
+        fresh.inner.withLock { $0 = now }
+        return fresh
     }
 
     public var state: State { inner.withLock { $0.state } }

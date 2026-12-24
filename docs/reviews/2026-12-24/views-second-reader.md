@@ -10,7 +10,7 @@ Somebody who did not write `views.md` ran or traced each of its findings and loo
 | UI-21 | medium | Renaming or removing a {slot} in a skill's phrase keeps the old one as a required value for good | reported, the same as WF-5 |
 | UI-22 | low | A rule that could not be saved is reported only on Ask and Workflows; on Control and Apps the switch looks set | in work (screens) |
 | UI-23 | low | The approval sheet opens at half height without scrolling: a long question pushes both buttons out of sight | fixed in `2cd9537` |
-| UI-24 | low | The controller empties its field before the phone has accepted the task; a refusal loses the text | in work (screens), as REM-18 |
+| UI-24 | low | The controller empties its field before the phone has accepted the task; a refusal loses the text | fixed in 7ecc22f, as REM-18 (the composer 20d1b5a) |
 | UI-25 | low | A heard and corrected request is lost when its start is refused because the rules cannot be used | in work (voice), as APP-13 |
 | UI-26 | low | The switch in the workflow list hides that turning a workflow off failed | in work (screens) |
 | UI-27 | low | An app set to Denied later stays in a skill without being shown, so it cannot be removed there | in work (screens) |

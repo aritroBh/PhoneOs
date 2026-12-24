@@ -38,14 +38,8 @@ struct ConfirmationSheet: View {
         withTransaction(transaction) { enlarged = true }
     }
 
-    /// The control the model chose, as the owner would call it ("Button “Delete account”"),
-    /// when the request came from a model step.
-    private var elementLine: String? {
-        guard let index = model.live.chosen,
-              let element = model.live.sight.first(where: { $0.index == index }) else { return nil }
-        let name = element.label.isEmpty ? element.placeholder ?? "" : element.label
-        return name.isEmpty ? element.role : "\(element.role) “\(name)”"
-    }
+    /// The control the question is about ("Button “Delete account”").
+    private var elementLine: String? { model.live.askedElement(for: request) }
 
     private var appName: String {
         model.settings.appTrust.first { $0.bundleIdPrefix == request.app }?.name ?? model.name(ofApp: request.app)
