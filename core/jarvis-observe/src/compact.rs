@@ -49,6 +49,8 @@ use jarvis_proto::{
     BarNode, CompactScreen, Element, RawInput, RawNode, Rect, Role, Screen, ScreenCues, UiNode,
 };
 
+use jarvis_safety::{floating_bar, system_bar, takes_taps, tallest_bottom_bar};
+
 use crate::digest::is_scroll_indicator;
 use crate::fingerprint::{identity_key, FingerprintAssigner};
 use crate::layout::{addr, Layout, Quiet, RawIndex};
@@ -1087,6 +1089,39 @@ pub(crate) fn round(f: &Rect) -> [i64; 4] {
     [f.x, f.y, f.width, f.height].map(|v| v.round() as i64)
 }
 
+/// A `Toolbar` that is no bar by its own frame, while the walk is inside it: where what it
+/// holds is drawn (iOS 27's floating bars, [`jarvis_safety::floating_bar`]). One inside
+/// another is not followed, so a tree of nested ones costs one pass.
+struct FloatingBar {
+    /// The end of its subtree.
+    end: u32,
+    /// Its place in the list of bars.
+    at: usize,
+    toolbar: Rect,
+    content: Option<Rect>,
+}
+
+impl FloatingBar {
+    /// Takes in a drawn node inside it: everything but the bare containers taller than a bar.
+    fn hold(&mut self, node: &UiNode, frame: Option<Rect>, tallest: f64) {
+        let Some(f) = frame else {
+            return;
+        };
+        let shows = || {
+            takes_taps(&node.role)
+                || non_empty(&node.label).is_some()
+                || shown_value(node).is_some()
+        };
+        if f.height > tallest && !shows() {
+            return;
+        }
+        let c = self.content.unwrap_or(f);
+        let (x, y) = (c.x.min(f.x), c.y.min(f.y));
+        let (right, bottom) = (c.max_x().max(f.max_x()), c.max_y().max(f.max_y()));
+        self.content = Some(Rect::new(x, y, right - x, bottom - y));
+    }
+}
+
 /// A compact screen plus where its elements come from in the raw tree. Kept out of the
 /// FFI: the agent holds it beside the screen.
 #[derive(Debug, Clone, PartialEq)]
@@ -1243,6 +1278,8 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         .collect();
 
     let mut bars = Vec::new();
+    let mut floating: Vec<FloatingBar> = Vec::new();
+    let tallest = tallest_bottom_bar(screen.size.height);
     let mut nodes = Vec::new();
     let mut inputs = Vec::new();
     let mut texts = Vec::new();
@@ -1347,6 +1384,11 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                 });
             }
         }
+        if let Some(f) = floating.last_mut().filter(|f| i < f.end) {
+            if v.live {
+                f.hold(node, layout.on_screen(node.frame), tallest);
+            }
+        }
         // A bar inside a web, scroll, table or collection view is page content (WebKit
         // reports an ARIA `tablist` as a tab bar): never listed as a bar.
         if alert.is_some()
@@ -1360,13 +1402,35 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             return;
         }
         if let Some(frame) = layout.shown_frame(node.frame) {
-            bars.push(BarNode {
+            let bar = BarNode {
                 node: i,
                 role: node.role.clone(),
                 frame,
-            });
+            };
+            let outer = floating.last().is_none_or(|f| i >= f.end);
+            if node.role == Role::Toolbar && outer && system_bar(&bar, screen.size).is_none() {
+                floating.push(FloatingBar {
+                    end: usize::try_from(i)
+                        .ok()
+                        .and_then(|k| index.ends.get(k))
+                        .copied()
+                        .unwrap_or(i),
+                    at: bars.len(),
+                    toolbar: frame,
+                    content: None,
+                });
+            }
+            bars.push(bar);
         }
     });
+    for f in floating {
+        let strip = f
+            .content
+            .and_then(|c| floating_bar(f.toolbar, c, screen.size));
+        if let (Some(strip), Some(bar)) = (strip, bars.get_mut(f.at)) {
+            bar.frame = strip;
+        }
+    }
 
     yields.under_bars(&mut nodes, &bars);
 

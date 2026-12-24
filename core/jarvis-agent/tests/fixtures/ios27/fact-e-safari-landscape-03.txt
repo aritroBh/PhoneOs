@@ -1,0 +1,86 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+observation 3: com.apple.mobilesafari
+screen 440x956 pt, keyboard hidden
+nodes 77, XCUITest snapshot 110 ms
+types without a core role: Other×58
+note: fact probe fact-e-safari-landscape, capture 03: Safari portrait again
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) id=SafariWindow?View=Narrow&BarsKeptMinimized=false&UUID=0D635FBC-E15D-486B-AB21-1E65ACCC1215&UsingLoweredBar=true&IsSecure=false&IsTabBarAvailable=true {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+              Other(Other) {{0, 0}, {440, 62}}
+              ScrollView {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 102}}
+                Other(Other) id=TabDocument?IsLoadedUsingDesktopUserAgent=false&InReaderMode=false&UUID=D902A7AA-7C3F-4A5C-956C-3DC5FE4552BB&IsPrivate=false&IsPageLoaded=true&WebViewProcessID=51618 {{0, 0}, {440, 956}}
+                  WebView id=WebView {{0, 0}, {440, 956}}
+                    WebView {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                        Other(Other) {{0, 818}, {440, 138}}
+                      WebView {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 62}, {440, 956}}
+                              Other(Other) "Jarvis QA form" {{0, 62}, {440, 796}}
+                                Other(Other) "Contact form" value="1" {{24, 88}, {392, 50}}
+                                  StaticText "Contact form" value="Contact form" {{24, 88}, {244, 50}}
+                                Other(Other) "form" {{24, 164}, {392, 229}}
+                                  Other(Other) "Full name" {{24, 164}, {392, 26}}
+                                    StaticText "Full name" value="Full name" {{24, 164}, {84, 26}}
+                                  TextField "Full name" placeholder="Full name" {{24, 189}, {392, 45}}
+                                  Other(Other) "Email address" {{24, 249}, {392, 26}}
+                                    StaticText "Email address" value="Email address" {{24, 249}, {122, 26}}
+                                  TextField "Email address" placeholder="Email address" {{24, 274}, {392, 45}}
+                                  Button "Send form" {{24, 342}, {392, 51}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 832}}
+                        Other(Other) {{434, 506}, {3, 401}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                        Other(Other) {{49, 950}, {181, 3}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 832}}
+                        Other(Other) {{434, 506}, {3, 401}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                        Other(Other) {{49, 950}, {181, 3}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{60.7, 950}, {146.7, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{60.7, 950}, {146.7, 3}}
+          Other(Other) id=CapsuleViewController {{0, 0}, {440, 956}}
+            Other(Other) {{0, 858}, {440, 98}}
+              Other(Other) {{0, 858}, {440, 98}}
+                Other(Other) {{0, 858}, {440, 98}}
+                  Other(Other) {{0, 858}, {440, 98}}
+                    Other(Other) {{0, 858}, {440, 98}}
+                      Other(Other) {{0, 858}, {440, 98}}
+                        Other(Other) {{0, 858}, {440, 98}}
+                    Other(Other) {{0, 858}, {440, 98}}
+                      Other(Other) {{0, 858}, {440, 98}}
+              Other(Other) {{34, 874}, {48, 48}}
+                Other(Other) {{34, 874}, {48, 48}}
+                  Button "Back" id=BackButton {{34, 874}, {48, 48}} [disabled]
+              Other(Other) {{90, 874}, {260, 48}}
+                Other(Other) {{90, 874}, {260, 48}}
+                  Other(Other) {{90, 874}, {260, 48}}
+                    Other(Other) id=CapsuleNavigationBar?isSelected=true&isDistractionControlOverlayUp=false {{90, 874}, {260, 48}} [selected]
+                      Button "Page Menu" id=MoreMenuButton {{90, 874}, {48, 48}}
+                        StaticText {{90, 874}, {0, 0}} [hidden]
+                      TextField "Address" value="‎127.0.0.1" id=TabBarItemTitle {{187, 888}, {66, 20.3}}
+                      Button "refresh" id=ReloadButton {{319.3, 887.3}, {17.7, 21.7}}
+              Other(Other) {{358, 874}, {48, 48}}
+                Other(Other) {{358, 874}, {48, 48}}
+                  Button "Tabs" id=TabOverviewButton {{358, 874}, {48, 48}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}

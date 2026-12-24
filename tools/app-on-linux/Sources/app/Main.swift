@@ -12,11 +12,11 @@ struct Main {
     /// Most drawings of all screens together. What was counted when this was written stands
     /// beside each; a task has room for a few more events, waiting has none.
     enum Limit {
-        static let launch = 20 // 11: the lists once, the setup as its checks answer
+        static let launch = 20 // 9 to 11: the lists once, the setup as its checks answer
         static let nothingNew = 0 // 0
-        static let taskInFront = 80 // 51, of which 26 are the run view
+        static let taskInFront = 80 // 56, of which 27 are the run view
         static let waiting = 0 // 0
-        static let taskInBackground = 12 // 5: it began and it ended
+        static let taskInBackground = 12 // 9: it was asked for, it began and it ended
         static let comingBack = 8 // 4
     }
 
@@ -50,6 +50,11 @@ struct Main {
         }
         func runTask() async throws {
             model.ask("Turn off Wi-Fi")
+            // Jarvis still looks whether everything is there: Ask says that the touch was taken.
+            guard model.isStarting else {
+                print("FAILED  nothing shows that the task was taken")
+                exit(1)
+            }
             repeat { try await Task.sleep(for: .milliseconds(20)) } while model.isRunning
         }
 

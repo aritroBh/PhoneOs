@@ -3,7 +3,7 @@
 
   machine                     processors, memory and what uses it, now
   measure URL KIND PID        what a step costs with the model at URL (KIND only names the line)
-  sample PID CSV              memory every 10 s until killed (PID: llama-server)
+  sample PID CSV              memory and processors every 10 s until killed (PID: llama-server)
   film UDID LOG DIR ROUND     one film per test, following xcodebuild's log
   table DIR NAME              the results of the rounds DIR/NAME-1, DIR/NAME-2 … as a table
 
@@ -57,14 +57,16 @@ def memory():
 
 
 def processes():
-    """Resident megabytes by group: the model's server, the simulator, Xcode, the rest."""
-    groups = {"llama-server": 0, "simulator": 0, "xcode": 0, "other": 0}
-    biggest = []
-    for line in run("ps", "-axo", "rss=,command=").splitlines():
-        parts = line.split(None, 1)
-        if len(parts) != 2 or not parts[0].isdigit():
+    """What the processes hold and use, by group: the model's server, the simulator, Xcode, the
+    rest. Resident megabytes by group, percent of one processor by group (ps's average over up to
+    a minute), the ten biggest and the six busiest."""
+    names = ("llama-server", "simulator", "xcode", "other")
+    memory_of, busy, every = dict.fromkeys(names, 0), dict.fromkeys(names, 0.0), []
+    for line in run("ps", "-axo", "rss=,pcpu=,command=").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) != 3 or not parts[0].isdigit():
             continue
-        rss, command = int(parts[0]) // 1024, parts[1]
+        rss, percent, command = int(parts[0]) // 1024, float(parts[1].replace(",", ".")), parts[2]
         if "llama-server" in command:
             group = "llama-server"
         elif "/RuntimeRoot/" in command or "/CoreSimulator/" in command or "launchd_sim" in command:
@@ -73,9 +75,12 @@ def processes():
             group = "xcode"
         else:
             group = "other"
-        groups[group] += rss
-        biggest.append((rss, command.split(" -")[0][-70:]))
-    return groups, sorted(biggest, reverse=True)[:10]
+        memory_of[group] += rss
+        busy[group] += percent
+        every.append((rss, percent, command.split(" -")[0][-70:]))
+    biggest = [(rss, name) for rss, _, name in sorted(every, reverse=True)[:10]]
+    busiest = [(percent, name) for _, percent, name in sorted(every, key=lambda p: -p[1])[:6]]
+    return memory_of, busy, biggest, busiest
 
 
 def machine():
@@ -83,10 +88,19 @@ def machine():
         print("%s: %s" % (name, run("sysctl", "-n", name).strip() or "?"))
     print("disk free: %s" % " ".join(run("df", "-h", "/").splitlines()[-1:]))
     print("memory, MB: %s" % ", ".join("%s %s" % kv for kv in memory().items()))
-    groups, biggest = processes()
+    groups, _, biggest, _ = processes()
     print("resident, MB: %s" % ", ".join("%s %d" % kv for kv in groups.items()))
     for rss, command in biggest:
         print("  %6d  %s" % (rss, command))
+    print_load()
+
+
+def print_load():
+    _, groups, _, busiest = processes()
+    print("load: %s; percent of one processor: %s" % (
+        " ".join("%.1f" % load for load in os.getloadavg()), ", ".join("%s %.0f" % kv for kv in groups.items())))
+    for percent, command in busiest:
+        print("  %5.0f%%  %s" % (percent, command))
 
 
 def sample(pid, path):
@@ -95,7 +109,9 @@ def sample(pid, path):
         while True:
             row = {"time": time.strftime("%H:%M:%S")}
             row.update(memory())
-            row.update({"rss_" + k: v for k, v in processes()[0].items()})
+            held, busy = processes()[:2]
+            row.update({"rss_" + k: v for k, v in held.items()})
+            row.update({"cpu_" + k: round(v) for k, v in busy.items()})
             if out is None:
                 out = csv.DictWriter(f, row.keys())
                 out.writeheader()
@@ -127,17 +143,19 @@ def ask(url, system, user, reply_tokens):
 
 def measure(url, kind, pid):
     """A step as the core asks for it: the same instructions every time (about 600 tokens; the
-    server keeps them evaluated), a screen of 40 lines that is new (about 900 tokens), and a
-    reply of 30 tokens (complete replies were 19 to 91, core/jarvis-agent/src/prompt.rs)."""
+    server keeps them evaluated), a screen that is new (15 lines, about 300 tokens; the recorded
+    ones of Apple's apps were 200 to 400), and a reply of 30 tokens (complete replies were 19 to
+    91, core/jarvis-agent/src/prompt.rs)."""
     system = "You operate the owner's iPhone one action at a time to finish their task. " + " ".join(
         "Rule %d: use only the numbers that are listed on the current screen, they change." % i for i in range(1, 29))
 
     def screen(n):
-        lines = ['[%d] Button "Row %d of list %d, switched %s"' % (i, i * 7 + n, n, "on" if i % 2 else "off") for i in range(1, 41)]
+        lines = ['[%d] Button "Row %d of list %d, switched %s"' % (i, i * 7 + n, n, "on" if i % 2 else "off") for i in range(1, 16)]
         return "Task: turn on the switch in row %d\nCurrent screen:\n%s\nYour JSON reply:" % (n, "\n".join(lines))
 
     try:
         first, cold = ask(url, system, screen(1), 30)
+        print_load()
         steps = [ask(url, system, screen(n), 30) for n in (2, 3)]
     except OSError as why:  # no answer in time, or the server is gone
         print("%s: not usable, %s" % (kind, "no reply within %g s" % LIMIT if isinstance(why, socket.timeout) else repr(why)))
