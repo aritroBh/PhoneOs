@@ -42,6 +42,9 @@ fn prompt_fits_a_4096_model_with_a_300_element_screen() {
             risk: RiskCategory::None,
             app: None,
             self_contained: false,
+            public_fact: false,
+            always_ask: false,
+            keywords: Vec::new(),
         })
         .collect();
     let screen = long_list_screen(300);
@@ -85,6 +88,9 @@ fn tiny_context_drops_history_and_tools_before_the_screen_floor() {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }];
     let outputs: Vec<String> = (1..20)
         .map(|i| format!(r#"{{"action":"wait","ms":{i}}}"#))
@@ -118,6 +124,9 @@ fn snapshot_run() -> Run {
         risk: RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     }];
     let mut memory = MemoryStore::new();
     memory.profile.set("email", "alex@example.com", false);

@@ -274,6 +274,53 @@ struct CoordinatorTests {
         let broker = Mutex<HumanPromptBroker?>(nil)
     }
 
+    /// The history is written at every step, before anyone hears of the step. While that takes
+    /// a moment the model is asked already, and its prompt used to arrive before the steps it
+    /// follows: the Live view then named the wrong element (12 of 25 runs on a busy machine).
+    @Test("what a run reports comes in the order it happened, also when the history is slow to write")
+    func reportsInOrder() async throws {
+        let dir = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let coordinator = JarvisCoordinator(
+            paths: JarvisPaths(directory: dir), selection: .demo, agentBundleIds: [], tools: nil,
+            configuration: DriverConfiguration(), demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: nil,
+            viewerFrames: ViewerFrameStore(), approvalFrames: ApprovalFrameStore(), demoRunner: nil, files: SlowFiles()
+        )
+        let live = Mutex(LiveRun(maxSteps: 40))
+        // The effect the core asked for last, when a prompt or a reply came.
+        let askedFor = Mutex<(last: Effect?, atPrompts: [Effect?])>((nil, []))
+        _ = await coordinator.run(task: "Turn off Wi-Fi", settings: JarvisSettings(), human: autoApprovingBroker()) { event in
+            live.withLock { $0.apply(event) }
+            askedFor.withLock { seen in
+                switch event {
+                case .update(.effect(let effect, _)): seen.last = effect
+                case .prompt, .reply: seen.atPrompts.append(seen.last)
+                default: break
+                }
+            }
+        }
+        let atPrompts = askedFor.withLock { $0.atPrompts }
+        #expect(atPrompts.count == 6, "three prompts and three replies")
+        #expect(atPrompts.allSatisfy { if case .infer? = $0 { true } else { false } }, "a prompt overtook the effect that asked for it")
+        #expect(live.withLock { $0.steps.map(\.label) } == [#"Tap "Wi-Fi""#, #"Tap "Wi-Fi""#])
+    }
+
+    /// The disk of a busy phone: every file takes a moment to be put in place.
+    private struct SlowFiles: FileLayer {
+        private let disk = DiskFiles()
+        func read(_ url: URL) throws -> Data { try disk.read(url) }
+        func exists(_ url: URL) -> Bool { disk.exists(url) }
+        func names(in directory: URL) throws -> [String] { try disk.names(in: directory) }
+        func createDirectory(_ directory: URL) throws { try disk.createDirectory(directory) }
+        func write(_ data: Data, to url: URL) throws { try disk.write(data, to: url) }
+        func sync(_ url: URL) throws { try disk.sync(url) }
+        func rename(_ url: URL, to target: URL) throws {
+            Thread.sleep(forTimeInterval: 0.03)
+            try disk.rename(url, to: target)
+        }
+        func remove(_ url: URL) throws { try disk.remove(url) }
+    }
+
     @Test("a demo run streams events, saves memory and history, and the second run replays")
     func demoRun() async throws {
         let dir = tempDirectory()

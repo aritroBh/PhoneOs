@@ -1,0 +1,26 @@
+{
+  "id": "reminders",
+  "bundle_id": "com.apple.reminders",
+  "name": "Reminders",
+  "start": "list",
+  "state": {
+    "open": [
+      { "title": "Water the plants", "due": "2026-03-05", "list": "Home" },
+      { "title": "Send the invoice", "due": "", "list": "Work" }
+    ],
+    "done": []
+  },
+  "screens": {
+    "list": {
+      "title": "Reminders",
+      "elements": [
+        {
+          "id": "reminders", "role": "table", "frame": [0, 150, 393, 702], "layout": "column", "gap": 1,
+          "children": [
+            { "kind": "row", "for_each": "open", "item": "r", "h": 56, "label": "{r.title}", "detail": "{r.due}" }
+          ]
+        }
+      ]
+    }
+  }
+}

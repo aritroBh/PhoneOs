@@ -117,6 +117,7 @@ struct ConfirmationSheet: View {
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityIdentifier("voice.qa.heard")
             }
+            BackgroundQALine(place: "sheet")
         }
         .padding(.horizontal, 20)
         .padding(.top, 28)
