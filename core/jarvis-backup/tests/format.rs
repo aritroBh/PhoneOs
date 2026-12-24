@@ -52,7 +52,7 @@ fn what_went_in_comes_out() {
 }
 
 #[test]
-fn the_standard_cost_opens_again() {
+fn a_new_file_has_the_standard_cost_and_opens_again() {
     let parts = [Part::new(PartKind::Settings, "{}".to_owned())];
     let file = seal(
         &made(),
@@ -61,6 +61,9 @@ fn the_standard_cost_opens_again() {
         &entropy(1),
     )
     .unwrap();
+    // 64 MiB, 3 passes, 1 lane, as the documents say. A cheaper key would open the file just
+    // as well, and only whoever guesses passphrases would notice.
+    assert_eq!(file[12..24], [0, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1]);
     assert_eq!(open(&file, Some(PASSPHRASE)).unwrap().parts, parts);
 }
 
@@ -115,10 +118,22 @@ fn a_weak_passphrase_makes_no_file() {
             Err(BackupError::WeakPassphrase(problem))
         );
     }
-    assert_eq!(
-        seal(&made(), &[], Protection::Passphrase(PASSPHRASE), &[0; 32]),
-        Err(BackupError::Entropy)
-    );
+    // Random bytes: 32 of them, with at least 16 different ones. (Real ones have about 30.)
+    let bytes = |count: u8, different: u8| (0..count).map(|i| i % different).collect::<Vec<u8>>();
+    for (entropy, usable) in [
+        (vec![0; 32], false),
+        (bytes(31, 31), false),
+        (bytes(32, 15), false),
+        (bytes(32, 16), true),
+        (bytes(32, 32), true),
+    ] {
+        let file = seal(&made(), &[], Protection::Passphrase(PASSPHRASE), &entropy);
+        assert_eq!(
+            file.err(),
+            (!usable).then_some(BackupError::Entropy),
+            "{entropy:?}"
+        );
+    }
 }
 
 // ---- cut and changed -----------------------------------------------------------------------
@@ -228,6 +243,8 @@ fn parts_of_a_newer_jarvis_are_left_out_and_counted() {
 
 #[test]
 fn a_huge_file_is_refused_by_its_length() {
+    // 16 MiB of content, 56 bytes before it, 16 of the cipher and 32 of the checksum after it.
+    assert_eq!(MAX_FILE_BYTES, 16_777_216 + 56 + 16 + 32);
     let mut huge = plain(&[]);
     huge.resize(MAX_FILE_BYTES + 1, 0);
     assert_eq!(peek(&huge), Err(BackupError::TooLarge));
