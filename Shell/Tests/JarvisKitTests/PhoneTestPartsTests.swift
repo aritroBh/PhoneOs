@@ -8,7 +8,7 @@ import Testing
 // end, the runner that can only do what is harmless, the fixed load, the report and its reader's
 // example.
 
-@Suite("Phone test: the parts", .timeLimit(.minutes(1)))
+@Suite("Phone test: the parts", .timeLimit(.minutes(5)))
 struct PhoneTestPartsTests {
     // MARK: - What may be written down
 

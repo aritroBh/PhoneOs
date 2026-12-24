@@ -165,7 +165,7 @@ final class TestPhone {
     func open(byRunner: Bool = false) -> Life {
         life?.end()
         lives += 1
-        let files = filesOfLife?(lives) ?? FaultyFiles()
+        let files = filesOfLife?(lives) ?? FaultyFiles(syncsDisk: false)
         asked = nil
         lastStep = nil
         // A new process: nothing computed, no model open.

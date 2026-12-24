@@ -5,9 +5,10 @@ import Testing
 @testable import JarvisKit
 
 // The phone test on a whole fake iPhone (Support/PhoneTestFakes.swift): the run, every way it can
-// be cut off, and what it may touch.
+// be cut off, and what it may touch. These tests share the main thread, so the time limit of one
+// is there for all of them together: it only ends one that hangs.
 
-@Suite("Phone test", .timeLimit(.minutes(2)))
+@Suite("Phone test", .timeLimit(.minutes(5)))
 @MainActor
 struct PhoneTestTests {
     private func readings(_ record: PhoneTestRecord, _ id: PhoneTestStepID) -> [PhoneTestReading] { record[id]?.readings ?? [] }
@@ -124,7 +125,7 @@ struct PhoneTestTests {
     private func run(_ name: String, life: Int, _ files: FaultyFiles) async throws -> PhoneTestRecord {
         let phone = TestPhone(name)
         defer { phone.cleanUp() }
-        phone.filesOfLife = { $0 == life ? files : FaultyFiles() }
+        phone.filesOfLife = { $0 == life ? files : FaultyFiles(syncsDisk: false) }
         var begunAfter = 0
         phone.atStep = { [unowned phone] _ in
             if files.isDead { begunAfter += 1 }
@@ -139,7 +140,7 @@ struct PhoneTestTests {
     @Test("Jarvis ends at a write to the disk, before, between or in the middle of its parts: the test goes on, no step runs twice, and at most one is lost",
           arguments: [1, 2])
     func endedAtAWrite(life: Int) async throws {
-        let whole = FaultyFiles()
+        let whole = FaultyFiles(syncsDisk: false)
         _ = try await run("writes-\(life)", life: life, whole)
         // Where each save of the record begins: its second file is written, synced, renamed, and
         // the folder is synced.
@@ -150,7 +151,7 @@ struct PhoneTestTests {
             // Each save is cut at another of its four calls; every fifth write in its middle.
             let fault: FaultyFiles.Fault = n % 5 == 4 ? .killHalfway : .kill
             let at = save + (fault == .kill ? (n / 3 + n) % 4 : 0)
-            let files = FaultyFiles(fault, at: at)
+            let files = FaultyFiles(fault, at: at, syncsDisk: false)
             if life == 1, n == 0 {
                 // The very first save is lost: there is no test to go on with, and nothing ran.
                 await #expect(throws: TestPhone.NothingLeft.self) { try await self.run("writes-first", life: life, files) }
@@ -503,7 +504,7 @@ struct PhoneTestTests {
     func fullDisk() async throws {
         let phone = TestPhone("full")
         defer { phone.cleanUp() }
-        let files = FaultyFiles()
+        let files = FaultyFiles(syncsDisk: false)
         phone.filesOfLife = { _ in files }
         let test = phone.open().test!
         phone.atStep = { if $0 == .speedFront { files.setFault { _, call in if case .write = call { .full } else { nil } } } }
