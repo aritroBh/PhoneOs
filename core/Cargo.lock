@@ -774,6 +774,7 @@ version = "0.1.0"
 dependencies = [
  "jarvis-agent",
  "jarvis-ffi",
+ "jarvis-llm",
  "jarvis-memory",
  "jarvis-observe",
  "jarvis-proto",
