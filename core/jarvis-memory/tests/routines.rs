@@ -310,7 +310,8 @@ fn a_stamp_is_later_than_all_before() {
 
 // ---- what is kept, and what of an old store ---------------------------------------------------------
 
-/// Nothing a screen said is in a stored routine: no label, no title, no message.
+/// Nothing a screen said is in a stored routine: no label, no title, no message. What may
+/// stand there of a button's name is the owner's own words and those of every app ("Send").
 #[test]
 fn a_stored_routine_holds_no_text_of_a_screen() {
     let flow = sent_flow(
@@ -318,18 +319,66 @@ fn a_stored_routine_holds_no_text_of_a_screen() {
         &sent("running late", &["Test result: positive"]),
     );
     let json = serde_json::to_string(&flow).unwrap();
-    for text in [
-        "running late",
-        "Send",
-        "iMessage",
-        "Mom",
-        "Test result",
-        "positive",
-    ] {
+    for text in ["running late", "iMessage", "Mom", "Test result", "positive"] {
         assert!(!json.contains(text), "{text}: {json}");
     }
     assert!(json.contains("text mom {1}"), "only the owner's own words");
-    assert_eq!(flow.request, "text mom \u{2026}");
+    assert_eq!(describe::words_of(&flow), "text mom \u{2026}");
+    assert_eq!(
+        describe::steps_of(&flow),
+        [
+            "Type what you said at \u{201C}\u{2026}\u{201D} (in com.apple.MobileSMS)",
+            "Tap \u{201C}Send\u{201D}"
+        ]
+    );
+}
+
+/// What the owner reads of a step's control are words its name holds, and a replay presses
+/// only a control whose name holds them.
+#[test]
+fn a_step_says_the_owners_words_of_its_control() {
+    let called = |task: &str, label: &str| {
+        let row = screen(MSG, vec![el(1, Role::Cell, label, 7)]);
+        let chat = thread();
+        let mut rec = Recorder::new(task);
+        rec.record(RecordedStep {
+            action: Action::Tap { element: 1 },
+            element: row.get(1),
+            screen: &row,
+        });
+        rec.ended_on(&Look::plain(&chat), "Open");
+        rec.finish(true, 1).unwrap().steps[0].called.clone()
+    };
+    for (task, label, want) in [
+        (
+            "open Sam's chat",
+            "Sam Carter, Dinner?, 9:41",
+            "Sam \u{2026}",
+        ),
+        ("open the chat with Mom", "Mom", "Mom"),
+        ("open my Wi-Fi settings", "Wi-Fi", "Wi-Fi"),
+        ("open the shop", "Add to basket", "Add to basket"),
+        (
+            "open the note called Tax 2025",
+            "Tax 2025, 3 March",
+            "Tax 2025 \u{2026}",
+        ),
+        ("open the message about tests", "Dr. Weber: positive", ""),
+    ] {
+        assert_eq!(called(task, label), want, "{task} / {label}");
+    }
+
+    // A file may claim another name than the control has: that one is not pressed.
+    let mut flow = sent_flow("running late", &sent("running late", &[]));
+    flow.steps[1].called = "Cancel".into();
+    let mut r = Replayer::new(flow, Bindings::from([(1, "running late".to_owned())]));
+    r.done_on(&Look::plain(&thread()));
+    assert_eq!(
+        r.next(&thread()),
+        Next::Diverged {
+            reason: Divergence::ControlMissing
+        }
+    );
 }
 
 /// A store as an older version wrote it: labels of screens, a typed code, a password in the

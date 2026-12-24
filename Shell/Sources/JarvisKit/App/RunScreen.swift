@@ -26,16 +26,12 @@ public final class RunScreen {
 
     public init() {}
 
-    /// A run starts, or its view goes: `run` with an empty Live view.
-    public func reset(to run: LiveRun = LiveRun(), framesEnabled: Bool = false) {
+    /// A run starts, or its view goes: `run` with the empty Live view `viewer`
+    /// (`JarvisCoordinator.makeLiveView`: one made without the app's own ids would show
+    /// Jarvis's own screen, here and on the devices that watch).
+    public func reset(to run: LiveRun = LiveRun(), viewer: LiveViewModel) {
         newest = run
-        viewer = LiveViewModel(framesEnabled: framesEnabled)
-        show()
-    }
-
-    /// Another state of the run with the Live view as it is.
-    public func set(_ run: LiveRun) {
-        newest = run
+        self.viewer = viewer
         show()
     }
 

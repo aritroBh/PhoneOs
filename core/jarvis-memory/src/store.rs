@@ -358,17 +358,9 @@ fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
     if let Some(at) = flow.steps.iter().position(foreign) {
         flow.steps.truncate(at);
         flow.end = None;
-        flow.steps.push(FlowStep {
-            fingerprint: None,
-            role: None,
-            seen: None,
-            app_bundle_id: String::new(),
-            action: FlowAction::HandBack {
-                reason: "this text is not kept".to_owned(),
-            },
-            screen_hash_before: 0,
-            place: None,
-        });
+        let reason = "this text is not kept".to_owned();
+        flow.steps
+            .push(FlowStep::new("", FlowAction::HandBack { reason }));
     }
     let useful = flow.steps.iter().any(|s| {
         !matches!(

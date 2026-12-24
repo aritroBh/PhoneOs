@@ -103,6 +103,12 @@ public struct SetupGuide: Sendable, Equatable {
                 Step("Connect this iPhone to the Mac and unlock it."),
                 Step("On the Mac, in the folder of Jarvis, run this command.", command: "Shell/scripts/install-on-iphone.sh"),
             ]),
+            Part("With another Apple ID", steps: [
+                Step("First make a backup in this Jarvis: tap Control, then Backup.", note: BackupText.beforeNewAccount),
+                Step("Save the file in Files or on a computer."),
+                Step("Install Jarvis and the runner with the new Apple ID."),
+                Step("In the new Jarvis tap Control, Backup, Restore a backup, and choose the file."),
+            ]),
             Part("What is different on this iPhone since you installed Jarvis", ordered: false, steps: [
                 Step("Developer Mode is on.",
                      note: "iOS runs an app you signed yourself only with it. It makes this iPhone less protected: apps that Apple has not checked can run on it, and a computer you trust can control it. When you no longer use Jarvis, switch it off in Settings, Privacy & Security, Developer Mode."),

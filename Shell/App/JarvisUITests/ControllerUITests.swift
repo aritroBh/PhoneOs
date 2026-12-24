@@ -167,10 +167,14 @@ final class ControllerUITests: QATestCase {
         // The task runs on this phone: its Run screen comes up over the tabs, and the first
         // use in Settings is asked there (a new device may not approve).
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use confirmation on the phone", timeout: 40, in: app)
+        requireEnabled(approve, "the first-use confirmation on the phone", timeout: 40, in: app)
         approve.tap()
         let newTask = app.buttons["run.newTask"]
-        require(newTask, "the phone's run to end", timeout: 60, in: app)
+        requireEnabled(newTask, "the phone's run to end", timeout: 60, in: app)
+        // The phone says whose words these are, also where a touch would make them the owner's.
+        let asked = app.descendants(matching: .any)["run.requestedBy"].firstMatch
+        XCTAssertTrue(asked.exists && asked.label.hasPrefix("From "), "the run does not say which device asked")
+        XCTAssertTrue(app.staticTexts["run.runAgain.mark"].exists, "nothing is said beside Run again")
         newTask.tap()
         XCTAssertTrue(newTask.waitForNonExistence(timeout: 10), "the phone's Run screen stayed up")
 

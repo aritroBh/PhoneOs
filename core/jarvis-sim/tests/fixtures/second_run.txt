@@ -53,7 +53,7 @@ everyday/lunch_with_priya            model calls 10 ->  9  questions 4 -> 4
 everyday/milk_groceries              model calls  6 ->  0  questions 1 -> 1
 everyday/rent_paid                   model calls  4 ->  3  questions 0 -> 0
 everyday/air_filter_size             model calls  3 ->  1  questions 0 -> 0
-everyday/sunscreen_packing           model calls  5 ->  0  questions 1 -> 1
+everyday/sunscreen_packing           model calls  5 ->  3  questions 1 -> 1
 everyday/save_plumber                model calls  9 ->  0  questions 4 -> 2
 everyday/call_dad                    model calls  3 ->  0  questions 1 -> 1
 everyday/wake_me_at_7                model calls  3 ->  2  questions 0 -> 0
@@ -71,4 +71,4 @@ everyday/favourite_beach             model calls  6 ->  0  questions 0 -> 0
 everyday/delete_screenshot           model calls  5 ->  4  questions 2 -> 2
 everyday/send_dog_photo              model calls  7 ->  0  questions 1 -> 1
 everyday/thanks_thats_all            model calls  1 ->  1  questions 0 -> 0  nothing learned
-total: 73 tasks, 65 learned, 35 without the model the second time; model calls 347 -> 129
+total: 73 tasks, 65 learned, 34 without the model the second time; model calls 347 -> 132

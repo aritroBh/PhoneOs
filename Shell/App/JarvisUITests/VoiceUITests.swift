@@ -17,7 +17,7 @@ final class VoiceUITests: QATestCase {
         XCTAssertEqual(title.label, "open Settings", "the request is not shown as heard")
 
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use question", timeout: 30, in: app)
+        requireEnabled(approve, "the first-use question", timeout: 30, in: app)
         // Wait until at least two scripted "yes" reached the core while the question was open.
         let heard = app.staticTexts["voice.qa.heard"]
         require(heard, "the voice QA counter", in: app)

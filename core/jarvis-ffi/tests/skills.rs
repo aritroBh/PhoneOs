@@ -357,15 +357,10 @@ fn memory_of(tasks: &[String]) -> (String, Vec<String>) {
         memory.flows.upsert(jarvis_memory::Flow::new(
             jarvis_memory::intent_key(task),
             "com.apple.Preferences".into(),
-            vec![jarvis_memory::FlowStep {
-                fingerprint: None,
-                role: None,
-                seen: None,
-                app_bundle_id: "com.apple.Preferences".into(),
-                action: jarvis_memory::FlowAction::PressHome,
-                screen_hash_before: 0,
-                place: None,
-            }],
+            vec![jarvis_memory::FlowStep::new(
+                "com.apple.Preferences",
+                jarvis_memory::FlowAction::PressHome,
+            )],
         ));
     }
     let ids = memory.flows.flows().iter().map(|f| f.id.clone()).collect();

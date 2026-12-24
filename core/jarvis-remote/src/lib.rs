@@ -104,6 +104,16 @@
 //!   one detailed entry plus one [`AuditEvent::PreAuthSuppressed`] count per
 //!   [`PREAUTH_AUDIT_WINDOW_MS`], so an attacker cannot grow the log without bound.
 //!
+//! # Finding the phone again
+//!
+//! A paired device dials the address it was last connected to. The phone keeps its port over
+//! restarts (the shell stores it) but not its address on the Wi-Fi, so when that fails the
+//! device looks for its phone's Bonjour announcement: [`RemoteHub::announcement`] gives it a
+//! mark that only the devices paired with this phone recognise
+//! ([`ClientCredentials::recognises`]) and that tells nobody else anything (see
+//! [`announce`]). Where it leads is an address like any other: the handshake proves the
+//! phone.
+//!
 //! # What remotes see
 //!
 //! Progress is projected, not forwarded: step, phase, foreground app, the *kind* of the
@@ -205,6 +215,7 @@
     )
 )]
 
+pub mod announce;
 pub mod client;
 pub mod codec;
 pub mod crypto;
@@ -224,14 +235,16 @@ pub use codec::{
 pub use crypto::{PairingSecret, Secret32, MIN_ENTROPY_LEN};
 pub use error::{ClientError, CodeError, EntropyError, HubError, MessageError, PersistError};
 pub use hub::{
-    AuditEntry, AuditEvent, CloseReason, ConnId, HubEffect, LocalEvent, PendingDeviceInfo,
-    RemoteHub, FAILURE_MEMORY_MS, HANDSHAKE_TIMEOUT_MS, IDLE_TIMEOUT_MS, LOCKOUT_BASE_MS,
-    LOCKOUT_MAX_MS, LOCKOUT_THRESHOLD, MAX_CATALOG_ENTRIES, MAX_CONNECTIONS,
-    MAX_CONNECTIONS_PER_DEVICE, MAX_CONNECTIONS_PER_PENDING_DEVICE, MAX_HANDSHAKES, MAX_ID_CHARS,
-    MAX_SCREEN_TEXT_CHARS, MAX_SKILL_ARGS, MAX_SKILL_ARGS_TOTAL_CHARS, MAX_SKILL_ARG_KEY_CHARS,
-    MAX_SKILL_ARG_VALUE_CHARS, MAX_SUMMARY_CHARS, MAX_TASK_TEXT_CHARS, NONCE_LEASE_BLOCK,
-    PAIR_LOCKOUT_BUDGET_MS, PAIR_LOCKOUT_MAX_MS, PENDING_CONFIRM_TTL_MS, PREAUTH_AUDIT_WINDOW_MS,
-    RATE_MAX_MESSAGES, RATE_WINDOW_MS, RECENT_CONNECTS, REQUEST_LEASE_BLOCK,
+    task_text, AuditEntry, AuditEvent, CloseReason, ConnId, HubEffect, LocalEvent,
+    PendingDeviceInfo, RemoteHub, TaskTextProblem, ANSWER_TIMEOUT_MS, FAILURE_MEMORY_MS,
+    HANDSHAKE_TIMEOUT_MS, IDLE_TIMEOUT_MS, LOCKOUT_BASE_MS, LOCKOUT_MAX_MS, LOCKOUT_THRESHOLD,
+    MAX_CATALOG_ENTRIES, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_DEVICE,
+    MAX_CONNECTIONS_PER_PENDING_DEVICE, MAX_HANDSHAKES, MAX_ID_CHARS, MAX_SCREEN_TEXT_CHARS,
+    MAX_SKILL_ARGS, MAX_SKILL_ARGS_TOTAL_CHARS, MAX_SKILL_ARG_KEY_CHARS, MAX_SKILL_ARG_VALUE_CHARS,
+    MAX_SUMMARY_CHARS, MAX_TASK_TEXT_CHARS, MAX_UNANSWERED_PINGS, NONCE_LEASE_BLOCK,
+    PAIR_LOCKOUT_BUDGET_MS, PAIR_LOCKOUT_MAX_MS, PENDING_CONFIRM_TTL_MS, PING_INTERVAL_MS,
+    PREAUTH_AUDIT_WINDOW_MS, RATE_MAX_MESSAGES, RATE_WINDOW_MS, RECENT_CONNECTS,
+    REQUEST_LEASE_BLOCK,
 };
 pub use message::{CatalogEntry, ClientMessage, DenyReason, ErrorCode, ServerMessage};
 pub use pairing::{

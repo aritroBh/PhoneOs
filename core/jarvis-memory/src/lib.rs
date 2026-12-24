@@ -7,7 +7,8 @@
 //! Learned flows are decided in two places: what a run teaches in [`Recorder::finish`], and
 //! what is done again in [`Replayer::next_on`]. [`words`] splits requests and labels into
 //! words, [`intent`] makes keys of them, `request` reads what a request asks for, `private`
-//! finds what must not be kept, and [`look`] compares screens without keeping their text.
+//! finds what must not be kept, [`look`] compares screens without keeping their text, and
+//! [`describe`] tells the owner what a routine does.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -20,6 +21,7 @@
     )
 )]
 
+pub mod describe;
 pub mod flow;
 pub mod intent;
 pub mod log;

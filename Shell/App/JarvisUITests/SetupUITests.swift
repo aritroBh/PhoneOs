@@ -102,11 +102,12 @@ final class SetupUITests: QATestCase {
         require(start, "the first task's button", in: app)
         start.tap()
         let approve = app.buttons["confirm.approve"]
-        require(approve, "the first-use question", timeout: 20, in: app)
+        requireEnabled(approve, "the first-use question", timeout: 20, in: app)
         approve.tap()
         require(app.staticTexts["run.status"], "the result of the first task", timeout: 30, in: app)
         XCTAssertEqual(app.staticTexts["run.status"].label, "Done")
         XCTAssertTrue(element("run.live", in: app).exists, "no Live view to watch the cursor in")
+        requireEnabled(app.buttons["run.newTask"], "New task", in: app)
         app.buttons["run.newTask"].tap()
 
         expect("firstRun.result", says: "It works", in: app)
@@ -147,11 +148,22 @@ final class SetupUITests: QATestCase {
     // MARK: - Every state (F1)
 
     /// The Setup page in every state each check can have: what VoiceOver reads for each line, and
-    /// a button exactly where the owner can do something.
+    /// a button exactly where the owner can do something. In two halves, because every column is
+    /// a launch of its own (about 10 s, on a slow machine twice that).
     @MainActor
-    func testEveryStateOfEveryCheck() async throws {
-        executionTimeAllowance = 480 // one launch per column, about 10 s each on a slow machine
-        for column in 0..<SetupFixture.columns {
+    func testEveryStateOfEveryCheckFirstHalf() async throws {
+        try await checkColumns(0..<SetupFixture.columns / 2)
+    }
+
+    @MainActor
+    func testEveryStateOfEveryCheckSecondHalf() async throws {
+        try await checkColumns(SetupFixture.columns / 2..<SetupFixture.columns)
+    }
+
+    @MainActor
+    private func checkColumns(_ columns: Range<Int>) async throws {
+        executionTimeAllowance = 480
+        for column in columns {
             let name = "\(SetupFixture.columnPrefix)\(column)"
             let app = launch(name)
             openTab("Control", in: app)

@@ -16,7 +16,7 @@ use std::fmt;
 use jarvis_proto::{Action, CompactScreen, Element};
 
 use crate::flow::{Bindings, Flow, FlowAction, FlowStep, FlowText};
-use crate::look::{Last, Look, Own, Seen, Unfound};
+use crate::look::{is_called, Last, Look, Own, Seen, Unfound};
 use crate::profile::profile_placeholder;
 
 /// Why a replay stopped and handed control back to the model. Never an error. No variant
@@ -316,6 +316,9 @@ impl Replayer {
                 Unfound::Missing => Divergence::ControlMissing,
                 Unfound::Several(matches) => Divergence::Ambiguous { matches },
             })?;
+        if !is_called(e, &step.called, &self.own) {
+            return Err(Divergence::ControlMissing);
+        }
         if e.secure && matches!(step.action, FlowAction::Type { .. }) {
             return Err(Divergence::SecureField);
         }

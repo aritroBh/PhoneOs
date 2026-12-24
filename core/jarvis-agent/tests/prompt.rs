@@ -167,10 +167,13 @@ fn full_prompt_snapshot() {
     );
 }
 
+/// With its placeholders filled in: before, an example copied as it stands parsed too, and
+/// `<text>` was typed.
 #[test]
 fn every_prompt_example_parses_to_its_action() {
     let names = action_names();
-    for (ex, name) in action_examples().iter().zip(&names) {
+    for (example, name) in action_examples().iter().zip(&names) {
+        let ex = &example.replace(['<', '>'], "");
         let p = parse_model_output(ex).unwrap_or_else(|e| panic!("{ex}: {e}"));
         assert_eq!(p.action.name(), *name, "{ex}");
         // The canonical serialisation of the parsed action round-trips through the parser.
@@ -178,7 +181,7 @@ fn every_prompt_example_parses_to_its_action() {
         let p2 = parse_model_output(&with_thought).unwrap();
         assert_eq!(p2.action, p.action);
         assert_eq!(p2.thought.as_deref(), Some("because"));
-        assert!(system_prompt().contains(ex));
+        assert!(system_prompt(true).contains(example));
     }
 }
 
@@ -200,7 +203,8 @@ fn grammar_mentions_every_action_and_field_in_order() {
             .find(|l| l.starts_with(&format!("act-{} ::=", name.replace('_', "-"))))
             .unwrap();
         let mut at = 0;
-        for key in keys_in_order(ex) {
+        // The key "action" stands once, before the choice between the rules.
+        for key in keys_in_order(ex).into_iter().skip(1) {
             let needle = format!("\\\"{key}\\\"");
             let pos = rule[at..]
                 .find(&needle)
@@ -237,78 +241,6 @@ fn keys_in_order(ex: &str) -> Vec<String> {
     keys
 }
 
-/// A validator for the subset of JSON schema `action_json_schema` uses.
-fn valid(schema: &Value, v: &Value) -> bool {
-    if let Some(alts) = schema.get("oneOf").and_then(Value::as_array) {
-        return alts.iter().filter(|s| valid(s, v)).count() == 1;
-    }
-    if let Some(c) = schema.get("const") {
-        return c == v;
-    }
-    if let Some(e) = schema.get("enum").and_then(Value::as_array) {
-        if !e.contains(v) {
-            return false;
-        }
-    }
-    let ty = schema.get("type").and_then(Value::as_str);
-    let ok_type = match ty {
-        Some("object") => v.is_object(),
-        Some("string") => v.is_string(),
-        Some("integer") => v.is_i64() || v.is_u64(),
-        Some("number") => v.is_number(),
-        Some("boolean") => v.is_boolean(),
-        _ => true,
-    };
-    if !ok_type {
-        return false;
-    }
-    if let Some(n) = v.as_f64() {
-        if schema
-            .get("minimum")
-            .and_then(Value::as_f64)
-            .is_some_and(|m| n < m)
-        {
-            return false;
-        }
-        if schema
-            .get("maximum")
-            .and_then(Value::as_f64)
-            .is_some_and(|m| n > m)
-        {
-            return false;
-        }
-    }
-    if let (Some(obj), Some(props)) = (
-        v.as_object(),
-        schema.get("properties").and_then(Value::as_object),
-    ) {
-        for r in schema
-            .get("required")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            if !obj.contains_key(r.as_str().unwrap()) {
-                return false;
-            }
-        }
-        for (k, val) in obj {
-            match props.get(k) {
-                Some(s) => {
-                    if !valid(s, val) {
-                        return false;
-                    }
-                }
-                None if schema.get("additionalProperties") == Some(&Value::Bool(false)) => {
-                    return false
-                }
-                None => {}
-            }
-        }
-    }
-    true
-}
-
 /// A prompt example as a whole reply: the prompt's format line puts the thought in front of
 /// every action.
 fn with_thought(example: &str) -> String {
@@ -323,9 +255,9 @@ fn schema_accepts_every_example_exactly_once_and_rejects_junk() {
     let schema: Value = serde_json::from_str(&action_json_schema()).unwrap();
     for ex in action_examples() {
         let v: Value = serde_json::from_str(&with_thought(ex)).unwrap();
-        assert!(valid(&schema, &v), "{ex}");
+        assert!(schema_allows(&schema, &v), "{ex}");
         let v: Value = serde_json::from_str(ex).unwrap();
-        assert!(!valid(&schema, &v), "no thought: {ex}");
+        assert!(!schema_allows(&schema, &v), "no thought: {ex}");
     }
     for bad in [
         r#"{"action":"tap"}"#,
@@ -344,7 +276,7 @@ fn schema_accepts_every_example_exactly_once_and_rejects_junk() {
         r#"{"action":"type","text":"x"}"#,
     ] {
         let v: Value = serde_json::from_str(&with_thought(bad)).unwrap();
-        assert!(!valid(&schema, &v), "{bad}");
+        assert!(!schema_allows(&schema, &v), "{bad}");
     }
     assert_eq!(
         schema["oneOf"].as_array().unwrap().len(),
@@ -399,7 +331,7 @@ fn optional_fields_parse_with_defaults() {
         let whole = with_thought(src);
         assert_eq!(parse_model_output(&whole).unwrap().action, want, "{whole}");
         assert!(
-            valid(&schema, &serde_json::from_str(&whole).unwrap()),
+            schema_allows(&schema, &serde_json::from_str(&whole).unwrap()),
             "{whole}"
         );
     }

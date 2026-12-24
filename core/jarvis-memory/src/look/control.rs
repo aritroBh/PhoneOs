@@ -9,7 +9,8 @@ use super::{
     Look, Own,
 };
 use crate::flow::fnv1a64;
-use crate::words::tokens;
+use crate::request::is_small_word;
+use crate::words::{has_number, holds, tokens, words};
 
 /// Difference (points) up to which two frames count as aligned.
 const ALIGNED: f64 = 2.0;
@@ -223,6 +224,94 @@ const GENERIC_NAMES: &[&str] = &[
     "cancel", "next", "back", "close", "save", "submit", "remove", "accept", "agree",
 ];
 
+/// Words apps write on their buttons, next to [`GENERIC_NAMES`]. They say nothing about the
+/// owner or their data, so a stored step may hold them.
+const BUTTON_WORDS: &[&str] = &[
+    "add", "basket", "call", "cart", "checkout", "choose", "clear", "copy", "create", "edit",
+    "filter", "forward", "hide", "home", "join", "leave", "menu", "message", "more", "mute", "new",
+    "open", "order", "pause", "photo", "place", "play", "post", "print", "profile", "record",
+    "refresh", "reply", "request", "reset", "search", "select", "settings", "share", "show",
+    "skip", "sort", "start", "stop", "tap", "trash", "undo", "update", "view",
+];
+/// Longest text kept of a control's name, in characters.
+const MAX_CALLED_CHARS: usize = 60;
+
+/// What the owner may read of the name of `e` (see `FlowStep::called`). `only_head`: the step
+/// finds its control by the first part of the name, so only that is said.
+pub(crate) fn called(
+    e: &Element,
+    only_head: bool,
+    own: &Own,
+    is_owners: impl Fn(&str) -> bool,
+) -> String {
+    let name = name_of(e);
+    let part = head_of(name).filter(|_| only_head).unwrap_or(name);
+    let ws = words(part);
+    let norms: Vec<String> = ws.iter().map(|w| w.norm.clone()).collect();
+    // The words, and whether each may be said; the small ones only in a name said whole.
+    let mut out: Vec<(String, bool, bool)> = Vec::new();
+    let mut i = 0usize;
+    while let Some(w) = ws.get(i) {
+        if let Some((slot, n)) = own.value_at(norms.get(i..).unwrap_or_default()) {
+            out.push((format!("{{{slot}}}"), true, false));
+            i += n;
+            continue;
+        }
+        let small = is_small_word(&w.norm);
+        let common =
+            GENERIC_NAMES.contains(&w.norm.as_str()) || BUTTON_WORDS.contains(&w.norm.as_str());
+        let may = if has_number(&w.norm) {
+            own.holds_number(&w.norm)
+        } else {
+            small || common || is_owners(&w.norm)
+        };
+        let text = part.get(w.start..w.end).unwrap_or_default().to_owned();
+        out.push((text, may, small));
+        i += 1;
+    }
+    let whole = part.len() == name.len() && out.iter().all(|(_, may, _)| *may);
+    let mut said = String::new();
+    let mut gap = false;
+    for (text, may, small) in out {
+        if !may || (small && !whole) {
+            gap = true;
+            continue;
+        }
+        if said.chars().count() + text.chars().count() > MAX_CALLED_CHARS {
+            gap = true;
+            break;
+        }
+        if gap {
+            said.push_str("\u{2026} ");
+        }
+        gap = false;
+        said.push_str(&text);
+        said.push(' ');
+    }
+    if said.is_empty() {
+        return said;
+    }
+    if gap || part.len() < name.len() {
+        said.push('\u{2026}');
+    }
+    said.trim_end().to_owned()
+}
+
+/// Whether the name of `e` holds the words that `called` tells the owner.
+pub(crate) fn is_called(e: &Element, called: &str, own: &Own) -> bool {
+    let name = tokens(name_of(e));
+    called.split_whitespace().all(|part| {
+        let slot = part.strip_prefix('{').and_then(|p| p.strip_suffix('}'));
+        match slot.and_then(|n| n.parse().ok()) {
+            Some(slot) => {
+                let value = own.value(slot);
+                !value.is_empty() && holds(&name, value)
+            }
+            None => tokens(part).iter().all(|w| name.contains(w)),
+        }
+    })
+}
+
 /// Why a control was not found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unfound {
@@ -336,6 +425,11 @@ impl Mark {
     /// Whether the step opened another page.
     pub(crate) fn opens(&self) -> bool {
         self.opens
+    }
+
+    /// Whether the control is found by the first part of its name when the rest changed.
+    pub(crate) fn goes_by_head(&self) -> bool {
+        self.head.is_some()
     }
 
     /// Whether the step changed something beside the control that has to be there again

@@ -503,11 +503,7 @@ fn flow(key: &str, app: &str) -> Flow {
         vec![FlowStep {
             fingerprint: Some(1),
             role: Some(Role::Switch),
-            seen: None,
-            app_bundle_id: app.into(),
-            action: FlowAction::Tap,
-            screen_hash_before: 0,
-            place: None,
+            ..FlowStep::new(app, FlowAction::Tap)
         }],
     )
 }

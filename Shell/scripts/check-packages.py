@@ -11,7 +11,8 @@ no more and no less: a sideloading tool gives an app only what its program asks 
 the id it was built with is written in it, and every extension of project.yml is inside. For the
 runner: the test bundle is inside, with an id that continues the runner's, no copy of Apple's
 test libraries is, and it looks for them where the iPhone keeps its own (the developer disk
-image); that is the form that starts without Xcode.
+image); that is the form that starts without Xcode. For both: every other library a program
+needs is there, and the oldest iOS it runs on is not newer than docs/INSTALL.md promises.
 
 Prints one line per package and one per problem; the exit status is 1 when there is a problem.
 It reads the files itself, so it runs on Linux too. No other tool is needed.
@@ -30,7 +31,7 @@ PLATFORMS = {1: "macOS", 2: "iOS", 3: "tvOS", 4: "watchOS", 6: "Mac Catalyst", 7
 IOS = 2
 LC_REQ_DYLD = 0x80000000
 LC_CODE_SIGNATURE, LC_VERSION_MIN_IPHONEOS, LC_BUILD_VERSION = 0x1D, 0x25, 0x32
-LC_DYLIBS = (0xC, 0x18 | LC_REQ_DYLD, 0x1F | LC_REQ_DYLD, 0x20)  # needed, weak, re-exported, lazy
+LC_DYLIBS = (0xC, 0x1F | LC_REQ_DYLD, 0x20)  # needed, re-exported, lazy; a weak one (0x18) may be missing
 LC_RPATH = 0x1C | LC_REQ_DYLD
 # The parts of a code signature (Apple's cs_blobs.h).
 SIGNATURE, CODE_DIRECTORY, ENTITLEMENTS, CERTIFICATES = 0xFADE0CC0, 0xFADE0C02, 0xFADE7171, 0xFADE0B01
@@ -42,8 +43,16 @@ FAT = {b"\xca\xfe\xba\xbe": (">5I", 20), b"\xca\xfe\xba\xbf": (">2I3Q", 32)}
 BUILT_ID = "JarvisBuiltBundleId"
 # Stands for the team in an entitlement until the tool that signs puts its own in (device-build.sh).
 NO_TEAM = "AAAAAAAAAA."
-# Where an iPhone with a mounted developer disk image has Apple's test libraries.
-PHONE_FOLDERS = ("/System/Developer/Library/Frameworks", "/System/Developer/Library/PrivateFrameworks", "/System/Developer/usr/lib")
+# Apple's test libraries on an iPhone with a mounted developer disk image, by folder
+# (device-facts.sh lists them; this is the image of Xcode 26.6).
+PHONE_LIBRARIES = {
+    "/System/Developer/Library/Frameworks": ("Testing.framework", "XCTest.framework", "XCUIAutomation.framework"),
+    "/System/Developer/Library/PrivateFrameworks": ("ResultDataPublisher.framework", "XCTAutomationSupport.framework", "XCTestCore.framework",
+                                                    "XCTestSupport.framework", "XCUnit.framework"),
+    "/System/Developer/usr/lib": ("libXCTestSwiftSupport.dylib", "libXCTestBundleInject.dylib", "lib_TestingInterop.dylib"),
+}
+# "An iPhone with iOS 26 or newer" (docs/INSTALL.md).
+OLDEST_IOS = (26, 0)
 
 
 class Program:
@@ -190,6 +199,9 @@ class Package:
         info = self.info(folder)
         if info and info.get("CFBundleIdentifier") != expected_id:
             self.bad("%s has the id %s, expected %s" % (folder, info.get("CFBundleIdentifier"), expected_id))
+        needs = [int(n) for n in re.findall(r"\d+", str(info.get("MinimumOSVersion", "0")))]
+        if tuple(needs) > OLDEST_IOS + (0,) * (len(needs) - 2):
+            self.bad("%s needs iOS %s or newer; the guide promises %d" % (folder, info.get("MinimumOSVersion"), OLDEST_IOS[0]))
         program = "%s/%s" % (folder, info.get("CFBundleExecutable"))
         if info and program not in self.found:
             self.bad("%s names a program that is not there: %s" % (folder, info.get("CFBundleExecutable")))
@@ -202,6 +214,31 @@ class Package:
         for part in self.found.get("%s/%s" % (folder, info.get("CFBundleExecutable")), []):
             if part.ad_hoc and part.entitlements != expected:
                 self.bad("%s asks for %s, expected %s" % (folder, part.entitlements or "nothing", expected or "nothing"))
+
+    def libraries(self):
+        """Every program finds what it asks for: in the package or, Apple's test libraries, on the
+        iPhone."""
+        for program, parts in self.found.items():
+            # @executable_path: for an app extension its own program, else the app's.
+            appex = re.match(r"(.*?\.appex)/", program)
+            places = {"@loader_path": os.path.dirname(program), "@executable_path": appex.group(1) if appex else self.app}
+            searched = {r for p in parts for r in p.rpaths}
+            on_phone = set()
+            for library in sorted({l for p in parts for l in p.libraries if l.startswith("@")}):
+                start, _, rest = library.partition("/")
+                there = [folder for folder, names in PHONE_LIBRARIES.items() if rest.split("/")[0] in names]
+                if there and start == "@rpath":
+                    # In the test bundle not only the folders of those it names: they need each other.
+                    on_phone.update(PHONE_LIBRARIES if ".xctest/" in program else there)
+                    continue
+                files = []
+                for path in searched if start == "@rpath" else [start]:
+                    place, _, more = path.partition("/")
+                    files.append(os.path.normpath("/".join((places.get(place, place), more, rest))))
+                if not any(f in self.names for f in files):
+                    self.bad("%s needs %s, which is in none of the folders it looks in" % (program, rest))
+            for folder in sorted(on_phone - searched):
+                self.bad("%s does not look for libraries in %s, where the iPhone has its own" % (program, folder))
 
     def built_id(self, folder, info, expected):
         if info.get(BUILT_ID) != expected:
@@ -240,15 +277,13 @@ def check_runner(package, app_id, project):
     info = package.bundle(bundles[0], runner_id + ".tests")
     if info:
         package.built_id(bundles[0], info, app_id)
-    own = sorted({n[len(package.app) + 1:].split("/")[1] for n in package.names if n.startswith(package.app + "/Frameworks/")})
+    # Next to the runner's program Xcode puts nothing but Apple's test libraries; next to the test
+    # bundle, where it looks first, they must not be either.
+    apples = sum(PHONE_LIBRARIES.values(), ())
+    own = {n[len(package.app) + 1:].split("/")[1] for n in package.names if n.startswith(package.app + "/Frameworks/")}
+    own |= {part for n in package.names for part in n.split("/") if part in apples}
     if own:
-        package.bad("the runner carries its own libraries (%s); with them inside, only Xcode can start it" % ", ".join(own))
-    for part in package.found.get("%s/%s" % (bundles[0], info.get("CFBundleExecutable")), []):
-        # Libraries by a search path are the phone's own here: it must look where the phone has them.
-        if any(l.startswith("@rpath/") for l in part.libraries):
-            for folder in PHONE_FOLDERS:
-                if folder not in part.rpaths:
-                    package.bad("the test bundle does not look for libraries in %s" % folder)
+        package.bad("the runner carries its own libraries (%s); with them inside, only Xcode can start it" % ", ".join(sorted(own)))
 
 
 def main():
@@ -268,6 +303,7 @@ def main():
             continue
         if package.app:
             check(package, options.id, options.project)
+            package.libraries()
         print("%s: %.1f MB, %d programs, %s" % (os.path.basename(path), os.path.getsize(path) / 1e6, len(package.found),
                                                 "ok" if not package.problems else "%d problems" % len(package.problems)))
         for problem in package.problems:

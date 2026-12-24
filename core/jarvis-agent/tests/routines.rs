@@ -848,7 +848,8 @@ fn flow_3_a_run_with_a_declined_step_teaches_nothing() {
         &[
             type_into("Message", "running late"),
             tap("Send"),
-            HOME.to_owned(),
+            // Something else that was done instead: only then is the run a success.
+            clear("Message"),
             done("Not sent, because you said no"),
         ],
         &[false],
@@ -891,6 +892,7 @@ fn run_4_a_declined_purchase_is_asked_again_next_time() {
             Home,
             Product,
             Bought,
+            Wished,
         }
         world(
             At::Home,
@@ -898,13 +900,17 @@ fn run_4_a_declined_purchase_is_asked_again_next_time() {
                 At::Home => home_screen(),
                 At::Product => product_screen(),
                 At::Bought => bought_screen(),
+                At::Wished => {
+                    let c = vec![bar("Wishlist"), row(0, "Wireless Headphones")];
+                    app("com.example.shop", "Shop", c, false)
+                }
             },
             |at, cmd, s| match cmd {
                 RunnerCommand::LaunchApp { bundle_id } if bundle_id == "com.example.shop" => {
                     *at = At::Product;
                 }
-                RunnerCommand::PressKey { key: Key::Home, .. } => *at = At::Home,
                 _ if taps(cmd, s, "Buy now") => *at = At::Bought,
+                _ if taps(cmd, s, "Add to wishlist") => *at = At::Wished,
                 _ => {}
             },
         )
@@ -917,8 +923,8 @@ fn run_4_a_declined_purchase_is_asked_again_next_time() {
         &[
             open_app("Shop"),
             tap("Buy now"),
-            HOME.to_owned(),
-            done("You declined the purchase, so I went back"),
+            tap("Add to wishlist"),
+            done("You declined the purchase, so it is on your wishlist"),
         ],
         &[false],
     );

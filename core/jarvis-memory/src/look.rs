@@ -25,7 +25,8 @@ mod end;
 mod page;
 
 pub(crate) use control::{
-    is_no_choice, is_only_one_called_so, leads_on, named, texts_of, Mark, Named, Seen, Unfound,
+    called, is_called, is_no_choice, is_only_one_called_so, leads_on, named, texts_of, Mark, Named,
+    Seen, Unfound,
 };
 pub(crate) use end::{End, Last};
 pub(crate) use page::{number_appeared, Reading, Sight};
@@ -231,16 +232,23 @@ impl Own {
             .collect()
     }
 
+    /// The slot whose value `words` start with, and how many words that takes.
+    fn value_at(&self, words: &[String]) -> Option<(u32, usize)> {
+        self.values
+            .iter()
+            .find(|(_, v)| words.starts_with(v))
+            .map(|(slot, v)| (*slot, v.len()))
+    }
+
     /// `words` with the values of this run replaced by their slots.
     fn marked(&self, words: &[String]) -> Vec<String> {
         let mut out = Vec::with_capacity(words.len());
         let mut i = 0usize;
         while let Some(w) = words.get(i) {
-            let rest = words.get(i..).unwrap_or_default();
-            match self.values.iter().find(|(_, v)| rest.starts_with(v)) {
-                Some((slot, v)) => {
+            match self.value_at(words.get(i..).unwrap_or_default()) {
+                Some((slot, n)) => {
                     out.push(format!("{{{slot}}}"));
-                    i += v.len();
+                    i += n;
                 }
                 None => {
                     out.push(w.clone());
@@ -249,6 +257,14 @@ impl Own {
             }
         }
         out
+    }
+
+    /// The words of the value of `slot`.
+    fn value(&self, slot: u32) -> &[String] {
+        self.values
+            .iter()
+            .find(|(s, _)| *s == slot)
+            .map_or(&[], |(_, v)| v)
     }
 
     /// `text` as it is kept: long numbers out, values marked.

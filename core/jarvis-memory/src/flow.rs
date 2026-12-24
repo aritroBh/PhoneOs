@@ -166,6 +166,12 @@ pub struct FlowStep {
     /// Role of the target control.
     #[serde(default)]
     pub role: Option<Role>,
+    /// What the owner may read of the target's name: the words of it that are their own (a
+    /// value of the request as its slot) or stand on every app's buttons, `…` for the rest.
+    /// Empty when there are none, and for steps recorded before it was kept. A replay uses
+    /// only a control whose name holds these words, so what the owner reads is what happens.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub called: String,
     /// What the page and the target looked like. `None` for steps recorded before it was
     /// kept: such a step is not replayed (nothing tells whether it still means the same),
     /// unless it opens the app the flow starts in.
@@ -185,6 +191,22 @@ pub struct FlowStep {
     /// as an input into a place it may not have been recorded in (Rule T applies).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
+}
+
+impl FlowStep {
+    /// A step of which only the app and the action are known.
+    pub fn new(app_bundle_id: impl Into<String>, action: FlowAction) -> Self {
+        Self {
+            fingerprint: None,
+            role: None,
+            called: String::new(),
+            seen: None,
+            app_bundle_id: app_bundle_id.into(),
+            action,
+            screen_hash_before: 0,
+            place: None,
+        }
+    }
 }
 
 /// Runs in a row in which a flow did not fit, after which it is not replayed any more. It

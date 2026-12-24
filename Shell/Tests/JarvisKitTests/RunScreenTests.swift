@@ -55,7 +55,7 @@ struct RunScreenTests {
         let screen = RunScreen()
         let run = Drawn { _ = (screen.live, screen.timeline, screen.viewer) }
         let other = Drawn { _ = screen.approvalTarget }
-        screen.reset(to: LiveRun(task: "Turn off Wi-Fi", maxSteps: 40))
+        screen.reset(to: LiveRun(task: "Turn off Wi-Fi", maxSteps: 40), viewer: LiveViewModel())
         await run.turn()
         #expect(run.count == 1)
 
@@ -91,8 +91,8 @@ struct RunScreenTests {
         let run = Drawn { _ = (screen.live, screen.timeline, screen.approvalTarget, screen.viewer) }
         screen.hold()
         #expect(screen.isHeld)
-        screen.reset(to: LiveRun(task: "x"))
-        seen.reset(to: LiveRun(task: "x"))
+        screen.reset(to: LiveRun(task: "x"), viewer: LiveViewModel())
+        seen.reset(to: LiveRun(task: "x"), viewer: LiveViewModel())
         await run.turn()
         let started = run.count
         for event in events {
@@ -109,7 +109,7 @@ struct RunScreenTests {
         #expect(screen.live.status == .done)
         // Half a run while held, the rest in front.
         let half = RunScreen()
-        half.reset(to: LiveRun(task: "x"))
+        half.reset(to: LiveRun(task: "x"), viewer: LiveViewModel())
         half.hold()
         for event in events.prefix(events.count / 2) { half.apply(event) }
         half.release()
@@ -121,7 +121,7 @@ struct RunScreenTests {
     func approvalAfterBackground() async throws {
         let events = try await demoRun("Delete my account")
         let screen = RunScreen()
-        screen.reset(to: LiveRun(task: "x"))
+        screen.reset(to: LiveRun(task: "x"), viewer: LiveViewModel())
         screen.hold()
         let question = try #require(events.lastIndex { if case .update(.confirmationPending) = $0 { true } else { false } })
         for event in events[...question] { screen.apply(event) }
@@ -139,14 +139,11 @@ struct RunScreenTests {
         let first = ObjectIdentifier(screen.viewer)
         for event in try await demoRun() { screen.apply(event) }
         #expect(!screen.timeline.steps.isEmpty)
-        screen.reset()
+        screen.reset(viewer: LiveViewModel())
         #expect(ObjectIdentifier(screen.viewer) != first)
         #expect(screen.live == LiveRun() && screen.timeline.steps.isEmpty && screen.approvalTarget == nil)
-        // A workflow's run view goes: its Live view stays as it was.
-        for event in try await demoRun() { screen.apply(event) }
-        let steps = screen.timeline.steps
-        screen.set(LiveRun())
-        #expect(screen.live == LiveRun() && screen.timeline.steps == steps)
+        // Before, a workflow's run view went without its Live view (`set`): devices that watch
+        // kept a run the owner had dismissed (VIEW-4). Every view now goes with it, by `reset`.
     }
 
     @Test("feeding goes through what the app passes in: once an event, held or not")
@@ -227,7 +224,7 @@ struct LongSessionTests {
         center.observe { event in
             switch event {
             case .sessionStarted(let session):
-                screen.reset(to: LiveRun(task: session.text), framesEnabled: true)
+                screen.reset(to: LiveRun(task: session.text), viewer: LiveViewModel(framesEnabled: true))
                 viewers.append(Weak(screen.viewer))
             case .session(_, let event): screen.apply(event)
             default: break
@@ -248,7 +245,7 @@ struct LongSessionTests {
         #expect(coordinator.ledger.records().count == 50)
         #expect(try FileManager.default.contentsOfDirectory(atPath: coordinator.paths.running.path).isEmpty)
         // The run view goes, and the pictures with it.
-        screen.reset()
+        screen.reset(viewer: LiveViewModel())
         coordinator.viewerFrames.removeAll()
         #expect(coordinator.viewerFrames.byteCount == 0)
         try await eventually("the last Live view to go") { viewers.allSatisfy { $0.viewer == nil } }

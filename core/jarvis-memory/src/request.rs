@@ -957,6 +957,11 @@ pub(crate) fn is_content(word: &str, first: bool) -> bool {
         && (word.chars().count() > 1 || has_number(word) || !word.is_ascii())
 }
 
+/// Whether a word is one of the small ones that say nothing ("the", "on").
+pub(crate) fn is_small_word(word: &str) -> bool {
+    FUNCTION.contains(&word)
+}
+
 /// Whether a word may name a control: everything but the small and the moving words (the
 /// command counts: "Send" is what "send it" names).
 pub(crate) fn names_controls(word: &str) -> bool {

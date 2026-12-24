@@ -23,6 +23,8 @@ use jarvis_proto::{
     TaskSpec, TimedEvent, ToolCall, ToolResult, UiNode,
 };
 
+use serde_json::Value;
+
 /// Hard cap on driver iterations; a session that needs more is a bug.
 pub const MAX_ITERATIONS: usize = 2_000;
 /// Clock advance per event.
@@ -39,6 +41,9 @@ pub enum Transition {
     /// No answer came. The phone shows this now, or what it showed (the command did not
     /// happen).
     Unanswered(Option<Screen>),
+    /// The runner answered this, whatever the command did: the screen after it, if it
+    /// changed (a command that was carried out and answered too late, for example).
+    Reply(Option<Screen>, RunnerResult),
 }
 
 /// A scripted phone.
@@ -99,6 +104,7 @@ impl Script {
                 ok: true,
                 output: "ok".into(),
                 error: None,
+                unanswered: false,
             }),
             answerer: None,
         }
@@ -292,6 +298,15 @@ pub fn run_spec(
                         }
                         Event::ActResult(RunnerResult::unanswered("timed out after 20 s"))
                     }
+                    Transition::Reply(after, result) => {
+                        if let Some(s) = after {
+                            phone.screen = s;
+                            if let Some(p) = tapped {
+                                focus_tapped(&mut phone.screen, p);
+                            }
+                        }
+                        Event::ActResult(result)
+                    }
                 }
             }
             Effect::CallTool(call) => {
@@ -466,7 +481,7 @@ pub fn index_of(screen: &Screen, label: &str) -> u32 {
         .index
 }
 
-fn app_root(label: &str, children: Vec<UiNode>) -> UiNode {
+pub fn app_root(label: &str, children: Vec<UiNode>) -> UiNode {
     UiNode::new(Role::Application, IPHONE_SIZE.to_rect())
         .with_label(label)
         .with_children(vec![
@@ -660,4 +675,83 @@ pub fn injection_screen() -> Screen {
         ),
         false,
     )
+}
+
+/// Whether `schema` allows `v`, for the part of JSON schema that `action_json_schema` uses.
+pub fn schema_allows(schema: &Value, v: &Value) -> bool {
+    if let Some(alts) = schema.get("oneOf").and_then(Value::as_array) {
+        return alts.iter().filter(|s| schema_allows(s, v)).count() == 1;
+    }
+    if let Some(c) = schema.get("const") {
+        return c == v;
+    }
+    if let Some(e) = schema.get("enum").and_then(Value::as_array) {
+        if !e.contains(v) {
+            return false;
+        }
+    }
+    let ty = schema.get("type").and_then(Value::as_str);
+    let ok_type = match ty {
+        Some("object") => v.is_object(),
+        Some("string") => v.is_string(),
+        Some("integer") => v.is_i64() || v.is_u64(),
+        Some("number") => v.is_number(),
+        Some("boolean") => v.is_boolean(),
+        _ => true,
+    };
+    if !ok_type {
+        return false;
+    }
+    if let Some(n) = v.as_f64() {
+        if schema
+            .get("minimum")
+            .and_then(Value::as_f64)
+            .is_some_and(|m| n < m)
+        {
+            return false;
+        }
+        if schema
+            .get("maximum")
+            .and_then(Value::as_f64)
+            .is_some_and(|m| n > m)
+        {
+            return false;
+        }
+    }
+    if let (Some(text), Some(longest)) =
+        (v.as_str(), schema.get("maxLength").and_then(Value::as_u64))
+    {
+        if text.chars().count() as u64 > longest {
+            return false;
+        }
+    }
+    if let (Some(obj), Some(props)) = (
+        v.as_object(),
+        schema.get("properties").and_then(Value::as_object),
+    ) {
+        for r in schema
+            .get("required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if !obj.contains_key(r.as_str().unwrap()) {
+                return false;
+            }
+        }
+        for (k, val) in obj {
+            match props.get(k) {
+                Some(s) => {
+                    if !schema_allows(s, val) {
+                        return false;
+                    }
+                }
+                None if schema.get("additionalProperties") == Some(&Value::Bool(false)) => {
+                    return false
+                }
+                None => {}
+            }
+        }
+    }
+    true
 }

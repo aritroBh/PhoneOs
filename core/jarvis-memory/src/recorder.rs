@@ -27,8 +27,8 @@ use crate::flow::{
 };
 use crate::intent::{find_span, intent_key, literal_count, match_slotted, slotted_key, MAX_SLOTS};
 use crate::look::{
-    is_no_choice, is_only_one_called_so, leads_on, named, number_appeared, texts_of, End, Last,
-    Look, Mark, Named, Own, Reading, Seen, Sight,
+    called, is_no_choice, is_only_one_called_so, leads_on, named, number_appeared, texts_of, End,
+    Last, Look, Mark, Named, Own, Reading, Seen, Sight,
 };
 use crate::private::{holds_value, is_private};
 use crate::profile::placeholder_key;
@@ -341,17 +341,8 @@ impl Recorder {
                     tells_a_number(summary, &self.request, &shown)
                 }));
         if !whole {
-            steps.push(FlowStep {
-                fingerprint: None,
-                role: None,
-                seen: None,
-                app_bundle_id: String::new(),
-                action: FlowAction::HandBack {
-                    reason: cut.1.text().to_owned(),
-                },
-                screen_hash_before: 0,
-                place: None,
-            });
+            let reason = cut.1.text().to_owned();
+            steps.push(FlowStep::new("", FlowAction::HandBack { reason }));
         }
         let takes: BTreeMap<u32, u8> = values
             .iter()
@@ -589,6 +580,7 @@ impl Plan<'_> {
             let words = tokens(text);
             words.iter().any(|w| names_controls(w)) && request.knows_all(&words)
         };
+        let is_owners_word = |word: &str| request.knows_all(&[word.to_owned()]);
         let named = target.map_or(Named::No, |e| match named(e, is_owners) {
             Named::No if is_only_one_called_so(&step.look, e, self.own) => Named::Head,
             named => named,
@@ -618,14 +610,17 @@ impl Plan<'_> {
         {
             return Err(Why::NotShown);
         }
+        let goes_by_head = mark.as_ref().is_some_and(Mark::goes_by_head);
         Ok(FlowStep {
             fingerprint: target.map(|e| e.fingerprint),
             role: target.map(|e| e.role.clone()),
-            app_bundle_id: step.look.screen.app_bundle_id.clone(),
-            action,
+            called: target
+                .map(|e| called(e, goes_by_head, self.own, is_owners_word))
+                .unwrap_or_default(),
             screen_hash_before: screen_signature(&step.look.screen),
             place: step.place.clone(),
             seen: Some(Seen { page, mark }),
+            ..FlowStep::new(step.look.screen.app_bundle_id.clone(), action)
         })
     }
 
