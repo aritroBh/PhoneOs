@@ -291,11 +291,11 @@ fn signal_of(el: &Element, tables: &[&[Phrase]]) -> Signal {
         return Signal::default();
     }
     let text = element_text(el);
-    signal_with(&text, &tokens(&text), tables)
+    signal_with(el, &text, &tokens(&text), tables)
 }
 
 /// [`signal_of`] on the element's text and its tokens, already read.
-fn signal_with(text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
+fn signal_with(el: &Element, text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
     let cat = match_tokens(toks, tables).category;
     let money = crate::text::has_money_in(text, Some(toks));
     Signal {
@@ -307,8 +307,10 @@ fn signal_with(text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
         money,
         payment_words: cat == RiskCategory::Payment,
         purchase_words: matches!(cat, RiskCategory::Purchase | RiskCategory::Payment),
-        share_sheet: toks.iter().any(|t| t == "airdrop")
-            || toks.windows(2).any(|w| w == ["air", "drop"]),
+        // The row's whole label, as the flow rules read it: Apple's own text on Settings >
+        // General ("… CarPlay, AirDrop, and more.") made every row there, even Back, ask
+        // "Send message".
+        share_sheet: crate::flow::airdrop_label(&el.label),
         settings_words: match_tokens(toks, &[SETTINGS_CONTEXT_PHRASES]).category
             != RiskCategory::None,
     }
@@ -480,7 +482,7 @@ impl<'a> Reader<'a> {
         }
         let text = element_text(el);
         let toks = element_tokens(el, self, &text);
-        signal_with(&text, &toks, &self.tables)
+        signal_with(el, &text, &toks, &self.tables)
     }
 
     /// Whether `el` (a cell or button) has a sibling beside it (see [`is_list_row`]).
@@ -946,8 +948,14 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
         }
         // Review pass 37 (F7): on a share sheet a row stays on the device only when its
         // label is share-safe words alone (`Copy`, `Save Image`); a row naming a person or
-        // a device beside such a word (`Copy Anna's iPhone`) sends.
-        if plain_target && ctx.share_sheet && !covers_all(&toks, SHARE_SAFE_PHRASES) {
+        // a device beside such a word (`Copy Anna's iPhone`) sends. Not in Settings, whose
+        // General page has a row named AirDrop; a share sheet there asks by the raw tree
+        // ([`crate::share_sheet_control`]).
+        if plain_target
+            && ctx.share_sheet
+            && !in_app(&screen.app_bundle_id, SETTINGS_BUNDLE_ID)
+            && !covers_all(&toks, SHARE_SAFE_PHRASES)
+        {
             risk = max_risk(risk, RiskCategory::SendMessage);
         }
         // On a checkout screen, any button that is not plainly navigation may be the one

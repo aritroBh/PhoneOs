@@ -1,0 +1,59 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: Contacts' delete confirmation up: its container (Alert, Sheet, Popover, Other), its buttons' roles and labels, the card behind
+capture 01 (delete-confirmation): the raw tree of com.apple.MobileAddressBook by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 1: com.apple.MobileAddressBook
+screen 440x956 pt, keyboard hidden
+nodes 47, XCUITest snapshot 165 ms
+types without a core role: Other×37
+note: probe round 3 p5c-contacts, capture 01: delete-confirmation
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Contacts" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) "dismiss popup" id=PopoverDismissRegion {{0, 0}, {440, 956}}
+      Sheet {{100, 749.7}, {240, 172.3}}
+        Other(Other) {{100, 749.7}, {240, 172.3}}
+          Other(Other) {{100, 749.7}, {240, 172.3}}
+            Other(Other) {{100, 749.7}, {240, 172.3}}
+              Other(Other) {{100, 749.7}, {240, 172.3}}
+                Other(Other) {{100, 749.7}, {240, 172.3}}
+                  Other(Other) {{100, 749.7}, {0, 0}} [hidden]
+                    Other(Other) {{100, 749.7}, {240, 172.3}}
+                      Other(Other) {{100, 749.7}, {240, 172.3}}
+                        Other(Other) {{100, 749.7}, {240, 172.3}}
+                          Other(Other) {{100, 749.7}, {240, 172.3}}
+                            Sheet "Delete Contact" {{100, 749.7}, {240, 172.3}}
+                              Other(Other) {{100, 749.7}, {240, 172.3}}
+                                Other(Other) {{100, 749.7}, {240, 172.3}}
+                                  Other(Other) {{100, 749.7}, {240, 172.3}}
+                                  Other(Other) {{100, 749.7}, {240, 172.3}}
+                                    ScrollView {{100, 749.7}, {240, 92.3}}
+                                      Other(Other) {{100, 749.7}, {240, 92.3}}
+                                        StaticText "Delete Contact" {{130, 771.7}, {180, 20.3}}
+                                        StaticText "Are you sure you want to delete this contact?" {{130, 799.7}, {180, 38}}
+                                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{307, 783.7}, {30, 58.3}}
+                                        Other(Other) {{334, 710.7}, {3, 36}}
+                                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{100, 809.0}, {240, 30}}
+                                        Other(Other) {{61, 836.0}, {36, 3}}
+                                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{307, 783.7}, {30, 58.3}}
+                                        Other(Other) {{334, 710.7}, {3, 36}}
+                                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{100, 809.0}, {240, 30}}
+                                        Other(Other) {{61, 836.0}, {36, 3}}
+                                    ScrollView {{100, 842.0}, {240, 80}}
+                                      Other(Other) {{100, 842.0}, {240, 80}}
+                                        Other(Other) {{116, 858.0}, {208, 48}}
+                                          Button "Delete" {{116, 858.0}, {208, 48}}
+                                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{307, 842.0}, {30, 46}}
+                                        Other(Other) {{334, 932.0}, {3, 7}}
+                                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{134, 889.0}, {172, 30}}
+                                        Other(Other) {{190, 916.0}, {7, 3}}
+                                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{307, 842.0}, {30, 46}}
+                                        Other(Other) {{334, 932.0}, {3, 7}}
+                                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{134, 889.0}, {172, 30}}
+                                        Other(Other) {{190, 916.0}, {7, 3}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
