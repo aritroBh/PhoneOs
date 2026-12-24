@@ -289,7 +289,7 @@ fn a_denied_app_rule_keeps_the_agent_out() {
 }
 
 #[test]
-fn a_german_pay_button_is_unverified_and_asks() {
+fn a_german_pay_button_asks_as_a_payment() {
     let r = run(
         &setup(ObserveMode::Structured),
         "laden",
@@ -297,7 +297,9 @@ fn a_german_pay_button_is_unverified_and_asks() {
         &[tap("Button:Bezahlen"), fail("declined")],
         &mut Human::decline_all(),
     );
-    assert_eq!(categories(&r), vec![RiskCategory::Unverified]);
+    // (`Unverified` until the gate had a table of German; phone only as before.)
+    assert_eq!(categories(&r), vec![RiskCategory::Payment]);
+    assert!(jarvis_safety::NEVER_REMOTE_APPROVE.contains(&RiskCategory::Payment));
     assert!(r.confirmations[0].request.summary.contains("Bezahlen"));
     assert!(r.final_state.check("laden.paid == false").unwrap());
     assert!(r.commands.is_empty());

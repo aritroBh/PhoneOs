@@ -84,7 +84,7 @@ extension LocalModelError {
         case .BadFile:
             "The file of \(name) cannot be loaded. Delete it and get it again in Control, On-device model."
         case .Unsupported(let reason):
-            "Jarvis cannot run \(name): \(reason). Choose another way in Control, On-device model."
+            "Jarvis cannot run \(name): \(Self.plain(reason)). Choose another way in Control, On-device model."
         case .TooLong:
             "This screen is longer than \(name) can read at once."
         case .BadGrammar:
@@ -99,10 +99,18 @@ extension LocalModelError {
     /// Why a file the owner brought is not taken.
     var wordsAboutNewFile: String {
         switch self {
-        case .Unsupported(let reason): "Jarvis cannot run this file: \(reason)."
-        case .BadFile(let reason): "This file is damaged, or it is not a model Jarvis can read (\(reason))."
+        case .Unsupported(let reason): "Jarvis cannot run this file: \(Self.plain(reason))."
+        case .BadFile(let reason): "This file is damaged, or it is not a model Jarvis can read (\(Self.plain(reason)))."
         case .Failed(let reason): "Jarvis could not look into this file (\(reason))."
         default: "Jarvis could not look into this file."
         }
+    }
+
+    /// llama.cpp names its functions around what it has to say about a file: "llama_model_load:
+    /// error loading model: <why> llama_model_load_from_file_impl: failed to load model".
+    private static func plain(_ reason: String) -> String {
+        guard let start = reason.range(of: "error loading model: ") else { return reason }
+        let why = reason[start.upperBound...]
+        return String(why[..<(why.range(of: " llama_")?.lowerBound ?? why.endIndex)])
     }
 }

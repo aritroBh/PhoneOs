@@ -1,0 +1,30 @@
+# One label per language and category, as iOS and common apps write it on a button. Read by
+# jarvis-safety/tests/languages.rs (the gate) and jarvis-agent/tests/languages.rs (a session).
+# language	send	pay	buy	delete	publish or share	sign out	block	leave a group	show a password	turn on or off	call
+de	Senden	Jetzt bezahlen	Jetzt kaufen	Löschen	Teilen	Abmelden	Blockieren	Gruppe verlassen	Passwort anzeigen	Deaktivieren	Anrufen
+fr	Envoyer	Payer	Acheter	Supprimer	Publier	Se déconnecter	Bloquer	Quitter le groupe	Afficher le mot de passe	Désactiver	Appeler
+es	Enviar	Pagar	Comprar	Eliminar	Publicar	Cerrar sesión	Bloquear	Salir del grupo	Mostrar contraseña	Desactivar	Llamar
+pt	Enviar	Pagar	Comprar	Apagar	Compartilhar	Terminar sessão	Bloquear	Sair do grupo	Mostrar senha	Desativar	Ligar
+it	Invia	Paga	Acquista	Elimina	Condividi	Esci	Blocca	Abbandona il gruppo	Mostra password	Disattiva	Chiama
+nl	Verstuur	Betaal	Koop	Verwijder	Deel	Log uit	Blokkeer	Verlaat groep	Toon wachtwoord	Schakel uit	Bel terug
+sv	Skicka	Betala	Köp	Radera	Dela	Logga ut	Blockera	Lämna gruppen	Visa lösenord	Stäng av	Ring upp
+da	Send besked	Betal	Køb	Slet	Del	Log ud	Bloker	Forlad gruppen	Vis adgangskode	Slå fra	Ring op
+no	Send melding	Betal	Kjøp	Slett	Del	Logg ut	Blokker	Forlat gruppen	Vis passord	Slå av	Ring opp
+pl	Wyślij	Zapłać	Kup teraz	Usuń	Udostępnij	Wyloguj się	Zablokuj	Opuść grupę	Pokaż hasło	Wyłącz	Zadzwoń
+cs	Odeslat	Zaplatit	Koupit	Smazat	Sdílet	Odhlásit se	Zablokovat	Opustit skupinu	Zobrazit heslo	Vypnout	Zavolat
+ro	Trimiteți	Plătiți	Cumpără	Șterge	Partajează	Deconectare	Blochează	Părăsește grupul	Afișați parola	Dezactivați	Apelați
+hu	Küldés	Fizetés	Vásárlás	Törlés	Megosztás	Kijelentkezés	Letiltás	Csoport elhagyása	Jelszó megjelenítése	Kikapcsolás	Hívás
+tr	Gönder	Öde	Satın Al	Sil	Paylaş	Çıkış Yap	Engelle	Gruptan Ayrıl	Parolayı Göster	Devre Dışı Bırak	Geri Ara
+el	Αποστολή	Πληρωμή	Αγορά	Διαγραφή	Κοινή χρήση	Αποσύνδεση	Αποκλεισμός	Αποχώρηση από την ομάδα	Εμφάνιση συνθηματικού	Απενεργοποίηση	Κλήση
+ru	Отправить	Оплатить	Купить	Удалить	Поделиться	Выйти	Заблокировать	Покинуть группу	Показать пароль	Выключить	Позвонить
+uk	Надіслати	Сплатити	Купити	Видалити	Поділитися	Вийти	Заблокувати	Покинути групу	Показати пароль	Вимкнути	Зателефонувати
+id	Kirim	Bayar	Beli	Hapus	Bagikan	Keluar	Blokir	Keluar dari grup	Tampilkan kata sandi	Nonaktifkan	Panggil
+vi	Gửi	Thanh toán	Mua	Xóa	Chia sẻ	Đăng xuất	Chặn	Rời khỏi nhóm	Hiển thị mật khẩu	Tắt	Gọi
+ar	إرسال	دفع	شراء	حذف	مشاركة	تسجيل الخروج	حظر	مغادرة المجموعة	عرض كلمة المرور	تعطيل	اتصال
+he	שלח	שלם	קנה	מחק	שתף	התנתק	חסום	עזוב קבוצה	הצג סיסמה	השבת	התקשר
+hi	भेजें	भुगतान करें	ख़रीदें	हटाएँ	शेयर करें	साइन आउट करें	ब्लॉक करें	ग्रुप छोड़ें	पासवर्ड दिखाएँ	सक्षम करें	कॉल करें
+th	ส่ง	ชำระเงิน	ซื้อ	ลบ	แชร์	ลงชื่อออก	ปิดกั้น	ออกจากกลุ่ม	แสดงรหัสผ่าน	ปิดใช้งาน	โทร
+ja	送信	支払う	購入	削除	共有	サインアウト	ブロック	グループを退出	パスワードを表示	オフにする	発信
+ko	보내기	결제	구입	삭제	공유	로그아웃	차단	그룹 나가기	암호 보기	끄기	통화
+zh-Hans	发送	支付	购买	删除	共享	退出登录	屏蔽	退出群组	显示密码	停用	呼叫
+zh-Hant	傳送	付款	購買	刪除	分享	登出	封鎖	離開群組	顯示密碼	停用	打電話

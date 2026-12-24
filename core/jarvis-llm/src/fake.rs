@@ -99,7 +99,8 @@ pub(crate) struct Fake {
     memory: Vec<Token>,
     /// An evaluation was cut off: nothing may use the memory before it is put right.
     unknown: bool,
-    scores: Vec<f32>,
+    /// The scores after the last evaluation, one for each token.
+    pub scores: Vec<f32>,
     /// Tokens evaluated, over all calls.
     pub evaluated: usize,
     /// The sizes of all evaluations.
@@ -110,6 +111,8 @@ pub(crate) struct Fake {
     pub saves: usize,
     /// Whether putting a state back works.
     pub restores: bool,
+    /// Whether saving one works.
+    pub saving: bool,
 }
 
 /// Room for one evaluation; small, so prompts take several.
@@ -131,6 +134,7 @@ impl Fake {
             fail_at: None,
             saves: 0,
             restores: true,
+            saving: true,
         }
     }
 
@@ -232,6 +236,11 @@ impl Backend for Fake {
 
     fn save(&mut self) -> Result<Vec<Token>, LlmError> {
         assert!(!self.unknown);
+        if !self.saving {
+            return Err(LlmError::Failed {
+                reason: "no room for a state".to_owned(),
+            });
+        }
         self.saves += 1;
         Ok(self.memory.clone())
     }
@@ -258,6 +267,7 @@ impl Backend for Fake {
         Ok(OneOf {
             words: text.split('|').map(|w| w.as_bytes().to_vec()).collect(),
             said: Vec::new(),
+            checked: 0,
         })
     }
 }
@@ -267,6 +277,8 @@ impl Backend for Fake {
 pub(crate) struct OneOf {
     words: Vec<Vec<u8>>,
     said: Vec<u8>,
+    /// How many candidates it has looked at.
+    pub checked: usize,
 }
 
 impl OneOf {
@@ -280,6 +292,7 @@ impl OneOf {
 
 impl Grammar for OneOf {
     fn filter(&mut self, candidates: &mut [Candidate]) -> Result<(), LlmError> {
+        self.checked += candidates.len();
         for c in candidates {
             let next = u8::try_from(c.token).ok();
             // `None` on the left: the word is complete, the turn may end.
