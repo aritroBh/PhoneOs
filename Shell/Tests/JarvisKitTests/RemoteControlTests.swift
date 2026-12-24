@@ -106,7 +106,9 @@ struct RemoteControlTests {
         try await Task.sleep(for: .milliseconds(50))
         let mark = paired.messages.count
         try paired.send(.startTask(text: "Turn off Wi-Fi"))
-        _ = try await paired.waitForMessage(after: mark, where: isFinished)
+        // The three lock polls take 6 s by themselves, and in the whole suite the main actor is
+        // shared with hundreds of tests: the usual limit of 10 s was missed there by chance.
+        _ = try await paired.waitForMessage(after: mark, timeout: .seconds(40), where: isFinished)
         var texts: [String] = []
         var sawProgress = false
         for m in paired.messages.dropFirst(mark) {
