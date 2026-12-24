@@ -1,0 +1,121 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: With the App Switcher (swipe up from the bottom edge and hold) up over Settings: what holds SpringBoard's tree?
+capture 12 (app-switcher): the raw tree of com.apple.springboard by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 12: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 109, XCUITest snapshot 107 ms
+types without a core role: Other×87
+note: probe round 3 p12a-surfaces, capture 12: app-switcher
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.7, 15.0}, {92.7, 34.7}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.3, 14.7}, {93.3, 35.3}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) id=jindo-container-view:1 {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{162.7, 10}, {114.7, 52}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+                Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+        Other(Other) {{221.7, 28}, {9, 9}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+  Window id=SBSwitcherWindow:Main {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            ScrollView {{0, 0}, {440.0, 956}}
+            Other(Other) id=AppSwitcherContentView {{0, 0}, {440, 956}}
+              Other(Other) {{337.1, 134.6}, {307.2, 667.4}}
+                Other(Other) {{337.1, 134.6}, {307.2, 667.4}}
+                  Other(Other) {{337.1, 134.6}, {307.2, 667.4}}
+                    Other(Other) {{337.1, 90.6}, {307.2, 44.2}}
+                      Other(Other) {{361.0, 98.9}, {27.9, 27.9}}
+                        Image {{361.0, 98.9}, {27.9, 27.9}}
+                        Other(Other) {{361.0, 98.9}, {27.9, 27.9}}
+              Other(Other) {{102.3, 139.6}, {302.6, 657.6}}
+                Other(Other) {{102.3, 139.6}, {302.6, 657.6}}
+                  Other(Other) {{102.3, 139.6}, {302.6, 657.6}}
+                    Other(Other) {{102.3, 96.2}, {302.6, 43.6}}
+                      Other(Other) {{125.9, 104.4}, {27.5, 27.5}}
+                        Image {{125.9, 104.4}, {27.5, 27.5}}
+                        Other(Other) {{125.9, 104.4}, {27.5, 27.5}}
+                      StaticText "Jarvis" {{161.3, 108.0}, {47.2, 20.0}}
+              Other(Other) {{23.6, 144.5}, {298.1, 647.7}}
+                Other(Other) {{23.6, 144.5}, {298.1, 647.7}}
+                  Other(Other) {{23.6, 144.5}, {298.1, 647.7}}
+                    Other(Other) {{23.6, 101.8}, {298.1, 42.9}}
+                      Other(Other) {{46.8, 109.9}, {27.1, 27.1}}
+                        Image {{46.8, 109.9}, {27.1, 27.1}}
+                        Other(Other) {{46.8, 109.9}, {27.1, 27.1}}
+              Other(Other) {{-1.1, 149.4}, {293.6, 637.8}}
+                Other(Other) {{-1.1, 149.4}, {293.6, 637.8}}
+                  Other(Other) {{-1.1, 149.4}, {293.6, 637.8}}
+                    Other(Other) {{-1.1, 107.4}, {293.6, 42.3}}
+                      Other(Other) {{21.8, 115.3}, {26.7, 26.7}}
+                        Image {{21.8, 115.3}, {26.7, 26.7}}
+                        Other(Other) {{21.8, 115.3}, {26.7, 26.7}}
+              Other(Other) {{-7.5, 154.4}, {289.0, 627.9}}
+                Other(Other) {{-7.5, 154.4}, {289.0, 627.9}}
+                  Other(Other) {{-7.5, 154.4}, {289.0, 627.9}}
+              Other(Other) {{-100, -100}, {10, 10}} [hidden]
+              Other(Other) "Reminders" id=card:com.apple.reminders:sceneID:com.apple.reminders-E7FF55F4-97A5-40F5-8B63-6E60F9C4D638 {{-7.5, 154.4}, {289.0, 627.9}}
+              Other(Other) "Contacts" id=card:com.apple.MobileAddressBook:sceneID:com.apple.MobileAddressBook-A87AF1B2-8826-4FE8-A43F-919E7776F3DF {{-1.1, 149.4}, {293.6, 637.8}}
+              Other(Other) "Safari" id=card:com.apple.mobilesafari:sceneID:com.apple.mobilesafari-0D570215-431C-4A39-9080-FDE123BDF524 {{23.6, 144.5}, {298.1, 647.7}}
+              Other(Other) "Jarvis" value="Active" id=card:dev.jarvis.app:sceneID:dev.jarvis.app-default {{102.3, 139.6}, {302.6, 657.6}}
+              Other(Other) "Settings" value="Active" id=card:com.apple.Preferences:sceneID:com.apple.Preferences-default {{337.1, 134.6}, {307.2, 667.4}}
+            Other(Other) id=handoff-banner {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{518, 42.0}, {284, 110.0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {0, 0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}

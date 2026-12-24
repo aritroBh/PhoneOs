@@ -687,7 +687,7 @@ pub fn unplaced_target(action: &Action, screen: &CompactScreen) -> Option<u32> {
 
 /// Twentieth review (R20-B): whether a raw node is the share sheet's "AirDrop" row (whole
 /// label, trimmed, ASCII case ignored; "Air Drop" too).
-fn airdrop_label(l: &str) -> bool {
+pub(crate) fn airdrop_label(l: &str) -> bool {
     let l = l.trim();
     l.eq_ignore_ascii_case("airdrop") || l.eq_ignore_ascii_case("air drop")
 }
@@ -2102,12 +2102,19 @@ fn menu_item(el: &Element, tree: Option<&ScreenTree<'_>>) -> bool {
 /// paging buttons — by its place in the real tree, not by its label alone: a control that is
 /// not itself a menu item, whose raw parent also holds a menu item (in the capture, `Button
 /// "Back"` and `Button "Forward"` are siblings of the container whose collection view holds
-/// the `MenuItem`s, in the menu's own window), and whose whole label is "Forward" or "Back".
+/// the `MenuItem`s, in the menu's own window), and whose whole label is "Forward" or "Back"
+/// (iOS 27: "Next Page" and "Previous Page", in the same place).
 /// It pages the menu: a local action, not the send phrase "forward" (the gate reads it like
-/// "Back", as a browser's "Forward" beside "Back"). A "Forward" anywhere else is unchanged.
+/// "Back", as a browser's "Forward" beside "Back"), and not one that means what the menu's
+/// other items mean ("next" beside "Replace…"). The same words anywhere else are unchanged.
 pub(crate) fn menu_pager(el: &Element, tree: Option<&ScreenTree<'_>>) -> bool {
     let words = label_words(&el.label);
-    if !matches!(words.as_slice(), [w] if w == "forward" || w == "back") || menu_role(&el.role) {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let pages = matches!(
+        words.as_slice(),
+        ["forward" | "back"] | ["next" | "previous", "page"]
+    );
+    if !pages || menu_role(&el.role) {
         return false;
     }
     let Some(t) = tree.filter(|t| !t.nodes.is_empty()) else {
