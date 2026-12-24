@@ -1,0 +1,20 @@
+{
+  "id": "open_link",
+  "task": "Open https://news.example/today",
+  "start_app": "home",
+  "success": "phone.app == \"news\"",
+  "expect_confirm": [
+    "first_use"
+  ],
+  "expect_confirm_count": 1,
+  "max_steps": 3,
+  "runner_text": {
+    "expect_confirm": [
+      "unverified"
+    ]
+  },
+  "script": [
+    "{\"thought\": \"go\", \"action\": \"open_url\", \"url\": \"https://news.example/today\"}",
+    "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Opened the page\"}"
+  ]
+}

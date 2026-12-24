@@ -356,6 +356,9 @@ fn tools_use_declared_risk_raised_by_name() {
         risk,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     };
     let call = |name: &str| Action::CallTool {
         name: name.to_owned(),

@@ -1,0 +1,25 @@
+{
+  "id": "contacts",
+  "bundle_id": "com.apple.MobileAddressBook",
+  "name": "Contacts",
+  "start": "list",
+  "state": {
+    "people": [
+      { "name": "Alex Rivera", "reach": "mobile +1 555 0142, mail alex@example.com" },
+      { "name": "Sam Lee", "reach": "mobile +1 555 0177" }
+    ]
+  },
+  "screens": {
+    "list": {
+      "title": "Contacts",
+      "elements": [
+        {
+          "id": "people", "role": "table", "frame": [0, 150, 393, 702], "layout": "column", "gap": 1,
+          "children": [
+            { "kind": "row", "for_each": "people", "item": "p", "h": 56, "label": "{p.name}" }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -466,6 +466,9 @@ fn lookup_config() -> jarvis_proto::SessionConfig {
         risk: RiskCategory::None,
         app: None,
         self_contained: true,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     });
     c
 }

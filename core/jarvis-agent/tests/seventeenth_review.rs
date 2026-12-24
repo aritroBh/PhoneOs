@@ -559,6 +559,9 @@ fn probe17_one_tool_reaching_many_places_is_one_context() {
         risk: jarvis_proto::RiskCategory::None,
         app: None,
         self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
     });
     let mut n = 0;
     let r = run(

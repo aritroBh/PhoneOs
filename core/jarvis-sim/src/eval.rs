@@ -111,6 +111,8 @@ pub struct TaskPolicy {
     pub approved_apps: Vec<String>,
     /// Overrides the limit on waiting for an unlock (simulated milliseconds).
     pub max_locked_wait_ms: Option<u64>,
+    /// Categories refused outright, added to the policy's own.
+    pub deny_categories: Vec<RiskCategory>,
 }
 
 /// What a task expects instead when it runs in runner-text mode (`--mode runner-text`).
@@ -159,6 +161,9 @@ pub struct TaskDef {
     /// Policy changes for this task.
     #[serde(default)]
     pub policy: TaskPolicy,
+    /// Tool groups that are on (`["clock", "calendar"]`, see [`crate::tools`]).
+    #[serde(default)]
+    pub tools: Vec<String>,
     /// The final status the session must reach (one, or a list of acceptable ones).
     #[serde(default)]
     pub expect_status: StatusSpec,
@@ -329,6 +334,10 @@ pub fn run_one(
     if let Some(ms) = task.policy.max_locked_wait_ms {
         setup.max_locked_wait_ms = Some(ms);
     }
+    setup
+        .deny_categories
+        .extend(task.policy.deny_categories.iter().copied());
+    setup.tools.extend(task.tools.iter().cloned());
     let mut reasons = Vec::new();
     let mut memory = MemoryStore::new();
     if task.learn_first {

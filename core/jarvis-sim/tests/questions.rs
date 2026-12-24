@@ -32,6 +32,10 @@
 //! web content in News (Jarvis cannot tell its parts apart), and to News, which can tell
 //! when Jarvis waits, looks or acts`. Its sources are unchanged.
 //!
+//! Native tools and the first use of links and tools: the 36 scenarios above ask the same 164
+//! questions, byte for byte (none of them opens a link or calls a tool). Eight scenarios were
+//! added (`tool_*`, `open_link`) with 33 lines, 15 structured and 18 runner-text: 197 in all.
+//!
 //! `JARVIS_BLESS_QUESTIONS=1` rewrites the snapshot; never do that to make this pass: a
 //! changed question is a behaviour change to review.
 
