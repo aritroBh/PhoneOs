@@ -355,7 +355,7 @@ struct ControllerView: View {
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityIdentifier("controller.noStart")
             }
-            if state.isBusy {
+            if state.hasTask {
                 Button {
                     error = model.controllerStop()
                 } label: {

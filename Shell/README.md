@@ -536,7 +536,10 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   row in Control. Also: the run view (what Jarvis sees, step timeline, Stop, "Using skill"),
   confirmation and question sheets (`HumanPromptBroker`; the confirmation sheet shows the
   approval preview above the question), Away mode (explanation, then a black
-  full-screen cover; leave by a 2 s touch and hold; `UIKitAwayDisplay` is the thin adapter),
+  full-screen cover; leave by a 2 s touch and hold; `UIKitAwayDisplay` is the thin adapter).
+  The two run views and the Away screen are one cover (`RunCovers`, `runCover`): iOS brings up no
+  second one while the first leaves. It drops one that is asked for while a sheet, a question or
+  a picker is up; `runCover` asks for it again once nothing is. Also the
   App Intent `AskJarvisIntent` + `JarvisShortcuts`. Tokens in
   `App/Jarvis/Design/Theme.swift`, icons in `JarvisIcon`. Launch arguments:
   `-jarvis-playground` (Playground fixture tab + demo backend: `DemoPhone` and a scripted
@@ -544,6 +547,9 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-damaged-skills` / `-jarvis-seed-ambiguous-skills` (write `SkillSeeds.damaged`
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
+  `-jarvis-workflow-when <moment>` (playground, with a seeded workflow: it starts by itself a second
+  after a task ended, Away mode came on, a field was filled in or a "Delete?" question opened, as a
+  schedule may at any time),
   `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process),
   `-jarvis-seed-connections` (playground: Connections as after some use,
   `NativeToolsDemo.connections`), `-jarvis-real-connections` (playground: the native tools reach
@@ -570,10 +576,12 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   so a stale notify state cannot hold a run in its unlock wait. Every change of the readings
   goes into the notes and `lockSignalHistory` (every reading with
   `noteLockSignalsEveryObservation`, on in the lock test). After every command the runner
-  reads the notify state again (cheap, no snapshot): a command that "succeeded" while the
-  phone locked under it is reported as `RunnerFailure.deviceLocked`
-  (`RunnerResult.checkedAfterCommand`), so the core does not trust it and looks again after
-  the unlock; live runs wrap `LoopCtrlRunner` in `LockCheckingRunner` for the same check over
+  reads the notify state again (cheap, no snapshot): a command that failed on a phone that is
+  locked now is reported as `RunnerFailure.deviceLocked` (`RunnerResult.checkedAfterCommand`),
+  so the core waits for the unlock and decides again. One that was carried out stays carried
+  out (until 2026-12-24 it was reported as refused too, and was sent a second time after the
+  unlock): the look after it meets the lock, and the model is told that the result could not
+  be checked. Live runs wrap `LoopCtrlRunner` in `LockCheckingRunner` for the same check over
   `device_info`, which also reads the lock state *before* each command (not waits): model
   inference sits between the observation and the command, so when the phone locked meanwhile
   the command is not sent and the result is the runner's locked refusal
