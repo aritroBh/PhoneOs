@@ -566,3 +566,28 @@ fn an_app_named_like_the_unidentified_app_is_shown_by_bundle_id() {
         "{fq:#?}"
     );
 }
+
+/// The empty screen of such an app told a model nothing, and it asked the owner five times what
+/// the app is called. It is told what it can do; on any other screen the note is not there.
+#[test]
+fn the_model_is_told_to_leave_an_app_it_cannot_read() {
+    let first_prompt = |s: Screen| {
+        let done = Script::model(&[r#"{"action":"done","summary":"ok"}"#]);
+        let r = run(
+            config(),
+            "Which locker is my parcel in?",
+            MemoryStore::new(),
+            Phone::still(s),
+            done,
+        );
+        r.requests[0].user.clone()
+    };
+    let note = "Note: Jarvis cannot read or use this app.";
+    let there = first_prompt(unidentified());
+    assert!(
+        there.contains(note) && there.contains("press_home"),
+        "{there}"
+    );
+    let home = first_prompt(home());
+    assert!(!home.contains(note), "{home}");
+}

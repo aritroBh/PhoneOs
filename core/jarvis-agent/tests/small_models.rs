@@ -907,3 +907,33 @@ fn a_step_back_says_what_changed_there() {
         "{u}"
     );
 }
+
+/// A model that did not find the answer gave the owner's question back as the summary of `done`,
+/// which was reported as a success. It is told once; an answer ends the task, and so does the
+/// same summary given again.
+#[test]
+fn the_question_itself_is_no_answer() {
+    let ends = |replies: &[&str]| {
+        run(
+            config(),
+            "Jonas wrote something, what does he want?",
+            MemoryStore::new(),
+            Phone::still(settings_screen()),
+            Script::model(replies),
+        )
+    };
+    let done = |s: &str| format!(r#"{{"thought":"x","action":"done","summary":"{s}"}}"#);
+    let echo = done("Jonas wrote something. What does he want?");
+    let answer = done("He wants to borrow the drill");
+    let r = ends(&[&echo, &answer]);
+    assert!(
+        r.last_user()
+            .contains("not done: this is the owner's question, not its answer"),
+        "{}",
+        r.last_user()
+    );
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
+    assert_eq!(r.outcome.summary, "He wants to borrow the drill");
+    assert_eq!(ends(&[&answer]).infers(), 1);
+    assert_eq!(ends(&[&echo, &echo]).infers(), 2);
+}

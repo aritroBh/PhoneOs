@@ -63,8 +63,8 @@ const PHONE_KNOWLEDGE: &str = "How an iPhone works:\n\
     numbers and addresses, Photos pictures (search finds what is on them), Settings everything \
     about the phone itself, Safari websites.\n\
     - Not in one app? Look in another of its kind (a second chat app).\n\
-    - To delete or change a row of a list, swipe it left or long_press it. An open note is a text \
-    field: type into it.\n";
+    - To delete or change a row of a list, swipe it left; if nothing shows, long_press it. An \
+    open note is a text field: type into it.\n";
 
 /// The fixed system prompt, the same at every step of a task: a model evaluates it once.
 ///
@@ -93,16 +93,16 @@ pub fn system_prompt(vision: bool) -> String {
          - If a listed tool can do the task, call_tool is better than tapping.\n\
          - type taps the field first and adds to what it holds. submit:true presses Return; in a message field Return \
          does not send: tap the Send button.\n\
-         - Text you type that is not in the owner's request is shown to them first, so prefer their own words.\n\
+         - Text that is not in the owner's request is shown to them first: prefer their own words.\n\
          - Each step says what changed on screen. Do not redo a step that worked.\n\
          - \"… more below\" means the list continues: scroll before deciding something is missing.\n\
-         - A line ending \"(under the tab bar: scroll)\" or \"(covered)\" is hidden: scroll to bring it clear before tapping it, or the tap is refused.\n\
+         - A line ending \"(under the tab bar: scroll)\" or \"(covered)\" is hidden: scroll to bring it clear before tapping it.\n\
          - For saved personal data type {{{{profile.KEY}}}} with a key from Profile keys; never invent it.\n\
          - Never guess passwords or codes. For Face ID, passcode, CAPTCHA or a missing detail use ask_user.\n\
          {}\
          - A question is answered with done: as soon as the screen shows the answer, put it in \
          summary. A line needs no tap to be read.\n\
-         - Do no more than the task says: one, not all.\n\
+         - Do the whole task and nothing beyond it: send what you typed; delete one, not all.\n\
          - When the task is finished, or the screen shows it is already so, use done; if it \
          cannot be done use fail.\n",
         if vision { VISION_RULES } else { "" }
@@ -333,6 +333,10 @@ const TOOL_DATA: &str = "data from";
 /// run does not drive it (its screen is not shown).
 pub(crate) const OWN_APP_STUB: &str =
     "Jarvis's own app is in front; its screen is not shown. Open the app the task needs (open_app or open_url) or press_home.";
+/// The note on an app the runner cannot identify: its screen is empty, and a model asked the
+/// owner five times what the app is called.
+pub(crate) const UNREADABLE_APP_NOTE: &str =
+    "Jarvis cannot read or use this app. Do not ask about it: press_home and look in another app.";
 /// Sixteenth review: an action inside Jarvis's own app when the run does not drive it.
 pub(crate) const RESULT_OWN_APP: &str =
     "not done: Jarvis does not operate its own app; open the app the task needs (open_app or open_url) or press_home";
@@ -406,6 +410,9 @@ pub(crate) const RESULT_RETURN_LOCKED: &str =
 /// focused.
 pub(crate) const RESULT_NO_FOCUSED_FIELD: &str =
     "no field is focused; tap a field first (or give the field's element number)";
+/// History result: `done` with the owner's question as its summary.
+pub(crate) const RESULT_NO_ANSWER: &str =
+    "not done: this is the owner's question, not its answer; find the answer on the phone, or use fail";
 /// History result: the field already holds exactly the text to type.
 pub(crate) const RESULT_ALREADY_TYPED: &str =
     "not done: the field already holds exactly this text; go on with the result you need or the button that sends or saves it";

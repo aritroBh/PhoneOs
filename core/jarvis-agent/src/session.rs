@@ -448,6 +448,17 @@ fn settles(pending: &Pending) -> bool {
         )
 }
 
+/// Whether `summary` only says the question `task` asks once more.
+fn is_echo(task: &str, summary: &str) -> bool {
+    let words = |t: &str| -> Vec<String> {
+        t.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    task.trim_end().ends_with('?') && words(task) == words(summary)
+}
+
 /// The number of the field a `type` or `clear` names.
 fn typed_into(action: &Action) -> Option<u32> {
     match action {
@@ -592,6 +603,8 @@ pub struct Session {
     /// The screens the model has read, the last one of each place (`Settings > Wi-Fi`): a step
     /// that leads back to one says what is different there ([`describe_return`]).
     read: BTreeMap<String, Arc<CompactScreen>>,
+    /// The model was told that the question it gave back as its summary is no answer.
+    echo_told: bool,
     stuck_hinted: bool,
     vision_hash: Option<u64>,
     last_request_vision: bool,
@@ -851,6 +864,7 @@ impl Session {
             repeats: BTreeMap::new(),
             left: BTreeMap::new(),
             read: BTreeMap::new(),
+            echo_told: false,
             stuck_hinted: false,
             vision_hash: None,
             last_request_vision: false,
@@ -3500,6 +3514,8 @@ impl Session {
         }
         if self.own_hidden {
             notes.push(prompt::OWN_APP_STUB.to_owned());
+        } else if jarvis_safety::is_unidentified_app(&cur.safe.app_bundle_id) {
+            notes.push(prompt::UNREADABLE_APP_NOTE.to_owned());
         } else if let Some(did) = self.left.get(&cur.hash) {
             notes.push(prompt::back_note(did));
         }
@@ -3579,6 +3595,19 @@ impl Session {
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
         match &action {
+            // The question again is no answer: said once, then taken as it is.
+            Action::Done { summary } if !self.echo_told && is_echo(&self.task.text, summary) => {
+                self.echo_told = true;
+                let described = describe(&action, &self.current.safe);
+                self.history.push(
+                    described,
+                    prompt::RESULT_NO_ANSWER,
+                    source == Source::Replay,
+                );
+                self.budget.record_failure();
+                self.log_step(&action, false);
+                return self.decide(now);
+            }
             Action::Done { summary } => {
                 let s = if summary.trim().is_empty() {
                     "Done."
