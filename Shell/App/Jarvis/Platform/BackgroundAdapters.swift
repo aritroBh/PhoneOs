@@ -230,6 +230,10 @@ final class SystemRunActivity: RunActivityPort, @unchecked Sendable {
     /// as for ours.
     private let lock = NSLock()
     private var current: Activity<JarvisActivityAttributes>?
+    private let time: SystemBackgroundTime
+
+    @MainActor
+    init() { time = SystemBackgroundTime() }
 
     /// How many iOS shows now, without those that have ended (QA).
     static var up: Int {
@@ -244,15 +248,27 @@ final class SystemRunActivity: RunActivityPort, @unchecked Sendable {
     }
 
     /// Throws when the owner has them off for Jarvis in Settings, and from the background.
-    func start(run: String, _ state: RunActivityState, staleAfter: Duration) async throws {
+    func start(run: String, since: Date, _ state: RunActivityState, staleAfter: Duration) async throws {
         let activity = try Activity.request(
-            attributes: JarvisActivityAttributes(run: run), content: Self.content(state, staleAfter: staleAfter), pushType: nil
+            attributes: JarvisActivityAttributes(run: run, startedAt: since),
+            content: Self.content(state, staleAfter: staleAfter), pushType: nil
         )
         lock.withLock { current = activity }
     }
 
     func update(_ state: RunActivityState, staleAfter: Duration) async {
-        await lock.withLock { current }?.update(Self.content(state, staleAfter: staleAfter))
+        let activity = lock.withLock { current }
+        await holdingTime { await activity?.update(Self.content(state, staleAfter: staleAfter)) }
+    }
+
+    /// iOS drops, without an error, what an app says about its activity that runs behind others
+    /// "only playing background media". While Jarvis holds a background task, that is not its
+    /// only reason to run. Nobody is known to have tried whether this lets the update through:
+    /// it costs nothing, and the activity stays true without it (`staleAfter`).
+    private func holdingTime(_ tell: () async -> Void) async {
+        let id = await time.begin(expired: {})
+        await tell()
+        if let id { await time.end(id) }
     }
 
     func end(_ state: RunActivityState, dismissAfter: Duration) async {
@@ -263,7 +279,7 @@ final class SystemRunActivity: RunActivityPort, @unchecked Sendable {
         let policy: ActivityUIDismissalPolicy = dismissAfter > .zero
             ? .after(Date(timeIntervalSinceNow: TimeInterval(dismissAfter.components.seconds)))
             : .immediate
-        await activity?.end(Self.content(state, staleAfter: nil), dismissalPolicy: policy)
+        await holdingTime { await activity?.end(Self.content(state, staleAfter: nil), dismissalPolicy: policy) }
     }
 
     private static func content(_ state: RunActivityState,
