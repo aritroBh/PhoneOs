@@ -403,7 +403,9 @@ public final class JarvisCoordinator: Sendable {
                     finishModel = prepared.finish
                 }
                 // Best effort, never awaited: the server evaluates the fixed prompt prefix meanwhile.
-                if let system = try? systemPrompt() { startPromptWarmUp(for: baseModel, system: system) }
+                if let system = try? systemPrompt(vision: baseModel.capabilities.supportsVision) {
+                    startPromptWarmUp(for: baseModel, system: system)
+                }
                 switch settings.runnerKind {
                 case .textRunner:
                     guard let runnerURL = try? ModelBackendFactory.validURL(settings.runnerBaseURL) else {
@@ -532,6 +534,14 @@ public final class JarvisCoordinator: Sendable {
         ledger.close(TaskRecord(task: task, result: result, apps: apps, skill: skill, origin: origin))
         noteMemory(result.memory)
         return .finished(task, result)
+    }
+}
+
+extension JarvisCoordinator {
+    /// An empty Live view for a run started here (`framesEnabled`: the driver keeps
+    /// real-screen frames for it). Like the model, it shows nothing of Jarvis's own screen.
+    public func makeLiveView(framesEnabled: Bool = false) -> LiveViewModel {
+        LiveViewModel(framesEnabled: framesEnabled, ownApps: agentBundleIds)
     }
 }
 

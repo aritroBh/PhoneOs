@@ -433,7 +433,9 @@ final class AppModel: ObservableObject {
             try? FileManager.default.removeItem(at: directory)
             // The paired devices live in the Keychain, not in the folder.
             if !launch.playground {
-                try? KeychainSecretStore().delete(RemoteControlService.secretKey)
+                for key in [RemoteControlService.secretKey, RemoteControlService.portKey] {
+                    try? KeychainSecretStore().delete(key)
+                }
                 try? KeychainSecretStore(service: Self.controllerKeychainService).delete(RemoteControllerModel.secretKey)
                 try? KeychainSecretStore(service: KeychainService.runner).delete(ProvisionedRunnerKeySource.secretKey)
             }
@@ -683,8 +685,11 @@ final class AppModel: ObservableObject {
     }
 
     /// "Run again" on the result: the same words under the same skill.
+    ///
+    /// The screen of the run before stays until this one begins. When it does not, that screen
+    /// goes: the reason is on Ask, behind it (`startSetup` does the same after the look).
     func runAgain(_ text: String, skill: SkillContext?) {
-        startRun(text, skill: skill)
+        if startRun(text, skill: skill) == nil { dismissRun() }
     }
 
     /// Runs `text` and returns the summary (Ask Jarvis intent). A workflow or a skill is
@@ -793,12 +798,19 @@ final class AppModel: ObservableObject {
     func dismissRun() {
         guard center.session == nil else { return }
         showingRun = false
-        run.reset()
+        resetRun()
         coordinator.viewerFrames.removeAll()
     }
 
     /// The Live view's real-screen frames (memory only).
     var viewerFrames: ViewerFrameStore { coordinator.viewerFrames }
+
+    /// The run view starts over: `run`, and an empty Live view, here and for the devices that
+    /// may watch. Nothing of the run before stays with remote control.
+    private func resetRun(to run: LiveRun = LiveRun(), framesEnabled: Bool = false) {
+        self.run.reset(to: run, viewer: coordinator.makeLiveView(framesEnabled: framesEnabled))
+        remote.resetLiveView(to: self.run.viewer)
+    }
 
     /// One event of the run, for the run view and its Live view (one FFI call; while remote
     /// control is on the same call streams it to paired devices that may watch the screen
@@ -853,9 +865,9 @@ final class AppModel: ObservableObject {
             if awayPhase != .off { exitAway() }
             lastTask = session.text
             lastSkill = session.skill
-            run.reset(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
-                                  heardByVoice: session.origin.isVoice),
-                      framesEnabled: settings.liveViewScreenshots)
+            resetRun(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
+                                 heardByVoice: session.origin.isVoice),
+                     framesEnabled: settings.liveViewScreenshots)
             if session.origin.workflow == nil { showingRun = true }
         case .session(_, let runEvent):
             // A lock abandoned the pending question or confirmation: the broker withdrew that
@@ -880,7 +892,7 @@ final class AppModel: ObservableObject {
             }
         case .workflowStarted:
             if awayPhase != .off { exitAway() }
-            run.reset()
+            resetRun()
             showingWorkflowRun = true
         case .workflowFinished:
             refreshWorkflows()
@@ -1124,10 +1136,14 @@ final class AppModel: ObservableObject {
         WorkflowLibrary.minutesUntilNextRun(of: workflow, at: LocalTime(date: now))
     }
 
+    /// Leaves the finished workflow's view; as with a task, the Live view goes with it.
     func dismissWorkflowRun() {
         guard !workflowRunner.isRunning else { return }
         showingWorkflowRun = false
-        run.set(LiveRun())
+        // A task that began meanwhile keeps its own view.
+        guard center.session == nil else { return }
+        resetRun()
+        coordinator.viewerFrames.removeAll()
     }
 
     // MARK: - Remote control
@@ -1282,7 +1298,10 @@ final class AppModel: ObservableObject {
 
     func controllerStart(_ text: String) -> String? { controllerAction { try controller.startTask(text) } }
     func controllerStop() -> String? { controllerAction { try controller.stop() } }
-    func controllerAnswer(approved: Bool) -> String? { controllerAction { try controller.answer(approved: approved) } }
+    /// Answers the question `requestId`, the one the owner saw when they tapped.
+    func controllerAnswer(approved: Bool, to requestId: UInt64) -> String? {
+        controllerAction { try controller.answer(approved: approved, to: requestId) }
+    }
     func controllerWatch(_ on: Bool) -> String? {
         controllerAction {
             if on {
@@ -1296,6 +1315,24 @@ final class AppModel: ObservableObject {
     func controllerReconnect() {
         controller.reconnect()
         mirrorController()
+    }
+
+    /// Connects to the paired phone at the address the owner typed.
+    func controllerReconnect(host: String, port: String) -> String? {
+        switch RemotePhoneAddress.parse(host: host, port: port) {
+        case .success(let address):
+            controller.reconnect(at: address)
+            mirrorController()
+            return nil
+        case .failure(let problem):
+            return problem.description
+        }
+    }
+
+    /// The text of a task that did not reach the other phone, for the composer.
+    func controllerTakeReturnedTask() -> String? {
+        defer { mirrorController() }
+        return controller.takeReturnedTask()
     }
 
     func controllerDisconnect() {
@@ -1645,7 +1682,7 @@ final class AppModel: ObservableObject {
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)
-        case .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .failing: .unreachable(readiness.title)
+        case .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
         }
         update(\.runnerStatus, to: status)
     }

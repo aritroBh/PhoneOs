@@ -24,21 +24,22 @@ public final class InMemoryRemoteTransport: RemoteTransport {
     public init() {}
 
     public var isListening: Bool { state.withLock { $0.listening } }
-    /// How many times `start()` was called.
+    /// How many times `start(port:)` was called.
     public var startCount: Int { state.withLock { $0.starts } }
     /// Bytes delivered to the phone side and not yet reported consumed, over all connections.
     public var unconsumedBytes: Int { state.withLock { $0.unconsumed.values.reduce(0, +) } }
 
     // MARK: Phone side
 
-    public func start() -> AsyncStream<RemoteTransportEvent> {
+    /// There are no ports in one process: `port` is only reported back.
+    public func start(port: UInt16?) -> AsyncStream<RemoteTransportEvent> {
         let (stream, continuation) = AsyncStream.makeStream(of: RemoteTransportEvent.self)
         let previous = state.withLock { s -> AsyncStream<RemoteTransportEvent>.Continuation? in
             defer { s.events = continuation; s.listening = true; s.starts += 1 }
             return s.events
         }
         previous?.finish()
-        continuation.yield(.listening(detail: "in-process (no network)"))
+        continuation.yield(.listening(detail: "in-process (no network)", port: port))
         return stream
     }
 
@@ -97,7 +98,7 @@ public final class InMemoryRemoteTransport: RemoteTransport {
     }
 
     /// Test hook: the listener fails the way an `NWListener` can after the app was
-    /// suspended. `.failed(why)` is reported and new connections are refused until `start()`
+    /// suspended. `.failed(why)` is reported and new connections are refused until `start(port:)`
     /// is called again; open connections stay.
     public func failListener(_ why: String = "the listener failed") {
         let events = state.withLock { s -> AsyncStream<RemoteTransportEvent>.Continuation? in

@@ -510,7 +510,7 @@ fn model_requests() -> Vec<p::ModelRequest> {
     vec![
         p::ModelRequest::default(),
         p::ModelRequest {
-            system: jarvis_agent::system_prompt(),
+            system: jarvis_agent::system_prompt(false),
             user: "Task: …\n[1] Button \"OK\"".to_owned(),
             image: Some(image()),
             marks: vec![

@@ -88,14 +88,19 @@ first_jarvis="$(jarvis_pid)"
 [ -n "$first_jarvis" ] || die "the key was proved, but no Jarvis is running"
 xcrun simctl io "$udid" screenshot "$out/1-jarvis.png" >/dev/null 2>&1 || true
 
-# 2. The icon again: the runner's own screen comes to the front, nothing starts over.
+# 2. The icon again: the runner's own screen comes to the front, nothing starts over. It would
+# start Jarvis again after 8 seconds at most (RunnerHost.answerWait), so both are watched longer.
+fronts() { said | grep -c 'JarvisRunner: its screen is in front' || true; }
+before="$(fronts)"
 start_runner
-front() { [ "$(said | grep -c 'JarvisRunner: The runner is running' || true)" -ge 1 ]; }
-wait_for "the runner says that it runs" 30 front
-sleep 2 # the app's opening animation, for the picture only
-xcrun simctl io "$udid" screenshot "$out/2-runner-screen.png" >/dev/null 2>&1 || true
-[ "$(runner_pid)" = "$first_runner" ] || die "the second start replaced the runner"
-[ "$(jarvis_pid)" = "$first_jarvis" ] || die "the second start restarted Jarvis"
+in_front_again() { [ "$(fronts)" -gt "$before" ]; }
+wait_for "the runner's screen came to the front again" 60 in_front_again
+for ((second = 1; second <= 12; second++)); do
+  [ "$(runner_pid)" = "$first_runner" ] || die "the second start replaced the runner"
+  [ "$(jarvis_pid)" = "$first_jarvis" ] || die "the second start restarted Jarvis"
+  if [ "$second" -eq 3 ]; then xcrun simctl io "$udid" screenshot "$out/2-runner-screen.png" >/dev/null 2>&1 || true; fi
+  sleep 1
+done
 log "ok: a second start changed nothing"
 
 # 3. Closed and started again. A runner that could keep its key leaves Jarvis as it is; one that
@@ -113,6 +118,10 @@ fi
 
 said > "$out/runner-log.txt" || true
 cat "$out/runner-log.txt" >&2
+# On a Mac, XCTest writes every launch with its environment, and so the key, into the result of a
+# test run. Whether a runner on its own writes it into the system's log is only counted here.
+recorded="$(xcrun simctl spawn "$udid" log show --start "$started" --info --debug --style compact 2>/dev/null | grep -c JARVIS_RUNNER_KEY || true)"
+log "launches with the key in the system's log: $recorded"
 xcrun simctl terminate "$udid" "$runner" >/dev/null 2>&1 || true
 xcrun simctl terminate "$udid" "$jarvis" >/dev/null 2>&1 || true
 log "done; pictures and the runner's log are in $out"

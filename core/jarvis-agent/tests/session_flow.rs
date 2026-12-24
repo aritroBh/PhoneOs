@@ -10,6 +10,7 @@
 mod common;
 
 use common::*;
+use jarvis_agent::{action_gbnf_for, action_json_schema_for, Offer};
 use jarvis_memory::{FlowAction, FlowText, MemoryStore};
 use jarvis_proto::fixtures::{login_screen, settings_screen};
 use jarvis_proto::{
@@ -125,14 +126,17 @@ fn every_request_fits_and_carries_the_contract() {
     c.model.supports_grammar = true;
     let run = run_once(c);
     let r = &run.requests[0];
-    assert_eq!(
-        r.grammar.as_deref(),
-        Some(jarvis_agent::action_gbnf().as_str())
-    );
-    assert_eq!(
-        r.json_schema.as_deref(),
-        Some(jarvis_agent::action_json_schema().as_str())
-    );
+    // Was the grammar for any screen; now it names what is on this one and what this model
+    // can do.
+    let offer = Offer {
+        elements: u32::try_from(jarvis_observe::compact(&settings_screen()).elements.len())
+            .unwrap(),
+        tools: false,
+        vision: false,
+        picture: false,
+    };
+    assert_eq!(r.grammar, Some(action_gbnf_for(offer)));
+    assert_eq!(r.json_schema, Some(action_json_schema_for(offer)));
 }
 
 fn run_once(c: jarvis_proto::SessionConfig) -> Run {
@@ -316,8 +320,9 @@ fn parse_retry_exhaustion_fails_the_session() {
 }
 
 /// A reply cut off at the token cap (a rambling thought) is its own error: the model is
-/// asked once for a shorter reply, without using up a parse retry; a second cut-off in the
-/// same decision is an ordinary parse failure.
+/// asked for a shorter reply, the first time without using up a parse retry. A second cut-off
+/// in the same decision counts as a parse failure and says the same; before, it said
+/// "Reply with exactly one JSON object", which was not what had gone wrong.
 #[test]
 fn a_cut_off_reply_asks_once_for_a_shorter_one() {
     let long = format!("{{\"thought\":\"{}", "I think the user wants ".repeat(20));
@@ -337,10 +342,10 @@ fn a_cut_off_reply_asks_once_for_a_shorter_one() {
         run.requests[1].user
     );
     assert!(run.requests[1].user.contains("at most 12 words"));
-    assert!(run.requests[2]
+    assert!(run.requests[2].user.contains("was cut off"));
+    assert!(!run.requests[2]
         .user
         .contains("Your last reply could not be used"));
-    assert!(!run.requests[2].user.contains("much shorter"));
     // A short reply after the cut-off works as usual.
     let run2 = run_ok_after_cut(&long);
     assert_eq!(run2, OutcomeStatus::Success);
