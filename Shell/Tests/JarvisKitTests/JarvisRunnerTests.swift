@@ -318,7 +318,7 @@ private final class RawConnector: RunnerConnector {
 
 /// The reason with which `body` says that its command never left (`CommandNotSent`); `nil` when
 /// it ended in any other way.
-private func whyNotSent(_ body: () async throws -> Void) async -> JarvisRunnerError? {
+func whyNotSent(_ body: () async throws -> Void) async -> JarvisRunnerError? {
     do {
         try await body()
         return nil
