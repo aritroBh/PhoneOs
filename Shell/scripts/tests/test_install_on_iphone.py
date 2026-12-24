@@ -141,7 +141,7 @@ class WholeWay(Mac):
         self.run_script()
         self.assertEqual(self.code, 0, self.said)
         self.says("My iPhone, iOS 27.1", "Team " + TEAM + ", installed as dev.jarvis.a1b2c3d4e5", "The runner is running and has opened Jarvis.",
-                  "Signed until ", ME + " --refresh", ME + " --start")
+                  "Apps > Connections", "both volume buttons", "Signed until ", ME + " --refresh", ME + " --start")
         self.assertTrue(self.config().endswith("JARVIS_BUNDLE_ID = dev.jarvis.a1b2c3d4e5\nDEVELOPMENT_TEAM = " + TEAM + "\n"), self.config())
         self.assertNotIn("Somebody", self.config())
         derived = os.path.join(self.shell, "build", "iphone", "DerivedData")

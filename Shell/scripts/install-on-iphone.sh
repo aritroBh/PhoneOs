@@ -492,6 +492,7 @@ finish() {
   [ "$finished" -eq 0 ] || return 0
   finished=1
   step "Jarvis is on $device_name"
+  say "On the iPhone, in Jarvis: Apps > Connections must say \"Runner: Connected\". Leave JarvisRunner-Runner open in the background; holding both volume buttons stops it at any time."
   local ends=""
   [ ! -d "$app" ] || ends="$(read_mac expiry "$app" 2>/dev/null || true)"
   if [ -n "$ends" ]; then
