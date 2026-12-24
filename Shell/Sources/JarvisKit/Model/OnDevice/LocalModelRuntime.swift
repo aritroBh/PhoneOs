@@ -10,9 +10,11 @@ import Synchronization
 /// - **Checked, then opened.** A file is compared with its record right before it is opened,
 ///   and must still be the same file right after.
 /// - **Kept between tasks.** A loaded model stays for `idleRelease` after the last task, so
-///   that the next one starts at once. It goes earlier when the system is short of memory,
-///   another model was chosen, or Jarvis is behind another app with nothing to do, but never
-///   while a task uses it.
+///   that the next one starts at once, also when that task ended behind another app. It goes
+///   earlier when the system is short of memory or another model was chosen, but never while a
+///   task uses it.
+/// - **At full speed in front only.** The engine is told whether Jarvis is on the screen
+///   (`setInFront`); behind another app it rests in between.
 /// - **A stop reaches the model.** Cancelling the Swift task that waits for a reply (the
 ///   owner's Stop, the driver's deadline, a lock) returns at once and ends the reply that is
 ///   being written, and only that one.
@@ -20,6 +22,9 @@ public final class LocalModelRuntime: Sendable {
     /// Five minutes. Chosen, not measured: longer than the pause between two requests of
     /// somebody using Jarvis, short enough that a phone put away has its memory back.
     public static let idleRelease: Duration = .seconds(300)
+    /// A pause that ends this much later than asked for was slept through: iOS had suspended
+    /// Jarvis. (The same ten seconds as `SuspensionWatch`.)
+    private static let suspendedMs: UInt64 = 10_000
 
     private struct Loaded {
         let entry: LocalModelEntry
@@ -35,6 +40,9 @@ public final class LocalModelRuntime: Sendable {
         var idleTimer: Task<Void, Never>?
         /// The chosen model changed while a task ran: the loaded one goes when the task ends.
         var releaseAtOnce = false
+        /// Whether Jarvis is on the screen. Until somebody says so it is not: a model that
+        /// rests without need is slow, one that never rests can end Jarvis.
+        var inFront = false
     }
 
     /// One engine call, and whether it is still wanted.
@@ -47,26 +55,30 @@ public final class LocalModelRuntime: Sendable {
     private let memory: any ModelMemoryReading
     private let worker = BlockingWorker(name: LocalModelRuntime.threadName)
     private let idle: Duration
+    private let clock: any MonotonicClock
     /// An injected pause (tests); nil sleeps on the continuous clock.
     private let sleep: (@Sendable (Duration) async throws -> Void)?
 
     static let threadName = "jarvis.model"
 
     public convenience init(engine: any LocalModelEngine, memory: any ModelMemoryReading = UnknownMemory()) {
-        self.init(engine: engine, memory: memory, idle: Self.idleRelease, sleep: nil)
+        self.init(engine: engine, memory: memory, idle: Self.idleRelease, clock: SystemMonotonicClock(), sleep: nil)
     }
 
-    /// `idle` and `sleep` are seams for tests.
-    init(engine: any LocalModelEngine, memory: any ModelMemoryReading, idle: Duration,
+    /// `idle`, `clock` and `sleep` are seams for tests.
+    init(engine: any LocalModelEngine, memory: any ModelMemoryReading, idle: Duration, clock: any MonotonicClock,
          sleep: (@Sendable (Duration) async throws -> Void)?) {
         self.engine = engine
         self.memory = memory
         self.idle = idle
+        self.clock = clock
         self.sleep = sleep
     }
 
     public var isBuiltIn: Bool { engine.isBuiltIn }
     public var suitsProcessor: Bool { engine.suitsProcessor }
+    /// What the engine says a file needs of the memory. Blocks its thread for up to a second.
+    func memoryNeed(path: String, options: LocalModelOptions) throws -> Int64 { try engine.memoryNeed(path: path, options: options) }
 
     /// Whether a task holds the model `id`.
     public func isInUse(_ id: String) -> Bool { state.withLock { $0.leases.values.contains(id) } }
@@ -76,6 +88,17 @@ public final class LocalModelRuntime: Sendable {
 
     /// How many jobs wait for the model's thread (tests look at it).
     var waitingJobs: Int { worker.waiting }
+
+    /// Jarvis is on the screen now, or no longer. It holds for a call that is running, for the
+    /// loaded model and for every model loaded from now on.
+    public func setInFront(_ inFront: Bool) {
+        // Under the lock, so that a model that is being loaded in this moment hears the last
+        // word too. The engine only takes note.
+        state.withLock { s in
+            s.inFront = inFront
+            s.loaded?.model.setInFront(inFront: inFront)
+        }
+    }
 
     // MARK: - Lending
 
@@ -122,11 +145,12 @@ public final class LocalModelRuntime: Sendable {
             throw ModelUnavailable("Jarvis has too little memory left for \(entry.name): it needs \(ModelSize.words(entry.memoryBytes)), and iOS leaves \(ModelSize.words(available)). Close Jarvis in the app switcher and open it again, or choose a smaller model in Control, On-device model.")
         }
         let stamp = try model.check(stop: stop)
-        let opened = try engine.open(path: model.file.path, options: LocalModelOptions(
-            contextTokens: entry.windowTokens, threads: 0 /* the engine chooses for the phone */, template: entry.template.core
-        ))
+        let opened = try engine.open(path: model.file.path, options: entry.engineOptions)
         guard model.isStill(stamp) else { throw WrongModelFile() }
-        state.withLock { $0.loaded = Loaded(entry: entry, model: opened) }
+        state.withLock { s in
+            s.loaded = Loaded(entry: entry, model: opened)
+            opened.setInFront(inFront: s.inFront)
+        }
         // Nobody may be waiting any more (stopped while it loaded): then it is idle already.
         if state.withLock({ $0.leases.isEmpty }) { becameIdle() }
     }
@@ -147,16 +171,24 @@ public final class LocalModelRuntime: Sendable {
             releaseIfIdle()
             return
         }
-        let (idle, sleep) = (idle, sleep)
+        let (idle, clock, sleep) = (idle, clock, sleep)
+        let since = clock.nowMs()
         let timer = Task { [weak self] in
             do {
                 if let sleep { try await sleep(idle) } else { try await Task.sleep(for: idle) }
             } catch {
                 return // a task took the model again
             }
-            self?.releaseIfIdle()
+            if clock.nowMs() - since > idle.wholeMilliseconds + Self.suspendedMs {
+                // Jarvis was suspended behind another app and runs again, most likely because
+                // the owner is back with the next task: the five minutes begin now.
+                self?.becameIdle()
+            } else {
+                self?.releaseIfIdle()
+            }
         }
         let previous = state.withLock { s -> Task<Void, Never>? in
+            guard s.leases.isEmpty else { return timer } // a task was quicker
             defer { s.idleTimer = timer }
             return s.idleTimer
         }
@@ -167,11 +199,6 @@ public final class LocalModelRuntime: Sendable {
 
     /// The system is short of memory: a model nobody uses goes.
     public func memoryWarning() { releaseIfIdle() }
-
-    /// Another app is in front and Jarvis has nothing left to do: a model nobody uses goes.
-    /// iOS suspends Jarvis in a moment (the five minutes would never end), and a suspended app
-    /// that holds memory makes it run short sooner.
-    public func restsBehindAnotherApp() { releaseIfIdle() }
 
     /// The owner chose `id` (or another way to run tasks: nil): any other loaded model goes,
     /// at the latest when the task that uses it has ended.

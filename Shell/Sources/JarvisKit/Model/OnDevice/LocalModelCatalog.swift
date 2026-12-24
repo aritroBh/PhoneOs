@@ -59,7 +59,7 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
     /// mapped are not counted (docs/research/iphone/memory.md). A model for which iOS leaves
     /// too little (`ModelMemory`) is not offered, so the number has to fit the engine that is
     /// built in.
-    public let memoryBytes: Int64
+    public var memoryBytes: Int64
 
     public init(id: String, name: String, note: String, url: URL?, bytes: Int64, sha256: String, licence: String?,
                 licenceURL: URL?, template: LocalChatTemplate, contextTokens: UInt32, memoryBytes: Int64) {
@@ -82,6 +82,11 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
     /// estimate for a screen, 1.10 for the system prompt. A prompt planned to fill 4,096
     /// tokens can so take about 6,230, and 4,096 x 25/16 = 6,400 holds it.
     public var windowTokens: UInt32 { contextTokens / 16 * 25 }
+
+    /// How the engine opens it for a task.
+    var engineOptions: LocalModelOptions {
+        LocalModelOptions(contextTokens: windowTokens, threads: 0 /* the engine chooses for the phone */, template: template.core)
+    }
 }
 
 /// The models Jarvis offers, in the order the screen shows them. This is the one place to
@@ -93,9 +98,11 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
 ///   task, so it is not offered.
 /// - `contextTokens`: 4,096, the window of every run of that evaluation (its largest prompt
 ///   was 864 tokens).
-/// - `memoryBytes`: measured with the built-in engine on a Linux computer, the window of 6,400
-///   tokens nearly full (`cargo run --release --features llama --example measure` in
-///   core/jarvis-llm: "own"), and rounded up. Not measured on a phone.
+/// - `memoryBytes`: what the engine says for a window of 6,400 tokens (`memoryNeed`; the first
+///   line of `cargo run --release --features llama --example measure -- FILE --context 6400` in
+///   core/jarvis-llm), rounded up. It was asked on a Linux computer in a build like the
+///   phone's: with a matrix library, prompts are read in pieces of 512 tokens (128 without
+///   one), and that takes more room. Not measured on a phone.
 public enum LocalModelCatalog {
     public static let standard: [LocalModelEntry] = [
         LocalModelEntry(
@@ -110,8 +117,8 @@ public enum LocalModelCatalog {
             licenceURL: URL(string: "https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE"),
             template: .chatMLNoThinking,
             contextTokens: 4_096,
-            // 414 MiB: prompt memory, buffers, and the state after the system prompt.
-            memoryBytes: 500_000_000
+            // 660 MiB: 300 for the prompt and the state after the system prompt, 360 to work in.
+            memoryBytes: 700_000_000
         ),
         LocalModelEntry(
             id: "qwen3-4b-instruct-2507-q4_k_m",
@@ -125,8 +132,8 @@ public enum LocalModelCatalog {
             licenceURL: URL(string: "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/blob/main/LICENSE"),
             template: .chatML,
             contextTokens: 4_096,
-            // 975 MiB, nearly all of it prompt memory.
-            memoryBytes: 1_100_000_000
+            // 1,232 MiB: 900 for the prompt, 332 to work in.
+            memoryBytes: 1_300_000_000
         ),
     ]
 
