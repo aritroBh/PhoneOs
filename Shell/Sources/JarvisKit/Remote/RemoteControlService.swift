@@ -947,6 +947,16 @@ public final class RemoteControlService {
             if session.origin.workflow == nil {
                 enqueue(.local(.sessionFinished(taskId: session.origin.remoteTaskId, outcome: outcome.outcome)))
             }
+        case .sessionRefused(let session, let block):
+            // A paired device learns why its task did not start. A start by the owner that came
+            // to nothing is no business of a device: it was never told of one.
+            if let taskId = session.origin.remoteTaskId {
+                enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(block.sentence.text))))
+            }
+        case .workflowRefused(let slot, let block):
+            if let taskId = slot.origin.remoteTaskId {
+                enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(block.sentence.text))))
+            }
         case .workflowStarted(let slot):
             enqueue(.local(.sessionStarted(taskId: slot.origin.remoteTaskId, deviceId: slot.origin.remoteDeviceId)))
         case .workflowFinished(let slot, let outcome):

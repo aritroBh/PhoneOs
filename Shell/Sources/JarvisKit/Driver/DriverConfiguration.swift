@@ -20,7 +20,7 @@ public struct DriverConfiguration: Sendable, Equatable {
     /// Deadline for `MemoryPersisting.save`.
     public var memorySaveTimeout: Duration
     /// Effects after which the driver cancels the session (a backstop under the core's own
-    /// step and time budgets).
+    /// step and time budgets). The polls of an unlock wait do not count.
     public var maxEffects: Int
     /// Updates buffered for a slow `updates` consumer (newest kept).
     public var updateBufferSize: Int

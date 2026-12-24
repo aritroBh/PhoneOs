@@ -27,6 +27,8 @@ enum GalleryStep {
     case tapFirst(String)
     case turnOn(String)
     case turnOff(String)
+    /// Touches a switch that does not have to go on.
+    case tapSwitch(String)
     case type(String, into: String)
     /// The back button.
     case back
@@ -138,6 +140,12 @@ final class GalleryWalk {
             try turn(identifier, to: "1")
         case .turnOff(let identifier):
             try turn(identifier, to: "0")
+        case .tapSwitch(let identifier):
+            let toggle = app.switches[identifier].firstMatch
+            guard toggle.waitForExistence(timeout: patience) else { throw NotReached(why: "\(identifier) did not appear") }
+            try bringIntoReach(toggle, identifier)
+            // At the row's trailing edge, where the switch itself stands.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         case .type(let text, let identifier):
             let field = element(identifier)
             try tap(field, identifier)
