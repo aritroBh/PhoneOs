@@ -66,7 +66,7 @@ pub enum VoiceTaskEvent {
 /// passed through).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum VoiceEvent {
-    WakeDetected,
+    WakeDetected { sure: bool },
     PushToTalk { pressed: bool },
     PartialTranscript { text: String },
     FinalTranscript { text: String },
@@ -256,7 +256,7 @@ impl From<VoiceTaskEvent> for v::TaskEvent {
 impl From<VoiceEvent> for v::VoiceEvent {
     fn from(e: VoiceEvent) -> Self {
         match e {
-            VoiceEvent::WakeDetected => v::VoiceEvent::WakeDetected,
+            VoiceEvent::WakeDetected { sure } => v::VoiceEvent::WakeDetected { sure },
             VoiceEvent::PushToTalk { pressed } => v::VoiceEvent::PushToTalk { pressed },
             VoiceEvent::PartialTranscript { text } => v::VoiceEvent::PartialTranscript { text },
             VoiceEvent::FinalTranscript { text } => v::VoiceEvent::FinalTranscript { text },

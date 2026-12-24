@@ -50,6 +50,7 @@ use jarvis_proto::{
     UiNode,
 };
 
+use crate::digest::is_scroll_indicator;
 use crate::fingerprint::{identity_key, FingerprintAssigner};
 use crate::layout::{addr, Layout, Quiet, RawIndex};
 
@@ -155,6 +156,61 @@ fn shown_value(node: &UiNode) -> Option<String> {
     }
 }
 
+/// Longest text (bytes) searched for the words of the nodes inside it ([`text_words`]): longer
+/// than any dialog's message (the captured ones: up to 60). What stands in a longer one is
+/// said again rather than looked for (a page's tree may hold 100,000 nodes of 64 KB strings).
+const MAX_SEARCHED_TEXT: usize = 4 * 1024;
+
+/// The words the `StaticText` `node` (at `depth`) shows: its own label or value, and after it
+/// what the nodes inside say that it does not say itself.
+///
+/// Safari draws the message of a page's dialog as `StaticText id=SFDialogViewMessageText`,
+/// without a label or a value, around the `TextView` that holds it (probe round 3, captures
+/// p6a 07 and 10, p6b 13). Read by its own words alone it was never listed, and the gate
+/// judged "OK" without "Delete your account?" beside it.
+///
+/// Nothing is taken from where the digest takes nothing (excluded subtrees, the keyboard's
+/// text, secure values), nor from a scroll indicator, nor from a node inside that is drawn
+/// nowhere: the digest leaves out the order of hidden nodes without an area, on the ground
+/// that they lend no words (a text or an image there keeps its order, and is read as in a
+/// row). `None`: it shows no words at all.
+fn text_words(node: &UiNode, depth: usize, layout: &Layout<'_>) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    // (node, depth, the words of the nearest node above it that has any: a place in `parts`)
+    let mut stack: Vec<(&UiNode, usize, Option<usize>)> = vec![(node, depth, None)];
+    while let Some((n, depth, above)) = stack.pop() {
+        if is_pruned(n)
+            || depth > MAX_DEPTH
+            || layout.is_excluded(n)
+            || matches!(n.role, Role::Keyboard | Role::Key)
+            || is_scroll_indicator(n)
+        {
+            continue;
+        }
+        let speaks =
+            matches!(n.role, Role::StaticText | Role::Image) || layout.on_screen(n.frame).is_some();
+        let words = if speaks && !layout.is_quiet(n) {
+            non_empty(&n.label).or_else(|| shown_value(n))
+        } else {
+            None
+        };
+        let said = |w: &String| {
+            above
+                .and_then(|i| parts.get(i))
+                .is_some_and(|p| p.len() <= MAX_SEARCHED_TEXT && p.contains(w.as_str()))
+        };
+        let above = match words.filter(|w| !said(w)) {
+            Some(w) => {
+                parts.push(w);
+                Some(parts.len() - 1)
+            }
+            None => above,
+        };
+        stack.extend(n.children.iter().rev().map(|c| (c, depth + 1, above)));
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
 /// Indices of `frames` in reading order: rows top to bottom (tolerating jitter), left to
 /// right within a row. An element joins the current row when its top edge or its vertical
 /// centre is within [`ROW_TOLERANCE`] of the row's first element. Ties keep original order.
@@ -208,6 +264,15 @@ struct Span {
     i1: usize,
 }
 
+/// What holds a node [`Summaries::build`] visits.
+#[derive(Clone, Copy, Default)]
+struct Above {
+    /// A control or an input.
+    interactive: bool,
+    /// A static text, whose words are read as a whole ([`text_words`]).
+    text: bool,
+}
+
 /// Per-subtree summaries computed in one pass: texts, labelled images and top-level
 /// interactive nodes, in document order, plus each cell/control's range into them.
 struct Summaries<'a> {
@@ -225,10 +290,10 @@ impl<'a> Summaries<'a> {
             interactive: Vec::new(),
             spans: BTreeMap::new(),
         };
-        // (node, depth, inside an interactive node, span start, is exit marker)
-        let mut stack: Vec<(&'a UiNode, usize, bool, Span, bool)> =
-            vec![(root, 0, false, Span::default(), false)];
-        while let Some((node, depth, in_inter, start, exit)) = stack.pop() {
+        // (node, depth, where it is, span start, is exit marker)
+        let mut stack: Vec<(&'a UiNode, usize, Above, Span, bool)> =
+            vec![(root, 0, Above::default(), Span::default(), false)];
+        while let Some((node, depth, above, start, exit)) = stack.pop() {
             if exit {
                 let k = kind(node);
                 if matches!(k, Kind::Control | Kind::Input | Kind::Mergeable) {
@@ -252,21 +317,30 @@ impl<'a> Summaries<'a> {
                 // (ninth review: a node reaching outside the keyboard's or the prediction
                 // bar's frame).
                 for c in node.children.iter().rev() {
-                    stack.push((c, depth + 1, in_inter, Span::default(), false));
+                    stack.push((c, depth + 1, above, Span::default(), false));
                 }
                 continue;
             }
             if !is_live(node) {
                 continue;
             }
-            let label = non_empty(&node.label).or_else(|| shown_value(node));
-            match (&node.role, label) {
-                (Role::StaticText, Some(l)) => s.texts.push((node.frame, l)),
-                (Role::Image, Some(l)) => s.images.push((node.frame, l)),
-                _ => {}
+            // What stands inside a text is read with it, and is no control of the row's.
+            let text = kind(node) == Kind::Text;
+            if !above.text {
+                let words = if text {
+                    text_words(node, depth, layout)
+                } else {
+                    non_empty(&node.label).or_else(|| shown_value(node))
+                };
+                let at = |w| (node.frame, w);
+                match node.role {
+                    Role::StaticText => s.texts.extend(words.map(at)),
+                    Role::Image => s.images.extend(words.map(at)),
+                    _ => {}
+                }
             }
             let inter = is_interactive_kind(node);
-            if inter && !in_inter {
+            if inter && !above.interactive && !above.text {
                 s.interactive.push(node);
             }
             let start = Span {
@@ -275,9 +349,13 @@ impl<'a> Summaries<'a> {
                 i0: s.interactive.len(),
                 ..Span::default()
             };
-            stack.push((node, depth, in_inter, start, true));
+            stack.push((node, depth, above, start, true));
+            let above = Above {
+                interactive: above.interactive || inter,
+                text: above.text || text,
+            };
             for c in node.children.iter().rev() {
-                stack.push((c, depth + 1, in_inter || inter, Span::default(), false));
+                stack.push((c, depth + 1, above, Span::default(), false));
             }
         }
         s
@@ -294,6 +372,15 @@ impl<'a> Summaries<'a> {
             count,
             self.interactive.get(sp.i0).copied().filter(|_| count > 0),
         )
+    }
+
+    /// Whether the label of a control in the span holds `text` (case aside).
+    fn control_says(&self, sp: Span, text: &str) -> bool {
+        let text = text.to_lowercase();
+        let controls = self.interactive.get(sp.i0..sp.i1).unwrap_or_default();
+        controls
+            .iter()
+            .any(|c| clean_opt(&c.label).to_lowercase().contains(&text))
     }
 
     /// The labelled texts and images of the span (frames and words), in document order.
@@ -575,11 +662,10 @@ impl<'a> Walker<'a> {
                 }
                 self.push(node, label, &st, Some(target));
             }
+            Kind::Text if st.skip_text => {}
             Kind::Text => {
-                if let Some(label) = non_empty(&node.label).or_else(|| shown_value(node)) {
-                    if !st.skip_text {
-                        self.push(node, label, &st, None);
-                    }
+                if let Some(label) = text_words(node, st.depth, self.layout) {
+                    self.push(node, label, &st, None);
                 }
             }
             Kind::Image | Kind::Leaf => {
@@ -610,8 +696,18 @@ impl<'a> Walker<'a> {
             return;
         }
         // A row holding controls is not itself the target: list the controls, and lend the
-        // row's text to a single unlabeled control.
-        let merged = self.sums.merged_text(sp);
+        // row's text to a single unlabeled control. Found by fuzzing: a row whose content is
+        // one combined element has no text node; its own label is the row's text then, and is
+        // listed as text when no control in the row takes or repeats it (a row "Pay $500 to
+        // Mallory" with two unnamed buttons, or with an "OK", was not listed at all).
+        let own = non_empty(&node.label);
+        let texts = self.sums.merged_text(sp);
+        let only_own = texts.is_empty() && own.is_some();
+        let merged = if only_own {
+            own.clone().unwrap_or_default()
+        } else {
+            texts
+        };
         // A control whose picture has a name (the heart in a list of restaurants) is labelled
         // by that name: lent the row's text, it would only make the text disappear.
         let unlabeled = first.is_some_and(|f| {
@@ -623,10 +719,13 @@ impl<'a> Walker<'a> {
                 }
         });
         let lend = count == 1 && unlabeled && !merged.is_empty();
+        if only_own && !lend && !self.sums.control_says(sp, &merged) {
+            self.push_as(Role::StaticText, node, merged.clone(), st, None);
+        }
         let inner = State {
             sticky: true,
             group: id,
-            context: if let Some(l) = non_empty(&node.label) {
+            context: if let Some(l) = own {
                 Rc::from(l.as_str())
             } else if merged.is_empty() {
                 st.context.clone()
@@ -658,6 +757,18 @@ impl<'a> Walker<'a> {
     }
 
     fn push(&mut self, node: &UiNode, label: String, st: &State, target: Option<Target>) {
+        self.push_as(node.role.clone(), node, label, st, target);
+    }
+
+    /// Lists `node` as an element of `role` (its own, but for a row's text).
+    fn push_as(
+        &mut self,
+        role: Role,
+        node: &UiNode,
+        label: String,
+        st: &State,
+        target: Option<Target>,
+    ) {
         if !st.emit {
             return;
         }
@@ -666,7 +777,7 @@ impl<'a> Walker<'a> {
             key.push_str("\u{1}c:");
             key.push_str(&st.context);
         }
-        let fingerprint = self.ordinals.assign(&node.role, &key, &self.path);
+        let fingerprint = self.ordinals.assign(&role, &key, &self.path);
         let secure = is_secure(node);
         let (frame, enabled, focused, selected) = match &target {
             Some(t) => (t.frame, t.enabled, t.focused, t.selected),
@@ -674,7 +785,7 @@ impl<'a> Walker<'a> {
         };
         let placeholder = non_empty(&node.placeholder)
             .or_else(|| target.as_ref().and_then(|t| t.placeholder.clone()));
-        let value = if secure || node.role == Role::StaticText {
+        let value = if secure || role == Role::StaticText {
             None
         } else {
             non_empty(&node.value)
@@ -682,14 +793,10 @@ impl<'a> Walker<'a> {
                 .filter(|v| placeholder.as_ref() != Some(v))
         };
         self.cands.push(Cand {
-            role: node.role.clone(),
             label,
             value,
-            placeholder: if node.role.is_text_input() {
-                placeholder
-            } else {
-                None
-            },
+            placeholder: placeholder.filter(|_| role.is_text_input()),
+            role,
             frame,
             enabled,
             focused,
@@ -982,19 +1089,19 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut input_marks = Vec::new();
     let mut webviews = Vec::new();
     // Probe run 134: the raw subtree ranges of the remote containers (`remote_container`),
-    // disjoint once nested ones are folded into their outer one.
+    // disjoint once nested ones are folded into their outer one. The same for the bars.
     let mut remote: Vec<(u32, u32)> = Vec::new();
+    let mut in_bars: Vec<(u32, u32)> = Vec::new();
+    let end_of = |i: u32| {
+        let k = usize::try_from(i).ok();
+        k.and_then(|k| index.ends.get(k)).copied().unwrap_or(i)
+    };
     layout.walk(&screen.root, |node, v| {
         let Some(&i) = index.by_addr.get(&addr(node)) else {
             return;
         };
         if jarvis_safety::remote_container(node) && !remote.last().is_some_and(|&(_, e)| i < e) {
-            let end = usize::try_from(i)
-                .ok()
-                .and_then(|k| index.ends.get(k))
-                .copied()
-                .unwrap_or(i);
-            remote.push((i, end));
+            remote.push((i, end_of(i)));
         }
         // Probe run 134: what a remote container holds is drawn by another process at
         // positions the tree does not give in screen coordinates: it is never a drawn
@@ -1079,6 +1186,9 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             return;
         }
         if let Some(frame) = layout.shown_frame(node.frame) {
+            if !in_bars.last().is_some_and(|&(_, e)| i < e) {
+                in_bars.push((i, end_of(i)));
+            }
             bars.push(BarNode {
                 node: i,
                 role: node.role.clone(),
@@ -1141,7 +1251,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     for i in reading_order(&frames) {
         if let Some((c, frame)) = slots.get_mut(i).and_then(Option::take) {
             sources.push(c.source);
-            groups.push(c.group);
+            groups.push((!within(&in_bars, c.source)).then_some(c.group));
             elements.push(Element {
                 index: u32::try_from(elements.len() + 1).unwrap_or(u32::MAX),
                 role: c.role,
@@ -1183,11 +1293,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         .elements
         .iter()
         .zip(&sources)
-        .filter(|(_, s)| {
-            let s = **s;
-            let k = remote.partition_point(|&(a, _)| a < s);
-            k > 0 && remote.get(k - 1).is_some_and(|&(a, e)| s > a && s < e)
-        })
+        .filter(|(_, s)| within(&remote, **s))
         .map(|(e, _)| e.index)
         .collect();
     screen_out.cues.named_by = row_names(&screen_out.elements, &groups);
@@ -1240,12 +1346,19 @@ const ROW_NAME_REACH: usize = 4;
 /// rows of a flat list share one container, and so do a back button and the large title under it.
 const ROW_NAME_DISTANCE: f64 = 40.0;
 
+/// Whether raw node `s` lies inside one of `ranges` (disjoint, ascending: a node and the end of
+/// its subtree).
+fn within(ranges: &[(u32, u32)], s: u32) -> bool {
+    let k = ranges.partition_point(|&(a, _)| a < s);
+    k > 0 && ranges.get(k - 1).is_some_and(|&(a, e)| s > a && s < e)
+}
+
 /// Controls that read the same as another listed one, each with the element that names its row:
-/// of its cell-mates or siblings (`groups`, by position), the nearest text, link or picture whose
-/// words are on the screen once (a button beside it, like the next tab of a tab bar, is no
-/// name). In a list of reminders every row starts with "Mark as completed", and a model
-/// that read the button above and the one below a title took the wrong one.
-fn row_names(elements: &[Element], groups: &[usize]) -> Vec<NamedBy> {
+/// of its cell-mates or siblings (`groups`, by position; `None` in a bar, which has no rows),
+/// the nearest text, link or picture whose words are on the screen once. In a list of reminders
+/// every row starts with "Mark as completed", and a model that read the button above and the one
+/// below a title took the wrong one.
+fn row_names(elements: &[Element], groups: &[Option<usize>]) -> Vec<NamedBy> {
     let mut times: HashMap<(&Role, &str), u32> = HashMap::new();
     for e in elements {
         *times.entry((&e.role, e.label.as_str())).or_insert(0) += 1;
@@ -1264,6 +1377,7 @@ fn row_names(elements: &[Element], groups: &[usize]) -> Vec<NamedBy> {
             let pressed = e.role.is_interactive() && !e.role.is_text_input() && e.enabled;
             pressed && e.role != Role::Cell && !e.label.is_empty() && !once(e)
         })
+        .filter(|(_, (_, group))| group.is_some())
         .filter_map(|(at, (e, group))| {
             let y = e.frame.center().y;
             let near = elements

@@ -350,7 +350,11 @@ public final class LoopCtrlRunner: PhoneRunner {
         case .failure(let code, let message):
             let text = "\(message) (\(method) error \(code))"
             let lowered = message.lowercased()
-            if LoopCtrlAPI.lockedRefusalWords.contains(where: lowered.contains) {
+            // The words alone are not enough: a refusal can mention a lock as one of several
+            // reasons ("... or the device may be locked"), or contain them in "blocked". Taken
+            // for a lock, it cost no step and no failure, and the same command was sent for ten
+            // minutes. A runner that cannot say whether the phone is locked is believed.
+            if LoopCtrlAPI.lockedRefusalWords.contains(where: lowered.contains), (try? await lockState()) != .unlocked {
                 return .deviceLocked(text)
             }
             // The runner stopped waiting for its own gesture or typing: it may go on.

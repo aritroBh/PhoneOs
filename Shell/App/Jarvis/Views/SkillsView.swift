@@ -103,6 +103,7 @@ struct SkillsView: View {
             set: { editing = $0?.draft }
         )) { item in
             SkillEditorView(initial: item.draft)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -373,6 +374,7 @@ struct SkillDetailView: View {
             set: { editing = $0?.draft }
         )) { item in
             SkillEditorView(initial: item.draft)
+                .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -614,6 +616,8 @@ struct SkillEditorView: View {
     @State private var error: SkillLibraryError?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
+    /// Saved, and on its way out: a second tap on Save would make a second skill.
+    @State private var isSaved = false
 
     init(initial: SkillDraft) {
         _draft = State(initialValue: initial)
@@ -706,7 +710,7 @@ struct SkillEditorView: View {
 
                 EditorSection(title: "Apps") {
                     VStack(spacing: 0) {
-                        ForEach(Array(model.skillAppChoices.enumerated()), id: \.element.id) { index, app in
+                        ForEach(Array(model.skillAppChoices(initial.apps + draft.apps).enumerated()), id: \.element.id) { index, app in
                             if index > 0 { Divider().overlay(Theme.bezel) }
                             Toggle(isOn: Binding(
                                 get: { draft.apps.contains(app.bundleId) },
@@ -715,10 +719,18 @@ struct SkillEditorView: View {
                                     if on { draft.apps.append(app.bundleId) }
                                 }
                             )) {
-                                Text(app.name).font(Theme.body).foregroundStyle(Theme.textPrimary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(app.name).font(Theme.body).foregroundStyle(Theme.textPrimary)
+                                    if !app.screen {
+                                        Text("Denied in Apps. The skill does nothing there.")
+                                            .font(Theme.meta)
+                                            .foregroundStyle(Theme.warning)
+                                    }
+                                }
                             }
                             .tint(Theme.connected)
                             .padding(.horizontal, Theme.gutter)
+                            .padding(.vertical, app.screen ? 0 : 6)
                             .frame(minHeight: 48)
                             .accessibilityIdentifier("skill.edit.app.\(app.bundleId)")
                         }
@@ -761,11 +773,13 @@ struct SkillEditorView: View {
     }
 
     private func save() {
+        guard !isSaved else { return }
         // Empty rows are not saved. Without them a message's "Phrase 2" is the second row here too.
         let filled = draft.triggers.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         draft.triggers = filled.isEmpty ? [""] : filled
         switch model.saveSkill(draft) {
         case .success:
+            isSaved = true
             error = nil
             dismiss()
         case .failure(let failure):
@@ -790,6 +804,9 @@ struct EditorPage<Content: View>: View {
                     .padding(.horizontal, Theme.gutter)
                     .padding(.vertical, 20)
             }
+            // What was just added can be under the keyboard: dragging the form down puts it away,
+            // while scrolling to another field keeps it.
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: refusals) { _, _ in
                 withMotion(Theme.fast) { page.scrollTo(InlineError.scrollID, anchor: .center) }
                 if let problem { announce(problem) }

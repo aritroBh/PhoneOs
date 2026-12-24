@@ -65,6 +65,7 @@ struct BackupSettingsTests {
         old.liveViewScreenshots = true
         old.approvalScreenshots = false
         old.voiceWakeWord = true
+        old.voiceListenInBackground = true
         old.voiceSpeakAnswers = .whenUnlocked
         old.liveActivity = false
         old.liveActivityAppName = true
@@ -94,14 +95,15 @@ struct BackupSettingsTests {
         bold.appTrust = careful.appTrust.map { AppTrust(bundleIdPrefix: $0.bundleIdPrefix, name: $0.name, level: .trusted) }
         bold.liveViewScreenshots = true
         bold.voiceWakeWord = true
+        bold.voiceListenInBackground = true
         bold.voiceSpeakAnswers = .whenUnlocked
         bold.liveActivity = true
         bold.liveActivityAppName = true
 
         let there = try part { $0 = bold }.changes(on: careful)
-        // First use, a category each, three limits, an app each, five switches. (Typed, outside
+        // First use, a category each, three limits, an app each, six switches. (Typed, outside
         // #expect: the Mac's compiler gives up on longer sums in it.)
-        let lines: Int = 1 + RiskCategoryOption.allCases.count + 3 + careful.appTrust.count + 5
+        let lines: Int = 1 + RiskCategoryOption.allCases.count + 3 + careful.appTrust.count + 6
         #expect(there.count == lines)
         #expect(there.allSatisfy { $0.loosens }, "\(there.filter { !$0.loosens }.map(\.id))")
         // The way back is the same list, and none of it needs a switch.

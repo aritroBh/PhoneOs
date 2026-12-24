@@ -33,6 +33,22 @@ pub fn fixture(name: &str) -> Screen {
     parse_screen(&text).unwrap_or_else(|e| panic!("parse {path}: {e}"))
 }
 
+/// Reads a captured tree of the agent's fixtures (`jarvis-agent/tests/fixtures/<name>.txt`).
+/// The later probes append the same tree with XCUITest's own type names: only the typed tree
+/// before it is what the core receives.
+pub fn capture(name: &str) -> Screen {
+    let path = format!(
+        "{}/../jarvis-agent/tests/fixtures/{name}.txt",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+    let typed = text
+        .split("\n== raw XCUITest snapshot")
+        .next()
+        .unwrap_or(&text);
+    parse_screen(typed).unwrap_or_else(|e| panic!("parse {path}: {e}"))
+}
+
 /// Compacts a fixture.
 pub fn compact_fixture(name: &str) -> CompactScreen {
     compact(&fixture(name))

@@ -94,7 +94,6 @@ struct FormProblemTests {
             StepDraft(kind: .runSkill, skillId: off.id),
             StepDraft(kind: .runSkill, skillId: text.id),
             StepDraft(kind: .runSkill, skillId: text.id, args: ["who": "Sam", "message": Self.long(501)]),
-            StepDraft(kind: .runSkill, skillId: text.id, args: ["who": "Sam", "message": "hi", "extra": "x"]),
         ])
         let names = Dictionary(uniqueKeysWithValues: skills.skills.map { ($0.id, $0.name) })
         #expect(library.warnings(for: draft).map { FormProblem.warning($0) { names[$0] } } == [
@@ -103,7 +102,36 @@ struct FormProblemTests {
             "Step 3: the skill “Lights out” is switched off.",
             "Step 4: fill in “who” and “message” for the skill “Text someone”.",
             "Step 5: “message” is too long: at most 500 characters.",
-            "Step 6: the skill “Text someone” no longer asks for “extra”.",
+        ])
+
+        // A value that the skill does not take was the sixth step of the draft above. A form
+        // now leaves such a value out when it is saved, so only a saved workflow has one, when
+        // its skill was changed since; and saving it again is the way out.
+        let greet = try skills.save(SkillDraft(name: "Greet", triggers: ["greet {who} {extra}"]))
+        let saved = try library.save(WorkflowDraft(name: "Old", steps: [
+            StepDraft(kind: .runSkill, skillId: greet.id, args: ["who": "Sam", "extra": "x"]),
+        ]))
+        var edited = SkillDraft(skill: greet)
+        edited.triggers = ["greet {who}"]
+        try skills.save(edited)
+        #expect(library.warnings(for: saved).map { FormProblem.warning($0) { _ in "Greet" } } == [
+            "Step 1: the skill “Greet” no longer asks for “extra”. Edit this workflow and save it: that leaves it out.",
+        ])
+    }
+
+    @Test("waits and conditions that end every run are named with their step")
+    func warningsOfTheRunItself() {
+        let library = WorkflowLibrary(fileURL: scratchDirectory("form-warnings").appendingPathComponent("workflows.json"),
+                                      skills: SkillLibrary(fileURL: scratchDirectory("form-warnings").appendingPathComponent("skills.json")))
+        let draft = WorkflowDraft(name: "W", steps: [
+            StepDraft(kind: .stopUnless, condition: .ownerSaidYes),
+            StepDraft(kind: .wait, waitSeconds: 1_800), StepDraft(kind: .wait, waitSeconds: 1_800),
+            StepDraft(kind: .stopUnless, condition: .lastSucceeded),
+        ])
+        #expect(library.warnings(for: draft).map { FormProblem.warning($0) { _ in nil } } == [
+            "Step 1: No question is asked before it, so the workflow always stops here.",
+            "Step 3: With this wait the waits take 60 minutes or more, and a workflow ends after 60 minutes.",
+            "Step 4: No task runs before it, so the workflow always stops here.",
         ])
     }
 

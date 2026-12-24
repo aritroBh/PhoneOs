@@ -31,10 +31,17 @@ public final class TaskLedger: Sendable {
         var unsaved: [TaskRecord] = []
         /// Everything an earlier launch left open is in the history.
         var recovered = false
-        /// What the history file holds, newest first, once it was read. Only `flush` and
-        /// `recover` change the file, and they put in here what they wrote: the list never has an
-        /// entry the file has lost, and the file is read once in a launch.
-        var saved: [TaskRecord]?
+        var saved: Saved?
+    }
+
+    /// What the history file held when it was last read or written here, newest first, with the
+    /// stamp of that very file. As long as the file has this stamp it is not read again; one that
+    /// somebody else put in its place (a restored backup) has another, so the list never has an
+    /// entry the file has lost.
+    private struct Saved {
+        var records: [TaskRecord]
+        /// `nil`: there was no file.
+        var stamp: FileStamp?
     }
 
     private let state = Mutex(State())
@@ -53,18 +60,33 @@ public final class TaskLedger: Sendable {
         recover()
         return state.withLock { s in
             flush(&s)
-            if s.saved == nil {
-                switch store.read() {
-                case .loaded(let records): s.saved = records
-                case .missing, .damaged(_, .some): s.saved = []
-                // Read again the next time.
-                case .unreadable, .damaged(_, nil): break
-                }
-            }
-            let saved = s.saved ?? []
+            let saved = saved(&s)
             guard !s.unsaved.isEmpty else { return saved }
             let unsaved = Set(s.unsaved.map(\.id))
             return s.unsaved.reversed() + saved.filter { !unsaved.contains($0.id) }
+        }
+    }
+
+    /// The entries of the history file: as they were read last, or read now when the file is
+    /// another one.
+    private func saved(_ s: inout State) -> [TaskRecord] {
+        // Before the reading: a file replaced in between has another stamp the next time.
+        let stamp = ModelFile.stamp(store.fileURL)
+        if let saved = s.saved, saved.stamp == stamp { return saved.records }
+        switch store.read() {
+        case .loaded(let records): s.saved = Saved(records: records, stamp: stamp)
+        case .missing, .damaged(_, .some): s.saved = Saved(records: [], stamp: nil)
+        // Read again the next time.
+        case .unreadable, .damaged(_, nil): s.saved = nil
+        }
+        return s.saved?.records ?? []
+    }
+
+    /// Adds `entries` to the history file and keeps what it holds now.
+    private func append(_ entries: [TaskRecord], _ s: inout State) throws {
+        // Nobody else puts another file there between the writing and the look at its stamp.
+        s.saved = try StoredFile.exclusively(store.fileURL) {
+            Saved(records: try store.append(entries), stamp: ModelFile.stamp(store.fileURL))
         }
     }
 
@@ -103,7 +125,7 @@ public final class TaskLedger: Sendable {
     private func flush(_ s: inout State) {
         guard !s.unsaved.isEmpty else { return }
         do {
-            s.saved = try store.append(s.unsaved)
+            try append(s.unsaved, &s)
             for entry in s.unsaved { try? files.remove(fileURL(entry.id)) }
             s.unsaved = []
             unsavedProblem.withLock { $0 = nil }
@@ -155,10 +177,7 @@ public final class TaskLedger: Sendable {
             let known = Set(saved.map(\.id))
             var added = left.filter { !known.contains($0.id) }.sorted { $0.finishedAt < $1.finishedAt }
             Self.group(&added, with: saved)
-            if !added.isEmpty {
-                guard let written = try? store.append(added) else { return [] }
-                s.saved = written
-            }
+            if !added.isEmpty, (try? append(added, &s)) == nil { return [] }
             for entry in left { try? files.remove(fileURL(entry.id)) }
             s.recovered = !waiting
             return added

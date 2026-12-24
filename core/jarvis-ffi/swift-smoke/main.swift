@@ -908,7 +908,7 @@ do {
 // 12. Live view: one feed per driver update, one scene per frame, screens on demand, bytes.
 do {
     let viewer = try JarvisViewer(config: CoreViewerConfig(
-        maxSteps: 200, framesEnabled: true, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: []))
+        maxSteps: 200, framesEnabled: true, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: [], rules: nil))
     func feed(_ u: CoreViewerUpdate) throws -> CoreViewerChange { try viewer.feed(update: u) }
     let progress = { (step: UInt32, action: Action?) in
         SessionProgress(step: step, phase: .acting, lastAction: action, app: settingsBundle, modelCalls: 1,
@@ -954,10 +954,10 @@ do {
     let text = String(decoding: bytes, as: UTF8.self)
     check("viewer: the encoding is versioned and holds no secret",
           text.contains("\"version\":\(viewerWireVersion())") && !text.contains("482913") && !text.contains("hunter2"))
-    let remote = try JarvisViewer.decoded(bytes: bytes, config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: []))
+    let remote = try JarvisViewer.decoded(bytes: bytes, config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: [], rules: nil))
     check("viewer: decoded bytes re-encode identically", try remote.encode() == bytes)
     do {
-        _ = try JarvisViewer.decoded(bytes: Data("{\"version\":99}".utf8), config: CoreViewerConfig(maxSteps: 1, framesEnabled: false, knownApps: [], ownApps: []))
+        _ = try JarvisViewer.decoded(bytes: Data("{\"version\":99}".utf8), config: CoreViewerConfig(maxSteps: 1, framesEnabled: false, knownApps: [], ownApps: [], rules: nil))
         check("viewer: bad bytes throw InvalidJson", false, "accepted")
     } catch JarvisError.InvalidJson {
         check("viewer: bad bytes throw InvalidJson", true)
@@ -1003,7 +1003,7 @@ do {
         }
         return out
     }
-    let controllerView = try JarvisViewer(config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: []))
+    let controllerView = try JarvisViewer(config: CoreViewerConfig(maxSteps: 200, framesEnabled: false, knownApps: [], ownApps: [], rules: nil))
     var viewerEvents: [RemoteViewerEvent] = []
     var streamText = ""
     var resyncs = 0
@@ -1065,7 +1065,7 @@ do {
 
     // The phone's view, fed once per update; every update also streams.
     let phoneView = try JarvisViewer(config: CoreViewerConfig(
-        maxSteps: 200, framesEnabled: false, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: []))
+        maxSteps: 200, framesEnabled: false, knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")], ownApps: [], rules: nil))
     func update(_ u: CoreViewerUpdate) throws {
         now += 300
         let fed = try phoneView.feedAndStream(update: u, hub: hub, nowMs: now)
@@ -1215,6 +1215,20 @@ do {
     // Starting: barge-in listens; the background stops it.
     let background = try scened.step(nowMs: 9_200, event: .sceneChanged(scene: .background))
     check("voice: the background stops the recogniser", background.contains(.stopRecognizer), "\(background)")
+    // Behind another app: the wake word goes on only with the owner's setting for it.
+    let quiet = JarvisVoice(settings: VoiceSettings(wakeWord: true, speakAnswers: .never, confirmPushToTalk: true))
+    let behind = JarvisVoice(settings: VoiceSettings(wakeWord: true, speakAnswers: .never, confirmPushToTalk: true,
+                                                     listenInBackground: true))
+    for each in [quiet, behind] {
+        _ = try each.step(nowMs: 10, event: .tick)
+        _ = try each.step(nowMs: 20, event: .sceneChanged(scene: .background))
+    }
+    let (quietStatus, behindStatus) = (try quiet.status(), try behind.status())
+    check("voice: behind another app the wake word needs the owner's setting",
+          !quietStatus.wakeArmed && behindStatus.wakeArmed, "\(quietStatus) \(behindStatus)")
+    // The engine reports the phrase; the recogniser hears what follows.
+    let detected = try behind.step(nowMs: 30, event: .wakeDetected(sure: true))
+    check("voice: a detection starts the recogniser", detected.contains(.startRecognizer), "\(detected)")
     voice.debugPanicNextStep()
     do {
         _ = try voice.step(nowMs: 9_200, event: .tick)
@@ -1232,6 +1246,29 @@ do {
     check("voice checks", false, "\(error)")
 }
 
+// MARK: - Wake word
+
+do {
+    let wake = try JarvisWake()
+    // The recording of the engine's own tests: "Hey Jarvis" three times.
+    let recording = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("jarvis-wake/tests/sound/said.wav")
+    let sound = try Data(contentsOf: recording).dropFirst(44)
+    var heard: [WakeDetection] = []
+    for start in stride(from: sound.startIndex, to: sound.endIndex, by: 3_200) {
+        heard += try wake.feed(pcm: Data(sound[start..<min(start + 3_200, sound.endIndex)]))
+    }
+    check("wake word: the engine hears the phrase three times, and is sure of it",
+          heard.count == 3 && heard.allSatisfy(\.sure), "\(heard)")
+    try wake.reset()
+    let silence = try wake.feed(pcm: Data(count: 320_000))
+    let work = try wake.work()
+    check("wake word: silence is nothing, and hardly computed",
+          silence.isEmpty && abs(work.heardSeconds - 10) < 0.02, "\(silence) \(work)")
+} catch {
+    check("wake word checks", false, "\(error)")
+}
+
 // MARK: - Local model
 
 // This library is built without llama.cpp (only the Apple builds have it): the interface is
@@ -1247,6 +1284,10 @@ do {
 } catch {
     check("local model: open throws NotBuiltIn", false, "\(error)")
 }
+let strictLimit = localModelStrictLimit()
+check(
+    "local model: at most 30 seconds of processor time a minute in the background",
+    strictLimit == LocalCpuLimit(scope: .app, cpuMs: 30_000, windowMs: 60_000), "\(strictLimit)")
 
 // MARK: - Backup file
 
