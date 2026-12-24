@@ -121,6 +121,66 @@ struct BackupSettingsTests {
         #expect(try part { $0 = strict }.changes(on: careful).allSatisfy { !$0.loosens })
     }
 
+    /// Settings of any owner: levels under ids typed in every way, switches and limits anyhow.
+    private func random(_ n: inout SeededNumbers) -> JarvisSettings {
+        let ids = ["com", "com.bank", "com.bank.*", "com.Bank.app", "com.bank.app", " com.bank.app.", "com.bank.app.pro", "com.mail", "My Notes", "*"]
+        var out = JarvisSettings(policyMode: Bool.random(using: &n) ? .guarded : .stepByStep, firstUseApproval: Bool.random(using: &n), appTrust: [])
+        out.relaxedCategories = RiskCategoryOption.allCases.filter { _ in Int.random(in: 0..<4, using: &n) == 0 }
+        out.denyCategories = RiskCategoryOption.allCases.filter { _ in Int.random(in: 0..<4, using: &n) == 0 }
+        (out.maxSteps, out.maxMinutes, out.maxLockedWaitMinutes) = (.random(in: -9...900, using: &n), .random(in: 0...200, using: &n), .random(in: 0...400, using: &n))
+        for _ in 0..<Int.random(in: 0...5, using: &n) {
+            out.appTrust.append(AppTrust(bundleIdPrefix: ids.randomElement(using: &n)!, name: ["Bank", "My Notes", ""].randomElement(using: &n)!,
+                                         level: TrustLevelOption.allCases.randomElement(using: &n)!))
+        }
+        for at in [\JarvisSettings.liveViewScreenshots, \.voiceWakeWord, \.voiceListenInBackground, \.liveActivity, \.liveActivityAppName] {
+            out[keyPath: at] = Bool.random(using: &n)
+        }
+        out.voiceSpeakAnswers = SpeakAnswersOption.allCases.randomElement(using: &n)!
+        if Bool.random(using: &n) { out.connections = ConnectionSettings(shortcuts: [ListedShortcut(name: n.text(20), asksEveryTime: Bool.random(using: &n))]) }
+        return out
+    }
+
+    @Test("whatever a file holds: what changes without a switch of its own never lets Jarvis do more, as the core reads it", arguments: 1...400)
+    func neverMore(seed: UInt64) throws {
+        var n = SeededNumbers(seed)
+        let before = random(&n), old = random(&n)
+        let part = try #require(BackupSettings(json: try BackupSettings(old).json()), "the owner's own file is refused")
+        var after = before
+        let changes = part.changes(on: before)
+        for change in changes where BackupChoice().takes(change) { change.apply(to: &after) }
+
+        var was = try defaultPolicy(), now = try defaultPolicy()
+        before.apply(to: &was)
+        after.apply(to: &now)
+        let apps = ["com.bank", "com.bank.app", "com.bank.app.pro.x", "com.bank.other", "com.mail", "com.mail.app", "com.other", "org.other"]
+        func freedom(_ policy: Policy) throws -> [Int] {
+            try backupAppLevels(policy: policy, apps: apps).map { [.denied, .stepByStep, .guarded, .trusted].firstIndex(of: $0.level)! }
+        }
+        let (levelsWere, levelsAre) = (try freedom(was), try freedom(now))
+        #expect(zip(levelsAre, levelsWere).allSatisfy { $0 <= $1 }, "\(apps)\nwere \(levelsWere)\nare \(levelsAre)\n\(changes)")
+        func denied(_ policy: Policy) -> Set<String> { Set(policy.appRules.filter { $0.level == .denied }.compactMap(\.name)) }
+        #expect(denied(was).isSubset(of: denied(now)))
+        #expect(was.mode == now.mode || now.mode == .stepByStep)
+        #expect(Set(was.confirm).isSubset(of: Set(now.confirm)) && Set(was.denyCategories).isSubset(of: Set(now.denyCategories)))
+        #expect(now.firstUseApproval || !was.firstUseApproval)
+        #expect(now.maxSteps <= was.maxSteps && now.maxDurationMs <= was.maxDurationMs && now.maxLockedWaitMs <= was.maxLockedWaitMs)
+        for at in [\JarvisSettings.liveViewScreenshots, \.voiceWakeWord, \.voiceListenInBackground, \.liveActivity, \.liveActivityAppName] {
+            #expect(!after[keyPath: at] || before[keyPath: at])
+        }
+        #expect(after.voiceSpeakAnswers == before.voiceSpeakAnswers || after.voiceSpeakAnswers == .never)
+        #expect(after.connections == before.connections)
+
+        // With every switch on, the phone does in the file's apps what the old one did there.
+        var all = before
+        for change in changes { change.apply(to: &all) }
+        #expect(part.changes(on: all).isEmpty, "a second time")
+        var every = try defaultPolicy()
+        all.apply(to: &every)
+        for trust in try #require(part.appTrust) where trust.bundleIdPrefix.contains(".") {
+            #expect(try backupAppLevels(policy: every, apps: [trust.bundleIdPrefix]).map(\.level) == [trust.level.core], "\(trust)\n\(all.appTrust)")
+        }
+    }
+
     @Test("a Shortcut Jarvis may run is a line of its own; the phone's list stays, and no connection is switched on")
     func shortcuts() throws {
         let lights = ListedShortcut(name: "Lights off", purpose: "All lamps", asksEveryTime: false)
@@ -224,6 +284,22 @@ struct BackupSettingsTests {
         // Switched on, the phone's own entry changes: none is added beside it.
         changes[1].apply(to: &phone)
         #expect(phone.appTrust == [AppTrust(bundleIdPrefix: "com.Bank.*", name: "Bank", level: .stepByStep)])
+    }
+
+    @Test("a level for one app travels beside a changed one for all apps of its maker, also when the phone has the same now")
+    func nested() throws {
+        var phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.bank", name: "Bank", level: .denied)])
+        let part = try part {
+            $0.appTrust = [AppTrust(bundleIdPrefix: "com.bank", name: "Bank", level: .guarded),
+                           AppTrust(bundleIdPrefix: "com.bank.app", name: "The app", level: .denied)]
+        }
+        let changes = part.changes(on: phone)
+        #expect(changes.map(\.loosens) == [true, false])
+        for change in changes { change.apply(to: &phone) }
+        #expect(phone.trust(for: "com.bank.app") == .denied && phone.trust(for: "com.bank.other") == .guarded)
+        // Beside the same level for all of them it says nothing new.
+        let same = try self.part { $0.appTrust = [AppTrust(bundleIdPrefix: "com.bank.app", name: "The app", level: .denied)] }
+        #expect(same.changes(on: JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.bank", name: "Bank", level: .denied)])).isEmpty)
     }
 
     @Test("more levels than a file takes are said when the backup is made")

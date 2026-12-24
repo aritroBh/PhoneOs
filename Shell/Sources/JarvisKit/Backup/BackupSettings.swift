@@ -258,8 +258,11 @@ extension BackupSettings {
         for (trust, counts) in zip(levels, Self.counting(levels.map(\.bundleIdPrefix), under: settings)) {
             let id = trust.bundleIdPrefix
             let mine = own[id.lowercased()]
-            // The phone has this level for it, or for more apps than this one.
-            if mine?.level == trust.level || mine == nil && counts.byRule && counts.level == trust.level { continue }
+            if mine?.level == trust.level { continue }
+            // The phone has this level for more apps than this one, and the file does not change
+            // it for them.
+            if mine == nil, counts.byRule, counts.level == trust.level,
+               !levels.contains(where: { $0.level != trust.level && id.lowercased().hasPrefix($0.bundleIdPrefix.lowercased() + ".") }) { continue }
             let name = mine?.name ?? Self.name(of: trust)
             // What the level covers: the id itself and every id that goes on after a dot.
             let covers = Self.isApp(id) && id.split(separator: ".").count < 3 ? "every app whose id begins with \(id)." : id
