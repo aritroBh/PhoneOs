@@ -20,8 +20,8 @@ use jarvis_safety::gestures::{
     drag_gesture, gesture, safe_area, shortened, Gesture, GestureError, GestureKind,
 };
 use jarvis_safety::{
-    app_level, approval_context, check_app, denied_app_names, gate_on, gate_owned,
-    search_names_denied_app, touches_screen, Budget, Gate,
+    app_level, approval_context, check_app, denied_app_names, first_use_question, gate_on,
+    gate_owned, search_names_denied_app, touches_screen, Budget, FirstUse, Gate,
 };
 
 fn tap(element: u32) -> Action {
@@ -408,4 +408,19 @@ fn on_the_home_screen_only_a_badge_may_change() {
     assert!(yes.holds_on(&tap(2), &home("Mail, 4 unread", "Notes")));
     assert!(!yes.holds_on(&tap(2), &home("Maps, 3 unread", "Notes")));
     assert!(!yes.holds_on(&tap(2), &home("Mail, 3 unread", "Notes, 1 new")));
+}
+
+// --- Before the first use --------------------------------------------------------------
+
+/// The question about a link whose site Jarvis cannot read shows the link itself.
+#[test]
+fn an_unreadable_link_is_shown_before_it_is_opened() {
+    let open = Action::OpenUrl {
+        url: "https://printer/setup".into(),
+    };
+    let asked = first_use_question(&open, &FirstUse::UnreadableSite, None).summary;
+    assert_eq!(
+        asked,
+        "Let Jarvis open \"https://printer/setup\"? It cannot read which site this is."
+    );
 }

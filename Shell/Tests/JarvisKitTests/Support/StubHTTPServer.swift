@@ -222,8 +222,8 @@ final class StubHTTPServer: Sendable {
     }
 }
 
-/// A loopback port where nothing answers: connections are refused at once. The socket stays
-/// bound (but never listens) for the lifetime of this object, so no other test can bind
+/// A loopback port where nothing answers: connections are refused at once. On Linux the socket
+/// stays bound (but never listens) for the lifetime of this object, so no other test can bind
 /// the port meanwhile. (Stopping a stub server and reusing its port is not equivalent: a
 /// server started by a parallel test can get the same port and answer.)
 final class RefusingPort: Sendable {
@@ -231,14 +231,21 @@ final class RefusingPort: Sendable {
     private let fd: Int32
 
     init() throws {
+        #if canImport(Darwin)
+        // macOS does not refuse a connection to a socket that is bound and does not listen, it
+        // says nothing (the request runs into its time limit). Nobody listens on port 1, and no
+        // test is given it.
+        (fd, port) = (-1, 1)
+        #else
         (fd, port) = try bindLoopback()
+        #endif
     }
 
     var baseURL: URL {
         URL(string: "http://127.0.0.1:\(port)") ?? URL(fileURLWithPath: "/")
     }
 
-    deinit { close(fd) }
+    deinit { if fd >= 0 { close(fd) } }
 }
 
 /// A TCP socket bound to 127.0.0.1 on an ephemeral port (not listening yet).
