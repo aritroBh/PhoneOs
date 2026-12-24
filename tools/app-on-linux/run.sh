@@ -20,6 +20,8 @@ for file in "$app"/AppModel*.swift "$app"/PhoneTest/AppModel*.swift; do
 done
 
 cd "$here"
+# SwiftPM looks for new files in this package only; the kit's are found when it plans anew.
+touch Package.swift
 swift build -c release --product app
 data="$(mktemp -d)"
 trap 'rm -rf "$data"' EXIT

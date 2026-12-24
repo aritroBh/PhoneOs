@@ -3,23 +3,11 @@ import JarvisCore
 import JarvisKit
 
 /// The harmless part of the phone test (docs/PHONE-TEST.md), once, with two real processes: this
-/// one is the runner (`RunnerHost` with the real port and XCUITest), Jarvis runs the test. It shows
-/// what no Linux test can: the start in the middle of the test, touches and typing on the real
-/// page, the other apps, and the report on the screen. The numbers say nothing about an iPhone.
+/// one plays the runner (`PlayedRunner`), Jarvis runs the test. It shows what no Linux test can:
+/// the start in the middle of the test, touches and typing on the real page, the other apps, and
+/// the report on the screen. The numbers say nothing about an iPhone.
 final class PhoneTestUITests: QATestCase {
     private typealias Values = [String: Any]
-
-    /// Waits for `condition`, bounded. The pauses leave the main actor free: the runner in this
-    /// process answers Jarvis on it.
-    @MainActor
-    private func wait(_ what: String, timeout: TimeInterval, _ condition: @MainActor () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return }
-            try await Task.sleep(for: .seconds(1))
-        }
-        throw QAError.noAnswer("timed out waiting for: \(what)")
-    }
 
     /// The report's part for the reader: every step with its line.
     private func steps(in report: String) throws -> [String: Values] {
@@ -52,23 +40,18 @@ final class PhoneTestUITests: QATestCase {
 
         // Jarvis asks for the runner. It starts Jarvis again with a key, in the middle of the test.
         let title = app.staticTexts["phoneTest.instruction.title"]
-        try await wait("the instruction to start the runner", timeout: 120) { title.exists && title.label == "Start the runner" }
-        let runner = XCUITestPhoneRunner()
-        let host = RunnerHost(
-            ids: JarvisUnderTest.ids, runningAs: JarvisUnderTest.facts.running, runner: runner, port: NWRunnerPort(),
-            opener: XCUITestJarvisOpener(runner: runner), secrets: nil, random: SystemRunnerRandom(), onState: { _ in },
-            startedMs: ProcessorTime.processStartedMs()
-        )
-        let serving = Task { await host.run() }
-        defer { serving.cancel() }
+        /// What the test's screen says now, for the message of a wait that ran out.
+        func seen() -> String { title.exists ? title.label : "no instruction" }
+        try await wait("the instruction to start the runner", timeout: 120) { (seen() == "Start the runner", seen()) }
+        let life = PlayedRunner(runner: XCUITestPhoneRunner(), secrets: InMemorySecretStore())
 
         // Nobody can press the side button here: that step is left out. Then the test goes on
         // alone; the app is only looked at while it is in front, so as not to disturb the runner.
         let leaveOut = app.buttons["phoneTest.leaveOut"], done = app.staticTexts["phoneTest.done.title"]
         try await wait("the end of the test", timeout: 600) {
-            guard app.state == .runningForeground else { return false }
-            if leaveOut.exists, title.exists, title.label == "Lock and unlock" { leaveOut.tap() }
-            return done.exists
+            guard app.state == .runningForeground else { return (false, "another app in front") }
+            if leaveOut.exists, seen() == "Lock and unlock" { leaveOut.tap() }
+            return (done.exists, seen())
         }
 
         app.buttons["phoneTest.report.all"].tap()
@@ -97,7 +80,6 @@ final class PhoneTestUITests: QATestCase {
 
         app.buttons["phoneTest.close"].tap()
         XCTAssertTrue(app.tabBars.buttons["Control"].waitForExistence(timeout: 10), "the test's screen does not close")
-        serving.cancel()
-        await serving.value
+        await life.stop()
     }
 }

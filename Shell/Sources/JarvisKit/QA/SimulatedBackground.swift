@@ -36,6 +36,8 @@ public final class SimulatedAudioSession: AudioSessionPort {
         public var otherAppIsLowered = false
         /// The player went silent although it still says that it plays.
         public var playerIsDeaf = false
+        /// Where the player is. Every look finds it a little further on while it sounds.
+        public var position: TimeInterval = 0
         /// The next activations fail.
         public var failingActivations = 0
         public var failingSilence = 0
@@ -117,6 +119,12 @@ public final class SimulatedAudioSession: AudioSessionPort {
     }
 
     public var isPlayingSilence: Bool { state.withLock { $0.playsSilence } }
+    public var silencePosition: TimeInterval {
+        state.withLock { s in
+            if s.keepsRunning { s.position += 1 }
+            return s.position
+        }
+    }
     public var isOtherAudioPlaying: Bool { state.withLock { $0.otherAppPlays } }
 
     /// A call, Siri or an alarm takes the session. `inCall`: until `endInterruption`.
@@ -150,6 +158,9 @@ public final class SimulatedAudioSession: AudioSessionPort {
 public final class SimulatedBackgroundTime: BackgroundTimePort {
     public private(set) var asked = 0
     public private(set) var running: [Int: @MainActor () -> Void] = [:]
+    /// The most that ever ran side by side: iOS counts them as one, so a second one brings no
+    /// new time.
+    public private(set) var mostAtOnce = 0
     public var refuses = false
 
     public init() {}
@@ -158,6 +169,7 @@ public final class SimulatedBackgroundTime: BackgroundTimePort {
         asked += 1
         guard !refuses else { return nil }
         running[asked] = expired
+        mostAtOnce = max(mostAtOnce, running.count)
         return asked
     }
 

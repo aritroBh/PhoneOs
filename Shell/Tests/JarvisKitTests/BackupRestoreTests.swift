@@ -179,12 +179,12 @@ struct BackupItemTests {
     @Test("counts and results read like sentences")
     func counts() {
         #expect(BackupText.holds(BackupContents(skills: 1, workflows: 0, routines: 7, pastTasks: 3, leftOut: []))
-            == "Your settings, 1 skill, no workflows and 7 learned routines.")
+            == "Your settings, 1 skill, no workflows and 7 learned tasks.")
         #expect(BackupText.summary([.added, .here, .added, .phoneKept, .noRoom])
             == "2 new, 1 already here, 1 with another version here, which stays, 1 without room here")
         #expect(BackupText.summary([]) == "")
         #expect(BackupText.lines(BackupResult(settings: 1, skills: ["a", "b"].map { .init(id: $0, wasOn: true) }, workflows: [], routines: 3, pastTasks: 1))
-            == ["1 setting was changed.", "2 skills were added, switched off.", "3 learned routines were added.", "1 past task was added to Activity."])
+            == ["1 setting was changed.", "2 skills were added, switched off.", "3 learned tasks were added.", "1 past task was added to Activity."])
         #expect(BackupText.lines(BackupResult()).isEmpty)
         for fate in [BackupFate.added, .here, .phoneKept, .noRoom] { #expect(!BackupText.words(fate).isEmpty) }
     }
