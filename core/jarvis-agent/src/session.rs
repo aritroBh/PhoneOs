@@ -159,7 +159,7 @@ use crate::profile::{
     mask, owner_values, sanitize_keys, sensitive_keys_in, sensitive_texts, substitute,
 };
 use crate::prompt::{self, PromptParts, ACTION_MAX_TOKENS};
-use crate::schema::{action_gbnf, action_json_schema};
+use crate::schema::{action_gbnf_on, action_json_schema_for, Offer};
 use crate::state::{
     ApprovalLook, Chosen, Exec, FlowAsk, FlowGrant, FocusCheck, Keep, Late, ObservePurpose, Owed,
     Pending, PlanBasis, Resume, Settle, Source, Stage, State, TypeCheck, Why,
@@ -3246,6 +3246,10 @@ impl Session {
         };
         let (system, user) = prompt::build(&parts, &self.config.model);
         let grammar = self.config.model.supports_grammar;
+        let offer = Offer {
+            pictures: self.config.model.supports_vision,
+            tools: !self.config.tools.is_empty(),
+        };
         ModelRequest {
             system,
             user,
@@ -3256,8 +3260,8 @@ impl Session {
             },
             image: screenshot,
             max_tokens: ACTION_MAX_TOKENS,
-            grammar: grammar.then(action_gbnf),
-            json_schema: grammar.then(action_json_schema),
+            grammar: grammar.then(|| action_gbnf_on(offer, &cur.safe)),
+            json_schema: grammar.then(|| action_json_schema_for(offer)),
             kind: if vision {
                 RequestKind::Vision
             } else {

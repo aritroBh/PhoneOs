@@ -48,7 +48,34 @@ const MAX_ARG_CHARS: usize = 500;
 /// Most skill apps listed in a prompt.
 const MAX_GUIDANCE_APPS: usize = 16;
 
-/// The fixed system prompt.
+/// What a model that is shown pictures is told after [`system_prompt`]: the two actions that
+/// need one, and when to use them.
+fn picture_prompt() -> String {
+    let mut s = "With screenshots there are also:\n".to_owned();
+    for a in ACTIONS.iter().filter(|a| a.needs_picture()) {
+        s.push_str(a.example);
+        s.push('\n');
+    }
+    s.push_str(
+        "- tap_point (x,y from 0 to 1) only when a screenshot is attached and the target has no number.\n\
+         - Use look when the screen list seems empty or wrong.\n",
+    );
+    s
+}
+
+/// The fixed system prompt of a session, the same at every step: [`system_prompt`], and after
+/// it what only a model that is shown pictures is told.
+pub(crate) fn session_prompt(pictures: bool) -> String {
+    let mut s = system_prompt();
+    if pictures {
+        s.push_str(&picture_prompt());
+    }
+    s
+}
+
+/// The fixed system prompt as every session starts it, so a model backend may evaluate it
+/// ahead. The actions that need a screenshot are not in it: small models that read the list of
+/// elements only chose `tap_point` all the same, a wasted step each time.
 pub fn system_prompt() -> String {
     let mut s = format!(
         "You are Jarvis. You operate the owner's iPhone one action at a time to finish their task.\n\
@@ -56,7 +83,7 @@ pub fn system_prompt() -> String {
          {{\"thought\":\"<at most {THOUGHT_WORDS} words>\",\"action\":\"<name>\", ...fields}}\n\
          Actions:\n",
     );
-    for a in ACTIONS {
+    for a in ACTIONS.iter().filter(|a| !a.needs_picture()) {
         s.push_str(a.example);
         s.push('\n');
     }
@@ -76,8 +103,6 @@ pub fn system_prompt() -> String {
          - A line ending \"(under the tab bar: scroll)\" or \"(covered)\" is hidden under a bar, the keyboard or another element: scroll to bring it clear before tapping it, or the tap is refused.\n\
          - For saved personal data type {{{{profile.KEY}}}} with a key from Profile keys; never invent it.\n\
          - Never guess passwords or codes. For Face ID, passcode, CAPTCHA or a missing detail use ask_user.\n\
-         - tap_point (x,y from 0 to 1) only when a screenshot is attached and the target has no number.\n\
-         - Use look when the screen list seems empty or wrong.\n\
          - wait is rounded up to 1, 3 or 10 seconds.\n\
          - When the task is finished use done; if it cannot be done use fail.\n"
     ));
@@ -477,7 +502,7 @@ fn user_text_with(
 
 /// Builds `(system, user)` within the model's context budget.
 pub(crate) fn build(parts: &PromptParts<'_>, model: &ModelProfile) -> (String, String) {
-    let system = system_prompt();
+    let system = session_prompt(model.supports_vision);
     let available = model
         .context_tokens
         .saturating_sub(ACTION_MAX_TOKENS)
@@ -520,7 +545,7 @@ mod reference {
     use super::*;
 
     pub(super) fn build(parts: &PromptParts<'_>, model: &ModelProfile) -> (String, String) {
-        let system = system_prompt();
+        let system = session_prompt(model.supports_vision);
         let available = model
             .context_tokens
             .saturating_sub(ACTION_MAX_TOKENS)
@@ -591,6 +616,7 @@ mod differential {
             };
             let model = ModelProfile {
                 context_tokens: *r.pick(&[0, 600, 1_000, 1_400, 2_048, 4_096, 32_768]),
+                supports_vision: r.chance(20),
                 ..ModelProfile::default()
             };
             assert_eq!(
@@ -610,8 +636,16 @@ mod tests {
     fn system_prompt_lists_every_action_and_the_delimiters() {
         let s = system_prompt();
         for a in ACTIONS {
-            assert!(s.contains(a.example), "{}", a.name);
+            assert_eq!(s.contains(a.example), !a.needs_picture(), "{}", a.name);
         }
+        // What needs a screenshot follows, for a model that is shown one, after the same
+        // bytes: what a backend evaluated ahead stays good.
+        let seeing = session_prompt(true);
+        let more = seeing.strip_prefix(s.as_str()).unwrap();
+        for a in ACTIONS.iter().filter(|a| a.needs_picture()) {
+            assert!(more.contains(a.example), "{}", a.name);
+        }
+        assert_eq!(session_prompt(false), s);
         assert!(s.contains(SCREEN_BLOCK_START) && s.contains(SCREEN_BLOCK_END));
         assert!(s.contains("{{profile.KEY}}"));
         assert!(s.contains("at most 12 words") && THOUGHT_WORDS == 12);

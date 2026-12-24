@@ -123,15 +123,21 @@ fn every_request_fits_and_carries_the_contract() {
     }
     let mut c = config();
     c.model.supports_grammar = true;
+    let offer = jarvis_agent::Offer {
+        pictures: c.model.supports_vision,
+        tools: !c.tools.is_empty(),
+    };
     let run = run_once(c);
     let r = &run.requests[0];
+    // The grammar is the one of the screen shown, the schema the one of the session.
+    let shown = jarvis_observe::compact(&settings_screen());
     assert_eq!(
         r.grammar.as_deref(),
-        Some(jarvis_agent::action_gbnf().as_str())
+        Some(jarvis_agent::action_gbnf_on(offer, &shown).as_str())
     );
     assert_eq!(
         r.json_schema.as_deref(),
-        Some(jarvis_agent::action_json_schema().as_str())
+        Some(jarvis_agent::action_json_schema_for(offer).as_str())
     );
 }
 

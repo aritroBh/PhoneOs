@@ -6,6 +6,11 @@
 //! `{"thought":"open Wi-Fi","action":"tap","element":3}`. The schema and the grammar allow
 //! exactly this, in this order. The parser accepts far more (see `parser`), but everything
 //! the schema and grammar allow parses to the action it spells.
+//!
+//! A request carries the grammar of the screen it is about ([`action_gbnf_on`]): a reply can
+//! then only name an action the session can carry out and a number the screen lists.
+
+use jarvis_proto::CompactScreen;
 
 /// JSON shape of one action field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +117,47 @@ const DIRECTION: FieldSpec = field(
     Need::Always,
     DIRECTION_ALIASES,
 );
+
+impl ActionSpec {
+    /// The action is only for a model that is shown screenshots.
+    pub(crate) fn needs_picture(&self) -> bool {
+        matches!(self.name, "look" | "tap_point")
+    }
+
+    /// Whether every reply with this action names an element.
+    fn names_element(&self) -> bool {
+        self.fields
+            .iter()
+            .any(|f| f.kind == FieldKind::Element && f.need != Need::Optional)
+    }
+
+    /// Whether the element it names must be a text input.
+    fn into_input(&self) -> bool {
+        matches!(self.name, "type" | "clear")
+    }
+}
+
+/// What a session has for its model besides the list of elements. It follows from the
+/// session's configuration, so it is the same at every step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Offer {
+    /// The model can be shown a screenshot (`look`, `tap_point`).
+    pub pictures: bool,
+    /// The session has tools (`call_tool`).
+    pub tools: bool,
+}
+
+impl Offer {
+    /// Everything there is.
+    pub const ALL: Offer = Offer {
+        pictures: true,
+        tools: true,
+    };
+
+    fn has(self, a: &ActionSpec) -> bool {
+        (self.pictures || !a.needs_picture()) && (self.tools || a.name != "call_tool")
+    }
+}
 
 /// Every action, in the order the prompt lists them.
 pub(crate) const ACTIONS: &[ActionSpec] = &[
@@ -342,8 +388,14 @@ fn field_schema(kind: FieldKind) -> String {
 /// canonical reply holds is required. A JSON map would sort the keys; whoever sends the
 /// schema on sends this text as it is.
 pub fn action_json_schema() -> String {
+    action_json_schema_for(Offer::ALL)
+}
+
+/// [`action_json_schema`] with only the actions a session with this offer can carry out.
+pub fn action_json_schema_for(offer: Offer) -> String {
     let variants: Vec<String> = ACTIONS
         .iter()
+        .filter(|a| offer.has(a))
         .map(|a| {
             let mut properties = vec![
                 format!(r#""thought":{{"type":"string","maxLength":{MAX_THOUGHT_CHARS}}}"#),
@@ -388,25 +440,60 @@ fn gbnf_value_rule(kind: FieldKind) -> &'static str {
 /// GBNF grammar (llama.cpp dialect) of the canonical action object, one line, no extra
 /// whitespace beyond single optional spaces.
 pub fn action_gbnf() -> String {
+    gbnf(Offer::ALL, None)
+}
+
+/// The grammar of a reply to `screen` in a session with this offer: only actions that can do
+/// something there (no `look` for a model that sees no pictures, no `type` where nothing takes
+/// text), only numbers the screen lists, and for `type` and `clear` only text inputs. A covered
+/// or disabled control keeps its number: its refusal says why, where a missing number would
+/// push the model onto another control.
+pub fn action_gbnf_on(offer: Offer, screen: &CompactScreen) -> String {
+    gbnf(offer, Some(screen))
+}
+
+/// `"7" | "8" | "9"`, the numbers of these elements.
+fn gbnf_numbers<'a>(elements: impl Iterator<Item = &'a jarvis_proto::Element>) -> String {
+    let numbers: Vec<String> = elements.map(|e| format!("\"{}\"", e.index)).collect();
+    numbers.join(" | ")
+}
+
+fn gbnf(offer: Offer, screen: Option<&CompactScreen>) -> String {
+    let (elements, inputs) = match screen {
+        None => ("[1-9] [0-9]{0,4}".to_owned(), "element".to_owned()),
+        Some(s) => (
+            gbnf_numbers(s.elements.iter()),
+            gbnf_numbers(s.elements.iter().filter(|e| e.role.is_text_input())),
+        ),
+    };
+    let possible = |a: &&ActionSpec| {
+        let there = if a.into_input() { &inputs } else { &elements };
+        offer.has(a) && !(a.names_element() && there.is_empty())
+    };
+    let actions = || ACTIONS.iter().filter(possible);
     let mut out = String::new();
     out.push_str("root ::= \"{\" ws thought action-body ws \"}\"\n");
     out.push_str(&format!(
         "thought ::= \"\\\"thought\\\"\" ws \":\" ws \"\\\"\" char{{0,{MAX_THOUGHT_CHARS}}} \"\\\"\" ws \",\" ws\n"
     ));
-    let alts: Vec<String> = ACTIONS.iter().map(|a| gbnf_rule_name(a.name)).collect();
+    let alts: Vec<String> = actions().map(|a| gbnf_rule_name(a.name)).collect();
     out.push_str(&format!("action-body ::= {}\n", alts.join(" | ")));
-    for a in ACTIONS {
+    for a in actions() {
         let mut rule = format!(
             "{} ::= \"\\\"action\\\"\" ws \":\" ws \"\\\"{}\\\"\"",
             gbnf_rule_name(a.name),
             a.name
         );
         for f in a.fields {
-            let part = format!(
-                "ws \",\" ws \"\\\"{}\\\"\" ws \":\" ws {}",
-                f.name,
+            if f.kind == FieldKind::Element && elements.is_empty() {
+                continue; // nothing is listed, so there is no number to give
+            }
+            let value = if f.kind == FieldKind::Element && a.into_input() {
+                "input"
+            } else {
                 gbnf_value_rule(f.kind)
-            );
+            };
+            let part = format!("ws \",\" ws \"\\\"{}\\\"\" ws \":\" ws {value}", f.name,);
             if f.need == Need::Optional {
                 rule.push_str(&format!(" ( {part} )?"));
             } else {
@@ -417,8 +504,12 @@ pub fn action_gbnf() -> String {
         out.push_str(&rule);
         out.push('\n');
     }
+    for (rule, numbers) in [("element", &elements), ("input", &inputs)] {
+        if !numbers.is_empty() {
+            out.push_str(&format!("{rule} ::= {numbers}\n"));
+        }
+    }
     out.push_str(concat!(
-        "element ::= [1-9] [0-9]{0,4}\n",
         "millis ::= [0-9]{1,5}\n",
         "fraction ::= \"0\" (\".\" [0-9]{1,4})? | \"1\" (\".\" \"0\"{1,4})?\n",
         "boolean ::= \"true\" | \"false\"\n",
