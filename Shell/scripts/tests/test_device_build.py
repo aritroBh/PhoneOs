@@ -155,7 +155,7 @@ class DeviceBuild(unittest.TestCase):
         with zipfile.ZipFile(os.path.join(self.out, "JarvisRunner-unsigned.ipa")) as z:
             self.assertFalse([n for n in z.namelist() if "Frameworks" in n])
             tests = plistlib.loads(z.read("Payload/JarvisRunner-Runner.app/PlugIns/JarvisRunner.xctest/Info.plist"))
-        self.assertEqual(tests["CFBundleIdentifier"], OWN + ".runner.xctrunner")
+        self.assertEqual(tests["CFBundleIdentifier"], OWN + ".runner.xctrunner.tests")
 
     def test_other_files_in_the_folder_stay(self):
         """The folder was deleted with everything in it, also when the build then failed."""

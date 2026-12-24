@@ -403,20 +403,13 @@ public final class SkillLibrary: Sendable {
         }
     }
 
-    /// The id of the learned flow in `memoryJSON` that a finished task `text` would replay
-    /// (`flowIDs` to consider, e.g. `MemorySnapshot.flows`), `nil` when none. The core
-    /// decides: each flow is promoted into a scratch store and the task text is matched
-    /// against it, so its intent-key folding ("turn off wi-fi" → "disable wifi") applies.
-    public static func learnedFlowID(forTask text: String, memoryJSON: String, flowIDs: [String]) -> String? {
-        guard !memoryJSON.isEmpty, let scratch = try? JarvisSkills(json: "") else { return nil }
-        var flowForSkill: [String: String] = [:]
-        for flowID in flowIDs {
-            if let skillID = try? scratch.promoteFlow(memoryJson: memoryJSON, flowId: flowID, name: "flow", nowMs: 0) {
-                flowForSkill[skillID] = flowID
-            }
-        }
-        guard let best = (try? scratch.matchTask(text: text))?.matches.first, best.exact else { return nil }
-        return flowForSkill[best.skillId]
+    /// For each of `tasks` (finished tasks' texts) that a learned flow in `memoryJSON` would
+    /// replay: the id of that flow (`flowIDs`: the ones to consider, e.g. from
+    /// `MemorySnapshot.flows`). The core decides and reads the memory once for all of them:
+    /// ask about a whole history in one call.
+    public static func learnedFlowIDs(forTasks tasks: [String], memoryJSON: String, flowIDs: [String]) -> [String: String] {
+        guard !memoryJSON.isEmpty, !flowIDs.isEmpty, !tasks.isEmpty else { return [:] }
+        return (try? learnedFlows(memoryJson: memoryJSON, flowIds: flowIDs, tasks: tasks)) ?? [:]
     }
 
     // MARK: - Internals
