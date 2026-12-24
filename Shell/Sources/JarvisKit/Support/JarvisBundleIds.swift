@@ -43,7 +43,7 @@ public struct JarvisBundleFacts: Sendable, Equatable {
 /// it launches, and the app treats the ids listed here as its own. Two ways of signing are
 /// known, and each is one exact comparison of the running id with the id it was built with:
 /// - **as built**: Xcode, and tools that leave ids alone. `<built>`, `<built>.runner.xctrunner`.
-/// - **the signer's team added at the end**: AltStore and SideStore sign every app as
+/// - **the signer's team added at the end**: iloader, SideStore and AltStore sign every app as
 ///   `<id>.<team>`, so the runner becomes `<built>.runner.xctrunner.<team>`. The team is not
 ///   read off the id: it must be the one in the package's own provisioning profile.
 ///
