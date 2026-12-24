@@ -16,3 +16,4 @@ Twelve areas outside the safety gate, each read completely by one reviewer. Each
 | [Driver and app state](driver-app.md) | 9 |
 | [Screens](views.md) | 19 |
 | [Bridge between Rust and Swift, scripts](ffi-scripts.md) | 5 |
+| [The runner that starts by itself, the install script](install.md) (an attack, after the twelve areas) | 21 |
