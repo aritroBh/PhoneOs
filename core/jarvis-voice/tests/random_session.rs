@@ -377,19 +377,21 @@ impl Day {
             self.rng
                 .pick(&["Jarvis, stop!", "Hey Jarvis, stop!", "Jarvis, cancel!"]),
         );
-        let ears: HashSet<Option<u64>> = self
-            .p
-            .sounds
-            .iter()
-            .filter(|s| s.person && s.began >= from)
-            .map(|s| s.ear)
-            .collect();
-        // One recognition heard all of it (one that began in the middle of it has not).
-        let whole = ears.len() == 1 && !ears.contains(&None);
+        let to = self.p.now;
         if self.rng.once_in(3) {
             self.talk(1);
         }
         self.p.pause(2_500);
+        let ears: HashSet<Option<u64>> = self
+            .p
+            .sounds
+            .iter()
+            .filter(|s| s.person && s.began >= from && s.ended <= to)
+            .map(|s| s.ear)
+            .collect();
+        // One recognition heard all of it (one that began or ended in the middle of it has
+        // not).
+        let whole = ears.len() == 1 && !ears.contains(&None);
         if runs && whole {
             assert!(!self.p.task_runs(), "Jarvis, stop was not heard");
             self.reached.stops += 1;
@@ -522,6 +524,7 @@ impl Day {
 fn a_day(kind: Recognizer, seed: u64, reached: &mut Reached) {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed + 1).wrapping_mul(0x2545_F491_4F6C_DD1D));
     let mut p = Phone::new(kind, wake_on());
+    p.loudspeaker = rng.once_in(3);
     p.late_final = rng.pick(&LATE_FINALS);
     p.writes_out = rng.once_in(2);
     p.watch = Some(check);

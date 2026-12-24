@@ -86,6 +86,8 @@ pub(crate) struct Stream {
     read: usize,
     /// The request begins after so many of them.
     asked: usize,
+    /// So many of them were heard before Jarvis began the line it says.
+    line: usize,
     /// What was said of the request before the recogniser started its text over.
     earlier: String,
     /// The text follows a wake phrase, which the recogniser has dropped from it.
@@ -112,6 +114,7 @@ struct Places {
     over: usize,
     read: usize,
     asked: usize,
+    line: usize,
 }
 
 impl Stream {
@@ -172,7 +175,7 @@ impl Stream {
             format!("{} {}", self.earlier, from(asked))
         };
         self.words = new;
-        (self.over, self.read, self.asked) = (at.over, at.read, asked);
+        (self.over, self.read, self.asked, self.line) = (at.over, at.read, asked, at.line);
         started_over
     }
 
@@ -188,8 +191,8 @@ impl Stream {
                 .is_some()
     }
 
-    /// Where in `new` begins what began at `over`, `read` and `asked` in the words before.
-    /// `None`: what is over does not stand at its start any more.
+    /// Where in `new` begins what began at `over`, `read`, `asked` and `line` in the words
+    /// before. `None`: what is over does not stand at its start any more.
     fn go_on(&self, new: &[String], paused: u64) -> Option<Places> {
         let share = if paused < PAUSED_MS {
             CORRECTED
@@ -206,15 +209,19 @@ impl Stream {
         match (place(self.over), place(self.asked)) {
             (Some(over), Some(asked)) => {
                 // Read words that do not stand there any more have become others.
-                let read = place(self.read).unwrap_or(over);
+                let behind = |before: usize| {
+                    let at = place(before).unwrap_or(over);
+                    if before > self.over {
+                        at
+                    } else {
+                        at.min(over)
+                    }
+                };
                 Some(Places {
                     over,
-                    read: if self.read > self.over {
-                        read
-                    } else {
-                        read.min(over)
-                    },
+                    read: behind(self.read),
                     asked: asked.min(over),
+                    line: behind(self.line),
                 })
             }
             // It only lost its last words, while somebody speaks.
@@ -222,6 +229,7 @@ impl Stream {
                 over: new.len(),
                 read: self.read.min(new.len()),
                 asked: self.asked.min(new.len()),
+                line: self.line.min(new.len()),
             }),
             _ => None,
         }
@@ -267,13 +275,26 @@ impl Stream {
 
     /// All its words so far are read: none is read again.
     pub(crate) fn mark_read(&mut self) {
-        self.over = self.words.len();
+        self.close();
         self.read = self.over;
-        self.asked = self.over;
+        self.line = self.over;
         self.called = false;
+    }
+
+    /// All its words so far are over: none belongs to a request that comes. A stop in them
+    /// may still be read.
+    pub(crate) fn close(&mut self) {
+        self.over = self.words.len();
+        self.asked = self.over;
         self.earlier.clear();
         self.utterance.clear();
         self.request.clear();
+    }
+
+    /// No stop in its words so far is meant for the task that has just started. They stay
+    /// what they are of the request that is listened for.
+    pub(crate) fn mark_stops_read(&mut self) {
+        self.read = self.words.len();
     }
 
     /// The request begins in the utterance being said, after `skipped` of its words, whatever
@@ -289,10 +310,14 @@ impl Stream {
         self.asked = self.over;
     }
 
-    /// No stop in its words so far is meant for the task that has just started. They stay
-    /// what they are of the request that is listened for.
-    pub(crate) fn mark_stops_read(&mut self) {
-        self.read = self.words.len();
+    /// Jarvis begins to speak: from here on its own voice may be heard.
+    pub(crate) fn line_begins(&mut self) {
+        self.line = self.words.len();
+    }
+
+    /// The words heard since Jarvis began to speak.
+    pub(crate) fn since_line(&self) -> &[String] {
+        self.words.get(self.line..).unwrap_or(&[])
     }
 
     /// Nothing was heard yet.
@@ -340,6 +365,13 @@ impl Stream {
     pub(crate) fn is_cut(&self) -> bool {
         self.cut
     }
+}
+
+/// `heard` may be what a recogniser made of `said`, or its beginning.
+pub(crate) fn sounds_like(heard: &str, said: &str) -> bool {
+    let begins = said.starts_with(heard) && heard.chars().nth(2).is_some();
+    let (heard, said) = ([heard.to_owned()], [said.to_owned()]);
+    begins || holds(&heard, &said, CORRECTED).is_some()
 }
 
 fn letters(words: &[String]) -> usize {
@@ -504,7 +536,7 @@ mod tests {
         s.hear(3_500, "What shall we eat hey Jarvis, open", true);
         s.hear(3_800, "What shall we eat hey Jarvis, open Mail", true);
         assert_eq!(s.request_text(), "hey Jarvis, open Mail");
-        assert_eq!(s.utterance_text(), "open Mail");
+        assert_eq!(s.utterance, "open Mail");
         let mut s = heard(&[(0, "What shall we eat"), (2_000, "Hey Jarvis")]);
         s.hear(4_100, "open Mail", true);
         assert_eq!(s.request_text(), "Hey Jarvis open Mail");
@@ -567,14 +599,14 @@ mod tests {
             (2_000, "What shall we eat hey"),
             (300, "What shall we eat hey Jarvis, open Mail"),
         ]);
-        assert_eq!(s.utterance_text(), "hey Jarvis, open Mail");
+        assert_eq!(s.utterance, "hey Jarvis, open Mail");
         assert_eq!(s.unread().len(), 8);
         // Without a pause it is one utterance.
         let s = heard(&[
             (0, "What shall we eat"),
             (300, "What shall we eat hey Jarvis"),
         ]);
-        assert_eq!(s.utterance_text(), "What shall we eat hey Jarvis");
+        assert_eq!(s.utterance, "What shall we eat hey Jarvis");
     }
 
     #[test]
@@ -586,7 +618,7 @@ mod tests {
             (600, "Hey"),
             (300, "Hey Jarvis"),
         ]);
-        assert_eq!(s.utterance_text(), "Hey Jarvis");
+        assert_eq!(s.utterance, "Hey Jarvis");
         assert_eq!(s.unread(), ["hey", "jarvis"]);
     }
 
@@ -599,7 +631,7 @@ mod tests {
             (2_000, "send a massage to Bob Smyth hey"),
             (300, "Send a message to Bob Smith. Hey Jarvis, open Mail"),
         ]);
-        assert_eq!(s.utterance_text(), "Hey Jarvis, open Mail");
+        assert_eq!(s.utterance, "Hey Jarvis, open Mail");
     }
 
     /// The same words again, a correction and words taken back are not new speech: a pause
@@ -611,11 +643,11 @@ mod tests {
             (1_200, "What shall we eat"),
             (600, "What shall we eat hey"),
         ]);
-        assert_eq!(s.utterance_text(), "hey");
+        assert_eq!(s.utterance, "hey");
         let mut s = heard(&[(0, "What shall we eat"), (1_600, "What shall we eat the")]);
-        assert_eq!(s.utterance_text(), "the");
+        assert_eq!(s.utterance, "the");
         s.hear(3_000, "What shall we eat", false);
-        assert_eq!(s.utterance_text(), "");
+        assert_eq!(s.utterance, "");
     }
 
     #[test]
@@ -665,7 +697,7 @@ mod tests {
         let mut s = heard(&[(0, "Hey Jarvis, open Mail")]);
         s.hear(300, "", false);
         s.hear(600, " \u{2026} ", false);
-        assert_eq!(s.utterance_text(), "Hey Jarvis, open Mail");
+        assert_eq!(s.utterance, "Hey Jarvis, open Mail");
     }
 
     #[test]

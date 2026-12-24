@@ -15,8 +15,8 @@ use common::*;
 use jarvis_proto::TaskOrigin;
 use jarvis_voice::phrases::{BUSY, COULD_NOT, NOT_CAUGHT, NOT_READY, TOO_LONG};
 use jarvis_voice::{
-    AppScene, CueKind, TaskEvent, VoiceEffect, VoicePhase, VoiceSettings, MAX_PARSE_CHARS,
-    MAX_REQUEST_CHARS,
+    AppScene, CueKind, SpeakAnswers, TaskEvent, VoiceEffect, VoicePhase, VoiceSettings,
+    ECHO_WINDOW_MS, MAX_PARSE_CHARS, MAX_REQUEST_CHARS,
 };
 
 /// Long enough for every recogniser to close an utterance, and for the session to act on it.
@@ -620,6 +620,25 @@ fn a_hands_free_request_can_be_taken_back_or_begun_again() {
     }
 }
 
+/// "Hey Jarvis, order a pizza. Jarvis, cancel!" in one breath takes it back, whatever is
+/// said after it.
+#[test]
+fn a_request_taken_back_in_one_breath_starts_nothing() {
+    for words in [
+        "Hey Jarvis, order a pizza. Jarvis, cancel!",
+        "Hey Jarvis, order a pizza. No, hey Jarvis, never mind.",
+        "Hey Jarvis, order a pizza. Jarvis, stop! I will cook.",
+    ] {
+        with_every_recognizer(wake_on(), |p| {
+            p.say(words);
+            p.pause(SILENCE);
+            assert_eq!(p.started(), vec![], "{words}");
+            assert_eq!(p.said(), Vec::<&str>::new());
+            hey_jarvis_works(p);
+        });
+    }
+}
+
 /// "Hey Jarvis" again, because the first one seemed to be lost: the request is what follows
 /// the last one.
 #[test]
@@ -836,5 +855,229 @@ fn stop_after_the_microphone_button_stops_another_task() {
             assert!(!p.task_runs(), "the task goes on");
             assert_eq!(p.row, None);
         });
+    }
+}
+
+// ---- Jarvis's own voice ------------------------------------------------------------------------------------
+
+/// Fifteen seconds of it.
+const ANSWER: &str = "You have an appointment with Doctor Meyer at 3 pm about your test \
+                      results, then you meet Tom at the station, and in the evening the \
+                      heating at home will be checked by two people from the company who \
+                      ring before they come.";
+
+/// Jarvis reads `answer` aloud and has said the first words of it.
+fn reads(p: &mut Phone, answer: &str) {
+    p.say("Hey Jarvis, what comes next");
+    p.pause(SILENCE);
+    assert!(p.task_runs());
+    p.task_answers(answer);
+    p.pause(2_000);
+    assert!(p.reads_an_answer());
+}
+
+fn answers_aloud() -> VoiceSettings {
+    VoiceSettings {
+        speak_answers: SpeakAnswers::WhenUnlocked,
+        ..wake_on()
+    }
+}
+
+/// "Stop!" ends an answer that Jarvis reads aloud, with headphones and over the loudspeaker,
+/// where Jarvis's own words are heard around it. After the answer's echo "Hey Jarvis" works.
+#[test]
+fn stop_ends_an_answer_that_is_read_aloud() {
+    for loudspeaker in [false, true] {
+        for words in ["Stop.", "Stop, stop!", "Jarvis, stop!", "Hey Jarvis, stop!"] {
+            with_every_recognizer(answers_aloud(), |p| {
+                // The keyword engine hears its phrase only.
+                if p.has_engine() && !words.contains("Jarvis") {
+                    return;
+                }
+                p.loudspeaker = loudspeaker;
+                reads(p, ANSWER);
+                p.say(words);
+                p.pause(1_000);
+                assert!(!p.speaks(), "{words} {loudspeaker}: Jarvis reads on");
+                p.pause(ECHO_WINDOW_MS);
+                hey_jarvis_works(p);
+            });
+        }
+    }
+}
+
+/// The recogniser makes other words of a name and a number that Jarvis reads: "Stop!" ends
+/// the reading all the same.
+#[test]
+fn stop_ends_an_answer_that_is_heard_wrongly() {
+    for words in ["Stop.", "Jarvis, stop!"] {
+        with_every_recognizer(answers_aloud(), |p| {
+            if p.has_engine() && !words.contains("Jarvis") {
+                return;
+            }
+            p.loudspeaker = true;
+            p.mishears = &[
+                ("Doctor", "daughter"),
+                ("Meyer", "Maya"),
+                ("3", "free"),
+                ("results", ""),
+                ("station", "nation"),
+            ];
+            reads(p, ANSWER);
+            p.pause(1_500);
+            p.say(words);
+            p.pause(1_000);
+            assert!(!p.speaks(), "{words}: Jarvis reads on");
+        });
+    }
+}
+
+/// The answer itself holds a stop word: that is no stop, also when the recogniser makes one
+/// of a word like it. The owner's own is.
+#[test]
+fn a_stop_word_in_the_answer_does_not_end_it() {
+    let answer = "The next bus stop is at the shop on Main Street, and tickets that you \
+                  cancel before Friday cost nothing.";
+    for says_stop in [false, true] {
+        with_every_recognizer(answers_aloud(), |p| {
+            p.loudspeaker = true;
+            p.mishears = &[("shop", "stop")];
+            reads(p, answer);
+            if says_stop {
+                p.pause(1_500);
+                p.say("Jarvis, stop!");
+                p.pause(1_000);
+                assert!(!p.speaks());
+            } else {
+                p.pause(8_000);
+                assert!(!p.speaks());
+                assert_eq!(p.count(&VoiceEffect::StopSpeaking), 0);
+            }
+        });
+    }
+}
+
+/// "Hey Jarvis, open Settings" starts, Jarvis says "On it." over the loudspeaker, and the
+/// owner says "Stop." right after it, also after a second line.
+#[test]
+fn a_bare_stop_right_after_a_line_stops_the_voice_task() {
+    for asks_too in [false, true] {
+        for pause in [100, 600, 1_000, 1_500, 3_000] {
+            for words in ["Stop.", "Stop, stop!", "Never mind."] {
+                with_every_recognizer(wake_on(), |p| {
+                    p.loudspeaker = true;
+                    p.say("Hey Jarvis, open Settings");
+                    p.pause(1_800);
+                    assert!(p.task_runs() && p.speaks());
+                    if asks_too {
+                        p.task_reports(TaskEvent::WaitingForApproval);
+                    }
+                    while p.speaks() {
+                        p.pause(50);
+                    }
+                    p.pause(pause);
+                    p.say(words);
+                    p.pause(SILENCE);
+                    assert!(!p.task_runs(), "{words} {pause}: the task goes on");
+                });
+            }
+        }
+    }
+}
+
+/// The owner says "Hey Jarvis, …" right after one of Jarvis's lines, which the microphone has
+/// heard too.
+#[test]
+fn hey_jarvis_right_after_a_line() {
+    for pause in [100, 500, 1_000, 1_500, 3_000] {
+        with_every_recognizer(wake_on(), |p| {
+            p.loudspeaker = true;
+            p.say("Hey Jarvis");
+            while p.said().is_empty() {
+                p.pause(50);
+            }
+            assert_eq!(p.said(), [NOT_CAUGHT]);
+            while p.speaks() {
+                p.pause(50);
+            }
+            p.pause(pause);
+            hey_jarvis_works(p);
+        });
+    }
+}
+
+/// The owner speaks over the end of a line of Jarvis's, then says "Hey Jarvis, …": nothing of
+/// what was said before it is part of the request.
+#[test]
+fn hey_jarvis_after_words_said_over_a_line() {
+    for after in [0, 150, 300, 450, 600, 900] {
+        with_every_recognizer(wake_on(), |p| {
+            p.loudspeaker = true;
+            p.say("Hey Jarvis");
+            while p.said().is_empty() {
+                p.pause(50);
+            }
+            p.pause(after);
+            p.say("Never mind.");
+            while p.speaks() {
+                p.pause(50);
+            }
+            p.pause(100);
+            hey_jarvis_works(p);
+        });
+    }
+}
+
+/// "Hey Jarvis, …" at any moment while Jarvis says a line and after it, with words before it
+/// or without: it is lost, or it starts, and then the request is what was said after it and
+/// holds none of Jarvis's words.
+#[test]
+fn hey_jarvis_over_the_end_of_a_line() {
+    for before in ["", "Well"] {
+        for after in (0..2_600).step_by(50) {
+            with_every_recognizer(wake_on(), |p| {
+                p.loudspeaker = true;
+                p.say("Hey Jarvis");
+                while p.said().is_empty() {
+                    p.pause(50);
+                }
+                p.pause(after);
+                if !before.is_empty() {
+                    p.say(before);
+                }
+                p.say("Hey Jarvis, open Settings");
+                p.pause(SILENCE);
+                let started = p.started_by_voice().join("; ");
+                assert!(
+                    started.is_empty() || started == "open Settings",
+                    "{before} {after}: {started}"
+                );
+                if p.task_runs() {
+                    p.task_reports(TaskEvent::FinishedOk { answer: None });
+                }
+                p.pause(SILENCE);
+                hey_jarvis_works(p);
+            });
+        }
+    }
+}
+
+/// "Jarvis, stop!" said over a line of Jarvis's: "I am busy.".
+#[test]
+fn jarvis_stop_is_heard_over_a_line() {
+    for loudspeaker in [false, true] {
+        for pause in [100, 300, 500] {
+            with_every_recognizer(wake_on(), |p| {
+                p.loudspeaker = loudspeaker;
+                p.types_a_task();
+                p.say("Hey Jarvis, order a pizza");
+                while !p.speaks() {
+                    p.pause(50);
+                }
+                assert_eq!(p.said(), [BUSY]);
+                p.pause(pause);
+                jarvis_stop_works(p);
+            });
+        }
     }
 }

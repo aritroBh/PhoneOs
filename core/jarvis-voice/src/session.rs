@@ -36,10 +36,12 @@
 
 use jarvis_proto::TaskOrigin;
 
+use crate::echo::{not_own, stops_besides_own, without_own};
 use crate::parse::{
-    clean_request, contained_in, contains_wake_word, ends_with_wake_phrase, only_stop_words,
-    parse_after_report, parse_reported, parse_utterance, stop_follows, wake_phrase_at_start,
-    wake_then_stop, word_list, Utterance, MAX_TRANSCRIPT_CHARS,
+    clean_request, contained_in, contains_wake_word, ends_with_wake_phrase, first_wake_phrase,
+    holds_stop, only_stop_words, parse_after_report, parse_reported, parse_utterance, stop_follows,
+    wake_phrase_said_again, wake_then_stop, word_list, Utterance, BEFORE_NAME,
+    MAX_TRANSCRIPT_CHARS,
 };
 use crate::phrases::{
     answer_line, clean_spoken, APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE,
@@ -583,6 +585,15 @@ impl VoiceSession {
             self.stream.stale = true;
         }
         self.begin_at_wake_phrase();
+        if self.stops_the_line(&self.stream) {
+            self.stop_speaking(out);
+        }
+        if self.phase == Phase::Idle && self.quiet() && !self.stop_context() {
+            // Over a line of Jarvis's nothing is asked for, and what was said then is taken
+            // for no request later.
+            self.stream.close();
+            return;
+        }
         if self.stop_context() {
             if started_over && self.pending_stop.is_some() {
                 // Something else is being said: the stop words before it stand alone. A stop
@@ -655,6 +666,10 @@ impl VoiceSession {
         let open = matches!(self.phase, Phase::Listening(_));
         let started_over = self.stream.hear(self.now, text, open);
         self.begin_at_wake_phrase();
+        let stops_the_line = self.stops_the_line(&self.stream);
+        if stops_the_line {
+            self.stop_speaking(out);
+        }
         if started_over && self.stop_context() && self.pending_stop.is_some() {
             self.pending_stop_acts(out);
             self.reset_stream();
@@ -677,10 +692,12 @@ impl VoiceSession {
         // words not read yet (see `read_stop_partial`).
         if in_stop_context {
             let wake_stop = self.wake_stop(&stream);
-            if wake_stop || (self.bare_stop_allowed() && only_stop_words(stream.utterance())) {
+            if wake_stop || (self.bare_stop_allowed() && self.is_bare_stop(stream.utterance())) {
                 self.stop(out, wake_stop);
                 return;
             }
+        } else if stops_the_line {
+            return;
         } else if self.stops_another_task(&stream) {
             self.stop(out, true);
             return;
@@ -716,13 +733,35 @@ impl VoiceSession {
     }
 
     /// Without a touch a request begins with the wake phrase, also when that is said again
-    /// after a pause.
+    /// after a pause. Jarvis's own words may have been heard around it in one breath ("I did
+    /// not catch that. Hey Jarvis, open Mail"), and before it a few words of anybody's in the
+    /// sound that the wake-word engine heard it in.
     fn begin_at_wake_phrase(&mut self) {
-        if matches!(&self.phase, Phase::Listening(l) if l.ptt) {
+        let reported = match &self.phase {
+            Phase::Listening(l) if l.ptt => return,
+            Phase::Listening(l) => l.after_report && l.phrase.is_empty(),
+            _ => self.check.is_some(),
+        };
+        let before = if reported { BEFORE_NAME - 1 } else { 0 };
+        let said = self.stream.utterance();
+        if first_wake_phrase(said, false).is_none() {
             return;
         }
-        if let Some(at) = wake_phrase_at_start(self.stream.utterance()) {
-            self.stream.ask(at);
+        let (places, others): (Vec<usize>, Vec<String>) = not_own(said, &self.own_lines())
+            .into_iter()
+            .map(|(place, word)| (place, word.clone()))
+            .unzip();
+        if first_wake_phrase(&others, reported).is_none_or(|first| first.start > before) {
+            return;
+        }
+        let Some(phrase) = wake_phrase_said_again(&others, reported) else {
+            return;
+        };
+        let place = |word: usize| places.get(word).copied();
+        if let (Some(first), Some(name)) = (place(phrase.start), place(phrase.end - 1)) {
+            // (With a word of Jarvis's in it, it begins with the name.)
+            let whole = name - first + 1 == phrase.len();
+            self.stream.ask(if whole { first } else { name });
         }
     }
 
@@ -733,12 +772,13 @@ impl VoiceSession {
 
     /// The stop words, in a form that acts now outside a stop context: after the wake
     /// phrase, or while an exchange is open or Jarvis speaks. `last`: the words after the last
-    /// pause. "Never mind" there takes a hands-free request back; a dictated one waits for
-    /// the owner's touch with everything that was said.
+    /// pause. "Never mind" there takes a hands-free request back, and so does "Jarvis, stop"
+    /// anywhere in it; a dictated one waits for the owner's touch with everything that was
+    /// said.
     fn is_stop_for_now(&self, heard: &Utterance, last: &[String]) -> bool {
-        let taken_back =
-            matches!(&self.phase, Phase::Listening(l) if !l.ptt) && only_stop_words(last);
-        (heard.is_stop() || taken_back) && (heard.wake || self.bare_stop_allowed())
+        let dictated = matches!(&self.phase, Phase::Listening(l) if l.ptt);
+        let taken_back = only_stop_words(last) || wake_then_stop(&heard.request_words).is_some();
+        (heard.is_stop() || (taken_back && !dictated)) && (heard.wake || self.bare_stop_allowed())
     }
 
     /// "Jarvis, stop" while a request is listened for and a task started elsewhere runs: said
@@ -765,11 +805,57 @@ impl VoiceSession {
 
     /// What is not read yet holds a stop said to Jarvis: a wake phrase right before a stop
     /// phrase (the recogniser may have dropped it from its text in between), or, when the
-    /// wake-word engine has just heard the wake phrase, a stop phrase at the start.
+    /// wake-word engine has just heard the wake phrase, a stop phrase at the start. Jarvis's
+    /// own words may stand in between.
     fn wake_stop(&self, stream: &Stream) -> bool {
-        wake_then_stop(stream.unread()).is_some()
+        let heard = stream.unread();
+        let others = self.without_own(heard);
+        let after_engine = |words: &[String]| self.check.is_some() && stop_follows(words);
+        wake_then_stop(heard).is_some()
+            || wake_then_stop(&others).is_some()
+            || after_engine(&others)
+            || (after_engine(heard) && self.stops_besides_own(heard))
             || stream.stops_after_a_pause()
-            || (self.check.is_some() && stop_follows(stream.unread()))
+    }
+
+    /// Nothing but stop words was said, by anybody but Jarvis.
+    fn is_bare_stop(&self, said: &[String]) -> bool {
+        only_stop_words(said)
+            || (only_stop_words(&self.without_own(said)) && self.stops_besides_own(said))
+    }
+
+    /// Somebody says stop while Jarvis speaks: what it says ends at once, whatever else is
+    /// heard (its own words are, and not always rightly), and after the wake phrase even when
+    /// the stop word may be its own. A task needs one of the forms of
+    /// [`Self::read_stop_partial`].
+    fn stops_the_line(&self, stream: &Stream) -> bool {
+        let heard = stream.since_line();
+        let called = if self.check.is_some() {
+            Some(heard)
+        } else {
+            first_wake_phrase(heard, false).and_then(|phrase| heard.get(phrase.end..))
+        };
+        !self.speaking.is_empty()
+            && (self.stops_besides_own(heard) || called.is_some_and(holds_stop))
+    }
+
+    fn stops_besides_own(&self, heard: &[String]) -> bool {
+        stops_besides_own(heard, &self.own_lines())
+    }
+
+    /// The lines whose words may be in what is heard now: those being said, and those that
+    /// have just ended.
+    fn own_lines(&self) -> Vec<&[String]> {
+        self.speaking
+            .iter()
+            .map(|u| u.words.as_slice())
+            .chain(self.recent.iter().map(|(words, _)| words.as_slice()))
+            .collect()
+    }
+
+    /// `heard` without what Jarvis said itself.
+    fn without_own(&self, heard: &[String]) -> Vec<String> {
+        without_own(heard, &self.own_lines())
     }
 
     /// The stop words that waited for silence act.
@@ -794,23 +880,29 @@ impl VoiceSession {
     ///
     /// A stop acted on marks the stream's words read, so it acts once.
     fn read_stop_partial(&mut self, out: &mut Out) {
-        let unread = self.stream.unread();
-        let said = self.stream.utterance();
         if let Some(check) = &mut self.check {
-            if ends_with_wake_phrase(unread) {
+            if ends_with_wake_phrase(self.stream.unread()) {
                 // The wake phrase again: what follows it is listened for as long as after the
                 // first.
                 check.since_ms = self.now;
             }
         }
         let wake_stop = self.wake_stop(&self.stream);
+        let said = self.stream.utterance();
         // Other words not read yet stand before it only when a wake phrase is among them.
-        let alone = only_stop_words(said) && (!wake_stop || only_stop_words(unread));
-        if alone && (wake_stop || self.bare_stop_allowed()) {
-            let same = self.pending_stop.as_ref().is_some_and(|p| p.words == said);
+        let alone =
+            self.is_bare_stop(said) && (!wake_stop || self.is_bare_stop(self.stream.unread()));
+        // What Jarvis goes on saying is no other word.
+        let words = if only_stop_words(said) {
+            said.to_vec()
+        } else {
+            self.without_own(said)
+        };
+        let same = self.pending_stop.as_ref().is_some_and(|p| p.words == words);
+        if alone && (wake_stop || same || self.bare_stop_allowed()) {
             if !same {
                 self.pending_stop = Some(PendingStop {
-                    words: said.to_vec(),
+                    words,
                     wake: wake_stop,
                     since_ms: self.now,
                 });
@@ -1409,10 +1501,15 @@ impl VoiceSession {
     // -----------------------------------------------------------------------------------
 
     fn say(&mut self, out: &mut Out, text: &str, kind: UtteranceKind) {
-        // Not over a phone call, and never a line that holds the wake word (every line is
-        // composed here, so this only guards against a mistake).
-        if self.interrupted || contains_wake_word(text) {
+        // Not over a phone call, not into a request that is being listened for, and never a
+        // line that holds the wake word (every line is composed here, so this only guards
+        // against a mistake).
+        let listening = matches!(self.phase, Phase::Listening(_));
+        if self.interrupted || listening || contains_wake_word(text) {
             return;
+        }
+        if self.speaking.is_empty() {
+            self.stream.line_begins();
         }
         let id = self.next_utterance;
         self.next_utterance = self.next_utterance.saturating_add(1);

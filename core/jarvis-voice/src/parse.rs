@@ -9,6 +9,8 @@
 //! the wake-word engine has just heard the phrase in the same sound, the recogniser's text only
 //! has to agree with it ([`parse_after_report`]).
 
+use std::ops::Range;
+
 use jarvis_safety::{fold_char, is_combining, is_invisible};
 
 /// The wake phrases, as words. Bare "jarvis" counts only at the start of an utterance
@@ -133,24 +135,37 @@ pub(crate) fn starts_with_stop(words: &[String]) -> bool {
     phrase_len(words, STOP_PHRASES) > 0
 }
 
-/// Where the wake phrase begins that `words` begin with; said twice ("Hey Jarvis, hey
-/// Jarvis"), the last one.
-pub(crate) fn wake_phrase_at_start(words: &[String]) -> Option<usize> {
-    let phrase = |at: usize| words.get(at..).map_or(0, |r| phrase_len(r, WAKE_PHRASES));
-    let mut at = 0;
-    let mut len = phrase(at);
-    if len == 0 {
-        return None;
-    }
+/// There is a stop phrase in `words`.
+pub(crate) fn holds_stop(words: &[String]) -> bool {
+    (0..words.len()).any(|at| words.get(at..).is_some_and(starts_with_stop))
+}
+
+/// Where the first wake phrase in `words` stands; with `called`, the first one that is more
+/// than the bare name.
+pub(crate) fn first_wake_phrase(words: &[String], called: bool) -> Option<Range<usize>> {
+    (0..words.len())
+        .map(|at| at..at + wake_phrase_at(words, at))
+        .find(|phrase| phrase.len() > usize::from(called))
+}
+
+/// The same for the last of several in a row ("Hey Jarvis, hey Jarvis").
+pub(crate) fn wake_phrase_said_again(words: &[String], called: bool) -> Option<Range<usize>> {
+    let mut phrase = first_wake_phrase(words, called)?;
     loop {
-        let next = phrase(at + len);
+        let next = phrase.end..phrase.end + wake_phrase_at(words, phrase.end);
         // (A bare name after it may belong to the request: "Hey Jarvis, Jarvis Cocker".)
-        if next < 2 {
-            return Some(at);
+        if next.len() < 2 {
+            return Some(phrase);
         }
-        at += len;
-        len = next;
+        phrase = next;
     }
+}
+
+/// The number of words of the wake phrase that stands at `at` (0: none).
+fn wake_phrase_at(words: &[String], at: usize) -> usize {
+    words
+        .get(at..)
+        .map_or(0, |rest| phrase_len(rest, WAKE_PHRASES))
 }
 
 /// The last of `words` are a wake phrase.
@@ -238,7 +253,7 @@ pub fn parse_utterance(text: &str) -> Utterance {
 /// of what was said until then. The shell gives the recogniser the sound from about a second and
 /// a half before the report on; the phrase itself takes more than half a second of it, and
 /// people say three to four words a second.
-const BEFORE_NAME: usize = 5;
+pub(crate) const BEFORE_NAME: usize = 5;
 
 /// Letters by which a word may be off and still be what the recogniser made of the name, after
 /// a report of the wake-word engine ("jervis", "javis", "darvis"). On synthetic voices a

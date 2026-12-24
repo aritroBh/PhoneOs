@@ -25,7 +25,8 @@
 //!    stop and wake phrases ("Stop, stop!", "Stop, Jarvis!") stops where a bare stop may,
 //!    on a final or once its words have not changed for [`ENDPOINT_SILENCE_MS`]. A bare
 //!    stop inside other speech never stops. A stop acts once; words heard before the stop
-//!    context began are not read as its stop. A recogniser that fails during the task is
+//!    context began are not read as its stop. A line Jarvis says ends at once at any stop
+//!    phrase that is not its own. A recogniser that fails during the task is
 //!    started again after [`WAKE_RETRY_MS`], as often as it fails. What a recogniser does
 //!    with its text after a pause (some start it over, some keep everything) changes
 //!    nothing: the words are cut at the pauses.
@@ -33,7 +34,9 @@
 //!    transcripts are ignored except the stop words, and a transcript contained in what it
 //!    is saying or just said is ignored. While it reads a (model-written) answer and for
 //!    [`ECHO_WINDOW_MS`] after, heard text can only stop: no task starts and no listening
-//!    exchange opens. No line Jarvis says contains the wake phrase.
+//!    exchange opens. Its words, which the microphone hears without headphones, are left out
+//!    before the stop words and the wake phrase are looked for. No line Jarvis says contains
+//!    the wake phrase.
 //! 5. What is spoken is an output to the room: fixed phrases ([`phrases`]); the task's
 //!    answer only when [`SpeakAnswers::WhenUnlocked`] allows it, the phone is unlocked and
 //!    Jarvis is active ([`AppScene::Active`]), cleaned and capped ([`answer_line`]).
@@ -80,6 +83,7 @@
     )
 )]
 
+mod echo;
 pub mod parse;
 pub mod phrases;
 mod session;
