@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 SCRIPTS = ["Shell/scripts/bootstrap.sh", "Shell/scripts/sim-qa.sh"] + [
     "core/jarvis-ffi/scripts/" + n for n in ("gen-swift.sh", "swift-smoke.sh", "build-xcframework.sh")]
-ACCELERATE = "core/jarvis-llm/cmake/accelerate.cmake"
+CMAKE_FILE = "core/jarvis-llm/cmake/jarvis.cmake"
 BASH = os.environ.get("JARVIS_TEST_BASH") or ("/bin/bash" if platform.system() == "Darwin" else shutil.which("bash"))
 
 
@@ -82,9 +82,12 @@ def llama(cache):
         wanted = {k: os.environ[k] for k in ("GGML_METAL", "GGML_CPU_KLEIDIAI", "GGML_CPU_ARM_ARCH") if k in os.environ}
         # The bindings switch it off for Apple; only the file read in between has a later word.
         include = os.environ.get("CMAKE_PROJECT_INCLUDE")
-        wanted["GGML_BLAS"] = "ON" if include and "set(GGML_BLAS ON" in read(include) else "OFF"
-        if include and "set(GGML_METAL ON" in read(include):
+        said = read(include) if include else ""
+        wanted["GGML_BLAS"] = "ON" if "set(GGML_BLAS ON" in said else "OFF"
+        if "set(GGML_METAL ON" in said:
             wanted["GGML_METAL"] = "ON"
+        if "set(JARVIS_VM_ALLOCATE ON" in said:
+            wanted["JARVIS_VM_ALLOCATE"] = "ON"
         put(cache, "".join(f"{k}:STRING={v}\n" for k, v in wanted.items()))
     options = dict(line.split(":STRING=") for line in read(cache).splitlines())
     code = []
@@ -92,6 +95,8 @@ def llama(cache):
         code += ["sdot.4s", "smmla.4s"]
     if options["GGML_BLAS"] == "ON":
         code += ["_cblas_sgemm$NEWLAPACK$ILP64"]
+    if options.get("JARVIS_VM_ALLOCATE") == "ON":
+        code += ["_vm_deallocate"]
     if options.get("GGML_METAL") != "OFF":
         code += ["_ggml_backend_metal_init"]
     return "".join(f"has {c}\n" for c in code)
@@ -161,7 +166,7 @@ class Scripts(unittest.TestCase):
         self.top = os.path.realpath(tempfile.mkdtemp(prefix="jarvis-scripts-"))
         self.addCleanup(shutil.rmtree, self.top)
         self.repo, self.tools = os.path.join(self.top, "repo"), os.path.join(self.top, "tools")
-        for script in SCRIPTS + [ACCELERATE]:
+        for script in SCRIPTS + [CMAKE_FILE]:
             to = os.path.join(self.repo, script)
             os.makedirs(os.path.dirname(to), exist_ok=True)
             shutil.copy2(os.path.join(REPO, script), to)
@@ -363,32 +368,42 @@ class LanguageModels(Scripts):
 
     def test_the_phone_gets_all_of_it_and_the_simulator_what_every_mac_can_run(self):
         self.good(self.build)
-        self.assertEqual(self.code(self.device), ["sdot.4s", "smmla.4s", "_cblas_sgemm$NEWLAPACK$ILP64"])
-        self.assertEqual(self.code(self.simulator), ["_cblas_sgemm$NEWLAPACK$ILP64"])
+        everywhere = ["_cblas_sgemm$NEWLAPACK$ILP64", "_vm_deallocate"]
+        self.assertEqual(self.code(self.device), ["sdot.4s", "smmla.4s", *everywhere])
+        self.assertEqual(self.code(self.simulator), everywhere)
         self.assertEqual(self.code(self.core + "/target/aarch64-apple-darwin/release"), [])
 
     def test_code_for_the_graphics_chip_is_found(self):
         """iOS refuses it behind another app. Kept from a build of its own, CMake's file says OFF."""
-        put(os.path.join(self.repo, ACCELERATE), "set(GGML_BLAS ON\nset(GGML_METAL ON\n")
+        put(os.path.join(self.repo, CMAKE_FILE), "set(GGML_BLAS ON\nset(JARVIS_VM_ALLOCATE ON\nset(GGML_METAL ON\n")
         code, out = self.run_script(self.build)
         self.assertNotEqual(code, 0, out)
         self.assertIn("Metal", out)
 
     def test_a_kept_build_with_other_options_is_thrown_away(self):
-        for old in ("GGML_BLAS:STRING=OFF\nGGML_METAL:STRING=OFF\n", "GGML_CPU_ARM_ARCH:STRING=armv8.2-a\nGGML_BLAS:STRING=ON\n"):
+        for old in ("GGML_BLAS:STRING=OFF\nGGML_METAL:STRING=OFF\n", "GGML_CPU_ARM_ARCH:STRING=armv8.2-a\nGGML_BLAS:STRING=ON\n",
+                    # As every build was before ggml.c was corrected.
+                    "GGML_BLAS:BOOL=ON\nGGML_METAL:STRING=OFF\nGGML_CPU_KLEIDIAI:STRING=OFF\n"):
             for folder in (self.device, self.simulator):
                 put(folder + "/build/llama-cpp-sys-2/0123/out/build/CMakeCache.txt", old)
             self.good(self.build)
             self.assertIn("smmla.4s", self.code(self.device))
-            self.assertEqual(self.code(self.simulator), ["_cblas_sgemm$NEWLAPACK$ILP64"])
+            self.assertEqual(self.code(self.simulator), ["_cblas_sgemm$NEWLAPACK$ILP64", "_vm_deallocate"])
         # One with today's options is kept.
         self.assertNotIn("building it again", self.good(self.build))
 
     def test_without_the_fast_code_there_is_no_library(self):
-        put(os.path.join(self.repo, ACCELERATE), "# says nothing\n")
+        put(os.path.join(self.repo, CMAKE_FILE), "# says nothing\n")
         code, out = self.run_script(self.build)
         self.assertNotEqual(code, 0, out)
         self.assertIn("cblas_sgemm", out)
+        self.assertFalse(os.path.exists(self.repo + "/build/JarvisCore.xcframework"))
+
+    def test_a_library_that_keeps_a_closed_models_memory_is_refused(self):
+        put(os.path.join(self.repo, CMAKE_FILE), "set(GGML_BLAS ON\n")
+        code, out = self.run_script(self.build)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("vm_deallocate", out)
         self.assertFalse(os.path.exists(self.repo + "/build/JarvisCore.xcframework"))
 
     def test_without_language_models_nothing_of_it_is_there(self):
