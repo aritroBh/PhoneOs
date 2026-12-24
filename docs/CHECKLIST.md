@@ -20,9 +20,15 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [~] Killed at any moment, failing runner, failing model, odd clocks and disks
 - [~] 40 everyday tasks on realistic screens, with real models
 - [~] Pass 41's findings (below)
-- [ ] First-run setup screen
+- [~] First-run setup: what is missing, and a fix for each line
+- [~] A real model finishing 12 or more tasks in real iOS apps on the simulator
+- [~] The same UI tests and tree probes on iOS 27, the version the owner's phone runs
+- [~] Fuzzing of every parser, random sessions with faults, sanitizers
+- [~] Mutation testing of the safety gate: does a test fail when a line is broken
+- [~] Every assumption about a real iPhone researched and attacked; twelve areas outside the gate reviewed
+- [~] Tests that do not depend on the machine's speed (`jarvis-testkit`)
 - [ ] The new surfaces attacked together; pass 42
-- [ ] A real model running a task end to end on the simulator
+- [ ] The whole product on the simulator: task typed into Jarvis, Jarvis behind the other app, the model inside the app
 
 ## Planning
 
