@@ -19,6 +19,7 @@
 //!    a screen Jarvis cannot read.
 //! 4. SpringBoard's notification banner is recognised by its identifier.
 //! 5. Picker wheels, the slider and the stepper on a screen scroll's path.
+//! 6. A SwiftUI switch row is tapped on its switch, not in the middle of the row.
 //!
 //! Probe run 135 added the edit menu's expanded list (plain buttons in cells), a second share
 //! sheet, the web sign-in sheet's tree and two system alerts (in SpringBoard's tree only).
@@ -1186,4 +1187,21 @@ fn the_edit_menu_state_is_sticky_from_its_first_page() {
             .any(|c| c.phone_only && c.summary.starts_with("Tap \"Translate\""));
         assert_eq!(asked, asks, "{:#?}", r.confirms);
     }
+}
+
+// ---- 6. switches --------------------------------------------------------------------------
+
+/// The real row of a SwiftUI `Toggle` (400 pt wide) holds its title as a text beside the
+/// switch. The title kept the row from being refined to the switch, so the tap went to the
+/// middle of the row, where nothing reacts.
+#[test]
+fn a_real_switch_row_is_tapped_on_its_switch() {
+    let s = parse(CONTROLS);
+    let v = compact_view(&s);
+    let e = element(&v.screen, "Probe switch");
+    assert_eq!(e.role, Role::Switch);
+    let f = e.frame;
+    assert_eq!((f.x, f.y, f.width, f.height), (339.0, 757.7, 63.0, 28.0));
+    // The label stays the row's, once.
+    assert!(render(&v.screen, u32::MAX).contains("] Switch \"Probe switch\" (off)"));
 }
