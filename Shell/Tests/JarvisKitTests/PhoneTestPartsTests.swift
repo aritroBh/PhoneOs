@@ -180,11 +180,13 @@ struct PhoneTestPartsTests {
         for facts in [
             RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 30, openedAfresh: true, processorMs: 4_500), RunnerFacts(startedMs: nil, begunMs: 20),
             RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 20),
+            RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 30, openedAfresh: true, processorMs: 4_500, limit: .init(percent: 80, seconds: 60)),
         ] { #expect(RunnerFacts(note: facts.note) == facts, "\(facts.note)") }
         for note in [
             "", "runner:", "runner: begun=20", "runner: processor=1", "runner: begun=x processor=1", "runner: begun=20 begun=21 processor=1",
             "runner: started=30 begun=20 processor=1", "runner: begun=20 opened=10 processor=1", "runner: begun=-1 processor=1",
             "front app: begun=20 processor=1", "runner: begun=20 processor=1 said=Mum=1", "runners: begun=20 processor=1",
+            "runner: begun=20 processor=1 limit=80", "runner: begun=20 processor=1 limit=80/60/1", "runner: begun=20 processor=1 limit=Mum/60",
         ] { #expect(RunnerFacts(note: note) == nil, "\(note)") }
     }
 

@@ -88,6 +88,8 @@ public final class PhoneTestRunner: Sendable {
         var typed: Typed?
         /// The highest number of the test's Live Activity on the screen.
         var activityNumber: Int?
+        /// The deepest level of the test's own deep page that was read.
+        var level: Int?
         /// What the runner says about itself.
         var facts: RunnerFacts?
     }
@@ -236,6 +238,9 @@ public final class PhoneTestRunner: Sendable {
             for text in [node.label, node.value, node.placeholder] { look.characters += text?.count ?? 0 }
             if case .searchField = node.role { fields.append(node) }
             if case .webView = node.role { pages.append(node.frame) }
+            if place == .jarvis, let level = PhoneTestPad.namedLevels.last(where: { PhoneTestPad.levelText($0) == node.label }) {
+                look.level = max(look.level ?? level, level)
+            }
             if place == .home, let number = Self.activityNumber(in: node.label) ?? Self.activityNumber(in: node.value) {
                 look.activityNumber = max(look.activityNumber ?? number, number)
             }

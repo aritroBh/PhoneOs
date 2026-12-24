@@ -131,6 +131,7 @@ public actor RunnerHost {
     private let clock: @Sendable () -> UInt64
     private let startedMs: UInt64?
     private let processorSeconds: @Sendable () -> Double
+    private let processorLimit: @Sendable () -> (percent: Int, seconds: Int)?
     private let sleep: @Sendable (Duration) async -> Void
     private let onState: @Sendable (State) -> Void
     private let onEvent: @Sendable (RunnerServer.Event) -> Void
@@ -150,8 +151,8 @@ public actor RunnerHost {
     /// owner's eyes. `secrets`: where the key is kept between two starts; without one, or when it
     /// does not answer, every start has a new key. `permission`: the one `runner` reports to.
     /// `onState`: every change, in order. `onEvent`: the server's events (kinds only, never a key
-    /// or a tree). `startedMs`: when the runner's process was started; with `processorSeconds` it
-    /// goes into `RunnerFacts`.
+    /// or a tree). `startedMs`: when the runner's process was started; with `processorSeconds` and
+    /// `processorLimit` it goes into `RunnerFacts`.
     public init(
         ids: JarvisBundleIds?,
         runningAs: String,
@@ -166,6 +167,7 @@ public actor RunnerHost {
         clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
         startedMs: UInt64? = nil,
         processorSeconds: @escaping @Sendable () -> Double = ProcessorTime.used,
+        processorLimit: @escaping @Sendable () -> (percent: Int, seconds: Int)? = ProcessorTime.limit,
         sleep: (@Sendable (Duration) async -> Void)? = nil
     ) {
         self.ids = ids
@@ -181,6 +183,7 @@ public actor RunnerHost {
         self.clock = clock
         self.startedMs = startedMs
         self.processorSeconds = processorSeconds
+        self.processorLimit = processorLimit
         self.sleep = sleep ?? { try? await Task.sleep(for: $0) }
     }
 
@@ -201,7 +204,8 @@ public actor RunnerHost {
         } catch {
             return report(.failed(String(describing: error)))
         }
-        let facts = RunnerFactsBook(RunnerFacts(startedMs: startedMs, begunMs: clock()), processorSeconds: processorSeconds)
+        let facts = RunnerFactsBook(RunnerFacts(startedMs: startedMs, begunMs: clock()), processorSeconds: processorSeconds,
+                                     processorLimit: processorLimit)
         let server = RunnerServer(runner: runner, key: key, random: random, onEvent: onEvent, clock: clock, facts: { facts.now })
         self.facts = facts
         self.key = key

@@ -22,11 +22,13 @@ extension PhoneTest {
         case .memory: memory()
         case .chip: await chip()
         case .speedFront: try await speed(behind: false)
+        case .reload: try await reload()
         case .appleFront: try await appleInFront()
         case .runnerStart: try await runnerStart()
         case .sound: try await sound()
         case .runnerLink: try await runnerLink()
         case .taps: try await taps()
+        case .oddScreens: try await oddScreens()
         case .typing: try await typing()
         case .settings: try await settings()
         case .home: try await home()
@@ -136,6 +138,32 @@ extension PhoneTest {
         }
     }
 
+    /// The model is opened, used and given back several times. iOS 27 was seen to go on counting
+    /// the memory of a model that was given back, and Jarvis gives its model back whenever it has
+    /// nothing to do.
+    private func reload() async throws {
+        guard !modelFailed, let model = await ports.model() else { throw PhoneTestProblem.noModel }
+        try await bringJarvis()
+        load = model
+        model.setInFront(scene != .background)
+        func used() -> Double { PhoneTestMemory.megabytes(ports.meters.memory().used) }
+        await model.finish()
+        try await pause(.milliseconds(500))
+        keep(PhoneTestReading("before_mb", used()))
+        var open: [Double] = [], after: [Double] = []
+        for _ in 0..<times.counts.reloads {
+            try await model.prepare(threads: 2)
+            // Its pages and buffers are taken when it works, not when it is opened.
+            _ = try await model.work(threads: 2, for: .milliseconds(500))
+            open.append(used())
+            await model.finish()
+            // What was freed may go back to iOS a moment later.
+            try await pause(.milliseconds(500))
+            after.append(used())
+            keep(PhoneTestReading("open_mb", open), PhoneTestReading("after_mb", after))
+        }
+    }
+
     private func appleInFront() async throws {
         let (state, planned) = await ports.appleModel.state()
         keep(PhoneTestReading("state", state))
@@ -230,6 +258,9 @@ extension PhoneTest {
         )
         // Something of iOS over Jarvis: its question about the local network would show here.
         if let facts = look.facts { runnerSays(facts) }
+        if let limit = look.facts?.limit {
+            keep(PhoneTestReading("runner_limit_percent", limit.percent), PhoneTestReading("runner_limit_over_s", limit.seconds))
+        }
         keep(
             PhoneTestReading("question_up", look.place == .question),
             PhoneTestReading("lock", word(try await runner.lockState())),
@@ -284,13 +315,74 @@ extension PhoneTest {
         pad.show(.mark(x: x, y: y, moving: moving))
         try await pause(.milliseconds(300))
         let sent = now()
-        do {
-            guard case .done = try await runner.touchJarvis(x: x, y: y) else { return nil }
-        } catch PhoneTestProblem.tookTooLong {
-            return nil
-        }
+        guard try await touch(x: x, y: y) else { return nil }
         guard try await wait(.seconds(3), until: { !self.pad.touches.isEmpty }), let touch = pad.touches.first else { return nil }
         return (touch.x, touch.y, Double(touch.atMs &- min(touch.atMs, sent)))
+    }
+
+    /// `false`: it was held back, or nobody knows what became of it.
+    private func touch(x: Double, y: Double) async throws -> Bool {
+        do {
+            guard case .done = try await runner.touchJarvis(x: x, y: y) else { return false }
+            return true
+        } catch PhoneTestProblem.tookTooLong {
+            return false
+        }
+    }
+
+    /// Two screens of Jarvis's own that test runners are reported to stumble over.
+    private func oddScreens() async throws {
+        try await bringJarvis()
+        try await alerts()
+        try await deepScreen()
+    }
+
+    /// An alert that comes up while a touch is on its way. The test framework answers alerts that
+    /// are in its way by itself, with their cancel or their default button: in another app that
+    /// would be an answer the owner never gave.
+    private func alerts() async throws {
+        // High on the page: the alert stands in the middle, so the touch meets none of its buttons.
+        let x = 160.0, y = 120.0
+        var came = 0, answered = 0
+        for after in times.alertsAfter {
+            pad.show(.mark(x: x, y: y))
+            try await pause(.milliseconds(300))
+            pad.bringAlert(after: after)
+            try await touchBeside(x: x, y: y)
+            // The first touch may have been quicker than the alert: the second meets it for sure.
+            _ = try await wait(.seconds(2)) { self.pad.alert == .up || self.pad.alertWasAnswered }
+            if pad.alert == .up { try await touchBeside(x: x, y: y) }
+            // An answer may take a moment longer than the touch.
+            let wasAnswered = try await wait(.seconds(1)) { self.pad.alertWasAnswered }
+            if wasAnswered || pad.alert == .up { came += 1 }
+            if wasAnswered { answered += 1 }
+            pad.hideAlert()
+            // Until it has left the screen.
+            try await pause(.milliseconds(500))
+        }
+        keep(PhoneTestReading("alerts_shown", came), PhoneTestReading("alerts_answered", answered))
+    }
+
+    /// Where it goes to does not matter, and with an alert up the runner may refuse it.
+    private func touchBeside(x: Double, y: Double) async throws {
+        do { _ = try await touch(x: x, y: y) } catch PhoneTestProblem.refused {}
+    }
+
+    /// A screen with more views inside each other than the test framework is said to read.
+    private func deepScreen() async throws {
+        keep(PhoneTestReading("deep_levels", PhoneTestPad.levels))
+        pad.show(.deep)
+        try await pause(.milliseconds(500))
+        let began = now()
+        do {
+            let look = try await runner.look()
+            keep(PhoneTestReading("deep_seen", look.level ?? 0), PhoneTestReading("deep_ms", look.milliseconds))
+        } catch let problem as PhoneTestProblem where [.refused, .failed, .tookTooLong].contains(problem) {
+            keep(PhoneTestReading("deep_seen", 0), PhoneTestReading("deep_ms", seconds(since: began) * 1_000))
+        }
+        pad.show(.hidden)
+        // It must see the next screen again.
+        keep(PhoneTestReading("sees_after", try await wait(.seconds(10), every: .seconds(1)) { (try? await self.runner.look()) != nil }))
     }
 
     private func typing() async throws {
