@@ -42,16 +42,23 @@ fn task_running(settings: VoiceSettings) -> Voice {
 
 // ---- what the room can start ------------------------------------------------------------------
 
-/// A task runs that was started elsewhere. "Jarvis, stop the music" stops it. The same
-/// recording goes on and ends later with more words: they start nothing.
+/// A task runs that was started elsewhere. "Jarvis, stop the music" stops it. What was said
+/// in the same breath starts nothing.
+///
+/// Before: the recording went on, and its final transcript with all the words reached the
+/// session. Now the recording is replaced when the task has ended (the shell drops what the
+/// old one still reports), so the session hears only what is said after that.
 #[test]
 fn what_follows_a_stop_in_the_same_recording_starts_nothing() {
     let mut v = Voice::new(wake_on());
     v.other(TaskEvent::Started);
     assert!(stops_a_task(&v.partial("Jarvis, stop the music")));
-    v.other(TaskEvent::Stopped);
+    v.partial("Jarvis, stop the music and order");
+    let out = v.other(TaskEvent::Stopped);
+    assert!(has(&out, &VoiceEffect::DisarmWakeWord), "{out:?}");
+    assert!(has(&out, &VoiceEffect::ArmWakeWord), "{out:?}");
     v.speech_done();
-    let out = v.final_("Jarvis, stop the music and order a pizza for me");
+    let out = v.final_("a pizza for me");
     assert_eq!(v.starts(), vec![]);
     assert_eq!(said(&out), Vec::<String>::new());
     // The next recording is a fresh one.

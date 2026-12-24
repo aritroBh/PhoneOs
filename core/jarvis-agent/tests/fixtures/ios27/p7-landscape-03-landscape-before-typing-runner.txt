@@ -1,0 +1,213 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: What does Jarvis's runner (XCUITestPhoneRunner, the code the agent runs) report: Safari in landscape, before typing? Compare with the raw captures next to it.
+capture 03: the runner's own observation 2, of com.apple.mobilesafari (the process it chose as the top layer), 203 nodes
+
+observation 2: com.apple.mobilesafari
+screen 956x440 pt, keyboard hidden
+nodes 203, XCUITest snapshot 197 ms
+types without a core role: Other×130
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {956, 440}}
+  Window {{0, 0}, {956, 440}}
+    Other(Other) {{0, 0}, {956, 440}}
+      Other(Other) {{0, 0}, {956, 440}}
+        Other(Other) id=SafariWindow?View=Regular&BarsKeptMinimized=false&UUID=0D635FBC-E15D-486B-AB21-1E65ACCC1215&UsingLoweredBar=false&IsSecure=false&IsTabBarAvailable=true {{0, 0}, {956, 440}}
+          Other(Other) {{0, 0}, {956, 440}}
+            Other(Other) {{0, 0}, {956, 440}}
+              Other(Other) id=Toolbar {{0, 0}, {956, 110}}
+                Other(Other) {{0, 0}, {956, 110}}
+                Other(Other) {{0, 0}, {956, 110}}
+                  Other(Other) {{0, 0}, {956, 110}}
+                    Other(Other) {{0, 0}, {956, 110}}
+                      Other(Other) {{0, 0}, {956, 110}}
+                        Other(Other) {{0, 0}, {956, 110}}
+                          Other(Other) {{0, 0}, {956, 110}}
+                        Other(Other) {{0, 0}, {956, 110}}
+                  Other(Other) {{72, 10}, {100, 44}}
+                    Other(Other) {{72, 10}, {44, 44}}
+                      Other(Other) {{72, 10}, {44, 44}}
+                        Button "Back" id=BackButton {{72, 10}, {44, 44}} [disabled]
+                          Other(Other) {{72, 10}, {44, 44}}
+                            Image "Back" id=chevron.backward {{72, 9.0}, {44, 46.3}}
+                          StaticText {{72, 10}, {0, 0}} [hidden]
+                    Button "Bookmarks" id=SidebarButton {{128, 10}, {44, 44}}
+                      Other(Other) {{128, 10}, {44, 44}}
+                        Other(Other) {{128, 10}, {44, 44}}
+                          Image "bookmark" id=book {{128, 8.3}, {44, 47.7}}
+                      StaticText {{128, 10}, {0, 0}} [hidden]
+                  Other(Other) {{184, 10}, {556, 44}}
+                    ScrollView {{184, 10}, {556, 44}}
+                      Other(Other) {{184, 10}, {556, 44}}
+                      Button "Address" value="‎127.0.0.1" id=SearchFieldItemView?isActive=true&UUID=42CDF395-1D4F-4D9E-82FD-295880EFD99F&isPinned=false&isDistractionControlOverlayUp=false {{298, 10}, {360, 44}} [selected]
+                        Image {{478, 32}, {0, 0}} [hidden]
+                        Other(Other) {{298, 10}, {360, 44}}
+                          Other(Other) {{298, 10}, {360, 44}}
+                            TextField "Address" value="‎127.0.0.1" id=TabBarItemTitleContainer {{298, 10}, {360, 44}}
+                            Button "Page Menu" id=MoreMenuButton {{298, 10}, {44, 44}}
+                            Button "refresh" id=ReloadButton {{619.3, 10}, {29.7, 44}}
+                          Other(Other) {{298, 10}, {360, 44}}
+                        StaticText {{298, 10}, {0, 0}} [hidden]
+                  Other(Other) {{752, 10}, {132, 44}}
+                    Other(Other) {{752, 10}, {132, 44}}
+                      Other(Other) {{752, 10}, {132, 44}}
+                        Button "Share" id=ShareButton {{752, 10}, {44, 44}}
+                          Other(Other) {{752, 10}, {44, 44}}
+                            Image "Share" id=square.and.arrow.up {{752, 3.7}, {44, 53.7}}
+                          StaticText {{752, 10}, {0, 0}} [hidden]
+                        Button "New tab" id=NewTabButton {{796, 10}, {44, 44}}
+                          Other(Other) {{796, 10}, {44, 44}}
+                            Image "add" id=plus {{796, 9.3}, {44, 45.7}}
+                          StaticText {{796, 10}, {0, 0}} [hidden]
+                        Button "Tabs" id=TabOverviewButton {{840, 10}, {44, 44}}
+                          Other(Other) {{840, 10}, {44, 44}}
+                            Image "Tabs" id=square.on.square {{840, 7.0}, {44, 50.3}}
+                          StaticText {{840, 10}, {0, 0}} [hidden]
+                Other(Other) id=TabBar?isSeparate=true {{0, 64}, {956, 36}}
+                  ScrollView {{2, 66}, {952, 32}}
+                    Other(Other) {{2, 66}, {956, 36}}
+                    Button {{72, 64}, {812, 36}}
+                      Image {{478, 82}, {0, 0}} [hidden]
+                      Other(Other) {{70, 62}, {816, 40}}
+                      Other(Other) {{70, 62}, {816, 40}}
+                        Other(Other) {{70, 62}, {816, 40}}
+                      Other(Other) {{72, 64}, {812, 36}}
+                        Other(Other) {{72, 64}, {812, 36}}
+                      Other(Other) {{72, 64}, {812, 36}}
+                        Button value="Probe3 web" id=TabBarTab?isActive=false&UUID=275AEDB6-21F7-4AB0-947B-430F6544748D&isPinned=false&isDistractionControlOverlayUp=false {{74, 66}, {199.7, 32}}
+                          Image {{173.7, 82}, {0, 0}} [hidden]
+                          Other(Other) {{72, 64}, {203.7, 36}}
+                          Other(Other) {{72, 64}, {203.7, 36}}
+                            Other(Other) {{72, 64}, {203.7, 36}}
+                          Other(Other) {{74, 66}, {199.7, 32}}
+                          Other(Other) {{74, 66}, {199.7, 32}}
+                            TextField "Address" value="Probe3 web" id=TabBarItemTitleContainer {{74, 66}, {199.7, 32}}
+                          Other(Other) {{72, 69}, {1, 26}}
+                            Other(Other) {{72, 69}, {1, 26}}
+                            Other(Other) {{72, 69}, {1, 26}}
+                          Other(Other) {{274.7, 69}, {1, 26}}
+                            Other(Other) {{274.7, 69}, {1, 26}}
+                            Other(Other) {{274.7, 69}, {1, 26}}
+                          StaticText {{74, 66}, {0, 0}} [hidden]
+                        Other(Other) {{74, 66}, {812, 36}}
+                        Button value="Received" id=TabBarTab?isActive=false&UUID=6A355259-9836-4D28-BF17-6BEE0131FD66&isPinned=false&isDistractionControlOverlayUp=false {{276.7, 66}, {199.7, 32}}
+                          Image {{376.3, 82}, {0, 0}} [hidden]
+                          Other(Other) {{274.7, 64}, {203.7, 36}}
+                          Other(Other) {{274.7, 64}, {203.7, 36}}
+                            Other(Other) {{274.7, 64}, {203.7, 36}}
+                          Other(Other) {{276.7, 66}, {199.7, 32}}
+                          Other(Other) {{276.7, 66}, {199.7, 32}}
+                            TextField "Address" value="Received" id=TabBarItemTitleContainer {{276.7, 66}, {199.7, 32}}
+                          Other(Other) {{274.7, 68.2}, {1, 27.6}}
+                            Other(Other) {{274.7, 68.2}, {1, 27.3}}
+                            Other(Other) {{274.7, 68.2}, {1, 27.3}}
+                          Other(Other) {{477.3, 68.2}, {1, 27.6}}
+                            Other(Other) {{477.3, 68.2}, {1, 27.3}}
+                            Other(Other) {{477.3, 68.2}, {1, 27.3}}
+                          StaticText {{276.7, 66}, {0, 0}} [hidden]
+                        Button value="127.0.0.1" id=TabBarTab?isActive=false&UUID=F28F2811-67B6-4622-9564-B789BF813BE1&isPinned=false&isDistractionControlOverlayUp=false {{479.3, 66}, {199.7, 32}}
+                          Image {{579, 82}, {0, 0}} [hidden]
+                          Other(Other) {{477.3, 64}, {203.7, 36}}
+                          Other(Other) {{477.3, 64}, {203.7, 36}}
+                            Other(Other) {{477.3, 64}, {203.7, 36}}
+                          Other(Other) {{479.3, 66}, {199.7, 32}}
+                          Other(Other) {{479.3, 66}, {199.7, 32}}
+                            TextField "Address" value="127.0.0.1" id=TabBarItemTitleContainer {{479.3, 66}, {199.7, 32}}
+                          Other(Other) {{477.3, 69}, {1, 26}}
+                            Other(Other) {{477.3, 69}, {1, 26}}
+                            Other(Other) {{477.3, 69}, {1, 26}}
+                          Other(Other) {{680, 69}, {1, 26}}
+                            Other(Other) {{680, 69}, {1, 26}}
+                            Other(Other) {{680, 69}, {1, 26}}
+                          StaticText {{479.3, 66}, {0, 0}} [hidden]
+                        Button value="Probe3 web" id=TabBarTab?isActive=true&UUID=42CDF395-1D4F-4D9E-82FD-295880EFD99F&isPinned=false&isDistractionControlOverlayUp=false {{714, 66}, {168, 32}} [selected]
+                          Image {{782, 82}, {0, 0}} [hidden]
+                          Other(Other) {{682, 66}, {200, 32}}
+                            Other(Other) {{682, 66}, {200, 32}}
+                              TextField "Address" value="Probe3 web" id=TabBarItemTitleContainer {{682, 66}, {200, 32}}
+                              Button "Close" id=CloseTabBarItemButton {{682, 66}, {32, 32}}
+                            Other(Other) {{682, 66}, {200, 32}}
+                              Other(Other) {{682, 66}, {200, 32}}
+                                Other(Other) {{682, 66}, {200, 32}}
+                                  Other(Other) {{682, 66}, {200, 32}}
+                                    Other(Other) {{682, 66}, {200, 32}}
+                                      Other(Other) {{682, 66}, {200, 32}}
+                                  Other(Other) {{682, 66}, {200, 32}}
+                                    Other(Other) {{682, 66}, {200, 32}}
+                          Other(Other) {{680, 67}, {1, 30}}
+                            Other(Other) {{680, 67}, {1, 30}}
+                            Other(Other) {{680, 67}, {1, 30}}
+                          Other(Other) {{883, 67}, {1, 30}}
+                            Other(Other) {{883, 67}, {1, 30}}
+                            Other(Other) {{883, 67}, {1, 30}}
+                          StaticText {{682, 66}, {0, 0}} [hidden]
+                      StaticText {{72, 64}, {0, 0}} [hidden]
+              ScrollView {{0, 0}, {956, 440}}
+                Other(Other) id=TabDocument?IsLoadedUsingDesktopUserAgent=false&InReaderMode=false&UUID=42CDF395-1D4F-4D9E-82FD-295880EFD99F&IsPrivate=false&IsPageLoaded=true&WebViewProcessID=35053 {{0, 0}, {956, 440}}
+                  WebView id=WebView {{0, 0}, {956, 440}}
+                    WebView {{0, 0}, {956, 440}}
+                      Other(Other) {{0, 0}, {956, 440}}
+                        Other(Other) {{0, 0}, {956, 150}}
+                      WebView {{0, 0}, {956, 440}}
+                        Other(Other) {{0, 0}, {956, 440}}
+                          Other(Other) {{0, 0}, {956, 440}}
+                            Other(Other) {{62, 110}, {956, 440}}
+                              Other(Other) "Probe3 web" {{62, 110}, {832, 471}}
+                                Other(Other) "Web probe" value="1" {{72, 120}, {812, 27}}
+                                  StaticText "Web probe" value="Web probe" {{72, 120}, {111, 27}}
+                                Other(Other) {{72, 152}, {812, 35}}
+                                  Button "Probe tap target" {{72, 155}, {152, 29}}
+                                  StaticText "taps:1" value="taps:1" {{228, 153}, {59, 29}}
+                                Other(Other) {{72, 192}, {812, 37}}
+                                  TextField "Probe mirror" placeholder="Probe mirror" {{72, 195}, {216, 31}}
+                                  StaticText "typed:" value="typed:" {{291, 194}, {63, 29}}
+                                Other(Other) {{72, 233}, {812, 29}}
+                                  Link "Probe plain link" {{72, 233}, {150, 29}}
+                                    StaticText "Probe plain link" value="Probe plain link" {{72, 233}, {150, 29}}
+                                  StaticText "and" value=" and " {{221, 233}, {49, 29}}
+                                  Link "Probe external link" {{269, 233}, {183, 29}}
+                                    StaticText "Probe external link" value="Probe external link" {{269, 233}, {183, 29}}
+                                Other(Other) "Probe frame" {{72, 266}, {302, 113}}
+                                  Other(Other) {{73, 267}, {300, 110}}
+                                    Other(Other) "Probe frame" {{73, 267}, {300, 119.1}}
+                                      Other(Other) {{79, 282.0}, {288, 19.0}}
+                                        StaticText "Probe frame text" value="Probe frame text" {{79, 282.0}, {115, 19.0}}
+                                      Button "Probe frame button" {{79, 317.0}, {126, 20.0}}
+                                      TextField "Probe frame field" placeholder="Probe frame field" {{209, 317.0}, {154, 20.0}}
+                                      Other(Other) {{79, 352.1}, {288, 19.0}}
+                                        StaticText "frame idle" value="frame idle" {{79, 352.1}, {69, 19.0}}
+                                Other(Other) {{72, 387}, {812, 36}}
+                                  Button "Probe alert" {{72, 390}, {114, 30}}
+                                  Button "Probe confirm" {{189, 390}, {138, 30}}
+                                  Button "Probe prompt" {{330, 390}, {135, 30}}
+                                  Button "Probe dialog" {{468, 390}, {126, 30}}
+                                Other(Other) {{72, 427}, {812, 29}}
+                                  StaticText "result:none" value="result:none" {{72, 427}, {110, 29}}
+                                Other(Other) {{72, 460}, {812, 38}} [hidden]
+                                  Other(Other) "Probe select" value="Beta" {{72, 464}, {91, 30}} [hidden]
+                                    Other(Other) {{0, 0}, {0, 0}} [hidden]
+                                  Other(Other) "Probe date" value="Nov 25, 2026" {{167, 463}, {121, 32}} [hidden]
+                                    Other(Other) {{176, 468}, {103, 21}} [hidden]
+                                      StaticText "Nov 25, 2026" value="Nov 25, 2026" {{178, 468}, {99, 21}} [hidden]
+                                Other(Other) {{72, 502}, {812, 29}} [hidden]
+                                  Button "Probe file" value="no file selected" {{72, 505}, {372, 23}} [hidden]
+                                Other(Other) "form" {{72, 535}, {812, 37}} [hidden]
+                                  TextField "Probe name" placeholder="Probe name" {{72, 538}, {216, 31}} [hidden]
+                                  Button "Probe submit" {{291, 538}, {131, 30}} [hidden]
+                      Other(Other) {{0, 0}, {956, 440}}
+                        Other(Other) {{0, 0}, {956, 150}}
+                      Other(Other) "Vertical scroll bar, 2 pages" value="0%" {{923, 110}, {30, 268}}
+                        Other(Other) {{950, 113}, {3, 135}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 407}, {832, 30}}
+                        Other(Other) {{65, 434}, {826, 3}}
+                      Other(Other) "Vertical scroll bar, 2 pages" value="0%" {{923, 110}, {30, 268}}
+                        Other(Other) {{950, 113}, {3, 135}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 407}, {832, 30}}
+                        Other(Other) {{65, 434}, {826, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 407}, {832, 30}}
+                  Other(Other) {{581, 434}, {314.3, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 407}, {832, 30}}
+                  Other(Other) {{581, 434}, {314.3, 3}}
+  Window {{0, 0}, {956, 440}}
+    Other(Other) {{0, 0}, {956, 440}}
+      Other(Other) {{0, 0}, {956, 440}}

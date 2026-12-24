@@ -93,6 +93,8 @@ public struct SetupPage: RawRepresentable, Hashable, Sendable, Identifiable, Exp
     public static let runnerFirst: Self = "runnerFirst"
     /// For a runner that is open and has to be closed first.
     public static let runnerAgain: Self = "runnerAgain"
+    /// For a runner that another app keeps busy.
+    public static let runnerBusy: Self = "runnerBusy"
     public static let model: Self = "model"
     public static let room: Self = "room"
     public static let installation: Self = "installation"
@@ -104,7 +106,7 @@ public struct SetupPage: RawRepresentable, Hashable, Sendable, Identifiable, Exp
 
     /// The check this page is about (a page about none gives an id without a check).
     public var check: ReadinessCheckID {
-        [.runnerFirst, .runnerAgain].contains(self) ? .runner : ReadinessCheckID(rawValue: rawValue)
+        [.runnerFirst, .runnerAgain, .runnerBusy].contains(self) ? .runner : ReadinessCheckID(rawValue: rawValue)
     }
 }
 

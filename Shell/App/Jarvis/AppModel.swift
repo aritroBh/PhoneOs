@@ -512,8 +512,8 @@ final class AppModel: ObservableObject {
         launch.gallery.seed(paths)
         let settingsGate = SettingsGate(store: SettingsStore(fileURL: paths.settings))
         self.settingsGate = settingsGate
-        // Jarvis's own runner hands its key over in the launch environment when it starts
-        // (candidate R2, docs/JARVIS-RUNNER.md); kept in the Keychain, never logged.
+        // Jarvis's own runner hands a key over in the launch environment, good for one handshake;
+        // the key that comes out of it is kept in the Keychain (docs/JARVIS-RUNNER.md, 4b).
         let ownRunnerKeys = ProvisionedRunnerKeySource(store: KeychainSecretStore(service: KeychainService.runner))
         var runnerKeyProblem: String?
         // Whether the runner started this process, to give it a key.
@@ -559,7 +559,7 @@ final class AppModel: ObservableObject {
             maxLockedWaitOverrideMs: launch.playground ? 20_000 : nil,
             // No key on this phone: the run does not start (never the text runner instead).
             jarvisRunner: { () -> (any PhoneRunner)? in
-                guard (try? ownRunnerKeys.runnerKey()) != nil else { return nil }
+                guard ownRunnerKeys.runnerKeys() != nil else { return nil }
                 return ownRunner
             },
             phoneModel: { settings in try await phoneModels.prepare(settings) }
@@ -1852,8 +1852,12 @@ final class AppModel: ObservableObject {
     private func watchRunner(_ on: Bool) {
         runnerWatch?.cancel()
         runnerWatch = nil
-        guard on, !launch.playground, settings.runnerKind == .jarvis else { return }
+        guard on, !launch.playground else { return }
         let watch = ownRunnerWatch
+        guard settings.runnerKind == .jarvis else {
+            runnerWatch = Task { await watch.showItself() }
+            return
+        }
         runnerWatch = Task { [weak self] in
             await watch.run(
                 skip: { [weak self] in await self?.usesRunner ?? true },
