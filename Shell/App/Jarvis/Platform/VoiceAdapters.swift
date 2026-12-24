@@ -13,23 +13,31 @@ import JarvisKit
 //   to server recognition, ever.
 // - The wake word (first implementation) is the same on-device recogniser listening
 //   continuously while Jarvis is in front and the setting is on. No background listening:
-//   the app declares no `UIBackgroundModes audio`.
-// - The audio session is `.playAndRecord` with mode `.default` (see `SystemAudioSession`).
+//   the core stops it when Jarvis leaves the front (the app may run on there, see
+//   `KeepAlive`, but iOS lets no app start recording from the background either).
+// - The audio session is shared with what keeps Jarvis awake: voice asks
+//   `AudioSessionCoordinator` for it (`CoordinatedVoiceAudio`) and never touches it itself.
 
 enum VoiceAdapters {
-    /// The ports over the real microphone, synthesiser and audio session.
-    static func ports() -> VoicePorts {
+    /// The ports over the real microphone and synthesiser, and the shared audio session.
+    static func ports(audio: AudioSessionCoordinator) -> VoicePorts {
         let microphone = Microphone()
         return VoicePorts(
             recognizer: OnDeviceSpeechRecognizer(microphone: microphone),
             synthesizer: SystemSpeechSynthesizer(),
             wakeWord: ForegroundWakeWord(microphone: microphone),
-            audio: SystemAudioSession()
+            audio: CoordinatedVoiceAudio(coordinator: audio)
         )
     }
 
     /// The recogniser for the wake phrases and the stop words (English).
     static let locale = Locale(identifier: "en-US")
+
+    /// Whether the owner has allowed both already (nothing is asked).
+    static var isAuthorized: Bool {
+        SFSpeechRecognizer.authorizationStatus() == .authorized
+            && AVAudioApplication.shared.recordPermission == .granted
+    }
 
     /// Asks for speech recognition and the microphone (once each; the system remembers).
     static func authorize() async -> Bool {
@@ -484,7 +492,7 @@ final class SystemSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynth
         (stream, sink) = AsyncStream.makeStream(of: UInt64.self)
         super.init()
         synthesizer.delegate = self
-        // The app's audio session is used as configured (`SystemAudioSession`).
+        // The app's audio session is used as configured (`AudioSessionCoordinator`).
         synthesizer.usesApplicationAudioSession = true
     }
 
@@ -523,58 +531,5 @@ final class SystemSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynth
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         ended(utterance)
-    }
-}
-
-/// `AVAudioSession`: `.playAndRecord` (the microphone and speech at once), mode `.default`,
-/// to the speaker. Not `.voiceChat`: that mode is for calls (it applies the system's
-/// voice processing and call-style gain, and on iOS changes how other audio is mixed and
-/// routed); Jarvis's echo rule does not depend on it — the core ignores what it hears while
-/// it speaks and for a tail after, and anything contained in what it just said.
-final class SystemAudioSession: AudioSessionControlling, @unchecked Sendable {
-    private let stream: AsyncStream<AudioSessionEvent>
-    private let sink: AsyncStream<AudioSessionEvent>.Continuation
-    private var observers: [NSObjectProtocol] = []
-
-    init() {
-        (stream, sink) = AsyncStream.makeStream(of: AudioSessionEvent.self)
-        let center = NotificationCenter.default
-        let sink = sink
-        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { note in
-            guard let info = note.userInfo,
-                  let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-            switch type {
-            case .began:
-                sink.yield(.interruptionBegan)
-            case .ended:
-                let options = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-                sink.yield(.interruptionEnded(shouldResume: options.contains(.shouldResume)))
-            @unknown default:
-                break
-            }
-        })
-        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { note in
-            guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-                  let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
-            // Headphones unplugged: speech must not carry on out of the speaker.
-            if reason == .oldDeviceUnavailable { sink.yield(.routeChanged) }
-        })
-    }
-
-    deinit {
-        for observer in observers { NotificationCenter.default.removeObserver(observer) }
-    }
-
-    func events() -> AsyncStream<AudioSessionEvent> { stream }
-
-    func activate() async throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-        try session.setActive(true)
-    }
-
-    func deactivate() async {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

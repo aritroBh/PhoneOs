@@ -83,7 +83,17 @@ public struct ConfirmationQuestion: Sendable, Equatable {
     }
 
     /// What VoiceOver reads for the whole question: each line with its label, in order.
-    public var spoken: String {
+    public var spoken: String { Self.spoken(lines) }
+
+    /// What will happen, without the warnings; the sheet reads the place between the two.
+    public var facts: [Line] { lines.filter { $0.style != .warning } }
+    /// The warnings.
+    public var warnings: [Line] { lines.filter { $0.style == .warning } }
+    public var spokenFacts: String { Self.spoken(facts) }
+    /// "Warning" is said once: on screen the colour and a sign say it.
+    public var spokenWarnings: String { warnings.isEmpty ? "" : "Warning. " + Self.spoken(warnings) }
+
+    private static func spoken(_ lines: [Line]) -> String {
         lines.map { line in
             if let label = line.label { return "\(label): \(line.text)" }
             return line.text

@@ -138,8 +138,11 @@ struct PromptCachingTests {
             return .json(["choices": []])
         }
         defer { server.stop() }
-        await client(server, .automatic).warmUp(system: "A", force: false, timeout: 0.3)
-        #expect(server.requests.count == 1)
+        let model = client(server, .automatic)
+        // Long enough for the request to arrive on a busy machine (0.3 s was not).
+        let warm = Task { await model.warmUp(system: "A", force: false, timeout: 3) }
+        try await waitUntil { server.requests.count == 1 }
+        await warm.value
     }
 
     @Test("a real request is not delayed by a pending warm-up")

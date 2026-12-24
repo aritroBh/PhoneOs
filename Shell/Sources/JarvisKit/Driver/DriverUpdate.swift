@@ -33,7 +33,8 @@ public enum DriverUpdate: Sendable, Equatable {
     case lockDetected(IOKind)
     /// A wait for an unlock ended (the next effect is not `awaitUnlock`, or the run ended).
     case unlockWaitEnded
-    /// The effect was carried out and `event` goes back to the core.
+    /// The effect was carried out and `event` goes back to the core (unless Jarvis was
+    /// suspended meanwhile: a `.note` follows, and the core is told to look again instead).
     case effectCompleted(Effect, event: Event)
     /// The run ended.
     case finished(RunResult)
@@ -56,6 +57,16 @@ public enum IOKind: String, Sendable, Equatable, CaseIterable {
     case attention
     /// The Live view's best-effort screenshot (never reported as an IO failure).
     case viewerScreenshot
+
+    /// Whether its result is worth nothing once Jarvis was suspended in between: it is about
+    /// the screen as it was. Not the owner's answers: the core looks again after each one
+    /// before it acts.
+    var isOldAfterSuspension: Bool {
+        switch self {
+        case .observe, .act, .infer, .tool: true
+        case .confirm, .answer, .saveMemory, .lockState, .awaitUnlock, .attention, .viewerScreenshot: false
+        }
+    }
 }
 
 /// How a run ended.
@@ -66,6 +77,8 @@ public struct RunResult: Sendable, Equatable {
     public var endReason: EndReason
     /// What happened to the session's memory.
     public var memory: MemorySaveStatus
+    /// Whether this run taught Jarvis the task: a routine was recorded in it, and saved.
+    public var learned: Bool
     /// Effects the core emitted, including the final `.finished`.
     public var effectCount: Int
     /// `Effect.infer` effects carried out (model calls).
@@ -75,11 +88,12 @@ public struct RunResult: Sendable, Equatable {
 
     /// Creates a result (the driver builds these; apps use it to report a run that could
     /// not start in the same shape).
-    public init(outcome: Outcome, endReason: EndReason, memory: MemorySaveStatus, effectCount: Int, modelCalls: Int,
-                timing: RunTiming = RunTiming()) {
+    public init(outcome: Outcome, endReason: EndReason, memory: MemorySaveStatus, learned: Bool = false, effectCount: Int,
+                modelCalls: Int, timing: RunTiming = RunTiming()) {
         self.outcome = outcome
         self.endReason = endReason
         self.memory = memory
+        self.learned = learned
         self.effectCount = effectCount
         self.modelCalls = modelCalls
         self.timing = timing

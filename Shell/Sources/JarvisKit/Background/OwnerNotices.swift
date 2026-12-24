@@ -1,0 +1,93 @@
+import Foundation
+
+/// The notifications Jarvis posts about a run by itself. The words are fixed: a notification
+/// is read by whoever looks at the locked phone, so it names no task, no app and no question.
+/// (An unlock has its own, `OwnerAttention`; a workflow's Notify step shows the owner's text.)
+public enum OwnerNotice: String, Sendable, CaseIterable {
+    /// A question is open and Jarvis is not in front. For an approval and for an answer alike:
+    /// which of the two it is would already say something about the task.
+    case needsYourOK = "jarvis.needs-your-ok"
+    /// iOS suspended Jarvis in the middle of a run.
+    case interrupted = "jarvis.interrupted"
+
+    /// The notification's identifier: a second one replaces the first.
+    public var identifier: String { rawValue }
+
+    public var text: String {
+        switch self {
+        case .needsYourOK: "Jarvis needs your OK."
+        case .interrupted: "Jarvis was interrupted. Open it to go on."
+        }
+    }
+}
+
+/// The system's notifications. The app's adapter is `UNUserNotificationCenter`; it posts
+/// nothing without the owner's permission and never asks for it.
+public protocol NoticePort: Sendable {
+    /// Shows `notice` after `delay` (at once for zero). It replaces an earlier one of the same
+    /// kind, shown or still waiting.
+    func post(_ notice: OwnerNotice, after delay: Duration) async
+    /// Takes `notice` back, shown or still waiting.
+    func remove(_ notice: OwnerNotice) async
+}
+
+/// Posts and removes `OwnerNotice`s in the order they were asked for. The system's calls take
+/// a moment; sent side by side, a removal could overtake the post it was meant for and leave
+/// "Jarvis needs your OK." on the lock screen after the question was answered. For each notice
+/// only the newest wish counts.
+@MainActor
+public final class OwnerNotices {
+    private enum Wish: Equatable {
+        case gone
+        /// `number` tells two posts apart: a new question alerts again.
+        case shown(number: Int, after: Duration)
+    }
+
+    private let port: any NoticePort
+    private var wishes: [OwnerNotice: Wish] = [:]
+    private var carriedOut: [OwnerNotice: Wish] = [:]
+    private var posts = 0
+    private var working = false
+
+    public init(port: any NoticePort) {
+        self.port = port
+    }
+
+    public func post(_ notice: OwnerNotice, after delay: Duration = .zero) {
+        posts += 1
+        wishes[notice] = .shown(number: posts, after: delay)
+        carryOut()
+    }
+
+    /// Free when it is gone already; the first call after launch always reaches the system,
+    /// which may still show one from a Jarvis that was closed.
+    public func remove(_ notice: OwnerNotice) {
+        wishes[notice] = .gone
+        carryOut()
+    }
+
+    /// Whether everything asked for has reached the system (tests wait for it).
+    public var isSettled: Bool { !working && next == nil }
+
+    private var next: (OwnerNotice, Wish)? {
+        for notice in OwnerNotice.allCases {
+            if let wish = wishes[notice], wish != carriedOut[notice] { return (notice, wish) }
+        }
+        return nil
+    }
+
+    private func carryOut() {
+        guard !working, next != nil else { return }
+        working = true
+        Task { @MainActor in
+            while let (notice, wish) = next {
+                carriedOut[notice] = wish
+                switch wish {
+                case .gone: await port.remove(notice)
+                case .shown(_, let delay): await port.post(notice, after: delay)
+                }
+            }
+            working = false
+        }
+    }
+}

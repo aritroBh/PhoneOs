@@ -55,8 +55,8 @@ struct ActivityView: View {
                 }
                 if !model.memory.flows.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionLabel(text: "Learned flows")
-                        Text("Run without the model")
+                        SectionLabel(text: "Learned tasks")
+                        Text("Jarvis knows these by heart and does them faster")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textTertiary)
                             .padding(.horizontal, 4)
@@ -66,7 +66,7 @@ struct ActivityView: View {
                     .accessibilityIdentifier("activity.flows")
                 }
                 if model.history.isEmpty {
-                    Text("No tasks yet. Finished tasks show up here with their steps, model calls and time.")
+                    Text("No tasks yet. Every task shows up here when it is over: what came of it, and how long it took.")
                         .font(Theme.body)
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityIdentifier("activity.empty")
@@ -114,13 +114,13 @@ struct ActivityView: View {
                     case .success(let skill):
                         promoteMessage = ("Saved “\(skill.name)”. Say “\(skill.triggers.first ?? record.task)” on Ask to run it.", false)
                     case .failure(let error):
-                        promoteMessage = (error.description, true)
+                        promoteMessage = (error.ownerText, true)
                     }
                 }
             }
             .accessibilityIdentifier("activity.promote.save")
         } message: {
-            Text("Jarvis learned the steps of this task. As a skill it gets a name, shows in Skills, and the same words run it.")
+            Text("Jarvis has learned this task. As a skill it has a name, you find it in Skills, and the same words start it.")
         }
         .task { await model.refresh() }
         .refreshable { await model.refresh() }
@@ -131,42 +131,36 @@ private struct FlowChips: View {
     var flows: [MemorySnapshot.LearnedFlow]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.gapSmall) {
-                ForEach(flows) { flow in
-                    Chip(text: flow.intentKey, icon: .replay)
-                        .accessibilityLabel("Learned flow: \(flow.intentKey), \(flow.steps) steps")
-                }
+        FlowLayout(spacing: Theme.gapSmall) {
+            ForEach(flows) { flow in
+                Chip(text: flow.intentKey, icon: .replay)
+                    .accessibilityLabel("Learned task: \(flow.intentKey), \(OwnerText.steps(flow.steps))")
             }
-            .padding(.horizontal, 2)
         }
+        .padding(.horizontal, 2)
     }
 }
 
 private struct ActivityRow: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var textSize
     var record: TaskRecord
     var canPromote: Bool
     var nested = false
     var promote: () -> Void
 
+    /// "Failed · Safari · 9 steps", with who asked and the skill when there is one.
     private var meta: String {
-        var parts: [String] = []
+        var parts = [record.closedText ?? record.status.title]
         if record.isWorkflow == true {
-            parts.append("Workflow")
-            parts.append(record.closedText ?? record.status.title)
-            parts.append("\(record.steps) \(record.steps == 1 ? "step" : "steps") ran")
-            if let device = record.requestedBy { parts.append("from \(device)") }
-            return parts.joined(separator: " · ")
+            parts.append("Workflow, \(OwnerText.steps(record.steps)) ran")
+        } else {
+            if let app = record.apps.first { parts.append(model.name(ofApp: app)) }
+            if let skill = record.skillName { parts.append("skill \(skill)") }
+            parts.append(OwnerText.steps(record.steps))
+            if record.status == .success && record.modelCalls == 0 && record.steps > 0 { parts.append("learned") }
         }
         if let requester = record.requesterText { parts.append(requester) }
-        if let skill = record.skillName { parts.append("skill \(skill)") }
-        if let app = record.apps.first { parts.append(app) }
-        parts.append(record.closedText ?? record.status.title)
-        if record.status == .success && record.modelCalls == 0 && record.steps > 0 {
-            parts.append("replayed, no model calls")
-        } else {
-            parts.append("\(record.steps) steps · \(record.modelCalls) model calls")
-        }
         return parts.joined(separator: " · ")
     }
 
@@ -195,16 +189,23 @@ private struct ActivityRow: View {
     }
 
     private var summary: some View {
-        HStack(spacing: Theme.gap) {
+        HStack(alignment: textSize.isAccessibilitySize ? .top : .center, spacing: Theme.gap) {
             StatusTile(status: record.status)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(record.task).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(2)
-                Text(meta).font(Theme.meta).foregroundStyle(Theme.textSecondary).lineLimit(2)
+            TextAndTrailing {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(record.task).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    Text(meta).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+                    // Why it did not work out; what a task did is in its words already.
+                    if record.status != .success, !record.summary.isEmpty {
+                        Text(model.outcomeText(record.summary)).font(Theme.meta).foregroundStyle(Theme.textSoft).lineLimit(4)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } trailing: {
+                Text(OwnerText.duration(ms: record.durationMs))
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textTertiary)
             }
-            Spacer(minLength: 8)
-            Text(record.durationText)
-                .font(Theme.mono)
-                .foregroundStyle(Theme.textTertiary)
         }
         .padding(.leading, nested ? Theme.gutter + 28 : Theme.gutter)
         .padding(.trailing, Theme.gutter)

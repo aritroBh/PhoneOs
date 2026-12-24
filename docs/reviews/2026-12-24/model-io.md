@@ -5,15 +5,15 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | MODEL-1 | high | An unfinished or malformed reply is still searched for call syntax: "error(s)", "complete(d)" or "done()" inside a thought ends the task or sends a tap | reported |
-| MODEL-2 | high | The JSON schema the app sends makes llama.cpp refuse the reply format the prompt asks for: the action comes before any thought, and typed text before its field | reported |
-| MODEL-3 | medium | A server that does not know response_format json_schema fails every task: the app has no fallback and no setting | reported |
+| MODEL-2 | high | The JSON schema the app sends makes llama.cpp refuse the reply format the prompt asks for: the action comes before any thought, and typed text before its field | fixed in dc833ac |
+| MODEL-3 | medium | A server that does not know response_format json_schema fails every task: the app has no fallback and no setting | fixed in dc833ac |
 | MODEL-4 | medium | A key the parser does not know is dropped: text goes into the wrong field unasked, and "complete element 5" ends the task as a success | reported |
 | MODEL-5 | medium | An action the model only considers inside an unfinished <think> block is carried out | reported |
 | MODEL-6 | medium | A text longer than about 250 tokens can never be typed: each retry only asks for a shorter thought, then the task fails | reported |
 | MODEL-7 | medium | The end of a long request, and every skill line after the 24th, is dropped without telling anyone | reported |
 | MODEL-8 | low | A long press given in seconds, or with 0 ms, is sent as it is and acts as a tap | reported |
-| MODEL-9 | low | A number written without quotes is typed changed: the plus sign, leading zeros and late digits are lost | reported |
-| MODEL-10 | low | A model base URL that ends in /v1 makes every request go to /v1/v1, while the connection check says reachable | reported |
+| MODEL-9 | low | A number written without quotes is typed changed: the plus sign, leading zeros and late digits are lost | fixed in 9c031a5 |
+| MODEL-10 | low | A model base URL that ends in /v1 makes every request go to /v1/v1, while the connection check says reachable | fixed in dc833ac |
 
 ## MODEL-1. An unfinished or malformed reply is still searched for call syntax: "error(s)", "complete(d)" or "done()" inside a thought ends the task or sends a tap
 

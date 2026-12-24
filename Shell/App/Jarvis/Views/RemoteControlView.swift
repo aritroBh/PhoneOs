@@ -66,7 +66,8 @@ struct RemoteControlView: View {
                 NavigationLink {
                     RemoteAuditView()
                 } label: {
-                    NavRow(icon: .log, title: "Audit log", detail: model.remoteAudit.isEmpty ? "Empty" : "\(model.remoteAudit.count) entries")
+                    NavRow(icon: .log, title: "What devices did",
+                           detail: model.remoteAudit.isEmpty ? "Nothing yet" : "\(model.remoteAudit.count) \(model.remoteAudit.count == 1 ? "entry" : "entries")")
                         .card()
                 }
                 .buttonStyle(.plain)
@@ -94,7 +95,7 @@ struct RemoteControlView: View {
     /// the pairing code (shown in the pairing sheet).
     private var connectionDetails: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: "Connection details")
+            SectionLabel(text: "This phone's address")
             VStack(alignment: .leading, spacing: Theme.gapSmall) {
                 ForEach(Array(model.remoteAddresses.enumerated()), id: \.offset) { index, address in
                     Text(Self.text(address))
@@ -103,7 +104,7 @@ struct RemoteControlView: View {
                         .textSelection(.enabled)
                         .accessibilityIdentifier("remote.address.\(index)")
                 }
-                Text("On the other device, open Control another phone and enter this address and port, then the pairing code.")
+                Text("On the other device, open Control another phone. Type this address and port there, then the pairing code.")
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -124,14 +125,15 @@ struct RemoteControlView: View {
     private var statusLine: some View {
         let (text, color): (String, Color) = switch model.remoteStatus {
         case .off: ("Off", Theme.textTertiary)
-        case .starting: ("Starting the listener…", Theme.warning)
-        case .listening(let detail): ("Listening" + (detail.map { " · \($0)" } ?? ""), Theme.connected)
-        case .failed(let why): ("Not listening: \(why)", Theme.error)
+        case .starting: ("Getting ready…", Theme.warning)
+        // Not "listening": that is what the microphone does.
+        case .listening(let detail): ("Ready for your devices" + (detail.map { " · \($0)" } ?? ""), Theme.connected)
+        case .failed(let why): ("Devices cannot connect: \(why)", Theme.error)
         case .storeProblem(let why): (why, Theme.error)
         }
         return HStack(spacing: Theme.gapSmall) {
             StatusDot(color: color)
-            Text(text).font(Theme.meta).foregroundStyle(Theme.textSoft).lineLimit(3)
+            Text(text).font(Theme.meta).foregroundStyle(Theme.textSoft).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, Theme.gutter)
         .padding(.bottom, Theme.gap)
@@ -156,9 +158,10 @@ struct RemoteControlView: View {
             .disabled(lockedFor > 0)
             .accessibilityIdentifier("remote.pair")
             if lockedFor > 0 {
-                Text("This pairing code is paused for \(lockedFor) s after wrong codes.")
+                Text("Too many wrong codes were tried. You can pair again in \(OwnerText.duration(ms: lockedFor * 1_000)).")
                     .font(Theme.meta)
                     .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("remote.lockout")
             }
         }
@@ -210,15 +213,18 @@ private struct PendingDeviceRow: View {
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityIdentifier("\(prefix).name")
             Text(pending.check)
-                .font(.system(size: 28, weight: .semibold).monospaced())
+                .font(Theme.checkNumbers)
                 .foregroundStyle(Theme.textPrimary)
+                // One line whatever the text size: the numbers are compared as a whole.
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
                 .accessibilityLabel(pending.check)
                 .accessibilityIdentifier("\(prefix).check")
-            Text("Confirm only if the other device shows these same numbers. If it shows other numbers or none, or you did not pair it, tap Remove. Until you confirm, it can do nothing; it is removed 10 minutes after it paired.")
+            Text("Confirm only if the other device shows the same numbers. If it shows other numbers or none, or if you did not pair it, tap Remove. Until you confirm it, it can do nothing, and after 10 minutes it is removed.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Theme.gap) {
+            AdaptiveStack {
                 Button("Remove") { error = model.removeDevice(pending.device.id) }
                     .buttonStyle(SecondaryButtonStyle(foreground: Theme.errorText))
                     .accessibilityIdentifier("\(prefix).remove")
@@ -286,7 +292,7 @@ private struct DeviceCard: View {
             Divider().overlay(Theme.bezel)
             watchScreenRow
             Divider().overlay(Theme.bezel)
-            HStack(spacing: Theme.gap) {
+            AdaptiveStack {
                 Button("Rename") {
                     newName = device.name
                     renaming = true
@@ -311,7 +317,7 @@ private struct DeviceCard: View {
                 .accessibilityIdentifier("\(prefix).confirmRemove")
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("It is disconnected at once, its key is forgotten and a task it started stops. Pair it again to use it.")
+            Text("It is disconnected at once, and a task it started stops. To use it again you have to pair it again.")
         }
     }
 
@@ -383,7 +389,7 @@ struct NeverRemoteNote: View {
     }
 
     var body: some View {
-        Text("Never approved remotely, whatever this switch says: \(names). Those are always approved on this phone.")
+        Text("Always approved on this phone, also when this is on: \(names).")
             .font(Theme.meta)
             .foregroundStyle(Theme.textTertiary)
             .fixedSize(horizontal: false, vertical: true)
@@ -399,7 +405,7 @@ private struct PairingSheet: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.gutter) {
+        SheetPage(detents: [.large]) {
             Chip(text: "Pair a device", icon: .qrCode, foreground: Theme.textSoft, fill: Theme.raisedHigh)
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 let seconds = model.pairingSecondsLeft()
@@ -407,39 +413,36 @@ private struct PairingSheet: View {
                     offerView(offer, seconds: seconds)
                 } else if !model.remotePending.isEmpty {
                     VStack(alignment: .leading, spacing: Theme.gap) {
-                        Text("Paired. Confirm it only if the other device shows the same numbers.")
-                            .font(Theme.question)
-                            .foregroundStyle(Theme.textPrimary)
-                            .accessibilityIdentifier("remote.pair.ended")
+                        ended("Paired. Confirm it only if the other device shows the same numbers.")
                         ForEach(Array(model.remotePending.enumerated()), id: \.element.device.id) { index, pending in
                             PendingDeviceRow(pending: pending, prefix: "remote.pair.pending.\(index)", error: $error)
                                 .card(fill: Theme.raised)
                         }
                     }
                 } else {
-                    Text(model.remoteDevices.isEmpty ? "The code expired." : "Done. The code no longer works.")
-                        .font(Theme.question)
-                        .foregroundStyle(Theme.textPrimary)
-                        .accessibilityIdentifier("remote.pair.ended")
+                    ended(model.remoteDevices.isEmpty ? "This code has expired. Close this and tap Pair a device for a new one." : "Done. The code no longer works.")
                 }
             }
             if let error {
                 InlineError(text: error, identifier: "remote.pair.error")
             }
-            Spacer(minLength: 0)
-            Button("Cancel") {
+        } buttons: {
+            Button(model.remotePairing == nil ? "Close" : "Cancel") {
                 model.cancelPairing()
                 dismiss()
             }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("remote.pair.cancel")
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 28)
-        .padding(.bottom, 12)
-        .presentationDetents([.large])
-        .presentationBackground(Theme.sheet)
-        .presentationCornerRadius(Theme.radiusSheet)
+    }
+
+    private func ended(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.question)
+            .foregroundStyle(Theme.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("remote.pair.ended")
     }
 
     @ViewBuilder private func offerView(_ offer: RemotePairingOffer, seconds: Int) -> some View {
@@ -462,7 +465,7 @@ private struct PairingSheet: View {
                     .accessibilityIdentifier("remote.pair.qr")
             }
             Text(offer.code.reveal())
-                .font(.system(size: 20, weight: .semibold).monospaced())
+                .font(Theme.pairingCode)
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
@@ -470,15 +473,15 @@ private struct PairingSheet: View {
                 .accessibilityLabel("Pairing code")
                 .accessibilityIdentifier("remote.pair.code")
             Text("Expires in \(seconds / 60):" + String(format: "%02d", seconds % 60))
-                .font(Theme.mono)
+                .font(Theme.meta.monospacedDigit())
                 .foregroundStyle(Theme.textTertiary)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("remote.pair.countdown")
             if model.remoteWrongCodes > 0 {
                 let locked = model.pairingLockedForSeconds
-                Text("Wrong codes are being tried from the network (\(model.remoteWrongCodes) so far)."
-                     + (locked > 0 ? " This code is paused for \(locked) s." : "")
-                     + " If that was not you mistyping, someone on this Wi-Fi is guessing: they cannot guess it, and any device that pairs still needs your Confirm here.")
+                Text("\(model.remoteWrongCodes) wrong \(model.remoteWrongCodes == 1 ? "code was" : "codes were") tried."
+                     + (locked > 0 ? " This code works again in \(OwnerText.duration(ms: locked * 1_000))." : "")
+                     + " If that was not you, someone on this Wi-Fi is guessing. The code is too long to guess, and no device gets in without your Confirm here.")
                     .font(Theme.meta)
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -506,37 +509,43 @@ struct RemoteAuditView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                ScreenTitle(title: "Audit log", subtitle: "Pairings, connections, requests and refusals.", identifier: "remote.audit.title")
+                ScreenTitle(title: "What devices did",
+                            subtitle: "Which devices were paired or connected, what they asked for, and what this phone refused.",
+                            identifier: "remote.audit.title")
                 if model.remoteAudit.isEmpty {
                     Text("Nothing yet.").font(Theme.body).foregroundStyle(Theme.textSecondary)
                         .accessibilityIdentifier("remote.audit.empty")
-                }
-                VStack(spacing: 0) {
-                    ForEach(Array(model.remoteAudit.enumerated()), id: \.element.id) { index, record in
-                        if index > 0 { Divider().overlay(Theme.bezel) }
-                        HStack(alignment: .firstTextBaseline, spacing: Theme.gap) {
-                            Image.decorative(record.isWarning ? .warningOutline : .hollowDot, size: Theme.iconCompact)
-                                .foregroundStyle(record.isWarning ? Theme.warning : Theme.textTertiary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(record.text).font(Theme.body).foregroundStyle(Theme.textPrimary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text([record.device, record.at.formatted(date: .abbreviated, time: .standard)].compactMap { $0 }.joined(separator: " · "))
-                                    .font(Theme.meta)
-                                    .foregroundStyle(Theme.textSecondary)
-                            }
-                            Spacer(minLength: 0)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(model.remoteAudit.enumerated()), id: \.element.id) { index, record in
+                            if index > 0 { Divider().overlay(Theme.bezel) }
+                            row(record).accessibilityIdentifier("remote.audit.row.\(index)")
                         }
-                        .padding(Theme.gap)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("remote.audit.row.\(index)")
                     }
+                    .card()
                 }
-                .card()
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 24)
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ record: RemoteAuditRecord) -> some View {
+        let when = [record.device, record.at.formatted(date: .abbreviated, time: .standard)].compactMap { $0 }.joined(separator: " · ")
+        return HStack(alignment: .firstTextBaseline, spacing: Theme.gap) {
+            Image.decorative(record.isWarning ? .warningOutline : .hollowDot, size: Theme.iconCompact)
+                .foregroundStyle(record.isWarning ? Theme.warning : Theme.textTertiary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(record.text).font(Theme.body).foregroundStyle(Theme.textPrimary)
+                Text(when).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(Theme.gap)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((record.isWarning ? "Warning. " : "") + "\(record.text). \(when)")
     }
 }
