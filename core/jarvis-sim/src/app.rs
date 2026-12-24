@@ -206,6 +206,9 @@ pub struct ElementDef {
     pub for_each: Option<String>,
     /// Name the item is bound to (default `item`).
     pub item: Option<String>,
+    /// iOS 26 look, with `for_each`: what stands in the list while it shows no item (template;
+    /// nothing when it renders empty): the "No Results" of a search.
+    pub empty: Option<String>,
     /// Row only: a state variable shown as an on/off switch.
     pub switch: Option<String>,
     /// Swallows taps that reach it even without effects.
