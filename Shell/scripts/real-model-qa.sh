@@ -10,6 +10,8 @@
 #             often as wanted after one `prepare`, each time with another --name
 #   (neither) both, one after the other
 #
+#   --part NAME         `prepare` in parts, in this order: get (llama-server and the model), build
+#                       (the tests, and what they may read), measure (what a step costs here)
 #   --only-testing ID   run only this test (repeatable), e.g. testReadAPage, or with its class:
 #                       RealModelProductTests/testAChangeFromAskToHistory, the whole product with
 #                       the task typed into Jarvis; default: all of RealModelAgentTests
@@ -50,6 +52,7 @@ minutes=0
 name=tasks
 video=0
 measure_only=0
+part=all
 backend=auto
 model=qwen3.5-4b
 only=()
@@ -83,10 +86,12 @@ while [ "$#" -gt 0 ]; do
     --model) [ "$#" -ge 2 ] || die "--model needs a name"; model="$2"; shift 2 ;;
     --backend) [ "$#" -ge 2 ] || die "--backend needs cpu, metal or auto"; backend="$2"; shift 2 ;;
     --measure-only) measure_only=1; do_run=0; shift ;;
+    --part) [ "$#" -ge 2 ] || die "--part needs get, build or measure"; part="$2"; do_run=0; shift 2 ;;
     -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
+case "$part" in all|get|build|measure) ;; *) die "--part takes get, build or measure, not '$part'" ;; esac
 case "$backend" in cpu|metal|auto) ;; *) die "--backend takes cpu, metal or auto, not '$backend'" ;; esac
 case "$name" in ''|*[!a-z0-9-]*) die "--name takes small letters, digits and hyphens, not '$name'" ;; esac
 [ "${#only[@]}" -gt 0 ] || only=(--only-testing JarvisUITests/RealModelAgentTests)
@@ -235,9 +240,33 @@ start_server() {
 }
 
 # ---------------------------------------------------------------- prepare
-if [ "$do_prepare" -eq 1 ]; then
+if [ "$do_prepare" -eq 1 ] && [ "$measure_only" -eq 0 ] && { [ "$part" = all ] || [ "$part" = build ]; }; then
+  "$here/sim-qa.sh" --build-only --out "$out/build" ${pass[@]+"${pass[@]}"}
+  udid="$(cut -d'|' -f3 "$out/build/device.txt")"
+
+  # The tests judge a task by what iOS holds (contacts, calendars, reminders), read with Apple's
+  # own frameworks from the test process. Permission is given to that process only, never to
+  # Jarvis. A usage text must be in its Info.plist or iOS ends the process.
+  group "what the test process may read"
+  products="$shell/build/DerivedData/Build/Products"
+  runner_app="$(find "$products" -maxdepth 2 -name 'JarvisUITests-Runner.app' -type d | head -n 1)"
+  [ -n "$runner_app" ] || die "no JarvisUITests-Runner.app under $products"
+  runner_id="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$runner_app/Info.plist")"
+  for key in NSContactsUsageDescription NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription; do
+    /usr/libexec/PlistBuddy -c "Print :$key" "$runner_app/Info.plist" >/dev/null 2>&1 \
+      || /usr/libexec/PlistBuddy -c "Add :$key string The tests read what a task left behind." "$runner_app/Info.plist"
+  done
+  plutil -p "$runner_app/Info.plist" | tee "$out/runner-info.txt" | grep -E "Usage|Transport|Arbitrary|Identifier" || true
+  xcrun simctl install "$udid" "$runner_app"
+  for service in contacts calendar reminders; do
+    xcrun simctl privacy "$udid" grant "$service" "$runner_id" || log "WARNING: could not grant $service to $runner_id"
+  done
+  endgroup
+fi
+
+if [ "$do_prepare" -eq 1 ] && { [ "$part" = all ] || [ "$part" = measure ]; }; then
   if [ "$measure_only" -eq 0 ]; then
-    "$here/sim-qa.sh" --build-only --out "$out/build" ${pass[@]+"${pass[@]}"}
+    [ -f "$out/build/device.txt" ] || die "nothing is built yet: --part build comes first"
     udid="$(cut -d'|' -f3 "$out/build/device.txt")"
   else
     # Any iPhone does for the measurement: what counts is that one runs beside the model.
@@ -268,26 +297,6 @@ if [ "$do_prepare" -eq 1 ]; then
   [ -n "$backend" ] || die "the model could not be run on this machine, see $out/measure.txt and the llama-measure logs"
   log "the model runs on: $backend"
   echo "$backend" > "$out/backend.txt"
-  endgroup
-  if [ "$measure_only" -eq 1 ]; then exit 0; fi
-
-  # The tests judge a task by what iOS holds (contacts, calendars, reminders), read with Apple's
-  # own frameworks from the test process. Permission is given to that process only, never to
-  # Jarvis. A usage text must be in its Info.plist or iOS ends the process.
-  group "what the test process may read"
-  products="$shell/build/DerivedData/Build/Products"
-  runner_app="$(find "$products" -maxdepth 2 -name 'JarvisUITests-Runner.app' -type d | head -n 1)"
-  [ -n "$runner_app" ] || die "no JarvisUITests-Runner.app under $products"
-  runner_id="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$runner_app/Info.plist")"
-  for key in NSContactsUsageDescription NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription; do
-    /usr/libexec/PlistBuddy -c "Print :$key" "$runner_app/Info.plist" >/dev/null 2>&1 \
-      || /usr/libexec/PlistBuddy -c "Add :$key string The tests read what a task left behind." "$runner_app/Info.plist"
-  done
-  plutil -p "$runner_app/Info.plist" | tee "$out/runner-info.txt" | grep -E "Usage|Transport|Arbitrary|Identifier" || true
-  xcrun simctl install "$udid" "$runner_app"
-  for service in contacts calendar reminders; do
-    xcrun simctl privacy "$udid" grant "$service" "$runner_id" || log "WARNING: could not grant $service to $runner_id"
-  done
   endgroup
 fi
 [ "$do_run" -eq 1 ] || exit 0
