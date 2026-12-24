@@ -1194,11 +1194,9 @@ final class AppModel: ObservableObject {
                                                          workflowsBlocked: workflows.isWriteBlocked) {
             return why
         }
-        guard let workflow = workflows.find(key) else {
-            return "There is no workflow \u{201C}\(key)\u{201D} (or it is off)."
-        }
+        guard let workflow = workflows.find(key) else { return answer(.unknown(key)) }
         // The app recommends an automation for the time of a schedule: one run for that minute.
-        if let why = scheduler.externalRefusal(workflow, at: LocalTime(date: Date())) { return answer(.refused(why)) }
+        if let started = scheduler.externalRefusal(workflow, at: LocalTime(date: Date())) { return answer(started) }
         return await runWorkflowAndWait(workflow.id, limit: limit)
     }
 
@@ -1871,7 +1869,7 @@ final class AppModel: ObservableObject {
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)
-        case .neverStarted, .notRunning, .silent, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
+        case .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
         }
         update(\.runnerStatus, to: status)
     }

@@ -17,9 +17,11 @@ import Synchronization
 /// - A request received after its `not_after_ms` (the client's deadline, in the uptime
 ///   clock both processes share) is refused by the core channel and closes the connection:
 ///   nothing held back is carried out late.
-/// - Every runner call has a deadline (`JarvisRunnerTiming`, inside the client's); past it
-///   the client gets an error reply (the call itself may go on: XCUITest calls cannot be
-///   interrupted).
+/// - Every request is answered in time (`JarvisRunnerTiming`, inside the client's), also when
+///   the runner hangs: `RunnerCalls` makes one call into it at a time and says what became of
+///   a command.
+/// - While a request is carried out the connection is still read, so the server learns at once
+///   when the client is gone, and gives up what the client asked for.
 /// - A command's `expect` goes to the runner (`perform(_:expect:)`), which checks it next
 ///   to the gesture; a runner that cannot (`verifiesFrontApp` false) gets no such command:
 ///   the reply is `stale`, nothing is done.
@@ -61,7 +63,7 @@ public actor RunnerServer {
         case closed(reason: String)
     }
 
-    private let runner: any PhoneRunner
+    let calls: RunnerCalls
     private let key: Redacted<Data>
     private let random: any RandomSource
     private let configuration: Configuration
@@ -102,7 +104,8 @@ public actor RunnerServer {
         clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
         facts: (@Sendable () -> RunnerFacts)? = nil
     ) {
-        self.runner = runner
+        calls = RunnerCalls(runner: runner, readDeadline: configuration.readDeadline,
+                            commandDeadline: configuration.commandDeadline, clock: clock)
         self.facts = facts
         self.key = key
         self.random = random
@@ -199,17 +202,12 @@ public actor RunnerServer {
         var idleWatchdog: Task<Void, Never>?
         defer { idleWatchdog?.cancel() }
         do {
-            // The read that was open while the last request was carried out.
-            var ahead: Task<Data?, any Error>?
-            serving: while true {
-                let next: Data?
-                if let reading = ahead {
-                    ahead = nil
-                    next = try await reading.value
-                } else {
-                    next = try await stream.read()
-                }
-                guard let bytes = next else { break }
+            // One read is always open, also while a request is carried out: on the phone a
+            // stream learns only from a read that its peer is gone (the owner pressed Stop, the
+            // app was closed).
+            var next = Task { try await stream.read() }
+            serving: while let bytes = try await next.value {
+                next = Task { try await stream.read() }
                 for event in try channel.receive(bytes: bytes, nowMs: clock()) {
                     switch event {
                     case .send(let out):
@@ -219,18 +217,10 @@ public actor RunnerServer {
                         idle.busy(false, nowMs: clock())
                         guard await proved(connection, idle) else { return }
                         idleWatchdog = watchIdle(idle)
-                    case .request(let id, _, let request): // not_after: checked by the core channel on receipt
+                    case .request(let id, let notAfterMs, let request):
                         idle.busy(true, nowMs: clock())
                         onEvent(.request(request.operationName))
-                        // One read stays open meanwhile: on the phone a stream learns only from
-                        // a read that its peer is gone (the owner pressed Stop, the app was
-                        // closed). Then nobody waits for this call, and it is given up.
-                        let reading = ahead ?? Task { try await stream.read() }
-                        ahead = reading
-                        let answering = Task { await self.answer(request) }
-                        Task { if (try? await reading.value) == nil { answering.cancel() } }
-                        let reply = await answering.value
-                        if answering.isCancelled { break serving }
+                        guard let reply = await answer(request, notAfterMs: notAfterMs, whileOpen: next) else { break serving }
                         try await stream.write(try channel.reply(requestId: id, reply: reply))
                         idle.busy(false, nowMs: clock())
                     }
@@ -310,57 +300,21 @@ public actor RunnerServer {
         }
     }
 
-    /// Carries out one request against the runner, within its deadline.
-    private func answer(_ request: RunnerWireRequest) async -> RunnerWireReply {
-        let (runner, facts) = (runner, facts)
-        let name = configuration.runnerName
-        switch request {
-        case .hello:
-            return .hello(protocolVersion: runnerProtocolVersion(), runner: name)
-        case .snapshot(let includeScreenshot):
-            return await deadlined(.observe, configuration.readDeadline) {
-                var observation = try await runner.snapshot(includeScreenshot: includeScreenshot)
-                if let facts { observation.notes.append(facts().note) }
-                guard let wire = RunnerWireSnapshot(observation) else {
-                    return .error(message: "the runner read a text tree; Jarvis's runner serves typed trees only")
-                }
-                return .snapshot(snapshot: wire)
-            }
-        case .perform(let command, let expect):
-            // A runner that cannot check `expect` next to the gesture never gets a command
-            // that carries one.
-            if let expect, !runner.verifiesFrontApp {
-                return .performed(result: .staleUnreadable(expected: expect.bundleId))
-            }
-            var limit = configuration.commandDeadline
-            if case .wait(let ms) = command { limit += .milliseconds(Int64(clamping: ms)) }
-            return await deadlined(.act, limit) {
-                .performed(result: try await runner.perform(command, expect: expect))
-            }
-        case .lockState:
-            return await deadlined(.lockState, configuration.readDeadline) {
-                .lockState(state: RunnerWireLockState(try await runner.lockState()))
-            }
-        case .viewerScreenshot:
-            return await deadlined(.viewerScreenshot, configuration.readDeadline) {
-                .viewerScreenshot(screenshot: try await runner.viewerScreenshot().map(RunnerWireScreenshot.init))
-            }
-        case .frontBundleId:
-            return await deadlined(.observe, configuration.readDeadline) {
-                .frontBundleId(bundleId: try await runner.frontBundleId())
-            }
+    /// The answer to one request. `next` is the read behind it: when it ends the connection, the
+    /// client is gone, its request is given up, and there is nobody to answer (`nil`).
+    private func answer(_ request: RunnerWireRequest, notAfterMs: UInt64, whileOpen next: Task<Data?, any Error>) async -> RunnerWireReply? {
+        if case .hello = request {
+            return .hello(protocolVersion: runnerProtocolVersion(), runner: configuration.runnerName)
         }
-    }
-
-    private func deadlined(
-        _ kind: IOKind,
-        _ limit: Duration,
-        _ operation: @escaping @Sendable () async throws -> RunnerWireReply
-    ) async -> RunnerWireReply {
-        do {
-            return try await IORace<RunnerWireReply>().run(kind: kind, timeout: limit, operation)
-        } catch {
-            return .error(message: String(describing: error))
+        let work = Task { [calls] in await calls.answer(request, notAfterMs: notAfterMs) }
+        let watch = Task {
+            if (try? await next.value) == nil { work.cancel() }
         }
+        defer { watch.cancel() }
+        let reply = await work.value
+        guard !work.isCancelled else { return nil }
+        guard let facts, case .snapshot(var snapshot) = reply else { return reply }
+        snapshot.notes.append(facts().note)
+        return .snapshot(snapshot: snapshot)
     }
 }

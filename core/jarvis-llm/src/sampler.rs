@@ -161,6 +161,87 @@ impl SplitMix64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake::Fake;
+    use crate::template::frame;
+    use crate::types::Template;
+
+    /// A model that has just given these scores; every other token is impossible.
+    fn scored(scores: &[(u8, f32)]) -> Fake {
+        let mut fake = Fake::new(&frame(Template::ChatMl).unwrap(), true);
+        fake.scores = vec![f32::NEG_INFINITY; 268];
+        for (letter, score) in scores {
+            fake.scores[usize::from(*letter)] = *score;
+        }
+        fake
+    }
+
+    /// How often each of the letters `a` to `c` is picked, as a share of all picks.
+    fn shares(model: &Fake, temperature: f32, grammar: Option<&str>) -> [f64; 3] {
+        let mut sampler = Sampler::new(temperature, 1).unwrap();
+        let mut seen = [0; 3];
+        for _ in 0..20_000 {
+            let mut grammar = grammar.map(|g| model.grammar(g).unwrap());
+            let token = sampler.pick(model, grammar.as_mut()).unwrap();
+            seen[usize::try_from(token).unwrap() - usize::from(b'a')] += 1;
+        }
+        seen.map(|n| f64::from(n) / 20_000.0)
+    }
+
+    #[test]
+    fn chance_follows_the_probabilities() {
+        // 1 to 2 to 5. Only the differences count, however high the scores are: a power of e
+        // of a thousand is more than a number can hold.
+        let score = |n: f32| 1_000.0 + n.ln();
+        let model = scored(&[(b'a', score(1.0)), (b'b', score(2.0)), (b'c', score(5.0))]);
+        for (temperature, grammar, expected) in [
+            (1.0, None, [1.0 / 8.0, 2.0 / 8.0, 5.0 / 8.0]),
+            // Colder: the squares.
+            (0.5, None, [1.0 / 30.0, 4.0 / 30.0, 25.0 / 30.0]),
+            (0.0, None, [0.0, 0.0, 1.0]),
+            // What the grammar refuses leaves the others their proportion.
+            (1.0, Some("a|b"), [1.0 / 3.0, 2.0 / 3.0, 0.0]),
+            (0.0, Some("a|b"), [0.0, 1.0, 0.0]),
+        ] {
+            let found = shares(&model, temperature, grammar);
+            for (f, e) in found.iter().zip(expected) {
+                assert!(
+                    (f - e).abs() < 0.015,
+                    "{temperature} {grammar:?}: {found:?}"
+                );
+            }
+        }
+        // The first of two that are level.
+        let level = scored(&[(b'c', 1.0), (b'b', 1.0), (b'a', 0.5)]);
+        assert_eq!(shares(&level, 0.0, None), [0.0, 1.0, 0.0]);
+    }
+
+    /// The grammar is asked about every token of the vocabulary only when none of the best
+    /// is allowed: that takes milliseconds with a real one.
+    #[test]
+    fn a_grammar_is_asked_about_few_tokens() {
+        let picked = |place: usize, temperature: f32| {
+            // 200 letters, each less likely than the one before; `y` is moved to `place`.
+            let mut order: Vec<u8> = (0..200).filter(|b| *b != b'y').collect();
+            order.insert(place, b'y');
+            let scores: Vec<(u8, f32)> = order
+                .iter()
+                .copied()
+                .zip((0..).map(|i| -(i as f32)))
+                .collect();
+            let model = scored(&scores);
+            let mut grammar = model.grammar("yes").unwrap();
+            let mut sampler = Sampler::new(temperature, 0).unwrap();
+            let token = sampler.pick(&model, Some(&mut grammar)).unwrap();
+            assert_eq!(token, i32::from(b'y'), "in place {place}");
+            grammar.checked
+        };
+        assert_eq!(picked(0, 0.0), 1);
+        assert_eq!(picked(1, 0.0), 1 + FIRST_TRY);
+        assert_eq!(picked(FIRST_TRY - 1, 0.0), 1 + FIRST_TRY);
+        assert_eq!(picked(FIRST_TRY, 0.0), 1 + FIRST_TRY + 200);
+        // By chance all the allowed ones have to be known.
+        assert_eq!(picked(150, 1.0), 1 + 200);
+    }
 
     #[test]
     fn a_reply_cut_off_inside_a_character_loses_only_that_character() {
@@ -178,6 +259,19 @@ mod tests {
         }
         assert!(Sampler::new(0.0, 0).is_ok());
         assert!(Sampler::new(1.5, u64::MAX).is_ok());
+    }
+
+    #[test]
+    fn the_generator_is_the_published_one() {
+        // The first numbers of SplitMix64 from the seed 0.
+        let mut r = SplitMix64(0);
+        for z in [
+            0xE220_A839_7B1D_CDAF_u64,
+            0x6E78_9E6A_A1B9_65F4,
+            0x06C4_5D18_8009_454F,
+        ] {
+            assert_eq!(r.next(), (z >> 11) as f64 / (1u64 << 53) as f64);
+        }
     }
 
     #[test]

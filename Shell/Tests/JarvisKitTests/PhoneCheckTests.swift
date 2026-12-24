@@ -12,7 +12,8 @@ struct PhoneCheckTests {
 
     @Test("room: said before the download and before a task, with the numbers")
     func room() {
-        let needs = ModelNeeds.file(storage: 3_310_000_000, memory: 3_600_000_000)
+        // (Before: 3.6 GB of memory. No iPhone leaves a model that much, see `ModelMemory`.)
+        let needs = ModelNeeds.file(storage: 3_310_000_000, memory: 1_300_000_000)
         func state(_ model: ModelNeeds, storage: Int64?, memory: Int64?) -> ReadinessState {
             let state = RoomCheck.state(model: model, room: PhoneRoom(freeStorage: storage, memoryLimit: memory))
             Words.expectWellFormed(state)
@@ -27,7 +28,7 @@ struct PhoneCheckTests {
         #expect(state(needs, storage: 3_310_000_000, memory: nil).isReady)
         // The memory iOS leaves a model (`ModelMemory.room`; before, all of the limit was given
         // away, and the sentence said "gives Jarvis only 3.5 GB"): another model may do with less.
-        let tight = state(needs, storage: 41 * Self.gb, memory: 3_540_000_000)
+        let tight = state(.file(storage: 3_310_000_000, memory: 3_600_000_000), storage: 41 * Self.gb, memory: 3_540_000_000)
         #expect(tight.sentence == "The model needs 3.6 GB of memory, and iOS leaves Jarvis only 2.6 GB for one.")
         #expect(tight.action?.kind == .page(.model))
         // On the phone already: only the memory still counts.
