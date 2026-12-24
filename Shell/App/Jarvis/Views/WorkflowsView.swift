@@ -94,7 +94,7 @@ struct WorkflowsView: View {
 struct ScheduleNote: View {
     var body: some View {
         Label {
-            Text("Times only work while Jarvis is open. For one that always works, make an automation in the Shortcuts app that runs “Run Jarvis workflow”.")
+            Text("Times only work while Jarvis is open. For one that always works, make an automation in the Shortcuts app that runs “Run Jarvis workflow”. With both, it still runs only once.")
                 .font(Theme.meta)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -184,17 +184,6 @@ private struct NextRunLabel: View {
                 }
             }
         }
-    }
-}
-
-/// "today 5:30 PM", "tomorrow 7:00 AM", "Friday 8:00 AM".
-enum NextRunText {
-    static func format(minutes: UInt32, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let date = now.addingTimeInterval(Double(minutes) * 60)
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDate(date, inSameDayAs: now) { return "today \(time)" }
-        if calendar.isDateInTomorrow(date) { return "tomorrow \(time)" }
-        return "\(date.formatted(.dateTime.weekday(.wide))) \(time)"
     }
 }
 
@@ -935,7 +924,7 @@ struct WorkflowRunView: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         .screenBackground()
-        .ownerPrompts(active: model.showingWorkflowRun && !model.showingRun)
+        .ownerPrompts(active: model.covers.shown == .workflow)
     }
 
     @ViewBuilder private func content(_ progress: WorkflowRunner.Progress) -> some View {
