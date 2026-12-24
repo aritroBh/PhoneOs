@@ -132,18 +132,24 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
 public struct TaskHistoryStore: Sendable {
     public let fileURL: URL
     public let capacity: Int
+    private let files: any FileLayer
     private let now: @Sendable () -> Date
 
     public init(fileURL: URL, capacity: Int = 200, now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(fileURL: fileURL, capacity: capacity, files: DiskFiles(), now: now)
+    }
+
+    init(fileURL: URL, capacity: Int = 200, files: any FileLayer, now: @escaping @Sendable () -> Date = Date.init) {
         self.fileURL = fileURL
         self.capacity = max(1, capacity)
+        self.files = files
         self.now = now
     }
 
     /// The records, newest first, and which case the file was in. A damaged file is renamed
     /// to `<name>.corrupt-<ms>`.
     public func read() -> StoredFileRead<[TaskRecord]> {
-        StoredFile.read(fileURL, now: now) { data in
+        StoredFile.read(fileURL, files: files, now: now) { data in
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             return try decoder.decode([TaskRecord].self, from: data)
@@ -160,17 +166,28 @@ public struct TaskHistoryStore: Sendable {
     /// list starts again from `record`.
     @discardableResult
     public func append(_ record: TaskRecord) throws -> [TaskRecord] {
-        let current = read()
-        try StoredFile.requireWritable(current, fileURL)
-        var records = current.value(or: [])
-        records.removeAll { $0.id == record.id }
-        records.insert(record, at: 0)
-        if records.count > capacity { records.removeLast(records.count - capacity) }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys]
-        try StoredFile.write(try encoder.encode(records), to: fileURL)
-        return records
+        try append([record])
+    }
+
+    /// Adds `new` (oldest first) in one save; a record with an id that is there replaces it.
+    @discardableResult
+    func append(_ new: [TaskRecord]) throws -> [TaskRecord] {
+        // Read, change and write as one: two savers at once would each write back a list
+        // without the other's record.
+        try StoredFile.exclusively(fileURL) {
+            let current = read()
+            try StoredFile.requireWritable(current, fileURL)
+            var records = current.value(or: [])
+            let ids = Set(new.map(\.id))
+            records.removeAll { ids.contains($0.id) }
+            records.insert(contentsOf: new.reversed(), at: 0)
+            if records.count > capacity { records.removeLast(records.count - capacity) }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.sortedKeys]
+            try StoredFile.write(try encoder.encode(records), to: fileURL, files: files)
+            return records
+        }
     }
 }
 

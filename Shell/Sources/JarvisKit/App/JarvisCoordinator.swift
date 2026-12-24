@@ -143,6 +143,8 @@ public final class JarvisCoordinator: Sendable {
     private let demoDelay: Duration
     private let demoLockedPolls: Int
     private let maxLockedWaitOverrideMs: UInt64?
+    /// The file calls of the stores this makes (tests put failures in them).
+    let files: any FileLayer
     /// The Live view's real-screen frames (memory only; emptied when a run starts). Filled
     /// only while `JarvisSettings.liveViewScreenshots` is on.
     public let viewerFrames: ViewerFrameStore
@@ -199,8 +201,10 @@ public final class JarvisCoordinator: Sendable {
         viewerFrames: ViewerFrameStore,
         approvalFrames: ApprovalFrameStore,
         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?,
-        jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil
+        jarvisRunner: (@Sendable () -> (any PhoneRunner)?)? = nil,
+        files: any FileLayer = DiskFiles()
     ) {
+        self.files = files
         self.paths = paths
         self.approvalFrames = approvalFrames
         self.demoRunner = demoRunner
@@ -232,12 +236,12 @@ public final class JarvisCoordinator: Sendable {
 
     /// The memory JSON as saved (for promoting a learned flow to a skill).
     public func memoryJSON() async -> String {
-        (try? await FileMemoryStore(fileURL: memoryURL).load()) ?? ""
+        (try? await FileMemoryStore(fileURL: memoryURL, files: files).load()) ?? ""
     }
 
     /// The memory as the Activity tab reads it.
     public func memorySnapshot() async -> MemorySnapshot {
-        let json = (try? await FileMemoryStore(fileURL: memoryURL).load()) ?? ""
+        let json = (try? await FileMemoryStore(fileURL: memoryURL, files: files).load()) ?? ""
         return MemorySnapshot(json: json)
     }
 
@@ -328,7 +332,7 @@ public final class JarvisCoordinator: Sendable {
         // The memory holds the learned flows and the apps the owner approved. A run saves it
         // when it ends, so a run that could not read it must not start: it would replace the
         // file with a fresh memory (and forget every first-use approval).
-        let memory = FileMemoryStore(fileURL: memoryURL)
+        let memory = FileMemoryStore(fileURL: memoryURL, files: files)
         let memoryJSON: String
         switch await memory.read() {
         case .loaded(let json):
@@ -383,7 +387,7 @@ public final class JarvisCoordinator: Sendable {
         viewerFrames.runEnded()
         // No question is open once the run has ended.
         approvalFrames.removeAll()
-        _ = try? TaskHistoryStore(fileURL: paths.history).append(TaskRecord(task: task, result: result, apps: apps, skill: skill, origin: origin))
+        _ = try? TaskHistoryStore(fileURL: paths.history, files: files).append(TaskRecord(task: task, result: result, apps: apps, skill: skill, origin: origin))
         return .finished(task, result)
     }
 }

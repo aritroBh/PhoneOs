@@ -48,6 +48,7 @@ public final class WorkflowScheduler: Sendable {
     public let library: WorkflowLibrary
     public let catchUpMinutes: UInt32
     private let stateURL: URL?
+    private let files: any FileLayer
     private let now: @Sendable () -> Date
 
     private struct State: Codable {
@@ -93,10 +94,16 @@ public final class WorkflowScheduler: Sendable {
 
     private let guarded: Mutex<Guarded>
 
-    public init(library: WorkflowLibrary, stateURL: URL? = nil, catchUpMinutes: UInt32 = 15,
-                now: @escaping @Sendable () -> Date = Date.init) {
+    public convenience init(library: WorkflowLibrary, stateURL: URL? = nil, catchUpMinutes: UInt32 = 15,
+                            now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(library: library, stateURL: stateURL, catchUpMinutes: catchUpMinutes, files: DiskFiles(), now: now)
+    }
+
+    init(library: WorkflowLibrary, stateURL: URL?, catchUpMinutes: UInt32 = 15, files: any FileLayer,
+         now: @escaping @Sendable () -> Date = Date.init) {
         self.library = library
         self.stateURL = stateURL
+        self.files = files
         self.catchUpMinutes = max(1, catchUpMinutes)
         self.now = now
         var g = Guarded()
@@ -113,7 +120,7 @@ public final class WorkflowScheduler: Sendable {
         guard g.state == nil, let stateURL else { return }
         var loaded: State
         var write = false
-        switch StoredFile.read(stateURL, now: now, decode: { try JSONDecoder().decode(State.self, from: $0) }) {
+        switch StoredFile.read(stateURL, files: files, now: now, decode: { try JSONDecoder().decode(State.self, from: $0) }) {
         case .loaded(let state):
             loaded = state
             g.issue = nil
@@ -195,7 +202,7 @@ public final class WorkflowScheduler: Sendable {
 
     private func persist(_ state: State) {
         guard let stateURL, let data = try? JSONEncoder().encode(state) else { return }
-        try? StoredFile.write(data, to: stateURL)
+        try? StoredFile.write(data, to: stateURL, files: files)
     }
 
     /// Starts the first due workflow that can start now. A workflow refused because

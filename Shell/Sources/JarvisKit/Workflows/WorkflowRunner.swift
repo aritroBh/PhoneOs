@@ -263,7 +263,7 @@ public final class WorkflowRunner {
             durationMs: Int(clamping: clock.nowMs() &- startedMs), requestedBy: slot.origin.remoteDeviceName,
             finishedAt: wallClock()
         )
-        _ = try? TaskHistoryStore(fileURL: center.coordinator.paths.history).append(record)
+        _ = try? TaskHistoryStore(fileURL: center.coordinator.paths.history, files: center.coordinator.files).append(record)
         task = nil
         center.endWorkflow(slot, outcome: outcome)
         changed()
