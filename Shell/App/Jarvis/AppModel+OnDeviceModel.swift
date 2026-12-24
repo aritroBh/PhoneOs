@@ -243,7 +243,7 @@ extension AppModel {
 
     /// A file in iCloud Drive or another app's storage may have to be fetched first: iOS does
     /// that before it lets a coordinated reader in.
-    private nonisolated static func bringOntoPhone(_ file: URL) async throws {
+    nonisolated static func bringOntoPhone(_ file: URL) async throws {
         let coordinator = NSFileCoordinator()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             coordinator.coordinate(with: [NSFileAccessIntent.readingIntent(with: file)], queue: OperationQueue()) { error in
