@@ -142,6 +142,8 @@ public final class JarvisCoordinator: Sendable {
     private let configuration: DriverConfiguration
     private let demoDelay: Duration
     private let demoLockedPolls: Int
+    /// Draws the demo phone's screens as pictures (`nil`: it has none).
+    private let demoPicture: DemoPhone.Picture?
     private let maxLockedWaitOverrideMs: UInt64?
     /// The Live view's real-screen frames (memory only; emptied when a run starts). Filled
     /// only while `JarvisSettings.liveViewScreenshots` is on.
@@ -174,6 +176,7 @@ public final class JarvisCoordinator: Sendable {
         configuration: DriverConfiguration = DriverConfiguration(),
         demoDelay: Duration = .milliseconds(350),
         demoLockedPolls: Int = 0,
+        demoPicture: DemoPhone.Picture? = nil,
         maxLockedWaitOverrideMs: UInt64? = nil,
         viewerFrames: ViewerFrameStore = ViewerFrameStore(),
         approvalFrames: ApprovalFrameStore = ApprovalFrameStore(),
@@ -181,7 +184,8 @@ public final class JarvisCoordinator: Sendable {
     ) {
         self.init(
             paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, configuration: configuration,
-            demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, maxLockedWaitOverrideMs: maxLockedWaitOverrideMs,
+            demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, demoPicture: demoPicture,
+            maxLockedWaitOverrideMs: maxLockedWaitOverrideMs,
             viewerFrames: viewerFrames, approvalFrames: approvalFrames, demoRunner: nil, jarvisRunner: jarvisRunner
         )
     }
@@ -195,6 +199,7 @@ public final class JarvisCoordinator: Sendable {
         configuration: DriverConfiguration,
         demoDelay: Duration,
         demoLockedPolls: Int,
+        demoPicture: DemoPhone.Picture? = nil,
         maxLockedWaitOverrideMs: UInt64?,
         viewerFrames: ViewerFrameStore,
         approvalFrames: ApprovalFrameStore,
@@ -211,6 +216,7 @@ public final class JarvisCoordinator: Sendable {
         self.configuration = configuration
         self.demoDelay = demoDelay
         self.demoLockedPolls = demoLockedPolls
+        self.demoPicture = demoPicture
         self.maxLockedWaitOverrideMs = maxLockedWaitOverrideMs
         if let tools {
             self.tools = tools
@@ -245,9 +251,12 @@ public final class JarvisCoordinator: Sendable {
     public static let memoryUnreadable =
         "Jarvis cannot read what it has learned yet, so it did not start. Unlock the phone and try again; nothing was changed."
 
-    /// The demo script for a task text (Delete-account task or the Wi-Fi task).
+    /// The demo script for a task text: the Delete-account task, a task that asks the owner a
+    /// question first ("Ask me …"), or the Wi-Fi task.
     public static func demoScript(for text: String) -> [ScriptStep] {
-        text.lowercased().contains("delete") ? DemoPhone.deleteAccountScript : DemoPhone.wifiOffScript
+        let words = text.lowercased()
+        if words.hasPrefix("ask me") { return DemoPhone.askOwnerScript }
+        return words.contains("delete") ? DemoPhone.deleteAccountScript : DemoPhone.wifiOffScript
     }
 
     /// Runs `text` to the end, under `skill` when given (from `WorkflowLibrary.resolve`,
@@ -277,7 +286,8 @@ public final class JarvisCoordinator: Sendable {
         let knownApps: [AppInfo]
         switch selection {
         case .demo:
-            runner = demoRunner?(demoDelay, demoLockedPolls) ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls)
+            runner = demoRunner?(demoDelay, demoLockedPolls)
+                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture)
             baseModel = ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
         case .live:
