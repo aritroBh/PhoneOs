@@ -110,8 +110,9 @@ enum ScreenChecks {
     private static let touchable: Set<XCUIElement.ElementType> = [
         .button, .switch, .toggle, .slider, .textField, .secureTextField, .searchField, .textView, .link, .picker, .datePicker, .stepper,
     ]
-    /// Standard iOS parts that hold controls of the system's own size.
+    /// Standard iOS controls, and parts that hold them, whose size is the system's own.
     private static let system: Set<XCUIElement.ElementType> = [
+        .slider,
         .navigationBar, .tabBar, .toolbar, .keyboard, .statusBar, .stepper, .segmentedControl, .datePicker, .picker, .alert, .sheet,
     ]
 
@@ -126,7 +127,7 @@ enum ScreenChecks {
             guard frame.width > 0, frame.height > 0, frame.intersects(screen) else { return }
             let isControl = touchable.contains(node.elementType)
             guard isControl || node.elementType == .staticText else { return }
-            let standard = ancestors.contains { system.contains($0) }
+            let standard = system.contains(node.elementType) || ancestors.contains { system.contains($0) }
             if frame.minX < screen.minX - tolerance || frame.maxX > screen.maxX + tolerance {
                 lines.append("past the edge: \(describe(node))")
             }
@@ -134,12 +135,14 @@ enum ScreenChecks {
                 if !ancestors.contains(where: touchable.contains) { texts.append(node) }
                 return
             }
+            // A part of a control (the knob of a switch in its row): the control itself counts.
+            guard !ancestors.contains(where: touchable.contains) else { return }
             if spokenName(node).isEmpty { lines.append("no name: \(describe(node))") }
             guard !standard else { return }
             if frame.width < minTarget - tolerance || frame.height < minTarget - tolerance {
                 lines.append("small: \(describe(node))")
             }
-            if !ancestors.contains(where: touchable.contains) { controls.append(node) }
+            controls.append(node)
         }
         lines += overlaps(controls, "controls") + overlaps(texts, "texts")
         return lines
