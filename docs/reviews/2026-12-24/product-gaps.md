@@ -25,7 +25,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-19 | medium | After an answer Jarvis stays in front and the model spends a step on going back (after an approval it returns by itself) | open, typing and run |
 | GAP-20 | low | After a failed task the owner types everything again: "Change the words" is missing | fixed in `66df0218` |
 | GAP-21 | low | "No, the other Anna": the next request knows nothing of the run before | open, open |
-| GAP-22 | low | A workflow that waits for the unlock says "Doing" instead of "Unlock to continue" | open, workflows |
+| GAP-22 | low | A workflow that waits for the unlock says "Doing" instead of "Unlock to continue" | fixed in b181b32d (`workflowNow`, `lockedWorkflow` in `ScreenDecisionTests`; picture `workflow-locked`) |
 | GAP-23 | medium | After a call the owner has to open Jarvis by hand, although the runner could bring it back | open, background, runner |
 
 # The report

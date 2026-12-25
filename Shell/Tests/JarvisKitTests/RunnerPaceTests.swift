@@ -11,6 +11,8 @@ struct RunnerPaceTests {
         var pace = RunnerPace()
         let rests = (0..<200).map { pace.rest(nowMs: UInt64($0) * 3_000, used: Double($0)) }
         #expect(rests.allSatisfy { $0 == .zero })
+        // It runs for days and keeps only what it needs: 20 looks in the minute, and one before it.
+        #expect(pace.remembered <= 22)
     }
 
     /// The case behind it: a loop that asks without a pause kept XCTest at 100 % for 48 s, and iOS
@@ -51,9 +53,9 @@ struct KeepAwakeTests {
         stride(from: start, to: start + seconds * 1_000, by: 3_000).filter { awake.isDue(nowMs: $0) }
     }
 
-    /// The longest time without any use of the phone, from `start` on.
-    private func longestGap(_ presses: [UInt64], from start: UInt64) -> UInt64 {
-        zip([start] + presses, presses).map { $1 - $0 }.max() ?? .max
+    /// The longest time without any use of the phone between `start` and `end`.
+    private func longestGap(_ presses: [UInt64], from start: UInt64, to end: UInt64) -> UInt64 {
+        zip([start] + presses, presses + [end]).map { $1 - $0 }.max() ?? .max
     }
 
     @Test("the model thinks for two minutes: the phone is never left alone for 30 s, its shortest setting")
@@ -63,7 +65,7 @@ struct KeepAwakeTests {
         awake.looked(keyboardVisible: false, nowMs: 2_000)
         let pressed = presses(&awake, seconds: 120)
         #expect(pressed.first == 12_000)
-        #expect(longestGap(pressed, from: 0) <= 15_000)
+        #expect(longestGap(pressed, from: 0, to: 120_000) <= 15_000)
     }
 
     @Test("a step every few seconds: the touches do it, no key is pressed")
@@ -84,7 +86,7 @@ struct KeepAwakeTests {
         awake.looked(keyboardVisible: true, nowMs: 1_500)
         let pressed = presses(&awake, seconds: 120)
         #expect(pressed.first! >= 20_000)
-        #expect(longestGap(pressed, from: 0) < 30_000)
+        #expect(longestGap(pressed, from: 0, to: 120_000) < 30_000)
         #expect(pressed.count <= 5)
     }
 

@@ -229,7 +229,7 @@ struct ModelInstallTests {
             }
         }
         try await h.waitFor("the failure") { $0?.failure != nil }
-        #expect(h.state()?.failure == "The download stopped: the server did not send the file (HTTP 404). What has arrived is kept.")
+        #expect(h.state()?.failure == "The download stopped: the server did not send the file (HTTP 404). Nothing of it was complete yet.")
         #expect(h.sleep.asked == ModelLibrary.retryDelays)
     }
 }
@@ -318,10 +318,10 @@ struct ModelDownloadRulesTests {
 
     @Test("mobile data: nothing starts, the size is named, and the consent goes into every request")
     func mobileData() async throws {
-        let h = LibraryHarness("mobile-data", network: .limited)
+        let h = LibraryHarness("mobile-data", network: .limited(.mobileData))
         defer { h.cleanUp() }
         await h.library.start()
-        #expect(await h.library.download(h.entry.id) == .asksForMobileData(bytes: 3_500))
+        #expect(await h.library.download(h.entry.id) == .asksForMobileData(ModelDataQuestion(limit: .mobileData, bytes: 3_500)))
         #expect(h.transfer.started.isEmpty && h.state() == .notInstalled)
         #expect(await h.library.download(h.entry.id, useMobileData: true) == .started)
         try await eventually("the pieces") { h.transfer.started.count == 4 }
@@ -336,10 +336,10 @@ struct ModelDownloadRulesTests {
         try await h.begin()
         try await h.arrive(0)
         try await h.waitFor("the first piece") { if case .downloading(let b, _) = $0 { b >= 999 } else { false } }
-        h.network.become(.limited)
-        try await eventually("the row says it waits") { h.item()?.waitsFor == .wifi }
+        h.network.become(.limited(.mobileData))
+        try await eventually("the row says it waits") { h.item()?.waitsFor == .wifi(.mobileData) }
 
-        #expect(await h.library.download(h.entry.id) == .asksForMobileData(bytes: 2_500))
+        #expect(await h.library.download(h.entry.id) == .asksForMobileData(ModelDataQuestion(limit: .mobileData, bytes: 2_500)))
         #expect(h.transfer.started.count == 4, "asking must change nothing")
         #expect(await h.library.download(h.entry.id, useMobileData: true) == .started)
         try await eventually("three pieces again") { h.transfer.started.count == 7 }
@@ -351,7 +351,7 @@ struct ModelDownloadRulesTests {
 
     @Test("while there is no network it may use, a download waits as long as it takes, and goes on by itself")
     func waitsForNetwork() async throws {
-        for (gone, wait) in [(ModelNetwork.limited, ModelWait.wifi), (.offline, .network)] {
+        for (gone, wait) in [(ModelNetwork.limited(.hotspot), ModelWait.wifi(.hotspot)), (.offline, .network)] {
             let h = LibraryHarness("waits-for-network")
             defer { h.cleanUp() }
             try await h.begin()
@@ -451,7 +451,7 @@ struct ModelResumeTests {
             }
         }
         try await h.waitFor("the failure") { $0?.failure != nil }
-        #expect(h.state()?.failure == "The download stopped: the connection was lost. What has arrived is kept.")
+        #expect(h.state()?.failure == "The download stopped: the connection was lost. 0 MB of 0 MB is kept.")
         #expect(h.item()?.arrivedBytes == 1_000)
         #expect(h.sleep.asked == ModelLibrary.retryDelays)
 
@@ -475,7 +475,7 @@ struct ModelResumeTests {
         try await h.begin()
         try await h.drop(.storageFull)
         try await h.waitFor("the failure") { $0?.failure != nil }
-        #expect(h.state()?.failure == "The download stopped: this phone's storage is full. What has arrived is kept.")
+        #expect(h.state()?.failure == "The download stopped: this phone's storage is full. Nothing of it was complete yet.")
         #expect(h.sleep.asked.isEmpty)
     }
 
@@ -521,7 +521,7 @@ struct ModelResumeTests {
 
     @Test("a download goes on after a restart: missing pieces only, consent kept")
     func restart() async throws {
-        let h = LibraryHarness("restart", network: .limited)
+        let h = LibraryHarness("restart", network: .limited(.mobileData))
         defer { h.cleanUp() }
         await h.library.start()
         #expect(await h.library.download(h.entry.id, useMobileData: true) == .started)

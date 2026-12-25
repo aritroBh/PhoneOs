@@ -24,8 +24,9 @@ public struct AppAccess: Sendable, Equatable, Identifiable {
 
     public var bundleId: String
     public var name: String
-    /// The owner's level (longest matching prefix), `nil` when none is set: the core then
-    /// treats the app as Guarded and asks the first time.
+    /// The owner's level (longest matching prefix), else the catalog's suggested one (both
+    /// reach the core), `nil` when there is neither: the core then treats the app as Guarded
+    /// and asks the first time.
     public var trust: TrustLevelOption?
     /// The core's own deny list covers this app (never opened, whatever the settings say).
     public var deniedByCore: Bool
@@ -113,7 +114,7 @@ public enum AppAccessCatalog {
             return AppAccess(
                 bundleId: id,
                 name: names[id] ?? id,
-                trust: settings.trust(for: id),
+                trust: KnownApps.app(id).flatMap(settings.suggestion(for:)) ?? settings.trust(for: id),
                 deniedByCore: coreDeniedApps.contains { matches(id, $0) },
                 appActions: own.filter { $0.tier == .shortcut }.map(\.name),
                 directTools: own.filter { $0.tier == .native }.map(\.name),

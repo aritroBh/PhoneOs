@@ -182,8 +182,10 @@ public final class SetupService {
         if let previous = progress.step.previous { move(.open, previous) }
     }
 
-    /// Closed before its end: it stays where it is.
+    /// Closed before its end: it stays where it is. Only what is open can be left: that its cover
+    /// is gone is also reported after "Start using Jarvis" took it away.
     public func leave() {
+        guard isFirstRunOpen else { return }
         move(.left, progress.step)
     }
 

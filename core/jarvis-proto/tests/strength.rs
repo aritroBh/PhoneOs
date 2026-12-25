@@ -11,7 +11,7 @@
 use jarvis_proto::fixtures::{node, rect, settings_screen, text};
 use jarvis_proto::{
     drop_iteratively, CompactScreen, CoverKind, CoveredControl, NamedBy, Rect, Role, Screen,
-    ScreenCues, Size, UiNode,
+    ScreenCues, Size, ToolResult, UiNode,
 };
 
 /// Every hint about a screen, one at a time: a screen that carries it is written down with
@@ -113,4 +113,22 @@ fn a_very_deep_tree_is_given_back() {
         tree = UiNode::new(Role::Cell, frame).with_children(vec![tree]);
     }
     drop_iteratively(vec![tree]);
+}
+
+/// A tool that did not answer in time may have run: that is written down with its result, or
+/// the call would be made a second time. An ordinary result does not mention it.
+#[test]
+fn a_tool_without_an_answer_is_written_down_as_such() {
+    let result = |unanswered: bool| ToolResult {
+        ok: false,
+        error: Some("no answer".into()),
+        unanswered,
+        ..ToolResult::default()
+    };
+    for unanswered in [false, true] {
+        let json = serde_json::to_string(&result(unanswered)).unwrap();
+        assert_eq!(json.contains("unanswered"), unanswered, "{json}");
+        let read: ToolResult = serde_json::from_str(&json).unwrap();
+        assert_eq!(read, result(unanswered));
+    }
 }

@@ -13,26 +13,31 @@ struct SourceRulesTests {
         var description: String { "\(file):\(number) \(text)" }
     }
 
-    /// Every line of code of the app and its Live Activity that matches, without comments.
-    private func lines(matching pattern: String) throws -> [Line] {
+    /// The source files of the app and its Live Activity, by name, as lines.
+    private func sources() throws -> [(name: String, lines: [String])] {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("App")
-        var found: [Line] = []
-        for folder in ["Jarvis", "JarvisActivity"] {
+        return try ["Jarvis", "JarvisActivity"].flatMap { folder in
             let root = app.appendingPathComponent(folder)
             let files = try #require(FileManager.default.enumerator(atPath: root.path)).compactMap { $0 as? String }
                 .filter { $0.hasSuffix(".swift") && !$0.hasPrefix("Playground/") }
             #expect(!files.isEmpty, "no sources in \(root.path)")
-            for file in files {
+            return try files.map { file in
                 let text = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
-                for (index, line) in text.components(separatedBy: "\n").enumerated()
-                    where line.range(of: pattern, options: .regularExpression) != nil {
-                    let code = line.trimmingCharacters(in: .whitespaces)
-                    if !code.hasPrefix("//") { found.append(Line(file: "\(folder)/\(file)", number: index + 1, text: code)) }
-                }
+                return (name: "\(folder)/\(file)", lines: text.components(separatedBy: "\n"))
             }
         }
-        return found
+    }
+
+    /// Every line of code that matches, without comments.
+    private func lines(matching pattern: String) throws -> [Line] {
+        try sources().flatMap { file in
+            file.lines.enumerated().compactMap { index, line in
+                guard line.range(of: pattern, options: .regularExpression) != nil else { return nil }
+                let code = line.trimmingCharacters(in: .whitespaces)
+                return code.hasPrefix("//") ? nil : Line(file: file.name, number: index + 1, text: code)
+            }
+        }
     }
 
     @Test("a font of a fixed size is only in the drawings of a phone, and in the icons, which scale themselves")
@@ -58,5 +63,83 @@ struct SourceRulesTests {
         let own = try lines(matching: #"withAnimation\(|\.repeatForever|\.symbolEffect\("#)
             .filter { !["Jarvis/Design/Theme.swift", "Jarvis/Design/Components.swift"].contains($0.file) }
         #expect(own.isEmpty, "these also move with Reduce Motion on: \(own)")
+    }
+
+    /// iOS 27 gives a container's identifier to the buttons in it, in place of their own: the UI
+    /// tests found no "ask.rulesReviewed" in the card "ask.settingsProblem", and Jarvis's own
+    /// runner would not either. A container says first that its parts stay what they are
+    /// (`.accessibilityElement(children: .contain)`), or the identifier goes on its text.
+    @Test("no container takes the identifiers of what is in it")
+    func partsKeepTheirIdentifiers() throws {
+        for file in try sources() {
+            for (index, line) in file.lines.enumerated()
+                where line.trimmingCharacters(in: .whitespaces).hasPrefix(".accessibilityIdentifier(") {
+                guard let container = Self.container(ofModifierAt: index, in: file.lines), !container.keepsItsParts else { continue }
+                let parts = container.content.filter {
+                    $0.range(of: #"^\s*[^/\s].*(accessibilityIdentifier\(|identifier: )"#, options: .regularExpression) != nil
+                }
+                #expect(parts.isEmpty, "\(file.name):\(index + 1) \(line) hides \(parts)")
+            }
+        }
+    }
+
+    @Test("the search for such containers finds one")
+    func findsAContainer() throws {
+        let card = """
+                VStack(spacing: 8) {
+                    Text("Damaged")
+                    Button("Read") {}
+                        .accessibilityIdentifier("ask.reviewed")
+                }
+                .overlay {
+                    Rectangle()
+                }
+                .padding(12)
+                .accessibilityIdentifier("ask.problem")
+        """.components(separatedBy: "\n")
+        let found = try #require(Self.container(ofModifierAt: card.count - 1, in: card))
+        #expect(!found.keepsItsParts && found.content.contains { $0.contains("ask.reviewed") })
+        #expect(Self.container(ofModifierAt: 3, in: card) == nil, "a button is no container")
+        var kept = card
+        kept.insert("        .accessibilityElement(children: .contain)", at: card.count - 1)
+        #expect(Self.container(ofModifierAt: kept.count - 1, in: kept)?.keepsItsParts == true)
+    }
+
+    /// What the modifier in line `index` is on, when that is a view that holds others: the lines in
+    /// its braces, and whether `.accessibilityElement` stands before the modifier. Found by the
+    /// indentation, which is the same for a view, its closing brace and its modifiers.
+    private static func container(ofModifierAt index: Int, in lines: [String]) -> (content: [String], keepsItsParts: Bool)? {
+        func indent(_ line: String) -> Int { line.prefix { $0 == " " }.count }
+        func code(_ line: String) -> String { line.trimmingCharacters(in: .whitespaces) }
+        func closes(_ line: String) -> Bool { ["}", ")", "]"].contains(code(line).first) }
+        let level = indent(lines[index])
+        var keeps = false
+        var at = index - 1
+        while at >= 0 {
+            let line = lines[at]
+            if code(line).isEmpty || indent(line) > level || code(line).hasPrefix("//") { at -= 1; continue }
+            guard indent(line) == level else { return nil }
+            if code(line).hasPrefix(".") {
+                keeps = keeps || code(line).hasPrefix(".accessibilityElement(")
+                at -= 1
+                continue
+            }
+            guard closes(line) else { return nil }
+            var head = at - 1
+            while head >= 0, code(lines[head]).isEmpty || indent(lines[head]) > level || closes(lines[head]) { head -= 1 }
+            guard head >= 0 else { return nil }
+            let opening = code(lines[head])
+            // A modifier with braces of its own: the view is further up.
+            if opening.hasPrefix(".") {
+                keeps = keeps || opening.hasPrefix(".accessibilityElement(")
+                at = head - 1
+                continue
+            }
+            // A control is one element with what is in it.
+            let controls = #"\b(Button|Toggle|NavigationLink|Menu|Picker|Label|TextField|DatePicker|Slider|Stepper)\b"#
+            guard opening.components(separatedBy: "{")[0].range(of: controls, options: .regularExpression) == nil else { return nil }
+            return (Array(lines[(head + 1)..<at]), keeps)
+        }
+        return nil
     }
 }
