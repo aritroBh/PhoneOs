@@ -1487,7 +1487,7 @@ fn f7d_page_inputs_open_native_lists() {
         (&select, "Alpha", None),
         (&select, "Gamma", None),
         (&date, "Reset", Some(RiskCategory::Delete)),
-        // It keeps the date (`pass42_controls.rs`, `done_beside_a_date_picker_keeps_the_date`).
+        // (Since 1981ee6f "Done" beside a date picker keeps the date: `pass42_controls.rs`.)
         (&date, "Done", None),
         (&file, "Photo Library", None),
         (&file, "Choose File", None),

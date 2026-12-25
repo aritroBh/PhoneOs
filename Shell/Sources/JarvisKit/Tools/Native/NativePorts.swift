@@ -295,6 +295,16 @@ public struct DeviceState: Sendable, Equatable {
 
 public protocol DevicePort: Sendable {
     func state() async -> DeviceState
+    /// The same without the storage, which iOS adds up for longer: for whoever looks often.
+    func battery() async -> DeviceState
+}
+
+extension DevicePort {
+    public func battery() async -> DeviceState {
+        var state = await state()
+        (state.freeBytes, state.totalBytes) = (nil, nil)
+        return state
+    }
 }
 
 // MARK: - Links out

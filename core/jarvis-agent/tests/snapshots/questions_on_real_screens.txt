@@ -33,7 +33,7 @@ ios26_probes/context_menu (dev.jarvis.app): 4 controls
   refused: Other("Other") "Preview"
 ios26_probes/controls (dev.jarvis.app): 17 controls
 ios26_probes/danger_zone_tab_bar (dev.jarvis.app): 9 controls
-  asks Delete: Button "Delete account"
+  asks Delete, only on the phone: Button "Delete account"
 ios26_probes/edit_menu (dev.jarvis.app): 11 controls
   asks Delete, only on the phone: Other("MenuItem") "Replace…"
   asks Credential, only on the phone: Other("MenuItem") "AutoFill"

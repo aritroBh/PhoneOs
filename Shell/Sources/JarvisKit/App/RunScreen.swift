@@ -22,6 +22,16 @@ public final class RunScreen {
     /// The workflow run this task belongs to; `nil` for a task of its own and for the empty view.
     public private(set) var workflowRun: String?
 
+    /// What a task has found.
+    public struct Answer: Sendable, Equatable {
+        public let task: String
+        public let text: String
+    }
+
+    /// What the tasks right before this one found, oldest first, when this one waited for them
+    /// (`WaitingRequests`): it took the page with their results before the owner could read them.
+    public private(set) var before: [Answer] = []
+
     /// Where the run stands, also while nothing is shown.
     @ObservationIgnored private var newest = LiveRun()
     @ObservationIgnored private var log = RunLog()
@@ -32,8 +42,10 @@ public final class RunScreen {
     /// A run starts, or its view goes: `run` with the empty Live view `viewer`
     /// (`JarvisCoordinator.makeLiveView`: one made without the app's own ids would show
     /// Jarvis's own screen, here and on the devices that watch). `workflowRun`: the one the task
-    /// is a step of.
-    public func reset(to run: LiveRun = LiveRun(), of workflowRun: String? = nil, viewer: LiveViewModel) {
+    /// is a step of. `follows`: it waited for the run whose page this is.
+    public func reset(to run: LiveRun = LiveRun(), of workflowRun: String? = nil, viewer: LiveViewModel, follows: Bool = false) {
+        let answers = follows ? before + [answer].compactMap { $0 } : []
+        if before != answers { before = answers }
         newest = run
         log = RunLog()
         self.viewer = viewer
@@ -55,6 +67,11 @@ public final class RunScreen {
         log.apply(event, steps: newest.steps.count)
         _ = feed(viewer, event)
         show()
+    }
+
+    private var answer: Answer? {
+        guard let summary = newest.result?.outcome.summary, TaskRecord.isAnswer(summary) else { return nil }
+        return Answer(task: newest.task, text: summary)
     }
 
     /// What Jarvis did in this run so far, what it asked and what the owner answered, for the

@@ -21,6 +21,8 @@ enum GalleryScreens {
         .then("ask-typing", .type("Turn off Wi-Fi", into: "ask.composer")),
         .start("ask-rules-damaged", with: ["-jarvis-seed-damaged-rules"], .wait("ask.rulesReviewed")),
         .start("ask-which-one", with: ["-jarvis-seed-ambiguous-skills"], .type("network off", into: "ask.composer"), .tap("ask.send"), .wait("skill.choice.title")),
+        .start("ask-battery-low", with: ["-jarvis-battery-low"], .wait("ask.battery")),
+        .start("ask-low-power-mode", with: ["-jarvis-low-power-mode"], .wait("ask.battery")),
         .start("ask-heard", with: ["-jarvis-voice-scripted-long"], .tap("ask.mic"), .wait("voice.transcript.text")),
         .start("run-not-started", with: ["-jarvis-seed-unreadable-memory"], .tap("ask.suggestion.0"), .wait("run.status")),
         .then("ask-not-started", .tap("run.newTask"), .wait("ask.setupError")),
@@ -39,6 +41,15 @@ enum GalleryScreens {
         .start("run-stayed-locked", with: ["-jarvis-demo-stays-locked"], .tap("ask.suggestion.0"), .wait("run.status")),
         .start("run-with-picture", with: ["-jarvis-demo-pictures"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status")),
         .start("run-heard-by-voice", with: ["-jarvis-voice-scripted"], .tap("confirm.decline"), .wait("run.status")),
+        // The task stands still at its question, which is put aside.
+        .start("run-next-typing", .tap("ask.suggestion.0"), .ready("confirm.approve"), .pullDown("confirm.title"), .tap("next.add"),
+               .type("Delete my account", into: "next.field")),
+        .then("run-next", .tap("next.send"), .wait("next.remove.0")),
+        .then("run-next-left", .tap("run.stop"), .ready("next.goOn")),
+        .then("ask-next-left", .tap("run.newTask"), .show("next.goOn")),
+        .start("run-before", .tap("ask.suggestion.0"), .ready("confirm.approve"), .pullDown("confirm.title"), .tap("next.add"),
+               .type("Delete my account", into: "next.field"), .tap("next.send"), .tap("question.waits"), .tap("confirm.approve"),
+               .waitText("confirm.category", contains: "Delete"), .tap("confirm.decline"), .wait("run.status"), .show("run.before.0")),
     ]
 
     static let questions: [GalleryScreen] = [
@@ -47,7 +58,8 @@ enum GalleryScreens {
         .then("run-declined", .tap("confirm.preview.close"), .tap("confirm.decline"), .wait("run.status")),
         .start("approval-long", with: ["-jarvis-ask-long-question"], pages: true, .ready("confirm.approve")),
         .start("question", .type("Ask me which network to turn off", into: "ask.composer"), .tap("ask.send"), .wait("question.text")),
-        .then("question-typing", .type("The guest network", into: "question.field")),
+        .then("question-put-aside", .pullDown("question.text"), .wait("question.waits")),
+        .then("question-typing", .tap("question.waits"), .type("The guest network", into: "question.field")),
     ]
 
     static let skills: [GalleryScreen] = [
@@ -102,6 +114,9 @@ enum GalleryScreens {
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
         .start("control-voice-on", with: ["-jarvis-voice-scripted-long"], .tab("Control"), .turnOn("voice.wakeWord"), .show("voice.listenInBackground")),
         .start("control-refused", with: ["-jarvis-owner-refuses"], .tab("Control"), .tapSwitch("rules.firstUse"), .wait("settings.refused")),
+        .start("approval-not-confirmed", with: ["-jarvis-owner-refuses"], .tab("Control"), .turnOn("rules.ownerCheck"), .tab("Ask"), .tap("ask.suggestion.1"),
+               .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete"), .tap("confirm.approve"), .wait("confirm.refused")),
+        .start("control-owner-check", .tab("Control"), .turnOn("rules.ownerCheck"), .show("rules.ownerCheck.footnote")),
         .start("control-not-saved", with: ["-jarvis-seed-unreadable-rules"], .tab("Control"), .tapSwitch("rules.firstUse"), .show("rules.unsaved")),
         .start("about", .tab("Control"), .tap("control.about"), .wait("about.title")),
         .then("about-licence", .tap("about.part.aead"), .wait("about.licence.text")),
@@ -234,6 +249,7 @@ enum GalleryScreens {
         .then("setup-calls", .tap("setup.page.done"), .gone("model.title"), .tap("setup.fix.calls"), .wait("setup.guide.title")),
         .then("setup-away", pages: true, .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.away"), .wait("setup.away.title")),
         .start("setup-runner-again", with: setup("states-3"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
+        .start("setup-runner-updated", with: setup("states-11"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
     ]
 
     /// What the smallest iPhone pictures too (`ScreenGallerySmallUITests`), by name.
