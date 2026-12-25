@@ -39,16 +39,18 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
+| `flow-checker.md` | 2 | 0 | 1 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 15 | 1 | 14 | 1 | 0 | 0 |
-| `memory-replay.md` | 30 | 12 | 29 | 0 | 1 | 0 |
+| `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
+| `pass42-controls.md` | 15 | 3 | 0 | 0 | 15 | 3 |
 | `pass42-unasked.md` | 6 | 0 | 0 | 0 | 6 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
-| `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
+| `privacy.md` | 8 | 0 | 5 | 0 | 3 | 0 |
 | `product-gaps.md` | 23 | 3 | 6 | 0 | 17 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
 | `real-tasks.md` | 10 | 3 | 2 | 0 | 8 | 2 |
@@ -63,7 +65,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 496 | 62 | 424 | 2 | 70 | 12 |
+| **all** | 513 | 65 | 427 | 2 | 84 | 15 |
 
 ### High findings still open
 
@@ -76,6 +78,9 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | IPH-4 | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | built, its simulator test has not run yet: the switch is set on every application object of the runner (`XCTestHabits`) |
 | IPH-5 | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | built, its simulator test has not run yet: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`) |
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
+| P42B-1 | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
+| P42B-2 | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
+| P42B-3 | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
 | SMA-1 | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | open |
