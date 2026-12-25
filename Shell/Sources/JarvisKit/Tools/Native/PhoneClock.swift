@@ -230,6 +230,8 @@ public struct PhoneClock: Sendable {
 }
 
 /// Text from the phone's data (a title, a name, a Shortcut's answer) as one line of a result.
+/// Lengths are counted in scalars, as the core counts them: one letter can carry hundreds of
+/// marks, and somebody else may have written the title.
 enum PlainText {
     /// Without line breaks and control or invisible formatting characters, runs of spaces
     /// made one, the quotation marks that frame names in a result made plain, and at most
@@ -259,20 +261,55 @@ enum PlainText {
             default: out.unicodeScalars.append(scalar)
             }
         }
-        guard out.count > max else { return out }
-        return out.prefix(Swift.max(0, max - 1)).trimmingCharacters(in: .whitespaces) + "…"
+        guard out.unicodeScalars.count > max else { return out }
+        return start(of: out, scalars: Swift.max(0, max - 1)).trimmingCharacters(in: .whitespaces) + "…"
     }
 
-    /// `text` as names are compared: without case, accents and width, spaces made one.
+    /// The start of `text` with at most `count` scalars, cut between two characters; only a
+    /// first character that is longer than that is cut itself.
+    private static func start(of text: String, scalars count: Int) -> Substring {
+        let end = text.unicodeScalars.index(text.startIndex, offsetBy: count)
+        var cut = end
+        while cut > text.startIndex, cut.samePosition(in: text) == nil { cut = text.unicodeScalars.index(before: cut) }
+        return text[..<(cut > text.startIndex ? cut : end)]
+    }
+
+    /// `text` as names are compared: without case, accents and width, spaces made one, and
+    /// without the brackets, arrows, quotes, runs of signs and characters nobody sees that the
+    /// core changes before a model reads a result (`sanitize_screen_text`): a title has to be
+    /// found by the text the model was shown. (`ToolWordingTests` sends titles through both.)
     static func key(_ text: String) -> String {
-        line(text, max: 1_000).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let folded = line(text, max: 1_000).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        var out = String.UnicodeScalarView()
+        for scalar in folded.unicodeScalars {
+            var scalar = scalar
+            switch scalar.properties.generalCategory {
+            case .openPunctuation, .closePunctuation, .initialPunctuation, .finalPunctuation, .format: continue
+            case .dashPunctuation: scalar = "-"
+            default: break
+            }
+            if "<>`'\"\u{2C2}\u{2C3}".unicodeScalars.contains(scalar) || isFiller(scalar) { continue }
+            // Of several signs or spaces in a row one counts.
+            if " ~#=*_-".unicodeScalars.contains(scalar), out.last == scalar || (scalar == " " && out.isEmpty) { continue }
+            out.append(scalar)
+        }
+        let key = String(out).trimmingCharacters(in: .whitespaces)
+        return key.isEmpty ? folded : key
+    }
+
+    /// Characters that are no format characters by their class and still draw nothing.
+    private static func isFiller(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B...0x180F, 0x2800, 0x3164, 0xFE00...0xFE0F, 0xFFA0, 0xE0100...0xE01EF: true
+        default: false
+        }
     }
 
     /// Whether `given` names `title`: the same, or a start of it cut with `…` (as a list shows
     /// a long title).
     static func names(_ given: String, _ title: String) -> Bool {
         let (given, title) = (key(given), key(title))
-        if given.hasSuffix("…"), given.count > 1 { return title.hasPrefix(given.dropLast()) }
+        if given.hasSuffix("…"), given.count > 1 { return title.unicodeScalars.starts(with: given.unicodeScalars.dropLast()) }
         return !given.isEmpty && given == title
     }
 

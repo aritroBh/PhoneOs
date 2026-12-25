@@ -8,7 +8,7 @@ use jarvis_memory::{Flow, FlowAction, FlowStep};
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{Policy, Role, RunnerResult, Screen, UiNode};
 
-const SHOP: &str = "com.example.shop";
+pub(super) const SHOP: &str = "com.example.shop";
 const HOME: &str = "com.apple.springboard";
 pub(super) const TAP: Action = Action::Tap { element: 1 };
 
@@ -276,7 +276,7 @@ fn typed(stage: Stage, saved: bool) -> (Session, Pending) {
 }
 
 /// The last line of the history: its result, and whether it is told as a saved step.
-fn told(s: &Session) -> (String, bool) {
+pub(super) fn told(s: &Session) -> (String, bool) {
     let last = s.history.recent(1);
     last.first()
         .map_or(("".into(), false), |(_, e)| (e.result.clone(), e.replayed))
