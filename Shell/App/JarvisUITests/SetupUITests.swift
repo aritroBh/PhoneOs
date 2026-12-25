@@ -373,6 +373,10 @@ final class SetupUITests: QATestCase {
         }
         XCTAssertTrue(app.buttons["setup.lookAgain"].exists)
 
+        // On a new phone the Skills page is not empty.
+        openTab("Skills", in: app)
+        require(app.buttons["skills.row.jarvis--dark-mode"].firstMatch, "a skill Jarvis comes with", in: app)
+
         // A task still gets as far as it can: here the runner is missing, and it says so.
         openTab("Ask", in: app)
         let composer = app.textFields["ask.composer"]
