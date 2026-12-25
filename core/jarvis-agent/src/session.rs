@@ -566,6 +566,8 @@ pub struct Session {
     started: bool,
     started_ms: u64,
     history: History,
+    /// The model is asked for a short thought before its action ([`Self::thinking`]).
+    thought: bool,
     /// The conversation later prompts go on with ([`Self::conversing`]); `None`: every prompt
     /// is a whole one.
     conversation: Option<Conversation>,
@@ -917,6 +919,7 @@ impl Session {
             started: false,
             started_ms: 0,
             history: History::default(),
+            thought: prompt::THINKS,
             conversation: None,
             notes: Vec::new(),
             correction: None,
@@ -1627,9 +1630,9 @@ impl Session {
             }
         };
         self.correction = Some(if cut_off {
-            prompt::truncated_note(open_text(reply), rows)
+            prompt::truncated_note(open_text(reply), rows, self.thought)
         } else {
-            prompt::correction(e, rows)
+            prompt::correction(e, rows, self.thought)
         });
         self.infer(now, kind)
     }
@@ -3557,7 +3560,7 @@ impl Session {
             let name = obs.screen.app_name.as_deref().map(|n| clean(n, 60));
             self.front = (app, name.unwrap_or_default());
         }
-        let around = Arc::new(routine::around(&mut view));
+        let around = Arc::new(routine::around(&mut view, &self.places));
         let screen = view.screen;
         // Review pass 30 (M1): a typed tree deeper than the core reads is incomplete: every
         // action on it asks with a warning (none runs while a category is denied), and the
@@ -3980,6 +3983,13 @@ impl Session {
         self
     }
 
+    /// Whether the model is asked for a short thought before its action. The app's sessions
+    /// leave that as it is; the evaluation compares the two.
+    pub fn thinking(mut self, thought: bool) -> Session {
+        self.thought = thought;
+        self
+    }
+
     /// The last action as a reader of the prompts knows it. In a conversation its row has the
     /// number the model named it by; a saved step names no row of a prompt, and gets the
     /// number 0, which no row has.
@@ -4056,13 +4066,17 @@ impl Session {
         // them by, and a tool when there was room for one.
         let (system, turns, user, elements) = match conversation {
             None => {
-                let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
+                let model = &self.config.model;
+                let (system, user) = prompt::build(&parts, model, max_tokens, self.thought);
                 let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
                 let elements = Numbers::up_to(prompt::last_element(&user).max(marked));
                 (system, Vec::new(), user, elements)
             }
             Some(talk) => {
-                let system = prompt::system_prompt(self.config.model.supports_vision);
+                let system = prompt::conversation_system_prompt(
+                    self.config.model.supports_vision,
+                    self.thought,
+                );
                 let available = self
                     .config
                     .model
@@ -4090,6 +4104,7 @@ impl Session {
                 .any(|u| prompt::lists_tools(u)),
             vision: self.config.model.supports_vision && !self.own_hidden,
             picture: vision,
+            thought: self.thought,
         };
         let grammar = self.config.model.supports_grammar;
         ModelRequest {
@@ -5406,9 +5421,7 @@ impl Session {
             && self
                 .replay
                 .as_ref()
-                .and_then(|r| r.current_step())
-                .and_then(|s| s.place.as_deref())
-                .is_some_and(|recorded| recorded == place_key(targets))
+                .is_some_and(|r| r.was_recorded_in(&place_key(targets)))
     }
 
     /// The display name of the place `gate`'s input goes to (the screen's own place when it

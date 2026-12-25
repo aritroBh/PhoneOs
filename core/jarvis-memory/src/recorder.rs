@@ -28,13 +28,14 @@ use jarvis_safety::signin::takes_a_code;
 use jarvis_safety::{classify, credential_like_field, owner_gave_url};
 
 use crate::flow::{
-    flow_id_under, screen_signature, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_FLOW_TEXT,
-    MAX_STEPS,
+    flow_id_under, place_hash, screen_signature, Bindings, Flow, FlowAction, FlowStep, FlowText,
+    MAX_FLOW_TEXT, MAX_STEPS,
 };
 use crate::intent::{find_span, intent_key, literal_count, match_slotted, slotted_key, MAX_SLOTS};
 use crate::look::{
-    called, goes_back, is_no_choice, is_only_one_called_so, leads_on, named, number_appeared,
-    says_what_is_meant, texts_of, End, Last, Look, Mark, Named, Own, Reading, Seen, Sight,
+    called, goes_back, is_empty_field, is_no_choice, is_only_one_called_so, leads_on, name_of,
+    named, number_appeared, says_what_is_meant, texts_of, End, Last, Look, Mark, Named, Own, Part,
+    Reading, Seen, Sight, Way,
 };
 use crate::private::{holds_value, is_private};
 use crate::profile::placeholder_key;
@@ -74,6 +75,7 @@ enum Why {
     Address,
     NoPage,
     NotShown,
+    Filled,
     Picture,
     Failed,
     Owners,
@@ -92,6 +94,7 @@ impl Why {
             Why::Address => "the address was not in the request",
             Why::NoPage => "nothing tells which page this is",
             Why::NotShown => "the page does not show what was asked for",
+            Why::Filled => "what stands in a field here is not in the request",
             Why::Picture => "chosen from a picture of the screen",
             Why::Failed => "a step did not work here",
             Why::Owners => "this part is the owner's",
@@ -458,6 +461,7 @@ impl Recorder {
             id: flow_id_under(&key, &app, context),
             request: self.request.shown(&shown),
             context,
+            skill: self.request.skill().map(str::to_owned),
             takes,
             asks,
             end,
@@ -515,8 +519,12 @@ impl Recorder {
             role: step.role.as_ref(),
             risky: taken.risk() != RiskCategory::None,
         };
-        let told = self.only_led_to(steps, end, own, key);
-        let mut kept = End::of(end, last, own, anywhere, told)?;
+        let way = Way {
+            anywhere,
+            told: self.only_led_to(steps, end, own, key),
+            to_the_site: self.opened_the_site_of(end, steps.len()),
+        };
+        let mut kept = End::of(end, last, own, way)?;
         let done = asks
             || there
             || kept.shows_a_named_state()
@@ -544,6 +552,16 @@ impl Recorder {
             && Sight::can_only_be_this(look, own, &named)
     }
 
+    /// Whether one of the steps before step `at` opened the website on `look`. If not, it is
+    /// the one that was open when the run came to the browser, and another one is as good.
+    fn opened_the_site_of(&self, look: &Look, at: usize) -> bool {
+        self.steps.iter().take(at).any(|s| {
+            matches!(s.action, Action::OpenUrl { .. })
+                || (s.look.screen.app_bundle_id == look.screen.app_bundle_id
+                    && (s.is_in_the_page() || s.look.around.site.is_another(&look.around.site)))
+        })
+    }
+
     /// Whether the step `i`, kept as `step`, may have changed something, and did not only
     /// lead to another page.
     fn did_something(&self, i: usize, step: &FlowStep, key: &str) -> bool {
@@ -564,6 +582,10 @@ impl Recorder {
                 only_searches(key) || taken.element().is_none_or(|e| e.role != Role::SearchField)
             }
             FlowAction::LongPress { .. } => true,
+            // To go to where one can look for something is none either.
+            FlowAction::Tap if taken.element().is_some_and(|e| e.role == Role::SearchField) => {
+                false
+            }
             FlowAction::Tap => {
                 let opens = step
                     .seen
@@ -684,6 +706,17 @@ impl Taken {
         self.look.screen.get(self.target?)
     }
 
+    /// Whether the step acted on what a web page shows, not on the browser around it.
+    fn is_in_the_page(&self) -> bool {
+        match self.element() {
+            Some(e) => self.look.part_of(e) != Part::App,
+            None => matches!(
+                self.action,
+                Action::Scroll { .. } | Action::Swipe { .. } | Action::Type { .. }
+            ),
+        }
+    }
+
     fn risk(&self) -> RiskCategory {
         classify(&self.action, &self.look.screen, None)
     }
@@ -730,8 +763,19 @@ impl Plan<'_> {
         } else {
             Reading::OnNamed
         };
-        let page = Sight::of(&step.look, self.own, strict, reading);
+        let in_the_browsers_field = target.is_some_and(|e| step.look.is_the_browsers_field(e));
+        let mut page = if in_the_browsers_field {
+            Sight::of_the_browser(&step.look, self.own, strict, reading)
+        } else {
+            Sight::of(&step.look, self.own, strict, reading)
+        };
         if strict && action.acts_on_screen() && !page.tells_the_page(&step.look, self.own) {
+            return Err(Why::NoPage);
+        }
+        let on_this_site = !in_the_browsers_field
+            && action.acts_on_screen()
+            && (step.is_in_the_page() || self.recorder.opened_the_site_of(&step.look, self.at));
+        if on_this_site && !page.keep_site(&step.look) {
             return Err(Why::NoPage);
         }
         if matches!(
@@ -749,17 +793,44 @@ impl Plan<'_> {
                 .map(|e| called(e, goes_by_head, self.own, is_owners_word))
                 .unwrap_or_default(),
             starts_here: !self.before.is_empty()
+                && !self.is_written_on(&step.look)
                 && self
                     .recorder
                     .only_led_to(self.before, &step.look, self.own, self.key),
             screen_hash_before: screen_signature(&step.look.screen),
-            place: step.place.clone(),
+            place: step.place.as_deref().map(place_hash),
             seen: Some(Seen { page, mark }),
             ..FlowStep::new(step.look.screen.app_bundle_id.clone(), action)
         };
+        // What stands in the fields goes with a step that sends them. (To press a field only
+        // puts the cursor there.)
+        let is_field = target.is_some_and(|e| e.role.is_text_input());
+        let sends = match &step.action {
+            Action::Type { submit, .. } => *submit,
+            Action::Tap { .. } | Action::LongPress { .. } => {
+                !is_field && self.recorder.did_something(self.at, &learned, self.key)
+            }
+            _ => false,
+        };
+        if sends {
+            // What the run added to a text goes out with that text, which is another one next
+            // time. Where nothing goes out (a note that gets longer) it may be.
+            let written: Vec<&str> = self
+                .written()
+                .into_iter()
+                .filter(|(_, was_empty)| *was_empty || risk == RiskCategory::None)
+                .map(|(name, _)| name)
+                .collect();
+            let page = learned.seen.as_mut().map(|s| &mut s.page);
+            if !page.is_some_and(|p| p.keep_fields(&step.look, self.own, &written)) {
+                return Err(Why::Filled);
+            }
+        }
         // The first step is taken on the page the app was left on. Pages before it say
         // nothing about that one, so it has to be told by itself what is meant here.
-        let first = self.before.iter().all(|s| !s.action.acts_on_screen());
+        // (Not for the browser's own field, which is the same on every page.)
+        let first =
+            !in_the_browsers_field && self.before.iter().all(|s| !s.action.acts_on_screen());
         let told = |e| says_what_is_meant(&step.look, e, self.own);
         if first
             && self.recorder.did_something(self.at, &learned, self.key)
@@ -919,6 +990,25 @@ impl Plan<'_> {
             return Err(Why::Counted);
         }
         Ok(())
+    }
+
+    /// The fields steps before this one wrote in, by name, and whether they were empty.
+    fn written(&self) -> BTreeMap<&str, bool> {
+        let before = self.recorder.steps.iter().take(self.at);
+        before
+            .filter(|s| matches!(s.action, Action::Type { .. }))
+            .filter_map(Taken::element)
+            .map(|e| (name_of(e), is_empty_field(e)))
+            .collect()
+    }
+
+    /// Whether `look` has a field that holds what steps before this one wrote in it.
+    fn is_written_on(&self, look: &Look) -> bool {
+        let written = self.written();
+        let mut elements = look.screen.elements.iter();
+        elements.any(|e| {
+            e.role.is_text_input() && !is_empty_field(e) && written.contains_key(name_of(e))
+        })
     }
 
     /// Whether every word and number of the request was seen on the way so far.

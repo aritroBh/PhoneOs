@@ -120,7 +120,11 @@ fn made_opened_planned_and_merged() {
         assert_eq!(plan.routines[0].words, "disable wifi");
         assert_eq!(
             plan.routines[0].steps,
-            ["Tap “Wi-Fi” (in com.apple.Preferences)"]
+            [
+                "Tap “Wi-Fi” (in com.apple.Preferences)",
+                // Said since the list names what is left to the model.
+                "Let the model look whether it is done",
+            ]
         );
         assert_eq!(plan.skills[0].fate, BackupFate::Added);
         assert_eq!(

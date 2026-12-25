@@ -128,16 +128,21 @@ impl Last<'_> {
     }
 }
 
+/// How the run came to the page it ended on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Way {
+    /// See [`End::anywhere`].
+    pub anywhere: bool,
+    /// See [`End::told`].
+    pub told: bool,
+    /// The run itself opened the website the page is of.
+    pub to_the_site: bool,
+}
+
 impl End {
     /// The end of a run on `end`. `None` when it cannot be kept: then the model looks at the
-    /// end each time. See [`End::anywhere`] and [`End::told`].
-    pub(crate) fn of(
-        end: &Look,
-        last: Last<'_>,
-        own: &Own,
-        anywhere: bool,
-        told: bool,
-    ) -> Option<Self> {
+    /// end each time.
+    pub(crate) fn of(end: &Look, last: Last<'_>, own: &Own, way: Way) -> Option<Self> {
         let moved = last.before.left_for(end);
         let appeared: Vec<u32> = appeared(last.before, end, own, false)
             .iter()
@@ -154,15 +159,19 @@ impl End {
         if controls.len() > MAX_CONTROLS {
             return None;
         }
+        let mut page = Sight::of(end, own, true, Reading::End);
+        if way.to_the_site && !page.keep_site(end) {
+            return None;
+        }
         Some(Self {
             app: end.screen.app_bundle_id.clone(),
-            page: Sight::of(end, own, true, Reading::End),
+            page,
             target: if moved { None } else { last.state_on(end, own) },
             least: u16::try_from(controls.len()).unwrap_or(u16::MAX),
             controls: controls.into_iter().collect(),
             appeared,
-            anywhere,
-            told,
+            anywhere: way.anywhere,
+            told: way.told,
         })
     }
 
@@ -181,9 +190,9 @@ impl End {
         11 + self.page.values() + self.controls.len() + texts
     }
 
-    /// The app and the title of the page.
+    /// The app, and what the page is called.
     pub(crate) fn place(&self) -> (String, Option<u64>) {
-        (self.app.clone(), self.page.title)
+        (self.app.clone(), self.page.name())
     }
 
     /// See [`End::told`].
@@ -244,7 +253,7 @@ impl End {
     /// Takes over what another end that was right looked like: "Delivered" may stand under a
     /// message or not yet. `other` is the newer one.
     pub(crate) fn joined_with(self, other: End) -> End {
-        if self.app != other.app || self.page.title != other.page.title {
+        if self.app != other.app || !self.page.is_called_like(&other.page) {
             return other;
         }
         let join = |a: &[u32], b: &[u32]| -> Vec<u32> {

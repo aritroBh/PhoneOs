@@ -628,8 +628,9 @@ fn list_page(host: &str, value: Option<&str>) -> Screen {
 }
 
 /// The owner said yes to "what was copied in Notes may go to shop.example". The saved
-/// routine carries it there again without that part of the question, and asks for it when
-/// the link leads to another site.
+/// routine carries it there again without that part of the question. When the link leads to
+/// another site the routine stops (it used to go on there and ask): the model decides, and its
+/// paste is asked about with that part.
 #[test]
 fn a_saved_paste_is_for_the_place_it_was_learned_in() {
     let phone = |host: &'static str| {
@@ -655,13 +656,13 @@ fn a_saved_paste_is_for_the_place_it_was_learned_in() {
         .decisions(&[true; 6]),
     );
     assert_eq!(first.outcome.status, OutcomeStatus::Success);
-    let again = |host| {
-        let script = Script::model(&[]).decisions(&[true; 6]);
-        run(config(), task, first.memory.clone(), phone(host), script)
-    };
+    let paste = tap(index_of(&list_page("other.example", None), "Paste"));
+    let model = [paste.as_str(), r#"{"action":"done","summary":"done"}"#];
     for (host, asks) in [("shop.example", false), ("other.example", true)] {
-        let r = again(host);
+        let script = Script::model(if asks { &model } else { &[] }).decisions(&[true; 6]);
+        let r = run(config(), task, first.memory.clone(), phone(host), script);
         assert_eq!(r.outcome.status, OutcomeStatus::Success, "{host}");
+        assert_eq!(r.infers() > 0, asks, "{host}");
         let last = &r.confirms.last().expect("a paste is always asked").summary;
         assert_eq!(last.contains("could be passed on"), asks, "{last}");
         assert!(last.contains(&format!("into {host}")), "{last}");

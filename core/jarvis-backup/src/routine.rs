@@ -87,6 +87,10 @@ fn is_app(id: &str) -> bool {
 pub(crate) fn is_sound(flow: &Flow) -> bool {
     within(&flow.intent_key, 1, MAX_KEY_CHARS)
         && within(&flow.request, 0, MAX_SHORT_CHARS)
+        && flow
+            .skill
+            .as_ref()
+            .is_none_or(|id| within(id, 1, MAX_SHORT_CHARS))
         && !flow
             .intent_key
             .chars()
