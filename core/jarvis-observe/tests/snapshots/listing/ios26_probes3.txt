@@ -63,7 +63,7 @@ Keyboard: visible
 
 == p10-german-05-return-go-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "Öffnen")
+Keyboard: visible, "Öffnen" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 2 of 12: go" @ 16,184 173x20
@@ -1074,7 +1074,7 @@ as p10-german-04-return-default-tree
 
 == p4b-returnkeys-02-return-go-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 2 of 12: go" @ 16,184 173x20
@@ -1084,7 +1084,7 @@ Keyboard: visible (Return key: "go")
 
 == p4b-returnkeys-03-return-google-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "search")
+Keyboard: visible, "search" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 3 of 12: google" @ 16,184 206x20
@@ -1094,7 +1094,7 @@ Keyboard: visible (Return key: "search")
 
 == p4b-returnkeys-04-return-join-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "join")
+Keyboard: visible, "join" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 4 of 12: join" @ 16,184 181x20
@@ -1104,7 +1104,7 @@ Keyboard: visible (Return key: "join")
 
 == p4b-returnkeys-05-return-next-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "next")
+Keyboard: visible, "next" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 5 of 12: next" @ 16,184 186x20
@@ -1114,7 +1114,7 @@ Keyboard: visible (Return key: "next")
 
 == p4b-returnkeys-06-return-route-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "route")
+Keyboard: visible, "route" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 6 of 12: route" @ 16,184 194x20
@@ -1124,7 +1124,7 @@ Keyboard: visible (Return key: "route")
 
 == p4b-returnkeys-07-return-search-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "search")
+Keyboard: visible, "search" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 7 of 12: search" @ 16,184 204x20
@@ -1134,7 +1134,7 @@ Keyboard: visible (Return key: "search")
 
 == p4b-returnkeys-08-return-send-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "send")
+Keyboard: visible, "send" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 8 of 12: send" @ 16,184 191x20
@@ -1147,7 +1147,7 @@ as p4b-returnkeys-08-return-send-tree
 
 == p4b-returnkeys-10-return-yahoo-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "search")
+Keyboard: visible, "search" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 9 of 12: yahoo" @ 16,184 200x20
@@ -1157,7 +1157,7 @@ Keyboard: visible (Return key: "search")
 
 == p4b-returnkeys-11-return-done-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "done")
+Keyboard: visible, "done" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 10 of 12: done" @ 16,184 200x20
@@ -1167,7 +1167,7 @@ Keyboard: visible (Return key: "done")
 
 == p4b-returnkeys-12-return-emergencyCall-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "Emergency Call")
+Keyboard: visible, "Emergency Call" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 11 of 12: emergencyCall" @ 16,184 272x20
@@ -1177,7 +1177,7 @@ Keyboard: visible (Return key: "Emergency Call")
 
 == p4b-returnkeys-13-return-continue-tree
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "continue")
+Keyboard: visible, "continue" = submit:true
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 12 of 12: continue" @ 16,184 227x20
@@ -1732,7 +1732,7 @@ App: Safari (com.apple.mobilesafari)
 
 == run147-safari-form-09-tree
 App: Safari (com.apple.mobilesafari)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] Other "Jarvis QA form" @ 0,62 440x576 tap 220,254
 [2] StaticText "Contact form" @ 24,88 244x50
 [3] StaticText "Full name" @ 24,164 84x26

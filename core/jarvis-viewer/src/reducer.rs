@@ -45,7 +45,10 @@
 //! - Less than the model is shown: not what a field holds, wherever the tree repeats it, and
 //!   of the bar above the keyboard only what iOS offers to fill in (*saved password*), never
 //!   the account or the code (`shown_label`).
-//! - A locked observation keeps nothing of the screen.
+//! - A locked observation keeps nothing of the screen. Nor does a look at an app the owner
+//!   opens while the task waits for them (`signin::elsewhere`, the session's own rule).
+//! - Every look of such a wait, and every screen nothing is shown of, is for the phone alone
+//!   ([`ViewerScreen::withheld`]): a paired device learns that the task waits, and no more.
 //! - Runner error texts are not kept (they may quote what was typed).
 //!
 //! # Memory
@@ -233,6 +236,10 @@ pub struct Reducer {
     labels: LabelCache,
     /// The approval sheet's picture of the confirmation pending now (not in the timeline).
     approval: Option<ApprovalTarget>,
+    /// The task waits for its owner: the app the wait is in (empty: not known). From
+    /// `AwaitOwner` until a progress says that the wait is over. An unlock wait in between is
+    /// part of it: the look after it is again one of the wait.
+    waiting: Option<String>,
 }
 
 impl Default for Reducer {
@@ -259,6 +266,7 @@ impl Reducer {
             pointer_field: None,
             labels: LabelCache::new(),
             approval: None,
+            waiting: None,
         }
     }
 
@@ -383,8 +391,11 @@ impl Reducer {
                         self.timeline.activity = Activity::WaitingForAnswer
                     }
                     p::Effect::AwaitUnlock { .. } => self.timeline.activity = Activity::Locked,
-                    p::Effect::AwaitOwner { need, .. } => {
+                    p::Effect::AwaitOwner { need, app, .. } => {
                         self.timeline.activity = Activity::NeedsOwner(need.what().to_owned());
+                        if self.waiting.replace(app).is_none() {
+                            self.withhold_current();
+                        }
                     }
                     p::Effect::Finished(_) => {}
                 }
@@ -392,10 +403,13 @@ impl Reducer {
             Update::Progress(progress) => {
                 self.core_step = Some(progress.step);
                 // The wait for the owner is over: the look under way is the next one.
-                if progress.owner_need.is_none()
-                    && matches!(self.timeline.activity, Activity::NeedsOwner(_))
-                {
-                    self.timeline.activity = Activity::Looking;
+                if progress.owner_need.is_none() {
+                    if matches!(self.timeline.activity, Activity::NeedsOwner(_)) {
+                        self.timeline.activity = Activity::Looking;
+                    }
+                    if !progress.waiting_for_unlock {
+                        self.waiting = None;
+                    }
                 }
                 // The progress right after an `act` effect counts the step that sent it.
                 if let Some(i) = self.act_step.and_then(|n| self.timeline.step_index(n)) {
@@ -487,17 +501,30 @@ impl Reducer {
         id
     }
 
-    fn locked_screen(id: u32, size: ViewerSize) -> ViewerScreen {
+    /// A screen nothing is kept of.
+    fn empty_screen(id: u32, size: ViewerSize, source: ScreenSource) -> ViewerScreen {
         ViewerScreen {
             id,
             size,
             app_name: None,
             bundle_id: String::new(),
-            source: ScreenSource::Locked,
+            source,
             elements: Vec::new(),
             elements_truncated: false,
             frame_key: None,
             focused_input_secure: None,
+            withheld: true,
+        }
+    }
+
+    /// A wait for the owner begins on the current screen: the phone goes on showing it, under
+    /// a new id, and a paired device gets that one empty. It would say where the task waits.
+    fn withhold_current(&mut self) {
+        let current = self.timeline.current_screen().filter(|s| !s.withheld);
+        if let Some(mut screen) = current.cloned() {
+            screen.id = self.take_screen_id();
+            screen.withheld = true;
+            self.add_screen(screen);
         }
     }
 
@@ -524,7 +551,12 @@ impl Reducer {
         let screen = observation.screen;
         let size = ViewerSize::from(screen.size);
         if observation.device_locked {
-            self.add_screen(Self::locked_screen(id, size));
+            self.add_screen(Self::empty_screen(id, size, ScreenSource::Locked));
+            return;
+        }
+        let waits = self.waiting.is_some();
+        if (self.waiting.as_deref()).is_some_and(|app| signin::elsewhere(app, &screen)) {
+            self.add_screen(Self::empty_screen(id, size, source));
             return;
         }
         let app_name = self.labels.label(screen.app_name.as_deref());
@@ -538,6 +570,7 @@ impl Reducer {
             &self.config.rules,
         );
         let root = current.shown().map(|s| &s.root);
+        let withheld = waits || root.is_none();
         let (elements, truncated) = root.map_or_else(Default::default, |r| {
             wireframe(r, size, current.offers(), &mut self.labels)
         });
@@ -558,6 +591,7 @@ impl Reducer {
             elements_truncated: truncated,
             frame_key,
             focused_input_secure: focused_input,
+            withheld,
         });
     }
 

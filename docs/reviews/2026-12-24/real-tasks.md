@@ -9,11 +9,11 @@ The screens these findings are about are in `core/jarvis-agent/tests/fixtures/io
 | REAL-1 | high | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | fixed in `1608b7da` |
 | REAL-2 | high | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | fixed in `c148a52a` |
 | REAL-3 | high | `clear` never works in Safari's address field: the edit menu that the tap opens or closes makes the field look like another one, and the run gives up after four tries | fixed in `ab74b42b` |
-| REAL-4 | medium | A task that names a web address is done by typing into Safari's address field instead of `open_url`: 5 to 9 more replies of the model, and two tasks that never got there | reported |
+| REAL-4 | medium | A task that names a web address is done by typing into Safari's address field instead of `open_url`: 5 to 9 more replies of the model, and two tasks that never got there | fixed in `b49ad51c`, not measured with a model yet |
 | REAL-5 | medium | After the owner's yes, a change that means nothing stops the step: a heading "A" that is now "a", a row that appeared above the right one | reported |
 | REAL-6 | medium | A right answer ends as "failed", when the last step was left out because the page had just arrived | reported |
 | REAL-7 | medium | The owner's no to a permission ends the run: Jarvis may not press "Don't Allow" afterwards either | reported |
-| REAL-8 | low | The model wants to press "go" on the keyboard and taps something else, three times in one task | reported |
+| REAL-8 | low | The model wants to press "go" on the keyboard and taps something else, three times in one task | fixed in `971c765b`, not measured with a model yet |
 | REAL-9 | low | Rows without meaning cost tokens and attention: "chevron" (disabled) after every row of Language & Region, two nameless disabled buttons on the home screen | reported |
 | REAL-10 | medium | The tests start on iOS's first-run questions (Calendar wants the contacts, the location, notifications; Reminders' welcome page), which no owner's phone shows any more: 5 of the 12 failures say nothing about Jarvis | fixed in `eefc5898`: every app is opened until it asks nothing any more, before the first task; a task that still finds an alert counts as not started; the owner says yes to reading and going on (`OwnersYes`); not yet seen on a Mac |
 
@@ -47,6 +47,8 @@ So one refusal followed the other until four had failed. **Wanted:** the field i
 
 The system prompt lists `open_url`, and no run used it. All five tasks with an address in them opened Safari and typed or tapped there. **Wanted:** (a) when the owner's task holds a web address, one line right after it says how to open it; (b) an address typed into a browser's own address field becomes `open_url`, with that action's own checks and question, so that neither the field's old text nor the keyboard matters. Words that are no address are typed as before.
 
+**Done:** (a) behind the task stands `Open it with open_url: http://127.0.0.1:60182/kettles` (16 to 29 estimated tokens), until a link was opened. (b) An address typed into Safari's own field becomes `open_url`, and the result says so. Only in Safari: a link is always opened there, so from Chrome it would have changed the browser; there it stays typed. An address the owner wrote without `https://` now counts as given by them with it; before, the question said "a link that was not in your request".
+
 ## REAL-5. What may change between the question and the yes
 
 - `contacts-list-at-first.txt` → `contacts-list.txt`: "the row "A" is now "a"". iOS changes the case of the headings once the list is complete.
@@ -65,6 +67,8 @@ Both were questions about the first use of an app ("Let Jarvis act in Settings?"
 ## REAL-8. The key on the keyboard
 
 The listing says `Keyboard: visible (Return key: "go")`, and the model tried to tap it. **Wanted:** the line says how the key is pressed, in as few tokens as possible, only while a keyboard is up.
+
+**Done:** `Keyboard: visible, "go" = submit:true`, as many tokens as the line had. The rule about `type` in the system prompt says what `submit:true` is.
 
 ## REAL-9. Rows without meaning
 

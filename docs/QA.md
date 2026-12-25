@@ -36,7 +36,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|---|---|---|---|
 | `behind-another-app.md` | 9 | 0 | 8 | 0 | 1 | 0 |
 | `driver-app.md` | 15 | 2 | 15 | 0 | 0 | 0 |
-| `engine.md` | 2 | 0 | 1 | 0 | 1 | 0 |
+| `engine.md` | 2 | 0 | 2 | 0 | 0 | 0 |
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
@@ -48,26 +48,26 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
 | `pass42-controls.md` | 15 | 3 | 0 | 0 | 15 | 3 |
-| `pass42-question.md` | 16 | 6 | 0 | 0 | 16 | 6 |
-| `pass42-unasked.md` | 6 | 0 | 0 | 0 | 6 | 0 |
+| `pass42-question.md` | 24 | 6 | 0 | 0 | 24 | 6 |
+| `pass42-unasked.md` | 15 | 2 | 0 | 0 | 15 | 2 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 6 | 0 | 2 | 0 |
 | `product-gaps.md` | 23 | 3 | 8 | 0 | 15 | 2 |
-| `real-iphone.md` | 20 | 7 | 10 | 0 | 10 | 4 |
-| `real-tasks.md` | 10 | 3 | 4 | 0 | 6 | 0 |
+| `real-iphone.md` | 20 | 7 | 11 | 0 | 9 | 4 |
+| `real-tasks.md` | 10 | 3 | 6 | 0 | 4 | 0 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
 | `session.md` | 29 | 8 | 27 | 0 | 2 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
-| `small-model.md` | 11 | 3 | 2 | 0 | 9 | 2 |
+| `small-model.md` | 11 | 3 | 3 | 0 | 8 | 1 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `together.md` | 18 | 0 | 10 | 0 | 8 | 0 |
+| `together.md` | 18 | 0 | 16 | 0 | 2 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 533 | 72 | 435 | 2 | 96 | 17 |
+| **all** | 550 | 74 | 446 | 2 | 102 | 18 |
 
 ### High findings still open
 
@@ -80,7 +80,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | IPH-5 | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | built, its simulator test has not run yet: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`) |
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
 | P42A-1 | An amount with a space between its thousands is shown by its last group: a transfer of `12 345,67 EUR` is asked about as `345,67 EUR` | reported |
-| P42A-2 | Amounts the gate itself reads as money are missing from the question (`R$ 5.000,00`, `5 000 zł`, `CHF 12’345.67`, `Day pass: $25.00`); beside any other amount, and in every purchase, without a word | reported |
+| P42A-2 | Amounts the gate itself reads as money are missing from the question (`Total 5,000.00`, `R$ 5.000,00`, `5 000 zł`, `CHF 12’345.67`, `Day pass: $25.00`); beside any other amount, and in every purchase, without a word | reported |
 | P42A-3 | A question about an alert shows its title and never its message ("Are you sure?", not "Your account will be deleted"), and calls an app's own alert "a system alert" that "may grant a permission" | reported |
 | P42A-4 | The value of the control that is pressed is left out without a word: `Tap "Pay"`, when the button says "$5,000.00 to Mallory" | reported |
 | P42A-5 | Characters that are never drawn are typed and sent; the question shows the text without them and does not say so | reported |
@@ -88,7 +88,8 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P42B-1 | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
 | P42B-2 | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
 | P42B-3 | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
-| SMA-2 | A step that changed nothing stays on offer, is chosen again and ends the run as "Stuck" | open |
+| P42C-13 | A run that sent its text twice is learned like any other: from then on every "Tell Mom: …", whatever the text, goes out twice, without the model and, when that question is off, without any question | reported |
+| P42C-15 | One run in which the model wrote to the wrong person teaches a routine that does it again: "Tell Mom: …", asked for while Bob's chat is open, goes to Bob from then on, whatever the text, without the model and, when that question is off, without any question; the same for a call, sharing the location, blocking | reported |
 | SMA-3 | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | open |
 <!-- findings: end -->
 

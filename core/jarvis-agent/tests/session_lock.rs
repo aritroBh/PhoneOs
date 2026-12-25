@@ -233,6 +233,47 @@ fn a_refused_first_command_sets_the_action_aside_and_refunds_its_step() {
     }
 }
 
+/// A real model said "Wi-Fi has been turned off" after the tap that was to do it had been
+/// refused because the phone locked. The run was called a success, and Wi-Fi was on. (The
+/// simulator's task `lock_mid_task`.)
+#[test]
+fn done_right_after_a_step_the_lock_prevented_is_no_success() {
+    let done = r#"{"action":"done","summary":"Wi-Fi is off"}"#;
+    let prevented = |step: &str, after: Screen| {
+        let mut s = session();
+        thinking(&mut s);
+        assert!(matches!(s.step(ev(30, model(step))), Effect::Act(_)));
+        expect_wait(&s.step(ev(40, Event::ActResult(RunnerResult::device_locked()))));
+        s.step(ev(50, Event::DeviceUnlocked));
+        expect_infer(s.step(ev(60, observed(after))));
+        s
+    };
+    let o = finished(prevented(TAP_WIFI_CELL, settings_screen()).step(ev(70, model(done))));
+    assert_eq!(o.status, OutcomeStatus::Failed, "{}", o.summary);
+    assert!(
+        o.summary.contains("the phone locked first"),
+        "{}",
+        o.summary
+    );
+    // The screen is another one after the unlock: the owner may have done it.
+    let o = finished(prevented(TAP_WIFI_CELL, wifi_screen(false)).step(ev(70, model(done))));
+    assert_eq!(o.status, OutcomeStatus::Success, "{}", o.summary);
+    // Home would have shown nothing either way.
+    let home = r#"{"action":"press_home"}"#;
+    let o = finished(prevented(home, settings_screen()).step(ev(70, model(done))));
+    assert_eq!(o.status, OutcomeStatus::Success, "{}", o.summary);
+    // Chosen again it works, and nothing is held against it.
+    let mut s = prevented(TAP_WIFI_CELL, settings_screen());
+    assert!(matches!(
+        s.step(ev(70, model(TAP_WIFI_CELL))),
+        Effect::Act(_)
+    ));
+    s.step(ev(71, Event::ActResult(RunnerResult::ok())));
+    expect_infer(s.step(ev(72, observed(wifi_screen(false)))));
+    let o = finished(s.step(ev(73, model(done))));
+    assert_eq!(o.status, OutcomeStatus::Success, "{}", o.summary);
+}
+
 /// Settings search: the field is focused and typing replaces its value.
 fn search_session() -> Session {
     Session::new(
@@ -289,6 +330,10 @@ fn text_refused_by_the_lock_is_not_typed_and_is_typed_afterwards_unasked() {
         "{}",
         r.user
     );
+    // The field has the keyboard now, and that is all: "typed" is not true yet.
+    let done = r#"{"action":"done","summary":"typed"}"#;
+    let o = finished(s.clone().step(ev(80, model(done))));
+    assert_eq!(o.status, OutcomeStatus::Failed, "{}", o.summary);
     // The model types it now: no question whether it may already be there.
     assert!(matches!(s.step(ev(80, model(&typed))), Effect::Act(_)));
     assert!(matches!(

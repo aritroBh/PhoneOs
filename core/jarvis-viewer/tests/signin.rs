@@ -12,7 +12,7 @@ mod common;
 
 use common::*;
 use jarvis_proto as p;
-use jarvis_viewer::{DeltaEncoder, Gesture, LiveView, Update};
+use jarvis_viewer::{DeltaEncoder, Gesture, LiveView, ReducerConfig, Update, ViewerTimeline};
 
 const BAR: p::Rect = p::Rect::new(0.0, 500.0, 393.0, 44.0);
 const CODE: &str = "482913";
@@ -255,6 +255,7 @@ fn a_watching_device_hears_that_the_owner_is_needed_not_for_what() {
     let mut sent = Vec::new();
     let effect = p::Effect::AwaitOwner {
         need: p::OwnerNeed::Identity,
+        app: "com.example.acme".into(),
         place: "Acme".into(),
         reason: "Face ID or your passcode is needed in Acme.".into(),
         waited_ms: 0,
@@ -300,4 +301,239 @@ fn a_sheet_of_the_owners_is_not_drawn() {
     assert!(t.current_screen().unwrap().elements.is_empty());
     let all = json(&t);
     assert!(!all.contains("Visa") && !all.contains("alex"), "{all}");
+}
+
+// ---- what a watching device gets of a wait, of a sheet and of a denied app -------------------
+
+/// The phone's view of a run with everything a device that watches from the start, or that
+/// starts to watch after any of its updates, is sent of it.
+struct Watched {
+    live: LiveView,
+    encoder: DeltaEncoder,
+    number: u64,
+    sent: String,
+}
+
+impl Watched {
+    fn new(rules: p::Policy) -> Self {
+        let mut w = Watched {
+            live: LiveView::new(ReducerConfig {
+                rules,
+                ..config(100, true)
+            }),
+            encoder: DeltaEncoder::new(),
+            number: 0,
+            sent: String::new(),
+        };
+        w.apply(Update::Started {
+            task_id: "task-1".into(),
+        });
+        w
+    }
+
+    fn apply(&mut self, u: Update) {
+        self.live.apply(u);
+        let mut deltas = self.encoder.feed(self.live.runs(), self.live.timeline());
+        deltas.extend(self.encoder.snapshot());
+        for d in deltas {
+            self.sent += &String::from_utf8(d.encode()).unwrap();
+            self.sent += &String::from_utf8(d.without_words().encode()).unwrap();
+        }
+    }
+
+    /// What the core asks for, and its progress: whether it waits for the owner, or for an
+    /// unlock.
+    fn effect(&mut self, effect: p::Effect, owner: bool, unlock: bool) {
+        self.number += 1;
+        let number = self.number;
+        self.apply(Update::Effect { effect, number });
+        self.apply(Update::Progress(p::Progress {
+            owner_need: owner.then_some(p::OwnerNeed::Password),
+            waiting_for_unlock: unlock,
+            ..p::Progress::default()
+        }));
+    }
+
+    fn look(&mut self, of_the_wait: bool, event: p::Event) {
+        let effect = p::Effect::Observe { screenshot: false };
+        self.effect(effect.clone(), of_the_wait, false);
+        self.apply(Update::EffectCompleted { effect, event });
+    }
+
+    fn wait_for_owner(&mut self, app: &str) {
+        let effect = p::Effect::AwaitOwner {
+            need: p::OwnerNeed::Password,
+            app: app.into(),
+            place: "Acme".into(),
+            reason: "Please enter the password in Acme.".into(),
+            waited_ms: 0,
+        };
+        self.effect(effect, true, false);
+    }
+
+    fn timeline(&self) -> &ViewerTimeline {
+        self.live.timeline()
+    }
+
+    /// The labels on the phone's current screen.
+    fn labels(&self) -> Vec<&str> {
+        let screen = self.timeline().current_screen().unwrap();
+        (screen.elements.iter())
+            .filter_map(|e| e.label.as_deref())
+            .collect()
+    }
+
+    /// What was sent since the last call.
+    fn news(&mut self) -> String {
+        std::mem::take(&mut self.sent)
+    }
+}
+
+const ACME: &str = "com.example.acme";
+
+fn acme(words: &str) -> p::Event {
+    let form = screen(vec![button(words, 20.0)], Vec::new());
+    observed_full(form, PHONE, false, Some("Acme"), ACME)
+}
+
+fn chatter() -> p::Event {
+    let full = PHONE.to_rect();
+    let line = node(
+        p::Role::StaticText,
+        Some("See you at the clinic at nine"),
+        rect(16.0, 300.0, 361.0, 40.0),
+    );
+    let root = node(p::Role::Application, Some("Chatter"), full)
+        .children(vec![line])
+        .build();
+    observed_full(root, PHONE, false, Some("Chatter"), "com.example.chat")
+}
+
+/// Everything a screen says of itself, in what a device is sent: words, names, ids, outlines.
+fn assert_nothing_of_a_screen(sent: &str) {
+    for told in [
+        "clinic",
+        "Chatter",
+        "com.example",
+        "Acme",
+        "\"frame\"",
+        "frame_key",
+    ] {
+        assert!(!sent.contains(told), "{told}: {sent}");
+    }
+}
+
+/// While the task waits for its owner they may have any app open. Its screen is no part of the
+/// view, as the session does not read it: no words, no name, no picture. A device gets nothing
+/// of any look of the wait, of the app that waits neither, up to the look the wait ends with; a
+/// lock in between is part of the wait. After it the view goes on for everybody.
+/// Failed before: every look was drawn, and sent, whatever app it was of.
+#[test]
+fn what_the_owner_opens_during_a_wait_is_not_shown() {
+    let mut w = Watched::new(p::Policy::default());
+    w.look(false, acme("Sign in"));
+    assert!(w.news().contains("Sign in"), "the scenario");
+
+    w.wait_for_owner(ACME);
+    assert_nothing_of_a_screen(&w.news());
+    assert!(w.labels().contains(&"Sign in"), "the phone's own view");
+
+    let empty = |w: &Watched| {
+        let s = w.timeline().current_screen().unwrap();
+        let unnamed = s.app_name.is_none() && s.bundle_id.is_empty();
+        s.elements.is_empty() && unnamed && s.frame_key.is_none()
+    };
+    for _ in 0..3 {
+        w.look(true, chatter());
+        assert!(empty(&w));
+        w.wait_for_owner(ACME);
+    }
+    // A command now would find nothing there to name.
+    let mut looking = w.live.reducer().clone();
+    looking.apply(Update::Effect {
+        effect: p::Effect::Act(tap(100.0, 320.0)),
+        number: 99,
+    });
+    assert_eq!(looking.steps().last().unwrap().target, None);
+
+    // The phone locks and is unlocked with the chat in front: also when that look is the
+    // answer to the wait for the unlock (a runner that cannot read the lock's state).
+    let locked = p::Effect::AwaitUnlock {
+        reason: "Unlock to continue".into(),
+        waited_ms: 0,
+    };
+    w.effect(locked.clone(), false, true);
+    w.apply(Update::EffectCompleted {
+        effect: locked,
+        event: chatter(),
+    });
+    assert!(empty(&w));
+    w.look(true, chatter());
+    assert!(empty(&w));
+
+    // The app that waits is in front again, still waiting: the phone draws it, no device does.
+    w.wait_for_owner(ACME);
+    w.look(true, acme("Forgot password?"));
+    assert!(w.labels().contains(&"Forgot password?"));
+    w.wait_for_owner(ACME);
+    // This look ends the wait.
+    w.look(true, acme("Welcome back"));
+    w.effect(infer(), false, false);
+    assert!(w.labels().contains(&"Welcome back"));
+    let sent = w.news();
+    assert_nothing_of_a_screen(&sent);
+    assert!(!sent.contains("Forgot") && !sent.contains("Welcome"));
+
+    w.look(false, acme("Orders"));
+    let sent = w.news();
+    assert!(sent.contains("Orders") && sent.contains(ACME), "{sent}");
+}
+
+/// Without a progress that says so, the wait is not over: the look counts as one of it.
+#[test]
+fn a_wait_ends_only_when_the_core_says_so() {
+    let mut w = Watched::new(p::Policy::default());
+    w.wait_for_owner(ACME);
+    w.news();
+    let effect = p::Effect::Observe { screenshot: false };
+    w.apply(Update::Effect {
+        effect: effect.clone(),
+        number: 9,
+    });
+    let event = chatter();
+    w.apply(Update::EffectCompleted { effect, event });
+    assert!(w.labels().is_empty());
+    assert_nothing_of_a_screen(&w.news());
+}
+
+/// The id of the process that draws a sheet says what the owner is needed for, and the name of
+/// an app they deny is as good as its screen. The phone's own view goes on naming both; a
+/// device gets an empty screen. Failed before: it got the names with it.
+#[test]
+fn a_device_is_not_told_whose_empty_screen_it_is() {
+    let mut rules = p::Policy::default();
+    rules.denied_apps.push(ACME.to_owned());
+    let bare = |process: &str, name: Option<&str>| {
+        let root = node(p::Role::Application, name, PHONE.to_rect()).build();
+        observed_full(root, PHONE, false, name, process)
+    };
+    let mut fronts = vec![(ACME, acme("Balance"))];
+    for (process, _) in jarvis_safety::SHEET_OWNERS {
+        fronts.push((process, bare(process, Some("Apple Pay"))));
+    }
+    for (id, event) in fronts {
+        let mut w = Watched::new(rules.clone());
+        w.look(false, event);
+        let on_the_phone = w.timeline().current_screen().unwrap();
+        assert_eq!(on_the_phone.bundle_id, id);
+        assert!(on_the_phone.elements.is_empty());
+        let sent = w.news();
+        for told in [id, "Acme", "Apple Pay", "Balance", "\"frame\"", "frame_key"] {
+            assert!(!sent.contains(told), "{id}, {told}: {sent}");
+        }
+        assert!(
+            sent.contains("\"screen\""),
+            "that there is a screen: {sent}"
+        );
+    }
 }
