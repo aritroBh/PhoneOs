@@ -699,11 +699,6 @@ impl DeltaEncoder {
         self.generation
     }
 
-    /// The sequence number of the last advancing delta (or reset).
-    pub fn seq(&self) -> u64 {
-        self.seq
-    }
-
     fn next(&mut self, body: DeltaBody) -> ViewerDelta {
         self.seq = self.seq.saturating_add(1);
         ViewerDelta {
@@ -1088,11 +1083,6 @@ impl DeltaDecoder {
     /// Whether a snapshot is awaited.
     pub fn needs_resync(&self) -> bool {
         self.cursor.needs_resync()
-    }
-
-    /// The stream position.
-    pub fn cursor(&self) -> &StreamCursor {
-        &self.cursor
     }
 
     /// Applies delta bytes to `timeline`.

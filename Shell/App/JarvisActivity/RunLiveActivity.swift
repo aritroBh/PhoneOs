@@ -24,7 +24,9 @@ struct RunLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.center) {
+                    // Beside the tile, as on the lock screen: iOS centres what is narrower.
                     StateText(look: look)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
                 IslandMark(look: look)
@@ -173,14 +175,13 @@ private struct StopButton: View {
 }
 
 // The small island is part of the home screen's accessibility tree, which is what Jarvis reads
-// there. An approval given on the home screen holds only while that tree stays exactly the
-// same (docs/ARCHITECTURE.md, *approval path*), and the step counts on between the question
-// and the look after it. So these two views never change what is in the tree: a fixed size,
-// and nothing for accessibility to read. VoiceOver reads the state on the lock screen and in
-// the expanded island.
+// there, and iOS puts these views into it also when they are hidden from accessibility (iOS 26.5).
+// They change with every step, so what an approval given on the home screen is bound to leaves the
+// island out while it is small (docs/ARCHITECTURE.md, *Background running and Live Activity*).
+// The words below are therefore VoiceOver's: the state and the step, no more than on the lock
+// screen. The views keep one size, so the island does not twitch while the step counts on.
 //
-// One exception: the phone test asks whether an update arrives here, and the runner has to read
-// the number for that. No task runs then, and no approval depends on the home screen.
+// The phone test asks whether an update arrives here, and the runner reads its number.
 
 private struct IslandMark: View {
     var look: RunLook
@@ -191,7 +192,8 @@ private struct IslandMark: View {
             .frame(width: Theme.iconDisplay, height: Theme.iconDisplay)
             // The island does not grow with the text size, so neither does what is in it.
             .dynamicTypeSize(.large)
-            .accessibilityHidden(true)
+            .accessibilityElement()
+            .accessibilityLabel(look.title)
     }
 }
 
@@ -203,13 +205,22 @@ private struct IslandStep: View {
     var look: RunLook
     var isPhoneTest: Bool
 
-    private var text: Text {
-        if let since = look.onlySince { return Text(since, style: .timer) }
-        return Text(look.step > 0 ? "\(look.step)" : "·")
+    /// The clock says by itself what it is; the step is a number, and a dot before the first one.
+    @ViewBuilder private var text: some View {
+        if isPhoneTest {
+            // `PhoneTestRunner.activityText`.
+            Text("\(look.step)").accessibilityLabel("Test \(look.step)")
+        } else if let since = look.onlySince {
+            Text(since, style: .timer)
+        } else if look.step > 0 {
+            Text("\(look.step)").accessibilityLabel("Step \(look.step)")
+        } else {
+            Text("·").accessibilityHidden(true)
+        }
     }
 
     var body: some View {
-        let number = text
+        text
             .font(Theme.mono.weight(.semibold))
             .foregroundStyle(look.color)
             .multilineTextAlignment(.center)
@@ -217,13 +228,5 @@ private struct IslandStep: View {
             .minimumScaleFactor(0.7)
             .frame(width: Self.width, height: Theme.iconDisplay)
             .dynamicTypeSize(.large)
-        // Two views, not one with both modifiers: a label brings a hidden view back into the tree,
-        // and every run had "Test 2" on the home screen (iOS 26.5, run 51686808243).
-        if isPhoneTest {
-            // `PhoneTestRunner.activityText`.
-            number.accessibilityLabel("Test \(look.step)")
-        } else {
-            number.accessibilityHidden(true)
-        }
     }
 }

@@ -60,7 +60,7 @@ public final class ShortcutReturns: Sendable {
     func answer(for token: String, within limit: Duration) async -> ShortcutAnswer? {
         let timer = Task { [weak self] in
             guard (try? await Task.sleep(for: limit)) != nil else { return }
-            self?.finish(token, nil)
+            self?.giveUp(token)
         }
         defer { timer.cancel() }
         return await withTaskCancellationHandler {
@@ -81,12 +81,25 @@ public final class ShortcutReturns: Sendable {
                 if let now { continuation.resume(returning: now) }
             }
         } onCancel: {
-            finish(token, nil)
+            giveUp(token)
         }
     }
 
-    /// Ends the run of `token` without an answer (nothing was opened).
-    func forget(_ token: String) { finish(token, nil) }
+    /// Ends the wait for `token` without an answer: the time is up, or the task was stopped.
+    /// Either may come before the wait has looked, so an answer that is there already stays
+    /// for it.
+    private func giveUp(_ token: String) {
+        let continuation = waiting.withLock { all -> CheckedContinuation<ShortcutAnswer?, Never>? in
+            guard all[token]?.early == nil else { return nil }
+            return all.removeValue(forKey: token)?.continuation
+        }
+        continuation?.resume(returning: nil)
+    }
+
+    /// Ends the run of `token`: nothing was opened, so nobody waits for its answer.
+    func forget(_ token: String) {
+        waiting.withLock { $0.removeValue(forKey: token)?.continuation }?.resume(returning: nil)
+    }
 
     /// Takes in a link iOS handed to the app. `true` when a run waited for it.
     @discardableResult
@@ -104,11 +117,6 @@ public final class ShortcutReturns: Sendable {
         guard let continuation else { return false }
         continuation?.resume(returning: answer)
         return true
-    }
-
-    private func finish(_ token: String, _ answer: ShortcutAnswer?) {
-        let continuation = waiting.withLock { all in all.removeValue(forKey: token)?.continuation }
-        continuation?.resume(returning: answer)
     }
 
     /// Longest answer read from a link; the core shows the model less.
