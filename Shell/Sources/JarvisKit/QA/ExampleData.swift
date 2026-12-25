@@ -3,7 +3,8 @@ import JarvisCore
 
 /// What the app holds after a few weeks of use, for the pictures of every screen
 /// (`-jarvis-seed-examples`, playground mode only): skills of every kind, workflows with every
-/// kind of trigger and step, and past tasks with every result. Long names are in on purpose:
+/// kind of trigger and step (the scheduled one missed its last time), and past tasks with every
+/// result. Long names are in on purpose:
 /// they are what gets cut off. Written through the libraries, so the core checks each entry
 /// (`ExampleDataTests`).
 public enum ExampleData {
@@ -108,8 +109,18 @@ public enum ExampleData {
     public static func write(to paths: JarvisPaths, now: Date = Date()) throws {
         try FileManager.default.createDirectory(at: paths.directory, withIntermediateDirectories: true)
         try Data(skills.utf8).write(to: paths.skills, options: [.atomic])
-        let library = WorkflowLibrary(fileURL: paths.workflows, skills: SkillLibrary(fileURL: paths.skills))
-        for draft in workflows { try library.save(draft) }
+        // Saved two weeks ago. The one with a schedule ran every time but the last: the first look
+        // finds that, and its card and Activity say so.
+        let saved = now.addingTimeInterval(-14 * 86_400)
+        let library = WorkflowLibrary(fileURL: paths.workflows, skills: SkillLibrary(fileURL: paths.skills), now: { saved })
+        var ran: [String: Int64] = [:]
+        for draft in workflows {
+            let workflow = try library.save(draft)
+            guard case .schedule(let schedule) = workflow.trigger,
+                  let last = LocalTime.lastSlot(of: schedule, upTo: LocalTime(date: now).localMinute) else { continue }
+            ran[workflow.id] = LocalTime.lastSlot(of: schedule, upTo: last - 1)
+        }
+        try WorkflowScheduler.exampleRecord(ran: ran, from: LocalTime(date: saved).epochMinute).write(to: paths.workflowSchedule, options: [.atomic])
         let store = TaskHistoryStore(fileURL: paths.history)
         // The store keeps the newest first and puts each record it is given in front.
         for record in history(now: now).reversed() { _ = try store.append(record) }

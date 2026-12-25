@@ -242,6 +242,8 @@ final class AppModel: ObservableObject {
     // Workflows
     private(set) var workflowList: [Workflow] = []
     private(set) var workflowIssues: [String] = []
+    /// The workflows whose last scheduled times passed without a run: their cards say so.
+    private(set) var missedRuns: [String: MissedRun] = [:]
     /// The workflow run (current or last), for the workflow run view.
     private(set) var workflowProgress: WorkflowRunner.Progress?
     var showingWorkflowRun: Bool { covers.workflow }
@@ -604,7 +606,15 @@ final class AppModel: ObservableObject {
         center.observe { [weak self] event in self?.taskEvent(event) }
         // The scheduler hears of every start, whoever asked for it. It is made at the first event,
         // not here: it needs the workflows, and the launch does not wait for them.
-        center.observe { [weak self] event in self?.scheduler.heard(event) }
+        center.observe { [weak self] event in
+            guard let self else { return }
+            self.scheduler.heard(event)
+            // A start takes the mark of a missed time away, and one that came to nothing leaves it.
+            switch event {
+            case .workflowStarted, .workflowRefused: self.refreshMissedRuns()
+            default: break
+            }
+        }
         // The history: read now, shown by the first `refresh`.
         Task.detached(priority: .userInitiated) { [coordinator] in _ = coordinator.ledger.records() }
         watchForMoments()
@@ -1212,7 +1222,12 @@ final class AppModel: ObservableObject {
     func refreshWorkflows() {
         update(\.workflowList, to: workflows.workflows)
         update(\.workflowIssues, to: workflows.loadIssues)
+        refreshMissedRuns()
         remote.refreshCatalog()
+    }
+
+    private func refreshMissedRuns() {
+        update(\.missedRuns, to: scheduler.missedRuns(at: LocalTime(date: Date())))
     }
 
     func saveWorkflow(_ draft: WorkflowDraft) -> Result<Workflow, WorkflowLibraryError> {
@@ -1296,7 +1311,11 @@ final class AppModel: ObservableObject {
     }
 
     func checkSchedules() {
-        scheduler.tick(at: LocalTime(date: Date()), runner: workflowRunner)
+        scheduler.tick(at: LocalTime(date: Date()), runner: workflowRunner) { [weak self] in
+            // Activity has a line about a time that passed without a run.
+            Task { await self?.refresh() }
+        }
+        refreshMissedRuns()
         refreshStorage()
     }
 

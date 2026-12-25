@@ -155,6 +155,14 @@ public final class TaskCenter {
             case .settingsUnavailable(let why), .modelUnavailable(let why): why
             }
         }
+
+        /// Something else runs; nothing is missing.
+        var isBusy: Bool {
+            switch self {
+            case .busy, .workflowRunning: true
+            case .emptyTask, .taskTooLong, .settingsUnavailable, .modelUnavailable: false
+            }
+        }
     }
 
     public let coordinator: JarvisCoordinator

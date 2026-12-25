@@ -58,6 +58,23 @@ struct ExampleDataTests {
         #expect(run.sessionIds?.allSatisfy { id in history.contains { $0.id == id && $0.isWorkflowSession } } == true)
     }
 
+    @Test("the examples' schedule missed its last time only: one look puts a mark on its card and a line into Activity")
+    @MainActor
+    func exampleMissed() async throws {
+        // At noon: at 7:35 the last time could still run.
+        let noon = try #require(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date(timeIntervalSince1970: 1_797_000_000)))
+        let app = AppHarness("examples-missed")
+        defer { app.cleanUp() }
+        try ExampleData.write(to: app.coordinator.paths, now: noon)
+        let library = WorkflowLibrary(fileURL: app.coordinator.paths.workflows, skills: app.skills)
+        let scheduler = WorkflowScheduler(library: library, stateURL: app.coordinator.paths.workflowSchedule)
+        let time = LocalTime(date: noon)
+        #expect(scheduler.tick(at: time, runner: WorkflowRunner(library: library, center: app.center)) == nil)
+        #expect(scheduler.missedRuns(at: time).mapValues(\.count) == ["morning-note": 1])
+        try await eventually("Activity has its line") { !scheduler.isTelling }
+        #expect(app.history.filter { $0.didNotRun == true }.map(\.task) == ["Morning note"])
+    }
+
     @Test("the longest texts are as long as the core allows")
     func longTexts() throws {
         let paths = JarvisPaths(directory: tempDirectory())
