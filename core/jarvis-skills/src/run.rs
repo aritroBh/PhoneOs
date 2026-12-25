@@ -43,9 +43,11 @@
 //!
 //! The run keeps the highest clock it has been given and measures with it, so a clock that
 //! jumps backwards cannot extend a wait's deadline or the total budget. [`RunLimits`] caps
-//! the steps a run may have, the total time from `Start` (checked on every answering
-//! event; a session answered after the deadline still finishes the run `Failed`) and any
-//! single wait.
+//! the steps a run may have, the total time from `Start` (checked on every answering event)
+//! and any single wait. A session that ends after the deadline counts as what it was: the run
+//! ends with it if it was the last step, and says that it ran out of time only when another
+//! step would have to start. The shell leaves out of the clock what a task's own time leaves
+//! out: waiting for an unlock, and the time iOS kept Jarvis suspended.
 
 use std::collections::BTreeMap;
 
@@ -299,6 +301,29 @@ impl WorkflowRun {
         }
     }
 
+    /// Whether a later step reads what the session in progress says in the end: a "stop
+    /// unless the summary contains" before another session starts. Its last words then have
+    /// to come from the screen of this run (`TaskSpec::wants_answer`): a learned routine that
+    /// only says "done" would stop the workflow, or worse, let it go on.
+    pub fn answer_needed(&self) -> bool {
+        let State::Session { step } = self.state else {
+            return false;
+        };
+        self.workflow
+            .steps
+            .iter()
+            .skip(step.saturating_add(1))
+            .take_while(|s| !matches!(s, Step::RunSkill { .. } | Step::RunTask { .. }))
+            .any(|s| {
+                matches!(
+                    s,
+                    Step::StopUnless {
+                        condition: Condition::LastSummaryContains { .. }
+                    }
+                )
+            })
+    }
+
     /// Feeds one event; returns the next effect, or a protocol error that leaves the run
     /// unchanged. `skills` is the store as it is now: a `RunSkill` step that starts during
     /// this call resolves its skill there.
@@ -349,8 +374,9 @@ impl WorkflowRun {
         // From here on the event is accepted: the clock only moves forwards.
         self.clock_ms = self.clock_ms.max(now);
         let now = self.clock_ms;
-        if self.state != State::Idle && self.over_time(now) {
-            return Ok(self.finish(WorkflowStatus::Failed, "The workflow ran out of time."));
+        let ended = matches!(event, WorkflowEvent::SessionFinished { .. });
+        if self.state != State::Idle && self.over_time(now) && !ended {
+            return Ok(self.out_of_time());
         }
         match (self.state.clone(), event) {
             (State::Idle, WorkflowEvent::Start) => Ok(self.start(now, skills)),
@@ -415,6 +441,10 @@ impl WorkflowRun {
         }
     }
 
+    fn out_of_time(&mut self) -> WorkflowEffect {
+        self.finish(WorkflowStatus::Failed, "The workflow ran out of time.")
+    }
+
     fn over_time(&self, now: u64) -> bool {
         now.saturating_sub(self.started_ms) > self.limits.max_total_ms
     }
@@ -448,6 +478,9 @@ impl WorkflowRun {
             let Some(step) = self.workflow.steps.get(index).cloned() else {
                 return self.complete();
             };
+            if self.over_time(now) {
+                return self.out_of_time();
+            }
             self.steps_run = self.steps_run.saturating_add(1);
             let failure = match step {
                 Step::RunSkill { skill_id, args } => match skill_session(skills, &skill_id, args) {

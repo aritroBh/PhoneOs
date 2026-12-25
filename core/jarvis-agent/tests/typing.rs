@@ -365,6 +365,13 @@ fn a_fields_own_formatting_is_no_error_and_another_amount_is_one() {
         ("25", "-25"),
         // Another date.
         ("1.12.2026", "11.22.026"),
+        // A separator that was typed and is gone, where it carries the meaning.
+        ("7:30", "730"),
+        ("covid-19", "covid19"),
+        ("v1.2-beta", "v12-beta"),
+        ("10,25 10,25", "10251025"),
+        // Cut off, or written short: nobody can tell.
+        ("08/26/2020", "08/26/20"),
         ("1/12/2026", "11/2/2026"),
         ("24.12.2026", "12/24/2026"),
         ("12/27", "12/2037"),
