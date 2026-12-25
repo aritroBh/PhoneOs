@@ -48,6 +48,15 @@ struct LaunchOptions {
     /// `-jarvis-voice-scripted-long` (with `-jarvis-playground`): voice uses `ScriptedVoice`'s
     /// ports with the wake word off; push to talk hears `ScriptedVoice.uiTestLongTranscript`.
     var voiceScriptedLong: Bool
+    /// `-jarvis-voice-scripted-phrase` (with `-jarvis-playground`): the same, but push to talk
+    /// hears the phrase of `WorkflowSeeds.spoken`, which is saved at the start.
+    var voiceScriptedPhrase: Bool
+    /// What push to talk hears instead of the microphone, with the wake word off.
+    var scriptedTalk: String? {
+        guard playground else { return nil }
+        if voiceScriptedLong { return ScriptedVoice.uiTestLongTranscript }
+        return voiceScriptedPhrase ? ScriptedVoice.uiTestPhrase : nil
+    }
     /// `-jarvis-model-needed` (with `-jarvis-playground`): a task is refused while no model is
     /// installed, as in the app proper. Without it the playground's tasks, which run on the
     /// scripted demo model, need none.
@@ -95,6 +104,7 @@ struct LaunchOptions {
         seedRemoteDevice = arguments.contains("-jarvis-seed-remote-device")
         voiceScripted = arguments.contains("-jarvis-voice-scripted")
         voiceScriptedLong = arguments.contains("-jarvis-voice-scripted-long")
+        voiceScriptedPhrase = arguments.contains("-jarvis-voice-scripted-phrase")
         modelNeeded = arguments.contains("-jarvis-model-needed")
         modelOnMobileData = arguments.contains("-jarvis-model-mobile-data")
         modelLittleMemory = arguments.contains("-jarvis-model-little-memory")
@@ -210,6 +220,9 @@ final class AppModel: ObservableObject {
     var showingRun: Bool { covers.shown == .task }
     /// Something runs (a task or a workflow): the composer and suggestions are disabled.
     private(set) var isRunning = false
+    /// A start was taken and Jarvis looks whether everything it needs is there. The run view comes
+    /// up after that: after a moment, or after some seconds when the runner says nothing.
+    var isStarting: Bool { isRunning && covers.shown == nil }
 
     // Skills
     private(set) var skillList: [Skill] = []
@@ -240,6 +253,8 @@ final class AppModel: ObservableObject {
     private(set) var remoteError: String?
     /// A change could not be saved: remote control is paused until it is.
     private(set) var remoteUnsaved = false
+    /// The saved list of paired devices cannot be used; the owner may go on without it.
+    private(set) var remoteDevicesRefused = false
     private(set) var remoteAudit: [RemoteAuditRecord] = []
     /// Seconds until pairing is possible again after wrong codes (0: it is).
     private(set) var pairingLockedForSeconds = 0
@@ -324,6 +339,8 @@ final class AppModel: ObservableObject {
     /// The words sent from Ask, until what they ask for has begun. When it does not begin
     /// because something is missing, they go back into the field (`unstartedText`).
     @ObservationIgnored var askedText: String?
+    /// iOS kept Jarvis out of the local network at the last look at a model there.
+    @ObservationIgnored var modelNetworkIsRefused = false
     var unstartedText: String?
 
     // Away mode
@@ -431,11 +448,9 @@ final class AppModel: ObservableObject {
     /// chose, and stop through `stop()`, like the Stop button.
     @ObservationIgnored private(set) lazy var voice: VoiceService = {
         let scripted = launch.playground && launch.voiceScripted
-        let scriptedLong = launch.playground && launch.voiceScriptedLong
         let ports: VoicePorts
-        if scriptedLong {
-            ports = ScriptedVoice.ports(wakeLines: [], recognizerLines: [ScriptedVoice.uiTestLongTranscript],
-                                        delay: .seconds(1))
+        if let talk = launch.scriptedTalk {
+            ports = ScriptedVoice.ports(wakeLines: [], recognizerLines: [talk], delay: .seconds(1))
         } else if scripted {
             ports = ScriptedVoice.ports(wakeLines: ScriptedVoice.uiTestWakeLines,
                                         recognizerLines: ScriptedVoice.uiTestRecognizerLines, delay: .seconds(1))
@@ -509,8 +524,8 @@ final class AppModel: ObservableObject {
         launch.gallery.seed(paths)
         let settingsGate = SettingsGate(store: SettingsStore(fileURL: paths.settings))
         self.settingsGate = settingsGate
-        // Jarvis's own runner hands its key over in the launch environment when it starts
-        // (candidate R2, docs/JARVIS-RUNNER.md); kept in the Keychain, never logged.
+        // Jarvis's own runner hands a key over in the launch environment, good for one handshake;
+        // the key that comes out of it is kept in the Keychain (docs/JARVIS-RUNNER.md, 4b).
         let ownRunnerKeys = ProvisionedRunnerKeySource(store: KeychainSecretStore(service: KeychainService.runner))
         var runnerKeyProblem: String?
         // Whether the runner started this process, to give it a key.
@@ -556,18 +571,20 @@ final class AppModel: ObservableObject {
             maxLockedWaitOverrideMs: launch.playground ? 20_000 : nil,
             // No key on this phone: the run does not start (never the text runner instead).
             jarvisRunner: { () -> (any PhoneRunner)? in
-                guard (try? ownRunnerKeys.runnerKey()) != nil else { return nil }
+                guard ownRunnerKeys.runnerKeys() != nil else { return nil }
                 return ownRunner
             },
             phoneModel: { settings in try await phoneModels.prepare(settings) }
         )
         // None of this is needed to draw Ask: it is read beside the main thread, which waits only
         // if somebody is quicker (`refresh` shows the lists).
-        let seedsWorkflow = launch.seedScheduledWorkflow
-        self.stores = Loaded {
+        var seeds: [WorkflowDraft] = []
+        if launch.seedScheduledWorkflow { seeds.append(WorkflowSeeds.scheduled) }
+        if launch.playground, launch.voiceScriptedPhrase { seeds.append(WorkflowSeeds.spoken) }
+        self.stores = Loaded { [seeds] in
             let skills = SkillLibrary(fileURL: paths.skills)
             let workflows = WorkflowLibrary(fileURL: paths.workflows, skills: skills)
-            if seedsWorkflow { _ = try? workflows.save(WorkflowSeeds.scheduled) }
+            for seed in seeds { _ = try? workflows.save(seed) }
             return Stores(skills: skills, workflows: workflows, audit: RemoteAuditLog(fileURL: paths.remoteAudit))
         }
         self.coreDeniedApps = (try? defaultPolicy().deniedApps) ?? []
@@ -648,15 +665,18 @@ final class AppModel: ObservableObject {
 
     // MARK: - Asking
 
+    private var askDesk: AskDesk {
+        AskDesk(workflows: workflows, center: center, runner: workflowRunner,
+                isMissing: { [setup] in setup.report.knownBlock(for: .task) != nil })
+    }
+
     /// The owner's request from Ask: a workflow or a skill runs it, or a sheet asks which one
     /// or for missing values, or it is refused (`AskDesk`).
     @discardableResult
     func ask(_ text: String) -> AskDesk.Answer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         setupError = nil
-        let desk = AskDesk(workflows: workflows, center: center, runner: workflowRunner,
-                           isMissing: { [setup] in setup.report.knownBlock(for: .task) != nil })
-        let answer = desk.ask(trimmed)
+        let answer = askDesk.ask(trimmed)
         switch answer {
         case .startedTask(let note):
             // It runs once Jarvis has looked whether anything is missing (AppModel+Setup.swift).
@@ -724,7 +744,7 @@ final class AppModel: ObservableObject {
         let start = pendingStart
         pendingStart = nil
         let started = switch start {
-        case .task(let text, let skill)?: startRun(text, skill: skill, unasked: nil) != nil
+        case .task(let text, let skill)?: startRun(text, skill: skill) != nil
         case .workflow(let id)?: startWorkflow(id) == nil
         case nil: false
         }
@@ -778,42 +798,63 @@ final class AppModel: ObservableObject {
     /// The screen of the run before stays until this one begins. When it does not, that screen
     /// goes: the reason is on Ask, behind it (`startSetup` does the same after the look).
     func runAgain(_ text: String, skill: SkillContext?) {
-        if startRun(text, skill: skill, unasked: nil) == nil { dismissRun() }
+        if startRun(text, skill: skill) == nil { dismissRun() }
     }
 
-    /// Runs `text` and returns the summary (Ask Jarvis intent). A workflow or a skill is
-    /// used only when the core picks exactly one with everything filled; nothing can be
-    /// asked from Siri. Waits at most `limit`: a longer task keeps running and the answer
-    /// says so.
-    func runAndWait(_ text: String, limit: Duration = .seconds(25)) async -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        var skill: SkillContext?
-        switch try? workflows.resolve(trimmed) {
-        case .runWorkflow(let workflow)?:
-            return await runWorkflowAndWait(workflow.id, unasked: .siri, limit: limit)
-        case .runSkill(_, let context)?:
-            skill = context
-        default:
-            break
-        }
-        guard let task = startRun(trimmed, skill: skill, unasked: .siri) else {
-            return answer(.refused(setupError ?? TaskCenter.Refusal.busy.description))
-        }
-        guard let result = await value(of: task, within: limit) else { return answer(.running(workflow: nil)) }
-        return answer(.ended(workflow: nil, summary: outcomeText(result.outcome.summary), succeeded: result.outcome.status == .success))
+    // MARK: - Siri and Shortcuts
+
+    /// Takes what the two App Intents ask for (`ExternalDesk`).
+    private var externalDesk: ExternalDesk {
+        ExternalDesk(workflows: workflows, center: center, runner: workflowRunner, scheduler: scheduler,
+                     settingsRefusal: { [settingsGate] in settingsGate.refusal },
+                     words: { [weak self] in self?.outcomeText($0) ?? $0 },
+                     onStart: { [weak self] in self?.startedFromOutside() })
     }
 
-    /// `answer` for the phone as it is now: on the lock screen it names nothing.
-    private func answer(_ answer: ExternalAnswer) -> String {
-        answer.text(phoneLocked: !UIApplication.shared.isProtectedDataAvailable)
-    }
-
-    /// Starts a task through `TaskCenter`; the run view follows its events. `unasked`: what
-    /// began it when no touch on this phone did.
-    @discardableResult
-    private func startRun(_ text: String, skill: SkillContext?, unasked: UnaskedRun?) -> Task<TaskRunOutcome, Never>? {
+    /// The composer waits from now on, not only once the run shows itself.
+    private func startedFromOutside() {
         setupError = nil
-        switch center.start(text, skill: skill, origin: .owner, unasked: unasked) {
+        update(\.isRunning, to: center.isBusy)
+    }
+
+    /// How long an intent waits for the end of what it started: iOS ends an intent after about
+    /// 30 s.
+    private static let intentLimit = Duration.seconds(25)
+
+    /// "Ask Jarvis": runs `text` and returns what became of it.
+    func runAndWait(_ text: String) async -> String {
+        answer(await externalDesk.ask(text, limit: Self.intentLimit))
+    }
+
+    /// Whether Jarvis has to come to the front before `runExternal(key)`.
+    func workflowNeedsFront(_ key: String) -> Bool {
+        // The first unlock may have happened since the files were last read.
+        reloadSettings()
+        return externalDesk.needsFront(key, scene: background.keepAlive.scene, phoneLocked: isPhoneLocked)
+    }
+
+    private var isPhoneLocked: Bool { !UIApplication.shared.isProtectedDataAvailable }
+
+    /// "Run Jarvis workflow": runs the workflow that `key` names and returns its outcome in one
+    /// line.
+    func runExternal(_ key: String) async -> String {
+        reloadSettings()
+        return answer(await externalDesk.runWorkflow(key, limit: Self.intentLimit))
+    }
+
+    /// `answer` for the phone as it is now: on the lock screen it names nothing, and says that
+    /// Jarvis shows why something did not start.
+    private func answer(_ answer: ExternalAnswer) -> String {
+        if isPhoneLocked, case .refused(let why) = answer { setupError = why }
+        return answer.text(phoneLocked: isPhoneLocked)
+    }
+
+    /// Starts a task that a touch on this phone asked for, through `TaskCenter`; the run view
+    /// follows its events.
+    @discardableResult
+    private func startRun(_ text: String, skill: SkillContext?) -> Task<TaskRunOutcome, Never>? {
+        setupError = nil
+        switch center.start(text, skill: skill, origin: .owner, unasked: nil) {
         case .success(let task):
             update(\.isRunning, to: center.isBusy)
             return task
@@ -823,21 +864,18 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Starts a task voice asked for, through the same entry as Ask's plain tasks, with the
-    /// core's origin (`.voice` without a touch, `.owner` for a transcript confirmed on Ask).
-    /// Skills and workflows are not matched for voice: the words run as they were heard.
-    /// `request` is voice's id for the request: the session carries it, so voice takes only
-    /// this session's start for its own.
+    /// Starts a task voice asked for, through the same entry as Ask's tasks, with the core's
+    /// origin (`.voice` without a touch, `.owner` for a transcript confirmed on Ask). `request` is
+    /// voice's id for the request: the session carries it, so voice takes only this session's
+    /// start for its own.
     private func startVoiceRun(_ text: String, origin: TaskOrigin, request: UInt64) -> TaskCenter.Refusal? {
         setupError = nil
-        switch center.start(text, skill: nil, origin: origin, voiceRequest: request, unasked: origin.unasked) {
-        case .success:
+        guard let refusal = askDesk.startSpoken(text, origin: origin, request: request) else {
             update(\.isRunning, to: center.isBusy)
             return nil
-        case .failure(let refusal):
-            if refusal != .emptyTask { setupError = refusal.description }
-            return refusal
         }
+        if refusal != .emptyTask { setupError = refusal.description }
+        return refusal
     }
 
     // MARK: - Voice
@@ -848,9 +886,13 @@ final class AppModel: ObservableObject {
         voice.pushToTalk(pressed: voicePhase != .listening)
     }
 
-    /// Start on the transcript row (the text as the owner left it).
+    /// Start on the transcript row (the text as the owner left it). The row stays when nothing
+    /// came of the words, as typed ones stay in their field.
     func confirmVoiceTranscript(_ text: String) {
-        voice.confirmTranscript(text)
+        switch askDesk.route(ofConfirmed: text) {
+        case .voice: voice.confirmTranscript(text)
+        case .ask: if !ask(text).keepsWords { voice.discardTranscript() }
+        }
     }
 
     func discardVoiceTranscript() {
@@ -914,7 +956,7 @@ final class AppModel: ObservableObject {
     /// layout).
     private func showRun(_ event: RunEvent) {
         run.apply(event) { viewer, event in
-            remote.isOn ? remote.feedLiveView(viewer, event) : viewer.apply(event)
+            remote.feedLiveView(viewer, event)
         }
     }
 
@@ -1185,35 +1227,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Runs the workflow a Shortcuts automation names (external key, id or name) and returns
-    /// its outcome in one line. Waits at most `limit`: a longer workflow keeps running and
-    /// the answer says so.
-    func runExternal(_ key: String, limit: Duration = .seconds(25)) async -> String {
-        // The first unlock may have happened since the files were last read.
-        reloadSettings()
-        if let why = WorkflowLibrary.externalUnavailable(settingsRefusal: settingsGate.refusal,
-                                                         workflowsBlocked: workflows.isWriteBlocked) {
-            return why
-        }
-        guard let workflow = workflows.find(key) else { return answer(.unknown(key)) }
-        // The app recommends an automation for the time of a schedule: one run for that minute.
-        if let started = scheduler.externalRefusal(workflow, at: LocalTime(date: Date())) { return answer(started) }
-        return await runWorkflowAndWait(workflow.id, unasked: .shortcut, limit: limit)
-    }
-
-    private func runWorkflowAndWait(_ id: String, unasked: UnaskedRun, limit: Duration) async -> String {
-        switch workflowRunner.start(id: id, unasked: unasked) {
-        case .failure(let refusal):
-            return answer(.refused(refusal.description))
-        case .success(let task):
-            let name = workflows.workflow(id: id)?.name ?? id
-            // Returns at the limit without cancelling the workflow (a task group would wait
-            // for it to end, and iOS would end the intent first).
-            guard let outcome = await value(of: task, within: limit) else { return answer(.running(workflow: name)) }
-            return answer(.ended(workflow: name, summary: outcomeText(outcome.summary), succeeded: outcome.status == .succeeded))
-        }
-    }
-
     /// Fires due schedules while Jarvis runs (every 20 s, and at once when it comes back).
     func startSchedulerLoop() {
         guard schedulerLoop == nil else { return }
@@ -1309,6 +1322,7 @@ final class AppModel: ObservableObject {
         update(\.remotePairing, to: remote.pairing)
         update(\.remoteError, to: remote.lastError)
         update(\.remoteUnsaved, to: remote.changesUnsaved)
+        update(\.remoteDevicesRefused, to: remote.savedStateRefused)
         update(\.remoteAudit, to: remote.audit.entries)
         update(\.remoteConnected, to: Set(remote.connected.values))
         update(\.remoteWatching, to: remote.watching)
@@ -1348,6 +1362,11 @@ final class AppModel: ObservableObject {
         guard let offer = remotePairing else { return 0 }
         let now = remote.nowMs()
         return offer.expiresAtMs > now ? Int((offer.expiresAtMs - now + 999) / 1_000) : 0
+    }
+
+    /// Goes on without the paired devices whose saved list cannot be used.
+    func startRemoteAgainWithoutDevices() -> String? {
+        remoteAction { try remote.startAgainWithoutDevices() }
     }
 
     func renameDevice(_ id: String, to name: String) -> String? {
@@ -1850,8 +1869,12 @@ final class AppModel: ObservableObject {
     private func watchRunner(_ on: Bool) {
         runnerWatch?.cancel()
         runnerWatch = nil
-        guard on, !launch.playground, settings.runnerKind == .jarvis else { return }
+        guard on, !launch.playground else { return }
         let watch = ownRunnerWatch
+        guard settings.runnerKind == .jarvis else {
+            runnerWatch = Task { await watch.showItself() }
+            return
+        }
         runnerWatch = Task { [weak self] in
             await watch.run(
                 skip: { [weak self] in await self?.usesRunner ?? true },

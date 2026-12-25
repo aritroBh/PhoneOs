@@ -45,6 +45,9 @@ final class XCUITestPhoneRunner: PhoneRunner {
         var identifyFrontApp: Bool
         /// How the next snapshot after a command waits for the screen to stand still.
         var still: StillScreen
+        /// So many seconds an app may take to answer one request for its tree. An app that hangs
+        /// costs this much, one that is alive answers far sooner.
+        var answerLimit: Double
         /// Longest wait for the software keyboard before typing.
         var keyboardWait: TimeInterval
         /// Longest wait for a launched app to reach the foreground.
@@ -62,6 +65,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             knownBundleIds: [String] = XCUITestPhoneRunner.defaultKnownApps,
             identifyFrontApp: Bool = true,
             still: StillScreen = StillScreen(),
+            answerLimit: Double = XCUITestPhoneRunner.answerLimit,
             keyboardWait: TimeInterval = 3,
             launchWait: TimeInterval = 15,
             noteLockSignalsEveryObservation: Bool = false,
@@ -70,6 +74,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             self.knownBundleIds = knownBundleIds
             self.identifyFrontApp = identifyFrontApp
             self.still = still
+            self.answerLimit = answerLimit
             self.keyboardWait = keyboardWait
             self.launchWait = launchWait
             self.noteLockSignalsEveryObservation = noteLockSignalsEveryObservation
@@ -79,6 +84,15 @@ final class XCUITestPhoneRunner: PhoneRunner {
 
     static let springboard = "com.apple.springboard"
     static let spotlight = TopLayer.spotlight
+    /// A simulator on a busy Mac is slower than any iPhone.
+    #if targetEnvironment(simulator)
+    nonisolated static let answerLimit = 15.0
+    #else
+    nonisolated static let answerLimit = 5.0
+    #endif
+    /// The first tree after the runner's start gets longer: XCTest loads the accessibility of
+    /// iOS for it.
+    private static let firstAnswerLimit = 20.0
     nonisolated static let defaultKnownApps = [JarvisUnderTest.ids?.app].compactMap { $0 } + [
         "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS",
         "com.apple.mobilenotes", "com.apple.mobilecal", "com.apple.reminders", "com.apple.mobileslideshow",
@@ -135,6 +149,14 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private var habitsNoted = 0
     /// The screen's size from the last tree read (for an observation that reads no tree).
     private var lastScreenSize: Size?
+    /// How trees are read; `nil` when this XCTest has no such request, or its answers lack
+    /// something (`checkDirect`). Then with `snapshot()`.
+    private lazy var direct = DirectTree(permission: permission)
+    private var directIsChecked = false
+    private var reader = BoundedReader()
+    /// What to do when the app in front gives no tree, and which app that was last.
+    private var hung = HungApp()
+    private var treeless = "the app in front"
     /// The app XCTest is asking something now. Written on the main thread before it hangs with
     /// that app, read from others meanwhile.
     private nonisolated let asked = Mutex<String?>(nil)
@@ -157,7 +179,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         if await takeSettle() {
             try await standStill()
         }
-        let first = try await observe(includeScreenshot: includeScreenshot)
+        let first = try await see(includeScreenshot: includeScreenshot)
         // An app Jarvis cannot identify may be one that is opening or closing: watch the app in
         // front for a while (off the main actor, `OpeningWatch`) before reporting it. The look
         // after the watch decides.
@@ -167,7 +189,64 @@ final class XCUITestPhoneRunner: PhoneRunner {
         await openingEnded(named: named)
         // The app has just come to the front: the same pause its launch gets.
         if named, patience > OpeningWatch.secondLook { try await standStill() }
-        return try await observe(includeScreenshot: includeScreenshot)
+        return try await see(includeScreenshot: includeScreenshot)
+    }
+
+    /// One look, with what helps when the app in front gives no tree (`HungApp`).
+    private nonisolated func see(includeScreenshot: Bool) async throws -> RunnerObservation {
+        let beganMs = RunnerUptimeClock.nowMs()
+        while true {
+            let why: TreeRequestFailure
+            do {
+                let seen = try await observe(includeScreenshot: includeScreenshot)
+                await gotTree()
+                return seen
+            } catch let failure as TreeRequestFailure {
+                why = failure
+            }
+            let (step, report) = await gotNoTree(why, lookBeganMs: beganMs)
+            switch step {
+            case .lookAgain:
+                try await Task.sleep(for: HungApp.pause)
+            case .report:
+                throw report
+            case .goHome:
+                await goHome()
+                try await standStill()
+            case .openSettings:
+                Self.open(insteadOf: await treeless)
+                try await standStill()
+            }
+        }
+    }
+
+    private func gotTree() { hung.gaveTree() }
+
+    private func gotNoTree(_ why: TreeRequestFailure, lookBeganMs: UInt64) -> (HungApp.Step, HungApp.Report) {
+        let now = RunnerUptimeClock.nowMs()
+        let step = hung.gaveNoTree(treeless, why, lookBeganMs: lookBeganMs, nowMs: now)
+        let report = hung.report(why, nowMs: now)
+        switch step {
+        case .goHome: pendingCommandNotes.append("\(report); Jarvis's runner goes to the Home Screen")
+        case .openSettings: pendingCommandNotes.append("\(report); Jarvis's runner opens Settings")
+        case .lookAgain, .report: break
+        }
+        return (step, report)
+    }
+
+    private func goHome() {
+        _ = XCTestHabits.withoutIdleWait { press(.home, in: application(Self.springboard)) }
+    }
+
+    nonisolated func leaveHungApp() async {
+        Self.open(insteadOf: waitsFor)
+    }
+
+    /// Opens Settings, because every iPhone has it and nothing happens on its first page; Jarvis
+    /// when it is Settings that hangs.
+    private nonisolated static func open(insteadOf app: String?) {
+        let settings = "com.apple.Preferences"
+        _ = WayOut.open(app == settings ? JarvisUnderTest.ids?.app ?? settings : settings)
     }
 
     /// How long to watch after the look that was just taken (`OpeningWatch.patience`).
@@ -204,7 +283,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
 
     private func proveSight() throws {
         try XCTestHabits.withoutIdleWait {
-            try permission.prove { _ = try application(Self.springboard).snapshot() }
+            try permission.prove { checkDirect(try application(Self.springboard).snapshot()) }
         }
     }
 
@@ -476,7 +555,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         notes += pendingCommandNotes
         pendingCommandNotes = []
         if built.treeCut {
-            notes.append("the tree is deeper than \(UiTreeBuilder.maxDepth) levels and was cut there; the core reads the screen as incomplete")
+            notes.append("parts of the tree were not read; the core treats the screen as incomplete")
         }
         if built.sanitizedFrames > 0 {
             notes.append("\(built.sanitizedFrames) element frame(s) were non-finite, huge or negative and were sanitised (raw values in the tree dump)")
@@ -506,8 +585,63 @@ final class XCUITestPhoneRunner: PhoneRunner {
         )
     }
 
-    private func tree(of bundleId: String) throws -> RawElement {
-        try asking(bundleId) { try permission.checking { SnapshotCopy.copy(try application(bundleId).snapshot()) } }
+    /// Whether trees come from the direct request, whose time limit holds. For the tests and
+    /// the notes: `false` until the first tree.
+    var readsDirectly: Bool { directIsChecked && direct != nil }
+
+    /// The tree of an app that is there. Throws a `TreeRequestFailure` when it gives none.
+    func tree(of bundleId: String) throws -> RawElement {
+        try asking(bundleId) {
+            let app = application(bundleId)
+            if !directIsChecked, let board = try? permission.checking({ try application(Self.springboard).snapshot() }) { checkDirect(board) }
+            // Only an answer to `snapshot()` shows that iOS lets the runner see again.
+            if let direct, !permission.isMissing, let place = direct.place(of: app) {
+                do {
+                    return try read(bundleId, place, direct)
+                } catch let failure as TreeRequestFailure {
+                    if permission.isMissing { throw AutomationPermission.Missing() }
+                    switch failure {
+                    case .noAnswer, .notThere, .tooDeep:
+                        // `snapshot()` would hang, or fail as well.
+                        treeless = bundleId
+                        throw failure
+                    case .empty, .other:
+                        pendingCommandNotes.append("the direct request for the tree: \(failure); read with snapshot()")
+                    }
+                }
+            }
+            return try permission.checking { SnapshotCopy.copy(try app.snapshot()) }
+        }
+    }
+
+    private func read(_ bundleId: String, _ place: NSObject, _ direct: DirectTree) throws -> RawElement {
+        // XCTest can set the limit itself, so it is set before every tree.
+        if !direct.endRequests(after: directIsChecked ? configuration.answerLimit : Self.firstAnswerLimit) {
+            throw TreeRequestFailure.other("no time limit")
+        }
+        let reading = try reader.read(bundleId, at: place, from: direct.source)
+        if reading.requests > 1 { pendingCommandNotes.append("the tree came in \(reading.requests) requests of \(reading.levels) levels") }
+        return reading.root
+    }
+
+    /// Compares the direct request with `snapshot()` once, on SpringBoard, which always answers
+    /// both. The names of what is asked are XCTest's own and can change.
+    private func checkDirect(_ snapshot: any XCUIElementSnapshot) {
+        guard !directIsChecked, let tried = direct else { return }
+        let why: String
+        do {
+            guard let place = tried.place(of: application(Self.springboard)) else { throw TreeRequestFailure.notThere }
+            let lacks = try read(Self.springboard, place, tried).lacks(SnapshotCopy.copy(snapshot))
+            directIsChecked = true
+            if lacks.isEmpty { return }
+            why = "lacks " + lacks.joined(separator: ", ")
+        } catch TreeRequestFailure.noAnswer {
+            return // It says nothing about the answers; the next tree tries again.
+        } catch {
+            why = String(describing: error)
+        }
+        direct = nil
+        pendingCommandNotes.append("the direct request for a tree is not used (\(why)); snapshot() has no time limit")
     }
 
     /// An observation that reads no app's tree: the application node only (`FrontApp.emptyRaw`)
@@ -675,8 +809,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let any = NSCompoundPredicate(orPredicateWithSubpredicates: parts)
         guard board.descendants(matching: .any).matching(any).firstMatch.exists else { return (.nothing, nil, 0) }
         let start = Date()
-        if let snapshot = try? board.snapshot() {
-            let tree = SnapshotCopy.copy(snapshot)
+        if let tree = try? tree(of: Self.springboard) {
             let ms = (Date().timeIntervalSince(start) * 1_000).clampedInt
             return (SystemLayers.read(springBoard: tree), tree, ms)
         }
@@ -802,8 +935,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         // notify state) from the lock screen.
         var lockScreen: Bool?
         var notificationCentre = false
-        if front == Self.springboard || notify == true,
-           let tree = (try? application(Self.springboard).snapshot()).map({ SnapshotCopy.copy($0) }) {
+        if front == Self.springboard || notify == true, let tree = try? tree(of: Self.springboard) {
             lockScreen = LockScreenSignature.matches(tree)
             notificationCentre = SystemSurface.up(inSpringBoard: tree) == .notificationCentre
         }

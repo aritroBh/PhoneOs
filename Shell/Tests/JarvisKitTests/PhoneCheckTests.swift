@@ -82,6 +82,7 @@ struct PhoneCheckTests {
     @Test("the network, the background and Away mode")
     func others() {
         for network in LocalNetworkReadiness.allCases { Words.expectWellFormed(LocalNetworkCheck.state(network)) }
+        #expect(!LocalNetworkCheck.state(.modelSilent).isReady && LocalNetworkCheck.state(.modelAnswers).isReady)
         #expect(LocalNetworkCheck.state(.notUsed).isReady && LocalNetworkCheck.state(.working).isReady)
         #expect(LocalNetworkCheck.state(.refused).action?.kind == .systemSettings)
         for background in BackgroundReadiness.allCases { Words.expectWellFormed(BackgroundCheck.state(background)) }
@@ -97,6 +98,22 @@ struct PhoneCheckTests {
                       "http://evil.com/127.0.0.1", "http://127.0.0.1@evil.com", "", "nonsense", "http://0.0.0.0"] {
             #expect(!ThisPhone.has(other), "\(other)")
         }
+    }
+
+    /// iOS asks about these, and a refusal looks like a phone without a network.
+    @Test("which addresses lead into the owner's own network, and what is said when nothing gets there")
+    func localNetwork() {
+        for there in ["http://192.168.1.20:8080", " http://10.0.0.4 ", "http://172.16.0.9:1", "http://169.254.3.4", "http://mac.local:8080", "http://MAC:8080",
+                      "http://nas.lan", "http://[fe80::1]:8080", "http://[fd12:3456::1]"] { #expect(LocalNetwork.has(there), "\(there)") }
+        for elsewhere in ["http://127.0.0.1:8080", "http://localhost:8080", "http://[::1]:8080", "https://api.example.com", "http://8.8.8.8", "http://172.32.0.1",
+                          "http://192.168.1.20.example.com", "http://[2001:db8::1]", "", "nonsense"] {
+            #expect(!LocalNetwork.has(elsewhere), "\(elsewhere)")
+        }
+        func words(_ address: String) -> String { URLSessionTransport.words(for: URLError(.notConnectedToInternet), at: address) }
+        #expect(words("192.168.1.20:8080").contains("Local Network"))
+        #expect(words("api.example.com") == "this phone has no network")
+        let refused = ModelCheck.state(.connectedRefused)
+        #expect(refused.action?.kind == .systemSettings && LocalNetworkCheck.state(.refused).action?.kind == .systemSettings)
     }
 
     /// The table of what needs what, for the checks as they are.
@@ -222,6 +239,7 @@ struct SetupServiceTests {
         let runner = FakeCheck(.runner, noun: "the runner", RunnerCheck.state(.notRunning))
         let model = FakeCheck(.model, noun: "a model", ModelCheck.state(.none))
         let installation = FakeCheck(.installation, .ready("Jarvis runs for 6 more days."), needs: ReadinessNeeds(helpful: [.task]))
+        let notifications = FakeCheck(.notifications, NotificationsCheck.state(.allowed), needs: ReadinessNeeds(helpful: [.task]))
         let voice = FakeCheck(.voice, noun: "the microphone", VoiceCheck.state(.notAsked), needs: ReadinessNeeds(required: [.voice]))
         var saved: [SetupProgress] = []
         var busy = false
@@ -230,7 +248,7 @@ struct SetupServiceTests {
         private(set) var setup: SetupService!
 
         init(_ progress: SetupProgress = SetupProgress(phase: .finished)) {
-            setup = SetupService(checks: [runner, model, installation, voice], progress: progress, phone: PhoneVersion([27, 0, 1]),
+            setup = SetupService(checks: [runner, model, installation, notifications, voice], progress: progress, phone: PhoneVersion([27, 0, 1]),
                                  isBusy: { [unowned self] in
                                      busyAsked += 1
                                      return busy
@@ -326,6 +344,27 @@ struct SetupServiceTests {
         rig.installation.answer(.ready("Jarvis runs for 7 more days."))
         await rig.setup.list.look()
         #expect(rig.setup.notice?.kind == .unfinished)
+
+        // No notifications: said before the first task is offered, and put away for good.
+        rig.notifications.answer(NotificationsCheck.state(.denied))
+        await rig.setup.list.look()
+        #expect(rig.setup.notice?.kind == .quiet)
+        #expect(rig.setup.notice?.sentence.text.contains("a question") == true)
+        #expect(rig.setup.notice?.action.kind == .systemSettings)
+        #expect(rig.setup.notice?.putAway != nil)
+        rig.setup.leaveNotificationsOff()
+        #expect(rig.setup.notice?.kind == .unfinished)
+        #expect(rig.saved.last == SetupProgress(phase: .left, step: .tryIt, leavesNotificationsOff: true))
+        // Allowed, and taken away again: that is news.
+        rig.notifications.answer(NotificationsCheck.state(.allowed))
+        await rig.setup.list.look()
+        #expect(rig.saved.last?.leavesNotificationsOff == false)
+        rig.notifications.answer(NotificationsCheck.state(.denied))
+        await rig.setup.list.look()
+        #expect(rig.setup.notice?.kind == .quiet)
+        rig.notifications.answer(NotificationsCheck.state(.allowed))
+        await rig.setup.list.look()
+
         rig.setup.finish()
         #expect(rig.setup.notice == nil)
     }

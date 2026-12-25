@@ -118,6 +118,11 @@ with the code before the crashing call. It also refuses one source pattern befor
   (`freed pointer was not the last allocation`). Linux (Swift 6.4) does not show it. Take an
   optional and do the default in the body, as `WorkflowRunner`'s `sleep` does.
 
+`scripts/sanitize.py thread` and `scripts/sanitize.py address` run the same tests on Linux
+under a sanitizer (ten minutes; `fuzz.yml` does it once a week). Every report is a bug: a data
+race, or memory used after it was freed. The script says why it builds a copy of the package
+for the thread sanitizer.
+
 ## Bootstrap and test on a Mac
 
 ```sh
@@ -300,7 +305,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `SkillLibrary` (atomic, protected, damaged entries kept, a refused file set aside), sharing
   the live `JarvisSkills` for warnings and runs (lock order: workflows, then skills).
   `save(WorkflowDraft)`, `setEnabled`, `remove`, `recordRun`, `warnings(for:)`,
-  `forExternal(key:)`, `find(key)` (key, name, then id; only workflows that are on),
+  `forExternal(key:)`, `find(key)` (what "Run Jarvis workflow" may start: key, name, then id;
+  only workflows that are on, and by name or id only those with a schedule or a key: one that
+  starts by hand or with a phrase is not started by whoever says its name to Siri),
   `due(at:windowMinutes:)`,
   `minutesUntilNextRun(of:at:)`, `catalog`, and `resolve(text) -> AskRoute` over
   `resolveUtterance` (Ask no longer calls `matchTask` directly). `WorkflowField` routes a core
@@ -517,9 +524,9 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   screen.", a "Watching now" line while it watches), the core's never-remote list, rename,
   remove, lockout, audit log (watch start/stop/refusal and the permission's changes in
   words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (`openAppWhenRun = false`);
-  both wait up to 25 s for the outcome with `value(of:within:)` (JarvisKit, tested: returns
-  `nil` at the limit without cancelling the task) and otherwise answer that it is still
-  running; an automation is answered with the rules problem or "cannot read its workflows
+  both go through `ExternalDesk` (JarvisKit, tested), wait up to 25 s for the outcome with
+  `value(of:within:)` (returns `nil` at the limit without cancelling the task) and otherwise
+  answer that it is still running; an automation is answered with the rules problem or "cannot read its workflows
   until the phone has been unlocked once" (`WorkflowLibrary.externalUnavailable`) rather than
   "there is no workflow". Adapters in `Platform/`: `KeychainSecretStore`
   (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synchronizable),
@@ -555,6 +562,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-damaged-skills` / `-jarvis-seed-ambiguous-skills` (write `SkillSeeds.damaged`
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
+  `-jarvis-voice-scripted-phrase` (playground: the microphone button hears the phrase of
+  `WorkflowSeeds.spoken`, which is saved),
   `-jarvis-workflow-when <moment>` (playground, with a seeded workflow: it starts by itself a second
   after a task ended, Away mode came on, a field was filled in or a "Delete?" question opened, as a
   schedule may at any time),

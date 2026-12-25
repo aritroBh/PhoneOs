@@ -73,20 +73,9 @@ struct WorkflowsView: View {
     }
 
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("No workflows yet")
-                .font(Theme.rowTitle)
-                .foregroundStyle(Theme.textPrimary)
-            Text("A workflow does several tasks in a row. Make one with +: say when it starts (by hand, with a phrase, at a time, or from Shortcuts) and what it does. Jarvis still asks before anything risky.")
-                .font(Theme.body)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Theme.gutter)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("workflows.empty")
+        EmptyCard(title: "No workflows yet",
+                  text: "A workflow does several tasks in a row. Make one with +: say when it starts (by hand, with a phrase, at a time, or from Shortcuts) and what it does. Jarvis still asks before anything risky.",
+                  identifier: "workflows.empty")
     }
 }
 
@@ -94,7 +83,7 @@ struct WorkflowsView: View {
 struct ScheduleNote: View {
     var body: some View {
         Label {
-            Text("Times only work while Jarvis is open. For one that always works, make an automation in the Shortcuts app that runs “Run Jarvis workflow”. With both, it still runs only once.")
+            Text("Times only work while Jarvis is open. For when it is closed, make an automation in the Shortcuts app that runs “Run Jarvis workflow” with the workflow's name. iOS may then ask you to open Jarvis. With both, it still runs only once.")
                 .font(Theme.meta)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -355,7 +344,7 @@ struct WorkflowChain: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WorkflowNode(icon: workflow.trigger.icon, title: "When", detail: workflow.trigger.summary, state: nil,
+            WorkflowNode(icon: workflow.trigger.icon, title: "Starts", detail: workflow.trigger.summary, state: nil,
                          isLast: workflow.steps.isEmpty, identifier: "\(prefix).trigger")
             ForEach(Array(workflow.steps.enumerated()), id: \.offset) { index, step in
                 WorkflowNode(icon: step.kind.icon, title: step.kind.title, detail: step.detail { id in model.skillList.first { $0.id == id }?.name },
@@ -414,7 +403,7 @@ struct WorkflowDetailView: View {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
-        .confirmationDialog("Delete this workflow?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+        .alert("Delete this workflow?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) {
                 if let message = model.deleteWorkflow(id: workflowID) { error = message } else { dismiss() }
             }
@@ -463,8 +452,9 @@ struct WorkflowDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         SectionLabel(text: "Last run")
                         HStack(spacing: Theme.gapSmall) {
-                            Image.decorative(outcome.status.isGood ? .success : .error, size: Theme.iconStandard)
-                                .foregroundStyle(outcome.status.isGood ? Theme.connected : Theme.errorText)
+                            let status = TaskRecord.Status(outcome.status)
+                            Image.decorative(status.icon, size: Theme.iconStandard)
+                                .foregroundStyle(status == .cancelled ? Theme.textSoft : status.color)
                             Text(outcome.status.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                         }
                         Text(model.outcomeText(outcome.summary)).font(Theme.body).foregroundStyle(Theme.textSoft)
@@ -586,7 +576,7 @@ struct WorkflowEditorView: View {
                     EditorField(label: "Name", placeholder: "Evening commute", text: $draft.name, identifier: "workflow.edit.name")
                     if let m = message(for: .name) { InlineError(text: m, identifier: "workflow.edit.error.name") }
                 }
-                EditorSection(title: "When") {
+                EditorSection(title: "Starts") {
                     triggerEditor
                     if let m = message(for: .trigger) { InlineError(text: m, identifier: "workflow.edit.error.trigger") }
                 }
@@ -594,20 +584,7 @@ struct WorkflowEditorView: View {
                     ForEach(Array(draft.steps.enumerated()), id: \.element.id) { index, _ in
                         StepEditor(draft: $draft, index: index, error: message(for: .step(index)))
                     }
-                    Button {
-                        draft.steps.append(StepDraft(kind: .notify))
-                    } label: {
-                        Label {
-                            Text("Add a step")
-                        } icon: {
-                            Image.decorative(.plus, size: Theme.iconCompact)
-                        }
-                        .font(Theme.meta.weight(.semibold))
-                        .foregroundStyle(Theme.textSoft)
-                        .frame(minHeight: Theme.minTarget)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("workflow.edit.addStep")
+                    AddRowButton(title: "Add a step", identifier: "workflow.edit.addStep") { draft.steps.append(StepDraft(kind: .notify)) }
                     if let m = message(for: .steps) { InlineError(text: m, identifier: "workflow.edit.error.steps") }
                 }
                 EditorSection(title: "If a step fails") {
@@ -691,6 +668,8 @@ struct WorkflowEditorView: View {
             .padding(.horizontal, Theme.gutter)
             .frame(minHeight: 52)
             .card()
+            // iOS leaves the picker itself without a name; only its button says the time.
+            .accessibilityLabel("Time")
             .accessibilityIdentifier("workflow.edit.time")
             ScheduleNote()
         case .external:
@@ -978,10 +957,10 @@ struct WorkflowRunView: View {
                         TextAndTrailing {
                             StatusPill(status: model.live.status)
                         } trailing: {
-                            Text(model.live.caption).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
+                            Text(model.live.caption(appName: model.name(ofApp:))).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
                         }
                         SightCard(live: model.live)
-                        StepTimeline(steps: model.live.steps)
+                        StepTimeline(steps: model.live.shownSteps(captions: model.viewerTimeline.steps.map(\.caption)))
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("workflow.run.session")
@@ -1002,7 +981,9 @@ struct WorkflowRunView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .padding(.bottom, Theme.edgeFade)
         }
+        .fadesAtEnd()
     }
 
     /// Stop while something runs, else the way out: this view has no other.
@@ -1050,10 +1031,11 @@ struct WorkflowRunView: View {
     }
 
     private func outcomeCard(_ outcome: WorkflowOutcome) -> some View {
-        VStack(alignment: .leading, spacing: Theme.gapSmall) {
+        let status = TaskRecord.Status(outcome.status)
+        return VStack(alignment: .leading, spacing: Theme.gapSmall) {
             HStack(spacing: Theme.gapSmall) {
-                Image.decorative(outcome.status.isGood ? .success : .error, size: Theme.iconProminent)
-                    .foregroundStyle(outcome.status.isGood ? Theme.connected : Theme.errorText)
+                Image.decorative(status.icon, size: Theme.iconProminent)
+                    .foregroundStyle(status == .cancelled ? Theme.textSoft : status.color)
                 Text(outcome.status.title)
                     .font(Theme.rowTitle)
                     .foregroundStyle(Theme.textPrimary)

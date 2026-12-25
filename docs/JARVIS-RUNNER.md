@@ -19,7 +19,7 @@ The core trusts a typed UI tree: roles, frames and flags. The safety gate decide
 | Byte-stream abstraction, in-memory pipe | `Shell/Sources/JarvisKit/Runner/JarvisRunner/RunnerByteStream.swift` | Linux |
 | `RunnerServer`: any `PhoneRunner` on any stream | `.../RunnerServer.swift` | Linux |
 | `JarvisRunnerClient`: a `PhoneRunner` | `.../JarvisRunnerClient.swift` | Linux |
-| `RunnerKeySource`, `ProvisionedRunnerKeySource` | `.../RunnerKeySource.swift` | Linux |
+| `RunnerKeySource`, `ProvisionedRunnerKeySource`, `LaunchKey` | `.../RunnerKeySource.swift` | Linux |
 | `RunnerHost`: the runner from the start of its test on (key, port, opening Jarvis, what its screen says) | `.../RunnerHost.swift` | Linux |
 | `RunnerFacts`: what the runner says about itself in a note of every snapshot (started, test began, opened Jarvis, processor time) | `.../RunnerFacts.swift` | Linux |
 | `RunnerBackgrounding`: the runner leaves the front while XCTest starts | `.../RunnerBackgrounding.swift` | Linux |
@@ -37,23 +37,27 @@ The core trusts a typed UI tree: roles, frames and flags. The safety gate decide
 
 ```text
 frame        = length (u32 BE, of body) || body           1 <= length <= limit
-ClientHello  = 0x01 || "JRUN" || version || Nc (32)
+ClientHello  = 0x01 || "JRUN" || version || Nc (32) || name of the lasting key (16) || name of the launch key (16)
 ServerHello  = 0x02 || "JRUN" || version || Ns (32) || mac_s (32)
 ClientFinish = 0x03 || mac_c (32)
 Data         = 0x10 || counter (u64 BE) || ChaCha20-Poly1305 ciphertext || tag (16)
 
-th    = "JRUN" || version || Nc || Ns
-prk   = HKDF-SHA256-Extract(salt = "jarvis-runner v1" || Nc || Ns, ikm = 32-byte pre-shared key)
+name  = HKDF-SHA256(salt = "jarvis-runner v1 name" || Nc, ikm = key, info = "lasting" / "launch")
+th    = "JRUN" || version || Nc || both names || Ns
+prk   = HKDF-SHA256-Extract(salt = "jarvis-runner v1" || Nc || Ns, ikm = lasting key)
+     or HKDF-SHA256-Extract(salt = "jarvis-runner v1 launch" || Nc || Ns, ikm = launch key)
 k_mac, k_c2s, k_s2c = Expand(prk, "mac" / "client-to-server" / "server-to-client")
+next  = Expand(prk, "lasting-key")                        from a launch key only
 mac_s = HMAC-SHA256(k_mac, "server-finished" || th)    mac_c = HMAC-SHA256(k_mac, "client-finished" || th)
 nonce = direction (0x43 c→s, 0x53 s→c) || 0 0 0 || counter     aad = "JRUN" || version || 0x10 || counter
 ```
 
 - **Order.** The client sends its hello. The server answers with its nonce and its proof. The client checks that proof before it sends anything else, so a server without the key never sees a request. The client then sends its proof. The server accepts no request before checking it.
+- **Two keys (version 4).** Both apps keep one lasting key. They come to it through a launch key: the runner makes it for one start of Jarvis and hands it over in the environment of that start (section 4b), where others may read it later. So a launch key is good for one handshake, and `next` from that handshake is the lasting key of both from then on; the launch key alone does not give it. Each side may hold one key of each kind. The client names its keys in its hello, so the server knows which one to prove (the lasting one where both fit); a name is new in every hello, says nothing to anyone without the key, and is random for a key the client does not have. A key never counts as the other kind, and a changed name breaks both proofs. The order makes it safe to stop either app at any moment: the client stores `next` before its proof leaves, the server when it has that proof and before it answers anything.
 - **Fresh keys per connection.** The nonces are derived by HKDF from 32 or more bytes of shell entropy per connection, so every connection gets fresh keys.
 - **Strict counters.** Each direction keeps its own counter, starting at 0. A frame must carry exactly the next value. Replay, reordering, a dropped frame and a frame played back in the other direction all fail authentication, and a failure closes the channel.
 - **Limits.** Limits are checked as soon as the 4 length bytes arrive, before anything is buffered:
-  - before authentication: the exact handshake sizes (38 bytes to the server, 70 to the client);
+  - before authentication: the exact handshake sizes (70 bytes to the server, 70 to the client);
   - after authentication: 256 KiB client→server and 16 MiB server→client.
   
   The body buffer grows only with bytes that actually arrive.
@@ -70,6 +74,15 @@ nonce = direction (0x43 c→s, 0x53 s→c) || 0 0 0 || counter     aad = "JRUN" 
   - A look that took too long is not made again: the next request for the same look gets the answer of the first when it comes. Nothing was done on the phone in between, so it is as good as that of any slow look.
   - Directly before every event, in the same step on the main thread, the runner takes the command's `GesturePermit`. The server gives the permit up when the command's time is over or its client is gone. Whoever comes first decides, so there is no moment in between: a command without an event is reported as not carried out and never is, and one that had begun as `unanswered`: it may have happened, and Jarvis looks before anything else.
   - The server reads the connection while it carries a request out, so it learns at once when the client is gone (Stop, Jarvis closed), and gives up what that one asked for.
+- **How a screen is read** (`BoundedReader`; `DirectTree` asks XCTest). `XCUIElement.snapshot()` asks for the whole tree at once. It knows no time limit, and it fails on a page nested deeper than about 56 to 64 levels (`docs/research/iphone/what-it-means.md`, 1.3 and 1.7). So the runner asks XCTest's accessibility client itself, by a private method, for eight facts about each element.
+  - One request goes 56 levels deep, brings at most 50 children of an element, and ends after 5 s (20 s for the first tree after a start). An app that refuses so many levels is asked for 40, 24 and 12; what worked is remembered.
+  - XCTest does not say where it cut. So an element on the last level is asked again, and so is one that has as many children as were asked for: first with 200; then a list for its cells on the screen, anything else with 2000. What is on the screen comes first. Further requests end after 5 s or 100 of them.
+  - What was not read in the end is marked, and the core treats the screen as incomplete.
+  - The names in the request are Apple's and can change. The first answer is compared with `snapshot()`, on SpringBoard. When a kind of fact is missing, or the method is, the runner reads with `snapshot()` as before, and the notes of the look say so.
+- **An app that hangs** (`HungApp`). Its tree does not come within the 5 s. The runner is free after that, and SpringBoard can be read while the app hangs.
+  - Jarvis hears which app does not answer and since when, and looks again. After 20 s the runner goes to the Home Screen, within the same look: the core ends a task after four looks in a row that failed. When that brings no tree either, it opens Settings past XCTest (`WayOut`). Then only the owner can help.
+  - An app that is just starting is asked again every 250 ms for 5 s.
+  - A call that hangs in XCTest itself for 25 s (Jarvis has given up on it 9 s before) gets the same help from another thread (`RunnerCalls`, `PhoneRunner.leaveHungApp`). *Device check: whether iOS lets the runner open an app that way, and whether the call then comes back.*
 - **Deadlines** (`JarvisRunnerTiming`, derived from `DriverConfiguration()`; a test asserts the order): server 16 s < client 18 s < driver 20 s, for reads and for commands (a `wait` adds its own duration on both runner layers). The driver's deadlines are unchanged. Connecting takes at most 5 s, inside the client's deadline; when it took long, the server answers earlier than its 16 s, so that its answer still comes before the client gives up.
 - **Who is served.** One client: the connection that proved the key last. Only Jarvis has the key and it has one client, so a second connection with the key is Jarvis started anew, or Jarvis after it gave the first one up; the first one is closed. Connections without the key wait beside the client, 8 at most (`RunnerServer.maxUnproven`) and each for 5 s at most; one more closes the oldest. So a program that only connects keeps nobody out. (Until 2026-12-24 whoever connected first had the one place, and Jarvis was turned away.) A connection that already knows its peer closed it (`isKnownClosed`) does not count. Each connection has a number, so a serving task that ends late never closes or reports a newer one.
 - **Idle connections.** The server closes an authenticated connection with no request for 120 s (`serverIdle`). An active run talks to the runner every few seconds (lock watch every 3 s, unlock polls every 2 s), and the client replaces a connection it has not used for 100 s before using it, so the server's cut never meets a request in normal use; an idle or paused app simply connects again. The idle check runs on the server's injected clock (`checkIdle()`), so tests move a clock instead of waiting. A connect that completes after the client gave up closes its own stream at once.
@@ -100,7 +113,8 @@ nonce = direction (0x43 c→s, 0x53 s→c) || 0 0 0 || counter     aad = "JRUN" 
   - **Traffic analysis.** Frame sizes are visible to nothing on loopback but the two processes and the kernel.
 - **Accepted design limits.**
   - There is no forward secrecy beyond the per-connection keys (no DH): a leaked key decrypts recorded loopback traffic. Recording loopback traffic needs privileges another app does not have.
-  - The key lives in the Keychain of both apps (this device only, after first unlock) and does not change by itself. It is never logged and never put in a URL, a file, an error or `Debug` output.
+  - The same for a launch key: whoever has it and recorded the loopback traffic of its one handshake could work out the lasting key.
+  - The lasting key lives in the Keychain of both apps (this device only, after first unlock) and stays until one side loses it. It leaves neither app. No key is ever logged or put in a URL, a file, an error or `Debug` output.
 
 ## 4a. Twenty-first review (adversarial, 2026-11-24)
 
@@ -119,9 +133,24 @@ Until 2026-12-24 the runner served only when Xcode's scheme told it to. On an iP
 **The order.**
 
 1. XCTest loads the runner's code and makes a `JarvisRunnerStart`. It turns off XCTest's recordings, shows the runner's screen, and gets the app out of the front (`RunnerBackgrounding`): after 2 s in front with nothing over it, as if the owner had swiped up, for as long as XCTest starts (at most 90 s). XCTest runs UI tests from the background only and ends a runner that is still in front after 30 s; on iOS 27 its own way out often does nothing. While something covers the app, the runner stays: that is iOS asking for the passcode, and leaving would cancel the question.
-2. The test begins (`RunnerHost`): the runner takes its key, which it keeps in its own Keychain. The first time it makes one: 32 bytes from the system's random source.
-3. Then the port. From its first moment it answers only to a client that proves the key. There is no time in which the runner serves without one.
-4. Then Jarvis. With a new key, the runner opens Jarvis with the key in its launch environment. With a key from before, it brings Jarvis to the front as it is, and hands the key over only when Jarvis does not use the runner within 8 s. The difference matters: an app can only be given an environment when it is started, so a running Jarvis is ended for it, with its loaded model and whatever it was doing.
+2. The test begins (`RunnerHost`): the runner takes the lasting key from its own Keychain, if there is one yet.
+3. Then the port. From its first moment it answers only to a client that proves a key. There is no time in which the runner serves without one.
+4. Then Jarvis. With a lasting key, the runner brings Jarvis to the front as it is. Only when Jarvis does not use the runner within 8 s, or when there is no lasting key yet, it makes a launch key (32 bytes from the system's random source) and starts Jarvis with it in the launch environment. The difference matters: an app can only be given an environment when it is started, so a running Jarvis is ended for it, with its loaded model and whatever it was doing.
+5. Jarvis takes the launch key out of its environment into memory, looks for its runner, and both store the lasting key that comes out of this first handshake.
+
+**A launch key may be read by others, so it must be worth nothing by then.** XCTest writes every launch down with its environment (seen in a result bundle of this project's own UI tests). After a run by Xcode that record is on the Mac; whether a runner on its own writes it into the iPhone's log is not known. What bounds it: the first client that proves any key uses the launch key up; a new start of Jarvis replaces it; and when nobody comes, it is good for ten minutes (`LaunchKey`). Jarvis for its part forgets it with the runner's first answer. Neither app ever stores it. Tested, with the real protocol on both sides:
+
+| What happens | Then |
+|---|---|
+| Jarvis is ended after it stored the lasting key and before the runner heard of it | The runner still waits for the launch key. Opened by its icon, Jarvis says "Not recognised"; Open Jarvis on the runner's screen starts it with a new launch key. |
+| Jarvis is ended after the runner heard of it and before the first answer | Both have the lasting key. |
+| The runner is ended before Jarvis looked | The next runner does not know that launch key. Jarvis goes on with the lasting key if there was one, else it is started again. |
+| The runner is opened by its icon, or by Xcode | It has the lasting key, and Jarvis stays as it is. |
+| Two starts of Jarvis in quick succession | Only the second launch key counts, also when the first is proved at that very moment. |
+| Jarvis is started with an environment of an earlier start | It goes on with the lasting key and forgets the old one. |
+| A Jarvis that has the lasting key is started again all the same | It keeps that key; the launch key is used up. |
+
+**What is left.** Somebody who reads the launch key in the second between the start of Jarvis and its first look, and has a program on this iPhone, can be faster than Jarvis. That takes the Mac the runner was started from, or one this iPhone trusts. The runner then serves that program and Jarvis says "Not recognised". Open Jarvis on the runner's screen makes a new key and the program's stops working, unless the program is using the runner at that moment.
 
 **Who can give Jarvis a key?** Only a process that can set another app's launch environment. On an iPhone that is the test framework's system service, on behalf of a runner app whose UI automation the owner allowed with the passcode, or a Mac this iPhone trusts. An ordinary app can open another one through a URL; that carries no environment. Another UI-automation runner the owner installed (LoopCtrl, iCTRL) could do it: such an app already reads every screen and taps every button, so it gains nothing. *Device check: R2 (b).*
 
@@ -135,10 +164,10 @@ Until 2026-12-24 the runner served only when Xcode's scheme told it to. On an iP
 | take the port beside a running runner | Refused by the system: the runner does not share its port (`allowLocalEndpointReuse` is off, for this reason). |
 | connect to the runner before Jarvis does | It has no key: closed at the first wrong proof, or after 5 s of silence. Jarvis is served beside it. |
 | crowd the port, so that Jarvis cannot show that it has the key | Jarvis is left as it is, and the runner's screen says "The runner is kept busy". Starting Jarvis again, which ends what runs in it, then takes a touch by the owner. |
-| be opened in Jarvis's place and receive the key | It would need exactly the bundle id the runner works out from its own signed package (`JarvisBundleIds`): the id it was built with, or that id with the signer's own team id added. Both are registered to the account that signed the runner, so no app from a store can have them. For any other id the runner hands out no key and serves nothing. |
-| read the key | Another app sees neither Jarvis's environment nor the Keychain of either app. The key is in no log, file, URL or error, and Jarvis removes it from its environment once it has it. One exception, for everything Jarvis keeps in the Keychain: an app signed with the same Apple ID can ask for Jarvis's part of it, and sideloading tools grant what an app asks for. So sign nothing you do not trust with the Apple ID that signs Jarvis. |
+| be opened in Jarvis's place and receive the key | It would need exactly the bundle id the runner works out from its own signed package (`JarvisBundleIds`): the id it was built with, or that id with the signer's own team id added. The second kind belongs to the account that signed the runner, and so does an id of the owner's own, which `install-on-iphone.sh` makes. The id in the source (`dev.jarvis.app`) belongs to whoever registers it first, for a store app too; so a signed runner that runs under it, or under any other id, hands out no key and serves nothing ("This runner cannot find its Jarvis"). |
+| read the key | Another app sees neither Jarvis's environment nor the Keychain of either app. The lasting key is in no log, file, URL or error; the launch key may be in XCTest's record (above), and Jarvis removes it from its environment once it has it. One exception, for everything Jarvis keeps in the Keychain: an app signed with the same Apple ID can ask for Jarvis's part of it, and sideloading tools grant what an app asks for. So sign nothing you do not trust with the Apple ID that signs Jarvis. |
 
-**Later.** The key stays the same until one side loses it. "Open Jarvis" on the runner's screen works as step 4 does with a key from before. Each time Jarvis comes to the front it looks for its runner until it has found it, also in the middle of a task, so that the runner does not take a model that thinks for half a minute, or one look that failed, for a Jarvis without a key. A runner that Xcode started keeps no key: what Xcode records on the Mac about the launch of Jarvis is not known (R7), and a key for that one run is worth nothing afterwards.
+**Later.** The lasting key stays the same until one side loses it. "Open Jarvis" on the runner's screen works as step 4 does with a key from before. Each time Jarvis comes to the front it looks for its runner until it has found it, also in the middle of a task, and for as long as the runner waits when its tasks use the other runner. So the runner does not take a model that thinks for half a minute, or one look that failed, for a Jarvis without a key.
 
 **When iOS takes the permission away.** Holding both volume buttons ends UI automation on the whole iPhone, whatever Jarvis or the runner do: that is the owner's stop. Other projects saw it end by itself too: after a lock, after an hour and a half without use, after a night. The runner's process then goes on, its port answers, and a tap returns as after any other tap although nothing was touched. XCTest says it ("Not authorized for performing UI testing actions", `XCTDaemonErrorDomain` code 41) only in the error of a failed snapshot and in the issues it records; the runner listens to both (`AutomationPermission`).
 
@@ -150,9 +179,10 @@ Nothing starts the runner again but the owner: neither app has code for it, and 
 
 **What is on the screen is not kept.** XCTest films UI tests by default. The runner turns that off before the first test, and its own log holds kinds of events only.
 
-**What XCTest does by itself.** Two things that Jarvis cannot use (`docs/research/iphone/what-it-means.md`, 1.4 and 1.5). The runner switches both off for its own calls (`XCTestHabits`: private methods, each looked up by name and compared with the form it is written for; one that is missing changes nothing and is named in the notes of a look).
+**What XCTest does by itself.** Three things that Jarvis cannot use (`docs/research/iphone/what-it-means.md`, 1.4 and 1.5). The runner changes them for its own calls (`XCTestHabits`: private methods, each looked up by name and compared with the form it is written for; one that is missing changes nothing and is named in the notes of a look).
 
 - It answers an alert that is in the way of a touch, with the alert's cancel or default button. An alert that came up between the runner's last check and the touch would be answered without the owner. Now it stays, and the next look finds it.
+- It waits 30 s for the answer to a question about an element. For the runner's own questions 10 s.
 - It waits for the app to be idle before and after every touch and before every question, up to a minute. A tap with the keyboard up took 26 s that way, and one that still waited there when Jarvis gave up landed later. The runner waits itself, before the look that follows a command (`StillScreen`): until pictures of the screen, taken every 150 ms and made as small as 32 × 64 fields of brightness, have shown no movement for 0.6 s, at most 2 s. They are compared and forgotten.
 
 **Left as it is:** a third app can take the port, or crowd it. Then Jarvis has no runner and says so (section 4, denial of service).
@@ -162,7 +192,7 @@ The fixed port is also what keeps a relay out today: an app that bound the runne
 Unverified items the review listed (added as spikes R6 and R7 below):
 
 - whether `NWListener` with `requiredLocalEndpoint` = 127.0.0.1 binds loopback only on a device;
-- whether XCTest records `launchEnvironment`, and so the runner key, in Mac-side logs or the result bundle.
+- whether XCTest records `launchEnvironment` in Mac-side logs or the result bundle: it does, so what travels there is good for one handshake (section 4b).
 
 ## 4c. Compared with the research of 2026-12-24
 
@@ -187,16 +217,16 @@ Point 18 is a rule for the workflows: the Xcode that builds the packages must no
 
 Proven here:
 
-- Rust: 33 new tests, plus 19 review probes and 7 expiry tests (twenty-first review).
-- Shell, Swift Testing on Linux: 15 new tests over in-memory pipes with the real core channels, plus 11 for the twenty-first review (runner-side stale check, timeouts, leaked connections, idle timeout, expiry), plus 38 for the runner that starts by itself (leaving the front, order of the start, a kept key and a lost one, a running task left alone, a taken port, a port the system closed, an unknown installation, a permission iOS took away, the statuses, finding it again).
-- `cargo check` for `aarch64-apple-ios`.
-- The Swift smoke test of the bindings.
+- Rust, `core/jarvis-runner`: the handshake against known answers computed apart from this code, every length and kind of a refused frame, both keys, the launch key used twice or too late, expiry, a peer that does not know the key.
+- Swift on Linux, over in-memory pipes with the real core channels: the server and the client (time limits, strangers on the port, a phone that is busy, a connection lost at every step), and the runner that starts by itself (leaving the front, order of the start, a kept key and a lost one, a running task left alone, a taken port, a port the system closed, an unknown installation, a permission iOS took away, the statuses, finding it again).
+- `cargo check` for `aarch64-apple-ios`, and the Swift smoke test of the bindings.
+- On a Mac: both apps compile for an iPhone with Xcode 26 and 27, unsigned, and their packages pass `Shell/scripts/check-packages.py`: right ids, signatures a signing tool can replace, no test libraries inside, search paths into the disk image.
 - Simulator: `JarvisRunnerLoopbackTests` (both ends in one process).
 
 Not proven:
 
 - **Not run on a phone.** Nothing.
-- Written on 2026-12-24 and not run when this was written: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh` (simulator). The newest `ios` and `ios27` runs say how they went.
+- Simulator, the two apps apart: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh`. Their first run (iOS 27, 2026-12-24) failed: Jarvis called a runner it had no key for "Not running" instead of "Not started yet", and the runner ended at once because Xcode 27 no longer puts Apple's test libraries into it, which a simulator, unlike an iPhone, does not have either. Both are changed; the newest `ios` and `ios27` runs say whether that was all.
 
 Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8. The phone test (`docs/PHONE-TEST.md`) measures R1 but for the restart, R2 (a) and (d), and R3 by itself:
 
@@ -206,16 +236,16 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8.
   - What survives a restart (the disk image may have to be mounted again)?
   - Measure each, and how many of a free Apple ID's three app slots are used.
 - **R2: key provisioning.** What is built:
-  - The runner makes a key once, keeps it in its own Keychain, and launches Jarvis with `JARVIS_RUNNER_KEY` (base64) in the launch environment when Jarvis does not have it.
-  - The app adopts the key into its Keychain at launch (`ProvisionedRunnerKeySource`).
+  - When Jarvis does not have the lasting key, the runner launches it with `JARVIS_RUNNER_KEY` (a launch key, base64) in the launch environment.
+  - The app takes it into memory at launch (`ProvisionedRunnerKeySource`); both keep the lasting key that comes out of the first handshake in their own Keychains.
   
   To check:
   - (a) the launch environment reaches the app on a device;
   - (b) no other app can launch Jarvis with an environment (expected: only XCTest and debuggers can);
-  - (c) whether the variable shows up anywhere persistent (sysdiagnose, crash logs);
+  - (c) whether the variable shows up on the iPhone too (its log, sysdiagnose, crash logs). It would change nothing: the key in it is used up;
   - (d) both Keychains work under a free signature: after closing and opening the runner, Jarvis stays as it was.
   
-  Alternatives, if (a) fails or (c) is bad:
+  Alternatives, if (a) fails:
   - a shared Keychain access group, or an App Group, between the app and `JarvisRunner-Runner` with a free Apple ID (both need entitlements; untested);
   - the app generates the key and the runner reads it from the app's UI. This was rejected: other UI readers could see it.
 - **R3: does the runner survive the lock?** Things to measure with the screen off, and with a passcode lock:
@@ -232,7 +262,7 @@ Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8.
   
   A squatter blocks the Jarvis runner but cannot fool it. Making that recoverable (a port list, or a port chosen by the runner and passed with the key) is follow-up work, and needs the request expiry (section 4a), which now exists.
 - **R6: loopback-only listener (device).** Check with a second device on the same Wi-Fi (and over USB networking) that nothing can connect to the runner's port from outside the phone, i.e. that `requiredLocalEndpoint` = `127.0.0.1` binds loopback only. The listener's `isLoopback` check stays as a second line either way.
-- **R7: the key in Mac-side records (Mac).** Run the `JarvisRunner` scheme from Xcode and from `xcodebuild test -resultBundlePath`, then search the result bundle, `~/Library/Developer/Xcode/DerivedData/*/Logs` and the console log for the base64 key. If XCTest records `launchEnvironment`, provisioning needs another path (R2's alternatives) or the key must be rotated after every Mac-started run.
+- **R7: the key in Mac-side records (Mac).** Answered: XCTest writes the launch environment into the result bundle (compressed, so a plain search does not find it). Hence the launch key.
 - **R5: simulator and CI.** Things to confirm:
   - `JarvisRunnerLoopbackTests` passes in `sim-qa.sh`;
   - the Jarvis scheme compiles `JarvisRunner` without running it (it is in the build list with `[test]` and absent from the test action);

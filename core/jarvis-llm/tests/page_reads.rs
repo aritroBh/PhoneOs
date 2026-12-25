@@ -9,6 +9,26 @@ use std::path::{Path, PathBuf};
 
 use jarvis_llm::{LocalModel, ModelOptions, Request, Template};
 
+/// A copy of a file for this test alone, gone afterwards. Pages that another process has mapped
+/// too are not taken away.
+struct Copied(PathBuf);
+
+impl Copied {
+    fn new(file: &Path) -> Self {
+        let copy = Self(file.with_extension(format!("{}.copy", std::process::id())));
+        std::fs::copy(file, &copy.0).unwrap();
+        // Nor are pages that still have to be written.
+        std::fs::File::open(&copy.0).unwrap().sync_all().unwrap();
+        copy
+    }
+}
+
+impl Drop for Copied {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Does to the mapped file what a system does that is short of memory. Returns the bytes.
 fn take_away(file: &Path) -> usize {
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
@@ -31,14 +51,15 @@ fn take_away(file: &Path) -> usize {
 fn a_reply_counts_the_waits_for_weights_that_were_taken_away() {
     let dir = std::env::var_os("JARVIS_LLM_MODELS")
         .expect("set JARVIS_LLM_MODELS to the directory scripts/fetch-test-models.py filled");
-    let path = PathBuf::from(dir).join("Qwen3-0.6B-Q4_K_M.gguf");
+    let file = Copied::new(&PathBuf::from(dir).join("Qwen3-0.6B-Q4_K_M.gguf"));
     let model = LocalModel::open(
-        &path,
+        &file.0,
         &ModelOptions {
             context_tokens: 512,
             threads: 2,
             template: Template::FromFile,
             repack_weights: false,
+            accelerate_spreads: false,
         },
     )
     .unwrap();
@@ -56,7 +77,7 @@ fn a_reply_counts_the_waits_for_weights_that_were_taken_away() {
     };
     reads("What is above us?");
     let at_rest = reads("What is below us?");
-    assert!(take_away(&path) > 300 << 20);
+    assert!(take_away(&file.0) > 300 << 20);
     let short_of_memory = reads("What is beside us?");
     let again_at_rest = reads("What is behind us?");
     println!("{at_rest}, then {short_of_memory}, then {again_at_rest}");

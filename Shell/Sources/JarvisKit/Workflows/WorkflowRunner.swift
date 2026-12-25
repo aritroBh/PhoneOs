@@ -135,8 +135,10 @@ public final class WorkflowRunner {
     }
 
     /// Starts workflow `id`. Refused while a workflow or a task runs. `unasked`: what began it
-    /// when no touch on this phone did (no default, as for `TaskCenter.start`).
-    public func start(id: String, origin: TaskOrigin = .owner, unasked: UnaskedRun?) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
+    /// when no touch on this phone did (no default, as for `TaskCenter.start`). `hasAnotherTry`:
+    /// the schedule asks, and will again should this start come to nothing.
+    public func start(id: String, origin: TaskOrigin = .owner, unasked: UnaskedRun?,
+                      hasAnotherTry: Bool = false) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
         if task != nil, let running = progress {
             return .failure(.alreadyRunning(running.workflow.name))
         }
@@ -150,7 +152,7 @@ public final class WorkflowRunner {
             return .failure(.core(String(describing: error)))
         }
         let slot = TaskCenter.WorkflowSlot(runId: UUID().uuidString, workflowId: workflow.id, name: workflow.name, origin: origin,
-                                           unasked: unasked)
+                                           unasked: unasked, hasAnotherTry: hasAnotherTry)
         // A workflow that runs tasks needs what a task needs, and is told so before its first
         // step: a note sent or a question asked for a workflow that then cannot go on is worse.
         let looksFirst = center.looksForMissing && workflow.runsTasks

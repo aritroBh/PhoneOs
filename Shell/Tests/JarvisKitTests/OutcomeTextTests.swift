@@ -21,6 +21,11 @@ struct OutcomeTextTests {
         ("Model error: no route to host", "The language model did not answer: no route to host"),
         ("Stuck: tap 'Next' was chosen again after 3 repetitions and two warnings.",
          "Jarvis got stuck: it kept choosing the same step (tap 'Next')."),
+        ("Stuck: the same 2 steps were chosen again after 5 rounds and two warnings: tap 'Add to Cart', tap 'Back'.",
+         "Jarvis got stuck: it went round in circles (tap 'Add to Cart', tap 'Back')."),
+        ("Stuck: the same steps kept leading back to the same screen.", "Jarvis got stuck: it went round in circles."),
+        ("Stuck: the same action kept being chosen on an unchanged screen.",
+         "Jarvis got stuck: it kept choosing the same step, and nothing changed."),
         ("Step 2 was cancelled: Cancelled by the owner.", "Step 2 was stopped: You stopped it."),
         ("Step 1 failed: Time budget used up..", "Step 1 did not work: Jarvis ran out of time for this task."),
         ("Step 1 failed: the skill \"x\" does not exist.", "Step 1 did not work: the skill \"x\" does not exist."),
@@ -35,10 +40,22 @@ struct OutcomeTextTests {
 
     @Test("what the model wrote stays as it is", arguments: [
         "Wi-Fi is off", "", "The owner declined the invitation, so I told Sam.", "Step by step guide opened", "Step 2 of the recipe is on screen",
-        "Cancelled by the owner of the shop.", "Done. Cancelled by the owner.",
+        "Cancelled by the owner of the shop.", "Done.", "Done with the list.",
     ])
     func untouched(summary: String) {
         #expect(OwnerText.outcome(summary) == summary)
+    }
+
+    /// A workflow's result begins with "Done. ", and stood under the title "Done". What follows
+    /// is the last step's own answer: it stays as it is, even when it reads like the core.
+    /// (Was: the whole text stays.)
+    @Test("a workflow's result does not repeat its title", arguments: [
+        ("Done. The list is on its way.", "The list is on its way."),
+        ("Done. Cancelled by the owner.", "Cancelled by the owner."),
+        ("Done. Done. Twice.", "Done. Twice."),
+    ])
+    func titleOnce(summary: String, shown: String) {
+        #expect(OwnerText.outcome(summary) == shown)
     }
 
     /// The sentences are recognised by their beginnings. If the core words one differently the

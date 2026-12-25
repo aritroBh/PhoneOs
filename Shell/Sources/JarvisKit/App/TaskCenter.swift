@@ -101,14 +101,21 @@ public final class TaskCenter {
         public let origin: TaskOrigin
         /// What began it when no touch did.
         public let unasked: UnaskedRun?
+        /// Its schedule started it, and has another check left to try it again.
+        public let hasAnotherTry: Bool
 
-        public init(runId: String, workflowId: String, name: String, origin: TaskOrigin, unasked: UnaskedRun?) {
+        public init(runId: String, workflowId: String, name: String, origin: TaskOrigin, unasked: UnaskedRun?, hasAnotherTry: Bool = false) {
             self.runId = runId
             self.workflowId = workflowId
             self.name = name
             self.origin = origin
             self.unasked = unasked
+            self.hasAnotherTry = hasAnotherTry
         }
+
+        /// Whether a start that `block` held back is tried again by itself. Then the owner is not
+        /// told of it: there may be nothing to tell.
+        public func isTriedAgain(after block: ReadinessBlock) -> Bool { hasAnotherTry && block.mayPass }
     }
 
     public enum Event: Sendable {

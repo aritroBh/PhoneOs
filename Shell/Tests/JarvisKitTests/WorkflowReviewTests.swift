@@ -674,29 +674,38 @@ struct WorkflowReviewTests {
         #expect(h.library.warnings(for: again).isEmpty, "\(h.library.warnings(for: again))")
     }
 
+    // Until ENT-1 (docs/reviews/2026-12-24/entrances.md) these workflows started by hand and were
+    // found all the same. By its name or id only one with a schedule or a key is now (what becomes
+    // of the others: `ExternalNameTests`), so they have a schedule here. What is found first has
+    // not changed.
     @Test("Shortcuts finds the workflow that is on: by key, then by name, then by id")
     func find() throws {
         let h = AppHarness("find")
         defer { h.cleanUp() }
         let note = [StepDraft(kind: .notify, text: "x")]
-        try h.library.save(WorkflowDraft(name: "Morning", enabled: false, steps: note))
-        try h.library.save(WorkflowDraft(name: "Morning", steps: note))
-        #expect(h.library.find("Morning")?.id == "morning-2")
-        #expect(h.library.find(" morning ")?.id == "morning-2", "the id of the one that is off hides the one that is on")
+        func found(_ key: String) -> Workflow? { if case .starts(let workflow) = h.library.find(key) { workflow } else { nil } }
+        var off = daily("Morning", 7, 30)
+        off.enabled = false
+        try h.library.save(off)
+        try h.library.save(daily("Morning", 7, 30))
+        #expect(found("Morning")?.id == "morning-2")
+        #expect(found(" morning ")?.id == "morning-2", "the id of the one that is off hides the one that is on")
         // Renamed: the old name is only the id now, and another workflow has it as its name.
-        var renamed = WorkflowDraft(workflow: try h.library.save(WorkflowDraft(name: "Evening", steps: note)))
+        var renamed = WorkflowDraft(workflow: try h.library.save(daily("Evening", 19, 0)))
         renamed.name = "Late evening"
         try h.library.save(renamed)
-        #expect(h.library.find("evening")?.id == "evening")
-        try h.library.save(WorkflowDraft(name: "Evening", steps: note))
-        #expect(h.library.find("evening")?.name == "Evening", "an id nobody sees comes before the name")
+        #expect(found("evening")?.id == "evening")
+        try h.library.save(daily("Evening", 19, 0))
+        #expect(found("evening")?.name == "Evening", "an id nobody sees comes before the name")
         // The key comes first.
         try h.library.save(WorkflowDraft(name: "By key", trigger: TriggerDraft(kind: .external, key: "evening"), steps: note))
-        #expect(h.library.find("Evening")?.name == "By key")
+        #expect(found("Evening")?.name == "By key")
         // Switched off counts as not there.
-        try h.library.save(WorkflowDraft(name: "Off", enabled: false, steps: note))
-        #expect(h.library.find("Off") == nil)
-        #expect(h.library.find("  ") == nil)
+        var alone = daily("Off", 9, 0)
+        alone.enabled = false
+        try h.library.save(alone)
+        #expect(h.library.find("Off") == .unknown)
+        #expect(h.library.find("  ") == .unknown)
     }
 
     @Test("a workflow edited, switched off or deleted while it runs: this run goes to its end as it began, and is in Activity")

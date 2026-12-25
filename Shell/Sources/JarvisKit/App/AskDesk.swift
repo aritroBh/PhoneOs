@@ -1,8 +1,8 @@
 import Foundation
 import JarvisCore
 
-/// Takes a request typed on Ask: the core decides what it is (`WorkflowLibrary.resolve`), this
-/// starts it, and says what became of it.
+/// Takes a request typed on Ask, or said there and confirmed with Start: the core decides what it
+/// is (`WorkflowLibrary.resolve`), this starts it, and says what became of it.
 @MainActor
 public struct AskDesk {
     /// What became of a request.
@@ -76,6 +76,38 @@ public struct AskDesk {
             if isMissing(), workflows.allSatisfy(\.runsTasks) { return .missing }
             if let refusal = center.modelRefusal, workflows.allSatisfy(runner.waitsForModel) { return .refused(refusal.description) }
             return .choose(workflows: workflows, skills: skills)
+        }
+    }
+
+    // MARK: - Said into the microphone
+
+    /// Who takes a transcript that the owner confirmed with Start.
+    public enum SpokenRoute: Sendable, Equatable {
+        /// Voice, as its own task (`startSpoken`): it says "On it." and how it went.
+        case voice
+        /// `ask`, like typed words: they are a workflow's phrase, or the owner has to choose or
+        /// to fill in a value first. Voice would wait for a task that never begins.
+        case ask
+    }
+
+    /// The owner read the words and touched Start, so they do what they do when they are typed.
+    public func route(ofConfirmed text: String) -> SpokenRoute {
+        switch try? workflows.resolve(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+        case .runWorkflow?, .askArguments?, .choose?: .ask
+        // The matcher failing must not stop the owner's task (see `ask`).
+        case .plain?, .runSkill?, nil: .voice
+        }
+    }
+
+    /// The start that voice asks for (`VoiceService.StartTask`). Confirmed with a touch, a
+    /// skill's phrase runs the skill, with everything it holds Jarvis to. What was only heard
+    /// runs as plain words: anybody in the room may have said it.
+    public func startSpoken(_ text: String, origin: TaskOrigin, request: UInt64) -> TaskCenter.Refusal? {
+        var skill: SkillContext?
+        if origin == .owner, case .runSkill(_, let context)? = try? workflows.resolve(text) { skill = context }
+        return switch center.start(text, skill: skill, origin: origin, voiceRequest: request, unasked: origin.unasked) {
+        case .success: nil
+        case .failure(let refusal): refusal
         }
     }
 

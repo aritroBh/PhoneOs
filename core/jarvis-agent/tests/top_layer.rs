@@ -651,6 +651,15 @@ fn typing_a_denied_apps_name_into_spotlight_is_refused() {
     );
 }
 
+/// Empties every text input below `n`.
+fn no_text_in_fields(n: &mut UiNode) {
+    if n.role.is_text_input() {
+        n.value = None;
+        n.label = None;
+    }
+    n.children.iter_mut().for_each(no_text_in_fields);
+}
+
 /// Return in Spotlight opens the top hit: it waits for the results to settle (one more look)
 /// and is not pressed while a denied app's row is among them (fails on the old code: no
 /// settle look, Return pressed).
@@ -664,6 +673,14 @@ fn spotlights_return_is_held_while_a_denied_app_is_among_the_results() {
         .find(|e| e.role.is_text_input())
         .unwrap()
         .index;
+    // The captured field holds "Settings" already. Before the typing it is empty (a text the
+    // field holds is not typed again), so what is under test here is the Return.
+    let mut empty = s.clone();
+    no_text_in_fields(&mut empty.root);
+    let typed = move |cmd: &RunnerCommand, _: &Screen| match cmd {
+        RunnerCommand::TypeText { .. } => Transition::Go(s.clone()),
+        _ => Transition::Stay,
+    };
     let mut c = config();
     c.known_apps.push(AppInfo::new("com.apple.Bridge", "Watch"));
     c.policy.denied_apps = vec!["com.apple.Bridge".into()];
@@ -671,7 +688,7 @@ fn spotlights_return_is_held_while_a_denied_app_is_among_the_results() {
         c,
         "search for Settings and open it",
         MemoryStore::new(),
-        Phone::still(s),
+        Phone::new(empty, typed),
         Script::model(&[
             &format!(r#"{{"action":"type","element":{field},"text":"Settings","submit":true}}"#),
             DONE,
@@ -847,20 +864,11 @@ fn a_banner_covers_the_control_under_it() {
     };
     assert!(!line(&before).contains("(covered)"), "{before}");
     assert!(line(&after).contains("(covered)"), "{after}");
-    // Nothing of the banner's text reaches the model: the covering node is listed as an
-    // unlabelled, disabled control (as the Home Screen's stubs are), and the rest is the
-    // same screen with the marker.
-    let added: Vec<&str> = after
-        .lines()
-        .filter(|l| l.contains("Button (disabled)"))
-        .collect();
-    assert_eq!(added.len(), 1, "{after}");
-    assert!(!added[0].contains('"'), "{}", added[0]);
-    assert_eq!(
-        before.lines().count() + 1,
-        after.lines().count(),
-        "{before}\n---\n{after}"
-    );
+    // Nothing of the banner reaches the model: the same screen, line for line and number for
+    // number, but for the markers. (Before, the covering node was listed as an unlabelled,
+    // disabled control, and every number after it moved by one while the banner was up.)
+    let unmarked = after.replace(" (covered)", "");
+    assert_eq!(unmarked, before.replace(" (covered)", ""));
     for (screen, sent) in [(plain, true), (covered, false)] {
         let r = run(
             config(),

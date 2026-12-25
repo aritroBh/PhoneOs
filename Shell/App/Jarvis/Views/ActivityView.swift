@@ -52,10 +52,9 @@ struct ActivityView: View {
                     .accessibilityIdentifier("activity.flows")
                 }
                 if model.history.isEmpty {
-                    Text("No tasks yet. Every task shows up here when it is over: what came of it, and how long it took.")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.textSecondary)
-                        .accessibilityIdentifier("activity.empty")
+                    EmptyCard(title: "No tasks yet",
+                              text: "Every task shows up here when it is over: what came of it, and how long it took.",
+                              identifier: "activity.empty")
                 }
                 // `ActivityList` was made when the history changed: nothing is looked up here.
                 LongList(count: model.history.count) {
@@ -185,12 +184,12 @@ private struct ActivityRow: View {
         } else {
             if let app = record.apps.first { parts.append(model.name(ofApp: app)) }
             if let skill = record.skillName { parts.append("skill \(skill)") }
-            parts.append(OwnerText.steps(record.steps))
-            if record.status == .success && record.modelCalls == 0 && record.steps > 0 { parts.append("learned") }
+            parts.append(OwnerText.steps(OwnerText.stepsTaken(record.steps, succeeded: record.status == .success, modelCalls: record.modelCalls)))
+            if record.status == .success && record.modelCalls == 0 && record.steps > 0 { parts.append("as learned") }
         }
         if let requester = record.requesterText { parts.append(requester) }
         if record.fromBackup == true { parts.append("from a backup") }
-        return parts.joined(separator: " · ")
+        return OwnerText.line(parts)
     }
 
     var body: some View {
@@ -199,7 +198,7 @@ private struct ActivityRow: View {
             if canPromote {
                 Button(action: promote) {
                     Label {
-                        Text("Save as skill")
+                        Text("Save as a skill")
                     } icon: {
                         Image.decorative(.skills, size: Theme.iconCompact)
                     }

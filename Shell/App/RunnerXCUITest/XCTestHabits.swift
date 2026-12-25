@@ -4,7 +4,8 @@ import Synchronization
 import XCTest
 
 /// Two things Apple's test framework does by itself and must not do for Jarvis: it answers
-/// alerts, and it waits for an app to be idle. Neither has a public switch.
+/// alerts, and it waits: for an app to be idle, and 30 s for the answer to a question about an
+/// element. Neither has a public switch.
 ///
 /// **Private API**, in the runner and the simulator's tests only (never in the app). Nothing is
 /// linked: every method is looked up by name, and its types are compared with those written down
@@ -39,21 +40,32 @@ enum XCTestHabits {
     // MARK: - Waiting for idle
 
     /// Whether the runner is at work. Everybody else in this process (the simulator's tests)
-    /// keeps the wait.
+    /// keeps the waits.
     private nonisolated static let off = Mutex(false)
+
+    /// So long a question about an element may take while the runner is at work (`exists`, for
+    /// one). Well under the time Jarvis waits for a look or a command.
+    static let answer = 10.0
+    private static let answerLimit = PrivateCalls.limit("_XCTXPCRequestTimeout", "_XCTSetXPCRequestTimeout")
 
     /// Runs `work` without XCTest's wait for an app to be idle. It comes before and after every
     /// event and before every question, for up to a minute: a tap with the keyboard up took 26 s
     /// with it and 1.4 s without (docs/research/iphone/what-it-means.md, 1.5), and one that
     /// waited there when Jarvis gave up still landed. The runner waits for a still screen itself
-    /// (`StillScreen`).
+    /// (`StillScreen`). A question about an element of an app that hangs ends after `answer`.
     static func withoutIdleWait<T>(_ work: () throws -> T) rethrows -> T {
         if !replaced { note("XCTest waits for apps to be idle") }
+        if answerLimit == nil { note("a question about an element can take 30 s") }
         let before = off.withLock { o -> Bool in
             defer { o = true }
             return o
         }
-        defer { off.withLock { $0 = before } }
+        let limit = before ? nil : answerLimit?.read()
+        if limit != nil { answerLimit?.set(answer) }
+        defer {
+            if let limit { answerLimit?.set(limit) }
+            off.withLock { $0 = before }
+        }
         return try work()
     }
 

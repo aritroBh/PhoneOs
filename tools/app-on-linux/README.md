@@ -9,10 +9,11 @@ tools/app-on-linux/run.sh 5000            # as many as an old build may have lef
 
 Swift 6.2 in `PATH`, `Shell/scripts/bootstrap.sh` done. The first run compiles JarvisKit in release mode (about two minutes on four processors), the next ones take half a minute.
 
-It answers two questions before a Mac is asked:
+It answers three questions before a Mac is asked:
 
 - **Does the model still compile?** Names, types and actors are checked. The views are not here.
 - **How often would SwiftUI draw each screen?** `Redraws.swift` plays the main screens: each reads the properties its view reads and counts a drawing when one of them was set. The run ends with exit code 1 when a count is above its limit in `Main.swift`: a refresh with nothing new, or remote control waiting for a device, draws nothing; a task in the background draws only that it began and ended.
+- **Does the start wait for something it could do later?** The app itself, not the playground, is started with remote control on. Its first screens can be drawn before the Keychain, another process on a phone, is asked for the first time.
 
 The times it prints (`AppModel.init`, the longest hold of the main thread) are for comparing two versions on the same computer. They have no limit and say nothing about an iPhone.
 

@@ -277,6 +277,22 @@ struct RemoteListenerRecoveryTests {
         #expect(!r.service.ensureListening())
     }
 
+    /// An event is handled a turn of the main actor after it came; the phone's listeners count
+    /// their connections from 1, each anew.
+    @Test("a connection to an earlier listener is not taken for one to the listener that took its place")
+    func earlierListener() async throws {
+        let r = RemoteHarness("remote-earlier-listener")
+        defer { r.cleanUp() }
+        r.service.setEnabled(true)
+        try await eventually("listening") { if case .listening = r.service.status { true } else { false } }
+        #expect(r.transport.connect() != nil)
+        r.service.setEnabled(false)
+        r.service.setEnabled(true)
+        let device = try await r.pairDevice("Test Mac")
+        defer { device.close() }
+        #expect(try r.probe?.connectionCount() == 1, "one device, one connection")
+    }
+
     @Test("ensureListening does nothing while remote control is off")
     func offStaysOff() async throws {
         let r = RemoteHarness("remote-listener-off")
@@ -308,7 +324,10 @@ struct RemoteListenerRecoveryTests {
 struct OwnerStateTests {
     @Test("the Control warning shows only when notifications are denied")
     func notificationWarning() {
-        #expect(NotificationAccess.denied.warning == "Notifications are off for Jarvis, so it cannot tell you when it needs an unlock.")
+        // (Before: "…, so it cannot tell you when it needs an unlock." An owner who does not lock
+        // the phone took from it that nothing was missed, and questions went unseen.)
+        #expect(NotificationAccess.denied.warning?.contains("a question") == true)
+        #expect(NotificationAccess.denied.warning?.contains("Settings > Notifications > Jarvis") == true)
         for access in [NotificationAccess.unknown, .notDetermined, .allowed] {
             #expect(access.warning == nil)
         }

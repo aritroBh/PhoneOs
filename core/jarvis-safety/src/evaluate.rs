@@ -3072,8 +3072,8 @@ fn alert_rows(
 /// The control a tap or long press names (a `tap_point`'s is resolved by the classifier and
 /// never narrowed) when it is a browser's "Forward" (ninth review, narrowing (b)): its
 /// label is only "Forward" ("Go Forward", "Forward Page") and it sits in a system bar that
-/// also holds a "Back" control. A "Forward" anywhere else (Mail's toolbar, a message's
-/// menu) stays a send phrase.
+/// also holds a "Back" control; or when it pages an edit menu ([`crate::flow::menu_pager`]).
+/// A "Forward" anywhere else (Mail's toolbar, a message's menu) stays a send phrase.
 fn browser_forward(
     action: &Action,
     screen: &CompactScreen,
@@ -3089,8 +3089,8 @@ fn browser_forward(
             .iter()
             .all(|w| matches!(w.as_str(), "forward" | "go" | "page"));
     // Probe run 134: the edit menu's own paging "Forward" (by its place in the menu) too.
-    (only_forward
-        && (crate::hit::in_bar_with_back(t, screen, tree) || crate::flow::menu_pager(t, tree)))
+    ((only_forward && crate::hit::in_bar_with_back(t, screen, tree))
+        || crate::flow::menu_pager(t, tree))
     .then_some(t.index)
 }
 

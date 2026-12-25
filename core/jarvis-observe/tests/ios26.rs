@@ -455,7 +455,9 @@ fn scroll_cues_follow_the_scroll_indicator_of_real_trees() {
     }
 }
 
-/// SpringBoard's page control ("Page 1 of 2") survives as one line under the header.
+/// SpringBoard's page control ("Page 1 of 2") survives as one line under the header. The way to
+/// the next page is worded as every other cue is, as a scroll: told to "swipe left", small
+/// models chose `scroll` with `left`, which goes back, until they were stuck.
 #[test]
 fn home_screen_keeps_its_page_indicator_as_one_line() {
     let c = compact_fixture("springboard_home");
@@ -465,7 +467,7 @@ fn home_screen_keeps_its_page_indicator_as_one_line() {
     assert!(lines.next().unwrap().starts_with("App: "));
     assert_eq!(
         lines.next().unwrap(),
-        "Page 1 of 2 (swipe left for the next page)"
+        "Page 1 of 2 (scroll right for the next page)"
     );
     assert_eq!(text.matches("Page 1 of 2").count(), 1, "{text}");
     for name in FIXTURES.iter().filter(|n| **n != "springboard_home") {
@@ -623,7 +625,8 @@ fn long_list_scrolled_bar_controls_are_tapped_at_their_centres() {
 /// controls contest) refuses nothing v2 did not; toolbar precedence adds `Passcode`.
 const KNOWN_REFUSALS: &[(&str, &str)] = &[
     (
-        "settings_root: [14] Button \"Passcode\" covered by Bar(Tool)",
+        // [14] until the search field's "Dictate" was listed before it (OBS-1).
+        "settings_root: [15] Button \"Passcode\" covered by Bar(Tool)",
         "row scrolled wholly under the floating search toolbar ({20, 918.3} 400 x 37.7 shown, toolbar {0, 870} 440 x 86)",
     ),
     (

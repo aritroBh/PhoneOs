@@ -59,7 +59,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .ready:
             "The runner answered and proved its key."
         case .neverStarted, .notRunning:
-            "\(Self.open) on your Home Screen; if it closes again because the iPhone was restarted, run install-on-iphone.sh --start on the Mac or, without one, mount the developer disk image again (docs/INSTALL.md)."
+            "\(Self.open) on your Home Screen, and enter your passcode there if the iPhone asks for it; if it closes again, Control > Setup > Start the runner has the steps, for a Mac and for any other computer."
         case .silent:
             "\(Self.open) on your Home Screen once to wake it, then come back to Jarvis."
         case .stuck:
@@ -128,6 +128,17 @@ public struct RunnerWatch: Sendable {
             return .ready
         } catch {
             return RunnerReadiness(error)
+        }
+    }
+
+    /// For a Jarvis whose tasks use the other runner: nothing to report, but its own runner may
+    /// have brought it to the front and starts it again when it does not show that it has the key
+    /// (`RunnerHost`). So it looks until it has found the runner, for as long as that waits.
+    public func showItself() async {
+        var waited = Duration.zero
+        while !Task.isCancelled, await !look().isReady, waited < RunnerHost.answerWait {
+            await sleep(Self.whileMissing)
+            waited += Self.whileMissing
         }
     }
 

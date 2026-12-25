@@ -395,9 +395,9 @@ struct ShellRandomTests {
     private nonisolated static let heard = ["turn off Wi-Fi", "stop", "yes", "delete my account", "hey Jarvis", "", "no"]
 
     /// Steps that belong together, so that runs get far enough for something to go wrong.
-    private nonisolated static func story(_ r: inout ShellDice, remote: Bool) -> [ShellStep] {
+    private nonisolated static func story(_ r: inout ShellDice, remote: Bool, kills: Bool) -> [ShellStep] {
         let yes = ShellStep.whenAsked(.yes)
-        switch r.below(remote ? 14 : 10) {
+        switch r.below(remote ? 15 : 11) {
         case 0, 1: return [.start("Turn off Wi-Fi"), yes, .breathe(r.below(20))]
         case 2: return [.start("Delete my account"), yes, yes, .breathe(r.below(20))]
         case 3: return [.start("Ask me which network"), .whenAsked(r.pick([.text("the second"), .yes])), yes, .breathe(r.below(20))]
@@ -408,8 +408,11 @@ struct ShellRandomTests {
         case 7: return [.wake("hey Jarvis turn off Wi-Fi"), .breathe(3), .hear("turn off Wi-Fi", final: true), .voiceTime(3_000), .breathe(3), yes, .voiceTime(60_000)]
         case 8: return [.start("Turn off Wi-Fi"), yes, .lock(true), .breathe(1 + r.below(15)), .lock(false), .breathe(r.below(20))]
         case 9: return [.start(r.pick(["Turn off Wi-Fi", "Delete my account"])), .whenAsked(r.chance(50) ? .yes : .no), .breathe(r.below(6)), .stop, .start("Turn off Wi-Fi"), yes]
-        case 10, 11: return [.pair, .remoteStart("Turn off Wi-Fi"), .breathe(3), .remoteAnswer(true), yes, .breathe(r.below(25)), .remoteStop]
-        case 12: return [.pair, .remoteStart("Delete my account"), .breathe(3), .remoteAnswer(true), .remoteAnswer(true), .breathe(5), .remoteDrop, .remoteReturn, .remoteAnswer(true)]
+        // The disk fails at the minute of the schedule, and Jarvis is closed right after it.
+        case 10: return [.disk(r.pick([.full, .ioError]), 1 + r.below(8)), .clock(r.pick([10, 11])), .breathe(r.below(4)), kills ? .kill : .breathe(1),
+                         .clock(r.pick([1, 3])), yes, .breathe(r.below(20)), .clock(1)]
+        case 11, 12: return [.pair, .remoteStart("Turn off Wi-Fi"), .breathe(3), .remoteAnswer(true), yes, .breathe(r.below(25)), .remoteStop]
+        case 13: return [.pair, .remoteStart("Delete my account"), .breathe(3), .remoteAnswer(true), .remoteAnswer(true), .breathe(5), .remoteDrop, .remoteReturn, .remoteAnswer(true)]
         default: return [.pair, .start("Delete my account"), .remoteAnswer(true), .remoteAnswer(true), .remoteStop, .remote(false), .remote(true), .remoteReturn]
         }
     }
@@ -442,7 +445,7 @@ struct ShellRandomTests {
     nonisolated static func steps(_ seed: UInt64) -> (steps: [ShellStep], ownerStays: Bool) {
         var r = ShellDice(seed)
         let (remote, kills) = (r.chance(35), r.chance(50))
-        var stories = (0..<(1 + r.below(4))).map { _ in story(&r, remote: remote) }
+        var stories = (0..<(1 + r.below(4))).map { _ in story(&r, remote: remote, kills: kills) }
         var steps: [ShellStep] = []
         while !stories.isEmpty {
             if r.chance(25) { steps.append(noise(&r, remote: remote, kills: kills)) }

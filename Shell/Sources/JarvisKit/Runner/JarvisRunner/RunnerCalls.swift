@@ -18,7 +18,14 @@ import JarvisCore
 /// - **When the one who asked is gone** (Stop; Jarvis was closed), his call is given up. A
 ///   command that has not begun never does, a pause ends, and a look that cannot be ended gives
 ///   its answer to the next one who looks.
+/// - **A call that hangs for longer than anything takes** gets help from outside: the runner
+///   brings another app to the front (`PhoneRunner.leaveHungApp`). Until then the owner can do
+///   the same by going to the Home Screen.
 actor RunnerCalls {
+    /// So long a call may hang before the app it waits for is left. Longer than any call that
+    /// comes back takes: Jarvis has given up on it 9 s before (`JarvisRunnerTiming`).
+    static let patience: Duration = .seconds(25)
+
     private struct Call {
         let number: UInt64
         let request: RunnerWireRequest
@@ -33,6 +40,7 @@ actor RunnerCalls {
     private let runner: any PhoneRunner
     private let readDeadline: Duration
     private let commandDeadline: Duration
+    private let patience: Duration
     private let clock: @Sendable () -> UInt64
     private var made: UInt64 = 0
     /// The call that has not come back.
@@ -40,10 +48,12 @@ actor RunnerCalls {
     /// How many requests wait for it.
     private(set) var waiting = 0
 
-    init(runner: any PhoneRunner, readDeadline: Duration, commandDeadline: Duration, clock: @escaping @Sendable () -> UInt64) {
+    init(runner: any PhoneRunner, readDeadline: Duration, commandDeadline: Duration, patience: Duration = RunnerCalls.patience,
+         clock: @escaping @Sendable () -> UInt64) {
         self.runner = runner
         self.readDeadline = readDeadline
         self.commandDeadline = commandDeadline
+        self.patience = patience
         self.clock = clock
     }
 
@@ -98,10 +108,17 @@ actor RunnerCalls {
         let number = made
         let runner = runner
         let permit = GesturePermit(untilMs: untilMs, begun: !runner.takesGesturePermit, clock: clock)
+        let help = Task { [patience] in
+            // A pause hangs on nothing.
+            if case .perform(.wait, _) = request { return }
+            try await Task.sleep(for: patience)
+            await runner.leaveHungApp()
+        }
         let task = Task {
             let reply = await GesturePermit.$current.withValue(permit) {
                 await Self.carryOut(request, on: runner, permit)
             }
+            help.cancel()
             if current?.number == number { current = nil }
             return reply
         }
