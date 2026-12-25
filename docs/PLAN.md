@@ -173,7 +173,7 @@ A phone locked with a passcode cannot be driven: Jarvis does not enter the passc
 | Looks off, idle | Jarvis shows a pure black screen (OLED pixels off) at brightness 0 (`UIScreen.brightness`; the change persists until the device locks). | Public API |
 | Really off, idle | Proximity monitoring (`UIDevice.isProximityMonitoringEnabled`): phone face down or covered → display off and touches ignored, device not locked. Applies only while Jarvis is in front. | Public API; behaviour with the runner **[U]** |
 | Dark while working | Brightness stays 0 while other apps are in front. Darker still: Accessibility → Zoom → Low Light filter or Reduce White Point on the triple-click shortcut. | Setting; whether the runner can drive with the display off by proximity **[U]** |
-| Returns to dark | After each task the runner brings Jarvis back to the front. | Runner `launch_app` |
+| Returns to dark | After each task the runner brings Jarvis back to the front. | Built, phone test pending |
 | Still listening | Wake word on the audio session (2.4), foreground in Away mode. | S4 |
 | Tells you | Notifications for decisions and results. A Live Activity shows what the system draws by itself (a running clock) and Stop; iOS refused every update an app sent while only silent sound kept it awake (67 of 67, iOS 27.2.1). | Built, phone test pending |
 
@@ -182,7 +182,7 @@ Costs, stated plainly:
 - **The phone is unlocked the whole time.** Anyone who picks it up has everything. Away mode is for home or a desk, not a pocket, bag or public place. The black screen can ask for Face ID before showing Jarvis, but a swipe home still reaches an unlocked phone; iOS offers no way to block that outside Guided Access, which would also block the runner.
 - No pocket use: with the display on (dim) and unlocked, touches register. Face down with proximity blanking avoids this only while Jarvis is in front.
 - Battery and heat: keep it on a charger; on-device inference plus charging runs warm.
-- Auto-Lock Never applies to all use of the phone until switched back; Away mode should remind the owner when it ends.
+- Auto-Lock Never applies to all use of the phone until switched back; Jarvis says so on Ask when Away mode ends.
 
 ### 3.2 Truly locked (side button pressed): what the evidence says
 

@@ -340,6 +340,23 @@ public final class JarvisCoordinator: Sendable {
         return own
     }
 
+    /// Opens Jarvis's own app, as it is, behind a run that has ended. Only from the app the run
+    /// ended in (`app`; `nil`: not known): in any other the owner has gone on by themselves. Not
+    /// on a locked phone. Returns whether Jarvis was opened; `false` when it was in front already.
+    ///
+    /// `willOpen`: called right before.
+    func comeForward(from app: String?, settings: JarvisSettings, willOpen: @MainActor () -> Void) async -> Bool {
+        let runner: (any PhoneRunner)? = switch selection {
+        case .demo: demoRunner?(demoDelay, demoLockedPolls)
+        case .live: settings.runnerKind == .jarvis ? jarvisRunner?() : nil
+        }
+        guard let runner, runner.opensAppsAsTheyAre, let own = ownPage(settings), (try? await runner.lockState()) == .unlocked,
+              let front = try? await runner.frontBundleId(), front != own, app == nil || front == app, !Task.isCancelled
+        else { return false }
+        await willOpen()
+        return (try? await runner.perform(.launchApp(bundleId: own)))?.ok == true
+    }
+
     private func noteMemory(_ status: MemorySaveStatus) {
         unsavedMemory.withLock { problem in
             switch status {
@@ -460,18 +477,19 @@ public final class JarvisCoordinator: Sendable {
         // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
         // while Jarvis is behind another app.
         let tools = toolHost(settings.connections, runner: runner)
+        let rules = settings.forTask(of: origin)
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
                 capabilities: model.capabilities,
-                tools: await tools.toolSpecs(),
+                tools: await tools.toolSpecs().map { $0.offered(toTaskOf: origin) },
                 knownApps: knownApps,
                 // [app catalog] apps `open_app` can name; never listed in a prompt.
                 catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
                 skill: skill,
                 adjustPolicy: { [maxLockedWaitOverrideMs] policy in
-                    settings.apply(to: &policy)
+                    rules.apply(to: &policy)
                     // The app's UI tests: a lock that never clears must end the run in seconds.
                     if let maxLockedWaitOverrideMs { policy.maxLockedWaitMs = maxLockedWaitOverrideMs }
                 }
