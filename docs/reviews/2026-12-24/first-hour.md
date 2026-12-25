@@ -14,7 +14,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 | HOUR-8 | low | The report the owner is asked to send says that the runner was not built, right after the script built and installed it | fixed in `d4c74fb`, with a test since |
 | HOUR-9 | medium | In the newest app an owner who refused the local network can start no task with his model server, and Setup shows the line Local network as ready | fixed in `13e319ef` |
 | HOUR-10 | low | A paused model download also stays paused for good after "Wait for Wi-Fi" | fixed in `0a8a0b53` (the same as LLM-5) |
-| HOUR-11 | low | After a refused local network both screens of Remote control name the wrong cause | in progress: remote control |
+| HOUR-11 | low | After a refused local network both screens of Remote control name the wrong cause | fixed in efca093e |
 | HOUR-12 | low | The commands on the app's new Setup pages do not run where the new guide leaves the owner | fixed in `5cd25bf` |
 
 ## HOUR-1. iOS asks an owner who uses a model server for the local network with a text that says it is only for Remote control, and after a no Jarvis reports "this phone has no network"
