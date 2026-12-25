@@ -96,7 +96,7 @@ App: Settings (com.apple.Preferences)
 [12] Button "Applications, 2" @ 40,609 360x20
 [13] Button "Capacity, 343.07 GB" @ 40,662 360x20
 [14] Button "Available, 97.08 GB" @ 40,715 360x20
-[15] StaticText "Certificate Trust Settings" @ 40,838 190x20
+[15] Cell "Certificate Trust Settings" @ 20,822 400x53
 [16] Button "chevron" (disabled) @ 390,841 10x14
 
 == settings_general

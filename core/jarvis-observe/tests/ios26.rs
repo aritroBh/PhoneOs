@@ -348,10 +348,8 @@ fn settings_rows_keep_their_labels_and_values() {
     let a = compact_fixture("settings_about");
     assert_eq!(by_label(&a, "iOS Version, 26.5").role, Role::Button);
     assert_eq!(by_label(&a, "Capacity, 343.07 GB").role, Role::Button);
-    assert_eq!(
-        by_label(&a, "Certificate Trust Settings").role,
-        Role::StaticText
-    );
+    // The one row there that is no button itself (a text until REAL-1).
+    assert_eq!(by_label(&a, "Certificate Trust Settings").role, Role::Cell);
 }
 
 #[test]

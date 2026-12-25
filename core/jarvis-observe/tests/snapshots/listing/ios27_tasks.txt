@@ -91,32 +91,30 @@ App: Contacts (com.apple.MobileAddressBook)
 [2] StaticText "Contacts" @ 184,74 72x21
 [3] Cell "a" @ 0,116 440x36
 [4] Other "Section index" @ 425,116 15x754
-[5] Button "Contact photo for John Appleseed" @ 16,168 45x45
-[6] StaticText "John Appleseed" @ 77,181 121x19
+[5] Cell "John Appleseed" @ 0,152 424x77
+[6] Button "Contact photo for John Appleseed" @ 16,168 45x45
 [7] Cell "b" @ 0,229 440x36
-[8] Button "Contact photo for Kate Bell" @ 16,282 45x45
-[9] StaticText "Kate Bell" @ 77,284 65x19
-[10] StaticText "Creative Consulting" @ 77,305 142x19
+[8] Cell "Kate Bell, Creative Consulting" @ 0,266 424x77
+[9] Button "Contact photo for Kate Bell" @ 16,282 45x45
+[10] Cell "Rolf Brandt" @ 0,343 424x77
 [11] Button "Contact photo for Rolf Brandt" @ 16,359 45x45
-[12] StaticText "Rolf Brandt" @ 77,372 84x19
-[13] Cell "h" @ 0,420 440x36
+[12] Cell "h" @ 0,420 440x36
+[13] Cell "Anna Haro" @ 0,456 424x77
 [14] Button "Contact photo for Anna Haro" @ 16,472 45x45
-[15] StaticText "Anna Haro" @ 77,485 78x19
+[15] Cell "Daniel Higgins Jr." @ 0,533 424x77
 [16] Button "Contact photo for Daniel Higgins Jr." @ 16,549 45x45
-[17] StaticText "Daniel Higgins Jr." @ 77,562 129x19
-[18] Cell "l" @ 0,610 440x36
+[17] Cell "l" @ 0,610 440x36
+[18] Cell "Tove Lindqvist" @ 0,646 424x77
 [19] Button "Contact photo for Tove Lindqvist" @ 16,662 45x45
-[20] StaticText "Tove Lindqvist" @ 77,675 108x19
-[21] Cell "t" @ 0,723 440x36
+[20] Cell "t" @ 0,723 440x36
+[21] Cell "David Taylor" @ 0,760 424x77
 [22] Button "Contact photo for David Taylor" @ 16,776 45x45
-[23] StaticText "David Taylor" @ 77,789 91x19
-[24] Cell "z" @ 0,837 440x36 tap 220,843
+[23] Cell "z" @ 0,837 440x36 tap 220,843
+[24] Cell "Hank M. Zakroff, Financial Services Inc." (under the toolbar: scroll) @ 0,873 424x77 refused: the toolbar
 [25] Button "Contact photo for Hank M. Zakroff" (under the toolbar: scroll) @ 16,889 45x45 refused: the toolbar
 [26] SearchField "Search" @ 28,890 324x28
-[27] StaticText "Hank M. Zakroff" @ 77,892 120x19 no point
-[28] Button "Dictate" @ 320,893 17x22
-[29] Button "Add" @ 369,885 38x38
-[30] StaticText "Financial Services Inc." @ 77,912 160x19 no point
+[27] Button "Dictate" @ 320,893 17x22
+[28] Button "Add" @ 369,885 38x38
 
 == reminders-welcome
 App: Reminders (com.apple.reminders)
@@ -325,30 +323,28 @@ App: Settings (com.apple.Preferences)
 [1] Button "General" (back) @ 20,62 44x44
 [2] StaticText "Language & Region" @ 143,74 154x21
 [3] Other "Preferred Languages" @ 20,116 400x55
-[4] Button "Reorder English" @ 373,171 27x62
-[5] StaticText "English" @ 40,180 325x20
-[6] StaticText "iPhone Language" @ 40,204 119x18
-[7] Button "Add Language…" @ 40,250 124x20
-[8] Other "Apps and websites will use the first language in this list that they support." @ 20,286 400x46
-[9] Button "Region, United States" @ 40,366 342x20
-[10] Button "chevron" (disabled) @ 390,369 10x14
-[11] Button "Calendar, Gregorian" @ 40,419 342x20
-[12] Button "chevron" (disabled) @ 390,422 10x14
-[13] Button "Temperature, °F" @ 40,472 342x20
-[14] Button "chevron" (disabled) @ 390,475 10x14
-[15] Button "Measurement System, US" @ 40,525 342x20
-[16] Button "chevron" (disabled) @ 390,528 10x14
-[17] Button "First Day of Week, Sunday" @ 40,578 342x20
-[18] Button "chevron" (disabled) @ 390,581 10x14
-[19] Button "Date Format, 8/19/26" @ 40,631 342x20
-[20] Button "chevron" (disabled) @ 390,634 10x14
-[21] StaticText "Number Format, 1, 234, 567.89" @ 20,668 400x53 tap 220,677
-[22] Button "Number Format, 1,234,567.89" @ 40,684 342x20
-[23] Button "chevron" (disabled) @ 390,687 10x14
-[24] StaticText "Region Format Example" @ 130,756 180x20
-[25] StaticText "9:41 AM" @ 190,786 60x20
-[26] StaticText "Wednesday, August 19, 2026" @ 109,808 221x20
-[27] StaticText "$12,345.67 4,567.89" @ 136,831 169x20
+[4] Cell "English" value="iPhone Language" @ 20,171 400x62
+[5] Button "Reorder English" @ 373,171 27x62
+[6] Button "Add Language…" @ 40,250 124x20
+[7] Other "Apps and websites will use the first language in this list that they support." @ 20,286 400x46
+[8] Button "Region, United States" @ 40,366 342x20
+[9] Button "chevron" (disabled) @ 390,369 10x14
+[10] Button "Calendar, Gregorian" @ 40,419 342x20
+[11] Button "chevron" (disabled) @ 390,422 10x14
+[12] Button "Temperature, °F" @ 40,472 342x20
+[13] Button "chevron" (disabled) @ 390,475 10x14
+[14] Button "Measurement System, US" @ 40,525 342x20
+[15] Button "chevron" (disabled) @ 390,528 10x14
+[16] Button "First Day of Week, Sunday" @ 40,578 342x20
+[17] Button "chevron" (disabled) @ 390,581 10x14
+[18] Button "Date Format, 8/19/26" @ 40,631 342x20
+[19] Button "chevron" (disabled) @ 390,634 10x14
+[20] Button "Number Format, 1,234,567.89" @ 40,684 342x20
+[21] Button "chevron" (disabled) @ 390,687 10x14
+[22] StaticText "Region Format Example" @ 130,756 180x20
+[23] StaticText "9:41 AM" @ 190,786 60x20
+[24] StaticText "Wednesday, August 19, 2026" @ 109,808 221x20
+[25] StaticText "$12,345.67 4,567.89" @ 136,831 169x20
 
 == settings-optimizing-row
 App: Settings (com.apple.Preferences)

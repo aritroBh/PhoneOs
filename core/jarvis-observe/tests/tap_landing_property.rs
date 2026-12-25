@@ -175,16 +175,28 @@ fn row(r: &mut Rng, k: usize, y: f64) -> UiNode {
             UiNode::new(inner_role, sf).with_children(items)
         }
         0 | 1 => control(r, Role::Button, f, k),
-        2 => UiNode::new(Role::Cell, f).with_children(vec![
-            text(
-                &format!("Row {k}"),
-                Rect::new(x + 16.0, y + 8.0, 200.0, 20.0),
-            ),
-            text(
-                &format!("${k}.00"),
-                Rect::new(x + 16.0, y + 30.0, 80.0, 20.0),
-            ),
-        ]),
+        2 => {
+            let mut kids = vec![
+                text(
+                    &format!("Row {k}"),
+                    Rect::new(x + 16.0, y + 8.0, 200.0, 20.0),
+                ),
+                text(
+                    &format!("${k}.00"),
+                    Rect::new(x + 16.0, y + 30.0, 80.0, 20.0),
+                ),
+            ];
+            let mut cell = UiNode::new(Role::Cell, f);
+            if r.chance(60) {
+                // A row with words of its own and a button in it (Contacts' photo), anywhere
+                // in it and of any size: the row is listed too (REAL-1).
+                cell = cell.with_label(format!("Row {k}, ${k}.00"));
+                let (bw, bh) = (r.f(20.0, w), r.f(20.0, h));
+                let at = Rect::new(x + r.f(0.0, w - bw), y + r.f(0.0, h - bh), bw, bh);
+                kids.push(control(r, Role::Button, at, k + 3000));
+            }
+            cell.with_children(kids)
+        }
         3 => {
             // A card holding its texts and a nested control (a trash button, a "Buy"
             // button, or an inner control covering nearly all of it).
@@ -1020,6 +1032,10 @@ struct Tally {
     gap_screens: usize,
     /// Controls of a page under the point of a control that floats over it (OBS-6).
     floats: usize,
+    /// Rows with a button in them, listed and tapped beside it (REAL-1), and those of them
+    /// whose centre is the button's.
+    rows: usize,
+    rows_beside: usize,
     /// Controls their scroll view does not show (OBS-7), and those it shows a part of.
     out_of_view: usize,
     cut: usize,
@@ -1058,6 +1074,11 @@ fn check(seed: u64, tally: &mut Tally) {
             Ok(p) => {
                 tally.points += 1;
                 tally.cut += usize::from(part_shown(&w, t) != clip(w.flat[t].node.frame));
+                let button = |i: &usize| w.flat[*i].node.role == Role::Button;
+                if e.role == Role::Cell && (t + 1..w.flat[t].end).any(|i| button(&i)) {
+                    tally.rows += 1;
+                    tally.rows_beside += usize::from(p != e.frame.center());
+                }
                 if let Some((bi, _, _)) = w
                     .bars
                     .iter()
@@ -1134,7 +1155,8 @@ fn every_tap_point_lands_on_its_control_alone() {
          bar, {} of them iOS 27's floating ones; {} moved up, clear of such a bar), {} refused; \
          the known gap (an overlay's page-sized scroller under a bar) let {} nodes through on \
          {} screens; {} controls of a page lay under a point of what floats over it; {} \
-         controls were out of view, {} cut at the edge of their list",
+         controls were out of view, {} cut at the edge of their list; {} rows with a button \
+         were tapped beside it, {} of them not in the middle",
         tally.other_sizes,
         tally.controls,
         tally.points,
@@ -1146,12 +1168,15 @@ fn every_tap_point_lands_on_its_control_alone() {
         tally.gap_screens,
         tally.floats,
         tally.out_of_view,
-        tally.cut
+        tally.cut,
+        tally.rows,
+        tally.rows_beside
     );
     assert!(tally.points > tally.refused && tally.in_bars > 0 && tally.refused > 0);
     assert!(tally.other_sizes > 0 && tally.known_gap > 0 && tally.in_floating > 0);
     assert!(tally.kept_clear > 0 && tally.floats > 0);
     assert!(tally.out_of_view > 0 && tally.cut > 0);
+    assert!(tally.rows > tally.rows_beside && tally.rows_beside > 0);
 }
 
 /// The converse: where nothing overlaps (a grid of controls, no bars, no keyboard, no

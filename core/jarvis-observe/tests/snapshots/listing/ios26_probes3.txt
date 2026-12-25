@@ -978,22 +978,22 @@ App: Jarvis (dev.jarvis.app)
 [5] Button "Close" @ 357,154 24x22
 [6] StaticText "Your contacts are shown here, but “Jarvis” can only access the contacts you select." @ 90,183 291x36
 [7] Cell "a" @ 0,231 440x38
-[8] Button "Contact photo for John Appleseed" @ 22,279 40x40
-[9] StaticText "John Appleseed" @ 72,289 127x20
+[8] Cell "John Appleseed" @ 2,269 418x60
+[9] Button "Contact photo for John Appleseed" @ 22,279 40x40
 [10] Cell "b" @ 0,329 440x38
-[11] Button "Contact photo for Kate Bell" @ 22,377 40x40
-[12] StaticText "Kate Bell" @ 72,387 68x20
+[11] Cell "Kate Bell" @ 2,367 418x60
+[12] Button "Contact photo for Kate Bell" @ 22,377 40x40
 [13] Cell "h" @ 0,427 440x38
-[14] Button "Contact photo for Anna Haro" @ 22,475 40x40
-[15] StaticText "Anna Haro" @ 72,485 82x20
-[16] Button "Contact photo for Daniel Higgins Jr." @ 22,535 40x40
-[17] StaticText "Daniel Higgins Jr." @ 72,545 135x20
+[14] Cell "Anna Haro" @ 2,465 418x60
+[15] Button "Contact photo for Anna Haro" @ 22,475 40x40
+[16] Cell "Daniel Higgins Jr." @ 2,525 418x60
+[17] Button "Contact photo for Daniel Higgins Jr." @ 22,535 40x40
 [18] Cell "t" @ 0,585 440x38
-[19] Button "Contact photo for David Taylor" @ 22,633 40x40
-[20] StaticText "David Taylor" @ 72,643 96x20
+[19] Cell "David Taylor" @ 2,623 418x60
+[20] Button "Contact photo for David Taylor" @ 22,633 40x40
 [21] Cell "z" @ 0,683 440x38
-[22] Button "Contact photo for Hank M. Zakroff" @ 22,731 40x40
-[23] StaticText "Hank M. Zakroff" @ 72,741 126x20
+[22] Cell "Hank M. Zakroff" @ 2,721 418x60
+[23] Button "Contact photo for Hank M. Zakroff" @ 22,731 40x40
 [24] SearchField "Search" @ 33,885 374x38
 
 == p2-pickers-08-contact-picker-runner-tree
@@ -1462,28 +1462,28 @@ App: Contacts (com.apple.MobileAddressBook)
 [2] Button "birthday" @ 80,11 76x53
 [3] Image "Forward" @ 145,31 11x14 no point
 [4] TextField "birthday" value="June 22, 1980" @ 181,27 219x22
-[5] Button "close" @ 24,66 36x36 tap 42,78
-[6] Button "Insert add birthday" (under the navigation bar: scroll) @ 39,76 26x26 refused: the navigation bar
-[7] StaticText "add birthday" @ 80,79 320x21 no point
+[5] Cell "add birthday" (under the navigation bar: scroll) @ 20,64 400x51 refused: the navigation bar
+[6] Button "close" @ 24,66 36x36 tap 42,78
+[7] Button "Insert add birthday" (under the navigation bar: scroll) @ 39,76 26x26 refused: the navigation bar
 [8] Button "Done" (disabled) @ 380,66 36x36 tap 398,78
-[9] Button "Insert add date" @ 39,143 26x26
-[10] StaticText "add date" @ 80,147 320x21
-[11] Button "Insert add related name" @ 39,211 26x26
-[12] StaticText "add related name" @ 80,214 320x21
-[13] Button "Insert add social profile" @ 39,278 26x26
-[14] StaticText "add social profile" @ 80,281 320x21
-[15] Button "Insert add instant message" @ 39,345 26x26
-[16] StaticText "add instant message" @ 80,349 320x21
+[9] Cell "add date" @ 20,132 400x51
+[10] Button "Insert add date" @ 39,143 26x26
+[11] Cell "add related name" @ 20,199 400x51
+[12] Button "Insert add related name" @ 39,211 26x26
+[13] Cell "add social profile" @ 20,266 400x51
+[14] Button "Insert add social profile" @ 39,278 26x26
+[15] Cell "add instant message" @ 20,334 400x51
+[16] Button "Insert add instant message" @ 39,345 26x26
 [17] TextView "Notes" value="College roommate" @ 40,440 360x22
-[18] Button "Insert add verification code" @ 39,535 26x26
-[19] StaticText "add verification code" @ 80,538 320x21
+[18] Cell "add verification code" @ 20,523 400x51
+[19] Button "Insert add verification code" @ 39,535 26x26
 [20] Cell "add field" @ 20,591 400x51
 [21] StaticText "Linked Contacts" @ 0,642 440x59 no point
 [22] Other "Linked Contacts" @ 20,642 400x59
-[23] Button "Insert link contacts…" @ 39,713 26x26
-[24] StaticText "link contacts…" @ 80,716 320x21
-[25] Button "Insert add to list" @ 39,780 26x26
-[26] StaticText "add to list" @ 80,783 320x21
+[23] Cell "link contacts…" @ 20,701 400x51
+[24] Button "Insert link contacts…" @ 39,713 26x26
+[25] Cell "add to list" @ 20,768 400x51
+[26] Button "Insert add to list" @ 39,780 26x26
 [27] Cell "Delete Contact" @ 20,836 400x51
 
 == p6a-safari-page-01-page-tree

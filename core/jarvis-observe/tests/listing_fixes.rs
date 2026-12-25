@@ -1634,3 +1634,187 @@ fn a_point_on_what_floats_over_a_row_is_not_the_rows() {
     );
     assert_eq!(at(&before, 220.0, 610.0), Err("refused"));
 }
+
+// ---- REAL-1: a row that holds a button (docs/reviews/2026-12-24/real-tasks.md) --------------
+
+/// The listed control that a touch at `p` lands on.
+fn lands_on(v: &CompactView, p: Point) -> Option<String> {
+    let found = control_at(p, &v.screen, Some(&tree_of(v)));
+    found.ok().flatten().map(|e| e.label.clone())
+}
+
+/// Contacts' list, some seconds apart: in the second each row holds a button with the photo.
+/// The rows stay, each with its button after it, and nothing they say is said twice. A tap on
+/// a row is on the row, one on the photo on the photo.
+#[test]
+fn real1_a_row_stays_a_row_when_its_photo_has_loaded() {
+    let rows = |c: &CompactView| -> Vec<String> {
+        let cells = c.screen.elements.iter().filter(|e| e.role == Role::Cell);
+        cells.map(|e| e.label.to_lowercase()).collect()
+    };
+    let bare = compact_view(&capture("ios27_tasks/contacts-list-at-first"));
+    let v = compact_view(&capture("ios27_tasks/contacts-list"));
+    let shown = compact_text(&v.screen);
+    assert_eq!(rows(&v), rows(&bare), "{shown}");
+    assert!(rows(&v).contains(&"kate bell, creative consulting".to_owned()));
+    let picker = compact_view(&capture("ios26_probes3/p2-pickers-05-contact-picker-tree"));
+    for (v, people) in [(&v, 8), (&picker, 6)] {
+        let c = &v.screen;
+        let photos: Vec<&Element> = (c.elements.iter())
+            .filter(|e| e.label.starts_with("Contact photo for "))
+            .collect();
+        assert_eq!(photos.len(), people);
+        for photo in photos {
+            let row = c.get(photo.index - 1).unwrap();
+            let name = photo.label.strip_prefix("Contact photo for ").unwrap();
+            assert_eq!(row.role, Role::Cell, "{}", compact_text(c));
+            assert!(row.label.starts_with(name), "{row:?} {photo:?}");
+            let said = |e: &&Element| e.role == Role::StaticText && row.label.contains(&e.label);
+            assert_eq!(c.elements.iter().find(said), None);
+            let Ok(at) = tap_spot(row, c, Some(&tree_of(v)), None) else {
+                assert_eq!(name, "Hank M. Zakroff", "under the toolbar");
+                continue;
+            };
+            assert!(!photo.frame.contains(at));
+            assert_eq!(lands_on(v, at).as_ref(), Some(&row.label));
+            let there = photo.frame.center();
+            assert_eq!(lands_on(v, there).as_ref(), Some(&photo.label));
+        }
+    }
+}
+
+/// Settings' rows are a cell around a button that says the same: one line, the button. A row
+/// around another button is listed, with its own state.
+#[test]
+fn real1_a_button_that_is_the_row_is_listed_alone() {
+    let s = capture("ios27_tasks/settings-language-region");
+    let all = listed(&s);
+    let lines = |words: &str| -> Vec<&String> {
+        let says = |l: &&String| l.contains(words);
+        all.iter().filter(says).collect()
+    };
+    assert_eq!(lines("Region, "), ["Button Region, United States"]);
+    // The cell writes it "1, 234, 567.89".
+    assert_eq!(
+        lines("Number Format"),
+        ["Button Number Format, 1,234,567.89"]
+    );
+    assert_eq!(
+        lines("English"),
+        ["Cell English = iPhone Language", "Button Reorder English"]
+    );
+    assert_eq!(lines("iPhone Language").len(), 1, "{all:#?}");
+}
+
+/// Which rows with a control stay rows, and what is listed of them.
+#[test]
+fn real1_what_is_listed_of_a_row_with_a_control() {
+    let order = "Order 1042, delivered";
+    const ROW: &str = "Cell Order 1042, delivered";
+    let says = |words: &str, inside: Vec<UiNode>| {
+        let mut n = row(100.0, inside);
+        n.label = Some(words.to_owned());
+        listed(&app_screen(vec![n]))
+    };
+    let texts = || {
+        vec![
+            label("Order 1042", 16.0, 110.0),
+            label("delivered", 16.0, 140.0),
+        ]
+    };
+    let with = |more: UiNode| {
+        let mut all = texts();
+        all.push(more);
+        all
+    };
+    let end = r(320.0, 118.0, 44.0, 44.0);
+    let again = || node(Role::Button, "Buy again", end);
+    // The row, then the button under its own name. What is written in the row and what it
+    // does not say itself stays: here a price, which the gate reads.
+    assert_eq!(says(order, with(again())), [ROW, "Button Buy again"]);
+    let mut priced = with(again());
+    priced.push(label("$49.99", 200.0, 110.0));
+    assert_eq!(
+        says(order, priced),
+        [ROW, "StaticText $49.99", "Button Buy again"]
+    );
+    // So does the state of something that the row names.
+    let mut state = group("delivered", r(16.0, 140.0, 80.0, 20.0), Vec::new());
+    state.value = Some("yesterday".into());
+    assert_eq!(
+        says("Order 1042, delivered", vec![state, again()]),
+        [ROW, "Button Buy again", "Other delivered = yesterday"]
+    );
+    // A button without a name does not take the row's: a tap on "Order 1042" was one on it.
+    assert_eq!(
+        says(order, with(UiNode::new(Role::Button, end))),
+        [ROW, "Button "]
+    );
+    // One that is drawn nowhere (iOS keeps some at no size) is none of the row's.
+    let nowhere = node(Role::Button, order, r(0.0, 0.0, 0.0, 0.0)).visible(false);
+    assert_eq!(says(order, with(nowhere)), [ROW]);
+
+    // The control is the row where it says the same, by its label or by what is in it, and
+    // where it lies over all of the row: no point of the row is another one.
+    let inside = |b: UiNode| b.with_children(texts());
+    for button in [
+        node(Role::Button, order, r(16.0, 110.0, 300.0, 60.0)),
+        inside(UiNode::new(Role::Button, r(16.0, 110.0, 300.0, 60.0))),
+        node(Role::Button, "Order 1042 / Delivered", end),
+    ] {
+        assert_eq!(says(order, vec![button]).len(), 1);
+    }
+    let over = node(Role::Button, "Track it", r(0.0, 100.0, 393.0, 78.0));
+    assert_eq!(
+        says(order, vec![over]),
+        ["StaticText Order 1042, delivered", "Button Track it"]
+    );
+    // And where it shows a state or takes a text: the row's words are its name.
+    let mut switch = UiNode::new(Role::Switch, end);
+    switch.value = Some("1".into());
+    assert_eq!(says("Roaming", vec![switch]), ["Switch Roaming = 1"]);
+    let field = UiNode::new(Role::TextField, r(120.0, 118.0, 240.0, 44.0));
+    assert_eq!(says("Name", vec![field]), ["TextField Name"]);
+    // A row of rows is none: each is listed.
+    let card = |t: &str, x: f64| node(Role::Cell, t, r(x, 105.0, 90.0, 70.0));
+    let icon = |x: f64| node(Role::Button, "Open", r(x + 20.0, 110.0, 40.0, 40.0));
+    let cards = vec![
+        card("News", 10.0).with_children(vec![icon(10.0)]),
+        card("Maps", 110.0).with_children(vec![icon(110.0)]),
+    ];
+    assert_eq!(
+        says("News, Maps", cards),
+        ["Cell News", "Button Open", "Cell Maps", "Button Open"]
+    );
+    // Without a label a row is its texts and its button, as before.
+    assert_eq!(
+        listed(&app_screen(vec![row(100.0, with(again()))])),
+        [
+            "StaticText Order 1042",
+            "Button Buy again",
+            "StaticText delivered"
+        ]
+    );
+}
+
+/// In a list of reminders each row starts with the same button: the row names it.
+#[test]
+fn real1_a_row_names_its_button() {
+    let reminder = |words: &str, y: f64| {
+        let done = button("Mark as completed", 10.0, y + 18.0, 44.0, 44.0);
+        let mut n = row(y, vec![done, label(words, 70.0, y + 30.0)]);
+        n.label = Some(words.to_owned());
+        n
+    };
+    let c = compact(&app_screen(vec![
+        reminder("Pay rent", 100.0),
+        reminder("Call Anna", 180.0),
+    ]));
+    let line = render(&c, 1000);
+    assert!(
+        line.contains("Button \"Mark as completed\" for \"Pay rent\""),
+        "{line}"
+    );
+    assert!(line.contains("for \"Call Anna\""), "{line}");
+    assert_eq!(c.elements.len(), 4, "{line}");
+}
