@@ -93,11 +93,12 @@ final class AppleModelGate: Sendable {
     }
 }
 
-/// Another model to go on with, offered when a task ended because Apple's gave no reply. Nothing
+/// Another model to go on with, offered on the result of a task: when it ended because Apple's gave
+/// no reply, or became slow because this phone was short of memory for the one it ran on. Nothing
 /// takes over by itself: the owner chooses, and starts the task again.
 public struct ModelOffer: Sendable, Equatable {
     /// Above the button.
     public let text: String
-    /// The button, which leads to the model screen.
-    public let button: String
+    /// The button, which leads to the model screen; nil when there is no other model to offer.
+    public let button: String?
 }

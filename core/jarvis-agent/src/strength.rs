@@ -363,12 +363,7 @@ fn small_words_do_not_rank_a_tool() {
 /// A screen without elements offers no element: the grammar has no empty rule for one.
 #[test]
 fn an_empty_screen_offers_no_element() {
-    let rules = |elements: u32| {
-        action_gbnf_for(&Offer {
-            elements: Numbers::up_to(elements),
-            ..Offer::any()
-        })
-    };
+    let rules = |elements: u32| action_gbnf_for(&Offer::on(Numbers::up_to(elements)));
     assert!(!rules(0).contains("element ::="));
     assert!(rules(1).contains("element ::="));
 }
