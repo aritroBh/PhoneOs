@@ -24,7 +24,7 @@ use jarvis_memory::Look;
 use jarvis_proto::{Action, Element, RiskCategory, Role, Screen, UiNode};
 use jarvis_safety::{is_launcher, lies_over_the_page, FlowContext, ScreenSource};
 
-use super::{Prepared, Session};
+use super::{planned_point, Prepared, Session};
 use crate::state::{ApprovalLook, Pending, Stage};
 
 /// Rows above and below a control that say what it is about: as many as have to be the same
@@ -41,7 +41,10 @@ impl Session {
     ///   about nothing else. A question about what the step does (sending, paying, deleting,
     ///   a setting, a password, anything unclear) never comes here, nor does a Return, which
     ///   sends what is in its field, nor a step of a sign-in;
-    /// - the step names a control, and the same one is there ([`Self::same_control_now`]);
+    /// - it is another screen. On the very one that was asked on
+    ///   ([`Self::recheck_approved`]) something else stands against the step, and still does;
+    /// - the step names a control, and the same one is there ([`Self::same_control_now`]), and
+    ///   what is sent starts on it (a swipe of a small text can start beside it);
     /// - no alert, sheet, popover or menu is up, then or now: with one the tree holds two
     ///   layers, and it does not say which of them a row belongs to;
     /// - it is not on the Home Screen or in Spotlight, where a press launches what it hits
@@ -63,6 +66,7 @@ impl Session {
         let bare =
             |tree: &Option<Arc<Screen>>| tree.as_ref().is_some_and(|t| !lies_over_the_page(t));
         if about_the_step
+            || self.as_asked(asked)
             || asked.stage == Stage::Return
             || asked.secret.is_some()
             || !self.sign_ins.is_empty()
@@ -81,6 +85,7 @@ impl Session {
         let mut action = asked.action.clone();
         let target = action.element_mut()?;
         *target = self.same_control_now(asked, *target)?;
+        let control = self.current.screen.get(*target)?.frame;
         let mut prepared = self.prepare(&action, asked.source).ok()?;
         let step = match &mut prepared {
             Prepared::Execute(step) => step,
@@ -89,7 +94,8 @@ impl Session {
         };
         // The model knows the row by the number it chose it by.
         step.described.clone_from(&asked.described);
-        (step.places == asked.places).then_some((action, prepared))
+        let starts_on_it = planned_point(&step.exec).is_some_and(|p| control.contains(p));
+        (step.places == asked.places && starts_on_it).then_some((action, prepared))
     }
 
     /// The number on the screen in front of the control that was `index` when `asked` was

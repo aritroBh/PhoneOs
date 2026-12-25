@@ -656,6 +656,44 @@ fn a_step_whose_page_or_control_is_another_one_is_not_done() {
     }
 }
 
+/// A yes is for the control: a gesture that starts beside it is not sent, on the screen that
+/// was asked on as before, nor on one on which a row came in.
+#[test]
+fn a_swipe_that_starts_beside_its_control_is_not_done() {
+    let list = |first: &[&str]| {
+        let mut r = rows(first);
+        let top = 120.0 + 60.0 * first.len() as f64;
+        for (i, name) in ["Welcome", "Monday", "All", "Orders", "Help"]
+            .iter()
+            .enumerate()
+        {
+            let y = top + 60.0 * i as f64;
+            let words = text(name, rect(16.0, y + 20.0, 60.0, 10.0));
+            r.push(UiNode::new(Role::Cell, rect(16.0, y, 361.0, 50.0)).with_children(vec![words]));
+        }
+        page("Shop", r)
+    };
+    let asked = list(&[]);
+    let row = the_one(&asked, &Role::Cell, "Orders");
+    for (kind, goes) in [("swipe", false), ("tap", true)] {
+        let more = if goes { "" } else { r#","direction":"up""# };
+        let reply = format!(r#"{{"action":"{kind}","element":{}{more}}}"#, row.index);
+        for then in [&asked, &list(&["New"])] {
+            let mut p = Phone1::new(first_use_config(), "Do it");
+            p.yes(&asked, &reply);
+            let effect = p.looks(then);
+            let there = the_one(then, &Role::Cell, "Orders").frame;
+            match &effect {
+                Effect::Act(RunnerCommand::Swipe { from, .. }) => {
+                    assert!(there.contains(*from), "{from:?} is not on {there:?}");
+                }
+                Effect::Act(cmd) => assert!(there.contains(point_of(cmd).unwrap())),
+                other => assert!(!goes, "{other:?}"),
+            }
+        }
+    }
+}
+
 /// The yes is used for what it was about; the step is decided again on the screen in front.
 #[test]
 fn a_step_that_would_be_asked_about_on_the_new_screen_is_not_done() {
