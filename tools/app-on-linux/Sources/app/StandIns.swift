@@ -32,7 +32,7 @@ struct SecureRandomSource: RandomSource {
     func bytes(count: Int) throws -> Data { try GeneratorRandomSource().bytes(count: count) }
 }
 
-struct UserNotificationWorkflowNotifier: WorkflowNotifier { func post(_ text: String, workflow: String) async throws {} }
+struct UserNotificationWorkflowNotifier: WorkflowNotifier { func post(_ note: WorkflowNote, workflow: String) async throws {} }
 
 struct UnlockNotifier: OwnerAttention {
     func awaitUnlock(reason: String, waitedMs: UInt64) async {}

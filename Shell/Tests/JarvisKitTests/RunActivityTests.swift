@@ -61,6 +61,10 @@ struct RunActivityContentTests {
         let task = try h.app.center.start("Turn off Wi-Fi").get()
         h.leave()
         try await eventually("the silence") { h.phone.now.keepsRunning }
+        // The clock goes on only when the activity is up: iOS is told at most once a second, and a
+        // start that ended after the first beat made its news wait for the next.
+        try await eventually("the activity") { h.screen.now.up != nil }
+        try await h.settle()
         for (pause, phase) in [(.processorLimit, .resting), (.heat, .cooling), (nil, .working)] as [(ModelPause?, RunActivityState.Phase)] {
             h.model.state.withLock { $0.pause = pause }
             try await h.beat()
