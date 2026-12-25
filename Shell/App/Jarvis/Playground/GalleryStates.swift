@@ -50,6 +50,8 @@ struct GalleryStates {
     /// `-jarvis-battery-low`: the battery is at 7 percent, without a charger.
     /// `-jarvis-low-power-mode`: iOS saves power. `nil`: neither.
     var device: DeviceState?
+    /// `-jarvis-owner-refuses`: whatever takes the owner's check is refused (`PlaygroundOwnerCheck`).
+    var ownerRefuses = false
 
     init(arguments: [String]) {
         guard arguments.contains("-jarvis-playground") else { return }
@@ -72,6 +74,7 @@ struct GalleryStates {
         if isLow || savesPower {
             device = DeviceState(batteryPercent: isLow ? 7 : 64, power: .battery, lowPowerMode: savesPower, freeBytes: nil, totalBytes: nil)
         }
+        ownerRefuses = arguments.contains("-jarvis-owner-refuses")
     }
 
     /// Time the demo phone spends in each call.

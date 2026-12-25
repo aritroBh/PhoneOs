@@ -27,6 +27,10 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     case done = "jarvis.done"
     case stopped = "jarvis.stopped"
     case failed = "jarvis.failed"
+    /// A device was let in, or may do more: the owner hears of it, whoever held the phone then
+    /// (`RemoteControlService`).
+    case devicePaired = "jarvis.device-paired"
+    case deviceMayMore = "jarvis.device-may-more"
 
     /// The ones that tell of an end.
     static let ends: [OwnerNotice] = [.done, .stopped, .failed]
@@ -57,7 +61,15 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
         case .done: "Jarvis is done."
         case .stopped: "Jarvis stopped."
         case .failed: "Jarvis could not finish."
+        case .devicePaired: "A device was paired with Jarvis. Look at Remote control."
+        case .deviceMayMore: "A paired device may do more now. Look at Remote control."
         }
+    }
+
+    /// Whether the notification behind `identifier` shows while Jarvis is in front too. What the
+    /// others say is on Jarvis's own screen then.
+    public static func showsInFront(_ identifier: String) -> Bool {
+        [devicePaired, deviceMayMore].contains { identifier.hasPrefix($0.identifier) }
     }
 
     /// The owner stops a run themselves: they need to see that it worked, not to be called.

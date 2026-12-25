@@ -306,7 +306,8 @@ final class ShellWorld {
         secrets = dead?.secrets ?? InMemorySecretStore()
         let transport = transport
         remote = RemoteControlService(secrets: secrets, random: GeneratorRandomSource(), transport: { transport }, phoneName: "Phone",
-                                      center: app.center, runner: app.runner, tickInterval: .seconds(3_600))
+                                      center: app.center, runner: app.runner, owner: OwnerCheck(port: PhoneWithoutPasscode()),
+                                      notices: SimulatedNotices(), tickInterval: .seconds(3_600))
         let desk = AskDesk(workflows: app.library, center: app.center, runner: app.runner)
         self.desk = desk
         waiting = WaitingRequests(center: app.center, files: app.files, isInFront: { true }) { words, unasked in Self.started(desk.ask(words, unasked: unasked)) }

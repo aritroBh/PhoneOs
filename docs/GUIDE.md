@@ -56,6 +56,8 @@ Before a step that sends, posts, calls, pays, buys, deletes, or changes a settin
 
 Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied.
 
+When you let Jarvis do more or ask less, let a device in or make a backup, iOS asks for Face ID or your passcode first, so nobody else can do it with your unlocked iPhone. More careful is always one touch.
+
 ## What it never does
 
 It never enters a password, a passcode, a code from a message or card details, and keeps none. At a sign-in it stops and says so: sign in yourself, with Face ID, a passkey or a saved password, and it goes on.
@@ -76,7 +78,7 @@ Control > **Connections**: Calendar, Reminders, Contacts, alarms, and Shortcuts 
 
 ## From another device
 
-Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
+Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. Jarvis tells you of every device that was let in; one you do not know, remove there. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
 
 ## What is kept
 
