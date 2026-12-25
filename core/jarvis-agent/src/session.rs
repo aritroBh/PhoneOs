@@ -1864,13 +1864,7 @@ impl Session {
         } else {
             format!("failed: {error}")
         };
-        // A text goes out in pieces: the ones before this one are in the field.
-        let left = queue
-            .iter()
-            .filter(|c| matches!(c, RunnerCommand::TypeText { .. }))
-            .count();
-        let partly = |c: &TypeCheck| c.repairs == 0 && type_commands(&c.typed).len() > left + 1;
-        if pending.check.as_ref().is_some_and(partly) {
+        if typed_in_part(&pending, &queue) {
             msg.push_str(prompt::RESULT_TYPED_PART);
         }
         self.record_failure(&pending, &msg);
@@ -2270,14 +2264,21 @@ impl Session {
                 }
             },
             State::AwaitingModel { .. } => (Resume::Decide, by_event.then_some(Late::Model)),
-            State::AwaitingAct { pending, fresh, .. } => {
+            State::AwaitingAct {
+                queue,
+                pending,
+                fresh,
+            } => {
                 // The text of a typing is its last command, after the focusing tap (a
                 // correction's Deletes are another matter: they took part of it away).
                 let text_refused = !fresh
                     && !by_event
                     && matches!(pending.action, Action::Type { .. })
                     && pending.check.as_ref().is_some_and(|c| c.repairs == 0);
-                if text_refused {
+                if text_refused && typed_in_part(&pending, &queue) {
+                    self.record_failure(&pending, prompt::RESULT_LOCK_TYPED_PART);
+                    (Resume::Decide, None)
+                } else if text_refused {
                     self.put_off(&pending, prompt::RESULT_LOCK_NOT_TYPED);
                     (Resume::Decide, None)
                 } else if fresh && !by_event && pending.stage == Stage::Return {
@@ -8012,6 +8013,17 @@ fn planned_point(exec: &Exec) -> Option<Point> {
 /// say what it holds.
 fn shows_its_text(e: &Element) -> bool {
     e.value.is_some() || e.placeholder.is_some() || e.role == jarvis_proto::Role::SearchField
+}
+
+/// Whether the runner refused a later piece of the text `pending` types, with `queue` still to
+/// come: the pieces before it are in the field.
+fn typed_in_part(pending: &Pending, queue: &VecDeque<RunnerCommand>) -> bool {
+    let pieces = queue
+        .iter()
+        .filter(|c| matches!(c, RunnerCommand::TypeText { .. }))
+        .count();
+    let partly = |c: &TypeCheck| c.repairs == 0 && type_commands(&c.typed).len() > pieces + 1;
+    pending.check.as_ref().is_some_and(partly)
 }
 
 /// `n` presses of Delete.

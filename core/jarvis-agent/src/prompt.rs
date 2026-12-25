@@ -672,6 +672,9 @@ pub(crate) const RESULT_LOCK_NOT_DONE: &str =
 /// History result: the phone locked after a field was tapped and before anything was typed.
 pub(crate) const RESULT_LOCK_NOT_TYPED: &str =
     "not done: the phone locked before anything was typed; the screen was read again after the unlock";
+/// History result: the phone locked between two pieces of a long text.
+pub(crate) const RESULT_LOCK_TYPED_PART: &str =
+    "failed: the phone locked while the text was typed; the first part of the text is in the field, check what it holds and type only the rest";
 /// History result: the phone locked while the action ran.
 pub(crate) const RESULT_LOCK_UNKNOWN: &str =
     "interrupted: the phone locked while this ran; it may or may not have happened, check the screen";
