@@ -368,7 +368,7 @@ impl Session {
     /// The commands of `action`, if it is [`Self::possible`].
     fn plan_of(&self, action: &Action) -> Option<VecDeque<RunnerCommand>> {
         let screen = &self.current.screen;
-        let stands = (uses_foreground_app(action) && self.own_hidden)
+        let stands = (uses_foreground_app(action) && self.withheld.is_some())
             || unplaced_target(action, screen).is_some()
             || validate_action(action, screen).is_err()
             || (!matches!(action, Action::Tap { .. })

@@ -902,6 +902,7 @@ fn policy_task_and_config_round_trip() {
         ],
         agent_bundle_ids: vec!["com.example.jarvis".to_owned()],
         drive_own_app: true,
+        front_app_by_chance: true,
         skill: Some(p::SkillContext {
             id: "text-someone".to_owned(),
             name: "Text someone".to_owned(),
