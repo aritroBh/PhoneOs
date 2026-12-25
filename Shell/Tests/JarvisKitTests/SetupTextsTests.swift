@@ -94,7 +94,7 @@ struct SetupTextsTests {
         for step in [firstStep(.neverStarted, part: 1), firstStep(.notRunning)] {
             #expect(step.hasPrefix("Open the app \(RunnerReadiness.appName)"))
         }
-        for runner in [RunnerReadiness.silent, .stuck, .wrongKey, .notAllowed, .failing(""), .busy] {
+        for runner in [RunnerReadiness.silent, .stuck, .wrongKey, .notAllowed, .failing(""), .busy, .iOSUpdated] {
             #expect(firstStep(runner) == "Open the app switcher.", "\(runner)")
         }
     }
@@ -112,6 +112,20 @@ struct SetupTextsTests {
             for line in ["Enable UI Automation", "iPhone Mirroring"] { #expect(lines.contains(line)) }
         }
         #expect(SetupGuide.installation.parts.contains { $0.title == "If you installed it with iloader" })
+    }
+
+    /// The order of docs/INSTALL.md: what costs nothing first, and installing again last.
+    @Test("after an update of iOS: open the runner, then the computer, Xcode before its command, then install both again")
+    func updatedPage() throws {
+        let steps = SetupGuide.runnerUpdated.parts.flatMap(\.steps)
+        func place(_ words: String) throws -> Int {
+            try #require(steps.firstIndex { ($0.text.text + ($0.command?.text ?? "")).contains(words) }, "\(words)")
+        }
+        let order = try ["Open it again", "Update Xcode", "install-on-iphone.sh --start", "pymobiledevice3 mounter auto-mount"].map(place)
+        #expect(order == order.sorted())
+        let again = try #require(steps.firstIndex { $0.action?.kind == .page(.installation) })
+        #expect(again > order[3])
+        #expect(SetupPage.runnerUpdated.check == .runner)
     }
 
     /// iOS's question about the local network shows this text, and nothing else, whatever brought
@@ -182,8 +196,10 @@ struct SetupTextsTests {
         #expect(settings.setupProgress.opensAtLaunch && !settings.localNetworkAsked)
         settings.setupProgress = SetupProgress(phase: .left, step: .tryIt, callsAreBanners: true, lastBackup: 1_798_000_000)
         settings.localNetworkAsked = true
+        settings.runnerAnsweredOn = PhoneVersion([27, 0])
         let kept = try JSONDecoder().decode(JarvisSettings.self, from: JSONEncoder().encode(settings))
         #expect(kept == settings)
+        #expect(kept.runnerAnsweredOn == PhoneVersion([27]))
         // A file from before the card about notifications could be put away.
         let older = try JSONDecoder().decode(JarvisSettings.self, from: Data(#"{"policy_mode":"step_by_step","setup_progress":{"phase":"left","step":"model"}}"#.utf8))
         #expect(older.setupProgress == SetupProgress(phase: .left, step: .model))
@@ -192,6 +208,10 @@ struct SetupTextsTests {
             #expect(read.setupProgress == SetupProgress())
             #expect(!read.localNetworkAsked)
             #expect(read.policyMode == .stepByStep, "the setup's value cost the owner a rule")
+        }
+        for (value, version) in [(#""27.1.2""#, PhoneVersion([27, 1, 2])), (#""the one after 27""#, nil), ("27", nil), (#""""#, nil), ("null", nil), (#""27.1; 28""#, nil)] {
+            let read = try JSONDecoder().decode(JarvisSettings.self, from: Data(#"{"policy_mode":"step_by_step","runner_answered_on":\#(value)}"#.utf8))
+            #expect(read.runnerAnsweredOn == version && read.policyMode == .stepByStep, "\(value)")
         }
     }
 }

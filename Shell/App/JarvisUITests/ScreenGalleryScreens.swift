@@ -229,6 +229,7 @@ enum GalleryScreens {
         .then("setup-calls", .tap("setup.page.done"), .gone("model.title"), .tap("setup.fix.calls"), .wait("setup.guide.title")),
         .then("setup-away", pages: true, .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.away"), .wait("setup.away.title")),
         .start("setup-runner-again", with: setup("states-3"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
+        .start("setup-runner-updated", with: setup("states-11"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
     ]
 
     /// What the smallest iPhone pictures too (`ScreenGallerySmallUITests`), by name.

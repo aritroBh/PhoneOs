@@ -12,7 +12,7 @@ extension AppModel {
     nonisolated static let installationEnd = Installation.end()
 
     /// What the first task should find in Settings: this phone's version, or the demo phone's.
-    private var phoneVersion: PhoneVersion {
+    var phoneVersion: PhoneVersion {
         launch.playground
             ? PhoneVersion(DemoPhone.version.split(separator: ".").compactMap { Int($0) })
             : PhoneVersion(ProcessInfo.processInfo.operatingSystemVersion)

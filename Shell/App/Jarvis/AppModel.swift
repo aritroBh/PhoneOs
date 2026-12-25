@@ -2031,11 +2031,7 @@ final class AppModel: ObservableObject {
     /// One look at the runner the owner chose (`.unknown`: it is not on this phone, and the owner
     /// has not said yet that Jarvis may look there).
     func lookAtRunner() async -> RunnerReadiness {
-        if settings.runnerKind == .jarvis {
-            let readiness = await ownRunnerWatch.look()
-            showRunner(readiness)
-            return readiness
-        }
+        if settings.runnerKind == .jarvis { return showRunner(await ownRunnerWatch.look()) }
         update(\.runnerReadiness, to: .unknown)
         guard mayLook(at: settings.runnerBaseURL) else {
             update(\.runnerStatus, to: .unknown)
@@ -2092,16 +2088,24 @@ final class AppModel: ObservableObject {
     /// A task or the phone test talks to the runner itself.
     private var usesRunner: Bool { isRunning || phoneTestState.isRunning }
 
-    private func showRunner(_ readiness: RunnerReadiness) {
-        guard settings.runnerKind == .jarvis else { return }
+    /// Shows what a look at Jarvis's own runner found, and returns it as the owner is told it.
+    @discardableResult
+    private func showRunner(_ found: RunnerReadiness) -> RunnerReadiness {
+        guard settings.runnerKind == .jarvis else { return found }
+        var kept = settings
+        let readiness = kept.know(found, on: phoneVersion)
+        // Rules that cannot be read are never replaced, and nobody has changed one here.
+        if settingsProblem == nil { update(\.settings, to: kept) }
         update(\.runnerReadiness, to: readiness)
         setup.list.note(RunnerCheck.state(readiness), for: .runner)
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)
-        case .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
+        case .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .iOSUpdated, .failing:
+            .unreachable(readiness.title)
         }
         update(\.runnerStatus, to: status)
+        return readiness
     }
 
     func setTrust(_ level: TrustLevelOption, for bundleId: String, name: String? = nil) {

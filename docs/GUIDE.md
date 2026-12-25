@@ -21,6 +21,16 @@ It works better when you name the app and the person, put exact words in quotati
 
 Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. Others can say it too, and nobody can tell from a voice whose it is: a task started that way asks before it types anything, before every Shortcut, and also where you have switched a question off.
 
+## Vocal Shortcuts
+
+A part of iOS, not of Jarvis: the iPhone performs an action when you say a word or make another sound you chose. Apple says that it can help people whose speech is not typical but who can make certain sounds reliably, and that the sound is processed on the iPhone.
+
+1. Settings > Accessibility > Vocal Shortcuts. Tap **Set Up** (for another one **Add Action**), then **Continue**.
+2. Choose the action. For a request to Siri tap **Siri Request** and enter it, here "Ask Jarvis".
+3. Enter your phrase, then say it aloud as the iPhone tells you.
+
+While Vocal Shortcuts is on it uses the microphone, and a sign in the status bar shows that. You turn it off, and delete one with **Edit**, on the same page. (From [Apple's guide](https://support.apple.com/guide/iphone/use-vocal-shortcuts-iph7f242ea2c/ios); not tried with Jarvis yet.)
+
 ## While it works
 
 Jarvis opens the apps and taps in them like you. **Leave the screen alone meanwhile.** Open Jarvis to see what it sees, where it taps and every step. The lock screen and the Dynamic Island show that a task runs, never what it is about.
@@ -71,6 +81,15 @@ Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. P
 ## What is kept
 
 On this iPhone only: your rules, skills, workflows, learned tasks, what you typed to be done next, and the last 200 tasks with how they ended (Activity). Touch one there to read its answer again and, for the last 50, what Jarvis did step by step. Those steps name the buttons and fields it used; what was typed or answered is there only as a length. "Share these steps" makes a text file of them, without the task's words and its answer. Pictures of the screen are never stored. A password, code or card number in your words or in an answer is not kept either: "(hidden)" stands there, or the whole entry is called "A private task". Hold a past task, or open it, to delete it; "Delete all past tasks" is at the end of Activity. Control > **Backup** makes one file of it (the past tasks only when you switch them on, and without their steps); make one before the 7 days of the signature are over.
+
+## Before an iOS update
+
+After an update the runner may not start until your computer has helped it. So choose the day yourself.
+
+- Left alone, an iPhone can install an update overnight. To stop that: Settings > General > Software Update > Automatic Updates, under iOS Updates turn off **Automatically Install**. Then install updates yourself, and soon: they also close security holes.
+- Make a backup: Control > **Backup**.
+- Have the computer at hand that you installed Jarvis with. A Mac needs an Xcode that knows the new iOS, and that Xcode may need a newer macOS. With iloader, wait a week after the update came out if you can: until then there may be no files for the runner.
+- Afterwards open the runner. If it does not answer, Jarvis says that iOS was updated, and Control > Setup has the steps ([the same in INSTALL](INSTALL.md#after-an-ios-update)).
 
 ## When something goes wrong
 

@@ -63,6 +63,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
         "away_acknowledged": "an answer the owner gave on another day",
         "setup_progress": "how far the first run is on this phone",
         "local_network_asked": "what iOS has asked on this phone",
+        "runner_answered_on": "the iOS of this phone",
     ]
 
     init(_ settings: JarvisSettings) {

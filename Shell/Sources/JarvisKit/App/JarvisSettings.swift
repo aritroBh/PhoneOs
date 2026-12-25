@@ -284,6 +284,9 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// iOS has asked about the local network at the owner's tap, so using it cannot bring the
     /// question up by itself any more. A value that cannot be used reads as "not asked".
     public var localNetworkAsked: Bool
+    /// The iOS this phone had when Jarvis's own runner answered last (`know`). A value that
+    /// cannot be used reads as "never".
+    public var runnerAnsweredOn: PhoneVersion?
     /// Voice: listen for "Hey Jarvis" while Jarvis is in front. Off by default; push to talk
     /// works without it. A value that cannot be decoded reads as off.
     public var voiceWakeWord: Bool
@@ -329,6 +332,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         connections: ConnectionSettings = ConnectionSettings(),
         setupProgress: SetupProgress = SetupProgress(),
         localNetworkAsked: Bool = false,
+        runnerAnsweredOn: PhoneVersion? = nil,
         voiceWakeWord: Bool = false,
         voiceListenInBackground: Bool = false,
         voiceSpeakAnswers: SpeakAnswersOption = .never
@@ -339,6 +343,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         self.connections = connections
         self.setupProgress = setupProgress
         self.localNetworkAsked = localNetworkAsked
+        self.runnerAnsweredOn = runnerAnsweredOn
         self.voiceWakeWord = voiceWakeWord
         self.voiceListenInBackground = voiceListenInBackground
         self.voiceSpeakAnswers = voiceSpeakAnswers
@@ -391,6 +396,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case connections
         case setupProgress = "setup_progress"
         case localNetworkAsked = "local_network_asked"
+        case runnerAnsweredOn = "runner_answered_on"
         case voiceWakeWord = "voice_wake_word"
         case voiceListenInBackground = "voice_listen_in_background"
         case voiceSpeakAnswers = "voice_speak_answers"
@@ -446,6 +452,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         connections = (try? c.decodeIfPresent(ConnectionSettings.self, forKey: .connections)) ?? d.connections
         setupProgress = (try? c.decodeIfPresent(SetupProgress.self, forKey: .setupProgress)) ?? d.setupProgress
         localNetworkAsked = (try? c.decodeIfPresent(Bool.self, forKey: .localNetworkAsked)) ?? d.localNetworkAsked
+        runnerAnsweredOn = try? c.decodeIfPresent(PhoneVersion.self, forKey: .runnerAnsweredOn)
         // Voice: a value that cannot be used reads as the default, which listens and says
         // less (wake word off, answers never spoken).
         voiceWakeWord = (try? c.decodeIfPresent(Bool.self, forKey: .voiceWakeWord)) ?? d.voiceWakeWord

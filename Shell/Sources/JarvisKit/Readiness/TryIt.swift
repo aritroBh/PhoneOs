@@ -32,6 +32,23 @@ public struct PhoneVersion: Sendable, Equatable {
     }
 }
 
+/// In a file as Settings writes it.
+extension PhoneVersion: Codable {
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let text = try container.decode(String.self)
+        guard let version = Self.all(in: text).first, version.words.text == text else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "not a version of iOS")
+        }
+        self = version
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(words.text)
+    }
+}
+
 /// The first real task: harmless on any phone (it opens a page of Settings and reads a line),
 /// it shows the cursor move, and Jarvis knows the right answer, so it can say honestly whether
 /// it worked.

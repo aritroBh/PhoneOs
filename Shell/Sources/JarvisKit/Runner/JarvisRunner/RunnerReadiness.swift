@@ -28,6 +28,9 @@ public enum RunnerReadiness: Sendable, Equatable {
     /// The runner is there, but iOS no longer lets it see the screen and tap
     /// (`AutomationPermission`): the owner held both volume buttons, for example.
     case notAllowed
+    /// It does not answer, and has not since iOS was updated (`JarvisSettings.know`): the update
+    /// can have taken away what it needs to start.
+    case iOSUpdated
     /// The runner is there and proved the key, but could not do what it was asked.
     case failing(String)
 
@@ -46,6 +49,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .wrongKey: "Not recognised"
         case .otherBuild: "Another version"
         case .notAllowed: "Stopped by iOS"
+        case .iOSUpdated: "iOS was updated"
         case .failing: "Has a problem"
         }
     }
@@ -72,6 +76,8 @@ public enum RunnerReadiness: Sendable, Equatable {
             "The runner is from another version of Jarvis: install both apps again from the same build."
         case .notAllowed:
             "iOS has ended the runner's automation, as it does when you hold both volume buttons: \(Self.restart); if this comes back at once, switch on Enable UI Automation in Settings > Developer."
+        case .iOSUpdated:
+            "The runner has not answered since iOS was updated and may have to be installed again: Control > Setup > Get the runner back has the steps, for a Mac and for any other computer."
         case .failing(let why):
             "Something is wrong with the runner (\(why)): \(Self.restart)."
         }
@@ -99,6 +105,23 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .protocolError: self = .otherBuild
         case .runnerFailed(let why): self = why == AutomationPermission.Missing().description ? .notAllowed : .failing(why)
         }
+    }
+}
+
+extension JarvisSettings {
+    /// What a look at Jarvis's own runner `found`, as the owner is told it on a phone with this
+    /// iOS. The iOS under a runner that answers is remembered; one that is gone since an update
+    /// needs other steps than one that was only closed.
+    public mutating func know(_ found: RunnerReadiness, on phone: PhoneVersion) -> RunnerReadiness {
+        switch found {
+        case .ready:
+            runnerAnsweredOn = phone
+        case .notRunning, .silent:
+            if let last = runnerAnsweredOn, last != phone { return .iOSUpdated }
+        case .unknown, .neverStarted, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .iOSUpdated, .failing:
+            break
+        }
+        return found
     }
 }
 
