@@ -158,6 +158,7 @@ impl RunSetup {
             known_apps: phone.known_apps(),
             agent_bundle_ids: Vec::new(),
             drive_own_app: false,
+            front_app_by_chance: false,
             skill: None,
             catalog: self.catalog.clone(),
         }

@@ -24,6 +24,13 @@ struct UnaskedRunTests {
         return (h, log)
     }
 
+    /// The owner's rules with the bank on "Never".
+    private var withoutTheBank: JarvisSettings {
+        var settings = JarvisSettings()
+        settings.appTrust.append(AppTrust(bundleIdPrefix: App.bank.id, name: App.bank.name, level: .denied))
+        return settings
+    }
+
     private func workflow(_ h: AppHarness, _ steps: [StepDraft] = [StepDraft(kind: .runTask, text: "Check the weather")]) throws -> Workflow {
         try h.library.save(WorkflowDraft(name: "Morning", steps: steps))
     }
@@ -64,9 +71,7 @@ struct UnaskedRunTests {
     @Test("an app the owner keeps from Jarvis is in front: the run has nothing to do with it and goes on")
     func deniedAppInFront() async throws {
         let phone = PhoneWithApps(front: App.bank)
-        var settings = JarvisSettings()
-        settings.appTrust.append(AppTrust(bundleIdPrefix: App.bank.id, name: App.bank.name, level: .denied))
-        let (h, _) = harness("unasked-bank", phone, settings: settings)
+        let (h, _) = harness("unasked-bank", phone, settings: withoutTheBank)
         defer { h.cleanUp() }
         #expect(try await finish(h, try workflow(h).id, .schedule).status == .succeeded)
         #expect(!phone.read.contains("Bank"))
@@ -83,6 +88,32 @@ struct UnaskedRunTests {
         #expect(phone.read.first == "Messages")
         #expect(prompts.all.first?.contains(App.messages.words) == true)
         #expect(h.owner.confirmCategories == [.none], "leaving an app that was read asks nothing any more")
+    }
+
+    @Test("a typed or a spoken task behind an app on Never: the Home Screen first, and nothing of the app anywhere", arguments: [TaskOrigin.owner, .voice])
+    func deniedAppBehindTheTask(origin: TaskOrigin) async throws {
+        let phone = PhoneWithApps(front: App.bank)
+        let (h, prompts) = harness("asked-bank", phone, settings: withoutTheBank)
+        defer { h.cleanUp() }
+        let run = try h.center.start("Check the weather", origin: origin, unasked: origin.unasked).get()
+        #expect(try await value(of: run, "the task").outcome.status == .success)
+        #expect(phone.commands.first == .pressKey(key: .home))
+        #expect(phone.launches == [App.weather.id])
+        #expect(phone.read.filter { $0 == "Bank" }.count == 1, "looked at: \(phone.read)")
+        #expect(prompts.all.allSatisfy { !$0.contains(App.bank.words) && !$0.contains(App.bank.name) })
+        #expect(h.owner.seen.withLock { $0.isEmpty })
+    }
+
+    @Test("words about the screen, or a step that starts with the app that is open: an app on Never ends the run")
+    func meansTheDeniedApp() async throws {
+        let phone = PhoneWithApps(front: App.bank)
+        let (h, _) = harness("asked-this-bank", phone, settings: withoutTheBank)
+        defer { h.cleanUp() }
+        let task = try h.center.start("What does this say", origin: .voice, unasked: .voice).get()
+        #expect(try await value(of: task, "the task").outcome.status == .blocked)
+        let w = try workflow(h, [StepDraft(kind: .runTask, text: "Check the weather", onScreen: true)])
+        #expect(try await finish(h, w.id, nil).status != .succeeded)
+        #expect(phone.commands.isEmpty)
     }
 
     @Test("Jarvis is in front already (Run now, or a schedule while it is open): nothing is opened")

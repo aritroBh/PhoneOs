@@ -1833,6 +1833,7 @@ impl From<p::SessionConfig> for SessionConfig {
             known_apps,
             agent_bundle_ids,
             drive_own_app,
+            front_app_by_chance,
             skill,
             catalog,
         } = v;
@@ -1844,6 +1845,7 @@ impl From<p::SessionConfig> for SessionConfig {
             known_apps: known_apps.into_iter().map(Into::into).collect(),
             agent_bundle_ids,
             drive_own_app,
+            front_app_by_chance,
             skill: skill.map(Into::into),
         }
     }
@@ -1858,6 +1860,7 @@ impl From<SessionConfig> for p::SessionConfig {
             known_apps,
             agent_bundle_ids,
             drive_own_app,
+            front_app_by_chance,
             skill,
             catalog,
         } = v;
@@ -1869,6 +1872,7 @@ impl From<SessionConfig> for p::SessionConfig {
             known_apps: known_apps.into_iter().map(Into::into).collect(),
             agent_bundle_ids,
             drive_own_app,
+            front_app_by_chance,
             skill: skill.map(Into::into),
         }
     }

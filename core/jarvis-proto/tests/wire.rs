@@ -551,6 +551,7 @@ fn session_config_and_progress_round_trip() {
         known_apps: vec![AppInfo::new("com.apple.MobileSMS", "Messages")],
         agent_bundle_ids: vec!["com.example.jarvis".into()],
         drive_own_app: true,
+        front_app_by_chance: true,
         skill: None,
     };
     round_trip(&cfg);

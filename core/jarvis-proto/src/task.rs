@@ -145,6 +145,11 @@ pub struct SessionConfig {
     /// read (confinement, Rule T). The simulator UI tests turn it on to drive the
     /// Playground screens; then the own app is a context like any other.
     pub drive_own_app: bool,
+    /// The app in front when the task begins need not be what the task means: it was spoken
+    /// behind whatever the owner had open. Unless its words are about what is on the screen, an
+    /// app on the deny list is then left for the Home Screen unread. Off (the default, also when
+    /// absent from JSON): it ends the task.
+    pub front_app_by_chance: bool,
     /// The skill this session runs under, if any: adds the owner's guidance to the prompt
     /// and, with `confine_to_apps`, keeps the session inside the skill's apps. Absent from
     /// JSON written before skills existed (and omitted when `None`).

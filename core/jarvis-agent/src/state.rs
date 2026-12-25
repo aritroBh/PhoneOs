@@ -679,6 +679,10 @@ pub(crate) enum State {
     /// learned routine's next step does not fit yet (see `Session::routine_step`). A `Decide`
     /// observation follows unless the look is refused.
     AwaitingRoutineWait,
+    /// `Effect::Act` is outstanding for the Home press that leaves an app on the deny list
+    /// which happened to be open when the task began (see `Session::leave_unread`). A `Decide`
+    /// observation follows unless the phone locked.
+    AwaitingHome,
     /// Run 147: `Effect::Act` is outstanding for the settle wait, or the one repeated
     /// focusing tap, of a typing whose field showed no focus after its focusing tap (see
     /// `Session::after_focus_tap`). A `Focus` observation follows.
@@ -743,6 +747,7 @@ impl State {
             | State::AwaitingTypeWait { .. }
             | State::AwaitingVerifyWait { .. }
             | State::AwaitingRoutineWait
+            | State::AwaitingHome
             | State::AwaitingFocusRetry { .. } => "waiting for the runner",
             State::AwaitingTool { .. } => "waiting for a tool result",
             State::AwaitingConfirm { .. } => "waiting for a confirmation",
@@ -777,7 +782,8 @@ impl State {
             State::AwaitingFocusRetry { .. } => Phase::Acting,
             State::AwaitingObservation { .. }
             | State::AwaitingRelook { .. }
-            | State::AwaitingRoutineWait => Phase::Observing,
+            | State::AwaitingRoutineWait
+            | State::AwaitingHome => Phase::Observing,
             State::AwaitingModel { .. } => Phase::Thinking,
             State::AwaitingAct { .. } => Phase::Acting,
             State::AwaitingTool { .. } => Phase::CallingTool,

@@ -360,8 +360,8 @@ public final class TaskCenter {
         let attention = attention
         let settings = settings()
         let beforeLeaving = beforeLeaving
-        let entrance = Entrance(unasked: current.unasked, startsOnOwnPage: current.startsOnOwnPage, tellFirst: tellFirst,
-                                opensItself: opensItself)
+        let entrance = Entrance(unasked: current.unasked, startsOnOwnPage: current.startsOnOwnPage, meansFrontApp: current.onScreen,
+                                tellFirst: tellFirst, opensItself: opensItself)
         return Task { @MainActor [weak self] () -> TaskRunOutcome in
             let outcome = await coordinator.run(task: current.text, settings: settings, skill: current.skill, origin: current.origin,
                                                 wantsAnswer: current.wantsAnswer, human: broker, attention: attention,
