@@ -176,6 +176,22 @@ fn only_a_key_with_a_placeholder_is_slotted() {
     assert!(!is_slotted("text mom {late}"));
 }
 
+/// A placeholder for a value of the profile holds a name, not half of another placeholder.
+#[test]
+fn a_broken_placeholder_names_no_value() {
+    let key = |text: &str| jarvis_memory::placeholder_key(text);
+    assert_eq!(key("{{ Profile.door code }}").as_deref(), Some("door code"));
+    for broken in [
+        "{{profile.}}",
+        "{{profile.door{code}}",
+        "{{profile.door}code}}",
+        "{{profile.door code}",
+        "{{door code}}",
+    ] {
+        assert_eq!(key(broken), None, "{broken}");
+    }
+}
+
 /// Loaded on their own, the log and the flows keep their limits (100 entries, 200 flows),
 /// not a limit of nothing.
 #[test]

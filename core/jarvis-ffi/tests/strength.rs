@@ -11,6 +11,7 @@
 mod common;
 
 use common::*;
+use jarvis_core_ffi::api::{screen_digest_hex, shortcut_tool_prefix};
 use jarvis_core_ffi::*;
 use jarvis_remote as r;
 
@@ -230,4 +231,134 @@ fn a_workflow_tells_whether_it_is_over() {
     assert_eq!(run.pending().unwrap(), Some(effect));
     run.finish(2).unwrap();
     assert!(run.is_finished().unwrap());
+}
+
+/// A live view of its own, on the phone or on a controller.
+fn live_view() -> std::sync::Arc<JarvisViewer> {
+    JarvisViewer::new(CoreViewerConfig {
+        max_steps: 200,
+        frames_enabled: false,
+        known_apps: vec![],
+        own_apps: vec![],
+        rules: None,
+    })
+    .unwrap()
+}
+
+/// A Mac watches while the phone runs one task after the other, each with a live view of its
+/// own (the app makes one per run). It shows the second task, with nothing of the first left
+/// in it.
+#[test]
+fn a_controller_never_mixes_two_runs() {
+    let mut rng = Rng(6);
+    let hub = JarvisRemoteHub::new(String::new(), "Phone".into()).unwrap();
+    let offer = hub.open_pairing(1_000, rng.bytes()).unwrap();
+    let mac = JarvisRemoteClient::pair(offer.code, "Mac".into(), rng.bytes()).unwrap();
+    let shown = live_view();
+    let fx = hub.connection_opened(1, 1_500, rng.bytes()).unwrap();
+    talk(&hub, 1, &mac, fx);
+    let id = mac.device_id().unwrap().unwrap();
+    let fx = hub.confirm_device(2_100, id.clone()).unwrap();
+    talk(&hub, 1, &mac, fx);
+    let words = RemotePermissions {
+        see_screen_text: true,
+        ..new_device_remote_permissions().unwrap()
+    };
+    let fx = hub.set_permissions(2_150, id.clone(), words).unwrap();
+    talk(&hub, 1, &mac, fx);
+    let fx = hub.set_watch_screen(2_200, id, true).unwrap();
+    talk(&hub, 1, &mac, fx);
+    // What the phone sends goes to the Mac's own view.
+    let watch = |fx: Vec<HubEffect>| {
+        for e in fx {
+            let HubEffect::Send { bytes, .. } = e else {
+                continue;
+            };
+            let written = bytes.len() as u64;
+            for v in mac.receive_all(bytes).unwrap().viewer {
+                if let RemoteViewerEvent::Delta { bytes }
+                | RemoteViewerEvent::Snapshot { bytes, .. } = v
+                {
+                    shown.apply_delta(bytes).unwrap();
+                }
+            }
+            assert!(hub.written(1, written, 3_000).unwrap().is_empty());
+        }
+    };
+    watch(
+        hub.receive(1, mac.start_watching().unwrap(), 2_300)
+            .unwrap(),
+    );
+
+    let mut updates = Vec::new();
+    drive_updates(|u| updates.push(u), || {});
+    let run = |updates: &[CoreViewerUpdate]| {
+        let phone = live_view();
+        for u in updates {
+            let hub = std::sync::Arc::clone(&hub);
+            let fed = phone.feed_and_stream(u.clone(), hub, 3_000).unwrap();
+            watch(fed.effects);
+        }
+        let steps = |v: &JarvisViewer| v.timeline().unwrap().steps;
+        assert_eq!(steps(&shown), steps(&phone));
+        steps(&shown).len()
+    };
+    let all = run(&updates);
+    assert!(all > 1, "{all}");
+    // The second one has only just begun.
+    let begun = run(&updates[..updates.len() / 2]);
+    assert!(begun < all, "{begun} of {all}");
+
+    // Something unreadable arrives: the Mac's view says that it needs a new start.
+    assert!(!shown.needs_resync().unwrap());
+    shown.apply_delta(b"{".to_vec()).unwrap();
+    assert!(shown.needs_resync().unwrap());
+}
+
+/// Stepping back in the live view: what is drawn says which step it is, that it stands still
+/// or plays, and how far along the run it is.
+#[test]
+fn what_is_drawn_says_where_a_replay_stands() {
+    let v = live_view();
+    drive_updates(
+        |u| {
+            v.feed(u).unwrap();
+        },
+        || {},
+    );
+    let at = |now_ms: f64| {
+        let query = CoreSceneQuery {
+            now_ms,
+            reduce_motion: false,
+            view_width: 196.5,
+            view_height: 426.0,
+            image_width: 0.0,
+            image_height: 0.0,
+        };
+        let s = v.scene(query).unwrap();
+        (s.replay_current, s.playing, s.fraction)
+    };
+    assert_eq!(at(60_000.0), (Some(2), false, 1.0), "the end");
+    let act = |action, now_ms| v.replay(action, now_ms, false).unwrap();
+    act(CoreReplayAction::StepBack, 70_000.0);
+    assert_eq!(at(70_100.0), (Some(1), false, 0.0));
+    act(CoreReplayAction::TogglePlay, 70_200.0);
+    let (current, playing, _) = at(70_300.0);
+    assert!(current.is_some() && playing);
+    act(CoreReplayAction::GoLive, 70_400.0);
+    assert_eq!(at(70_500.0), (Some(2), false, 1.0));
+}
+
+/// Three small answers the app builds on: what the name of a Shortcut's tool begins with,
+/// the digest a question carries for its screen, and an error for an id that names nothing.
+#[test]
+fn the_small_answers_are_the_cores_own() {
+    assert_eq!(shortcut_tool_prefix(), jarvis_proto::SHORTCUT_TOOL_PREFIX);
+    let screen = jarvis_proto::Screen::from(settings_screen());
+    assert_eq!(
+        screen_digest_hex(settings_screen()).unwrap(),
+        jarvis_observe::screen_digest(&screen).to_hex()
+    );
+    let hub = JarvisRemoteHub::new(String::new(), "Phone".into()).unwrap();
+    assert!(hub.device_locked_until_ms("nobody".into()).is_err());
 }
