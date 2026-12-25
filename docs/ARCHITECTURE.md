@@ -875,7 +875,7 @@ A file the owner brings from Files is "your own file": Jarvis records its size, 
 - **Memory.** The file is mapped: its pages do not count against the app's limit, and iOS may drop and reread them. `pageReads` in each reply counts how often the app had to wait for storage: hundreds in every reply mean that memory is short, and a model is then many times slower. `localModelMemory` says before opening what a file will take. `repackWeights` keeps a rearranged copy of the weights, which counts in full. What a closed model held has to leave the count too, which on iOS 27 it did not (`docs/research/iphone/memory.md`): `jarvis-llm/cmake/jarvis.cmake` makes the correction llama.cpp has since November and the bindings do not have yet.
 - **How it is built for the iPhone.** Apple's Accelerate does the matrix products of a prompt (4 to 9 times faster by published figures, `docs/research/iphone/cpu-speed.md`); `jarvis.cmake` switches it on, which the bindings forbid. The code is for A15 and newer (`dotprod`, `i8mm`); on an older phone `open` throws `Unsupported`. Without Metal and without KleidiAI. The script stops when the instructions, Accelerate or the correction for iOS 27 are missing from the library, and `systemInfo` tells the app the first two at run time. Two threads unless asked for more, at most four. Accelerate knows nothing of that number and would take as many as it likes, so it is told to stay on the thread of the call; `accelerateSpreads` lets it do otherwise, to compare the two on a phone.
 
-Tried here with `jarvis-sim eval --model-file` and in the workflow `llm` with real models, once with llama.cpp's own matrix code and once over the library path of the iPhone (with OpenBLAS in Accelerate's place).
+Tried here with `jarvis-sim eval --model-file` and in the workflow `llm` with real models, once with llama.cpp's own matrix code and once built as for the iPhone, with OpenBLAS in Accelerate's place. An Intel Mac runs the same tests over Accelerate itself: all pass, and it stays on one thread when told to (1.2 processors busy while a prompt is read, 1.9 to 2.7 when it may spread).
 
 Measured on a rented Linux server (4 threads of a 2.1 GHz Xeon, AVX2, llama.cpp's own matrix code), context 4,096 tokens, a system prompt of 460 to 610 tokens and 135 to 150 tokens of screen:
 
@@ -888,9 +888,9 @@ Measured on a rented Linux server (4 threads of a 2.1 GHz Xeon, AVX2, llama.cpp'
 | Qwen3.5 4B | 33 | 5.8 | 348 / 354 MB | 2,611 MB | 607 of 757 |
 | Gemma 4 E2B | 59 | 12 | 205 / 217 MB | 2,955 MB | 608 of 754 |
 
-A cancelled call ended within 33 ms with the 4B models. With a real model held to 13.3 seconds of processor time in any 12, the process used at most 13.0. A step cut into other pieces than before is rounded differently: with `truncate` a reply at temperature 0 can change where two words are nearly level, with `savedState` it cannot.
+A cancelled call ended within 33 ms with the 4B models. With a real model held to 13.3 seconds of processor time in any 12, the process used at most 13.0. A step cut into other pieces than before is rounded differently: with `truncate` a reply at temperature 0 can change where two words are nearly level, with `savedState` it cannot: after a restored state the scores of Qwen3.5 4B and Gemma 4 E2B were those of a fresh start to the last bit, and so were the replies. In the iPhone's kind of build (a matrix library, pieces of 512 tokens) with the app's window of 4,608 tokens, Qwen3.5 4B said 601 MB and took 498; Gemma 4 E2B in Google's `q4_0` file said 485 and took 346.
 
-**Not measured**: anything on an iPhone, and Accelerate itself.
+**Not measured**: anything on an iPhone. The Mac's speed says nothing about it: an Intel processor has no matrix unit.
 
 ## Background running and Live Activity
 
