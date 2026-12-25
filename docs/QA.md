@@ -62,11 +62,11 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
 | `small-model.md` | 11 | 3 | 0 | 0 | 11 | 3 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `together.md` | 18 | 0 | 8 | 0 | 10 | 0 |
+| `together.md` | 18 | 0 | 9 | 0 | 9 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 531 | 72 | 425 | 2 | 104 | 20 |
+| **all** | 531 | 72 | 426 | 2 | 103 | 20 |
 
 ### High findings still open
 
