@@ -405,15 +405,28 @@ fn a_private_request_is_not_told_again() {
     );
 }
 
-/// Words that went into a field for a code make the request a private one, whatever they are.
+/// Words that were meant for a password or a code make the request a private one, whatever they
+/// are: Jarvis types them nowhere, and the next prompt must not bring them back.
 #[test]
-fn words_typed_into_a_code_field_are_not_told_again() {
+fn words_meant_for_a_password_or_a_code_are_not_told_again() {
     let form = |label: &str| {
-        let field = node(Role::TextField, label, rect(16.0, 200.0, 361.0, 44.0));
+        let secure = label == "Password";
+        let role = if secure {
+            Role::SecureTextField
+        } else {
+            Role::TextField
+        };
+        let mut field = node(role, label, rect(16.0, 200.0, 361.0, 44.0));
+        field.secure = secure;
         let app = app_root("Acme", vec![field]);
         Phone::typing(screen("com.example.acme", "Acme", app, false))
     };
-    for (label, private) in [("Verification code", true), ("Nickname", false)] {
+    for (label, is_typed, private) in [
+        ("Password", false, true),
+        ("Verification code", false, true),
+        ("Account number", true, true),
+        ("Nickname", true, false),
+    ] {
         let reply = format!(
             r#"{{"action":"type","element":"@{label}","text":"swordfish","submit":false}}"#
         );
@@ -425,7 +438,7 @@ fn words_typed_into_a_code_field_are_not_told_again() {
             Script::model(&[&reply, DONE]).decisions(&[true]),
         );
         let typed = |c: &RunnerCommand| matches!(c, RunnerCommand::TypeText { .. });
-        assert!(r.acts.iter().any(typed), "{label}: {:?}", r.acts);
+        assert_eq!(r.acts.iter().any(typed), is_typed, "{label}: {:?}", r.acts);
         let told = line(asked("Try it again", NINE + MINUTE), &r.memory);
         assert_eq!(told.is_none(), private, "{label}: {told:?}");
     }

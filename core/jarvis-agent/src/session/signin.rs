@@ -285,6 +285,7 @@ impl Session {
                 element, ref text, ..
             } if action_target(&action, &self.current.screen).is_some_and(|e| e.secure) => {
                 if !text.is_empty() {
+                    self.recorder.meant_for_a_secret_field(text);
                     self.start_afresh();
                 }
                 Action::Type {
@@ -629,6 +630,10 @@ impl Session {
                 return self.reject(now, action, source, prompt::RESULT_ALREADY_FILLED);
             }
             return self.leave_field(now, &field, self.wanted(&field).1, false);
+        }
+        // A code; the text for a password is gone already ([`Self::without_secret`]).
+        if let Action::Type { text, .. } = action {
+            self.recorder.meant_for_a_secret_field(text);
         }
         if field.focused {
             // The model's step becomes the tap on the suggestion: one step, not two.

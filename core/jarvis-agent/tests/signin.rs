@@ -958,7 +958,11 @@ fn an_account_named_in_the_request_before_is_not_named_now() {
     let r = go("Do it again", NINE + 60_000, first.memory);
     let line = "Asked just before: \"Sign in to Acme with sam@example.com\" (done)\n";
     assert!(r.prompts[0].contains(line), "{}", r.prompts[0]);
-    assert_eq!(r.waits[0].2, "Please choose the account in Acme.");
+    // Nor does the new request ask to sign in: only its own words count.
+    assert_eq!(
+        r.waits[0].2,
+        "Please choose the account in Acme. Your request does not ask to sign in."
+    );
     assert!(r.asked(RiskCategory::Credential).is_empty());
     assert_eq!(
         r.world.fields[0].text, "alex@example.com",
