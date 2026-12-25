@@ -58,6 +58,7 @@ struct RootView: View {
         }
         // On every page: the keyboard covers the tab bar, and a drag on the page puts it away.
         .scrollDismissesKeyboard(.immediately)
+        .overlay(alignment: .bottom) { RefusedChange() }
         // Which skill, or the values a skill needs (from Ask or a skill's Run now). The run
         // starts once the sheet is gone: a full-screen cover cannot start while a sheet is
         // still being dismissed.

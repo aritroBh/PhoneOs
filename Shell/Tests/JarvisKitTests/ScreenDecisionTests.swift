@@ -145,6 +145,8 @@ struct ScreenDecisionTests {
         #expect(bar(.done, isRunning: false).title == "Jarvis is done")
         #expect(bar(.done, isRunning: false).detail == "Turn off Wi-Fi. Close this to see the result.")
         #expect(bar(.stopped, isRunning: false).title == "Jarvis has stopped")
+        let soon = RunBarText(isRunning: true, startsSoon: true, live: LiveRun(task: "Turn off Wi-Fi"), workflow: nil)
+        #expect(soon.title == "Jarvis is about to use the iPhone" && soon.detail == "Turn off Wi-Fi")
 
         // A workflow by its name, also between its steps, when no task runs.
         let app = AppHarness("run-bar")
