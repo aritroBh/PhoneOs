@@ -91,7 +91,7 @@ class Answers(unittest.TestCase):
         self.check(2, reader.KEEP, steps={"lock": {"permission_gone": True, "goes_on": False}})
         self.check(12, reader.KEEP)
         self.check(12, reader.CHANGE, "known apps", "FrontProcess", steps={"page": {"named_by": "known_apps"}})
-        self.check(25, reader.KEEP, "80 % over 60 s, says iOS", "so 200 a minute")
+        self.check(25, reader.KEEP, "80 % over 60 s, says iOS", "3,300 MB of memory", "so 200 a minute")
         self.check(25, reader.CHANGE, "so 20 a minute", "30 s of its processor time", steps={"settings": {"runner_busy_ms": 1500}})
         self.check(25, reader.CHANGE, "so 7 such steps", "30 s of its processor time", steps={"work": {"runner_step_ms": 4000}})
         self.check(25, reader.CHANGE, "ended it after 61 s", "pause between looks", steps={"runner_busy": {"ended": True, "lasted_s": 61, "reads": 60}})
@@ -202,6 +202,7 @@ class Answers(unittest.TestCase):
         self.check(14, reader.CHANGE, "phone_arch without i8mm", steps={"chip": {"i8mm": False}})
         built = {"engine_dotprod": True, "engine_i8mm": True, "engine_accelerate": True}
         self.check(14, reader.KEEP, "and Accelerate", steps={"speed_front": built})
+        self.check(14, reader.CHANGE, "without Metal", steps={"speed_front": dict(built, engine_gpu=True)})
         self.check(14, reader.CHANGE, "built without Accelerate", steps={"speed_front": dict(built, engine_accelerate=False)})
 
     def test_touching_typing_reading(self):
@@ -243,7 +244,7 @@ class Answers(unittest.TestCase):
         self.check(11, reader.CHANGE, "the runner is gone", steps={"lock": {"goes_on": False, "goes_on_after_s": "none"}})
         self.check(11, reader.CHANGE, "see nothing any more", "stays unlocked", steps={"lock": {"goes_on": False, "permission_gone": True}})
         self.check(11, reader.CHANGE, "LockJudge", steps={"lock": {"lock_screen_s": 15}})
-        self.check(15, reader.CHANGE, "All 6 updates")
+        self.check(15, reader.CHANGE, "All 6 updates", "a static text at 300, 14, 40 by 37 points")
         self.check(15, reader.KEEP, "No update was seen", steps={"home": {"activity": "not_seen", "updates_seen": 0}})
         self.check(15, reader.OPEN, "not allowed", steps={"home": {"activity": "not_allowed"}})
         self.check(16, reader.KEEP, "stopped after 7 answers (rate limited)")

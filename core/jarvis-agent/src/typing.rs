@@ -138,9 +138,12 @@ pub fn check_typed(
         _ => (cur.clone(), after_raw.trim().to_owned()),
     };
     // The whole field is one number or code, what it held before included.
-    if inserted(&cur, &want, &prior).is_some()
-        || (!prior.is_empty() && same_when_formatted(&format!("{prior_raw}{typed}"), after_raw))
-    {
+    let one_code = || {
+        is_code(prior_raw)
+            && is_code(typed)
+            && same_when_formatted(&format!("{prior_raw}{typed}"), after_raw)
+    };
+    if inserted(&cur, &want, &prior).is_some() || one_code() {
         return TypedVerdict::Match;
     }
     match as_dots(typed, after_raw).or_else(|| as_dots(typed, &got_raw)) {
@@ -304,11 +307,24 @@ fn one_delete(c: char) -> bool {
 /// - zeros behind the decimal sign (`25` as `25.00`). A decimal sign anywhere else is another
 ///   amount: `1250` and `12.50` are different both ways, and so is a lost minus;
 /// - in a date or time, leading zeros and the century (`1/5/26` as `01/05/2026`). Its parts
-///   must be the same ones in the same order: `1.12.2026` is not `11.22.026`;
+///   must be the same ones in the same order: `1.12.2026` is not `11.22.026`, and `7:30` shown
+///   as `730` rather lost a key (a short number with a dash, `555-1234`, may lose that);
 /// - in a phone number, the country's code in place of a leading 0 or 00, and the other way.
 pub fn same_when_formatted(typed: &str, shown: &str) -> bool {
-    if !is_code(typed) || negative(typed) != negative(shown) {
+    if negative(typed) != negative(shown) {
         return false;
+    }
+    if !is_code(typed) {
+        return with_separators(typed, shown);
+    }
+    // Several numbers, one of them with a sign that carries its meaning ("10,25 7:30"): each
+    // for itself. (The spaces in a phone or card number are only its writing.)
+    let words = |s| str::split_whitespace(s).collect::<Vec<_>>();
+    let (each, all) = (words(typed), words(shown));
+    let delicate = |w: &&str| decimals(w).is_some() || w.contains([':', '/']);
+    if each.len() > 1 && each.iter().any(delicate) {
+        return each.len() == all.len()
+            && (each.iter().zip(&all)).all(|(t, s)| t == s || same_when_formatted(t, s));
     }
     let shown = without_unit(typed, shown);
     let (t, s) = (significant(typed), significant(shown));
@@ -320,20 +336,42 @@ pub fn same_when_formatted(typed: &str, shown: &str) -> bool {
     }
     if t == s {
         let (a, b) = (groups(typed), groups(shown));
-        return !(is_date_like(&a) && b.len() > 1) || same_groups(&a, &b);
+        let bare = b.len() == 1 && !typed.contains([':', '/', '.']);
+        return !is_date_like(&a) || bare || same_groups(&a, &b);
     }
     (is_date_like(&groups(typed)) && same_groups(&groups(typed), &groups(shown)))
         || same_phone(typed, &t, shown, &s)
 }
 
-/// Whether `text` is a number, a code, a date or an amount: every word of it holds a digit
-/// (or is only separators), so a field may write it its own way. Not "flat 3".
+/// Whether `text` is a number, a code, a date or an amount: every word of it is mostly digits
+/// (or only separators), so a field may write it its own way. Not "flat 3", nor "covid-19",
+/// whose dash belongs to it.
 fn is_code(text: &str) -> bool {
-    let digit = |w: &str| w.chars().any(|c| c.is_ascii_digit());
-    digit(text)
+    let count = |w: &str, of: fn(&char) -> bool| w.chars().filter(of).count();
+    let code = |w: &str| {
+        let digits = count(w, char::is_ascii_digit);
+        digits > 0 && count(w, |c| c.is_alphabetic()) <= digits
+    };
+    text.split_whitespace().any(code)
         && text
             .split_whitespace()
-            .all(|w| digit(w) || w.chars().all(is_separator))
+            .all(|w| code(w) || w.chars().all(is_separator))
+}
+
+/// Whether `shown` is `typed` with separators put between, and nothing else, for a code that is
+/// more letters than digits (`ab12cd` as `AB-12-CD`). None that was typed may be missing: in
+/// "covid-19" it belongs to the word.
+fn with_separators(typed: &str, shown: &str) -> bool {
+    let digit = |w: &str| w.chars().any(|c| c.is_ascii_digit());
+    if typed.is_empty() || !typed.split_whitespace().all(digit) {
+        return false;
+    }
+    let mut left = typed.chars().flat_map(char::to_lowercase).peekable();
+    shown
+        .chars()
+        .flat_map(char::to_lowercase)
+        .all(|c| left.next_if_eq(&c).is_some() || is_separator(c))
+        && left.peek().is_none()
 }
 
 /// Characters a field adds or leaves out when it writes a number or a code its own way.
@@ -428,8 +466,13 @@ fn is_date_like(g: &[&str]) -> bool {
 /// and without its century.
 fn same_groups(a: &[&str], b: &[&str]) -> bool {
     let plain = |n: &str| n.trim_start_matches('0').to_owned();
+    // Not 2020 and 20: that may as well be a year that was cut off.
     let year = |long: &str, short: &str| {
-        long.len() == 4 && short.len() == 2 && long.starts_with("20") && long.ends_with(short)
+        long.len() == 4
+            && short.len() == 2
+            && short != "20"
+            && long.starts_with("20")
+            && long.ends_with(short)
     };
     a.len() == b.len()
         && a.iter().zip(b).enumerate().all(|(i, (x, y))| {

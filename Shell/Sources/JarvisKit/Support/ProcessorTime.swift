@@ -37,6 +37,19 @@ public enum ProcessorTime {
         #endif
     }
 
+    /// The memory iOS would still give this process, in bytes; `nil` where the system does not say.
+    /// (`os_proc_available_memory` is public on an iPhone and not there on a Mac, so by name too.)
+    public static func freeMemory() -> UInt64? {
+        #if canImport(Darwin)
+        typealias Call = @convention(c) () -> Int
+        guard let found = symbol("os_proc_available_memory") else { return nil }
+        let free = unsafeBitCast(found, to: Call.self)()
+        return free > 0 ? UInt64(free) : nil
+        #else
+        return nil
+        #endif
+    }
+
     /// Asks the system to hold the calling thread to `percent` of a processor, by letting it wait,
     /// for as long as the thread lives. Whether the system took it. Not public either (as `limit`).
     static func holdThisThread(toPercent percent: UInt8, over period: Duration) -> Bool {
