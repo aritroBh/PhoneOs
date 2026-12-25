@@ -404,9 +404,16 @@ def typing(r):
     if settings.number("missing") is not None:
         lost, added = lost + settings.number("missing"), added + settings.number("extra")
         said += " In the search field of Settings %d lost, %d too many." % (settings.number("missing"), settings.number("extra"))
+    todo = []
     if lost or added:
-        return change(said, "XCUITestPhoneRunner: the first character alone, wait until the field shows it, then the rest; still missing: tap the visible keys")
-    return keep(said)
+        todo.append("XCUITestPhoneRunner: the first character alone, wait until the field shows it, then the rest; still missing: tap the visible keys")
+    if step.numbers("took_ms") and step.number("characters"):
+        each = max(step.numbers("took_ms")) / step.number("characters")
+        said += " %d ms a character." % round(each)
+        # A piece of 150 characters has to be done within the runner's 16 s for a command.
+        if each > 80:
+            todo.append("core/jarvis-agent/src/commands.rs: TYPE_PIECE_CHARS from 150 to %d" % (int(12000 / each / 10) * 10))
+    return change(said, *todo) if todo else keep(said)
 
 
 @question(9, "Where a tap lands, and when")
@@ -463,7 +470,7 @@ def first_taps(r):
     return change(text, *todo) if todo else keep(text)
 
 
-@question(10, "Reading a screen")
+@question(10, "Reading a screen, opening an app")
 def reading(r):
     reads, elements, characters, cut = {}, 0, 0, False
     for name in ("settings", "home", "page"):
@@ -477,7 +484,12 @@ def reading(r):
     slowest = max(max(times) for times in reads.values())
     said = "%s. The largest tree has %d elements and %d characters." % (
         ", ".join("%s %s" % (name.capitalize(), ms(statistics.median(times))) for name, times in reads.items()), elements, characters)
+    opening = {name: r.step(name).number("open_ms") for name in reads if r.step(name).number("open_ms") is not None}
+    if opening:
+        said += " Opening them took %s." % ", ".join(ms(took) for took in opening.values())
     todo = []
+    if opening and max(opening.values()) > 8000:
+        todo.append("DriverConfiguration.actTimeout from 20 s to %d s, and JarvisRunnerTiming with it" % round(max(opening.values()) * 2.5 / 1000))
     if slowest > 8000:
         todo.append("DriverConfiguration.observeTimeout from 20 s to %d s, and JarvisRunnerTiming with it" % round(slowest * 2.5 / 1000))
     if elements > 1500 or characters > 60000 or cut:
@@ -622,6 +634,18 @@ def sound_again(r):
     if step.need("plays_again"):
         return keep("Yes, after %.0f s, from behind another app." % (step.number("back_after_s") or 0))
     return change("No: error %s." % step.get("code"), "KeepAlive: the runner has to bring Jarvis to the front to get the sound back")
+
+
+@question(35, "Waits end in time behind another app")
+def waits(r):
+    short, long = r.step("work").need("sleep_1s_late_ms", "sleep_10s_late_ms")
+    said = "Beside ten minutes of work a wait of 1 s ended at most %s late, one of 10 s %s." % (ms(short), ms(long))
+    if short > 2000 or long > 5000:
+        if r.totals.number("gaps"):
+            said += " (iOS had stopped Jarvis at some time, which makes every wait late: see Q3.)"
+        return change(said, "One Dispatch timer behind the beat and the time limits: KeepAlive, SessionDriver, IORace "
+                      "(docs/reviews/2026-12-24/behind-another-app.md, BG-9)")
+    return keep(said)
 
 
 @question(19, "To the front and back again")

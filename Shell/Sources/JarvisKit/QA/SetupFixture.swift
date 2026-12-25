@@ -13,6 +13,8 @@ public enum SetupFixture {
     public static let downloading = "downloading"
     /// Nothing is missing, and the installation ends tomorrow.
     public static let ending = "ending"
+    /// Nothing is missing, and the owner refused notifications.
+    public static let quiet = "quiet"
     /// `states-0`, `states-1`, …: in the nth, every check is in its nth state (`states`).
     public static let columnPrefix = "states-"
 
@@ -41,7 +43,7 @@ public enum SetupFixture {
         ],
         .model: ([
             .ready, .none, .downloading(progress: 0.42), .paused(progress: 0.42), .notChosen, .waitsForWiFi(progress: 0.42),
-            .waitsForNetwork(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedNotTried,
+            .waitsForNetwork(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedRefused, .connectedNotTried,
             .apple(.available), .apple(.notSupported), .apple(.switchedOff), .apple(.notReady), .apple(.other),
         ] as [ModelReadiness]).map(ModelCheck.state),
         .installation: [6, 2, 1, 0, -1].map(installation) + [Installation.state(end: nil, now: date(day: 1, hour: 0), calendar: .current)],
@@ -86,6 +88,7 @@ public enum SetupFixture {
         case (fresh, .away), (runnerStarted, .away): return AwayCheck.state(explained: false)
         case (downloading, .model): return ModelCheck.state(.downloading(progress: 0.42))
         case (ending, .installation): return installation(daysBefore: 1)
+        case (quiet, .notifications): return NotificationsCheck.state(.denied)
         default: return first
         }
     }

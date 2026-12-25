@@ -531,6 +531,7 @@ final class Life {
             clock: clock, meters: phone.gauges.meters, facts: parts, screen: parts,
             runner: PhoneTestRunner(runner, own: Self.bundleId, clock: clock, hangUp: {}),
             sound: parts, notices: parts, activity: parts, appleModel: parts, exits: parts, model: { model }, fixedLoad: LifeLoad(self, kind: "fixed_load"),
+            waits: LifeWaits(),
             page: { URL(string: "http://127.0.0.1:50123/")! }
         )
         test = PhoneTest(ports: ports, store: PhoneTestStore(folder: phone.folder, reports: phone.folder, files: files), ownPulse: false, standard: phone.times)
@@ -684,6 +685,13 @@ private final class LifeLoad: PhoneTestLoad, Sendable {
                                  pageReads: kind == "model" ? 4 : nil)
         }
     }
+}
+
+/// Always as late: the phone's clock goes on only when a step waits, not beside it.
+private struct LifeWaits: PhoneTestWaits {
+    func start() {}
+    func latest() -> PhoneTestLateness { PhoneTestLateness(short: 4, long: 21) }
+    func stop() {}
 }
 
 /// The small ports of one process, over the phone's state.
