@@ -105,7 +105,8 @@ struct StatusPill: View {
     /// How the run ended, once it has: the pill then says it in the same words as the result and
     /// Activity.
     var ended: TaskRecord.Status?
-    /// The touch on Start was taken; the run itself has not begun (`AppModel.isStarting`).
+    /// The touch on Start was taken; the run itself has not begun (`AppModel.isStarting`,
+    /// `LiveRun.isStarting`).
     var isStarting = false
 
     var body: some View {
