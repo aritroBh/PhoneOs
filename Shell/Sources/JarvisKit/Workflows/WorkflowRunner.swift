@@ -134,8 +134,9 @@ public final class WorkflowRunner {
         workflow.runsTasks && center.modelRefusal != nil
     }
 
-    /// Starts workflow `id`. Refused while a workflow or a task runs.
-    public func start(id: String, origin: TaskOrigin = .owner) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
+    /// Starts workflow `id`. Refused while a workflow or a task runs. `unasked`: what began it
+    /// when no touch on this phone did (no default, as for `TaskCenter.start`).
+    public func start(id: String, origin: TaskOrigin = .owner, unasked: UnaskedRun?) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
         if task != nil, let running = progress {
             return .failure(.alreadyRunning(running.workflow.name))
         }
@@ -148,7 +149,8 @@ public final class WorkflowRunner {
         } catch {
             return .failure(.core(String(describing: error)))
         }
-        let slot = TaskCenter.WorkflowSlot(runId: UUID().uuidString, workflowId: workflow.id, name: workflow.name, origin: origin)
+        let slot = TaskCenter.WorkflowSlot(runId: UUID().uuidString, workflowId: workflow.id, name: workflow.name, origin: origin,
+                                           unasked: unasked)
         // A workflow that runs tasks needs what a task needs, and is told so before its first
         // step: a note sent or a question asked for a workflow that then cannot go on is worse.
         let looksFirst = center.looksForMissing && workflow.runsTasks
@@ -171,7 +173,7 @@ public final class WorkflowRunner {
                 return WorkflowOutcome(status: .cancelled, stepsRun: 0, summary: "Jarvis went away.", failedStep: nil)
             }
             if looksFirst {
-                if let block = await self.center.missingForTask(origin) {
+                if let block = await self.center.missingForTask(origin, unasked: unasked) {
                     self.refused(slot, block, before: before)
                     return WorkflowOutcome(status: .failed, stepsRun: 0, summary: block.sentence.text, failedStep: nil)
                 }
@@ -191,8 +193,8 @@ public final class WorkflowRunner {
     }
 
     /// Runs workflow `id` to the end (App Intent, remote requests that wait).
-    public func run(id: String, origin: TaskOrigin = .owner) async -> Result<WorkflowOutcome, StartRefusal> {
-        switch start(id: id, origin: origin) {
+    public func run(id: String, origin: TaskOrigin = .owner, unasked: UnaskedRun?) async -> Result<WorkflowOutcome, StartRefusal> {
+        switch start(id: id, origin: origin, unasked: unasked) {
         case .failure(let refusal): return .failure(refusal)
         case .success(let task): return .success(await task.value)
         }
@@ -208,9 +210,16 @@ public final class WorkflowRunner {
 
     // MARK: - The loop
 
+    /// A wait at least this long gives the phone back to the owner: the next task is one that
+    /// nobody has just asked for, whatever began the workflow. (A shorter one waits for a page.)
+    private static let givesThePhoneBackMs: UInt64 = 60_000
+
     /// `untilMs`: when the time a run may take is up.
     private func drive(_ run: JarvisWorkflowRun, slot: TaskCenter.WorkflowSlot, untilMs: UInt64) async -> WorkflowOutcome {
         var event: WorkflowEvent = .start
+        // Why the owner has not just touched the phone for the next task. A task that ran has
+        // told them, and an answer to a question is a touch.
+        var unasked = slot.unasked
         while true {
             if Task.isCancelled { event = .cancel }
             let effect: WorkflowEffect
@@ -228,16 +237,19 @@ public final class WorkflowRunner {
             switch effect {
             case .finished(let outcome):
                 return outcome
-            case .startSession(let text, let skill):
+            case .startSession(let text, let skill, let onScreen):
                 setActivity(.session(text))
                 let tag = WorkflowRunTag(runId: slot.runId, workflowId: slot.workflowId, name: slot.name,
                                          step: progress?.current ?? 0)
-                switch await center.run(text, skill: skill, origin: .workflow(tag)) {
+                switch await center.run(text, skill: skill, origin: .workflow(tag), unasked: unasked, onScreen: onScreen) {
                 case .failure(let refusal):
                     markCurrent(.failed)
                     event = .sessionFinished(status: .failed, summary: refusal.description)
                 case .success(let outcome):
-                    if case .finished(let spec, _) = outcome { progress?.sessionIds.append(spec.id) }
+                    if case .finished(let spec, _) = outcome {
+                        progress?.sessionIds.append(spec.id)
+                        unasked = nil
+                    }
                     let o = outcome.outcome
                     markCurrent(o.status == .success ? .done : .failed)
                     event = .sessionFinished(status: o.status, summary: o.summary)
@@ -248,6 +260,7 @@ public final class WorkflowRunner {
                 if Task.isCancelled {
                     event = .cancel
                 } else if let yes {
+                    unasked = nil
                     markCurrent(.done)
                     event = .ownerAnswered(yes: yes, text: yes ? "yes" : "no")
                 } else {
@@ -262,6 +275,7 @@ public final class WorkflowRunner {
             case .wait(let untilMs):
                 setActivity(.waiting(untilMs: untilMs))
                 let now = clock.nowMs()
+                if untilMs > now, untilMs - now >= Self.givesThePhoneBackMs, unasked == nil { unasked = .goingOn }
                 do {
                     if untilMs > now { try await pause(.milliseconds(Int64(clamping: untilMs - now))) }
                     markCurrent(.done)

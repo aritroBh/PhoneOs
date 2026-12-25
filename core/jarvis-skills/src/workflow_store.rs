@@ -216,7 +216,7 @@ impl WorkflowStore {
                     ));
                 }
             }
-            let Step::RunSkill { skill_id, args } = step else {
+            let Step::RunSkill { skill_id, args, .. } = step else {
                 continue;
             };
             let Some(skill) = skills.get(skill_id) else {

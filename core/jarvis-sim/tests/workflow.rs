@@ -68,9 +68,11 @@ fn workflow(on_failure: OnFailure) -> Workflow {
                     .into_iter()
                     .map(|(k, v)| (k.to_owned(), v.to_owned()))
                     .collect::<BTreeMap<_, _>>(),
+                on_screen: false,
             },
             Step::RunTask {
                 text: "Turn off Wi-Fi".into(),
+                on_screen: false,
             },
             Step::Notify {
                 text: "Mom knows, and Wi-Fi is off.".into(),
@@ -116,7 +118,7 @@ fn drive_with(
     for _ in 0..50 {
         let now = phone.now_ms();
         match run.step(now, event, &skills).unwrap() {
-            WorkflowEffect::StartSession { task, skill } => {
+            WorkflowEffect::StartSession { task, skill, .. } => {
                 let mut config = setup.session_config(&phone);
                 config.skill = skill;
                 let id = format!("wf-{}", sessions.len());
@@ -344,6 +346,7 @@ fn a_summary_gate_never_replaces_the_payment_confirmation() {
         steps: vec![
             Step::RunTask {
                 text: "Check whether the headphones are a good deal".into(),
+                on_screen: false,
             },
             Step::StopUnless {
                 condition: jarvis_skills::Condition::LastSummaryContains {
@@ -352,6 +355,7 @@ fn a_summary_gate_never_replaces_the_payment_confirmation() {
             },
             Step::RunTask {
                 text: "Order the Wireless Headphones".into(),
+                on_screen: false,
             },
         ],
         ..Workflow::default()

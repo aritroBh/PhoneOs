@@ -469,6 +469,17 @@ struct ConditionPresetTests {
         }
     }
 
+    @Test("\u{201C}start with the app that is open\u{201D} is saved with the step and is off for every other one")
+    func onScreen() {
+        let steps = [StepDraft(kind: .runTask, text: "Save this page", onScreen: true), StepDraft(kind: .runSkill, skillId: "s", onScreen: true),
+                     StepDraft(kind: .runTask, text: "Check the weather"), StepDraft(kind: .notify, text: "hi", onScreen: true)]
+        let core = WorkflowDraft(name: "W", steps: steps).coreSteps
+        #expect(core == [.runTask(text: "Save this page", onScreen: true), .runSkill(skillId: "s", args: [:], onScreen: true),
+                         .runTask(text: "Check the weather"), .notify(text: "hi")])
+        #expect(core.map(StepDraft.init).map(\.onScreen) == [true, true, false, false])
+        #expect(StepDraft(kind: .runTask, text: "x") != StepDraft(kind: .runTask, text: "x", onScreen: true), "the form would not see the change")
+    }
+
     @Test("out of range, and a step that is no condition: no crash")
     func bounds() {
         let draft = WorkflowDraft(name: "W", steps: [ask])

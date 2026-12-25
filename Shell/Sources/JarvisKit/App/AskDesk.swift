@@ -62,7 +62,7 @@ public struct AskDesk {
         case .plain: return start(words, skill: nil, note: nil)
         case .runSkill(_, let context): return start(words, skill: context, note: nil)
         case .runWorkflow(let workflow):
-            switch runner.start(id: workflow.id) {
+            switch runner.start(id: workflow.id, unasked: nil) {
             case .success: return .startedWorkflow
             case .failure(let refusal): return .refused(refusal.description)
             }
@@ -80,7 +80,7 @@ public struct AskDesk {
     }
 
     private func start(_ words: String, skill: SkillContext?, note: String?) -> Answer {
-        switch center.start(words, skill: skill, origin: .owner) {
+        switch center.start(words, skill: skill, origin: .owner, unasked: nil) {
         case .success: return .startedTask(note: note)
         case .failure(.emptyTask): return .refused(nil)
         case .failure(let refusal): return .refused(refusal.description)

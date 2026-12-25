@@ -384,7 +384,7 @@ final class AppModel: ObservableObject {
                                               settings: { [weak self] in self?.settings ?? JarvisSettings() },
                                               settingsProblem: { [weak self] in self?.phoneTest.refusal ?? self?.settingsGate.refusal },
                                               modelProblem: { [weak self] in self?.modelProblem },
-                                              missing: { [weak self] in await self?.missingBeforeStart($0) })
+                                              missing: { [weak self] in await self?.missingBeforeStart($0, unasked: $1) })
     @ObservationIgnored private(set) lazy var workflowRunner: WorkflowRunner = {
         let runner = WorkflowRunner(library: workflows, center: center,
                                     notifier: launch.playground ? SilentWorkflowNotifier() as any WorkflowNotifier : UserNotificationWorkflowNotifier())
@@ -724,7 +724,7 @@ final class AppModel: ObservableObject {
         let start = pendingStart
         pendingStart = nil
         let started = switch start {
-        case .task(let text, let skill)?: startRun(text, skill: skill) != nil
+        case .task(let text, let skill)?: startRun(text, skill: skill, unasked: nil) != nil
         case .workflow(let id)?: startWorkflow(id) == nil
         case nil: false
         }
@@ -778,7 +778,7 @@ final class AppModel: ObservableObject {
     /// The screen of the run before stays until this one begins. When it does not, that screen
     /// goes: the reason is on Ask, behind it (`startSetup` does the same after the look).
     func runAgain(_ text: String, skill: SkillContext?) {
-        if startRun(text, skill: skill) == nil { dismissRun() }
+        if startRun(text, skill: skill, unasked: nil) == nil { dismissRun() }
     }
 
     /// Runs `text` and returns the summary (Ask Jarvis intent). A workflow or a skill is
@@ -790,13 +790,13 @@ final class AppModel: ObservableObject {
         var skill: SkillContext?
         switch try? workflows.resolve(trimmed) {
         case .runWorkflow(let workflow)?:
-            return await runWorkflowAndWait(workflow.id, limit: limit)
+            return await runWorkflowAndWait(workflow.id, unasked: .siri, limit: limit)
         case .runSkill(_, let context)?:
             skill = context
         default:
             break
         }
-        guard let task = startRun(trimmed, skill: skill) else {
+        guard let task = startRun(trimmed, skill: skill, unasked: .siri) else {
             return answer(.refused(setupError ?? TaskCenter.Refusal.busy.description))
         }
         guard let result = await value(of: task, within: limit) else { return answer(.running(workflow: nil)) }
@@ -808,11 +808,12 @@ final class AppModel: ObservableObject {
         answer.text(phoneLocked: !UIApplication.shared.isProtectedDataAvailable)
     }
 
-    /// Starts a task through `TaskCenter`; the run view follows its events.
+    /// Starts a task through `TaskCenter`; the run view follows its events. `unasked`: what
+    /// began it when no touch on this phone did.
     @discardableResult
-    private func startRun(_ text: String, skill: SkillContext?) -> Task<TaskRunOutcome, Never>? {
+    private func startRun(_ text: String, skill: SkillContext?, unasked: UnaskedRun?) -> Task<TaskRunOutcome, Never>? {
         setupError = nil
-        switch center.start(text, skill: skill, origin: .owner) {
+        switch center.start(text, skill: skill, origin: .owner, unasked: unasked) {
         case .success(let task):
             update(\.isRunning, to: center.isBusy)
             return task
@@ -829,7 +830,7 @@ final class AppModel: ObservableObject {
     /// this session's start for its own.
     private func startVoiceRun(_ text: String, origin: TaskOrigin, request: UInt64) -> TaskCenter.Refusal? {
         setupError = nil
-        switch center.start(text, skill: nil, origin: origin, voiceRequest: request) {
+        switch center.start(text, skill: nil, origin: origin, voiceRequest: request, unasked: origin.unasked) {
         case .success:
             update(\.isRunning, to: center.isBusy)
             return nil
@@ -1169,12 +1170,12 @@ final class AppModel: ObservableObject {
         return check().map { line in FormProblem.warning(line) { id in skills.first { $0.id == id }?.name } }
     }
 
-    /// "Run now", a phrase on Ask or a schedule: starts workflow `id`. Returns why it did
-    /// not start.
+    /// "Run now", or the owner's choice between workflows: starts workflow `id` for a touch.
+    /// Returns why it did not start.
     @discardableResult
     func startWorkflow(_ id: String) -> String? {
         setupError = nil
-        switch workflowRunner.start(id: id) {
+        switch workflowRunner.start(id: id, unasked: nil) {
         case .success:
             update(\.isRunning, to: center.isBusy)
             return nil
@@ -1197,11 +1198,11 @@ final class AppModel: ObservableObject {
         guard let workflow = workflows.find(key) else { return answer(.unknown(key)) }
         // The app recommends an automation for the time of a schedule: one run for that minute.
         if let started = scheduler.externalRefusal(workflow, at: LocalTime(date: Date())) { return answer(started) }
-        return await runWorkflowAndWait(workflow.id, limit: limit)
+        return await runWorkflowAndWait(workflow.id, unasked: .shortcut, limit: limit)
     }
 
-    private func runWorkflowAndWait(_ id: String, limit: Duration = .seconds(25)) async -> String {
-        switch workflowRunner.start(id: id) {
+    private func runWorkflowAndWait(_ id: String, unasked: UnaskedRun, limit: Duration) async -> String {
+        switch workflowRunner.start(id: id, unasked: unasked) {
         case .failure(let refusal):
             return answer(.refused(refusal.description))
         case .success(let task):

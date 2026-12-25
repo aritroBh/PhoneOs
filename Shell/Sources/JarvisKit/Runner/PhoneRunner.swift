@@ -35,6 +35,11 @@ public protocol PhoneRunner: Sendable {
     /// `false`.
     var takesGesturePermit: Bool { get }
 
+    /// `true` when `launchApp` brings an app that already runs to the front as it is. Only then
+    /// may Jarvis open itself in the middle of a run: a runner that starts the app anew would end
+    /// the run with it. Default `false`.
+    var opensAppsAsTheyAre: Bool { get }
+
     /// The bundle id of the app a call of this runner is waiting for now (`nil`: none, or it
     /// cannot tell). Read from outside while that call hangs, so it must not wait for it.
     var waitsFor: String? { get }
@@ -70,6 +75,9 @@ extension PhoneRunner {
 
     /// Default: `perform` does not ask before an event.
     public var takesGesturePermit: Bool { false }
+
+    /// Default: nobody has seen that it does.
+    public var opensAppsAsTheyAre: Bool { false }
 
     /// Default: the runner cannot tell.
     public var waitsFor: String? { nil }
@@ -480,6 +488,7 @@ public final class LockCheckingRunner: PhoneRunner {
     }
 
     public var verifiesFrontApp: Bool { inner.verifiesFrontApp }
+    public var opensAppsAsTheyAre: Bool { inner.opensAppsAsTheyAre }
 
     public func lockState() async throws -> DeviceLockState {
         try await inner.lockState()

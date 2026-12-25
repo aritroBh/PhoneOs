@@ -1001,9 +1001,17 @@ pub enum Step {
     RunSkill {
         skill_id: String,
         args: std::collections::HashMap<String, String>,
+        /// See `runTask`.
+        #[uniffi(default = false)]
+        on_screen: bool,
     },
-    /// Run a free-text task as an ordinary session.
-    RunTask { text: String },
+    /// Run a free-text task as an ordinary session. `onScreen`: it means what is on the screen
+    /// when it starts; otherwise it begins on Jarvis's own page.
+    RunTask {
+        text: String,
+        #[uniffi(default = false)]
+        on_screen: bool,
+    },
     /// Ask the owner a yes/no question.
     AskOwner { question: String },
     /// Post a notification.
@@ -1114,6 +1122,10 @@ pub enum WorkflowEffect {
     StartSession {
         task: String,
         skill: Option<SkillContext>,
+        /// The step means what is on the screen. Otherwise bring Jarvis's own app to the front
+        /// before the session's first look.
+        #[uniffi(default = false)]
+        on_screen: bool,
     },
     /// Ask a yes/no question; answer `ownerAnswered`.
     AskOwner { question: String },

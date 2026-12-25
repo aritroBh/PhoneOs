@@ -398,7 +398,7 @@ public final class WorkflowScheduler: Sendable {
             // does not hold up the others.
             if runner.waitsForModel(fire.workflow) { continue }
             guard runner.blocked == nil, record(fire, startedBy: .schedule(minute: time.epochMinute)) else { return nil }
-            if case .success = runner.start(id: fire.workflow.id, origin: .owner) {
+            if case .success = runner.start(id: fire.workflow.id, origin: .owner, unasked: .schedule) {
                 let run = runner.progress?.runId
                 guarded.withLock { $0.ownRun = run }
                 return fire.workflow.id

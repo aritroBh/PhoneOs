@@ -192,9 +192,11 @@ pub fn workflow(rng: &mut Rng) -> Workflow {
             0 => Step::RunSkill {
                 skill_id: rng.id(),
                 args: BTreeMap::from([("contact".to_owned(), rng.text(40))]),
+                on_screen: false,
             },
             1 => Step::RunTask {
                 text: rng.text(200),
+                on_screen: false,
             },
             2 => Step::AskOwner {
                 question: rng.text(200),

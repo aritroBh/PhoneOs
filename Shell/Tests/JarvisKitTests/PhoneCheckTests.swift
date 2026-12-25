@@ -244,7 +244,7 @@ struct SetupServiceTests {
     }
 
     private func session(_ text: String, origin: TaskOrigin = .owner) -> TaskCenter.Session {
-        TaskCenter.Session(id: UUID(), text: text, skill: nil, origin: origin, voiceRequest: nil)
+        TaskCenter.Session(id: UUID(), text: text, skill: nil, origin: origin, voiceRequest: nil, unasked: nil, onScreen: false)
     }
 
     private func outcome(_ status: OutcomeStatus, _ summary: String) -> TaskRunOutcome {
