@@ -364,20 +364,7 @@ struct SkillChoiceSheet: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("skill.args.title")
             VStack(alignment: .leading, spacing: Theme.gap) {
-                ForEach(params, id: \.name) { param in
-                    let name = param.description.isEmpty ? param.name.capitalized : param.description
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(name)
-                            .font(Theme.meta)
-                            .foregroundStyle(Theme.textSecondary)
-                            .accessibilityHidden(true)
-                        TextField("", text: Binding(get: { values[param.name] ?? "" }, set: { values[param.name] = $0 }))
-                            .font(Theme.field)
-                            .fieldBox(radius: Theme.radiusField)
-                            .accessibilityLabel(name)
-                            .accessibilityIdentifier("skill.arg.\(param.name)")
-                    }
-                }
+                SkillValueFields(params: params, values: $values, identifier: "skill.arg")
                 if let error {
                     InlineError(text: error, identifier: "skill.args.error")
                 }
@@ -390,6 +377,31 @@ struct SkillChoiceSheet: View {
                 Button("Run") { error = model.submitArguments(choice, values: values) }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("skill.args.run")
+            }
+        }
+    }
+}
+
+/// The fields for the values a skill asks for: here, and on a device that runs a skill of
+/// another phone.
+struct SkillValueFields: View {
+    var params: [SkillParam]
+    @Binding var values: [String: String]
+    /// Before the name of the value.
+    var identifier: String
+
+    var body: some View {
+        ForEach(params, id: \.name) { param in
+            VStack(alignment: .leading, spacing: 4) {
+                Text(param.title)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+                TextField("", text: Binding(get: { values[param.name] ?? "" }, set: { values[param.name] = $0 }))
+                    .font(Theme.field)
+                    .fieldBox(radius: Theme.radiusField)
+                    .accessibilityLabel(param.title)
+                    .accessibilityIdentifier("\(identifier).\(param.name)")
             }
         }
     }

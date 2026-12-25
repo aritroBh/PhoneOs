@@ -21,6 +21,8 @@
 //! - a task starts as the owner's own words only from a touch;
 //! - the transcript row holds every word heard since the microphone button was tapped;
 //! - an answer is read only by its setting, and never while locked, covered or left;
+//! - while the owner tries the wake word it is reported, and what is said does nothing else, then
+//!   or later;
 //! - nothing listens while locked, left (without the owner's setting) or in a call, or without
 //!   a reason; the audio session is active exactly while something listens or speaks.
 //!
@@ -79,6 +81,7 @@ struct Reached {
     answers_read: usize,
     stops: usize,
     requests_in_peace: usize,
+    tried: usize,
 }
 
 struct Day {
@@ -123,6 +126,24 @@ fn holds_all(p: &Phone, text: &[String], said: &[&Sound]) -> bool {
 /// The rules, checked after every event.
 fn check(p: &Phone, event: &VoiceEvent, before: usize) {
     let status = p.session.status();
+    let hears = matches!(
+        event,
+        VoiceEvent::WakeDetected { .. }
+            | VoiceEvent::PartialTranscript { .. }
+            | VoiceEvent::FinalTranscript { .. }
+    );
+    if status.trying && hears {
+        for (_, effect) in &p.log[before..] {
+            let fine = matches!(
+                effect,
+                VoiceEffect::WakeWordHeard { .. }
+                    | VoiceEffect::ArmWakeWord
+                    | VoiceEffect::DisarmWakeWord
+                    | VoiceEffect::ListeningWorks
+            );
+            assert!(fine, "{event:?} in a trial: {effect:?}");
+        }
+    }
     for (at, (_, effect)) in p.log.iter().enumerate().skip(before) {
         match effect {
             VoiceEffect::StartTask { text, origin, .. } => match origin {
@@ -417,6 +438,42 @@ impl Day {
         }
     }
 
+    /// "Try it" in Control, "Hey Jarvis", other words, and mostly Done.
+    fn tries_the_wake_word(&mut self) {
+        self.p.tries(true);
+        self.p.pause(2_000);
+        let (from, before) = (self.p.now, self.p.heard_in_trials().len());
+        self.p.say("Hey Jarvis");
+        self.p.pause(500);
+        let ears: HashSet<Option<u64>> = self
+            .p
+            .sounds
+            .iter()
+            .filter(|s| s.person && s.began >= from)
+            .map(|s| s.ear)
+            .collect();
+        // One recognition heard all of it, and was still there to report it.
+        let whole = ears.len() == 1 && !ears.contains(&None);
+        let stayed = !self
+            .p
+            .log
+            .iter()
+            .any(|(at, e)| *at >= from && *e == VoiceEffect::ArmWakeWord);
+        if self.p.session.status().trying && whole && stayed {
+            assert_eq!(
+                self.p.heard_in_trials().len(),
+                before + 1,
+                "the phrase in a trial"
+            );
+            self.reached.tried += 1;
+        }
+        let n = self.rng.below(4);
+        self.talk(n);
+        if !self.rng.once_in(4) {
+            self.p.tries(false);
+        }
+    }
+
     /// iOS does not always say that a call is over, and sometimes says it too early.
     fn call_ends(&mut self) {
         match self.rng.below(5) {
@@ -535,6 +592,7 @@ impl Day {
                 self.p.microphone_is_lost();
                 assert!(self.p.session.status().needs_owner || !self.p.settings.wake_word);
             }
+            37 if self.rng.once_in(2) => self.tries_the_wake_word(),
             37 => self.p.send(VoiceEvent::RouteChanged),
             38 => {
                 self.p.refuses = self.rng.pick(&[
@@ -631,6 +689,7 @@ fn random_days_keep_every_rule() {
             && each_day(r.rows) >= 4
             && each_day(r.stops) >= 3
             && each_day(r.requests_in_peace) >= 1
+            && r.tried > 0
             && r.answers_read as u64 * 5 >= days,
         "too little happened: {reached:?}"
     );

@@ -45,6 +45,7 @@ fn entry(id: &str, name: &str, summary: &str) -> CatalogEntry {
         id: id.into(),
         name: name.into(),
         summary: summary.into(),
+        params: vec![],
     }
 }
 

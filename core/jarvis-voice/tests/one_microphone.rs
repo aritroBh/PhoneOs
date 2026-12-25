@@ -55,6 +55,37 @@ fn hey_jarvis_works(p: &mut Phone, request: &str) {
     p.pause(2_000);
 }
 
+/// The status says when a try is due, and not that one is when none will come.
+#[test]
+fn the_status_says_whether_it_is_tried_again() {
+    with_every_recognizer(wake_on(), |p| {
+        let tries = |p: &Phone| p.session.status().tries_again;
+        assert!(!tries(p), "it listens");
+        p.refused_until = p.now + 60_000;
+        p.call_begins();
+        p.call_ends(true);
+        for after in SESSION_RETRY_MS {
+            assert!(tries(p) && !p.listens());
+            p.pause(after + 200);
+        }
+        assert!(!tries(p), "the last one was made");
+        p.lock(true);
+        p.lock(false);
+        assert!(!tries(p));
+        // What cannot start is tried after a pause, and then given up.
+        p.refused_until = 0;
+        p.fails = Some((100, "The recogniser is not available."));
+        p.scene(AppScene::Active);
+        for _ in 1..MAX_FAILED_STARTS {
+            p.pause(200);
+            assert!(tries(p) && !p.listens());
+            p.pause(WAKE_RETRY_MS);
+        }
+        p.pause(200);
+        assert!(!tries(p) && p.session.status().needs_owner);
+    });
+}
+
 /// Nothing listens, and nothing will before the owner is back.
 fn waits_for_the_owner(p: &mut Phone) {
     let before = p.log.len();
@@ -544,6 +575,24 @@ fn the_row_stays_when_the_setting_changes() {
         assert_eq!(row(p), Some("write to Bob"));
         p.tap_start();
         assert_eq!(p.started().last().unwrap().0, "write to Bob");
+    });
+}
+
+/// Behind another app the setting goes in the middle of a request (iOS took a permission away):
+/// nothing may be listened for any more, and the row is back in the same step.
+#[test]
+fn the_row_is_there_at_once_when_a_request_ends_with_the_setting() {
+    with_every_recognizer(everywhere(), |p| {
+        dictates(p, "write to Bob");
+        leaves(p);
+        p.pause(2_000);
+        p.say("Hey Jarvis, open Mail");
+        p.pause(300);
+        assert_eq!(p.phase(), VoicePhase::Listening);
+        p.change_settings(wake_on());
+        assert_eq!(row(p), Some("write to Bob"));
+        assert!(matches!(p.phase(), VoicePhase::Confirming { .. }));
+        assert!(!p.listens() && !p.mic);
     });
 }
 

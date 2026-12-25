@@ -53,6 +53,7 @@ fn catalog(rig: &mut Rig) {
         id: id.into(),
         name: id.into(),
         summary: String::new(),
+        params: vec![],
     };
     rig.local(LocalEvent::CatalogChanged {
         skills: vec![entry("s")],

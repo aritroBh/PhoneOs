@@ -131,6 +131,55 @@ struct BeforeRunTests {
         #expect(posts(h, .startsSoon) == 0)
     }
 
+    @Test("the owner leaves Jarvis while the time runs down there: from then on it is as behind any other app, each time")
+    func leavesThePage() async throws {
+        let phone = PhoneWithApps(front: App.jarvis)
+        let h = harness("leaves", phone)
+        defer { h.cleanUp() }
+        let run = try begin(h, .schedule)
+        try await eventually("the countdown") { h.running.startsAt != nil }
+        for _ in 0..<2 {
+            try await h.beat(2)
+            phone.open(App.messages)
+            h.leave()
+            try await eventually("the notification") { h.notices.now.shown == [.startsSoon] }
+            #expect(h.notices.now.stops[.startsSoon] == h.running.currentRun)
+            try await h.beat(9)
+            #expect(phone.calls.isEmpty, "the phone was taken out of their hand: \(phone.calls)")
+            phone.open(App.jarvis)
+            h.open()
+            try await eventually("the notification to go") { h.notices.now.shown.isEmpty }
+        }
+        try await h.beat(5)
+        #expect(try await value(of: run, "the run"))
+        #expect(phone.launches == [App.weather.id])
+    }
+
+    /// The runner sees the unlock before iOS says which app is in front, so the first word goes
+    /// into a notification that is taken back in the same moment.
+    @Test("a schedule came due on the locked phone, and the owner unlocks it only to go to another app: they are told there")
+    func unlockedForAnotherApp() async throws {
+        let phone = PhoneWithApps(front: App.jarvis, locked: true)
+        let h = harness("unlocked-for", phone)
+        defer { h.cleanUp() }
+        let run = try begin(h, .schedule)
+        try await eventually("the lock") { phone.read == ["the lock screen"] }
+        phone.setLocked(false)
+        try await eventually("the first word") { h.running.startsAt != nil }
+        h.open()
+        try await h.beat(2)
+        phone.open(App.messages)
+        h.leave()
+        try await eventually("the notification") { h.notices.now.shown == [.startsSoon] }
+        try await h.beat(9)
+        #expect(phone.commands.isEmpty, "the phone was taken out of their hand: \(phone.commands)")
+        let scenes = h.follow(phone)
+        defer { scenes.cancel() }
+        try await h.beat()
+        #expect(try await value(of: run, "the run"))
+        #expect(phone.launches == [App.jarvis.id, App.weather.id])
+    }
+
     @Test("Away mode, and Jarvis in front: nobody has the phone in their hand, so nobody is waited for")
     func inAwayMode() async throws {
         let phone = PhoneWithApps(front: App.jarvis)
@@ -226,6 +275,25 @@ struct BeforeRunTests {
         try await h.beat(10)
         #expect(try await value(of: run, "the run"))
         #expect(posts(h, .startsSoon) == 2)
+    }
+
+    @Test("the owner unlocks the phone between the question for its lock and the first look: what they are at is not the run's to read, and they are told first")
+    func unlockedMeanwhile() async throws {
+        let phone = PhoneWithApps(front: App.messages, locked: true)
+        phone.unlockWhenAsked()
+        let prompts = PromptLog()
+        let h = BackgroundHarness("before-meanwhile", demoRunner: { _, _ in phone }, demoModel: { _ in OpeningModel(opens: App.weather, log: prompts) })
+        defer { h.cleanUp() }
+        h.leave()
+        let run = try begin(h, .schedule)
+        try await eventually("the notification, or a model that was asked") { h.notices.now.shown == [.startsSoon] || !prompts.all.isEmpty }
+        #expect(h.notices.now.shown == [.startsSoon] && phone.commands.isEmpty, "the run began without a word: \(phone.calls)")
+        let scenes = h.follow(phone)
+        defer { scenes.cancel() }
+        try await h.beat(10)
+        #expect(try await value(of: run, "the run"))
+        #expect(phone.launches == [App.jarvis.id, App.weather.id])
+        #expect(!prompts.all.contains { $0.contains(App.messages.words) }, "the model was shown the owner's messages")
     }
 
     @Test("iOS suspends Jarvis meanwhile: the ten seconds were over long ago, so the owner is told again")

@@ -16,7 +16,7 @@ use crate::quote::{
     plural, reads_as, shorter, shown_host, shown_id, start_of, Quote, Room, MAX_AMOUNT_CHARS,
     MAX_PLAIN_CHARS, MAX_READ_CHARS,
 };
-use crate::redact::{contains_secret, credential_like_field, redact, redact_screen};
+use crate::redact::{contains_secret, credential_like_field, redact_lines, redact_screen};
 use crate::sanitize::sanitize_screen_text_with_limit;
 use crate::shape::{
     has_number_word, link_shaped, money_shaped, names_someone, number_shaped, owner_words,
@@ -3458,7 +3458,7 @@ const APP_NAME_ROOM: Room = Room {
 /// [`Quote`], which says how much it leaves out.
 pub(crate) fn clean(s: &str, max: usize) -> String {
     // The quotation marks first: the sanitiser shortens runs of what they become.
-    let quoted: String = redact(s)
+    let quoted: String = redact_lines(s)
         .chars()
         .map(|c| match c {
             '"' | '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' | '\u{2033}' | '\u{02DD}'
