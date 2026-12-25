@@ -680,8 +680,50 @@ struct LibraryRecoveryTests {
 
 @Suite("Stored files: remote audit log", .timeLimit(.minutes(1)))
 struct AuditFileTests {
-    private func entry(_ text: String, _ seconds: Double) -> RemoteAuditRecord {
-        RemoteAuditRecord(at: Date(timeIntervalSince1970: seconds), device: nil, text: text, isWarning: false)
+    private func entry(_ text: String, _ seconds: Double, _ share: RemoteAuditRecord.Share = .rest) -> RemoteAuditRecord {
+        RemoteAuditRecord(at: Date(timeIntervalSince1970: seconds), device: nil, text: text, isWarning: false, share: share)
+    }
+
+    /// SEC-12. Failed before: the oldest entry went, whatever it said.
+    @Test("a full log: what is repeated never pushes out what a device decided or started, in memory, on the disk and in a merge")
+    func sharesOfTheLog() throws {
+        let dir = try makeDirectory("audit-shares")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("remote-audit.json")
+        let log = RemoteAuditLog(fileURL: url, capacity: 6)
+        for (n, text) in ["Paired", "Approved a question"].enumerated() { log.append(entry(text, Double(n), .decided)) }
+        log.append(entry("Started a task", 2, .started))
+        for n in 3..<40 { log.append(entry("Refused \(n)", Double(n))) }
+        let kept = ["Refused 39", "Refused 38", "Refused 37", "Started a task", "Approved a question", "Paired"]
+        #expect(log.entries.map(\.text) == kept)
+        #expect(RemoteAuditLog(fileURL: url, capacity: 6).entries.map(\.text) == kept)
+
+        // Starting and stopping as often as it likes, a device pushes out only what it started.
+        for n in 40..<60 { log.append(entry("Started \(n)", Double(n), .started)) }
+        #expect(log.entries.filter { $0.share == .decided }.map(\.text) == ["Approved a question", "Paired"])
+        #expect(log.entries.filter { $0.share == .started }.map(\.text) == ["Started 59", "Started 58"])
+        #expect(log.entries.count == 6)
+
+        // The file could not be read at first: the same when what was collected joins it.
+        let locked = try Unreadable(url)
+        let late = RemoteAuditLog(fileURL: url, capacity: 6)
+        for n in 60..<80 { late.append(entry("Refused \(n)", Double(n))) }
+        try locked.restore()
+        #expect(late.entries.filter { $0.share == .decided }.map(\.text) == ["Approved a question", "Paired"])
+        #expect(late.entries.count == 6)
+    }
+
+    @Test("a log from before it had parts is read as it is")
+    func beforeShares() throws {
+        let dir = try makeDirectory("audit-before")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("remote-audit.json")
+        let id = "8D6A5C1E-1B7B-4C0E-9C39-0E2B2F9A7C11"
+        let old = #"[{"id":"\#(id)","at":"2026-12-24T10:00:00Z","device":"Mac","text":"Connected","isWarning":false}]"#
+        try Data(old.utf8).write(to: url)
+        let log = RemoteAuditLog(fileURL: url)
+        #expect(log.loadIssue == nil)
+        #expect(log.entries.map(\.text) == ["Connected"] && log.entries.first?.share == .rest)
     }
 
     @Test("missing: empty, and an entry starts the file")

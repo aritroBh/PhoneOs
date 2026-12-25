@@ -14,12 +14,12 @@ What forty passes on the safety gate and twelve reviews of single areas had not 
 | SEC-6 | low | The restore page says a skill works "Only in Weather" and does not say that it may also read where you are | fixed in `98994fe6` |
 | SEC-7 | medium | An app the owner sets to Denied is read and operated all the same, when its ID was once typed in other capitals | fixed in 953ba062 |
 | SEC-8 | low | Setting one app to Trusted also trusts every app whose ID goes on after it, and the first-use question never comes | fixed in f79aca6c |
-| SEC-9 | medium | While Jarvis waits for you to sign in, a watching device can read whatever other app you open meanwhile, although the core itself does not read that app | reported |
-| SEC-10 | medium | When Jarvis gives up waiting for you, the text of the private app you have open at that moment is sent to your paired devices, even that of a denied app | reported |
-| SEC-11 | low | A device that watches is told by the app's name that you are at Apple Pay, a purchase or Face ID, and which bank or password app came up, although Jarvis shows it an empty screen | reported |
-| SEC-12 | low | A paired device can wipe the page 'What devices did' within seconds, and with it the only record of the questions it approved | reported |
-| SEC-13 | low | A device that 'only learns that a task runs' can fetch the names of all your skills and workflows, unmasked, and the phone does not note it | reported |
-| SEC-14 | low | Paired devices are told what Jarvis needs you for (a password, Apple Pay, a purchase) and in which app, although they are only meant to hear that it waits | reported |
+| SEC-9 | medium | While Jarvis waits for you to sign in, a watching device can read whatever other app you open meanwhile, although the core itself does not read that app | fixed in `90a0d0d7` |
+| SEC-10 | medium | When Jarvis gives up waiting for you, the text of the private app you have open at that moment is sent to your paired devices, even that of a denied app | fixed in `ac66d90d` |
+| SEC-11 | low | A device that watches is told by the app's name that you are at Apple Pay, a purchase or Face ID, and which bank or password app came up, although Jarvis shows it an empty screen | fixed in `90a0d0d7` |
+| SEC-12 | low | A paired device can wipe the page 'What devices did' within seconds, and with it the only record of the questions it approved | fixed in `f07e0b83` |
+| SEC-13 | low | A device that 'only learns that a task runs' can fetch the names of all your skills and workflows, unmasked, and the phone does not note it | fixed in `f07e0b83` |
+| SEC-14 | low | Paired devices are told what Jarvis needs you for (a password, Apple Pay, a purchase) and in which app, although they are only meant to hear that it waits | fixed in `13fced3a` and `bb9a3103` |
 | SEC-15 | medium | Anybody's voice (a visitor, a video, somebody at the window) can run the owner's Shortcuts and use his switched-off questions, with no question on the phone | fixed in `ebb9869b` |
 | SEC-16 | medium | Somebody who holds the unlocked phone for a minute can leave lasting access behind (a paired device, switched-off questions, a backup taken along); Jarvis never checks that it is the owner and never tells him | fixed in `1f666708` |
 | SEC-17 | low | After your yes, a lock and an unlock, Jarvis does the step without asking again, although it promises to ask | reported |

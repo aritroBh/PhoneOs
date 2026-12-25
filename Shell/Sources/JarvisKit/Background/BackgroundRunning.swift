@@ -32,8 +32,9 @@ public struct BackgroundPorts {
 public final class BackgroundRunning {
     public let keepAlive: KeepAlive
     public let activity: RunActivityController
+    /// Everything Jarvis tells the owner outside the app goes through here, voice's word too.
+    public let notices: OwnerNotices
     private let audio: AudioSessionCoordinator
-    private let notices: OwnerNotices
     private let beforeRun: BeforeRun
     private let center: TaskCenter
     private let settings: @MainActor () -> JarvisSettings
