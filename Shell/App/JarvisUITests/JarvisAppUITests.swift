@@ -273,7 +273,8 @@ final class JarvisAppUITests: QATestCase {
     }
 
     /// The demo backend (DemoPhone + scripted model) in playground mode: the run view shows
-    /// the step log, the confirmation sheet appears and approving it lets the task finish.
+    /// the step log, the confirmation sheet appears and approving it lets the task finish. The
+    /// task's page in Activity then has the question, the answer and the steps.
     @MainActor
     func testDemoTaskShowsStepLogAndConfirmationSheet() {
         let app = launch(["-jarvis-playground", "-jarvis-reset"])
@@ -300,7 +301,18 @@ final class JarvisAppUITests: QATestCase {
         XCTAssertEqual(app.staticTexts["run.result"].label, "Wi-Fi is off")
         XCTAssertTrue(app.descendants(matching: .any)["run.step.1"].exists, "the step log has no first step")
         XCTAssertTrue(app.descendants(matching: .any)["run.step.2"].exists, "the step log has no second step")
-        XCTAssertTrue(app.buttons["run.newTask"].exists)
+        let steps = [1, 2].map { app.descendants(matching: .any)["run.step.\($0)"].firstMatch.label }
+
+        app.buttons["run.newTask"].tap()
+        require(app.buttons["ask.history"], "the history button on Ask", in: app)
+        app.buttons["ask.history"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "activity.row.")).firstMatch
+        require(row, "the task in Activity", in: app)
+        row.tap()
+        func line(_ number: Int) -> XCUIElement { app.descendants(matching: .any)["activity.record.line.\(number)"].firstMatch }
+        require(line(2), "what Jarvis did", in: app)
+        XCTAssertEqual([0, 1, 2].map { line($0).label }, ["Let Jarvis act in Demo Settings?"] + steps)
+        XCTAssertEqual(line(0).value as? String, "Approved by you")
     }
 
     /// The Live view on the run screen: a demo task plays in it (the viewer's value is its

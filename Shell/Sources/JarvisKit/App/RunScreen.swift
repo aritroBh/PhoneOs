@@ -22,6 +22,7 @@ public final class RunScreen {
 
     /// Where the run stands, also while nothing is shown.
     @ObservationIgnored private var newest = LiveRun()
+    @ObservationIgnored private var log = RunLog()
     @ObservationIgnored public private(set) var isHeld = false
 
     public init() {}
@@ -31,6 +32,7 @@ public final class RunScreen {
     /// Jarvis's own screen, here and on the devices that watch).
     public func reset(to run: LiveRun = LiveRun(), viewer: LiveViewModel) {
         newest = run
+        log = RunLog()
         self.viewer = viewer
         show()
     }
@@ -39,8 +41,15 @@ public final class RunScreen {
     /// remote control is on the same call streams it to the devices that watch).
     public func apply(_ event: RunEvent, feed: (LiveViewModel, RunEvent) -> Bool = { $0.apply($1) }) {
         newest.apply(event)
+        log.apply(event, steps: newest.steps.count)
         _ = feed(viewer, event)
         show()
+    }
+
+    /// What Jarvis did in this run so far, what it asked and what the owner answered, for the
+    /// task's page in Activity (`JarvisCoordinator.keepLog`).
+    public func log(appName: (String) -> String) -> [RunLog.Line] {
+        log.lines(steps: newest.shownSteps(captions: viewer.timeline.steps.map(\.caption)), appName: appName)
     }
 
     /// Nothing is shown from now on.

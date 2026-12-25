@@ -29,6 +29,7 @@ public enum BackupText {
         Absent(what: "Remote control", why: "It opens the phone to your network, so you switch it on yourself."),
         Absent(what: "The model, and the addresses of a model or runner on a computer", why: "They belong to this phone and this network."),
         Absent(what: "Passwords, codes and card numbers", why: "A skill, workflow or learned task that seems to hold one is left out."),
+        Absent(what: "The steps of past tasks", why: "They name what was on the screen, so they stay on this phone."),
         Absent(what: "Pictures of the screen", why: "Jarvis never stores them."),
     ]
 
