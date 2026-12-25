@@ -4,7 +4,7 @@ use jarvis_proto::{OutcomeStatus, TaskOrigin};
 use jarvis_safety::SECRET_MASK;
 use serde::{Deserialize, Serialize};
 
-use crate::private::is_private;
+use crate::private::{is_private, kept_task};
 
 /// Default number of entries kept.
 pub const MAX_ENTRIES: usize = 100;
@@ -143,6 +143,24 @@ impl TaskLog {
             let excess = self.entries.len() - self.max_entries;
             self.entries.drain(..excess);
         }
+    }
+
+    /// Takes out what is said of `tasks` (their words as [`kept_task`] gives them), or of
+    /// every task. How many entries went.
+    ///
+    /// Where the words have a mask, the log has hidden them as a whole, so every such entry
+    /// goes: they cannot be told from each other.
+    pub fn forget(&mut self, tasks: Option<&[String]>) -> usize {
+        let before = self.entries.len();
+        match tasks {
+            None => self.entries.clear(),
+            Some(tasks) => self.entries.retain(|e| {
+                !tasks.iter().any(|t| {
+                    e.task == kept(t) || (kept_task(t, &[]).hides && e.task == SECRET_MASK)
+                })
+            }),
+        }
+        before - self.entries.len()
     }
 
     /// Entries, oldest first.

@@ -141,6 +141,7 @@ struct RemoteKillTests {
         if life.permissionsSet, let desk = r.service.devices.first(where: { $0.id == life.deskId }) {
             #expect(desk.permissions == DeviceLife.permissions, "\(when): \(desk.permissions)")
         }
+        #expect(devices.isEmpty || r.service.hasDeviceNews, "\(when): a device came in and Ask does not say so")
 
         // No code that was shown before opens the phone.
         for code in life.codes {

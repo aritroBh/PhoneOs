@@ -143,8 +143,8 @@ fn system_text(vision: bool, thought: bool, numbers: &str, steps: &str) -> Strin
 }
 
 /// An action's example as the prompt shows it: `"element":N`, as the rules write it, instead of
-/// a number. Small models copy the number: with 4 in the `type` example they typed into element
-/// 4 whatever it was, and tapped it on a list of chats where it was somebody else's.
+/// a number. Small models copy the number: with 4 in the `type` example and 17 in the one of
+/// `tap` they typed into element 4 and tapped 17, whatever stood there.
 fn shown_example(example: &str) -> String {
     match example.split_once(ELEMENT_KEY) {
         Some((before, after)) => format!(
@@ -1056,6 +1056,8 @@ fn repeated(task: &str) -> Option<String> {
 ///
 /// Small models follow what they read last. Without this they go on after the task is finished:
 /// a switch turned off and on again, a second lamp in the cart, a call ended and placed again.
+/// And they stay on a wrong path: in Dad's chat, asked to text Mom, Gemma 4 E4B typed the
+/// message in 11 of 12 tries; with these lines it went back in 11 of 12.
 /// It stands behind everything that is new in a step, so what was evaluated before stays the
 /// same (`docs/ARCHITECTURE.md`, "Prefix-cache contract").
 ///

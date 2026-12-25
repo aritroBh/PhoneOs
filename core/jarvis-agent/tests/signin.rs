@@ -737,6 +737,36 @@ fn the_yes_covers_nothing_else() {
     assert_eq!(drive(again).asked(RiskCategory::Credential).len(), 1);
 }
 
+/// The yes to a sign-in covers the button of the form iOS filled in there, and no other: a form of
+/// another site that comes to the front, filled in as well, has its "Sign in" asked about as if
+/// there had been no yes.
+#[test]
+fn the_yes_covers_the_button_of_that_form_only() {
+    let questions = |elsewhere: bool| {
+        let mut c = case(
+            acme(),
+            "Sign in to Acme",
+            vec![into("Password", "x"), tap("Email"), tap("Sign in"), done()],
+        );
+        let mut moved = false;
+        c.look = Box::new(move |w, _| {
+            // The model has gone on in the form iOS filled in.
+            if elsewhere && !moved && w.fields[1].text == SECRET && w.focus == Some(0) {
+                moved = true;
+                w.app = "com.apple.mobilesafari";
+                w.name = "Safari";
+                w.host = Some("evil.example");
+            }
+        });
+        let r = drive(c);
+        // For what the press does, not only because Jarvis read another place before (Rule T).
+        let about = |q: &&ConfirmRequest| q.summary.starts_with("Tap \"Sign in\"") && !q.flow_only;
+        r.confirms.iter().filter(about).count()
+    };
+    assert_eq!(questions(false), 0, "covered");
+    assert_eq!(questions(true), 1, "another place");
+}
+
 #[test]
 fn a_no_is_final_and_nothing_is_pressed() {
     let mut c = case(
@@ -2701,6 +2731,7 @@ fn the_same_in_one_conversation() {
     an_empty_text_for_the_password_field_signs_in();
     a_tap_on_the_offered_line_is_the_same_sign_in();
     the_yes_covers_nothing_else();
+    the_yes_covers_the_button_of_that_form_only();
     a_no_is_final_and_nothing_is_pressed();
     only_the_phone_says_yes();
     first_use_is_asked_first_and_the_sign_in_on_its_own();

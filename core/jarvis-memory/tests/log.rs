@@ -170,3 +170,37 @@ fn a_private_request_is_not_in_the_log() {
     assert_eq!(loaded.log.len(), 1);
     assert!(!loaded.to_json().unwrap().contains("swordfish"));
 }
+
+/// A deleted task leaves nothing in the log, whatever form its words have there: clipped,
+/// hidden as a whole, or masked by the caller.
+#[test]
+fn the_owner_can_have_tasks_taken_out() {
+    let long = "a".repeat(MAX_TEXT_CHARS + 20);
+    let card = "Add the card 4111 1111 1111 1111 to the shop";
+    let secret = "Connect to CafeNet with the password swordfish";
+    let logged = |text: &str| entry(&jarvis_safety::redact(text));
+    let full = || {
+        let mut log = TaskLog::new();
+        for text in ["Turn off Wi-Fi", &long, card, secret, "Turn off Wi-Fi"] {
+            log.push(logged(text));
+        }
+        log
+    };
+    let left = |deleted: &[&str]| {
+        let mut log = full();
+        let words: Vec<String> = deleted.iter().map(|t| kept_task(t, &[]).words).collect();
+        let gone = log.forget(Some(&words));
+        assert_eq!(gone + log.len(), full().len());
+        log.len()
+    };
+    assert_eq!(left(&[]), 5);
+    assert_eq!(left(&["Turn on Wi-Fi"]), 5, "another task");
+    assert_eq!(left(&["Turn off Wi-Fi"]), 3, "both runs of it");
+    assert_eq!(left(&[&long]), 4);
+    assert_eq!(left(&[card]), 3, "with the one that is hidden as a whole");
+    assert_eq!(left(&[secret]), 4);
+
+    let mut log = full();
+    assert_eq!(log.forget(None), 5);
+    assert!(log.is_empty());
+}

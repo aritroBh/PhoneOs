@@ -43,6 +43,7 @@ use crate::request::{
     asks, holds_in_value::SECOND, moving, names_controls, only_goes, only_searches,
     only_starts_or_closes, tells_a_number, Request,
 };
+use crate::store::is_kept;
 use crate::words::{has_number, numbers, tokens};
 
 /// Most text of the screens a recording keeps in the app's memory until the run ends, in
@@ -326,8 +327,11 @@ impl Recorder {
             return None;
         }
         let this = self.without_the_way_back();
-        // With the request's words, which may be long too.
-        this.learned(stamp).filter(Flow::is_small)
+        let sensitive = this.sensitive_values.clone();
+        // With the request's words, which may be long too. And not what the next reading of the
+        // memory would drop: stored, a request is one line, and may read like a secret there.
+        this.learned(stamp)
+            .filter(|flow| flow.is_small() && is_kept(flow, &sensitive))
     }
 
     /// The steps without the way back from the page the app had been left on (Mum's chat, for

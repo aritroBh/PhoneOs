@@ -38,6 +38,7 @@ pub use flow::{flow_id, fnv1a64, Bindings, Flow, FlowAction, FlowStep, FlowText,
 pub use intent::{intent_key, match_slotted, renormalize_key, EQUIVALENT_PHRASES, FILLER_PHRASES};
 pub use log::{LogEntry, LogStep, TaskLog};
 pub use look::{Around, Look, Site};
+pub use private::{kept_task, KeptTask};
 pub use profile::{
     placeholder_key, profile_placeholder, Profile, ProfileField, PLACEHOLDER_CLOSE,
     PLACEHOLDER_OPEN, PLACEHOLDER_PREFIX,

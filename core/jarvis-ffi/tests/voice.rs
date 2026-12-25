@@ -121,6 +121,36 @@ fn the_task_spec_carries_the_voice_origin() {
     );
 }
 
+/// The shell keeps the microphone's hardware on by `keeps_microphone`, and shows by
+/// `needs_owner` that nothing will listen by itself.
+#[test]
+fn the_status_says_whether_the_microphone_stays_on() {
+    let voice = JarvisVoice::new(VoiceSettings {
+        listen_in_background: true,
+        ..wake_on()
+    });
+    voice.step(10, VoiceEvent::Tick).unwrap();
+    let status = voice.status().unwrap();
+    assert!(status.wake_armed && status.keeps_microphone && !status.needs_owner);
+    let scene = VoiceScene::Background;
+    voice.step(20, VoiceEvent::SceneChanged { scene }).unwrap();
+    assert!(voice.status().unwrap().keeps_microphone);
+    let out = voice.step(30, VoiceEvent::MicrophoneLost).unwrap();
+    assert_eq!(
+        out,
+        [
+            VoiceEffect::DisarmWakeWord,
+            VoiceEffect::DeactivateAudioSession
+        ]
+    );
+    let status = voice.status().unwrap();
+    assert!(!status.wake_armed && !status.keeps_microphone && status.needs_owner);
+    // Without the setting it is on only while something listens.
+    let voice = JarvisVoice::new(wake_on());
+    voice.step(10, VoiceEvent::Tick).unwrap();
+    assert!(!voice.status().unwrap().keeps_microphone);
+}
+
 #[cfg(feature = "panic-hooks")]
 #[test]
 fn a_panic_poisons_the_voice_object() {

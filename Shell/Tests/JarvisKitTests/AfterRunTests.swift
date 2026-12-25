@@ -29,7 +29,7 @@ private final class AnsweringModel: ModelProvider, Sendable {
 }
 
 @MainActor
-private final class DarkDisplay: AwayDisplay {
+final class DarkDisplay: AwayDisplay {
     var brightness = 0.7 { didSet { all.append(brightness) } }
     var isIdleTimerDisabled = false
     var isProximityMonitoringEnabled = false
@@ -81,22 +81,6 @@ struct ComeBackTests {
         try await eventually("Jarvis to be opened") { phone.launches.last == Self.jarvis }
         await Task.yield()
         h.open()
-    }
-
-    /// Jarvis's scene as iOS reports it: it follows the app in front, a moment later. The calls are
-    /// those the app makes with every change.
-    private func follow(_ h: BackgroundHarness, _ phone: PhoneWithApps, _ away: AwayModeController) -> Task<Void, Never> {
-        Task { @MainActor in
-            var isInFront = true
-            while !Task.isCancelled {
-                let now = (try? await phone.frontBundleId()) == Self.jarvis
-                if now != isInFront {
-                    isInFront = now
-                    if now { away.appReturnedToForeground(); h.open() } else { away.appLeftForeground(); h.leave() }
-                }
-                await Task.yield()
-            }
-        }
     }
 
     @Test("a question asked behind another app: the end is announced with Jarvis in front, and no notification tells it")
@@ -201,7 +185,7 @@ struct ComeBackTests {
         let run = try h.app.runner.start(id: workflow.id).get()
         #expect(away.phase == .working)
         #expect(!display.isProximityMonitoringEnabled, "covered, the display would go off under the other app, and touches with it")
-        let scenes = follow(h, phone, away)
+        let scenes = h.follow(phone)
         defer { scenes.cancel() }
         #expect(try await value(of: run, "the workflow").status == .succeeded)
         // Before each task that does not mean the app in front, and with the result.
