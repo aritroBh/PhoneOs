@@ -105,9 +105,12 @@ If the generated files are missing, the manifest itself stops, and `swift build`
 
 `.github/workflows/shell.yml` runs the bootstrap and then `scripts/host-test.sh` (build and
 test) on a Linux runner for every change under `core/` or `Shell/`, so a core change the
-Swift side has not followed fails there in a few minutes. The app and UI tests under `App/`
-are compiled only by `.github/workflows/ios.yml` on a macOS runner, which runs the same
-script on the Mac host first.
+Swift side has not followed fails there in a few minutes. The tests run in groups, each in a
+process of its own (`scripts/swift-tests.py` says why). A second job compiles JarvisKit with
+the compilers of the two Xcodes (Swift 6.3.3 and 6.4.3), plain and optimised: 6.3.3 has crashed
+on code the other compilers took. The app and UI tests under `App/` are compiled only on a
+macOS runner (`ios.yml`, `ios27.yml`, `ios-build.yml`); `ios.yml` runs the same script on the
+Mac host first.
 
 `scripts/host-test.sh`, when the tests fail or the test process dies, reruns every suite
 alone, then every test of a failing suite alone, and on a Mac prints the newest crash report
