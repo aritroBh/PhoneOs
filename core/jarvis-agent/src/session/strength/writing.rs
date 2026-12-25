@@ -389,6 +389,8 @@ fn typed_check() -> TypeCheck {
         on: Arc::new((*Current::default().screen).clone()),
         repairs: 0,
         retyped: 0,
+        by_keys: false,
+        turned: 0,
         came: None,
         keeps: None,
         last: None,

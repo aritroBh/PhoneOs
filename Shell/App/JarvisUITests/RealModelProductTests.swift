@@ -22,7 +22,7 @@ final class RealModelProductTests: QATestCase {
 
     /// Longest a task may take, in seconds, from its start to its result: that of
     /// `RealModelAgentTests`, and three minutes for what the owner's touches cost.
-    private static let taskLimit: TimeInterval = 900
+    private var taskLimit: TimeInterval = 900
     /// Longest the download of a model may take, in seconds: 2.7 GB at 3 MB/s.
     private static let downloadLimit: TimeInterval = 900
 
@@ -32,7 +32,7 @@ final class RealModelProductTests: QATestCase {
         try super.setUpWithError()
         server = try RealModelServer.address()
         // Beside the task: opening Jarvis twice, choosing the model, one reply from it.
-        executionTimeAllowance = Self.taskLimit + 600
+        executionTimeAllowance = taskLimit + 600
     }
 
     // MARK: - The tests
@@ -49,11 +49,13 @@ final class RealModelProductTests: QATestCase {
 
     /// The same with nothing outside the phone: Jarvis downloads the first model it offers
     /// (2.7 GB from huggingface.co, checked by Jarvis) and runs it itself. Needs a Jarvis built
-    /// with the engine (`JARVIS_LLM=1` for bootstrap.sh).
+    /// with the engine (`JARVIS_LLM=1` for bootstrap.sh). Behind another app the engine works half
+    /// of the time at most, as on a phone, so the task may take longer.
     @MainActor
     func testFromJustInstalledWithTheModelInsideJarvis() async throws {
         let model = LocalModelCatalog.standard[0]
-        executionTimeAllowance += Self.downloadLimit
+        taskLimit = 2_400
+        executionTimeAllowance = taskLimit + 600 + Self.downloadLimit
         try await performFirstRun("first-run-own-model", model: .ready) { [self] app in
             try await touch("model.download.\(model.id)", in: app)
             let state = app.staticTexts["model.state.\(model.id)"].firstMatch
@@ -171,7 +173,7 @@ final class RealModelProductTests: QATestCase {
         try await start(app)
         let started = Date()
         let owner = Owner(app: app, rule: task.yes, run: run, note: { [weak self] in self?.picture($0) })
-        let ending = try await owner.attend(until: started.addingTimeInterval(Self.taskLimit))
+        let ending = try await owner.attend(until: started.addingTimeInterval(taskLimit))
         let took = Date().timeIntervalSince(started)
         picture("ending")
         run.endFollowing()
@@ -180,7 +182,7 @@ final class RealModelProductTests: QATestCase {
         guard let ending else {
             // Without one command Jarvis never began: whatever kept it from that, it is a failure
             // of this test, but not one of a task.
-            let why = "Jarvis showed no result within \(Int(Self.taskLimit)) s"
+            let why = "Jarvis showed no result within \(Int(taskLimit)) s"
             RealTaskReport(
                 name: name, words: task.words, end: first == nil ? .notStarted("\(why) and did nothing") : .outOfSteps(why), evidence: "not looked at",
                 status: "no result", summary: "", steps: 0, modelCalls: nil, questions: owner.questions.all, ms: ms

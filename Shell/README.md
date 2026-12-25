@@ -226,8 +226,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   refuses `start` and `beginWorkflow` with `Refusal.settingsUnavailable(text)` while it
   returns a text (`WorkflowRunner.StartRefusal.settingsUnavailable`; the scheduler retries
   inside its window; a remote start is answered as a failed task).
-- **`TaskHistoryStore`**: `read()`; `append` throws while unreadable; a damaged file is set
-  aside and the list starts again.
+- **`TaskHistoryStore`**: `read()`; `append` and `remove` throw while unreadable; a damaged file
+  is set aside and the list starts again. Nothing private goes in or comes out
+  (`TaskRecord.safeToKeep`); a file an older version wrote is masked when it is read.
 - **`RunLogStore`** (`run-log.json`): what Jarvis did in the last 50 tasks (`RunLog`: the steps by
   the names of their controls, what it asked, and how the owner answered; typed words and answers
   in words as a length only, no pictures), for a task's page in Activity. An entry goes with its

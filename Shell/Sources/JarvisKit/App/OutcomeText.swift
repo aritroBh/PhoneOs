@@ -5,9 +5,14 @@ import Foundation
 /// The core writes its closing sentences for the record and for paired devices, where "the
 /// owner" is somebody else; here that is "you". Only those sentences are reworded, each by its
 /// fixed beginning (`cores`): what the model wrote, and words from a screen inside a sentence,
-/// stay exactly as they are.
+/// stay exactly as they are. Where the core masked something private, "(hidden)" stands.
 extension OwnerText {
     public static func outcome(_ summary: String, appName: (String) -> String = { $0 }) -> String {
+        if summary == hiddenText { return "The answer named a password, a code or a number like that, so Jarvis did not keep it." }
+        return masked(reworded(summary, appName: appName))
+    }
+
+    private static func reworded(_ summary: String, appName: (String) -> String) -> String {
         if let known = whole[summary] { return known }
         // A workflow's result; "Done" stands above it already.
         if let result = after(summary, "Done. "), !result.isEmpty { return result }
@@ -88,7 +93,7 @@ extension OwnerText {
             guard let why = after(String(rest[rest.index(after: space)...]), core + ": ") else { continue }
             // The core puts its full stop after a sentence that has one already.
             let sentence = why.hasSuffix("..") ? String(why.dropLast()) : why
-            return "Step \(step) \(words): \(outcome(sentence, appName: appName))"
+            return "Step \(step) \(words): \(reworded(sentence, appName: appName))"
         }
         return nil
     }
