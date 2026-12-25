@@ -227,6 +227,7 @@ fn workflow(trigger: sk::Trigger, on_failure: sk::OnFailure) -> sk::Workflow {
         runs: 3,
         last_run_ms: Some(4),
         last_outcome: Some(outcome(sk::WorkflowStatus::Failed)),
+        from_file: true,
     }
 }
 
@@ -365,13 +366,16 @@ fn run_and_resolution_types_round_trip() {
                 confine_to_apps: true,
                 tools: vec!["contacts.lookup".into()],
                 args: args(),
+                from_file: true,
             }),
             on_screen: false,
+            from_file: true,
         },
         sk::WorkflowEffect::StartSession {
             task: "free".into(),
             skill: None,
             on_screen: false,
+            from_file: false,
         },
         sk::WorkflowEffect::AskOwner {
             question: "?".into(),

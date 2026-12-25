@@ -219,6 +219,7 @@ extension SkillLibraryError {
         switch self {
         case .invalidSkill(let m), .core(let m): FormProblem.text(m)
         case .io(let m): "This was not saved. \(FormProblem.sentence(m))"
+        case .notLookedAt: "Its words are from a file. Look at them before you switch it on."
         }
     }
 }
@@ -229,6 +230,7 @@ extension WorkflowLibraryError {
         switch self {
         case .invalidWorkflow(let m), .core(let m): FormProblem.text(m)
         case .io(let m): "This was not saved. \(FormProblem.sentence(m))"
+        case .notLookedAt: "Its words are from a file. Look at them before you switch it on."
         }
     }
 }

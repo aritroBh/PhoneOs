@@ -367,20 +367,22 @@ private struct RestoreResult: View {
         var detail: String?
         var wasOn: Bool
         var isOn: Bool
+        var words: FileWords?
     }
 
     private var skills: [Row] {
         result.skills.compactMap { arrived in
             guard let skill = model.skillList.first(where: { $0.id == arrived.id }) else { return nil }
             return Row(id: skill.id, name: skill.name, detail: skill.triggers.first.map { "When you say \u{201C}\($0)\u{201D}" },
-                       wasOn: arrived.wasOn, isOn: skill.enabled)
+                       wasOn: arrived.wasOn, isOn: skill.enabled, words: model.fileWords(skill))
         }
     }
 
     private var workflows: [Row] {
         result.workflows.compactMap { arrived in
             guard let workflow = model.workflowList.first(where: { $0.id == arrived.id }) else { return nil }
-            return Row(id: workflow.id, name: workflow.name, detail: workflow.trigger.summary, wasOn: arrived.wasOn, isOn: workflow.enabled)
+            return Row(id: workflow.id, name: workflow.name, detail: workflow.trigger.summary, wasOn: arrived.wasOn, isOn: workflow.enabled,
+                       words: model.fileWords(workflow))
         }
     }
 
@@ -407,7 +409,7 @@ private struct RestoreResult: View {
             SectionLabel(text: title)
             LazyVStack(alignment: .leading, spacing: Theme.gap) {
                 ForEach(rows) { row in
-                    Toggle(isOn: Binding(get: { row.isOn }, set: { on in problem = set(on, row.id) })) {
+                    EntrySwitch(isOn: row.isOn, words: row.words, problem: $problem, set: { set($0, row.id) }) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(row.name).font(Theme.body).foregroundStyle(Theme.textPrimary)
                             if let detail = row.detail { Text(detail).font(Theme.meta).foregroundStyle(Theme.textSecondary) }
@@ -415,7 +417,6 @@ private struct RestoreResult: View {
                         }
                         .fixedSize(horizontal: false, vertical: true)
                     }
-                    .tint(Theme.connected)
                     .accessibilityIdentifier("restore.on.\(row.id)")
                 }
             }

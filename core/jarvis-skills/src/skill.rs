@@ -68,6 +68,7 @@ pub(crate) const SKILL_FIELDS: &[&str] = &[
     "updated_ms",
     "runs",
     "last_run_ms",
+    "from_file",
 ];
 /// Every JSON field of [`SkillParam`].
 pub(crate) const PARAM_FIELDS: &[&str] = &["name", "description", "required"];
@@ -133,6 +134,11 @@ pub struct Skill {
     pub runs: u32,
     /// When it last ran.
     pub last_run_ms: Option<u64>,
+    /// It came from a file, and the owner has not looked at its words since. Until they do (or
+    /// write it anew), its words are not theirs: a session treats them as anybody's. An entry
+    /// without the field, from before there was one, is the owner's own.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_file: bool,
 }
 
 impl Default for Skill {
@@ -155,6 +161,7 @@ impl Default for Skill {
             updated_ms: 0,
             runs: 0,
             last_run_ms: None,
+            from_file: false,
         }
     }
 }
@@ -401,6 +408,7 @@ impl Skill {
             confine_to_apps: self.confine_to_apps,
             tools: self.tools.clone(),
             args,
+            from_file: self.from_file,
         })
     }
 

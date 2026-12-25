@@ -100,12 +100,23 @@ fn the_task_spec_carries_the_voice_origin() {
         remote: false,
         voice: true,
         wants_answer: true,
+        from_file: false,
     };
     let core: p::TaskSpec = spec.clone().into();
     assert_eq!(core.origin, p::TaskOrigin::Voice);
     assert_eq!(TaskSpec::from(core), spec);
+    // A step of a workflow from a file (SEC-5): neither the owner's words nor a voice's.
+    let file = TaskSpec {
+        voice: false,
+        from_file: true,
+        ..spec.clone()
+    };
+    let core: p::TaskSpec = file.clone().into();
+    assert_eq!(core.origin, p::TaskOrigin::File);
+    assert_eq!(TaskSpec::from(core), file);
     let both = TaskSpec {
         remote: true,
+        from_file: true,
         ..spec
     };
     let core: p::TaskSpec = both.into();

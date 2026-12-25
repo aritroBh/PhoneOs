@@ -1751,6 +1751,7 @@ impl From<p::TaskSpec> for TaskSpec {
             text,
             remote: origin == p::TaskOrigin::Remote,
             voice: origin == p::TaskOrigin::Voice,
+            from_file: origin == p::TaskOrigin::File,
             wants_answer,
         }
     }
@@ -1764,6 +1765,7 @@ impl From<TaskSpec> for p::TaskSpec {
             remote,
             voice,
             wants_answer,
+            from_file,
         } = v;
         p::TaskSpec {
             id,
@@ -1773,6 +1775,8 @@ impl From<TaskSpec> for p::TaskSpec {
                 p::TaskOrigin::Remote
             } else if voice {
                 p::TaskOrigin::Voice
+            } else if from_file {
+                p::TaskOrigin::File
             } else {
                 p::TaskOrigin::Phone
             },
@@ -1888,6 +1892,7 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             tools,
             args,
+            from_file,
         } = v;
         SkillContext {
             id,
@@ -1897,6 +1902,7 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             args: args.into_iter().collect(),
             tools,
+            from_file,
         }
     }
 }
@@ -1911,6 +1917,7 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             args,
             tools,
+            from_file,
         } = v;
         p::SkillContext {
             id,
@@ -1920,6 +1927,7 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             tools,
             args: args.into_iter().collect(),
+            from_file,
         }
     }
 }
@@ -1993,6 +2001,7 @@ impl From<sk::Skill> for Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         } = v;
         Skill {
             id,
@@ -2011,6 +2020,7 @@ impl From<sk::Skill> for Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         }
     }
 }
@@ -2034,6 +2044,7 @@ impl From<Skill> for sk::Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         } = v;
         sk::Skill {
             id,
@@ -2052,6 +2063,7 @@ impl From<Skill> for sk::Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         }
     }
 }
@@ -2334,6 +2346,7 @@ impl From<sk::Workflow> for Workflow {
             runs,
             last_run_ms,
             last_outcome,
+            from_file,
         } = v;
         Workflow {
             id,
@@ -2347,6 +2360,7 @@ impl From<sk::Workflow> for Workflow {
             runs,
             last_run_ms,
             last_outcome: last_outcome.map(Into::into),
+            from_file,
         }
     }
 }
@@ -2365,6 +2379,7 @@ impl From<Workflow> for sk::Workflow {
             runs,
             last_run_ms,
             last_outcome,
+            from_file,
         } = v;
         sk::Workflow {
             id,
@@ -2378,6 +2393,7 @@ impl From<Workflow> for sk::Workflow {
             runs,
             last_run_ms,
             last_outcome: last_outcome.map(Into::into),
+            from_file,
         }
     }
 }
@@ -2461,10 +2477,12 @@ impl From<sk::WorkflowEffect> for WorkflowEffect {
                 task,
                 skill,
                 on_screen,
+                from_file,
             } => WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
                 on_screen,
+                from_file,
             },
             sk::WorkflowEffect::AskOwner { question } => WorkflowEffect::AskOwner { question },
             sk::WorkflowEffect::Notify { text } => WorkflowEffect::Notify { text },
@@ -2483,10 +2501,12 @@ impl From<WorkflowEffect> for sk::WorkflowEffect {
                 task,
                 skill,
                 on_screen,
+                from_file,
             } => sk::WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
                 on_screen,
+                from_file,
             },
             WorkflowEffect::AskOwner { question } => sk::WorkflowEffect::AskOwner { question },
             WorkflowEffect::Notify { text } => sk::WorkflowEffect::Notify { text },

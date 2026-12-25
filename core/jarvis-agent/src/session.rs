@@ -1027,14 +1027,22 @@ impl Session {
     /// (the owner stored them to be typed; an exemption resting on the owner's own flag).
     /// Voice: a task the microphone started without a touch (`TaskOrigin::Voice`) takes the
     /// remote branch (`TaskOrigin::is_owner_words`).
+    ///
+    /// SEC-5: so does a step of a workflow from a file that the owner has not looked at
+    /// (`TaskOrigin::File`). Of a skill from such a file nothing counts but the values the
+    /// owner gave it: the text of its task may be its own phrase.
     fn owner_texts(&self) -> Vec<&str> {
         let phone = self.task.origin.is_owner_words();
+        let skill = self.config.skill.as_ref();
+        let foreign = skill.is_some_and(|s| s.from_file);
         let mut out = Vec::new();
-        if phone {
+        if phone && !foreign {
             out.push(self.task.text.as_str());
         }
-        if let Some(skill) = &self.config.skill {
-            out.push(skill.instructions.as_str());
+        if let Some(skill) = skill {
+            if !foreign {
+                out.push(skill.instructions.as_str());
+            }
             if phone {
                 out.extend(skill.args.values().map(String::as_str));
             }

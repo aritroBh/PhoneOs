@@ -177,13 +177,15 @@ fn unreadable(kind: PartKind, id: Option<&str>) -> LeftOut {
     }
 }
 
-/// `skill` without its statistics, switched on or off as it is.
+/// `skill` without its statistics, switched on or off as it is. Whether its words came from a
+/// file is this phone's to know: a restore takes that from no file.
 pub(crate) fn definition_of_skill(skill: &Skill) -> Skill {
     Skill {
         created_ms: 0,
         updated_ms: 0,
         runs: 0,
         last_run_ms: None,
+        from_file: false,
         ..skill.clone()
     }
 }
@@ -196,6 +198,7 @@ pub(crate) fn definition_of_workflow(workflow: &Workflow) -> Workflow {
         runs: 0,
         last_run_ms: None,
         last_outcome: None,
+        from_file: false,
         ..workflow.clone()
     }
 }

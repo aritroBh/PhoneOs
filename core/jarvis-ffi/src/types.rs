@@ -892,6 +892,11 @@ pub struct TaskSpec {
     /// to come from the screen of this run, also when a learned routine did every step.
     #[uniffi(default = false)]
     pub wants_answer: bool,
+    /// A step of a workflow from a file that the owner has not looked at
+    /// (`WorkflowEffect.startSession`'s `fromFile`): its text is not the owner's words for any
+    /// gate, as for `remote` and `voice`, which go first.
+    #[uniffi(default = false)]
+    pub from_file: bool,
 }
 
 /// An installed app the agent may open by name.
@@ -959,6 +964,9 @@ pub struct SkillContext {
     /// App-less tools a confined skill may still call, by exact name. Defaults to empty.
     #[uniffi(default)]
     pub tools: Vec<String>,
+    /// `Skill.fromFile`: the instructions are not the owner's words.
+    #[uniffi(default = false)]
+    pub from_file: bool,
 }
 
 /// Where a skill came from.
@@ -1002,6 +1010,10 @@ pub struct Skill {
     /// App-less tools a confined skill may still call, by exact name. Defaults to empty.
     #[uniffi(default)]
     pub tools: Vec<String>,
+    /// It came from a backup file and the owner has not looked at its words since: they are not
+    /// the owner's. Saving a skill without the mark takes it away.
+    #[uniffi(default = false)]
+    pub from_file: bool,
 }
 
 /// One skill matching a request.
@@ -1168,6 +1180,9 @@ pub struct Workflow {
     pub runs: u32,
     pub last_run_ms: Option<u64>,
     pub last_outcome: Option<WorkflowOutcome>,
+    /// As `Skill.fromFile`, for the texts of its steps.
+    #[uniffi(default = false)]
+    pub from_file: bool,
 }
 
 /// Limits for one run. Start from `defaultRunLimits()`.
@@ -1217,6 +1232,10 @@ pub enum WorkflowEffect {
         /// before the session's first look.
         #[uniffi(default = false)]
         on_screen: bool,
+        /// The workflow came from a file the owner has not looked at: pass it on as
+        /// `TaskSpec.fromFile`.
+        #[uniffi(default = false)]
+        from_file: bool,
     },
     /// Ask a yes/no question; answer `ownerAnswered`.
     AskOwner { question: String },

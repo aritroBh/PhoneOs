@@ -134,6 +134,19 @@ final class BackupUITests: QATestCase {
         XCTAssertFalse(done.label.contains("learned"), done.label)
         assertSwitch("restore.on.leaving-work", is: "0", in: app)
 
+        // The first time it is switched on, its words are shown: they count as the owner's then.
+        tap("restore.on.leaving-work", in: app)
+        require(element("fileWords.words", in: app), "what the skill says", in: app)
+        XCTAssertTrue(element("fileWords.warning", in: app).label.contains("from a file"))
+        app.buttons["fileWords.cancel"].firstMatch.tap()
+        XCTAssertTrue(element("fileWords.title", in: app).waitForNonExistence(timeout: 5))
+        assertSwitch("restore.on.leaving-work", is: "0", in: app)
+        tap("restore.on.leaving-work", in: app)
+        require(element("fileWords.words", in: app), "what the skill says, again", in: app)
+        app.buttons["fileWords.adopt"].firstMatch.tap()
+        XCTAssertTrue(element("fileWords.title", in: app).waitForNonExistence(timeout: 5))
+        assertSwitch("restore.on.leaving-work", is: "1", in: app)
+
         app.buttons["restore.close"].firstMatch.tap()
         openTab("Skills", in: app)
         require(app.buttons["skills.row.leaving-work"].firstMatch, "the restored skill", in: app)

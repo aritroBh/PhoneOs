@@ -109,6 +109,7 @@ fn drive(
             remote: false,
             voice: false,
             wants_answer: false,
+            from_file: false,
         },
         String::new(),
     )

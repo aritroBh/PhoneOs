@@ -8,12 +8,16 @@ public struct WorkflowRunTag: Sendable, Equatable {
     public var name: String
     /// 0-based index of the step that started the session.
     public var step: Int
+    /// The workflow came from a file and the owner has not looked at its words (the core's
+    /// `startSession` says so): the text of the step is not theirs.
+    public var fromFile: Bool
 
-    public init(runId: String, workflowId: String, name: String, step: Int) {
+    public init(runId: String, workflowId: String, name: String, step: Int, fromFile: Bool = false) {
         self.runId = runId
         self.workflowId = workflowId
         self.name = name
         self.step = step
+        self.fromFile = fromFile
     }
 }
 
@@ -36,15 +40,19 @@ public enum TaskOrigin: Sendable, Equatable {
     public var isVoice: Bool { self == .voice }
 
     /// Whether such a task runs on the owner's own words (the core's
-    /// `TaskOrigin::is_owner_words`): typed or confirmed by touch here, or written by them as a
-    /// workflow's step. Nobody can tell from a voice, or from a paired device, that it is the
+    /// `TaskOrigin::is_owner_words`): typed or confirmed by touch here, or written (or looked at,
+    /// when a file brought it) as a workflow's step. Nobody can tell from a voice, or from a paired device, that it is the
     /// owner. A full match, so that a new origin has to choose.
     public var isOwnersWords: Bool {
         switch self {
-        case .owner, .workflow: true
+        case .owner: true
+        case .workflow(let tag): !tag.fromFile
         case .remote, .voice: false
         }
     }
+
+    /// A step of a workflow whose words are still a file's (the core's `TaskOrigin::File`).
+    public var isFromFile: Bool { workflow?.fromFile ?? false }
 
     public var workflow: WorkflowRunTag? {
         if case .workflow(let tag) = self { return tag }

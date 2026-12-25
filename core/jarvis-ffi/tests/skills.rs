@@ -44,6 +44,7 @@ fn text_skill() -> Skill {
         runs: 0,
         last_run_ms: None,
         tools: vec![],
+        from_file: false,
     }
 }
 
@@ -234,6 +235,7 @@ fn a_confined_skill_session_refuses_to_open_another_app() {
         confine_to_apps: true,
         args: HashMap::new(),
         tools: vec![],
+        from_file: false,
     });
     let s = JarvisSession::new(config, task(), String::new()).unwrap();
     assert!(matches!(s.step(1, Event::Start), Effect::Observe { .. }));

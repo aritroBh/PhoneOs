@@ -1236,6 +1236,23 @@ final class AppModel: ObservableObject {
 
     /// Deletes a skill and what Jarvis learned for it. What went wrong, if something did: then
     /// the skill is still there.
+    /// The owner has looked at the words of a skill or workflow from a file: it is theirs, and on.
+    func adopt(_ words: FileWords) -> String? {
+        defer {
+            refreshSkills()
+            refreshWorkflows()
+        }
+        do {
+            switch words.kind {
+            case .skill: try skills.adopt(id: words.id)
+            case .workflow: try workflows.adopt(id: words.id)
+            }
+            return nil
+        } catch {
+            return OwnerText.problem(error)
+        }
+    }
+
     func deleteSkill(id: String) async -> String? {
         defer { refreshSkills() }
         do {

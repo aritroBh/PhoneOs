@@ -11,7 +11,9 @@
 //! - **Skills and workflows pass the checks a typed one passes** (`Skill::validate`,
 //!   `Workflow::validate`) and **arrive switched off**, all of them. Most start by a phrase, a
 //!   time or an automation. One that does not can still be named by a workflow or an
-//!   automation that is on the phone already, which would then run it by itself.
+//!   automation that is on the phone already, which would then run it by itself. All of them
+//!   are marked (`from_file`): until the owner has looked at their words, nobody takes those
+//!   for the owner's.
 //! - **Learned routines** are checked and stripped as `routine` describes.
 //! - **Nothing else of the core's memory** is read from a file: not the apps the owner
 //!   allowed, not the profile, not the log.
@@ -210,6 +212,7 @@ impl Backup {
                     SkillKind::BuiltIn => SkillKind::Written,
                     kind => kind,
                 },
+                from_file: true,
                 ..definition_of_skill(skill)
             })
             .collect();
@@ -220,7 +223,14 @@ impl Backup {
         let store = WorkflowStore::from_json(json).map_err(|_| BackupError::Malformed {
             what: "workflows that are none",
         })?;
-        self.workflows = store.list().iter().map(definition_of_workflow).collect();
+        self.workflows = store
+            .list()
+            .iter()
+            .map(|workflow| Workflow {
+                from_file: true,
+                ..definition_of_workflow(workflow)
+            })
+            .collect();
         Ok(store.damaged_ids().len())
     }
 
@@ -324,8 +334,8 @@ fn holds(unreadable: &[Option<String>], id: &str) -> bool {
     unreadable.iter().any(|u| u.as_deref() == Some(id))
 }
 
-/// Whether two skills are the same but for being switched on, where they came from and their
-/// statistics.
+/// Whether two skills are the same but for being switched on, where they came from (a file
+/// too) and their statistics.
 fn same_skill(a: &Skill, b: &Skill) -> bool {
     let bare = |s: &Skill| Skill {
         kind: SkillKind::Written,

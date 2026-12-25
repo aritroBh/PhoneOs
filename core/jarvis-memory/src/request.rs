@@ -1093,6 +1093,7 @@ mod tests {
             confine_to_apps: false,
             tools: vec![],
             args: [("v".to_owned(), arg.to_owned())].into(),
+            from_file: false,
         };
         let of = |text: &str, s: &SkillContext| Request::new(text).under_skill(s).context();
         assert_eq!(

@@ -174,6 +174,7 @@ pub fn task() -> TaskSpec {
         remote: false,
         voice: false,
         wants_answer: false,
+        from_file: false,
     }
 }
 
