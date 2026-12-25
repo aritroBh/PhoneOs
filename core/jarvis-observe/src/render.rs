@@ -196,7 +196,7 @@ const ROW_NAME_CHARS: usize = 40;
 /// tap: iOS keeps it clear of the keyboard, over the rows of the list (Spotlight's field in
 /// probe run 134), and typing goes into it as it is.
 fn line_of(screen: &CompactScreen, e: &Element, cap: Option<usize>) -> String {
-    let mut line = element_line(e, cap);
+    let mut line = element_line(e, cap, screen.cues.back == Some(e.index));
     if let Some(row) = screen.cues.row_name_of(e.index).and_then(|i| screen.get(i)) {
         let cap = cap.map_or(ROW_NAME_CHARS, |c| c.min(ROW_NAME_CHARS));
         line.push_str(&format!(
@@ -222,7 +222,8 @@ fn line_of(screen: &CompactScreen, e: &Element, cap: Option<usize>) -> String {
     line
 }
 
-fn element_line(e: &Element, cap: Option<usize>) -> String {
+/// `back`: `e` is the navigation bar's back button (`cues.back`).
+fn element_line(e: &Element, cap: Option<usize>, back: bool) -> String {
     let mut line = format!("[{}] {}", e.index, role_name(&e.role));
     if !e.label.is_empty() {
         line.push_str(&format!(" \"{}\"", escape(&truncate(&e.label, cap))));
@@ -248,6 +249,9 @@ fn element_line(e: &Element, cap: Option<usize>) -> String {
     }
     if !e.enabled {
         flags.push("disabled");
+    }
+    if back {
+        flags.push("back");
     }
     if !flags.is_empty() {
         line.push_str(&format!(" ({})", flags.join(", ")));
@@ -401,6 +405,9 @@ fn static_text_omission_order(screen: &CompactScreen) -> Vec<usize> {
 /// (`… N static texts omitted`); drop elements from the bottom
 /// (`… N more elements below; scroll down`). Element indices are never
 /// renumbered. If even the header and footer exceed the budget, those alone are returned.
+///
+/// The back button of the navigation bar has the flag `back`: iOS labels it with the previous
+/// page's title.
 ///
 /// Switches show `(on)`/`(off)` instead of their raw `0`/`1` value ([`switch_state`]). The
 /// screen's [`jarvis_proto::ScreenCues`] add one line each: `Page 1 of 2 (swipe left for

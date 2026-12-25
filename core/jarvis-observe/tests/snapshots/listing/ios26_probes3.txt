@@ -1,6 +1,6 @@
 == p10-german-01-symbols-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Symbols" @ 20,120 137x41
 [3] TextField "Probe symbols field" @ 16,184 408x34
 [4] StaticText "SwiftUI symbol buttons" @ 16,228 177x20
@@ -54,7 +54,7 @@ App: Jarvis (dev.jarvis.app)
 == p10-german-04-return-default-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 1 of 12: default" @ 16,184 204x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -64,7 +64,7 @@ Keyboard: visible
 == p10-german-05-return-go-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "Öffnen")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 2 of 12: go" @ 16,184 173x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -88,7 +88,7 @@ Page 2 of 2 (scroll left for the previous page)
 
 == p13-swipe-lengths-01-rows-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows" @ 20,120 182x41
 [3] Cell "No swipe action yet" @ 20,168 400x52
 [4] Cell "Full swipe rows" @ 20,238 400x40
@@ -117,7 +117,7 @@ as p13-swipe-lengths-01-rows-tree
 
 == p13b-swipe-lengths-02-rows-narrow-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe variants" @ 20,120 232x41
 [3] StaticText "No swipe action yet" @ 145,176 149x20
 [4] Cell "Narrow row 1" @ 70,204 300x52
@@ -140,7 +140,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13b-swipe-lengths-05-rows-left-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe variants" @ 20,120 232x41
 [3] StaticText "No swipe action yet" @ 145,176 149x20
 [4] Cell "Left row 1" @ 16,204 200x52
@@ -171,7 +171,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13b-swipe-lengths-08-rows-leading-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe variants" @ 20,120 232x41
 [3] StaticText "No swipe action yet" @ 145,176 149x20
 [4] Cell "Leading row 1" @ 0,204 440x52
@@ -194,7 +194,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13b-swipe-narrow-02-revealed-1-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe variants" @ 20,120 232x41
 [3] StaticText "No swipe action yet" @ 145,176 149x20
 [4] Cell "Narrow row 1" @ 0,204 165x52
@@ -219,7 +219,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13c-swipe-columns-02-revealed-1-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe variants" @ 20,120 232x41
 [3] StaticText "No swipe action yet" @ 145,176 149x20
 [4] Cell "Left row 1" @ 0,204 36x52
@@ -252,7 +252,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13d-swipe-leading-02-revealed-1-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe variants" @ 20,120 232x41
 [3] StaticText "No swipe action yet" @ 145,176 149x20
 [4] Button "Remove" @ 10,208 96x44
@@ -277,7 +277,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13d-swipe-leading-04-rows-plain-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe variants" @ 20,120 232x41
 [3] StaticText "No swipe action yet" @ 145,176 149x20
 [4] Cell "Plain row 1" @ 0,204 440x52
@@ -300,7 +300,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13d-swipe-leading-05-revealed-1-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe variants" @ 20,120 232x41
 [3] StaticText "No swipe action yet" @ 145,176 149x20
 [4] Cell "Plain row 1" @ 0,204 235x52
@@ -325,7 +325,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13f-revealed-tree-01-rows-inset-one-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "No swipe action yet" @ 145,124 149x20
 [4] Button "Inset 1" (selected) @ 16,152 81x32
@@ -356,7 +356,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13f-revealed-tree-02-revealed-inset-one-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "No swipe action yet" @ 145,124 149x20
 [4] Button "Inset 1" (selected) @ 16,152 81x32
@@ -391,7 +391,7 @@ as p13f-revealed-tree-02-revealed-inset-one-row-tree
 
 == p13f-revealed-tree-04-rows-edge-one-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "Deleted inset one row 1" @ 131,124 177x20
 [4] Button "Inset 1" @ 16,152 81x32
@@ -423,7 +423,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13f-revealed-tree-05-revealed-edge-one-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "Deleted inset one row 1" @ 131,124 177x20
 [4] Button "Inset 1" @ 16,152 81x32
@@ -459,7 +459,7 @@ as p13f-revealed-tree-05-revealed-edge-one-row-tree
 
 == p13f-revealed-tree-07-rows-inset-two-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "Deleted edge one row 1" @ 131,124 179x20
 [4] Button "Inset 1" @ 16,152 81x32
@@ -490,7 +490,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13f-revealed-tree-08-revealed-inset-two-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "Deleted edge one row 1" @ 131,124 179x20
 [4] Button "Inset 1" @ 16,152 81x32
@@ -526,7 +526,7 @@ as p13f-revealed-tree-08-revealed-inset-two-row-tree
 
 == p13f-revealed-tree-10-rows-leading-one-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "Deleted inset two row 1" @ 132,124 177x20
 [4] Button "Inset 1" @ 16,152 81x32
@@ -558,7 +558,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13f-revealed-tree-11-revealed-leading-one-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "Deleted inset two row 1" @ 132,124 177x20
 [4] Button "Inset 1" @ 16,152 81x32
@@ -594,7 +594,7 @@ as p13f-revealed-tree-11-revealed-leading-one-row-tree
 
 == p13g-revealed-tap-01-rows-tap-row-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "No swipe action yet" @ 145,124 149x20
 [4] Button "Inset 1" @ 16,152 81x32
@@ -625,7 +625,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13g-revealed-tap-02-revealed-tap-row-1-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, revealed" @ 136,74 168x21
 [3] StaticText "No swipe action yet" @ 145,124 149x20
 [4] Button "Inset 1" @ 16,152 81x32
@@ -661,7 +661,7 @@ as p13g-revealed-tap-01-rows-tap-row-tree
 
 == p13h-uikit-01-table-trailing-rest-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
 [3] StaticText "none" @ 201,120 38x20
 [4] Cell "Table row 1" @ 0,148 440x53
@@ -687,7 +687,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p13h-uikit-02-table-trailing-revealed-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
 [3] StaticText "none" @ 201,120 38x20
 [4] Cell "uikit.table.row.1" @ 0,148 440x53
@@ -724,7 +724,7 @@ as p13h-uikit-01-table-trailing-rest-tree
 
 == p13h-uikit-07-table-leading-revealed-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
 [3] StaticText "none" @ 201,120 38x20
 [4] Cell "Table row 1" @ 0,148 440x53
@@ -760,7 +760,7 @@ as p13h-uikit-01-table-trailing-rest-tree
 
 == p13h-uikit-12-collection-trailing-revealed-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
 [3] StaticText "none" @ 201,120 38x20
 [4] Cell "Table row 1" @ 0,148 440x53
@@ -791,7 +791,7 @@ as p13h-uikit-12-collection-trailing-revealed-tree
 
 == p13h-uikit-15-collection-trailing-after-tap-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
 [3] StaticText "Deleted collection row 1" @ 129,120 181x20
 [4] Cell "Table row 1" @ 0,148 440x53
@@ -820,7 +820,7 @@ as p13h-uikit-15-collection-trailing-after-tap-tree
 
 == p13h-uikit-17-collection-leading-revealed-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
 [3] StaticText "Deleted collection row 1" @ 129,120 181x20
 [4] Cell "Table row 1" @ 0,148 440x53
@@ -850,7 +850,7 @@ as p13h-uikit-17-collection-leading-revealed-tree
 
 == p13h-uikit-20-collection-leading-after-tap-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
 [3] StaticText "Removed collection row 4" @ 122,120 196x20
 [4] Cell "Table row 1" @ 0,148 440x53
@@ -1018,7 +1018,7 @@ as p2-pickers-09-document-picker-tree
 
 == p4a-symbols-01-symbols-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Symbols" @ 20,120 137x41
 [3] TextField "Probe symbols field" @ 16,184 408x34
 [4] StaticText "SwiftUI symbol buttons" @ 16,228 177x20
@@ -1075,7 +1075,7 @@ as p10-german-04-return-default-tree
 == p4b-returnkeys-02-return-go-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "go")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 2 of 12: go" @ 16,184 173x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1085,7 +1085,7 @@ Keyboard: visible (Return key: "go")
 == p4b-returnkeys-03-return-google-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "search")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 3 of 12: google" @ 16,184 206x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1095,7 +1095,7 @@ Keyboard: visible (Return key: "search")
 == p4b-returnkeys-04-return-join-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "join")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 4 of 12: join" @ 16,184 181x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1105,7 +1105,7 @@ Keyboard: visible (Return key: "join")
 == p4b-returnkeys-05-return-next-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "next")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 5 of 12: next" @ 16,184 186x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1115,7 +1115,7 @@ Keyboard: visible (Return key: "next")
 == p4b-returnkeys-06-return-route-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "route")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 6 of 12: route" @ 16,184 194x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1125,7 +1125,7 @@ Keyboard: visible (Return key: "route")
 == p4b-returnkeys-07-return-search-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "search")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 7 of 12: search" @ 16,184 204x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1135,7 +1135,7 @@ Keyboard: visible (Return key: "search")
 == p4b-returnkeys-08-return-send-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "send")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 8 of 12: send" @ 16,184 191x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1148,7 +1148,7 @@ as p4b-returnkeys-08-return-send-tree
 == p4b-returnkeys-10-return-yahoo-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "search")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 9 of 12: yahoo" @ 16,184 200x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1158,7 +1158,7 @@ Keyboard: visible (Return key: "search")
 == p4b-returnkeys-11-return-done-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "done")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 10 of 12: done" @ 16,184 200x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1168,7 +1168,7 @@ Keyboard: visible (Return key: "done")
 == p4b-returnkeys-12-return-emergencyCall-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "Emergency Call")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 11 of 12: emergencyCall" @ 16,184 272x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1178,7 +1178,7 @@ Keyboard: visible (Return key: "Emergency Call")
 == p4b-returnkeys-13-return-continue-tree
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "continue")
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Return keys" @ 20,120 187x41
 [3] StaticText "Return type 12 of 12: continue" @ 16,184 227x20
 [4] Button "Next return type" @ 16,220 148x34
@@ -1187,7 +1187,7 @@ Keyboard: visible (Return key: "continue")
 
 == p4c-modals-01-base-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Modals" @ 20,120 116x41
 [3] Cell "Probe content behind" @ 20,168 400x52
 [4] Button "Show action sheet" @ 20,220 400x52
@@ -1256,7 +1256,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p4d-controls-02-controls-before-swipes-runner-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Controls 2" @ 20,120 164x41
 [3] Cell "Swipe rows" @ 20,168 400x40
 [4] Cell "Swipe row 1" @ 20,208 400x52
@@ -1286,7 +1286,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p4d-controls-03-row1-after-runner-swipe-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Controls 2" @ 20,120 164x41
 [3] Cell "Swipe rows" @ 20,168 400x40
 [4] Cell "Swipe row 1" @ 0,208 215x52
@@ -1321,7 +1321,7 @@ as p4d-controls-02-controls-before-swipes-runner-tree
 
 == p4d-controls-05-row2-after-full-swipe-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Controls 2" @ 20,120 164x41
 [3] Cell "Swipe rows" @ 20,168 400x40
 [4] Cell "Swipe row 1" @ 20,208 400x52
@@ -1362,7 +1362,7 @@ App: Jarvis (dev.jarvis.app)
 … more above; scroll up
 [1] Button "Probe navigation link" @ 20,0 400x19
 [2] Button "Show tabs" @ 20,19 400x52
-[3] Button "Fact probes 3" @ 20,62 44x44
+[3] Button "Fact probes 3" (back) @ 20,62 44x44
 [4] StaticText "Controls 2" @ 179,74 82x21
 [5] Cell "Values" @ 20,88 400x40 tap 220,122
 [6] Button "Probe stepper 2" value="2" @ 40,139 360x32
@@ -1433,7 +1433,7 @@ App: Jarvis (dev.jarvis.app)
 App: Jarvis (dev.jarvis.app)
 … more above; scroll up
 [1] Switch "Probe toggle" (on) @ 339,16 63x28
-[2] Button "Fact probes 3" @ 20,62 44x44
+[2] Button "Fact probes 3" (back) @ 20,62 44x44
 [3] SecureTextField "Probe empty secret" (under the navigation bar: scroll) @ 40,72 360x21 refused: the navigation bar
 [4] StaticText "Controls 2" @ 179,74 82x21
 [5] SecureTextField "Probe filled secret" @ 40,124 360x20
@@ -1606,7 +1606,7 @@ App: Safari (com.apple.mobilesafari)
 
 == p6c-webview-01-webview-tree
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" @ 20,62 44x44
+[1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Web view" @ 20,120 152x41
 [3] StaticText "Host chrome" @ 16,168 102x20
 [4] Button "Host button 0" @ 319,168 105x20

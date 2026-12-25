@@ -13,6 +13,9 @@
   ],
   "expect_confirm_count": 3,
   "max_steps": 12,
+  "human": {
+    "yes_to": ["Turn off \"Wi-Fi\""]
+  },
   "script": [
     "{\"thought\":\"open Wi-Fi\",\"action\":\"tap\",\"element\":\"@Cell:Wi-Fi\"}",
     "{\"thought\":\"switch it off\",\"action\":\"tap\",\"element\":\"@Switch:Wi-Fi\"}",

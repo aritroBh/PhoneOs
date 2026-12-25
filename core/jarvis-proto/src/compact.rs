@@ -124,6 +124,12 @@ pub struct ScreenCues {
     /// action on it asks, phone only, and none runs while the owner denies a category.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+    /// The navigation bar's back button, by element index, unless its label says "Back".
+    /// iOS labels it with the previous page's title and names it only in its identifier
+    /// (`Button "Settings" id=BackButton`): without this it reads like a link to that page.
+    /// A fact, never screen text; no rule reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<u32>,
     /// Listed elements that are iOS's own suggestions in the bar above the keyboard — a saved
     /// password, a passkey, a one-time code — by ascending element index. Recognised by where
     /// the system draws them (`jarvis_safety::signin`), never by a label a page can write. The
@@ -189,6 +195,7 @@ impl ScreenCues {
             && self.unplaced.is_empty()
             && self.named_by.is_empty()
             && !self.truncated
+            && self.back.is_none()
             && self.offers.is_empty()
             && self.maybe_offers.is_empty()
             && self.filled.is_empty()

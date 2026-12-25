@@ -43,8 +43,11 @@ jarvis-sim screens [--real DIR]... [--list]
   intact). `--mode runner-text` serialises it to the LoopCtrl text format and parses it back with
   `jarvis_observe::parse_runner_text`, so those flags are lost exactly as on a device. Run your
   evals in both.
-* `--approve` / `--decline` answer every confirmation (default: approve, or the task's own owner
-  spec in `eval`). An explicit flag wins over the task.
+* `--approve` / `--decline` answer every confirmation. Without them the owner of a built-in task
+  of the small phone approves what the task asks for and declines the rest (`human_for`:
+  `expect_confirm`, and in `"human"` `yes_to`, `also`, `decline`); what was declined because
+  nobody asked for it is printed under the task and is `beyond` in `--json`. The owner of an
+  everyday task, or of a task that is not built in, approves. An explicit flag wins.
 * First-use approval is on by default, as in `Policy::default()`: the first action inside each
   app asks `first_use` (the built-in tasks expect it). `--no-first-use` turns it off,
   `--approve-app APP` (sim app id or bundle id, repeatable) pre-approves an app, and

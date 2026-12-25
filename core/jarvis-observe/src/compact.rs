@@ -1626,10 +1626,12 @@ pub fn compact_view(screen: &Screen) -> CompactView {
 }
 
 /// [`compact_view`] of a tree whose structure what is on the screen can forge (runner text):
-/// nothing in it counts as iOS's own suggestion for a sign-in, and the bar above the keyboard
-/// stays unread as a whole.
+/// nothing in it counts as iOS's own suggestion for a sign-in, the bar above the keyboard
+/// stays unread as a whole, and no button is said to lead back (`ScreenCues::back`).
 pub fn compact_view_unverified(screen: &Screen) -> CompactView {
-    view_of(screen, Layout::without_offers(screen))
+    let mut view = view_of(screen, Layout::without_offers(screen));
+    view.screen.cues.back = None;
+    view
 }
 
 /// Adds the raw subtree from node `i` to before node `end` to `ranges` (ascending), unless it
@@ -1682,6 +1684,9 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
     let mut texts = Vec::new();
     let mut input_marks = Vec::new();
     let mut webviews = Vec::new();
+    // The navigation bar walked last (its raw subtree range), and the back buttons in one.
+    let mut navigation_bar: Option<(u32, u32)> = None;
+    let mut back: BTreeSet<u32> = BTreeSet::new();
     // Probe run 134: the raw subtree ranges of the remote containers (`remote_container`),
     // disjoint once nested ones are folded into their outer one. The same for the bars.
     let mut remote: Vec<(u32, u32)> = Vec::new();
@@ -1727,6 +1732,22 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
         let unplaced = remote.last().is_some_and(|&(a, e)| i > a && i < e);
         if node.role == Role::WebView {
             webviews.push((i, node.frame));
+        }
+        // Only where iOS puts it: a page's own content can carry any identifier.
+        if !v.in_content && node.role == Role::NavigationBar {
+            let end = usize::try_from(i)
+                .ok()
+                .and_then(|k| index.ends.get(k))
+                .copied()
+                .unwrap_or(i);
+            navigation_bar = Some((i, end));
+        }
+        if !v.in_content
+            && node.role == Role::Button
+            && node.identifier.as_deref() == Some("BackButton")
+            && navigation_bar.is_some_and(|(a, e)| i > a && i < e)
+        {
+            back.insert(i);
         }
         // Thirteenth review: what every text input holds, behind an alert too (an alert
         // coming and going does not make text appear).
@@ -2014,6 +2035,12 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
         .filter(|(_, s)| within(&remote, **s))
         .map(|(e, _)| e.index)
         .collect();
+    screen_out.cues.back = screen_out
+        .elements
+        .iter()
+        .zip(&sources)
+        .find(|(e, s)| back.contains(*s) && !e.label.trim().eq_ignore_ascii_case("back"))
+        .map(|(e, _)| e.index);
     screen_out.cues.named_by = row_names(&screen_out.elements, &groups);
     if !(assistants.is_empty() && password_keys.is_empty()) {
         // A key inside the element's own subtree, the element itself included.
