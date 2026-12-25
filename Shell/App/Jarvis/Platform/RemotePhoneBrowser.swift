@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import JarvisKit
 import Network
 
 /// Phones on this Wi-Fi that advertise remote control (`_jarvis-remote._tcp`, the phone's
@@ -7,6 +8,8 @@ import Network
 @MainActor
 final class RemotePhoneBrowser: ObservableObject {
     @Published private(set) var names: [String] = []
+    /// iOS keeps Jarvis out of the local network, so the list stays empty.
+    @Published private(set) var isRefused = false
     private var browser: NWBrowser?
     /// Counts the looks around: what one found that has ended meanwhile is not shown.
     private var look = 0
@@ -33,6 +36,18 @@ final class RemotePhoneBrowser: ObservableObject {
                 self.names = sorted
             }
         }
+        browser.stateUpdateHandler = { @Sendable [weak self] state in
+            let refused: Bool
+            switch state {
+            case .ready: refused = false
+            case .waiting(let error), .failed(let error): refused = LocalNetwork.isRefusal(error)
+            default: return
+            }
+            Task { @MainActor [weak self] in
+                guard let self, self.look == look else { return }
+                self.isRefused = refused
+            }
+        }
         browser.start(queue: queue)
         self.browser = browser
     }
@@ -42,5 +57,6 @@ final class RemotePhoneBrowser: ObservableObject {
         browser?.cancel()
         browser = nil
         names = []
+        isRefused = false
     }
 }

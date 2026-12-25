@@ -214,11 +214,14 @@ public enum RemoteDialError: Error, Sendable, Equatable, CustomStringConvertible
     /// It answered from an address or over a path remote control does not use (not local,
     /// or cellular).
     case refused(String)
+    /// iOS keeps Jarvis out of the local network on this device.
+    case networkRefused
 
     public var description: String {
         switch self {
         case .unreachable(let why): "The phone could not be reached (\(why))."
         case .refused(let why): "That connection is not on the local network (\(why))."
+        case .networkRefused: LocalNetwork.refusedText
         }
     }
 }

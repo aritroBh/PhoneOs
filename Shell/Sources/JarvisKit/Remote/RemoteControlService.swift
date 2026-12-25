@@ -143,6 +143,9 @@ public final class RemoteControlService {
         case starting
         case listening(String?)
         case failed(String)
+        /// iOS keeps Jarvis out of the local network: only the owner can change that, in
+        /// Settings (`LocalNetwork.refusedText`).
+        case networkRefused
         /// The saved state was refused or unreadable; it is kept, remote control stays off.
         case storeProblem(String)
     }
@@ -412,8 +415,9 @@ public final class RemoteControlService {
     }
 
     /// Restarts the transport when remote control is on but its listener failed (an
-    /// `NWListener` commonly fails while the app is suspended). The app calls it whenever it
-    /// becomes active. Returns whether it restarted the transport.
+    /// `NWListener` commonly fails while the app is suspended) or iOS kept it out of the network
+    /// (the owner may be back from Settings). The app calls it whenever it becomes active.
+    /// Returns whether it restarted the transport.
     ///
     /// It also starts remote control when the saved devices could not be read at the time it was
     /// switched on (the Keychain does not answer before the first unlock).
@@ -424,7 +428,11 @@ public final class RemoteControlService {
             changed()
             return hub != nil
         }
-        guard hub != nil, case .failed = status else { return false }
+        guard hub != nil else { return false }
+        switch status {
+        case .failed, .networkRefused: break
+        case .off, .starting, .listening, .storeProblem: return false
+        }
         stopTransport()
         startTransport()
         changed()
@@ -692,6 +700,8 @@ public final class RemoteControlService {
             if let port { keepPort(port) }
         case .failed(let why):
             status = .failed(why)
+        case .networkRefused:
+            status = .networkRefused
         case .opened(let id):
             let entropy: Data
             do {

@@ -3,17 +3,16 @@ name: prompt-eval
 # How many of Jarvis's tasks a real model finishes, and what that costs, with one way to write
 # the prompts and with another: the app's own engine on an Arm processor, every task of the
 # simulator several times. tools/prompt-eval/plan.json says which models, ways and seeds.
-# Starts only when that plan or the tool changes. The Arm machines are free for a public
-# repository. docs/MODEL-EVAL.md has the results.
+# A run takes hours, so it starts only when that plan changes; work on the scripts starts
+# nothing. The Arm machines are free for a public repository. docs/MODEL-EVAL.md has the results.
 on:
   push:
     paths:
-      - ".github/workflows/prompt-eval.yml"
-      - "tools/prompt-eval/**"
+      - "tools/prompt-eval/plan.json"
 
-# A run takes hours: a later push that wants something else measured does not end it.
+# A later plan waits for the run before it, instead of ending it or taking its machines.
 concurrency:
-  group: prompt-eval-${{ github.sha }}
+  group: prompt-eval
   cancel-in-progress: false
 
 permissions:

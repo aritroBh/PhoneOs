@@ -185,6 +185,7 @@ fn whatever_the_grammar_lets_a_model_write_is_read() {
             tools: true,
             vision: true,
             picture: true,
+            thought: true,
         };
         for seed in seeds {
             let request = Request {
