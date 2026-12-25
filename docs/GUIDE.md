@@ -53,7 +53,7 @@ iOS lets no app work on a locked iPhone. A task waits up to 30 minutes for you t
 
 - **Learned tasks.** When a task went well, Jarvis remembers the steps and is faster next time. It still asks at the same points.
 - **Skills** are tasks with a name and a phrase, for example "text {person} {message}". Make one with +, or save a finished task as a skill in Activity.
-- **Workflows** do several tasks in a row and start by hand, with a phrase, at a time or from Shortcuts. **Times only work while Jarvis is open.** One that passed without a run stands in Activity, and the workflow's card has Run now. For one that always works, make an automation in the Shortcuts app that runs "Run Jarvis workflow".
+- **Workflows** do several tasks in a row and start by hand, with a phrase, at a time or from Shortcuts. **Times only work while Jarvis is open.** One that passed without a run stands in Activity, and the workflow's card has Run now. With "Say what came out" on a Notify step the notification has the answer of the task before it ("Weather: 12 degrees, rain"), as long as iOS hides previews on the locked iPhone. For one that always works, make an automation in the Shortcuts app that runs "Run Jarvis workflow".
 
 ## Without the screen
 

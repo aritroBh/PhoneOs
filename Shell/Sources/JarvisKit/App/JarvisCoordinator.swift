@@ -367,6 +367,7 @@ public final class JarvisCoordinator: Sendable {
     /// Runs `text` to the end, under `skill` when given (from `WorkflowLibrary.resolve`,
     /// `SkillLibrary.context(…)`; the core puts its guidance in the prompt and, when
     /// confined, refuses actions outside its apps). `origin` only tags the history record.
+    /// `wantsAnswer`: something reads what the run says in the end (`TaskSpec.wantsAnswer`).
     /// `beforeLeaving` is waited for before the first thing that can bring another app to the
     /// front. `entrance`: how the run takes the phone (Jarvis's own id is filled in here).
     /// `onEvent` is called from the driver's context.
@@ -379,6 +380,7 @@ public final class JarvisCoordinator: Sendable {
         settings: JarvisSettings,
         skill: SkillContext? = nil,
         origin: TaskOrigin = .owner,
+        wantsAnswer: Bool = false,
         human: any HumanGate,
         attention: any OwnerAttention = NoOwnerAttention(),
         beforeLeaving: (@Sendable () async -> Void)? = nil,
@@ -388,7 +390,7 @@ public final class JarvisCoordinator: Sendable {
         // Fifteenth review (R2): a task a paired device asked for is not the owner's words for
         // the typing gate (text Jarvis types for it asks on the phone). Voice: nor is one the
         // microphone started without a touch.
-        let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice)
+        let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice, wantsAnswer: wantsAnswer)
         let screenshots = ScreenshotStore()
         let runner: any PhoneRunner
         let baseModel: any ModelProvider
@@ -522,9 +524,13 @@ public final class JarvisCoordinator: Sendable {
         let entry = TaskRecord.unfinished(task, skill: skill, origin: origin, at: Date())
         ledger.open(entry)
         let started = ContinuousClock.now
+        let toolApps = Dictionary(config.tools.compactMap { tool in tool.app.map { (tool.name, $0) } }, uniquingKeysWith: { first, _ in first })
         let forward = Task { [ledger] in
             var entry = entry
+            // The apps it read or changed through a tool, without being in them.
+            var throughTools: [String] = []
             for await event in events {
+                if case .update(.effect(.callTool(let call), _)) = event, let app = toolApps[call.name] { throughTools.append(app) }
                 if case .update(.progress(let p)) = event {
                     if let app = p.app, !entry.apps.contains(app) { entry.apps.append(app) }
                     // Once per step (at most `maxSteps` times), before anyone hears of it.
@@ -538,15 +544,16 @@ public final class JarvisCoordinator: Sendable {
                 }
                 onEvent(event)
             }
-            return entry.apps
+            return (entry.apps, throughTools)
         }
-        let result = await withTaskCancellationHandler {
+        var result = await withTaskCancellationHandler {
             await driver.run()
         } onCancel: {
             Task { await driver.cancel() }
         }
         line.finish()
-        let apps = await forward.value
+        let (apps, throughTools) = await forward.value
+        result.apps = apps + throughTools.filter { !apps.contains($0) }
         // Nobody watches this run's Live view (started remotely or by a schedule, or the app
         // is in the background): its real-screen frames go now; the wireframe stays.
         viewerFrames.runEnded()

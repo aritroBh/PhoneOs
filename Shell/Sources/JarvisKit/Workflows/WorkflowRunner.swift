@@ -4,13 +4,13 @@ import JarvisCore
 /// Posts a workflow's Notify step. The app's adapter uses local notifications; failing to
 /// post does not stop the run (the step's text is also shown in the run view).
 public protocol WorkflowNotifier: Sendable {
-    func post(_ text: String, workflow: String) async throws
+    func post(_ note: WorkflowNote, workflow: String) async throws
 }
 
 /// Drops notifications (tests, previews).
 public struct SilentWorkflowNotifier: WorkflowNotifier {
     public init() {}
-    public func post(_ text: String, workflow: String) async throws {}
+    public func post(_ note: WorkflowNote, workflow: String) async throws {}
 }
 
 /// Drives one `JarvisWorkflowRun` at a time to its end:
@@ -19,7 +19,7 @@ public struct SilentWorkflowNotifier: WorkflowNotifier {
 /// |---|---|---|
 /// | `startSession(task, skill)` | `TaskCenter.run` (same entry, policy and gate as Ask) | `sessionFinished(status, summary)` |
 /// | `askOwner(question)` | the broker's yes/no prompt, for at most `askLimit` | `ownerAnswered(yes:)`, or `notAnswered` (withdrawn or timed out: the run stops) |
-/// | `notify(text)` | `WorkflowNotifier.post` | `notified` |
+/// | `notify(text, lockedText)` | `WorkflowNotifier.post` | `notified` |
 /// | `wait(untilMs)` | sleeps on the monotonic clock, cancellable | `waitElapsed` |
 /// | `finished(outcome)` | `recordRun`, an Activity entry grouping the sessions | (none) |
 ///
@@ -225,6 +225,8 @@ public final class WorkflowRunner {
         // Why the owner has not just touched the phone for the next task. A task that ran has
         // told them, and an answer to a question is a touch.
         var unasked = slot.unasked
+        // Whether the last task was in an app that the owner is strict about.
+        var answerIsPrivate = false
         while true {
             if Task.isCancelled { event = .cancel }
             let effect: WorkflowEffect
@@ -247,15 +249,20 @@ public final class WorkflowRunner {
                 let tag = WorkflowRunTag(runId: slot.runId, workflowId: slot.workflowId, name: slot.name,
                                          step: progress?.current ?? 0)
                 let began = clock.nowMs()
-                let ended = await center.run(text, skill: skill, origin: .workflow(tag), unasked: unasked, onScreen: onScreen)
+                // A condition on what the task says is about today, not about the day it was
+                // learned: then the last words are asked for anew. (Asked in vain costs a moment.)
+                let wantsAnswer = (try? run.answerNeeded()) ?? true
+                let ended = await center.run(text, skill: skill, origin: .workflow(tag), unasked: unasked, onScreen: onScreen,
+                                             wantsAnswer: wantsAnswer)
                 switch ended {
                 case .failure(let refusal):
                     markCurrent(.failed)
                     event = .sessionFinished(status: .failed, summary: refusal.description)
                 case .success(let outcome):
-                    if case .finished(let spec, _) = outcome {
+                    if case .finished(let spec, let result) = outcome {
                         progress?.sessionIds.append(spec.id)
                         unasked = nil
+                        answerIsPrivate = result.apps.contains(where: center.isStrict(about:))
                     }
                     let o = outcome.outcome
                     markCurrent(o.status == .success ? .done : .failed)
@@ -276,10 +283,12 @@ public final class WorkflowRunner {
                 } else {
                     event = .notAnswered
                 }
-            case .notify(let text):
+            case .notify(let text, let lockedText):
                 setActivity(.notifying(text))
                 progress?.notes.append(text)
-                try? await notifier.post(text, workflow: slot.name)
+                // Jarvis itself says all of it, above; a notification not what a strict app said.
+                let note = answerIsPrivate ? WorkflowNote(lockedText ?? text) : WorkflowNote(text, openText: lockedText)
+                try? await notifier.post(note, workflow: slot.name)
                 markCurrent(.done)
                 event = .notified
             case .wait(let runMs):
