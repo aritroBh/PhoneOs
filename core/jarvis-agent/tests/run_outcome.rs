@@ -951,3 +951,149 @@ fn a_search_whose_return_changes_nothing_is_typed_and_says_so() {
         r.outcome.summary
     );
 }
+
+// ---- What a step may change without another element on the screen (OBS-15, OBS-16) -----------
+
+/// Terms of 5,000 points on a screen of 700, "Agree" below them. `offset`: how far they are
+/// scrolled; `bar`: iOS's scroll indicator is in the tree.
+fn terms(offset: f64, bar: bool, agreed: bool) -> Screen {
+    let view = rect(0.0, 100.0, 393.0, 700.0);
+    let mut kids = vec![
+        text(
+            "Terms and conditions, all of them",
+            rect(16.0, 110.0 - offset, 361.0, 5_000.0),
+        ),
+        button(if agreed { "Agreed" } else { "Agree" }, 5_130.0 - offset),
+    ];
+    if bar {
+        let percent = (offset / 4_400.0 * 100.0).round();
+        kids.push(
+            UiNode::new(Role::Other("Other".into()), rect(387.0, 100.0, 3.0, 700.0))
+                .with_label("Vertical scroll bar, 7 pages")
+                .with_value(format!("{percent}%")),
+        );
+    }
+    page(
+        "com.example.shop",
+        "Terms",
+        vec![UiNode::new(Role::ScrollView, view).with_children(kids)],
+    )
+}
+
+/// The same one text is on the screen at every place of the page. It was "nothing changed (end
+/// of the list?)" at the first scroll and "Stuck" at the fourth, with "Agree" never reached.
+#[test]
+fn a_text_taller_than_the_screen_is_scrolled_to_its_end() {
+    for bar in [true, false] {
+        let at = Rc::new(Cell::new(0.0_f64));
+        let pressed = Rc::new(Cell::new(false));
+        let (offset, agreed) = (at.clone(), pressed.clone());
+        let phone = Phone::new(terms(0.0, bar, false), move |cmd, s| {
+            match cmd {
+                RunnerCommand::Swipe { from, to, .. } => {
+                    offset.set((offset.get() + from.y - to.y).clamp(0.0, 4_400.0));
+                }
+                _ if taps(cmd, s, "Agree") => agreed.set(true),
+                _ => return Transition::Stay,
+            }
+            Transition::Go(terms(offset.get(), bar, agreed.get()))
+        });
+        let mut scrolls = 0;
+        let mut model = Vec::new();
+        let mut reached = 0.0;
+        while reached < 4_400.0 {
+            // As far as one scroll goes on this screen (`jarvis_safety::gestures`).
+            reached += 340.0;
+            scrolls += 1;
+            model.push(r#"{"action":"scroll","direction":"down"}"#.to_owned());
+        }
+        model.push(tap("Agree", &terms(4_400.0, bar, false)));
+        model.push(DONE.to_owned());
+        let outputs: Vec<&str> = model.iter().map(String::as_str).collect();
+        let r = run(
+            config(),
+            "Agree to the terms",
+            MemoryStore::new(),
+            phone,
+            Script::model(&outputs).decisions(&[true; 4]),
+        );
+        assert!(
+            pressed.get(),
+            "{scrolls} scrolls to {}: {}\n{}",
+            at.get(),
+            r.outcome.summary,
+            r.last_user()
+        );
+        assert_eq!(r.outcome.status, OutcomeStatus::Success);
+        assert!(!r.requests[3].user.contains("nothing changed"));
+    }
+}
+
+/// At the end of the page a scroll moves nothing, and that is told as before.
+#[test]
+fn a_scroll_at_the_end_of_a_page_says_so() {
+    let r = run(
+        config(),
+        "Read the terms",
+        MemoryStore::new(),
+        Phone::still(terms(4_400.0, true, false)),
+        Script::model(&[r#"{"action":"scroll","direction":"down"}"#, DONE]),
+    );
+    assert!(
+        r.last_user()
+            .contains("failed: nothing changed (end of the list?)"),
+        "{}",
+        r.last_user()
+    );
+}
+
+/// The keyboard is up in one field, a tap gives it to the next: nothing else on the screen is
+/// different, and that is what the tap was for.
+#[test]
+fn a_tap_that_only_moves_the_keyboard_is_done() {
+    let form = |city: bool| {
+        let field = |label: &str, y: f64, focused: bool| {
+            UiNode::new(Role::TextField, rect(16.0, y, 361.0, 40.0))
+                .with_label(label)
+                .hittable(true)
+                .focused(focused)
+        };
+        Screen {
+            keyboard_visible: true,
+            ..page(
+                "com.example.acme",
+                "Address",
+                vec![
+                    field("First name", 120.0, !city),
+                    field("City", 180.0, city),
+                ],
+            )
+        }
+    };
+    let phone = Phone::new(form(false), move |cmd, s| {
+        if taps(cmd, s, "City") {
+            Transition::Go(form(true))
+        } else {
+            Transition::Stay
+        }
+    });
+    let r = run(
+        config(),
+        "Go to the city field",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[&tap("City", &form(false)), DONE]),
+    );
+    assert!(
+        r.last_user()
+            .contains("ok; screen unchanged; the field has the keyboard now"),
+        "{}",
+        r.last_user()
+    );
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Success,
+        "{}",
+        r.outcome.summary
+    );
+}

@@ -293,6 +293,8 @@ pub(crate) struct Current {
     /// What those inputs hold, character for character (unmasked, like `screen`): for reading
     /// back what was typed.
     texts: Vec<InputText>,
+    /// Where the content of what scrolls stands (`jarvis_observe::CompactView::position`).
+    position: u64,
     /// Where the tree came from: a typed tree, or runner text (unverified, see
     /// `jarvis_safety::ScreenSource`).
     source: ScreenSource,
@@ -339,6 +341,7 @@ impl Default for Current {
             nodes: Vec::new(),
             inputs: Vec::new(),
             texts: Vec::new(),
+            position: 0,
             source: ScreenSource::Typed,
             hash: 0,
             digest: ScreenDigest::default(),
@@ -2239,6 +2242,7 @@ impl Session {
             fresh.bound = screen.clone();
             fresh.bound_safe = self.current.safe.clone();
             fresh.before_digest = self.current.digest;
+            fresh.position = self.current.position;
             fresh.before_target_source = None;
             return Some(fresh);
         }
@@ -2341,6 +2345,7 @@ impl Session {
         fresh.bound = screen.clone();
         fresh.bound_safe = self.current.safe.clone();
         fresh.before_digest = self.current.digest;
+        fresh.position = self.current.position;
         fresh.before_target_source = self.target_source(&gate);
         fresh.exec = Exec::Runner(queue);
         fresh.check = check;
@@ -3095,6 +3100,7 @@ impl Session {
             view.nodes.clear();
             view.inputs.clear();
             view.texts.clear();
+            view.position = 0;
             view.bars.clear();
         }
         let screen = view.screen;
@@ -3114,7 +3120,7 @@ impl Session {
             self.incoming_source
         };
         let hash = screen_hash(&screen);
-        self.rounds.saw(&screen, hash);
+        self.rounds.saw(&screen, hash ^ view.position);
         self.current = Current {
             hash,
             digest,
@@ -3127,6 +3133,7 @@ impl Session {
             nodes: view.nodes,
             inputs: masked_inputs(view.inputs, &self.memory),
             texts: view.texts,
+            position: view.position,
             source,
             screen: Arc::new(screen),
             screenshot: obs.screenshot.filter(|_| !at_home),
@@ -3612,7 +3619,7 @@ impl Session {
         // The owner's question counts too: a model that keeps asking the same thing on the same
         // screen had the owner answer it once per step, 40 times, until the budget ended it.
         if action.is_ui() || matches!(action, Action::Look | Action::AskUser { .. }) {
-            let key = (self.current.hash, asked);
+            let key = (self.place_for(&action), asked);
             self.last_try = Some(key.clone());
             let tries = self.tries.entry(key).or_default();
             tries.times = tries.times.saturating_add(1);
@@ -4318,6 +4325,7 @@ impl Session {
             bound: screen.clone(),
             bound_safe: self.current.safe.clone(),
             before_digest: self.current.digest,
+            position: self.current.position,
             described,
             exec,
             check,
@@ -5856,6 +5864,18 @@ impl Session {
             let field = pending.sends.as_ref().map(|(field, _)| *field);
             changed = changed_beside(base, &self.current.screen, field);
         }
+        // A page that moved under a scroll, and a field that has the keyboard after a tap on
+        // it, may show nothing else that is different.
+        match &pending.action {
+            Action::Scroll { .. } | Action::Swipe { .. } => {
+                changed |= self.current.position != pending.position;
+            }
+            Action::Tap { element } if !changed && self.has_keyboard(&pending, *element) => {
+                changed = true;
+                pending.note = Some(prompt::FIELD_FOCUSED);
+            }
+            _ => {}
+        }
         let must_show = !known && (pending.expect_change || pending.unanswered);
         let new_line = left == Some(Left::OneLineMore);
         if must_show && !changed && !new_line && !pending.settle_looked && settles(&pending) {
@@ -5899,6 +5919,14 @@ impl Session {
         result.push_str(&self.went_round(&pending));
         self.record_success(&pending, &result);
         self.decide(now)
+    }
+
+    /// Whether the text input a step chose as element `i` has the keyboard now.
+    fn has_keyboard(&self, pending: &Pending, i: u32) -> bool {
+        let field = pending.before.get(i).filter(|e| e.role.is_text_input());
+        field
+            .and_then(|e| self.current.screen.find_by_fingerprint(e.fingerprint))
+            .is_some_and(|e| e.focused)
     }
 
     /// What Return left in the field it was pressed in (`None`: something else, or the step
@@ -5972,6 +6000,17 @@ impl Session {
         }
     }
 
+    /// The exact screen an action is tried on. For a scroll that includes how far the page is
+    /// scrolled: in a text taller than the screen nothing else tells one place from another.
+    fn place_for(&self, action: &Action) -> u64 {
+        match action {
+            Action::Scroll { .. } | Action::Swipe { .. } => {
+                self.current.hash ^ self.current.position
+            }
+            _ => self.current.hash,
+        }
+    }
+
     /// `action` on the current screen as the circle rule knows it.
     fn chosen_step(&self, action: &Action) -> Option<Step> {
         Step::of(action, &self.current.screen, &self.config.tools)
@@ -6007,7 +6046,8 @@ impl Session {
     /// Notes a step that worked in the rounds of the task (`crate::rounds`): the words behind
     /// its result when the task goes round in circles with it, else none.
     fn went_round(&mut self, pending: &Pending) -> String {
-        if let Some(key) = self.last_try.as_ref().filter(|k| k.0 != self.current.hash) {
+        let here = self.place_for(&pending.action);
+        if let Some(key) = self.last_try.as_ref().filter(|k| k.0 != here) {
             if let Some(tries) = self.tries.get_mut(key) {
                 tries.worked = true;
             }
