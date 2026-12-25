@@ -198,6 +198,7 @@ pub fn type_text(text: &str) -> p::RunnerCommand {
 pub fn infer() -> p::Effect {
     p::Effect::Infer(p::ModelRequest {
         system: String::new(),
+        turns: Vec::new(),
         user: String::new(),
         image: None,
         marks: Vec::new(),

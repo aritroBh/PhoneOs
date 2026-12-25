@@ -10,7 +10,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use jarvis_agent::{action_gbnf_for, parse_model_output, Offer, ParseError};
+use jarvis_agent::{action_gbnf_for, parse_model_output, Numbers, Offer, ParseError};
 use jarvis_llm::{LocalModel, ModelOptions, Request, Stop, Template};
 use jarvis_proto::Action;
 use jarvis_sim::cli::main_with;
@@ -181,7 +181,7 @@ fn whatever_the_grammar_lets_a_model_write_is_read() {
     let mut finished = 0;
     for (elements, seeds) in [(3, 0..12), (150, 12..24)] {
         let offer = Offer {
-            elements,
+            elements: Numbers::up_to(elements),
             tools: true,
             vision: true,
             picture: true,
@@ -189,8 +189,9 @@ fn whatever_the_grammar_lets_a_model_write_is_read() {
         for seed in seeds {
             let request = Request {
                 system: "You operate a phone.".to_owned(),
+                turns: Vec::new(),
                 user: "What next?".to_owned(),
-                grammar: Some(action_gbnf_for(offer)),
+                grammar: Some(action_gbnf_for(&offer)),
                 max_reply_tokens: 120,
                 temperature: 2.5,
                 seed,

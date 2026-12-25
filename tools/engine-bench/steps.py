@@ -1,6 +1,7 @@
 """steps.py JARVIS_SIM TASKS COUNT > steps.jsonl: picks COUNT steps out of a scripted run of
 Jarvis's tasks (TASKS: builtin or everyday), from the shortest screens to the longest one, each
-with the grammar the core sends."""
+with the grammar the core sends. Each is a whole prompt: the app's sessions go on in one
+conversation, whose later turns mean nothing alone."""
 
 import http.server
 import json
@@ -38,7 +39,7 @@ def grammar():
 
 core = grammar()
 steps = []
-run = subprocess.run([sim, "eval", tasks, "--json"], check=True, capture_output=True, text=True).stdout
+run = subprocess.run([sim, "eval", tasks, "--json", "--whole-prompts"], check=True, capture_output=True, text=True).stdout
 for line in run.splitlines():
     row = json.loads(line)
     for user in row.get("transcript", {}).get("prompts", []):

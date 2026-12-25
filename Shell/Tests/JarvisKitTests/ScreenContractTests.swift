@@ -100,7 +100,7 @@ private final class EditMenuPhone: PhoneRunner {
 @Suite("Contract with the core's prompt (real core, real prompts)", .timeLimit(.minutes(1)))
 struct ScreenContractTests {
     private func tap(_ query: ElementQuery, in request: ModelRequest) -> String {
-        guard let e = query.find(in: PromptScreen(prompt: request.user)) else {
+        guard let e = query.find(in: PromptScreen(request: request)) else {
             return #"{"thought":"nothing","action":"fail","reason":"not listed: \#(query)"}"#
         }
         return tapJSON(e.index)
@@ -124,7 +124,7 @@ struct ScreenContractTests {
         let requests = model.requests
         #expect(requests.count == 3)
         // Call 2: the switch is on, in the form the core renders it.
-        let before = PromptScreen(prompt: requests[1].user)
+        let before = PromptScreen(request: requests[1])
         let line = before.block?.split(separator: "\n").first { $0.contains("Switch") }.map(String.init)
         #expect(line?.hasSuffix("(on)") == true, "the core no longer renders a switch as `(on)`: \(line ?? "no Switch line")")
         #expect(line?.contains("value=") == false, "a switch line carries a value= again: \(line ?? "")")
@@ -134,7 +134,7 @@ struct ScreenContractTests {
         #expect(ElementQuery("Wi-Fi", roles: ["Switch"], isOn: true).find(in: before) != nil)
         #expect(ElementQuery("Wi-Fi", roles: ["Switch"], isOn: false).find(in: before) == nil)
         // Call 3: after the tap it reads off.
-        let after = PromptScreen(prompt: requests[2].user)
+        let after = PromptScreen(request: requests[2])
         #expect(ElementQuery("Wi-Fi", roles: ["Switch"], isOn: false).find(in: after) != nil,
                 "after the tap the switch should read off: \(after.block ?? "")")
         // The run view keeps showing the state.
@@ -146,14 +146,16 @@ struct ScreenContractTests {
 
     @Test("history: an ok step, a failed step and a not-done step are each classified")
     func historyOutcomes() async throws {
-        // ok: the Wi-Fi row opens the page, and the result says what changed.
+        // ok: the Wi-Fi row opens the page, and the new page stands below the step. (Until the
+        // prompts were one conversation the step's result said what changed.)
         let ok = FakeModel { request, call in
             call == 1 ? self.tap(ElementQuery("Wi-Fi", roles: ["Cell"]), in: request) : doneJSON
         }
         _ = try await drive(DemoPhone(), ok, task: "Open Wi-Fi")
-        let okScreen = PromptScreen(prompt: ok.requests[1].user)
+        let okScreen = PromptScreen(request: ok.requests[1])
         #expect(okScreen.lastOutcome == .ok, "ok step read as \(String(describing: okScreen.lastOutcome)): \(okScreen.history)")
-        #expect(okScreen.lastResult?.hasPrefix("ok;") == true, "an ok step lost its change summary: \(okScreen.history)")
+        #expect(okScreen.lastResult == "ok", "\(okScreen.history)")
+        #expect(ElementQuery("Wi-Fi", roles: ["Switch"]).find(in: okScreen) != nil, "the new page is missing: \(okScreen.block ?? "")")
         #expect(!ScriptedModel.needsRetry(result: okScreen.lastResult ?? "", query: ElementQuery("Wi-Fi", roles: ["Cell"]),
                                           on: okScreen, nextTargetListed: true))
 
@@ -163,7 +165,7 @@ struct ScreenContractTests {
         }
         _ = try await drive(HomeScreenPhone(icon: "Settings"), failed, task: "Tap the icon",
                             knownApps: [AppInfo(bundleId: "com.apple.Preferences", name: "Settings")])
-        let failedScreen = PromptScreen(prompt: failed.requests[1].user)
+        let failedScreen = PromptScreen(request: failed.requests[1])
         #expect(failedScreen.lastOutcome == .failed, "failed step read as \(String(describing: failedScreen.lastOutcome)): \(failedScreen.history)")
         #expect(ScriptedModel.needsRetry(result: failedScreen.lastResult ?? "", query: ElementQuery("Settings"),
                                          on: failedScreen, nextTargetListed: false))
@@ -174,7 +176,7 @@ struct ScreenContractTests {
         }
         let gate = FakeGate(approve: false)
         let result = try await drive(DemoPhone(), declined, task: "Delete my account", gate: gate)
-        let declinedScreen = PromptScreen(prompt: declined.requests[1].user)
+        let declinedScreen = PromptScreen(request: declined.requests[1])
         #expect(declinedScreen.lastOutcome == .notDone, "declined step read as \(String(describing: declinedScreen.lastOutcome)): \(declinedScreen.history)")
         #expect(declinedScreen.lastResult?.contains("owner declined") == true)
         #expect(result.outcome.status == .blocked, "done right after a decline should finish Blocked: \(result.outcome)")
@@ -193,7 +195,7 @@ struct ScreenContractTests {
         // The same screen without the extra nodes lists the same elements.
         let plain = FakeModel { _, _ in doneJSON }
         _ = try await drive(DemoPhone(), plain, task: "Look")
-        let plainScreen = PromptScreen(prompt: plain.requests[0].user)
+        let plainScreen = PromptScreen(request: plain.requests[0])
         #expect(screen.elements.map(\.line) == plainScreen.elements.map(\.line),
                 "a cue line was parsed as an element, or the scroll bar was listed: \(screen.elements.map(\.line))")
         #expect(!screen.elements.isEmpty)
