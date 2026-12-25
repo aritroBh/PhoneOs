@@ -36,7 +36,8 @@
 //!     Y1 Whether the text of a refused, failed or unanswered call is a read is not said
 //!        ("every tool whose result entered the history"). Read: yes, whatever came back.
 //!  N4 Arguments. A string or a number that is not the owner's own words asks before the
-//!     call, on the phone only, with "This text is not from your request", whatever the owner
+//!     call, on the phone only, with "Not from your request: " and the names of those arguments
+//!     (P42A-27; "This text is not from your request" until then), whatever the owner
 //!     relaxed (but not with an empty `confirm` list: remaining exemption 10). A `Choice` and
 //!     a boolean are no text. A date, a time and a duration are what the request means until
 //!     something was read in another place than the tool's own; from then on they are text.
@@ -147,9 +148,8 @@
 //!
 //! TRIAGE (after the first runs; the session's decision code was read only for this).
 //!  T1 (a) N8 misread: see there.
-//!  T2 (a) N7: a link that calls is asked as the call it is ("Open tel:…", phone only); the
-//!     document gives the words "that was not in your request" for the other links. The owner
-//!     cannot see from it that the number is not theirs: FLO-2.
+//!  T2 (d) N7: a link that calls was asked as the call it is ("Open tel:…"), without the words
+//!     "that was not in your request" the other links have: FLO-2, fixed.
 //!  T3 (a) W7: what a second try was answered is known; the third is no repeat of an unknown.
 //!  T4 (d) W7: FLO-1, fixed.
 //!  T5 (a) O3, O4: a link that opens an app and is asked about anyway is not asked for the app
@@ -188,7 +188,7 @@
 //!  T19 (d) W7: P42C-4 of `pass42-unasked.md`: what became of a press is forgotten over a yes to
 //!     another one of its category in the app (FLO-1 closed it for tools).
 //!  Y13 (b) With an empty `confirm` list a call is asked about only because its first try had
-//!     no answer. That question says "This text is not from your request" where it is not, and
+//!     no answer. That question says "Not from your request: …" where it is not, and
 //!     a device that may approve can answer it. The documents say neither. Read: remaining
 //!     exemption 10 (that owner gave up the question about the text itself).
 //!

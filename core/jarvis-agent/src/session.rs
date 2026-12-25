@@ -150,19 +150,18 @@ use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{address_in, is_address_input, typed_address, SYSTEM_BROWSER};
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
-    copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
-    first_use_request, flow_checked, flow_note_in, fold_char, handoff_control, handoff_note,
-    home_view, in_alert, insert_control, is_invisible, is_launcher, is_spotlight, is_springboard,
-    is_unidentified_app, label_names_denied_app, leaves_out, link_app, names_the_flow,
-    not_owner_note, observed_places, paste_note, plain_app_name, point_is_clear,
-    question_noted_unreadable, quoted_text, redact, redact_screen,
-    return_question_noted_unreadable, sanitize_screen_text, sanitize_screen_text_with_limit,
-    search_names_denied_app, sensitive_note, tool_place, touches_screen, url_destination, verb_of,
-    wait_level, widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
-    Decision, FirstUse, FlowContext, FlowRoom, InputKind, PointError, ScreenPlaces, ScreenSource,
-    ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ,
-    MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT,
-    UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
+    copy_control, evaluate_sheeted, first_use, first_use_question, first_use_request, flow_checked,
+    flow_note_in, fold_char, handoff_control, handoff_note, home_view, in_alert, insert_control,
+    is_invisible, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
+    label_names_denied_app, leaves_out, link_app, names_the_flow, observed_places, paste_note,
+    plain_app_name, point_is_clear, question_beside, quoted_text, redact, redact_screen,
+    return_question_beside, sanitize_screen_text, sanitize_screen_text_with_limit,
+    search_names_denied_app, sensitive_note, tool_place, touches_screen, unreadable_cause,
+    url_destination, verb_of, wait_level, widget_names_denied_app, Beside, Budget, BudgetVerdict,
+    Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, FlowRoom, Foreign, InputKind,
+    PointError, ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL,
+    COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS,
+    SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
 };
 
 use crate::act::{Out, TypedState};
@@ -1113,12 +1112,9 @@ impl Session {
         }
     }
 
-    /// Whether the model text of `decided` (placeholders kept) is the owner's (R1): no
-    /// sensitive profile value, and the text as typed is the owner's words.
-    fn egress_is_owners(&self, decided: &Action) -> bool {
-        if !self.sensitive_keys(decided).is_empty() {
-            return false;
-        }
+    /// What of `decided` (placeholders kept) is not from the request (R1, P42A-27), as it is
+    /// carried out: its text with the profile's values in it.
+    fn foreign(&self, decided: &Action) -> Foreign {
         let executed = match decided {
             Action::Type {
                 element,
@@ -1130,7 +1126,12 @@ impl Session {
                     text,
                     submit: *submit,
                 },
-                Err(_) => return false,
+                Err(_) => {
+                    return Foreign {
+                        text: true,
+                        ..Foreign::default()
+                    }
+                }
             },
             other => other.clone(),
         };
@@ -1138,12 +1139,19 @@ impl Session {
             Action::CallTool { name, .. } => self.config.tools.iter().find(|t| t.name == *name),
             _ => None,
         };
-        egress_owned_by(
+        Foreign::of(
             &executed,
+            &self.current.screen,
             &self.owner_texts(),
             tool,
             self.read_for(&executed, tool),
         )
+    }
+
+    /// Whether the model text of `decided` (placeholders kept) is the owner's (R1): no
+    /// sensitive profile value, and the text as typed is the owner's words.
+    fn egress_is_owners(&self, decided: &Action) -> bool {
+        self.sensitive_keys(decided).is_empty() && !self.foreign(decided).sends()
     }
 
     /// Whether anything was read in this task that `action` could take somewhere else: for a
@@ -1158,18 +1166,14 @@ impl Session {
     }
 
     /// The notes a question about `decided` carries (R1): which sensitive profile values it
-    /// types (by key), else that its text is not from the request.
-    fn egress_notes(&self, decided: &Action) -> Vec<QuestionRow> {
+    /// types (by key), else which part of it is not from the request (`foreign`).
+    fn egress_notes(&self, decided: &Action, foreign: &Foreign) -> Vec<QuestionRow> {
         let keys = self.sensitive_keys(decided);
         if !keys.is_empty() {
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             return vec![sensitive_note(&keys)];
         }
-        if self.egress_is_owners(decided) {
-            Vec::new()
-        } else {
-            vec![not_owner_note()]
-        }
+        foreign.note().into_iter().collect()
     }
 
     /// The gate's decision on `executed` (profile values substituted) for `decided`
@@ -4104,7 +4108,8 @@ impl Session {
             }
             other => other,
         };
-        let mut notes = self.egress_notes(gate);
+        let foreign = self.foreign(gate);
+        let mut notes = self.egress_notes(gate, &foreign);
         // Sixteenth review: Rule P's note (what the clipboard may hold), then Rule T's.
         if insert_control(gate, &self.current.screen, Some(&tree)).is_some() {
             let place = self.target_place_name(gate);
@@ -4153,8 +4158,7 @@ impl Session {
                     text: text.clone(),
                     submit: true,
                 };
-                let why = jarvis_safety::unreadable_cause(&returned, &self.current.screen);
-                return_question_noted_unreadable(
+                return_question_beside(
                     *field,
                     text,
                     screen,
@@ -4162,19 +4166,25 @@ impl Session {
                     source,
                     Some(&tree),
                     &self.typed_here(),
-                    &notes,
-                    why,
+                    &Beside {
+                        notes: &notes,
+                        unreadable: unreadable_cause(&returned, &self.current.screen),
+                        foreign: &foreign,
+                    },
                 )
             }
-            _ => question_noted_unreadable(
+            _ => question_beside(
                 gate,
                 screen,
                 category,
                 source,
                 Some(&tree),
                 &self.typed_here(),
-                &notes,
-                jarvis_safety::unreadable_cause(gate, &self.current.screen),
+                &Beside {
+                    notes: &notes,
+                    unreadable: unreadable_cause(gate, &self.current.screen),
+                    foreign: &foreign,
+                },
             ),
         }
     }
@@ -5707,7 +5717,7 @@ impl Session {
                         };
                         first_use_request(app, name.as_deref())
                     }
-                    other => first_use_question(&executed, other, tool),
+                    other => first_use_question(&executed, other, tool, &self.foreign(&gate)),
                 };
                 let request = self.stamped(request, &gate, stage, &pending.exec);
                 return Ok(Prepared::FirstUse {
