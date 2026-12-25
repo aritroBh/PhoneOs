@@ -346,6 +346,8 @@ final class AppModel: ObservableObject {
     @ObservationIgnored var askedText: String?
     /// iOS kept Jarvis out of the local network at the last look at a model there.
     @ObservationIgnored var modelNetworkIsRefused = false
+    /// UI tests: which states the checks of `-jarvis-setup states-all` are in.
+    @ObservationIgnored let setupColumn = SetupFixture.Column()
     var unstartedText: String?
     /// The words of a task that did not work out, for Ask's field: the owner wants to change them.
     var wordsToChange: String?
