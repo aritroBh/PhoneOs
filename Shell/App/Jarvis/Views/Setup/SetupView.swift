@@ -184,6 +184,12 @@ struct SetupCard: View {
                 .accessibilityIdentifier("ask.setup.text")
                 if let progress = notice.progress { SetupProgressBar(progress: progress) }
                 SetupActionButton(action: notice.action, check: notice.check, identifier: "ask.setup.fix", primary: true)
+                if let putAway = notice.putAway {
+                    Button(putAway.text) { model.setup.leaveNotificationsOff() }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityHint("Takes this card away. Control goes on saying that they are off.")
+                        .accessibilityIdentifier("ask.setup.putAway")
+                }
             }
             .padding(Theme.gutter)
             .frame(maxWidth: .infinity, alignment: .leading)

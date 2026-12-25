@@ -1,10 +1,12 @@
 //! Lines no test noticed when they were broken (docs/TEST-STRENGTH.md), in functions that
-//! only this crate can call: what counts as a link, an amount, a date and someone's name.
+//! only this crate can call: what counts as a link, an amount, a date and someone's name, and
+//! how much of a label is read.
 
 use crate::shape::{
     date_shaped, dotted_abbreviation, link_shaped, links_in, money_shaped, names_someone,
     owner_words, symbol_amount,
 };
+use crate::text::{bounded, label_is_unreadable, MAX_LABEL_CHARS};
 
 /// Rule A asks about a link, so it must be one: a word with a host and no spaces.
 #[test]
@@ -73,6 +75,9 @@ fn an_amount_is_known_by_its_shape() {
         "$5/mo",
         "nine dollars",
         "nine hundred and fifty dollars",
+        // A code the lists do not hold, in capitals or in small letters.
+        "900 QXZ",
+        "900 qxz",
     ] {
         assert!(money_shaped(text), "{text:?}");
     }
@@ -83,6 +88,10 @@ fn an_amount_is_known_by_its_shape() {
         "$4x5",
         "900 cafés",
         "nine",
+        "900 Qxz",
+        "900 Rooms",
+        // A comma stands between the number and the word.
+        "5, EUR",
     ] {
         assert!(!money_shaped(text), "{text:?}");
     }
@@ -111,7 +120,7 @@ fn a_dotted_currency_is_short_and_not_english() {
 /// A coin sign the lists do not know, tight before or after a number.
 #[test]
 fn an_unknown_coin_is_a_sign_beside_a_number() {
-    for text in ["Ξ0.5", "0.5Ξ", "Ξ1,000"] {
+    for text in ["Ξ0.5", "0.5Ξ", "Ξ1,000", "\u{20BF}2", "2\u{211E}"] {
         assert!(symbol_amount(text), "{text:?}");
     }
     for text in ["x5", "5x", "Ξ5x", "Ξ5.", "Ξ.5", "Ξ5a5", "Ξ", "5"] {
@@ -146,5 +155,62 @@ fn a_date_is_no_recipient_and_a_phone_number_is() {
     }
     for text in ["12-34", "555/1234", "23.12.202"] {
         assert!(!date_shaped(text), "{text:?}");
+    }
+}
+
+/// Of a very long label the beginning and the end are read, in any script: a command at
+/// either end is not lost in the middle.
+#[test]
+fn a_very_long_label_is_read_at_both_ends() {
+    for filler in ["a", "\u{e9}"] {
+        let fits = filler.repeat(MAX_LABEL_CHARS);
+        assert_eq!(bounded(&fits), fits);
+        let long = format!("Delete {} Pay", filler.repeat(MAX_LABEL_CHARS));
+        let read = bounded(&long);
+        assert!(read.starts_with("Delete ") && read.ends_with(" Pay"));
+        let cut = read.rsplit_once(&format!("{filler} {filler}"));
+        let lengths = cut.map(|(head, tail)| (head.chars().count() + 1, tail.chars().count() + 1));
+        assert_eq!(
+            lengths,
+            Some((MAX_LABEL_CHARS / 4 * 3, MAX_LABEL_CHARS / 4))
+        );
+    }
+}
+
+/// Letters of European and Vietnamese names can be read; other scripts cannot, and such a
+/// button is asked about.
+#[test]
+fn latin_letters_with_marks_can_be_read() {
+    for label in [
+        "Ti\u{1ebf}p t\u{1ee5}c",
+        "\u{de}akka \u{fe}\u{e9}r",
+        "\u{126}oloq",
+    ] {
+        assert!(!label_is_unreadable(label), "{label}");
+    }
+    for label in [
+        "\u{7d9a}\u{3051}\u{308b}",
+        "\u{645}\u{62a}\u{627}\u{628}\u{639}\u{629}",
+    ] {
+        assert!(label_is_unreadable(label), "{label}");
+    }
+}
+
+/// The words of a list row, for telling a sentence from a command: a number with its signs
+/// is one word, punctuation between letters parts two.
+#[test]
+fn a_number_with_its_signs_is_one_word() {
+    let words = |text: &str| crate::sets::with_units(text, crate::sets::hard_words);
+    for (text, n) in [
+        ("Call Anna", 2),
+        ("\u{a3}32,995", 1),
+        ("1-800-555-0199", 1),
+        ("Rent 12:30", 2),
+        ("well-known", 2),
+        ("room-12", 2),
+        ("12-room", 2),
+        ("", 0),
+    ] {
+        assert_eq!(words(text), n, "{text:?}");
     }
 }

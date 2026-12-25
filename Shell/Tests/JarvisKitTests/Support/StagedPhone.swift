@@ -17,9 +17,12 @@ final class StagedPhone: PhoneRunner, Sendable {
     private let state = Mutex(State())
     /// The bundle id of the app in front.
     private let app: String
+    /// A notification on the lock screen.
+    private let notice: String?
 
-    init(words: String? = nil, app: String = DemoPhone.bundleId) {
+    init(words: String? = nil, app: String = DemoPhone.bundleId, notice: String? = nil) {
         self.app = app
+        self.notice = notice
         state.withLock { $0.words = words }
     }
 
@@ -37,7 +40,8 @@ final class StagedPhone: PhoneRunner, Sendable {
         let (locked, words) = state.withLock { ($0.locked, $0.words) }
         let size = DemoPhone.screenSize
         if locked {
-            let lockScreen = DemoPhone.node(.application, "SpringBoard", Rect(x: 0, y: 0, width: size.width, height: size.height))
+            var lockScreen = DemoPhone.node(.application, "SpringBoard", Rect(x: 0, y: 0, width: size.width, height: size.height))
+            if let notice { lockScreen.children.append(DemoPhone.node(.staticText, notice, Rect(x: 16, y: 500, width: 361, height: 60))) }
             return RunnerObservation(root: lockScreen, appBundleId: "com.apple.springboard", screenSize: size, deviceLocked: true)
         }
         var tree = DemoPhone.tree(for: inner.page)

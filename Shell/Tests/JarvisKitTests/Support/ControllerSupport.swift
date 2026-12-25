@@ -67,3 +67,30 @@ extension RemotePermissions {
         RemotePermissions(startTasks: start, seeProgress: progress, seeScreenText: text, approve: approve)
     }
 }
+
+/// The phone's Live view as the app keeps it: a fresh one per task, every event of a run
+/// through the service, and a fresh one when the owner dismisses the run.
+@MainActor
+final class FedPhoneViewer {
+    private(set) var viewer = LiveViewModel()
+    private let service: RemoteControlService
+
+    init(_ r: RemoteHarness) {
+        service = r.service
+        r.base.center.observe { [weak self] event in
+            guard let self else { return }
+            switch event {
+            case .sessionStarted: self.fresh()
+            case .session(_, let runEvent): self.service.feedLiveView(self.viewer, runEvent)
+            default: break
+            }
+        }
+    }
+
+    func dismiss() { fresh() }
+
+    private func fresh() {
+        viewer = LiveViewModel()
+        service.resetLiveView(to: viewer)
+    }
+}

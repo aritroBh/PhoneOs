@@ -271,7 +271,7 @@ public final class PhoneTest {
         } catch let problem as PhoneTestProblem {
             why = problem
             state = switch problem {
-            case .noRunner, .permissionGone, .notInThisBuild, .notAllowed, .notNeeded, .stopped, .leftOut: .skipped
+            case .noRunner, .permissionGone, .noModel, .notInThisBuild, .notAllowed, .notNeeded, .stopped, .leftOut: .skipped
             case .tookTooLong, .notThere, .refused, .fellAsleep, .tooLittleMemory, .failed: .failed
             }
         } catch is CancellationError {
@@ -288,6 +288,10 @@ public final class PhoneTest {
         change { record in
             record.runnerLosses = contact.losses
             record.runnerMinutes = PhoneTestValue.rounded(contact.minutes)
+            // Said once, with whichever look came first.
+            for lack in PhoneTestRunner.Lack.allCases where contact.lacks.contains(lack) {
+                record.change(.runnerLink) { $0.readings.keep(PhoneTestReading(lack.word, true)) }
+            }
             record.change(id) {
                 if lost { $0.readings.keep(PhoneTestReading("permission_gone", true)) }
                 $0.state = state

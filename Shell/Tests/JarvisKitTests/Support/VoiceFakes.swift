@@ -165,14 +165,20 @@ final class VoiceHarness {
     /// Every task spec the driver started, in order.
     var specs: [TaskSpec] = []
 
+    /// `asInTheApp`: voice's starts go through `AskDesk`, as `AppModel.startVoiceRun` sends them.
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), settings: VoiceSettings,
-         autoFinishSpeech: Bool = true, available: Bool = true, gate: StartGate? = nil) {
-        app = AppHarness(name, rules: rules, gate: gate)
+         autoFinishSpeech: Bool = true, available: Bool = true, gate: StartGate? = nil, asInTheApp: Bool = false) {
+        let app = AppHarness(name, rules: rules, gate: gate)
+        self.app = app
+        let ask = AskDesk(workflows: app.library, center: app.center, runner: app.runner)
+        var start: VoiceService.StartTask?
+        if asInTheApp { start = { ask.startSpoken($0, origin: $1, request: $2) } }
         recognizer = FakeRecognizer(available: available)
         synth = FakeSynthesizer(autoFinish: autoFinishSpeech)
         service = VoiceService(
             ports: VoicePorts(recognizer: recognizer, synthesizer: synth, wakeWord: wake, audio: audio),
-            center: app.center, settings: settings, clock: clock, tickInterval: nil
+            center: app.center, settings: settings, clock: clock, tickInterval: nil,
+            startTask: start
         )
         app.center.observe { [weak self] event in
             if case .session(_, .update(.started(let spec))) = event { self?.specs.append(spec) }

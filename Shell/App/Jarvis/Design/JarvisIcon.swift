@@ -61,6 +61,8 @@ enum JarvisIcon: String, CaseIterable {
     case shortcut = "square.stack.3d.up"
     case qrCode = "qrcode"
     case moveUp = "chevron.up"
+    /// Beside a value that opens a list of others.
+    case choose = "chevron.up.chevron.down"
     case remove = "minus.circle"
     case log = "list.bullet"
     case pause = "pause.fill"

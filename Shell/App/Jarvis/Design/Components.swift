@@ -105,11 +105,13 @@ struct StatusPill: View {
     /// How the run ended, once it has: the pill then says it in the same words as the result and
     /// Activity.
     var ended: TaskRecord.Status?
+    /// The touch on Start was taken; the run itself has not begun (`AppModel.isStarting`).
+    var isStarting = false
 
     var body: some View {
         HStack(spacing: 6) {
-            StatusDot(color: ended?.color ?? status.color, pulsing: status.pulses)
-            Text(ended?.title ?? status.title)
+            StatusDot(color: isStarting ? Theme.tally : ended?.color ?? status.color, pulsing: isStarting || status.pulses)
+            Text(isStarting ? "Starting\u{2026}" : ended?.title ?? status.title)
                 .font(Theme.meta.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
         }
@@ -333,6 +335,50 @@ struct Chip: View {
         .frame(minHeight: 26)
         .modifier(Bezeled(fill: fill, radius: Theme.radiusChip))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A list with nothing in it yet: what will be here, and how it gets there.
+struct EmptyCard: View {
+    var title: String
+    var text: String
+    var identifier: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+            Text(text).font(Theme.body).foregroundStyle(Theme.textSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(Theme.gutter)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// "Add a phrase", "Add a step": a quiet button under a list in a form, as wide as the form, so
+/// that it is easy to hit.
+struct AddRowButton: View {
+    var title: String
+    var identifier: String
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label {
+                Text(title)
+            } icon: {
+                Image.decorative(.plus, size: Theme.iconCompact)
+            }
+            .font(Theme.meta.weight(.semibold))
+            .foregroundStyle(Theme.textSoft)
+            .frame(maxWidth: .infinity, minHeight: Theme.minTarget, alignment: .leading)
+            .contentShape([.interaction, .accessibility], Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
     }
 }
 

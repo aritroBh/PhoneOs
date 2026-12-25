@@ -39,7 +39,7 @@
       "elements": [{ "id": "ContactsListView", "kind": "list", "children": [
         { "kind": "field", "role": "search_field", "id": "searchField", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search" },
         { "kind": "cell", "h": 60, "when": "query == ''", "icon": "person.crop.circle", "label": "Robin Lindqvist", "subtitle": "My Card" },
-        { "kind": "cell", "h": 60, "for_each": "people", "item": "p", "when": "query == '' || finds(p.first, query) || finds(p.last, query)", "icon": "person.crop.circle", "label": "{p.first}{p.last == '' ? '' : ' '}{p.last}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "card" }] }
+        { "kind": "cell", "h": 60, "for_each": "people", "item": "p", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(p.first, query) || finds(p.last, query)", "icon": "person.crop.circle", "label": "{p.first}{p.last == '' ? '' : ' '}{p.last}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "card" }] }
       ] }]
     },
     "card": {

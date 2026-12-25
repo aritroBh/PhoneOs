@@ -29,7 +29,8 @@ App: Settings (com.apple.Preferences)
 [11] Button "StandBy" @ 20,744 400x52
 [12] Button "Screen Time" @ 20,831 400x52
 [13] SearchField "Search" @ 33,885 374x38
-[14] Button "Passcode" (under the toolbar: scroll) @ 20,918 400x38 refused: the toolbar
+[14] Button "Dictate" @ 374,893 17x22
+[15] Button "Passcode" (under the toolbar: scroll) @ 20,918 400x38 refused: the toolbar
 … more below; scroll down
 
 == banner_springboard
@@ -54,11 +55,13 @@ App: Jarvis (dev.jarvis.app)
 [8] Slider "Probe level" value="40%" @ 40,700 360x31
 [9] Switch "Probe switch" (off) @ 339,758 63x28
 [10] Button "Probe count 3" value="3" @ 40,808 360x32
-[11] Button "Playground" (selected) @ 25,877 90x54
-[12] Button "Ask" @ 100,877 90x54
-[13] Button "Skills" @ 175,877 90x54
-[14] Button "Apps" @ 250,877 90x54
-[15] Button "Control" @ 325,877 90x54
+[11] Button "Probe count 3, Decrement" value="3" @ 306,808 47x32
+[12] Button "Probe count 3, Increment" value="3" @ 353,808 47x32
+[13] Button "Playground" (selected) @ 25,877 90x54
+[14] Button "Ask" @ 100,877 90x54
+[15] Button "Skills" @ 175,877 90x54
+[16] Button "Apps" @ 250,877 90x54
+[17] Button "Control" @ 325,877 90x54
 
 == danger_zone_tab_bar
 App: Jarvis (dev.jarvis.app)
@@ -141,7 +144,8 @@ Keyboard: visible (Return key: "go")
 [8] Cell "example.com, en.wikipedia.org › wiki › Example" @ 0,437 440x92
 [9] StaticText "Search in Apps" @ 20,545 107x18
 [10] Cell "Search Maps" @ 0,571 440x56 tap 220,581
-[11] TextField "Search" value="example.com" (focused) (covered) @ 8,582 424x48 refused: [10]
+[11] TextField "Search" value="example.com" (focused) @ 8,582 424x48 refused: [10]
+[12] Button "Clear text" (covered) @ 395,597 20x19 refused: [10]
 
 == spotlight_example_com_134
 as spotlight_example_com
@@ -159,8 +163,9 @@ Keyboard: visible (Return key: "search")
 [8] StaticText "Websites" @ 20,475 66x18
 [9] Button "Show More" @ 340,475 80x18
 [10] Cell "Search Settings, ContentManage the kinds of search results you see by setting preferences for personalization and explicit content. FeedbackHelp Privacy Terms. LanguageManage the language of your Google Search display, and select preferences for your results. DesktopCustomize how Google Search looks and functions on your device., google.com › preferences" @ 0,501 440x92
-[11] TextField "Search" value="Settings" (focused) (covered) @ 8,582 424x48 refused: [12]
+[11] TextField "Search" value="Settings" (focused) @ 8,582 424x48 refused: [12]
 [12] Cell "http://developer.android.com/reference/android/provider/Settings?authuser=83&hl=id, developer.android.com › reference › android" @ 0,593 440x45 tap 220,631
+[13] Button "Clear text" (covered) @ 395,597 20x19 refused: [12]
 … more below; scroll down
 
 == spotlight_settings
@@ -175,8 +180,9 @@ Keyboard: visible (Return key: "go")
 [7] StaticText "Siri Knowledge" @ 20,483 107x18
 [8] Cell "Windows Settings, Configuration interface of Microsoft Windows" @ 0,509 440x92
 [9] TextField "Settings" value="Settings" (focused) @ 8,582 424x48
-[10] StaticText "Websites" @ 20,617 66x18 tap 53,632
-[11] Button "Show More" @ 340,617 80x18 tap 380,632
+[10] Button "Clear text" @ 395,597 20x19
+[11] StaticText "Websites" @ 20,617 66x18 tap 53,632
+[12] Button "Show More" @ 340,617 80x18 tap 380,632
 … more below; scroll down
 
 == spotlight_settings_134
@@ -191,8 +197,9 @@ Keyboard: visible (Return key: "go")
 [7] StaticText "Settings" @ 20,483 60x18
 [8] Button "Show More" @ 340,483 80x18
 [9] Cell "Silent Mode" @ 0,509 440x96
-[10] TextField "Settings" value="Settings" (focused) (covered) @ 8,582 424x48 refused: [11]
-[11] Cell "Always On Display" @ 0,605 440x33 tap 220,633
+[10] TextField "Settings" value="Settings" (focused) @ 8,582 424x48 refused: [12]
+[11] Button "Clear text" (covered) @ 395,597 20x19 refused: [12]
+[12] Cell "Always On Display" @ 0,605 440x33 tap 220,633
 … more below; scroll down
 
 == spotlight_springboard_runner

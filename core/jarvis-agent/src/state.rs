@@ -69,6 +69,8 @@ pub(crate) struct Pending {
     /// The exact digest of the raw tree `bound` was compacted from: an approval holds only
     /// on a fresh look with the same digest.
     pub before_digest: jarvis_observe::ScreenDigest,
+    /// Where the content of what scrolls stood then (`jarvis_observe::CompactView::position`).
+    pub position: u64,
     /// The raw node (index in the digest's node order) the target was listed from, if the
     /// action has a target: an approval holds only on the same node at the same position.
     pub before_target_source: Option<u32>,

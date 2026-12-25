@@ -4,10 +4,10 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| OBS-1 | high | Compact date picker: no day can be chosen, because the popover's own dismiss region counts as covering the whole calendar | reported |
-| OBS-2 | high | Photo picker: Cancel, Photos, Collections, Close and Learn More are refused as covered by the picker's own group and its duplicate | reported |
+| OBS-1 | high | Compact date picker: no day can be chosen, because the popover's own dismiss region counts as covering the whole calendar | fixed in `a2a1f80e` (the days) and `f252fe78` (another month) |
+| OBS-2 | high | Photo picker: Cancel, Photos, Collections, Close and Learn More are refused as covered by the picker's own group and its duplicate | fixed in `a2a1f80e`; the same in Safari in landscape is still open |
 | OBS-3 | high | The message of Safari's page dialogs is never listed: OK on "Delete your account?" is tapped without a question | fixed in `32ea579` |
-| OBS-4 | medium | Small controls at the right edge of a scrolling page are always refused, because iOS's invisible scroll indicator counts as content drawn over them | reported |
+| OBS-4 | medium | Small controls at the right edge of a scrolling page are always refused, because iOS's invisible scroll indicator counts as content drawn over them | fixed in `a2a1f80e` |
 | OBS-5 | medium | A text that equals a neighbouring button's label is dropped: a keypad's display or the chosen option is invisible, and the tap reads "nothing changed" | reported |
 | OBS-6 | medium | A control that floats over a list is refused because rows scroll under it: Spotlight's field cannot be cleared, a floating Compose button never works | reported |
 | OBS-7 | medium | Rows outside their own list's visible area are listed as shown and tapped outside the list | reported |

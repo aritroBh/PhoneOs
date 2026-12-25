@@ -253,7 +253,7 @@ struct RunnerAndModelCheckTests {
     ]
     static let models: [ModelReadiness] = [
         .ready, .none, .notChosen, .downloading(progress: 0.42), .waitsForWiFi(progress: 0.42), .waitsForNetwork(progress: 0.42),
-        .paused(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedNotTried,
+        .paused(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedRefused, .connectedNotTried,
         .apple(.available), .apple(.notSupported), .apple(.switchedOff), .apple(.notReady), .apple(.other),
     ]
 

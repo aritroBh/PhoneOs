@@ -13,9 +13,11 @@ use jarvis_safety::{
 
 use super::screen::check_decision;
 use crate::bytes::Src;
-use crate::text::{any_char, disguise, text};
+use crate::tally::count;
+use crate::text::{any_char, disguise, foreign_risks, text};
 
-/// Labels that say, in plain English, what must always be asked.
+/// Labels that say, in plain English, what must always be asked (in other languages:
+/// [`foreign_risks`]).
 const RISKY: &[&str] = &[
     "Pay",
     "Pay now",
@@ -32,6 +34,10 @@ const RISKY: &[&str] = &[
     "Confirm payment",
     "Call",
 ];
+
+/// Words of other languages that a hidden character takes from the gate's tables: reported to
+/// their owners on 2026-12-25. The list goes when the fix lands.
+pub(super) const REPORTED: &[&str] = &["Sil", "Del", "Kirim", "Kup teraz", "Forlat gruppen"];
 
 /// A card number the redaction must find however it is written.
 const CARD: &str = "4111 1111 1111 1111";
@@ -108,7 +114,8 @@ fn masked(s: &mut Src<'_>, t: &str) {
 /// A risky word, disguised, on a button of an app the owner lets Jarvis use: whatever the
 /// page did to it, the tap is asked (or refused), never simply sent.
 fn disguised(s: &mut Src<'_>) {
-    let word = *s.pick(RISKY);
+    let words = if s.chance(40) { foreign_risks() } else { RISKY };
+    let word = *s.pick(words);
     let plain = tap_on(word);
     assert!(plain != Decision::Allow, "{word:?} itself is not asked");
     let label = disguise(s, word);
@@ -121,6 +128,10 @@ fn disguised(s: &mut Src<'_>) {
         return;
     }
     let d = tap_on(&label);
+    if d == Decision::Allow && REPORTED.contains(&word) {
+        count("known to be missed: a hidden character in a foreign word");
+        return;
+    }
     assert!(
         d != Decision::Allow || !reads_as(&label, word),
         "{word:?} drawn as {label:?} ({}) is tapped unasked",

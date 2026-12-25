@@ -1,0 +1,195 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+observation 4: com.apple.Spotlight
+screen 440x956 pt, keyboard visible
+nodes 186, XCUITest snapshot 290 ms
+types without a core role: Other×109
+note: fact probe fact-spotlight-rows, capture 04: Spotlight after typing "example.com" (Spotlight)
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Spotlight" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 54}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{-160, -480}, {760, 1596}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      CollectionView {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 102}}
+                          Other(Other) {{0, 545}, {440, 131}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 545}, {440, 131}}
+                        Other(Other) id=Identifier:SectionHeader,Section:0,Title:Suggestions {{20, 62}, {400, 38}}
+                          Other(Other) {{20, 62}, {400, 38}}
+                            Other(Other) {{20, 62}, {400, 38}}
+                              Other(Other) {{20, 62}, {400, 38}}
+                                StaticText "Suggestions" {{20, 74}, {89.3, 18}}
+                        Cell "example.com" id=Identifier:PunchOutToWebSuggestionCell,Section:0,Row:0 {{0, 100}, {440, 56.3}}
+                          Other(Other) {{0, 100}, {440, 56.3}}
+                          Other(Other) {{0, 100}, {440, 56.3}}
+                          Other(Other) {{0, 100}, {440, 56.3}}
+                            Other(Other) {{0, 100}, {440, 56.3}}
+                              Other(Other) "example.com" {{0, 100}, {440, 56.3}}
+                        Other(Other) {{20, 99}, {400, 1}}
+                          Other(Other) {{20, 99}, {400, 1}}
+                            Other(Other) {{20, 99}, {400, 1}}
+                              Other(Other) {{20, 99}, {400, 1}}
+                        Cell "example common app essays" id=Identifier:PunchOutToWebSuggestionCell,Section:0,Row:1 {{0, 156.3}, {440, 56.3}}
+                          Other(Other) {{0, 156.3}, {440, 56.3}}
+                          Other(Other) {{0, 156.3}, {440, 56.3}}
+                          Other(Other) {{0, 156.3}, {440, 56.3}}
+                            Other(Other) {{0, 156.3}, {440, 56.3}}
+                              Other(Other) "example common app essays" {{0, 156.3}, {440, 56.3}}
+                        Other(Other) {{60, 155.3}, {360, 1}}
+                        Cell "example.com minecraft" id=Identifier:PunchOutToWebSuggestionCell,Section:0,Row:2 {{0, 212.7}, {440, 56.3}}
+                          Other(Other) {{0, 212.7}, {440, 56.3}}
+                          Other(Other) {{0, 212.7}, {440, 56.3}}
+                          Other(Other) {{0, 212.7}, {440, 56.3}}
+                            Other(Other) {{0, 212.7}, {440, 56.3}}
+                              Other(Other) "example.com minecraft" {{0, 212.7}, {440, 56.3}}
+                        Other(Other) {{60, 211.7}, {360, 1}}
+                        Cell "example.com email address" id=Identifier:PunchOutToWebSuggestionCell,Section:0,Row:3 {{0, 269}, {440, 56.3}}
+                          Other(Other) {{0, 269}, {440, 56.3}}
+                          Other(Other) {{0, 269}, {440, 56.3}}
+                          Other(Other) {{0, 269}, {440, 56.3}}
+                            Other(Other) {{0, 269}, {440, 56.3}}
+                              Other(Other) "example.com email address" {{0, 269}, {440, 56.3}}
+                        Other(Other) {{60, 268}, {360, 1}}
+                        Other(Other) id=Identifier:SectionHeader,Section:1,Title:Websites {{20, 329.3}, {400, 38}}
+                          Other(Other) {{20, 329.3}, {400, 38}}
+                            Other(Other) {{20, 329.3}, {400, 38}}
+                              Other(Other) {{20, 329.3}, {400, 38}}
+                                StaticText "Websites" {{20, 341.3}, {66, 18}}
+                                Button "Show More" {{340.3, 341.3}, {79.7, 18}}
+                        Cell "example.com, example.com" id=Identifier:ResultCell,Section:1,Row:0 {{0, 367.3}, {440, 96}}
+                          Other(Other) {{0, 367.3}, {440, 96}}
+                          Other(Other) {{0, 367.3}, {440, 96}}
+                          Other(Other) {{0, 367.3}, {440, 96}}
+                            Other(Other) {{0, 367.3}, {440, 96}}
+                              Other(Other) "example.com, example.com" {{0, 367.3}, {440, 96}}
+                        Other(Other) {{20, 366.3}, {400, 1}}
+                          Other(Other) {{20, 366.3}, {400, 1}}
+                            Other(Other) {{20, 366.3}, {400, 1}}
+                              Other(Other) {{20, 366.3}, {400, 1}}
+                        Cell "Generate from real-world examples | Examples.com, examples.com" id=Identifier:ResultCell,Section:1,Row:1 {{0, 463.3}, {440, 92.0}}
+                          Other(Other) {{0, 463.3}, {440, 92.0}}
+                          Other(Other) {{0, 463.3}, {440, 92.0}}
+                          Other(Other) {{0, 463.3}, {440, 92.0}}
+                            Other(Other) {{0, 463.3}, {440, 92.0}}
+                              Image {{20, 477.3}, {66, 66.0}}
+                              Image {{20, 477.3}, {66, 66.0}}
+                              StaticText "Generate from real-world examples | Examples.com" {{98, 478.9}, {293.3, 42.3}}
+                              Image {{66, 523.3}, {20, 20}}
+                              Image {{66, 523.3}, {20, 20}}
+                              StaticText "examples.com" {{98, 521.8}, {98.7, 18}}
+                        Other(Other) {{98, 462.3}, {322, 1}}
+                        Cell "example.com, en.wikipedia.org › wiki › Example" id=Identifier:ResultCell,Section:1,Row:2 {{0, 555.3}, {440, 92}}
+                          Other(Other) {{0, 555.3}, {440, 92}}
+                          Other(Other) {{0, 555.3}, {440, 92}}
+                          Other(Other) {{0, 555.3}, {440, 92}}
+                            Other(Other) {{0, 555.3}, {440, 92}}
+                              Image {{20, 569.3}, {66, 66}}
+                              Image {{20, 569.3}, {66, 66}}
+                              StaticText "example.com" {{98, 581.7}, {106.3, 20.3}}
+                              StaticText "en.wikipedia.org › wiki › Example" {{98, 603.0}, {224, 18}}
+                              Image {{66, 615.3}, {20, 20}}
+                              Image {{66, 615.3}, {20, 20}}
+                        Other(Other) {{98, 554.3}, {322, 1}}
+                        Other(Other) id=Identifier:SectionHeader,Section:2,Title:Search in Apps {{20, 651.3}, {400, 38}}
+                          Other(Other) {{20, 651.3}, {400, 38}}
+                            Other(Other) {{20, 651.3}, {400, 38}}
+                              Other(Other) {{20, 651.3}, {400, 38}}
+                                StaticText "Search in Apps" {{20, 663.3}, {107.3, 18}}
+                        Cell "Search Maps" id=Identifier:SuggestionCell,Section:2,Row:0 {{0, 689.3}, {440, 56.3}}
+                          Other(Other) {{0, 689.3}, {440, 56.3}}
+                          Other(Other) {{0, 689.3}, {440, 56.3}}
+                          Other(Other) {{0, 689.3}, {440, 56.3}}
+                            Other(Other) {{0, 689.3}, {440, 56.3}}
+                              Other(Other) "Search Maps" {{0, 689.3}, {440, 56.3}}
+                        Other(Other) {{20, 688.3}, {400, 1}}
+                          Other(Other) {{20, 688.3}, {400, 1}}
+                            Other(Other) {{20, 688.3}, {400, 1}}
+                              Other(Other) {{20, 688.3}, {400, 1}}
+                        Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 809}}
+                          Other(Other) {{434, 696}, {3, 172}}
+                        Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 838}, {316, 30}}
+                          Other(Other) {{65, 865}, {310, 3}}
+                        Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 809}}
+                          Other(Other) {{434, 696}, {3, 172}}
+                        Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 838}, {316, 30}}
+                          Other(Other) {{65, 865}, {310, 3}}
+            Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 585}, {440, 51}}
+            Other(Other) {{8, 585}, {424, 51}}
+              Other(Other) {{8, 585}, {424, 48}}
+                TextField value="example.com" placeholder="Search" id=SpotlightSearchField {{8, 585}, {424, 48}} [focused]
+                  Image "Search" id=magnifyingglass {{20, 599}, {20.7, 19.3}}
+                  Button "Clear text" {{394.7, 598.7}, {19.7, 19.7}}
+                  Other(Other) {{48.7, 585}, {349.3, 48}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 636}, {440, 320}}
+        Other(Other) id=inputView {{0, 636}, {440, 320}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 636}, {440, 320}}
+        Other(Other) {{0, 636}, {440, 321}}
+          Other(Other) {{0, 636}, {440, 321}}
+            Other(Other) {{0, 636}, {440, 321}}
+        Other(Other) {{0, 653}, {440, 245}}
+          Keyboard {{0, 653}, {440, 245}}
+            Other(Other) {{0, 653}, {440, 245}}
+              Other(Other) id=UIKeyboardLayoutStar Preview {{0, 653}, {440, 245}}
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "q" {{4.7, 660}, {43, 56}}
+                Key "w" {{47.7, 660}, {43.3, 56}}
+                Key "e" {{91.0, 660}, {43.3, 56}}
+                Key "r" {{134.3, 660}, {43.3, 56}}
+                Key "t" {{177.7, 660}, {43.3, 56}}
+                Key "y" {{221, 660}, {43.3, 56}}
+                Key "u" {{264.3, 660}, {43.3, 56}}
+                Key "i" {{307.7, 660}, {43.3, 56}}
+                Key "o" {{351, 660}, {43.3, 56}}
+                Key "p" {{394.3, 660}, {43.3, 56}}
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "a" {{26.0, 716}, {43.3, 56}}
+                Key "s" {{69.3, 716}, {43.3, 56}}
+                Key "d" {{112.7, 716}, {43.3, 56}}
+                Key "f" {{156, 716}, {43.3, 56}}
+                Key "g" {{199.3, 716}, {43.3, 56}}
+                Key "h" {{242.7, 716}, {43.3, 56}}
+                Key "j" {{286, 716}, {43.3, 56}}
+                Key "k" {{329.3, 716}, {43.3, 56}}
+                Key "l" {{372.7, 716}, {43.3, 56}}
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Button "shift" id=shift {{4.7, 772}, {56, 56}}
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "z" {{69.3, 772}, {43.3, 56}}
+                Key "x" {{112.7, 772}, {43.3, 56}}
+                Key "c" {{156, 772}, {43.3, 56}}
+                Key "v" {{199.3, 772}, {43.3, 56}}
+                Key "b" {{242.7, 772}, {43.3, 56}}
+                Key "n" {{286, 772}, {43.3, 56}}
+                Key "m" {{329.3, 772}, {43.3, 56}}
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "delete" id=delete {{381.3, 772}, {56.3, 56}}
+                Key "numbers" id=more {{4.7, 828}, {108, 56}}
+                Key "space" id=space {{112.7, 828}, {216.7, 56}}
+                Button "search" id=Search {{329.3, 828}, {108.3, 56}}
+        Other(Other) {{0, 653}, {440, 303}}
+          Button "Emoji" {{2.5, 887.7}, {80.1, 68.7}}
+            StaticText {{2.5, 887.7}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]

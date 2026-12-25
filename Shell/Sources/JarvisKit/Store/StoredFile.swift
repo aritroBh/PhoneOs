@@ -203,9 +203,9 @@ enum StoredFile {
         let ns = error as NSError
         let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError
         if isNoSpace(ns) || underlying.map(isNoSpace) == true { return "No space left on this phone" }
-        // A system error is a `CustomStringConvertible` too, and what it says there is the dump.
+        // What a system error says when it is printed is the dump.
         let isOfTheSystem = type(of: error) is NSError.Type || error is CocoaError || error is POSIXError
-        if !isOfTheSystem, let own = error as? any CustomStringConvertible { return own.description }
+        if !isOfTheSystem { return String(describing: error) }
         if ns.domain == NSCocoaErrorDomain, let underlying {
             return "\(ns.localizedDescription) (\(underlying.domain) \(underlying.code))"
         }
