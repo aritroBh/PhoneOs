@@ -379,7 +379,7 @@ public final class WorkflowScheduler: Sendable {
             }
             change { $0.passed.missed[slot.workflowId] = nil }
         case .workflowRefused(let slot, let block):
-            cameToNothing(slot, triedAgain: slot.isTriedAgain(after: block), at: time())
+            cameToNothing(slot, block.isLowBattery ? .lowBattery : .notReady, triedAgain: slot.isTriedAgain(after: block), at: time())
         default:
             break
         }
@@ -389,7 +389,7 @@ public final class WorkflowScheduler: Sendable {
     /// the owner was told, and once is enough. But nothing ran, so an automation may still try,
     /// and with a runner that is only busy (`triedAgain`) so does the schedule: it gets its
     /// minute back.
-    private func cameToNothing(_ slot: TaskCenter.WorkflowSlot, triedAgain: Bool, at time: LocalTime) {
+    private func cameToNothing(_ slot: TaskCenter.WorkflowSlot, _ reason: MissedRun.Reason, triedAgain: Bool, at time: LocalTime) {
         let workflow = library.workflow(id: slot.workflowId)
         guarded.withLock { g in
             guard g.ownRun == slot.runId, var s = g.state, s.ownStart.removeValue(forKey: slot.workflowId) != nil else { return }
@@ -398,11 +398,11 @@ public final class WorkflowScheduler: Sendable {
                 s.fired[slot.workflowId] = g.before.fired
                 s.firedSlot[slot.workflowId] = g.before.slot
                 s.passed.settled[slot.workflowId] = g.before.settled
-                s.passed.held[slot.workflowId] = scheduled.map { PassedTimes.Held(slot: $0, reason: .notReady) }
+                s.passed.held[slot.workflowId] = scheduled.map { PassedTimes.Held(slot: $0, reason: reason) }
                 g.began[slot.workflowId] = g.before.began
                 g.triedAgain = slot.workflowId
             } else if let scheduled, let workflow {
-                s.passed.miss(workflow.id, MissedRun(first: scheduled, last: scheduled, count: 1, reason: .notReady),
+                s.passed.miss(workflow.id, MissedRun(first: scheduled, last: scheduled, count: 1, reason: reason),
                               saved: time.slot(savedMs: workflow.updatedMs))
             }
             g.state = s

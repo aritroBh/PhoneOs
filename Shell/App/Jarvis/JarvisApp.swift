@@ -58,6 +58,7 @@ struct RootView: View {
         }
         // On every page: the keyboard covers the tab bar, and a drag on the page puts it away.
         .scrollDismissesKeyboard(.immediately)
+        .questionWaits()
         .overlay(alignment: .bottom) { RefusedChange() }
         // Which skill, or the values a skill needs (from Ask or a skill's Run now). The run
         // starts once the sheet is gone: a full-screen cover cannot start while a sheet is
@@ -184,13 +185,15 @@ enum Presented {
 struct OwnerPrompts: ViewModifier {
     @EnvironmentObject private var model: AppModel
     var active: Bool
+    /// The question whose sheet is up. A sheet on its way out must not put the next one aside.
+    @State private var shown: HumanPrompt.ID?
 
     func body(content: Content) -> some View {
         content.sheet(item: Binding(
-            get: { active ? model.prompt : nil },
+            get: { active ? model.question.onSheet : nil },
             set: { newValue in
-                // Swiping the sheet away declines (or leaves a question unanswered).
-                if newValue == nil, active, let pending = model.prompt { model.dismissPrompt(pending) }
+                // Swiped down: no answer. Only the buttons of the sheet give one.
+                if newValue == nil, active, let shown { model.putAside(shown) }
             }
         )) { prompt in
             Group {
@@ -205,6 +208,7 @@ struct OwnerPrompts: ViewModifier {
             }
             .environmentObject(model)
             .preferredColorScheme(.dark)
+            .onChange(of: prompt.id, initial: true) { _, id in shown = id }
         }
     }
 }

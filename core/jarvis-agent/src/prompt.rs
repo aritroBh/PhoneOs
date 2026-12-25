@@ -1177,8 +1177,14 @@ pub(crate) fn step_line(
 ) -> String {
     let tag = if step.replayed { " (saved)" } else { "" };
     let mut outcome = step.outcome(changes);
-    if newest && step.unsent {
-        outcome.push_str(TYPED_NOT_SENT);
+    if newest {
+        if step.unsent {
+            outcome.push_str(TYPED_NOT_SENT);
+        }
+        if let Some(waits) = &step.form_waits {
+            outcome.push_str("; ");
+            outcome.push_str(waits);
+        }
     }
     if numbered {
         return format!("{number}. {}{tag} -> {outcome}\n", step.action);
@@ -1572,6 +1578,7 @@ mod differential {
                     result: random_text(&mut r),
                     change: r.chance(30).then(|| random_text(&mut r)),
                     own_change: r.chance(10).then(|| random_text(&mut r)),
+                    form_waits: r.chance(10).then(|| random_text(&mut r)),
                     remark: if r.chance(10) {
                         random_text(&mut r)
                     } else {

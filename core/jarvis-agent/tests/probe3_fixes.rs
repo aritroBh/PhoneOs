@@ -1487,8 +1487,7 @@ fn f7d_page_inputs_open_native_lists() {
         (&select, "Alpha", None),
         (&select, "Gamma", None),
         (&date, "Reset", Some(RiskCategory::Delete)),
-        // Asked as a deletion before, for the "Reset" beside it. In this sheet it keeps the date
-        // (`evaluate::sets_a_date`, docs/ARCHITECTURE.md, *What real trees showed*).
+        // (Since 1981ee6f "Done" beside a date picker keeps the date: `pass42_controls.rs`.)
         (&date, "Done", None),
         (&file, "Photo Library", None),
         (&file, "Choose File", None),

@@ -63,6 +63,10 @@ Open it again, with Enable UI Automation on, and enter the passcode in time. No 
 - **Way A:** connect and unlock the iPhone; in Terminal: `~/PhoneOs/Shell/scripts/install-on-iphone.sh --start` (after an iOS update, update Xcode first). If need be add `--through-xcode`.
 - **Way B:** connect and unlock it; online, in Terminal (Windows: PowerShell): `pymobiledevice3 mounter auto-mount`. Open the runner. After an iOS update there may be none for a week.
 
+## After an iOS update
+
+The iPhone has restarted, so open the runner. Does it close again at once? Follow the section above. Still no runner? Install both apps again, as under "Every 7 days"; with the same Apple ID your settings stay. Jarvis says that iOS was updated when the runner does not answer afterwards, and Control > Setup has the same steps. Before the next update: [Using Jarvis](GUIDE.md#before-an-ios-update).
+
 ## What the messages mean
 
 | You see | What it is, and what to do |
@@ -71,6 +75,7 @@ Open it again, with Enable UI Automation on, and enter the passcode in time. No 
 | An app closes at once, no longer available, 0xe8008018 | The 7 days are over, or the Apple ID was used elsewhere: "Every 7 days". |
 | The runner stays in front | iOS has not let it work yet. Go to the Home Screen, wait half a minute. Is Enable UI Automation on, iPhone Mirroring closed? |
 | Not started yet, Not running, Not answering, Not recognised; Jarvis did not open | The runner is closed or asleep, or the two apps have lost each other. Open the runner, tap Open Jarvis there. |
+| iOS was updated | The runner has not answered since: [After an iOS update](#after-an-ios-update). |
 | Stopped by iOS, The runner could not start, Has a problem | Both volume buttons were held, or iOS ended it. Close the runner in the app switcher, open it again. |
 | Cannot find its Jarvis, Another version | Different tools, ids or builds. Install both again, ids untouched. |
 | Stuck | An app does not answer the runner. Go to the Home Screen, then to Jarvis. |

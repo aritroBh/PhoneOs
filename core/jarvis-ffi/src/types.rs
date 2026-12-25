@@ -903,6 +903,11 @@ pub struct TaskSpec {
     /// to come from the screen of this run, also when a learned routine did every step.
     #[uniffi(default = false)]
     pub wants_answer: bool,
+    /// A step of a workflow from a file that the owner has not looked at
+    /// (`WorkflowEffect.startSession`'s `fromFile`): its text is not the owner's words for any
+    /// gate, as for `remote` and `voice`, which go first.
+    #[uniffi(default = false)]
+    pub from_file: bool,
     /// When the owner asked for this, by the phone's calendar clock (milliseconds since 1970);
     /// 0: not told, or nobody asked for it just now (a step of a workflow). With it a request
     /// like "No, the other Anna" is understood when the one before ended at most ten minutes
@@ -976,6 +981,9 @@ pub struct SkillContext {
     /// App-less tools a confined skill may still call, by exact name. Defaults to empty.
     #[uniffi(default)]
     pub tools: Vec<String>,
+    /// `Skill.fromFile`: the instructions are not the owner's words.
+    #[uniffi(default = false)]
+    pub from_file: bool,
     /// The owner has not written the instructions (a built-in skill): no text, link or sign-in
     /// counts as the owner's wish because it stands in them. Defaults to false.
     #[uniffi(default)]
@@ -1032,6 +1040,10 @@ pub struct Skill {
     /// App-less tools a confined skill may still call, by exact name. Defaults to empty.
     #[uniffi(default)]
     pub tools: Vec<String>,
+    /// It came from a backup file and the owner has not looked at its words since: they are not
+    /// the owner's. Saving a skill without the mark takes it away.
+    #[uniffi(default = false)]
+    pub from_file: bool,
 }
 
 /// One skill matching a request.
@@ -1203,6 +1215,9 @@ pub struct Workflow {
     pub runs: u32,
     pub last_run_ms: Option<u64>,
     pub last_outcome: Option<WorkflowOutcome>,
+    /// As `Skill.fromFile`, for the texts of its steps.
+    #[uniffi(default = false)]
+    pub from_file: bool,
 }
 
 /// Limits for one run. Start from `defaultRunLimits()`.
@@ -1252,6 +1267,10 @@ pub enum WorkflowEffect {
         /// before the session's first look.
         #[uniffi(default = false)]
         on_screen: bool,
+        /// The workflow came from a file the owner has not looked at: pass it on as
+        /// `TaskSpec.fromFile`.
+        #[uniffi(default = false)]
+        from_file: bool,
     },
     /// Ask a yes/no question; answer `ownerAnswered`.
     AskOwner { question: String },

@@ -237,7 +237,8 @@ public final class SetupService {
             // A paired device hears of it on its own screen; the owner did not ask for that task.
             if !session.origin.isRemote { startWasBlocked(for: .task) }
         case .workflowRefused(let slot, let block):
-            if !slot.origin.isRemote, !slot.isTriedAgain(after: block) { startWasBlocked(for: .task) }
+            // Of the battery the owner is told in another way (`BatteryRule`): nothing has to be set up.
+            if !slot.origin.isRemote, !slot.isTriedAgain(after: block), !block.isLowBattery { startWasBlocked(for: .task) }
         case .sessionStarted(let session):
             refusedUse = nil
             if session.isTryIt { tryIt = nil }
