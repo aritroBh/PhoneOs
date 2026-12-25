@@ -278,4 +278,73 @@ struct ScreenDecisionTests {
         let all = KnownApps.common + KnownApps.ofTools + KnownApps.elsewhere
         #expect(Set(all.map(\.bundleId)).count == all.count, "one id has two names")
     }
+
+    // MARK: GAP-3: an answer can be read again
+
+    @Test("Activity shows what a task answered, and nothing where that is only \"done\"", arguments: [
+        ("Three things: the team call at 9:30, and lunch.", true), ("The page did not load.", true), ("Done, the light is on", true),
+        ("Done.", false), ("Done", false), ("Done (saved routine).", false), (" \n", false), ("", false),
+    ])
+    func hasAnswer(summary: String, shown: Bool) {
+        var past = record("What is on my calendar today?")
+        past.summary = summary
+        #expect(past.hasAnswer == shown)
+    }
+
+    @Test("a past task's page says when, how long, how many steps, where and who; nothing about what there was not")
+    func facts() {
+        var past = record("Play music", run: "r1", voice: true)
+        past.steps = 3
+        past.modelCalls = 3
+        past.durationMs = 61_000
+        past.apps = ["com.apple.Music", "com.apple.mobilesafari"]
+        past.skillName = "Morning music"
+        past.workflowName = "Good morning"
+        let names = ["com.apple.Music": "Music", "com.apple.mobilesafari": "Safari"]
+        let facts = past.facts { names[$0] ?? $0 }
+        #expect(facts.map(\.name) == ["When", "Took", "Steps", "Apps", "Skill", "Workflow", "Started"])
+        #expect(facts.dropFirst().map(\.value) == ["1 min 1 s", "2 steps", "Music, Safari", "Morning music", "Good morning", "by voice"])
+
+        var short = record("Read me the last message")
+        short.status = .interrupted
+        short.steps = 0
+        short.fromBackup = true
+        #expect(short.facts().map(\.name) == ["When", "Took", "Comes"], "\"0 steps\" says nothing")
+    }
+
+    @Test("a past task's steps: as many as the owner saw, whether they were learned, and what a workflow ran")
+    func steps() {
+        var past = record("Turn off Wi-Fi")
+        past.steps = 2
+        past.modelCalls = 0
+        #expect(past.stepsText == "2 steps, as learned")
+        past.modelCalls = 2
+        #expect(past.stepsText == "1 step")
+        past.status = .failed
+        #expect(past.stepsText == "2 steps")
+        var workflow = record("Evening", workflow: true, run: "r1")
+        workflow.steps = 4
+        #expect(workflow.stepsText == "4 steps ran")
+        workflow.steps = 0
+        #expect(workflow.stepsText == nil)
+    }
+
+    // MARK: GAP-20: the words of a task that did not work out can be changed
+
+    @Test("the words are offered to be changed when a task is over and did not do what was asked")
+    func changeWords() {
+        func ended(_ status: OutcomeStatus) -> LiveRun {
+            var live = LiveRun()
+            live.task = "Text Ana that I am late"
+            live.result = RunResult(outcome: Outcome(status: status, summary: "x", steps: 1, durationMs: 1),
+                                    endReason: .sessionFinished, memory: .saved, effectCount: 1, modelCalls: 1)
+            return live
+        }
+        #expect([OutcomeStatus.failed, .blocked, .cancelled, .interrupted].allSatisfy { ended($0).canChangeWords })
+        #expect(!ended(.success).canChangeWords)
+        var running = ended(.failed)
+        running.result = nil
+        running.status = .driving
+        #expect(!running.canChangeWords, "it still runs")
+    }
 }

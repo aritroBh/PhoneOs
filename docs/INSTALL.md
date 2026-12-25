@@ -41,7 +41,7 @@ When it stops, do what it says, then paste the last line again. The first time, 
 The iPhone must be online: Apple checks new signatures. On a Mac, quit iPhone Mirroring: it would take the question for the passcode. Way A does step 1 for you, except the passcode.
 
 1. Open **JarvisRunner-Runner** on the Home Screen. If the iPhone asks for your passcode, enter it within a minute: that lets the runner see the screen and tap. It goes to the background by itself, and Jarvis opens. (It asks again after a restart, an installation, or 8 hours.)
-2. Jarvis leads you through the rest: the runner, a model (2 to 3 GB), a first task.
+2. Jarvis leads you through the rest: the runner, a model (2 to 3 GB), a first task. How to use it: [GUIDE.md](GUIDE.md).
 
 Leave the runner open in the background; closing it in the app switcher stops it. **Holding both volume buttons ends it at any time.** Then, once: Control > [Phone test](PHONE-TEST.md). In 20 minutes it finds out what this iPhone lets Jarvis do.
 

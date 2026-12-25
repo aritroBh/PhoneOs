@@ -112,6 +112,13 @@ public struct LiveRun: Sendable, Equatable {
         return nil
     }
 
+    /// Whether the view offers the words again, to be changed: the task is over and did not do
+    /// what was asked. ("Run again" alone starts the very words that did not work.)
+    public var canChangeWords: Bool {
+        guard let result, !task.isEmpty else { return false }
+        return result.outcome.status != .success
+    }
+
     public var isRunning: Bool {
         switch status {
         case .driving, .replaying, .needsYou, .locked: true

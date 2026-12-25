@@ -56,6 +56,32 @@ final class ScreenBehaviourUITests: QATestCase {
         require(app.buttons["run.stop"], "the run that Run again starts", timeout: 20, in: app)
     }
 
+    /// GAP-20: after a task that did not work out only "New task" and "Run again" were there, and to
+    /// change one word everything had to be typed again.
+    @MainActor
+    func testTheWordsOfATaskThatDidNotWorkOutCanBeChanged() {
+        let app = launch()
+        let suggestion = app.buttons["ask.suggestion.0"]
+        require(suggestion, "a task to start", in: app)
+        suggestion.tap()
+        let decline = app.buttons["confirm.decline"]
+        require(decline, "the first-use question", timeout: 30, in: app)
+        decline.tap()
+        let title = app.staticTexts["run.title"]
+        let change = app.buttons["run.changeWords"]
+        requireEnabled(change, "Change the words", timeout: 30, in: app)
+        let words = title.label
+        XCTAssertFalse(words.isEmpty, "the run has no words")
+        change.tap()
+
+        let field = app.textFields["ask.composer"]
+        require(field, "Ask's field", in: app)
+        let back = expectation(for: NSPredicate(format: "value == %@", words), evaluatedWith: field)
+        wait(for: [back], timeout: 10)
+        XCTAssertTrue(app.buttons["ask.send"].isEnabled, "the words cannot be sent")
+        XCTAssertFalse(app.staticTexts["run.title"].exists, "the run is still in front")
+    }
+
     /// The question comes up over Stop, with Approve where a finger on its way to Stop lands. It
     /// cannot be used for a moment; Decline can at once.
     @MainActor

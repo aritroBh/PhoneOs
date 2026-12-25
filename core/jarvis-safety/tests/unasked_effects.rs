@@ -102,15 +102,14 @@ fn every_tile_in_shortcuts_asks_and_its_navigation_does_not() {
                 println!("{} | {:?}", r.summary, r.category);
             }
         }
-        // What the name says still counts.
-        assert_eq!(
-            asked(&decide(role.clone(), "Text Mom")),
-            asked(&decide(role.clone(), "Text Mom"))
-        );
-        assert_eq!(
-            asked(&decide(role.clone(), "Delete old photos")),
-            Some(RiskCategory::Delete)
-        );
+        // What the name says still counts, where it is one of the words of a risk.
+        for (l, category) in [
+            ("Text Mom", RiskCategory::Unverified),
+            ("Send message", RiskCategory::SendMessage),
+            ("Delete old photos", RiskCategory::Delete),
+        ] {
+            assert_eq!(asked(&decide(role.clone(), l)), Some(category), "{l}");
+        }
     }
     for (role, l) in [
         (Role::Button, "Back"),
