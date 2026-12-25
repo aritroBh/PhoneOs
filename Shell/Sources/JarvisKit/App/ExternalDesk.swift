@@ -50,6 +50,8 @@ public struct ExternalDesk {
         case .success(let run):
             onStart()
             guard let result = await value(of: run, within: limit) else { return .running(workflow: nil) }
+            // It never began: the reason is a sentence of Jarvis's own, no text from the screen.
+            if case .notStarted(let why) = result { return .refused(StandingProblem(words(why))) }
             return .ended(workflow: nil, summary: words(result.outcome.summary), succeeded: result.outcome.status == .success)
         }
     }
