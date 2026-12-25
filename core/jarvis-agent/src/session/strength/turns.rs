@@ -219,6 +219,7 @@ fn return_goes_into_the_field_of_the_text() {
             ApprovalLook {
                 pending: Box::new(asked),
                 approved: None,
+                on: s.places.every(),
                 asks_next: None,
                 activated: false,
                 settled: false,
