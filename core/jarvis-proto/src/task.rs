@@ -50,6 +50,11 @@ pub struct TaskSpec {
     /// the phone).
     #[serde(default)]
     pub origin: TaskOrigin,
+    /// Whoever started the task reads its outcome's summary for something (a workflow whose
+    /// next step depends on it): the last words have to come from the screen of this run,
+    /// also when a learned routine did every step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wants_answer: bool,
 }
 
 impl TaskSpec {
@@ -59,6 +64,7 @@ impl TaskSpec {
             id: id.into(),
             text: text.into(),
             origin: TaskOrigin::Phone,
+            wants_answer: false,
         }
     }
 
@@ -66,6 +72,13 @@ impl TaskSpec {
     #[must_use]
     pub fn from_origin(mut self, origin: TaskOrigin) -> Self {
         self.origin = origin;
+        self
+    }
+
+    /// This task, whose summary is read for something (see [`TaskSpec::wants_answer`]).
+    #[must_use]
+    pub fn wanting_answer(mut self, wanted: bool) -> Self {
+        self.wants_answer = wanted;
         self
     }
 }

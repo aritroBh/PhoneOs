@@ -129,8 +129,16 @@ fn intent_key_is_idempotent_and_never_contains_braces() {
 
 #[test]
 fn slotted_match_extracts_original_text() {
-    let b = match_slotted("text mom {1}", "Hey Jarvis, text mom on my way!").unwrap();
-    assert_eq!(b.get(&1).map(String::as_str), Some("on my way"));
+    // The mark at the end is the owner's too (before, "!" and "?" were cut off, and "are you
+    // home?" was sent as a statement); a full stop only ends the sentence.
+    for (text, value) in [
+        ("Hey Jarvis, text mom on my way!", "on my way!"),
+        ("Text mom are you home?", "are you home?"),
+        ("Text mom on my way.", "on my way"),
+    ] {
+        let b = match_slotted("text mom {1}", text).unwrap();
+        assert_eq!(b.get(&1).map(String::as_str), Some(value));
+    }
     let b = match_slotted("text mom {1}", "text my mom \"Running late, sorry\"").unwrap();
     assert_eq!(b.get(&1).map(String::as_str), Some("Running late, sorry"));
 }
@@ -233,9 +241,13 @@ fn recorded_slot_roundtrip_shares_one_flow() {
 
 #[test]
 fn typed_text_inside_a_longer_word_or_repeated_is_not_a_slot() {
-    // "late" appears inside "plate": raw match count is 2 -> literal.
+    // Words are compared, not letters: "late" is not in "plate", so it stands there once.
+    // (Before, this counted as two places and the text stayed as it was typed.)
     let f = common::record_text_flow("text mom plate late", "late").unwrap();
-    assert_eq!(f.intent_key, "text mom plate late");
+    assert_eq!(f.intent_key, "text mom plate {1}");
+    // Twice: which one it was is not known.
+    let f = common::record_text_flow("text mom late is late", "late").unwrap();
+    assert_eq!(f.intent_key, "text mom late is late");
     // Too short.
     let f = common::record_text_flow("text mom a b", "b").unwrap();
     assert_eq!(f.intent_key, "text mom b");

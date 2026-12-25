@@ -334,6 +334,7 @@ mod tests {
             text: "Turn off Wi-Fi".to_owned(),
             remote: false,
             voice: false,
+            wants_answer: false,
         };
         JarvisSession::new(config, task, String::new()).unwrap()
     }

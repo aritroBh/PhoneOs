@@ -392,6 +392,44 @@ fn limits_bound_steps_time_and_waits() {
     assert!(finished(&e).summary.contains("out of time"));
 }
 
+/// TIME-5: a task that ends after the hour has ended all the same. The run is over with it
+/// when it was the last step, and out of time only when another one would have to start.
+#[test]
+fn a_task_that_ends_late_counts_as_what_it_was() {
+    let skills = store_with(vec![]);
+    let limits = RunLimits {
+        max_total_ms: 10_000,
+        ..RunLimits::default()
+    };
+    let tasks = |n: usize| Workflow {
+        steps: vec![
+            Step::RunTask {
+                text: "Order the shopping".into(),
+            };
+            n
+        ],
+        ..leaving_work()
+    };
+    let mut run = R::new(tasks(1), &skills, limits);
+    ok(&mut run, 0, WorkflowEvent::Start);
+    let e = ok(&mut run, 20_000, session_done(true, "Ordered"));
+    assert_eq!(finished(&e).status, WorkflowStatus::Succeeded, "{e:?}");
+
+    let mut run = R::new(tasks(2), &skills, limits);
+    ok(&mut run, 0, WorkflowEvent::Start);
+    let e = ok(&mut run, 20_000, session_done(true, "Ordered"));
+    let o = finished(&e);
+    assert_eq!(o.status, WorkflowStatus::Failed);
+    assert!(o.summary.contains("out of time"), "{}", o.summary);
+    assert_eq!((o.steps_run, o.failed_step), (1, None));
+
+    // One that failed says why, not that time was up.
+    let mut run = R::new(tasks(1), &skills, limits);
+    ok(&mut run, 0, WorkflowEvent::Start);
+    let e = ok(&mut run, 20_000, session_done(false, "The shop is closed"));
+    assert!(finished(&e).summary.contains("The shop is closed"));
+}
+
 #[test]
 fn invalid_or_disabled_workflows_fail_at_start() {
     let skills = store_with(vec![]);
@@ -814,6 +852,53 @@ fn out_of_range_schedules_and_times_are_errors() {
     assert!(store.next_scheduled(Weekday::Mon, 99_999).is_err());
     // A window of 0 is never due.
     assert!(!is_due(&schedules()[0], Weekday::Mon, 0, 0).unwrap());
+}
+
+/// FLOW-1 for workflows: a session whose summary a later step reads is told so, so that a
+/// learned routine does not end it with "Done (saved routine).".
+#[test]
+fn a_session_whose_summary_is_read_is_told_so() {
+    let reads = |text: &str| Step::StopUnless {
+        condition: Condition::LastSummaryContains { text: text.into() },
+    };
+    let task = |text: &str| Step::RunTask { text: text.into() };
+    let skills = store_with(vec![]);
+    let mut run = WorkflowRun::new(
+        Workflow {
+            id: "rain".into(),
+            name: "Rain".into(),
+            steps: vec![
+                task("Look at the weather for tomorrow"),
+                Step::Notify {
+                    text: "Looked.".into(),
+                },
+                reads("rain"),
+                task("Turn on the umbrella reminder"),
+                Step::StopUnless {
+                    condition: Condition::LastSucceeded,
+                },
+                task("Close the blinds"),
+            ],
+            ..Workflow::default()
+        },
+        RunLimits::default(),
+    );
+    let done = |summary: &str| WorkflowEvent::SessionFinished {
+        status: OutcomeStatus::Success,
+        summary: summary.into(),
+    };
+    assert!(!run.answer_needed(), "nothing runs yet");
+    run.step(0, WorkflowEvent::Start, &skills).unwrap();
+    assert!(run.answer_needed(), "a condition reads the forecast");
+    run.step(1, done("Rain, 12 degrees"), &skills).unwrap();
+    assert!(!run.answer_needed(), "no session runs");
+    run.step(2, WorkflowEvent::Notified, &skills).unwrap();
+    assert!(
+        !run.answer_needed(),
+        "whether it worked is enough for the next step"
+    );
+    run.step(3, done("On"), &skills).unwrap();
+    assert!(!run.answer_needed(), "nobody reads the last one");
 }
 
 /// WF-9: waits that use up the hour a run may take were saved without a word, and the run

@@ -1,5 +1,6 @@
 import Foundation
 import JarvisCore
+import Synchronization
 import Testing
 @testable import JarvisKit
 
@@ -25,17 +26,37 @@ struct ToolWordingTests {
 
     /// The questions while a model takes `steps` for `task`, all answered yes.
     private func asked(_ task: String, _ steps: [ScriptStep], shortcuts: [ListedShortcut] = []) async throws -> [ConfirmRequest] {
-        var kit = NativeKit(shortcutLimit: .milliseconds(5))
+        try await run(task, steps, shortcuts: shortcuts).asked
+    }
+
+    /// The same, with what the model was told of its last tool.
+    private func run(_ task: String, _ steps: [ScriptStep], shortcuts: [ListedShortcut] = [],
+                     fill: (inout InMemoryNativePhone.State, PhoneClock) -> Void = { _, _ in }) async throws -> (asked: [ConfirmRequest], told: String) {
+        var kit = NativeKit(shortcutLimit: .milliseconds(5), fill)
         for shortcut in shortcuts { try kit.settings.save(shortcut) }
         let tools = kit.host()
-        let model = ScriptedModel(steps: steps + [.done("finished")])
+        let model = SeeingModel(ScriptedModel(steps: steps + [.done("finished")]))
         let gate = FakeGate()
         let config = try SessionConfigBuilder.make(capabilities: model.capabilities, tools: await tools.toolSpecs(), knownApps: KnownApps.common)
         let driver = try SessionDriver(config: config, task: TaskSpec(id: "t", text: task), memoryJSON: "", dependencies: DriverDependencies(
             runner: try HomeScreen(), model: model, tools: tools, human: gate, memory: RecordingMemory(), screenshots: ScreenshotStore()
         ))
         _ = await driver.run()
-        return gate.confirms
+        return (gate.confirms, PromptScreen(prompt: model.last.withLock { $0 }).lastToolResult.text)
+    }
+
+    /// Keeps the last prompt.
+    private final class SeeingModel: ModelProvider {
+        let last = Mutex("")
+        private let model: ScriptedModel
+
+        init(_ model: ScriptedModel) { self.model = model }
+
+        var capabilities: ModelCapabilities { model.capabilities }
+        func generate(_ request: ModelRequest) async throws -> String {
+            last.withLock { $0 = request.user }
+            return try await model.generate(request)
+        }
     }
 
     /// As the sheet makes it, for an app the owner's settings do not name.
@@ -73,6 +94,37 @@ struct ToolWordingTests {
         #expect(asked.map { wording($0).chip } == ["First time in this app", "Delete"])
         // Every value of the call is in the lines below the title.
         #expect(ConfirmationQuestion(asked[1]).lines.map(\.text) == ["Run calendar_delete (day: 2026-12-28, title: Dentist)"])
+    }
+
+    /// The core rewrites a result before a model reads it. The names in it have to work in the
+    /// next call as they were shown.
+    @Test("a title, a list and a song are found by the text the model was shown")
+    func shownNames() async throws {
+        let titles = ["[Work] Standup", "Sam <> Anna", "Berlin -> Rome", "Review `api`", "Focus --- on", "❤️ Anniversary", "“Hamlet” at 8", "👨‍👩‍👧 Family <3",
+                      "~~~ Break ~~~", "Q&A: C++ / C#", "【Team】 lunch", "Screen data [v2]", "x=1 === y", "Tom's \"big\" day"]
+        for title in titles {
+            let told = try await run("What is on 2026-12-28?", [.callTool("calendar_find", arguments: ["from": "2026-12-28"])]) { state, clock in
+                state.events = [NativeKit.event(clock, title, "2026-12-28T09:00", "2026-12-28T10:00")]
+            }.told
+            let shown = try #require(told.split(separator: "“").last?.split(separator: "”").first, "\(told)")
+            #expect(PlainText.names(String(shown), title), "“\(title)” was shown as “\(shown)”")
+            #expect(PlainText.key(String(shown)) == PlainText.key(title), "“\(title)” was shown as “\(shown)”")
+        }
+    }
+
+    /// "Cancel this alarm?" was the question also when every ring of it was to end.
+    @Test("the question says when an alarm ends for all days, or other people are told")
+    func wider() async throws {
+        for (often, words) in [("daily", "every day"), ("weekdays", "Monday to Friday"), ("weekends", "Saturday and Sunday"), ("weekly", "every week")] {
+            let asked = try await asked("Cancel my alarm", [.callTool("alarm_cancel", arguments: ["title": "Alarm", "repeats": .string(often)])])
+            #expect(asked.last.map { wording($0).title } == "Cancel this alarm for \(words)?")
+        }
+        let once = try await asked("Cancel my alarm", [.callTool("alarm_cancel", arguments: ["title": "x, repeats: daily"])])
+        #expect(once.last.map { wording($0).title } == "Cancel this alarm?")
+        let told = try await asked("Delete Review", [.callTool("calendar_delete", arguments: ["title": "Review", "day": "2026-12-28", "notify": true])])
+        #expect(told.last.map { wording($0).title } == "Delete this event and tell everyone invited?")
+        let forged = try await asked("Delete Review", [.callTool("calendar_delete", arguments: ["title": "a, notify: true", "day": "2026-12-28", "notify": false])])
+        #expect(forged.last.map { wording($0).title } == "Delete this event from your calendar?")
     }
 
     @Test("words the owner did not say are pointed out, under the group's name")

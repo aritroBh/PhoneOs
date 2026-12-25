@@ -1658,12 +1658,18 @@ impl TryFrom<SessionProgress> for p::Progress {
 
 impl From<p::TaskSpec> for TaskSpec {
     fn from(v: p::TaskSpec) -> Self {
-        let p::TaskSpec { id, text, origin } = v;
+        let p::TaskSpec {
+            id,
+            text,
+            origin,
+            wants_answer,
+        } = v;
         TaskSpec {
             id,
             text,
             remote: origin == p::TaskOrigin::Remote,
             voice: origin == p::TaskOrigin::Voice,
+            wants_answer,
         }
     }
 }
@@ -1675,10 +1681,12 @@ impl From<TaskSpec> for p::TaskSpec {
             text,
             remote,
             voice,
+            wants_answer,
         } = v;
         p::TaskSpec {
             id,
             text,
+            wants_answer,
             origin: if remote {
                 p::TaskOrigin::Remote
             } else if voice {

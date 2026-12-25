@@ -468,7 +468,8 @@ struct OwnerNoticesTests {
     @Test("the words say nothing about the task")
     func words() {
         #expect(OwnerNotice.needsYourOK.text == "Jarvis needs your OK.")
-        #expect(OwnerNotice.interrupted.text == "Jarvis was interrupted. Open it to go on.")
+        // It said "Open it to go on.": a run that iOS has ended does not go on (START-3).
+        #expect(OwnerNotice.interrupted.text == "Jarvis was interrupted. Open it to see how far it got.")
         #expect(Set(OwnerNotice.allCases.map(\.identifier)).count == OwnerNotice.allCases.count)
     }
 
