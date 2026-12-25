@@ -130,6 +130,40 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     /// finish; nil for every other run.
     public var closedText: String? { closedWhileRunning == true ? "Interrupted, Jarvis was closed" : nil }
 
+    /// Whether the summary says more than the status above it: the answer to a question, what was
+    /// done, or why it did not work out.
+    public var hasAnswer: Bool {
+        !["", "Done", "Done.", "Done (saved routine)."].contains(summary.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// One line of a past task's page.
+    public struct Fact: Sendable, Equatable, Identifiable {
+        public var name: String
+        public var value: String
+        public var id: String { name }
+    }
+
+    /// What a past task's page says besides the words and the answer.
+    public func facts(appName: (String) -> String = { $0 }) -> [Fact] {
+        var facts = [Fact(name: "When", value: finishedAt.formatted(date: .long, time: .shortened)),
+                     Fact(name: "Took", value: OwnerText.duration(ms: durationMs))]
+        if let stepsText { facts.append(Fact(name: "Steps", value: stepsText)) }
+        if !apps.isEmpty { facts.append(Fact(name: apps.count == 1 ? "App" : "Apps", value: apps.map(appName).joined(separator: ", "))) }
+        if let skillName { facts.append(Fact(name: "Skill", value: skillName)) }
+        if let workflowName, isWorkflow != true { facts.append(Fact(name: "Workflow", value: workflowName)) }
+        if let requesterText { facts.append(Fact(name: "Started", value: requesterText)) }
+        if fromBackup == true { facts.append(Fact(name: "Comes", value: "from a backup")) }
+        return facts
+    }
+
+    /// "2 steps", "2 steps, as learned"; nil for a task that did not get to one.
+    public var stepsText: String? {
+        if isWorkflow == true { return steps > 0 ? "\(OwnerText.steps(steps)) ran" : nil }
+        let shown = OwnerText.stepsTaken(steps, succeeded: status == .success, modelCalls: modelCalls)
+        guard shown > 0 else { return nil }
+        return OwnerText.steps(shown) + (status == .success && modelCalls == 0 ? ", as learned" : "")
+    }
+
     /// Whether this is one session of a workflow run (Activity shows it under the run).
     public var isWorkflowSession: Bool { isWorkflow != true && workflowRunId != nil }
 

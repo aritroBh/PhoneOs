@@ -14,7 +14,7 @@ struct MicrophoneRouteTests {
         func take(_ piece: Int) { pieces.withLock { $0.append(piece) } }
     }
 
-    private let route = MicrophoneRoute<Int>()
+    private let route = MicrophoneRoute<Int>(cut: { piece, _ in piece })
     private let engine = Heard()
     private let recogniser = Heard()
 
@@ -53,6 +53,25 @@ struct MicrophoneRouteTests {
         #expect(recogniser.all == Array(18...26))
         #expect(engine.all == Array(1...20))
         #expect(route.secondsHeld == 0)
+    }
+
+    @Test func theFirstPieceBeginsAtTheAskedSecond() {
+        final class Given: Sendable { let text = Mutex("") }
+        // A piece is a text here, a letter for a hundredth of a second.
+        let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcd"
+        for asked in [0, 0.01, 0.1, 0.13, 0.19, 0.2, 0.25] {
+            let route = MicrophoneRoute<String>(cut: { piece, seconds in
+                String(piece.dropFirst(Int((seconds * 100).rounded())))
+            })
+            let given = Given()
+            route.startEngine(id: 1) { _ in }
+            route.deliver(String(letters.prefix(10)), seconds: 0.1)
+            route.deliver(String(letters.dropFirst(10).prefix(10)), seconds: 0.1)
+            route.stopEngine(id: 1, hearFrom: asked)
+            route.deliver(String(letters.suffix(10)), seconds: 0.1)
+            route.startRecogniser { piece in given.text.withLock { $0 += piece } }
+            #expect(given.text.withLock { $0 } == String(letters.dropFirst(Int((asked * 100).rounded()))), "\(asked)")
+        }
     }
 
     @Test func onlyTheLastSecondsAreKept() {
@@ -100,7 +119,7 @@ struct MicrophoneRouteTests {
         // is.
         let count = 5_000
         for round in 1...20 {
-            let route = MicrophoneRoute<Int>()
+            let route = MicrophoneRoute<Int>(cut: { piece, _ in piece })
             let engine = Heard(), recogniser = Heard()
             let id = UInt64(round)
             route.startEngine(id: id) { engine.take($0) }

@@ -1,8 +1,8 @@
 name: llm
 
 # The engine that runs a language model inside the app (core/jarvis-llm), with llama.cpp and
-# real models on Linux: the same Rust and C++ as on the iPhone. The other workflows never
-# compile llama.cpp for Linux.
+# real models: the same Rust and C++ as on the iPhone. On Linux all of it, on an Intel Mac once
+# more over Apple's Accelerate. The other workflows never compile llama.cpp for Linux.
 on:
   push:
     paths:
@@ -106,4 +106,59 @@ jobs:
           cargo build --locked --release --features llama --example measure
           for model in Qwen3-0.6B-Q4_K_M Qwen3.5-0.8B-UD-Q3_K_XL; do
             target/release/examples/measure "$JARVIS_LLM_MODELS/$model.gguf" --cancels 5
+          done
+
+  # The iPhone reads prompts with Apple's Accelerate, which Linux does not have. An Intel Mac has
+  # it (not the phone's matrix unit, so its speed says nothing about the phone), and it starts at
+  # once. llama.cpp is built as build-xcframework.sh builds it for the iPhone.
+  accelerate:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    env:
+      GGML_METAL: "OFF"
+      GGML_CPU_KLEIDIAI: "OFF"
+      CMAKE_PROJECT_INCLUDE: ${{ github.workspace }}/core/jarvis-llm/cmake/jarvis.cmake
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Toolchain
+        working-directory: core
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.physicalcpu hw.logicalcpu
+          xcodebuild -version
+          cmake --version
+          rustup show
+          echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/jarvis-llm
+          shared-key: llm-mac-${{ hashFiles('core/jarvis-llm/cmake/jarvis.cmake') }}
+          cache-on-failure: true
+
+      # The same files as above, from the same cache.
+      - uses: actions/cache@v5
+        with:
+          path: models
+          key: llm-models-${{ hashFiles('core/jarvis-llm/scripts/fetch-test-models.py') }}
+
+      - name: Models (pinned commits, checked by SHA-256)
+        run: python3 -I core/jarvis-llm/scripts/fetch-test-models.py "$JARVIS_LLM_MODELS"
+
+      # Optimised, as in the app; then one build of llama.cpp does for both steps.
+      - name: Tests with real models over Accelerate
+        working-directory: core/jarvis-llm
+        run: cargo test --locked --release --features llama
+
+      - name: Speed and processor time, Accelerate on one thread and on as many as it likes
+        working-directory: core/jarvis-llm
+        run: |
+          cargo build --locked --release --features llama --example measure
+          for model in Qwen3-0.6B-Q4_K_M Qwen3.5-0.8B-UD-Q3_K_XL; do
+            for spread in "" --spread; do
+              echo "== $model $spread"
+              target/release/examples/measure "$JARVIS_LLM_MODELS/$model.gguf" --threads 2 --steps 2 $spread
+            done
           done
