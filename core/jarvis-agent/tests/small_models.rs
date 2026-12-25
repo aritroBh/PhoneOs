@@ -1584,8 +1584,7 @@ fn a_greyed_out_button_says_what_it_waits_for() {
     // Before that nothing was greyed out, and once a person is chosen nothing is missing.
     for request in [1, 4, 5] {
         let user = &r.requests[request].user;
-        let steps = user.lines().filter(|l| l.contains(" -> "));
-        let newest = steps.last().unwrap();
+        let newest = user.lines().rfind(|l| l.contains(" -> ")).unwrap();
         assert!(!newest.contains("only typed"), "{newest}");
     }
     // Nobody named at all.
