@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use jarvis_proto::{Point, Rect, Role, Size, UiNode};
 use serde_json::Value;
 
-use crate::app::{AlertDef, AppDef, Effect, ElementDef, Look};
+use crate::app::{AlertDef, AppDef, Effect, ElementDef, Look, TwinDef};
 use crate::expr::{display, eval_bool, render, render_string, Env};
 use crate::input::{reported, InputDef};
 
@@ -41,6 +41,8 @@ pub struct AppRuntime {
     pub scroll: BTreeMap<String, f64>,
     /// Which keys the keyboard shows.
     pub page: KeyPage,
+    /// It runs as its twin ([`AppDef::twin`]).
+    as_twin: bool,
 }
 
 /// The keys the keyboard shows. A capital goes back to the small letters, and a space or an
@@ -113,6 +115,7 @@ impl AppRuntime {
             alert: None,
             scroll: BTreeMap::new(),
             page: KeyPage::default(),
+            as_twin: false,
         }
     }
 
@@ -121,6 +124,32 @@ impl AppRuntime {
         self.nav
             .last()
             .map_or(self.def.start.as_str(), String::as_str)
+    }
+
+    /// The twin, while it runs as that.
+    pub fn twin(&self) -> Option<&TwinDef> {
+        self.def.twin.as_ref().filter(|_| self.as_twin)
+    }
+
+    /// The bundle id it runs under.
+    pub fn bundle_id(&self) -> &str {
+        self.twin()
+            .map_or(&self.def.bundle_id, |twin| &twin.bundle_id)
+    }
+
+    /// The name it runs under.
+    pub fn name(&self) -> &str {
+        self.twin().map_or(&self.def.name, |twin| &twin.name)
+    }
+
+    /// Runs as itself or as its twin from now on; the other one starts anew.
+    pub fn run_as(&mut self, twin: bool) {
+        if twin != self.as_twin {
+            self.as_twin = twin;
+            let start = self.twin().map_or(&self.def.start, |twin| &twin.start);
+            self.nav = vec![start.clone()];
+            self.alert = None;
+        }
     }
 }
 
@@ -333,6 +362,17 @@ pub fn path_mut<'v>(root: &'v mut Value, path: &str) -> Option<&'v mut Value> {
         };
     }
     Some(cur)
+}
+
+/// Puts `value` into `list`: at its end, or, in the order of the texts at `by`, before the first
+/// item that comes after it.
+pub fn insert(list: &mut Vec<Value>, value: Value, by: Option<&str>) {
+    let after = |item: &Value| {
+        let of = |v: &Value| by.and_then(|k| v.get(k)).map(display);
+        by.is_some() && of(item) > of(&value)
+    };
+    let at = list.iter().position(after).unwrap_or(list.len());
+    list.insert(at, value);
 }
 
 /// Assigns `val` at `path`, creating missing object levels. False when the path is blocked.
@@ -1020,7 +1060,7 @@ fn render_plain(rt: &AppRuntime, focus: Option<&str>) -> Rendered {
     }
     let full = rect(0.0, 0.0, SCREEN_W, SCREEN_H);
     let root = UiNode::new(Role::Application, full)
-        .with_label(rt.def.name.clone())
+        .with_label(rt.name())
         .with_children(vec![UiNode::new(Role::Window, full).with_children(kids)]);
     Rendered {
         root,

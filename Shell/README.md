@@ -54,7 +54,8 @@ Shell/
 │     │                          RemoteTransport, Redacted), InMemoryRemoteTransport + InProcessRemote,
 │     │                          RemoteAuditLog
 │     └─ App/                    JarvisSettings (+ Codable mirrors), SettingsStore, SettingsGate, TaskHistory,
-│                                MemorySnapshot, HumanPromptBroker, LiveRun, RunCovers, JarvisCoordinator,
+│                                MemorySnapshot, HumanPromptBroker, OpenQuestion (put aside or on its sheet), LiveRun,
+│                                RunCovers, WaitingRequests ("Do this next"), JarvisCoordinator,
 │                                TaskCenter, ModelBackendFactory, ConnectionProbe, AwayMode, AppAccess
 ├─ App/                          Apple-only, outside Sources/ (never in the Linux build)
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
@@ -229,9 +230,15 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
 - **`TaskHistoryStore`**: `read()`; `append` and `remove` throw while unreadable; a damaged file
   is set aside and the list starts again. Nothing private goes in or comes out
   (`TaskRecord.safeToKeep`); a file an older version wrote is masked when it is read.
+- **`WaitingRequests`** (`waiting-requests.json`): what the owner typed to be done next, at most
+  three. Read once after the launch, and again while it was unreadable; all of it then waits for a
+  touch. A change that cannot be saved is not made, and the owner hears why. A request is taken out
+  of the file when its run has begun. One with a password or a code in it is never written there.
+  Not part of a backup.
 - **`RunLogStore`** (`run-log.json`): what Jarvis did in the last 50 tasks (`RunLog`: the steps by
   the names of their controls, what it asked, and how the owner answered; typed words and answers
-  in words as a length only, no pictures), for a task's page in Activity. An entry goes with its
+  in words as a length only, no pictures), for a task's page in Activity. `RunLogFile` makes the
+  same lines a text file for the share sheet. An entry goes with its
   task: whoever deletes a past task calls `remove`. Not part of a backup.
 - **`RemoteAuditLog`**: while unreadable new entries stay in memory and the file is not
   touched (`clear()` empties only memory); once readable both are merged, newest first,

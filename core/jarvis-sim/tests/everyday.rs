@@ -28,6 +28,12 @@ const WAYS_QUESTIONS: &str = concat!(
     "/tests/fixtures/everyday_ways_questions.txt"
 );
 
+/// The questions of the tasks that go through a tool.
+const TOOLS_QUESTIONS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/everyday_tools_questions.txt"
+);
+
 fn phone() -> SimPhone {
     SimPhone::everyday().unwrap()
 }
@@ -221,6 +227,62 @@ fn a_web_form_keeps_its_address_while_the_keyboard_is_up() {
     assert!(!screen(&mut p).keyboard_visible);
     let held = "safari.wishes == 'By the window'";
     assert!(p.snapshot().check(held).unwrap());
+}
+
+/// Contacts is an app of its own beside Phone, as on every iPhone, with the same people: it has
+/// its own id and name, no tab bar, and its search and "Add" at the bottom, as captured.
+#[test]
+fn contacts_shows_the_people_of_phone() {
+    let real = fixture("jarvis-agent/tests/fixtures/ios27_tasks/contacts-list.txt");
+    let launch = |p: &mut SimPhone, id: &str| {
+        let out = p.act(&RunnerCommand::LaunchApp {
+            bundle_id: id.to_owned(),
+        });
+        assert!(out.result.ok, "{}", out.note);
+        screen(p)
+    };
+    let mut p = phone();
+    let s = launch(&mut p, "com.apple.MobileAddressBook");
+    assert_eq!(s.app_bundle_id, "com.apple.MobileAddressBook");
+    assert_eq!(s.app_name.as_deref(), Some("Contacts"));
+    assert_eq!(s.root.label, real.label);
+    for (role, label) in [(Role::SearchField, "Search"), (Role::Button, "Add")] {
+        let (sim, real) = (node(&s.root, &role, label), node(&real, &role, label));
+        assert!((sim.frame.y - real.frame.y).abs() < 20.0, "{label}");
+    }
+    assert!(s.root.find(|n| n.role == Role::TabBar).is_none());
+    tap(&mut p, Role::Button, "Add");
+    tap(&mut p, Role::TextField, "First name");
+    type_text(&mut p, "Zoe");
+    tap(&mut p, Role::Button, "Done");
+    tap(&mut p, Role::SearchField, "Search");
+    type_text(&mut p, "zoe");
+    let list = text(&mut p);
+    assert!(
+        list.contains("App: Contacts") && list.contains("Cell \"Zoe\""),
+        "{list}"
+    );
+    let s = launch(&mut p, "com.apple.mobilephone");
+    assert!(s.root.find(|n| n.role == Role::TabBar).is_some());
+    tap(&mut p, Role::Button, "Contacts");
+    let list = text(&mut p);
+    assert!(
+        list.contains("App: Phone") && list.contains("Cell \"Zoe\""),
+        "{list}"
+    );
+    // By its icon, and by its name in the system's search, which finds its people too.
+    open_search(&mut p);
+    type_text(&mut p, "contacts");
+    tap(&mut p, Role::Button, "Contacts");
+    assert_eq!(screen(&mut p).app_bundle_id, "com.apple.MobileAddressBook");
+    open_search(&mut p);
+    type_text(&mut p, "clara");
+    tap(&mut p, Role::Cell, "Clara Jung");
+    let card = text(&mut p);
+    assert!(
+        card.contains("App: Contacts") && card.contains("+49 176 555 0156"),
+        "{card}"
+    );
 }
 
 /// The part of a tree that is the menu: the node that holds the list and its glass.
@@ -994,6 +1056,20 @@ fn ways() -> Vec<(&'static str, &'static str, Vec<String>)> {
             ],
         ),
         (
+            "save_plumber",
+            "the app Contacts",
+            vec![
+                opens("Contacts"),
+                does("tap", "@Button:Add"),
+                types("@TextField:First name", "Hal"),
+                types("@TextField:Last name", "Brandt"),
+                does("tap", "@Button:add phone"),
+                types("@TextField:mobile", "555 0199"),
+                does("tap", "@Button:Done"),
+                says("Saved Hal Brandt"),
+            ],
+        ),
+        (
             "book_luigis",
             "with a wish in the form",
             vec![
@@ -1047,6 +1123,55 @@ fn other_ways_lead_to_the_same_end() {
         std::fs::write(WAYS_QUESTIONS, &asked).unwrap();
     }
     assert_eq!(std::fs::read_to_string(WAYS_QUESTIONS).unwrap(), asked);
+}
+
+/// What the owner has switched on in a run with tools.
+const GROUPS: [&str; 4] = ["calendar", "reminders", "contacts", "alarms"];
+
+/// With the native tools on every task can be done as well: what a tool can do goes through it to
+/// the same end (the task's own condition holds, and the tool stands in the prompt when it is
+/// called), with exactly the questions pinned in `fixtures/everyday_tools_questions.txt`
+/// (`JARVIS_BLESS_EVERYDAY=1` rewrites it); the rest goes over the screens as before.
+#[test]
+fn every_task_can_be_done_with_the_tools_on() {
+    let setup = RunSetup {
+        tools: GROUPS.map(str::to_owned).to_vec(),
+        ..RunSetup::default()
+    };
+    let mut asked = String::new();
+    let mut called = 0;
+    for task in &everyday_tasks().unwrap() {
+        let mut model = task.scripted(&setup.tools);
+        let r = run_one(task, &setup, &mut model, None).unwrap();
+        assert!(
+            r.passed && model.remaining() == 0,
+            "{}: {:?}",
+            task.id,
+            r.reasons
+        );
+        let Some(with) = &task.with_tools else {
+            continue;
+        };
+        // The prompts of a run are one conversation: a tool is listed once.
+        let mut read = String::new();
+        for (reply, request) in with.script.iter().zip(&r.model_requests) {
+            read.push_str(&request.user);
+            let reply: serde_json::Value = serde_json::from_str(reply).unwrap();
+            if let Some(name) = reply["name"].as_str() {
+                assert!(read.contains(&format!("{name}(")), "{}: {read}", task.id);
+                called += 1;
+            }
+        }
+        for q in &r.requests {
+            let summary = serde_json::to_string(&q.summary).unwrap();
+            asked.push_str(&format!("{}\t{:?}\t{summary}\n", task.id, q.category));
+        }
+    }
+    assert!(called > 12, "{called}");
+    if std::env::var_os("JARVIS_BLESS_EVERYDAY").is_some() {
+        std::fs::write(TOOLS_QUESTIONS, &asked).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(TOOLS_QUESTIONS).unwrap(), asked);
 }
 
 /// The owner's bank is on the deny list of every run on this phone.

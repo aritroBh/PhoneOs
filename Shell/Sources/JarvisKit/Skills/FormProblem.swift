@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 
 /// The core's reason for refusing a skill or a workflow, as a sentence for the owner.
 ///
@@ -52,6 +53,17 @@ public enum FormProblem {
                 + "Add “\(StepDraft.Kind.stopUnless.title)” with “\(StepDraft.ConditionKind.ownerSaidYes.title)” below this question."
         }
         return "Step \(step): \(sentence(problem))"
+    }
+
+    /// What keeps a skill that asks for `params` from starting with these values; `nil` when
+    /// nothing does. For a form on another device, which has the parameters and not the skill.
+    public static func values(_ values: [String: String], for params: [SkillParam]) -> String? {
+        func title(_ name: String) -> String { "“\(params.first { $0.name == name }?.title ?? name)”" }
+        switch try? skillValuesProblem(params: params, values: values) {
+        case .missing(let names)?: return "Fill in \(names.map(title).joined(separator: " and "))."
+        case .tooLong(let name, let limit)?: return "\(title(name)) is too long: at most \(limit) characters."
+        case nil: return nil
+        }
     }
 
     /// "x y" → "X y."
@@ -210,6 +222,15 @@ public enum FormProblem {
         guard message.hasPrefix(start), let stop = message.range(of: end) else { return nil }
         let from = message.index(message.startIndex, offsetBy: start.count)
         return from <= stop.lowerBound ? Int(message[from..<stop.lowerBound]) : nil
+    }
+}
+
+extension SkillParam {
+    /// What the form calls it: what the owner said it is, else its name.
+    public var title: String {
+        guard description.isEmpty else { return description }
+        let words = name.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
     }
 }
 

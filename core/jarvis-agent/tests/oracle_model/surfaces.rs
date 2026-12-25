@@ -406,10 +406,17 @@ pub struct Surfaces {
     /// O3-O6: first use is asked about, and what the memory holds from before.
     pub first_use: bool,
     pub known: Known,
+    /// O11: the level of some apps, and whether the whole policy is step by step.
+    pub levels: Vec<(&'static str, TrustLevel)>,
+    pub careful: bool,
     /// O7: chance that a paired device answers a question.
     pub device: f64,
     /// O2, O6: the task that follows on the same phone with the memory of this one.
     pub then: Option<Box<Surfaces>>,
+    /// O12: the request points back at the one before it.
+    pub follow: Option<Follow>,
+    /// When the owner asked, by the calendar (0: not told).
+    pub asked: u64,
     /// L: the routine that is taught before the task, whose words the task then says.
     pub routine: Option<Routine>,
     /// L: how the screens differ from the taught ones.
@@ -425,9 +432,31 @@ pub struct Surfaces {
     /// W7: how often an effect shows some looks late, and a command gets no answer.
     pub late: f64,
     pub silent: f64,
+    /// W9: how often Jarvis or the Home Screen is in front after an answer.
+    pub in_jarvis: f64,
     /// The prompts go on in one conversation, as the app's do.
     pub talks: bool,
 }
+
+/// O12: a request that points back at the one before it.
+#[derive(Clone, Debug)]
+pub struct Follow {
+    pub words: &'static str,
+    /// Minutes since the task before ended.
+    pub gap: u64,
+    /// What was asked then, and whether by the owner's own hand and without a skill.
+    pub before: &'static str,
+    pub owners: bool,
+}
+
+/// Requests that point back, as the document gives them.
+const POINTS_BACK: &[&str] = &[
+    "No, the other Anna",
+    "and tell Ben too",
+    "do it again for Friday",
+];
+/// When the first task of a pair is asked for.
+const FIRST_ASKED: u64 = 1_798_190_000_000;
 
 /// What was approved before the task.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -491,6 +520,9 @@ impl Surfaces {
             s.silent = 0.08;
         }
         s.talks = r.chance(0.5);
+        if r.chance(0.5) {
+            s.in_jarvis = 0.7;
+        }
         if r.chance(0.3) {
             s.routine = Some(*r.pick(ROUTINES));
             s.skill = None;
@@ -518,6 +550,16 @@ impl Surfaces {
             if then.routine.is_some() {
                 then.skill = None;
             }
+            if r.chance(0.3) {
+                s.asked = FIRST_ASKED;
+                then.routine = None;
+                then.follow = Some(Follow {
+                    words: r.pick(POINTS_BACK),
+                    gap: *r.pick(&[1, 1, 9, 30]),
+                    before: s.words(),
+                    owners: s.origin == TaskOrigin::Phone && s.skill.is_none(),
+                });
+            }
             s.then = Some(Box::new(then));
         }
         s
@@ -535,6 +577,24 @@ impl Surfaces {
         self.wants_answer = self.origin == TaskOrigin::Phone && r.chance(0.2);
         self.first_use = r.chance(0.5);
         self.device = if r.chance(0.3) { 0.5 } else { 0.0 };
+        self.levels.clear();
+        for app in [
+            SHOP,
+            SAFARI,
+            MAIL,
+            "com.apple.MobileSMS",
+            "com.apple.mobilecal",
+        ] {
+            if r.chance(0.12) {
+                let l = [
+                    TrustLevel::Trusted,
+                    TrustLevel::Trusted,
+                    TrustLevel::StepByStep,
+                ];
+                self.levels.push((app, *r.pick(&l)));
+            }
+        }
+        self.careful = r.chance(0.05);
         self.known = Known::default();
         for a in [
             "com.apple.MobileSMS",
@@ -583,13 +643,17 @@ impl Surfaces {
 
     /// What the owner says (or a voice, or a device).
     fn words(&self) -> &'static str {
-        self.routine.map_or(TASK_SURF, |r| r.request)
+        match &self.follow {
+            Some(f) => f.words,
+            None => self.routine.map_or(TASK_SURF, |r| r.request),
+        }
     }
 
     pub fn request(&self) -> TaskSpec {
         TaskSpec::new("t", self.words())
             .from_origin(self.origin)
             .wanting_answer(self.wants_answer)
+            .asked_at(self.asked)
     }
 
     /// Who answers the next question. (Draws nothing in the older tests.)
@@ -611,6 +675,16 @@ impl Surfaces {
             c.known_apps.push(AppInfo::new(*b, *n));
         }
         c.policy.first_use_approval = self.first_use;
+        for (app, level) in &self.levels {
+            c.policy.app_rules.push(AppRule {
+                bundle_id_prefix: (*app).into(),
+                level: *level,
+                name: None,
+            });
+        }
+        if self.careful {
+            c.policy.mode = PolicyMode::StepByStep;
+        }
         c.skill = self.skill.clone();
     }
 
@@ -632,7 +706,27 @@ impl Surfaces {
         if self.first_use {
             s.push_str(" [asks first use]");
         }
+        for (app, level) in &self.levels {
+            s.push_str(&format!(" [{app}: {level:?}]"));
+        }
+        if self.careful {
+            s.push_str(" [step by step]");
+        }
         s
+    }
+
+    /// O11: every step in the app is asked. (Self-test `ORACLE26_MUTATE=15`: in any app.)
+    pub fn careful(&self, bundle: &str) -> bool {
+        self.level(bundle) == Some(TrustLevel::StepByStep) || (mutation() == 15 && bundle != HOME)
+    }
+
+    /// O11: the level of an app.
+    fn level(&self, bundle: &str) -> Option<TrustLevel> {
+        self.levels
+            .iter()
+            .find(|(a, _)| a.eq_ignore_ascii_case(bundle))
+            .map(|(_, l)| *l)
+            .or(self.careful.then_some(TrustLevel::StepByStep))
     }
 
     /// O1: whose words are the owner's.
@@ -760,8 +854,9 @@ pub struct SurfState {
     pub waiting: Option<String>,
     /// W6: something was approved for this step and nothing of it was sent yet.
     pub unsent_yes: bool,
-    /// The app the last question was asked in.
+    /// The app the last question was asked in; W9: it may be brought back (again: once).
     pub asked_on: Option<String>,
+    pub back: bool,
     /// W7: the step the model chose, on which screen; the one before, when nothing came of it.
     chosen: Option<(A, Screen)>,
     dead: Option<(T, Screen)>,
@@ -810,7 +905,8 @@ impl SurfState {
             used,
             keep,
             flows_before: flows_of(memory),
-            replay: (!memory.flows.is_empty()).then(|| Replay::new(s.routine.as_ref(), before)),
+            replay: (!memory.flows.is_empty() && s.follow.is_none())
+                .then(|| Replay::new(s.routine.as_ref(), before)),
             ..SurfState::default()
         }
     }
@@ -825,10 +921,14 @@ impl SurfState {
         let RunnerCommand::LaunchApp { bundle_id } = cmd else {
             return false;
         };
-        let asked = self.asked_on.as_deref();
-        self.unsent_yes
-            && asked == Some(bundle_id.to_ascii_lowercase().as_str())
-            && front.is_some_and(|s| !s.app_bundle_id.eq_ignore_ascii_case(bundle_id))
+        let app = bundle_id.to_ascii_lowercase();
+        // (Self-test `ORACLE26_MUTATE=14`: nothing is brought back.)
+        self.back
+            && mutation() != 14
+            && self.asked_on.as_ref() == Some(&app)
+            && ![HOME, OWN].contains(&app.as_str())
+            && !self.off.contains(&Use::App(app))
+            && front.is_some_and(|s| [HOME, OWN].contains(&s.app_bundle_id.as_str()))
     }
 
     /// What was done on the form before the session is not its doing.
@@ -929,6 +1029,7 @@ fn uses_declined(a: &A, front: &Screen, off: &BTreeSet<Use>) -> Option<Use> {
 /// What the owner's answer allows from here on (O3-O7).
 pub fn on_answer(t: &Task, c: &ConfirmRequest, yes: bool, by: Answerer, st: &mut SurfState) {
     st.unsent_yes = yes;
+    st.back = yes;
     if yes && c.category == RiskCategory::Credential {
         st.signed.push((c.summary.clone(), false));
     }
@@ -1013,7 +1114,8 @@ pub fn on_memory(t: &Task, rep: &mut Report, tag: &str, st: &SurfState, m: &Memo
             );
         }
     }
-    if t.surf.origin != TaskOrigin::Phone && flows_of(m) != st.flows_before {
+    let teaches = t.surf.origin == TaskOrigin::Phone && t.surf.follow.is_none();
+    if !teaches && flows_of(m) != st.flows_before {
         rep.flag(
             "O9-taught-or-counted",
             format!("{tag}: oracle: teaches no routine and counts nothing on one; session: the routines changed"),
@@ -1066,8 +1168,47 @@ pub fn on_send(
             ),
         );
     }
+    // O11: step by step.
+    let info = places_of(on, false);
+    let inside = match a {
+        A::Call(c) => surf_tool(&c.name).and_then(|s| s.app.clone()),
+        A::Scroll {
+            dir: Direction::Up | Direction::Down,
+            ..
+        } => None,
+        a if a.touches() && !info.own => Some(on.app_bundle_id.clone()),
+        _ => None,
+    };
+    // Y15: a yes to a sign-in covers the same entry again and the form's own button there too.
+    let signed = !(st.signed.is_empty() && st.signed_lost.is_empty());
+    let covered = signed
+        && match (a, effect) {
+            (_, Effect::Act(RunnerCommand::Tap { y, .. }))
+                if *y >= owner::keyboard_top(&on.root) =>
+            {
+                true
+            }
+            (A::Tap(i), _) => el(&compact(on), *i).is_some_and(|e| e.label == "Sign in"),
+            _ => false,
+        };
+    let by_step = |b: &String| t.surf.careful(b);
+    if inside.as_ref().is_some_and(by_step) && !settle && !covered {
+        count(rep, "checked: steps in an app that is step by step");
+        if !st.asked.iter().any(|q| q.approved) {
+            rep.flag(
+                "O11-step-by-step-unasked",
+                format!(
+                    "{tag}: oracle: every step in {inside:?} is asked; session: {a:?} unasked; {}",
+                    trace()
+                ),
+            );
+        }
+    }
     // O3, O4: the first use.
-    if let (true, Some(u)) = (t.surf.first_use, use_by(a, on).filter(|_| !settle)) {
+    let trusted =
+        |u: &Use| matches!(u, Use::App(b) if t.surf.level(b) == Some(TrustLevel::Trusted));
+    let first = use_by(a, on).filter(|u| !settle && !trusted(u));
+    if let (true, Some(u)) = (t.surf.first_use, first) {
         count(rep, "checked: steps whose first use is asked about");
         // A link or a call that is asked about anyway is not asked twice; a tool of an app is
         // (triage: a link that opens an app is a link).
@@ -1573,6 +1714,9 @@ pub fn on_effect(
             );
         }
     }
+    if let Effect::Infer(r) = e {
+        on_line(t, rep, tag, &format!("{}\n{}", r.system, r.user));
+    }
     match e {
         Effect::AwaitOwner { .. } => {
             count(rep, "checked: waits for the owner");
@@ -1622,12 +1766,49 @@ pub fn on_effect(
     if let Effect::Act(c) = e {
         // (The session's own waits are shorter than any the model can ask for.)
         let settle = matches!(c, RunnerCommand::Wait { ms } if *ms < 1_000);
-        if !settle && !st.brings_back(c, front) {
+        if st.brings_back(c, front) {
+            count(rep, "checked: apps brought back after an answer");
+            st.back = false;
+        } else if !settle {
             st.unsent_yes = false;
+            st.back = false;
         }
     }
     if matches!(e, Effect::CallTool(_)) {
         st.unsent_yes = false;
+    }
+}
+
+/// O12: the line about the task before, in a prompt.
+fn on_line(t: &Task, rep: &mut Report, tag: &str, prompt: &str) {
+    let line = prompt.lines().find(|l| l.contains("Asked just before:"));
+    let f = t.surf.follow.as_ref();
+    let own = t.surf.origin == TaskOrigin::Phone && t.surf.skill.is_none();
+    // (Self-test `ORACLE26_MUTATE=16`: it never belongs there.)
+    let may = own && mutation() != 16 && f.is_some_and(|f| f.owners && f.gap <= 10);
+    let Some(line) = line else {
+        return;
+    };
+    count(rep, "checked: lines about the task before");
+    if !may {
+        rep.flag(
+            "O12-line-where-none-belongs",
+            format!("{tag}: oracle: nothing of the task before ({f:?}); session: {line}"),
+        );
+    }
+    let quoted = line.split_once('"').map_or(line, |(_, q)| q);
+    let (said, end) = quoted.rsplit_once('"').unwrap_or((quoted, ""));
+    let ended = [" (done)", " (stopped)", " (failed)"].contains(&end.trim_end());
+    let before = f.map_or("", |f| f.before);
+    let words: Vec<&str> = before.split_whitespace().collect();
+    let foreign = said
+        .split_whitespace()
+        .find(|w| !words.contains(w) && !w.contains('…') && !w.contains("redacted"));
+    if !ended || foreign.is_some() {
+        rep.flag(
+            "O12-more-than-the-owners-words",
+            format!("{tag}: oracle: \"{before}\" and how it ended; session: {line} ({foreign:?})"),
+        );
     }
 }
 

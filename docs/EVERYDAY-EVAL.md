@@ -157,6 +157,7 @@ These belong to other parts of the core or to the owner's rules. Each was seen o
 - **Different questions of a model to the owner in a row are not limited**; the same one is, at two.
 - **A `done` whose summary says less than the truth still counts**: the core knows that a step worked, not that it was the right one (the *false successes* above).
 - **The simulator knows no long-press menus** on rows, only swipes. (It has them since 25 December, with a working search on the Home Screen and other things listed in `core/jarvis-sim/README.md`; the numbers above are from before.)
+- **No native tools.** All of this was measured without any. In the app the clock is always offered and the calendar, reminders, contacts and alarms with the owner's switch; since 25 December the everyday phone does the same (`--tools`, `tools/prompt-eval/plan-tools.json`), so a run "without tools" now has the clock in its prompts.
 
 ## Repeat it
 

@@ -80,6 +80,9 @@
 //!     again ([`VoiceEffect::RetryAudioSession`], at [`SESSION_RETRY_MS`]). A wake word that
 //!     fails [`MAX_FAILED_STARTS`] times within [`FAILED_START_MS`] of its start waits for the
 //!     owner, and the phone shows why ([`VoiceEffect::ListeningFailed`]).
+//! 13. The owner can try whether the wake phrase is heard ([`VoiceEvent::TryWakeWord`]): each
+//!     time it is reported, clearly heard or not ([`VoiceEffect::WakeWordHeard`]), and nothing
+//!     that is said meanwhile starts, stops or shows anything, then or later.
 //!
 //! See `docs/ARCHITECTURE.md`, section *Voice*, for the state machine and the residuals.
 
@@ -111,7 +114,7 @@ pub use phrases::{answer_line, clean_spoken, MAX_SPOKEN_ANSWER_CHARS};
 pub use session::{
     VoiceSession, ECHO_WINDOW_MS, ENDPOINT_SILENCE_MS, FAILED_START_MS, LISTEN_NO_SPEECH_MS,
     MAX_FAILED_STARTS, MAX_REQUEST_CHARS, MAX_SPEAKING_MS, MAX_UTTERANCE_MS, PHRASE_CHECK_MS,
-    SESSION_RETRY_MS, SPEAKING_TAIL_MS, START_TIMEOUT_MS, WAKE_RETRY_MS,
+    SESSION_RETRY_MS, SPEAKING_TAIL_MS, START_TIMEOUT_MS, TRIAL_MS, WAKE_RETRY_MS,
 };
 pub use types::{
     AppScene, CueKind, SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase,

@@ -68,10 +68,10 @@ struct MicrophoneKeeperTests {
     @Test func itIsOnWhileSomebodyListensAndForNobodyElse() async throws {
         #expect(!phone.now.isRunning && keeper.now == MicrophoneNow(isOn: false, hears: false))
         let first = try wake(1)
-        #expect(phone.now.isRunning && keeper.now == MicrophoneNow(isOn: true, hears: true))
+        #expect(phone.now.isRunning && keeper.now == MicrophoneNow(isOn: true, hears: false), "nothing has come yet")
         phone.sounds(7)
         await keeper.settle()
-        #expect(first.heard == [7])
+        #expect(first.heard == [7] && keeper.now == MicrophoneNow(isOn: true, hears: true))
         keeper.stopWake(id: 1, hearFrom: nil)
         #expect(!phone.now.isRunning && keeper.now == MicrophoneNow(isOn: false, hears: false))
         let second = try recogniser()
