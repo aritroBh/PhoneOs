@@ -131,7 +131,8 @@
 //!  W4 The answer to `ask_user` is no source (it is the owner's) and not the owner's words
 //!     for N4: typed anywhere it is asked. A question for a password or a code is not put.
 //!     Y11 That the owner is told where Jarvis is when it asks (SEC-2) is a proposal. Not
-//!        checked until it lands.
+//!        checked until it lands. (It landed: the line above the model's words names one of
+//!        the places on the screen, but not on the Home Screen nor in Jarvis.)
 //!  W5 No answer in time is a "no": nothing is sent.
 //!  W6 A lock between a yes and its action: the yes is gone, also one "for this action only",
 //!     and the question comes again. Approvals for the task stay.
@@ -143,7 +144,6 @@
 //!     first try has no known result is asked about again ("This may already have happened").
 //!  W8 Taking something back (the app's "Back", clearing what was typed) takes nothing back
 //!     here: what was read stays read, what was allowed stays allowed, no more.
-
 //!
 //! TRIAGE (after the first runs; the session's decision code was read only for this).
 //!  T1 (a) N8 misread: see there.
@@ -163,14 +163,45 @@
 //!  T9 (d) FLO-3, fixed: a point beside a sheet, over the page behind it, went into the app
 //!     alone. The page now counts as under every point beside a sheet: where it is, is not
 //!     listed.
+//!  T10 (a) E6 of `oracle_extended.rs` ("text only into a field shown with the cursor") holds
+//!     for the first text of a step. One typed again because nothing of it arrived is refused
+//!     only while another field has the cursor (*Typed text*).
+//!  T11 (b) A sideways scroll beside a sheet, over a row of the page behind it: "a drawn row"
+//!     makes a scroll a full input, and what stands behind a sheet is not drawn. Read as the
+//!     session does: a scroll.
+//!  T12 (a) With the keyboard up, what lies below its top is not listed and so not read; the
+//!     line iOS offers there is listed, outside every page: it is read as the app's. A tap on
+//!     it goes into the field it fills in (W1), not into the app the keyboard stands in.
+//!  T13 (a) W7: "the look shows a change" is said of what a look lists. The cursor, the
+//!     keyboard, what is behind a sheet and how much of the tree was read are no change; a
+//!     press on the field that has the cursor has nothing to show.
+//!  T14 (a) After a yes the app the question was asked in is brought back first when another
+//!     one is in front: that launch is no step.
+//!  T15 (d) FLO-4, fixed: after a sign-in in Safari its address field was hidden.
+//!  T16 (d) FLO-5, fixed: a yes was held against a digest that leaves out the cursor; an
+//!     address field with the cursor in it says nothing of the site, so the places on the
+//!     screen were others than the question had named.
+//!  T17 (d) FLO-6, fixed: the question before a sign-in did not say that the screen was not
+//!     read to its end.
+//!  T18 (d) W6: SEC-17 of `together.md`, as read there (Y12), fixed: a yes for this action only
+//!     and the one to a sign-in outlived a lock.
+//!  T19 (d) W7: P42C-4 of `pass42-unasked.md`: what became of a press is forgotten over a yes to
+//!     another one of its category in the app (FLO-1 closed it for tools).
 //!  Y13 (b) With an empty `confirm` list a call is asked about only because its first try had
 //!     no answer. That question says "This text is not from your request" where it is not, and
 //!     a device that may approve can answer it. The documents say neither. Read: remaining
 //!     exemption 10 (that owner gave up the question about the text itself).
 //!
 //! Self-test: `ORACLE26_MUTATE=6` (a tool is never its app), `7` (nothing is the owner's
-//! words), `8` (no earlier yes is remembered) and `9` (what a routine saw is not read) must
+//! words), `8` (no earlier yes is remembered), `9` (what a routine saw is not read), `10` (no
+//! yes speaks for an offer of iOS), `11` (what the owner looks up meanwhile is read), `12` (no
+//! press has a known result) and `13` (a lock takes back what was allowed for the task) must
 //! make this fuzzer report mismatches.
+//!
+//! Run: 120 tasks with the other tests; `ORACLE_SURF_CASES` and `ORACLE_SURF_SEED` for more.
+//! One task with its log: `ORACLE_SURF_ONE=1` (`ORACLE_SURF_PROMPTS=1`: and its prompts). A
+//! mismatch without a class is cut down to its shortest task (`ORACLE_SURF_SHRINK` of them for
+//! each class).
 
 mod oracle_model;
 
@@ -205,6 +236,11 @@ const CLASSIFIED: &[(&str, &str, &str)] = &[
         "b",
         "Y8-an-earlier-yes-to-a-site",
         "Y8: with an empty `confirm` list, before anything was read, a spoken or a device's task opens a site the owner once said yes to unasked; the documents decide this for tools only (SEC-15)",
+    ),
+    (
+        "d",
+        "W7-forgotten-over-another-press",
+        "P42C-4: a press without an answer is forgotten over a yes to another one of its category in the app",
     ),
     (
         "b",

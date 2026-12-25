@@ -101,6 +101,7 @@ fn the_task_spec_carries_the_voice_origin() {
         voice: true,
         wants_answer: true,
         from_file: false,
+        asked_ms: 1_766_600_000_000,
     };
     let core: p::TaskSpec = spec.clone().into();
     assert_eq!(core.origin, p::TaskOrigin::Voice);

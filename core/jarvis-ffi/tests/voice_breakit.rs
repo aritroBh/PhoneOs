@@ -27,6 +27,7 @@ fn sound_task_spec_flags_map_to_the_strict_origin() {
         voice,
         wants_answer: false,
         from_file: false,
+        asked_ms: 0,
     };
     let origin = |s: TaskSpec| p::TaskSpec::from(s).origin;
     assert_eq!(origin(spec(false, false)), p::TaskOrigin::Phone);

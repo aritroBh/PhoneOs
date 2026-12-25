@@ -19,6 +19,8 @@ Type it on **Ask**, or tap the microphone, speak, check the words, tap **Start**
 
 It works better when you name the app and the person, put exact words in quotation marks, and ask for one thing. For several things in a row make a workflow.
 
+For ten minutes after a task you can go on from it in a few words: "No, the other Anna", "And tell Ben too", "Do it again for Friday".
+
 Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. Others can say it too, and nobody can tell from a voice whose it is: a task started that way asks before it types anything, before every Shortcut, and also where you have switched a question off.
 
 ## While it works

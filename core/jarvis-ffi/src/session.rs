@@ -336,6 +336,7 @@ mod tests {
             voice: false,
             wants_answer: false,
             from_file: false,
+            asked_ms: 0,
         };
         JarvisSession::new(config, task, String::new()).unwrap()
     }
