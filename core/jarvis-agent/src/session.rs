@@ -3470,14 +3470,30 @@ impl Session {
         Out::infer(request)
     }
 
-    /// The tools this step's prompt lists.
+    /// The tools this step's prompt lists: those that fit the request and the instructions of
+    /// the skill that runs, without the ones the next step would refuse.
     fn offered_tools(&self) -> Vec<&ToolSpec> {
+        let skill = self.config.skill.as_ref();
         relevant(
-            &self.config.tools,
+            self.config.tools.iter().filter(|t| !self.refuses_tool(t)),
             &self.current.screen.app_bundle_id,
             &self.task.text,
+            skill.map_or("", |s| s.instructions.as_str()),
             MAX_TOOLS,
         )
+    }
+
+    /// Whether every call of `tool` would be refused, whatever it says: its app is on the
+    /// owner's deny list, or the skill that runs stays out of it.
+    fn refuses_tool(&self, tool: &ToolSpec) -> bool {
+        let denied = |app: &String| check_app(&self.config.policy, app).is_denied();
+        let call = Action::CallTool {
+            name: tool.name.clone(),
+            args: serde_json::Value::Null,
+        };
+        let skill = self.config.skill.as_ref();
+        tool.app.as_ref().is_some_and(denied)
+            || check_confinement(skill, &call, &self.current.screen, Some(tool)).is_denied()
     }
 
     /// The request for the current screen, with room for a reply of `max_tokens`.
