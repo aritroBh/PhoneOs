@@ -10,10 +10,12 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     /// iOS suspended Jarvis in the middle of a run (which then goes on when Jarvis is opened), or
     /// ended it (which does not): the words are true for both.
     case interrupted = "jarvis.interrupted"
-    /// A run began while another app was in front or the phone was locked (an automation, a
-    /// paired device): Jarvis is about to use the phone, and iOS lets it start no Live Activity
-    /// from there.
-    case started = "jarvis.started"
+    /// A run that nobody touched the phone for takes it in ten seconds (`BeforeRun`): a schedule,
+    /// an automation or a paired device began it.
+    case startsSoon = "jarvis.starts-soon"
+    /// The same for a run that goes on after the owner had the phone: after an unlock, a
+    /// suspension or a long wait.
+    case goesOnSoon = "jarvis.goes-on-soon"
     /// A notification of another app lies over the app Jarvis works in and does not go away by
     /// itself: Jarvis touches nothing under it, and only the owner can swipe it away.
     case inTheWay = "jarvis.in-the-way"
@@ -30,7 +32,7 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     /// The ones that tell of an end.
     static let ends: [OwnerNotice] = [.done, .stopped, .failed]
     /// The ones that tell of a run itself. Only the newest of them is true.
-    static let ofARun: [OwnerNotice] = [.started, .inTheWay] + ends
+    static let ofARun: [OwnerNotice] = [.startsSoon, .goesOnSoon, .inTheWay] + ends
 
     /// `nil` for a run that goes on.
     static func end(_ phase: RunActivityState.Phase) -> OwnerNotice? {
@@ -49,7 +51,8 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
         switch self {
         case .needsYourOK: "Jarvis needs your OK."
         case .interrupted: "Jarvis was interrupted. Open it to see how far it got."
-        case .started: "Jarvis started a task. Open it to stop it."
+        case .startsSoon: "Jarvis starts a task in 10 seconds. Open it to stop it."
+        case .goesOnSoon: "Jarvis goes on with its task in 10 seconds. Open it to stop it."
         case .inTheWay: "A notification is in the way. Swipe it away, then Jarvis goes on."
         case .done: "Jarvis is done."
         case .stopped: "Jarvis stopped."
@@ -74,12 +77,15 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
 public protocol NoticePort: Sendable {
     /// Shows `notice` after `delay` (at once for zero). It replaces one of the same kind that this
     /// Jarvis posted, shown or still waiting. One that a Jarvis before it left (iOS had ended it)
-    /// stays beside it.
-    func post(_ notice: OwnerNotice, after delay: Duration) async
+    /// stays beside it. `stops`: it has a button Stop, which stops that run and nothing else.
+    func post(_ notice: OwnerNotice, after delay: Duration, stops run: String?) async
     /// Takes `notice` back, shown or still waiting, when this Jarvis posted it.
     func takeBack(_ notice: OwnerNotice) async
     /// Takes `notice` back, shown or still waiting, whoever posted it.
     func remove(_ notice: OwnerNotice) async
+    /// Whether an owner who uses another app sees what is posted: Jarvis may post, and iOS shows it
+    /// as a banner. (iOS does not say when a Focus holds it back.)
+    func showsBanners() async -> Bool
 }
 
 /// Posts and removes `OwnerNotice`s in the order they were asked for. The system's calls take
@@ -92,7 +98,7 @@ public final class OwnerNotices {
         case gone
         case takenBack
         /// `number` tells two posts apart: a new question alerts again.
-        case shown(number: Int, after: Duration)
+        case shown(number: Int, after: Duration, stops: String?)
     }
 
     private let port: any NoticePort
@@ -105,9 +111,9 @@ public final class OwnerNotices {
         self.port = port
     }
 
-    public func post(_ notice: OwnerNotice, after delay: Duration = .zero) {
+    public func post(_ notice: OwnerNotice, after delay: Duration = .zero, stops run: String? = nil) {
         posts += 1
-        wishes[notice] = .shown(number: posts, after: delay)
+        wishes[notice] = .shown(number: posts, after: delay, stops: run)
         carryOut()
     }
 
@@ -126,8 +132,11 @@ public final class OwnerNotices {
         carryOut()
     }
 
-    /// Whether everything asked for has reached the system (tests wait for it).
+    /// Whether everything asked for has reached the system.
     public var isSettled: Bool { !working && next == nil }
+
+    /// Whether an owner who uses another app sees what is posted.
+    public func areSeen() async -> Bool { await port.showsBanners() }
 
     private var next: (OwnerNotice, Wish)? {
         for notice in OwnerNotice.allCases {
@@ -145,7 +154,7 @@ public final class OwnerNotices {
                 switch wish {
                 case .gone: await port.remove(notice)
                 case .takenBack: await port.takeBack(notice)
-                case .shown(_, let delay): await port.post(notice, after: delay)
+                case .shown(_, let delay, let run): await port.post(notice, after: delay, stops: run)
                 }
             }
             working = false

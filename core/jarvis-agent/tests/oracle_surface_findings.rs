@@ -12,7 +12,11 @@ mod common;
 
 use common::*;
 use jarvis_memory::MemoryStore;
-use jarvis_proto::{ParamKind, RiskCategory, SessionConfig, Tier, ToolParam, ToolResult, ToolSpec};
+use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
+use jarvis_proto::{
+    ParamKind, RiskCategory, Role, Screen, SessionConfig, Tier, ToolParam, ToolResult, ToolSpec,
+    UiNode,
+};
 
 const DONE: &str = r#"{"action":"done","summary":"ok"}"#;
 
@@ -91,4 +95,49 @@ fn a_call_without_an_answer_is_not_forgotten_over_another_call_of_the_tool() {
             .is_some_and(|q| q.contains("dentist") && q.contains("may already have happened")),
         "{asked:#?}"
     );
+}
+
+/// An app's page, and a sheet the app shows over its lower part.
+fn page_with_a_sheet() -> Screen {
+    let sheet = UiNode::new(Role::Sheet, rect(0.0, 500.0, 393.0, 352.0)).with_children(vec![
+        text("Rate this app", rect(16.0, 520.0, 300.0, 30.0)),
+        node(Role::Button, "Not now", rect(16.0, 570.0, 120.0, 44.0)),
+    ]);
+    let page = UiNode::new(Role::WebView, rect(0.0, 60.0, 393.0, 700.0)).with_children(vec![
+        text("Enter the code", rect(16.0, 120.0, 361.0, 30.0)),
+        node(Role::Button, "Seven", rect(16.0, 300.0, 200.0, 44.0)),
+    ]);
+    let window = UiNode::new(Role::Window, IPHONE_SIZE.to_rect()).with_children(vec![page, sheet]);
+    let root = UiNode::new(Role::Application, IPHONE_SIZE.to_rect())
+        .with_label("Shop")
+        .with_children(vec![window]);
+    screen("com.example.shop", "Shop", root, false)
+}
+
+/// FLO-3: a touch on a point beside a sheet, where the page behind it is, was asked as one
+/// into the app alone; the page under the point was not named.
+#[test]
+fn a_point_beside_a_sheet_names_the_page_behind_it() {
+    for step in [
+        r#"{"action":"tap_point","x":0.3,"y":0.38}"#,
+        r#"{"action":"swipe","direction":"down"}"#,
+    ] {
+        let r = run(
+            vision_config(),
+            "Have a look at the Shop",
+            MemoryStore::new(),
+            Phone::still(page_with_a_sheet()),
+            Script::model(&[r#"{"action":"look"}"#, step, DONE]).decisions(&[true; 6]),
+        );
+        let asked: Vec<&str> = r.confirms.iter().map(|c| c.summary.as_str()).collect();
+        let about = asked
+            .iter()
+            .find(|q| q.starts_with("Tap at") || q.starts_with("Swipe Down"))
+            .unwrap_or_else(|| panic!("not asked: {asked:#?}"));
+        let into = about.split("could be passed on here").nth(1).unwrap();
+        assert!(
+            into.starts_with(", into Shop and all web content in Shop"),
+            "{about}"
+        );
+    }
 }
