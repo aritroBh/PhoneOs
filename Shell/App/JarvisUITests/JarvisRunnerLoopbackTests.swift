@@ -80,6 +80,9 @@ final class JarvisRunnerLoopbackTests: QATestCase {
 
         // 1b. XCTest does all its work on the main thread. It is held here until the answer is
         // there, as a hung app holds it: the tap is reported as not carried out, and never is.
+        // The runner has one client at a time: a newer one that proves the key takes the place of
+        // the one before, so each leaves before the next comes.
+        await client.disconnect()
         let hasty = JarvisRunnerClient(connector: NWRunnerConnector(port: port), keySource: FixedRunnerKeySource(key.reveal()), random: random,
                                        configuration: JarvisRunnerClient.Configuration(readTimeout: .seconds(45), commandTimeout: .seconds(2)))
         let answer = Mutex<RunnerResult?>(nil)
@@ -96,6 +99,7 @@ final class JarvisRunnerLoopbackTests: QATestCase {
         XCTAssertEqual(late?.error?.hasPrefix("not carried out"), true, "\(String(describing: late))")
         let still = try await hasty.snapshot(includeScreenshot: false)
         XCTAssertNil(still.root.flatMap { Self.find($0, identifier: "alerts.show") }, "the tap came after it was reported as not carried out")
+        await hasty.disconnect()
 
         // 2. The same tap through the protocol changes the screen.
         let result = try await client.perform(tap)
