@@ -188,7 +188,7 @@ use crate::schema::{action_gbnf_for, action_json_schema_for, Numbers, Offer, MIN
 use crate::state::{
     ApprovalLook, Came, Chosen, ClearCheck, Exec, FlowAsk, FlowGrant, FocusCheck, FormField,
     InField, Keep, Late, ObservePurpose, Owed, Pending, PlanBasis, Resume, SecretStep, Settle,
-    SignInKey, Source, Stage, State, TypeCheck, Why,
+    SignInKey, Source, Stage, State, Touching, TypeCheck, Why,
 };
 use crate::tools::{check_call, date_note, relevant, signature, MAX_TOOLS, MAX_TOOL_LINE_CHARS};
 use crate::typing::{
@@ -1814,6 +1814,16 @@ impl Session {
         if result.ok && !matches!(pending.action, Action::Wait { .. }) {
             self.lock_refusals = 0;
         }
+        // A key that is not where it was, or could not be touched, types nothing, and none is
+        // touched after it. How far the text came is what the field shows now.
+        let answers = result.ok || result.is_unanswered() || result.is_banner_in_the_way();
+        let mut pending = pending;
+        if let Some(check) = pending.check.as_mut().filter(|_| !answers) {
+            if check.touching != Touching::Nothing {
+                check.touching = Touching::Refused;
+                return self.observe(Owed::AfterCommand, ObservePurpose::Verify(pending));
+            }
+        }
         if result.is_stale() {
             return self.runner_stale(&pending, fresh);
         }
@@ -1832,7 +1842,6 @@ impl Session {
                     .front()
                     .is_some_and(|next| types_after_focus_tap(&pending.action, next)));
         if unanswered && !focusing {
-            let mut pending = pending;
             pending.unanswered = true;
             return self.observe(Owed::AfterCommand, ObservePurpose::Verify(pending));
         }
@@ -6387,6 +6396,12 @@ impl Session {
                 None => field.is_some(),
             };
         let field_fp = field.map(|e| e.fingerprint).or(check.field);
+        // The field went while keys were left to touch: nothing shows how far the text came,
+        // only that it is not whole.
+        if matches!(check.touching, Touching::Some | Touching::Refused) && !same_field {
+            self.record_failure(&pending, prompt::RESULT_KEYS_LEFT);
+            return self.decide(now);
+        }
         let (kind, found) = match verdict {
             // No answer came and the field does not say what it holds: nothing more is sent.
             TypedVerdict::Unverifiable if pending.unanswered => {
@@ -6516,6 +6531,7 @@ impl Session {
                         .then(|| next_repair(&check, &reading, placeholder.as_deref()))
                         .flatten()?;
                     check.retyped = check.retyped.saturating_add(u32::from(fix.2.is_none()));
+                    check.touching = Touching::Nothing;
                     Some(fix)
                 });
             if let Some((queue, came, keeps)) = fix {
@@ -6711,6 +6727,8 @@ impl Session {
                     retyped: 0,
                     by_keys: false,
                     turned: 0,
+                    touching: Touching::Nothing,
+                    refused: false,
                     came: None,
                     keeps: None,
                     last: None,
@@ -8056,7 +8074,9 @@ fn deletes(n: usize) -> VecDeque<RunnerCommand> {
 /// deleted as usual, what is missing is typed key by key. `None` when the keys cannot do it, the
 /// last ones brought nothing, or more is missing than is typed this way.
 ///
-/// The first key goes alone, to see that it does what it should before dozens follow.
+/// The first key goes alone, to see that it does what it should before others follow. They go in
+/// short rows with a look in between ([`by_keys`]), and the runner touches each only while it
+/// lies where it was seen.
 fn next_repair_by_keys(
     check: &mut TypeCheck,
     reading: &str,
@@ -8076,7 +8096,9 @@ fn next_repair_by_keys(
     )?
     else {
         // (Deleting works as it is; only then the rest is typed.)
-        return next_repair(check, reading, placeholder).filter(|fix| fix.2.is_some());
+        let fix = next_repair(check, reading, placeholder).filter(|fix| fix.2.is_some())?;
+        check.touching = Touching::Nothing;
+        return Some(fix);
     };
     let missing = rest.chars().count();
     let came = (
@@ -8084,8 +8106,12 @@ fn next_repair_by_keys(
         Reverse(0),
     );
     let first = !check.by_keys;
-    let further = first || check.turned > 0 || check.came.is_none_or(|last| came > last);
-    if !further || (first && missing > MAX_BY_KEYS) {
+    let further = first || check.came.is_none_or(|last| came > last);
+    check.refused &= !further;
+    // iOS may have changed the keys just before one was refused.
+    let again = check.touching == Touching::Refused && !check.refused;
+    check.refused |= again;
+    if !(further || check.turned > 0 || again) || (first && missing > MAX_BY_KEYS) {
         return None;
     }
     let next: String = rest.chars().take(if first { 1 } else { missing }).collect();
@@ -8096,10 +8122,16 @@ fn next_repair_by_keys(
     if typed == 0 {
         // Other keys are brought up: the text stands where it stood.
         check.turned = check.turned.saturating_add(1);
+        check.touching = Touching::Some;
         return Some((taps, came, Some(reading.to_owned())));
     }
     check.turned = 0;
     check.by_keys = true;
+    check.touching = if typed == missing {
+        Touching::Rest
+    } else {
+        Touching::Some
+    };
     let shows = next
         .chars()
         .take(typed)

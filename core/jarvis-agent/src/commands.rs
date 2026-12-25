@@ -248,73 +248,75 @@ pub(crate) fn type_commands(text: &str) -> Vec<RunnerCommand> {
 /// minute.
 pub(crate) const MAX_BY_KEYS: usize = 60;
 
-/// Taps on the keys on screen that type the beginning of `text`: the commands, and how many
-/// characters of it they type. 0 characters: they only bring up other keys, so the next look
-/// has to say where those are. `None`: the next character is on none of the pages of keys
+/// Most keys that are touched between two looks. The look tells whether the text arrives in its
+/// field: the app may have moved the focus on, or taken the keyboard away.
+const KEYS_AT_ONCE: usize = 10;
+
+/// How many times other keys are brought up for one character: small letters, capitals, numbers
+/// and more signs are two touches apart at most.
+const MAX_TURNS: u8 = 2;
+
+/// Touches of the keys on screen that type the beginning of `text`: the commands, and how many
+/// characters of it they type. 0 characters: the one command only brings up other keys, so the
+/// next look has to say which. `None`: the next character is on none of the pages of keys
 /// (`turned`: how many times other keys were brought up for it already).
 ///
-/// What the keys do after them is known from the screen they were read on only up to a point:
-/// a capital switches Shift off, and from the numbers iOS goes back to the letters after a
-/// space or an apostrophe. There the commands end.
+/// Only a key that types exactly the character is touched, and only while it is known what the
+/// keys are. iOS changes them by itself: Shift goes off after a capital (or stays on), it goes
+/// on where a sentence or a name begins, and after a space or an apostrophe the letters come
+/// back in place of the numbers. So the commands end there, and the next look tells.
 pub(crate) fn by_keys(
     text: &str,
     keys: &[TypingKey],
     turned: u8,
 ) -> Option<(VecDeque<RunnerCommand>, usize)> {
     let on = |cap: KeyCap| keys.iter().find(|k| k.cap == cap);
-    let labels = || {
-        keys.iter().filter_map(|k| match k.cap {
-            KeyCap::Char(c) => Some(c),
-            KeyCap::Shift | KeyCap::More => None,
-        })
+    let any = |is: &dyn Fn(char) -> bool| {
+        keys.iter()
+            .any(|k| matches!(k.cap, KeyCap::Char(c) if is(c)))
     };
-    let letters = labels().any(char::is_alphabetic);
-    let mut capitals = labels().any(char::is_uppercase);
-    let mut taps = VecDeque::new();
-    let mut typed = 0;
-    for c in text.chars() {
-        let key = if c.is_lowercase() || c.is_uppercase() {
-            let small = |k: &&TypingKey| matches!(k.cap, KeyCap::Char(l) if l.to_lowercase().eq(c.to_lowercase()));
-            let Some(key) = keys.iter().find(small) else {
-                break;
-            };
-            if c.is_uppercase() != capitals {
-                let Some(shift) = on(KeyCap::Shift) else {
-                    break;
-                };
-                taps.push_back(tap(shift.frame.center()));
-            }
-            capitals = false;
-            key
-        } else {
-            let straight = match c {
-                '\u{2018}' | '\u{2019}' => '\'',
-                '\u{201C}' | '\u{201D}' => '"',
-                other => other,
-            };
-            let Some(key) = on(KeyCap::Char(straight)) else {
-                break;
-            };
-            key
+    let letters = any(&char::is_alphabetic);
+    let mut touches = VecDeque::new();
+    for c in text.chars().take(KEYS_AT_ONCE) {
+        let straight = match c {
+            '\u{2018}' | '\u{2019}' => '\'',
+            '\u{201C}' | '\u{201D}' => '"',
+            other => other,
         };
-        taps.push_back(tap(key.frame.center()));
-        typed += 1;
-        if !letters && matches!(c, ' ' | '\'' | '\u{2018}' | '\u{2019}') {
+        let Some(key) = on(KeyCap::Char(straight)) else {
+            break;
+        };
+        touches.push_back(touch(key));
+        if c == ' ' || c.is_uppercase() || (straight == '\'' && !letters) {
             break;
         }
     }
-    if typed > 0 {
-        return Some((taps, typed));
+    if !touches.is_empty() {
+        let typed = touches.len();
+        return Some((touches, typed));
     }
-    // Letters and numbers have a page each; more signs are behind the Shift key's place on the
-    // page with the numbers.
-    let wants_letter = text.chars().next()?.is_alphabetic();
-    let other = match turned {
-        0 => on(KeyCap::More),
-        1 if !letters && !wants_letter => on(KeyCap::Shift),
-        _ => None,
-    }?;
-    Some((VecDeque::from([tap(other.frame.center())]), 0))
+    let c = text.chars().next()?;
+    let small_or_capital = any(&|k| k.to_lowercase().eq(c.to_lowercase()));
+    let other = match (letters, c.is_alphabetic()) {
+        // Letters and numbers have a page each.
+        (true, false) | (false, true) => KeyCap::More,
+        // Beside the numbers, more signs are where Shift is.
+        (false, false) => KeyCap::Shift,
+        (true, true) if small_or_capital => KeyCap::Shift,
+        (true, true) => return None,
+    };
+    let key = on(other).filter(|_| turned < MAX_TURNS)?;
+    Some((VecDeque::from([touch(key)]), 0))
+}
+
+fn touch(key: &TypingKey) -> RunnerCommand {
+    let p = key.frame.center();
+    RunnerCommand::TouchKey {
+        key: key.name.clone(),
+        x: p.x,
+        y: p.y,
+        expect: None,
+    }
 }
 
 fn tap(p: Point) -> RunnerCommand {
@@ -886,25 +888,36 @@ mod tests {
 
     /// The keys of a page, 40 points apart, with Shift, the key for the other page and space.
     fn page_of_keys(rows: &str) -> Vec<TypingKey> {
-        let caps = [KeyCap::Shift, KeyCap::More, KeyCap::Char(' ')];
-        let all = caps.into_iter().chain(rows.chars().map(KeyCap::Char));
+        let others = [
+            (KeyCap::Shift, "shift".to_owned()),
+            (KeyCap::More, "more".to_owned()),
+            (KeyCap::Char(' '), "space".to_owned()),
+        ];
+        let all = others
+            .into_iter()
+            .chain(rows.chars().map(|c| (KeyCap::Char(c), c.to_string())));
         all.zip(0_u8..)
-            .map(|(cap, i)| TypingKey {
+            .map(|((cap, name), i)| TypingKey {
                 cap,
+                name,
                 frame: jarvis_proto::fixtures::rect(40.0 * f64::from(i), 700.0, 40.0, 50.0),
             })
             .collect()
     }
 
-    /// What the taps would do, read back from where they go: S for Shift, M for the other page.
-    fn read(taps: &VecDeque<RunnerCommand>, keys: &[TypingKey]) -> String {
-        taps.iter()
+    /// What the touches would do, read back from where they go: S for Shift, M for the other
+    /// page. Every touch names the key that lies there.
+    fn read(touches: &VecDeque<RunnerCommand>, keys: &[TypingKey]) -> String {
+        touches
+            .iter()
             .map(|t| {
-                let RunnerCommand::Tap { x, y, .. } = t else {
+                let RunnerCommand::TouchKey { key, x, y, .. } = t else {
                     panic!("{t:?}")
                 };
                 let p = Point { x: *x, y: *y };
-                match keys.iter().find(|k| k.frame.contains(p)).unwrap().cap {
+                let there = keys.iter().find(|k| k.frame.contains(p)).unwrap();
+                assert_eq!(there.name, *key);
+                match there.cap {
                     KeyCap::Char(c) => c,
                     KeyCap::Shift => 'S',
                     KeyCap::More => 'M',
@@ -918,30 +931,37 @@ mod tests {
         let small = page_of_keys("abcdefghijklmnopqrstuvwxyz");
         let capitals = page_of_keys("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
         let numbers = page_of_keys("1234567890-/:;()$&@\".,?!'");
-        for (text, keys, turned, taps, typed) in [
-            ("on my way", &small, 0, "on my way", 9),
-            // One capital switches Shift off again.
-            ("Hi Tom", &small, 0, "Shi Stom", 6),
-            ("Hi", &capitals, 0, "HI", 2),
-            ("hi", &capitals, 0, "SHI", 2),
+        for (text, keys, turned, touches, typed) in [
+            // To the end of the word: after a space iOS may turn Shift on by itself.
+            ("on my way", &small, 0, "on ", 3),
+            ("international", &small, 0, "internatio", 10),
+            // The keys change with Shift, so a look comes in between.
+            ("Hi", &small, 0, "S", 0),
+            ("Hi", &capitals, 1, "H", 1),
+            ("HI", &capitals, 0, "H", 1),
+            ("hi", &capitals, 0, "S", 0),
+            ("eBay", &small, 0, "e", 1),
             // Up to the first one that is on another page.
-            ("at 5", &small, 0, "at ", 3),
+            ("a5", &small, 0, "a", 1),
             ("5 pm", &small, 0, "M", 0),
-            // After a space iOS shows the letters again.
-            ("5 pm", &numbers, 1, "5 ", 2),
+            ("555-1234 x", &numbers, 1, "555-1234 ", 9),
             ("pm", &numbers, 0, "M", 0),
+            ("Pm", &capitals, 1, "P", 1),
             ("it\u{2019}s", &numbers, 0, "M", 0),
-            ("\u{2019}s", &numbers, 1, "'", 1),
+            // After an apostrophe iOS shows the letters again.
+            ("\u{2019}5", &numbers, 1, "'", 1),
             // More signs are where Shift is.
             ("#1", &numbers, 1, "S", 0),
         ] {
             let (got, n) = by_keys(text, keys, turned).unwrap_or_else(|| panic!("{text}"));
-            assert_eq!((read(&got, keys).as_str(), n), (taps, typed), "{text}");
+            assert_eq!((read(&got, keys).as_str(), n), (touches, typed), "{text}");
         }
         for (text, keys, turned) in [
-            ("\u{e9}t\u{e9}", &small, 1),
+            // On no page of keys in any case, so none is brought up for it.
+            ("\u{e9}t\u{e9}", &small, 0),
             ("#1", &numbers, 2),
             ("5", &small, 2),
+            ("H", &small, 2),
             ("", &small, 0),
         ] {
             assert!(by_keys(text, keys, turned).is_none(), "{text}");

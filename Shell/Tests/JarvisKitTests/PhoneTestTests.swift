@@ -95,7 +95,7 @@ struct PhoneTestTests {
                     #expect(text == PhoneTestRunner.sentence || text.allSatisfy { $0 == "\u{8}" }, "typed something else")
                     #expect(expect != "com.apple.mobilesafari")
                 }
-            case .longPress, .swipe, .wait: Issue.record("\(command) is not in the phone test")
+            case .longPress, .swipe, .wait, .touchKey: Issue.record("\(command) is not in the phone test")
             }
         }
     }

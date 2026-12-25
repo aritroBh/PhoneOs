@@ -13,7 +13,7 @@ use crate::app::{AppDef, Effect, ElementDef, Look};
 use crate::builtin::{builtin_apps, builtin_tools, everyday_apps};
 use crate::engine::{
     get_path, path_mut, render_app, screen_size, set_path, ActiveAlert, AppRuntime, HitAction,
-    Rendered,
+    KeyPage, Rendered,
 };
 use crate::error::SimError;
 use crate::expr::{display, eval, eval_bool, number, render_json, render_string, truthy, Env};
@@ -1168,6 +1168,7 @@ impl SimPhone {
             RunnerCommand::Swipe { from, to, .. } => self.swipe(*from, *to),
             RunnerCommand::TypeText { text, .. } => self.type_text(text, true),
             RunnerCommand::PressKey { key, .. } => self.press_key(*key),
+            RunnerCommand::TouchKey { key, x, y, .. } => self.touch_key(key, Point::new(*x, *y)),
             RunnerCommand::LaunchApp { bundle_id } => {
                 let found = self
                     .apps
@@ -1257,6 +1258,9 @@ impl SimPhone {
                 if let Some(rt) = self.apps.get_mut(&self.foreground) {
                     rt.page = rt.page.after(k);
                 }
+                if k != "shift" {
+                    self.turn_keys(false);
+                }
                 good(format!("{at}: {note}"))
             }
             HitAction::Offer(i) => {
@@ -1269,6 +1273,7 @@ impl SimPhone {
                     let lines = hit.role == jarvis_proto::Role::TextView;
                     self.caret = Some(caret_at(&text, hit.frame, lines, p));
                     self.focus.clone_from(&hit.key);
+                    self.turn_keys(true);
                     self.reveal_focus();
                 }
                 self.touched = hit.frame;
@@ -1285,6 +1290,54 @@ impl SimPhone {
                     notes.join("; ")
                 };
                 good(format!("{at}: {tail}"))
+            }
+        }
+    }
+
+    /// Touches the key `name` at `p` only while it lies there, as the runner does.
+    fn touch_key(&mut self, name: &str, p: Point) -> ActOutcome {
+        let there = self
+            .render_fg()
+            .and_then(|r| r.hits.into_iter().rev().find(|h| h.frame.contains(p)));
+        let is_it = |h: &crate::engine::Hit| match &h.action {
+            HitAction::Key(k) if k == "numbers" || k == "letters" => name == "more",
+            HitAction::Key(k) => name == k,
+            _ => false,
+        };
+        if there.as_ref().is_some_and(is_it) {
+            return self.tap(p);
+        }
+        self.stale_refusals += 1;
+        let what = there.map_or_else(|| "nothing".to_owned(), |h| h.describe());
+        ActOutcome {
+            note: format!("REFUSED: touch_key: {what} is there, not the key {name:?}"),
+            result: RunnerResult::key_gone(),
+        }
+    }
+
+    /// The letters the keyboard shows once a text was changed or an input got the focus
+    /// (`fresh`): capitals where the input begins a word or a sentence with one. The numbers
+    /// stay while the same input has the focus.
+    fn turn_keys(&mut self, fresh: bool) {
+        let Some(hit) = self.focused_hit() else {
+            return;
+        };
+        let text = hit
+            .bind
+            .as_deref()
+            .map_or_else(String::new, |b| self.held(b));
+        let before: String = match self.caret {
+            Some(at) => text.chars().take(at).collect(),
+            None => text,
+        };
+        let page = if hit.input.wants_capital(&before) {
+            KeyPage::Capitals
+        } else {
+            KeyPage::Letters
+        };
+        if let Some(rt) = self.apps.get_mut(&self.foreground) {
+            if fresh || rt.page != KeyPage::Numbers {
+                rt.page = page;
             }
         }
     }
@@ -1599,6 +1652,7 @@ impl SimPhone {
             format!("\"{text}\"")
         };
         notes.insert(0, format!("typed {shown} into {}", hit.describe()));
+        self.turn_keys(false);
         good(notes.join("; "))
     }
 
@@ -1688,7 +1742,11 @@ impl SimPhone {
                 good("home".to_owned())
             }
             Key::Return => good(self.key_label("return")),
-            Key::Delete => good(self.key_label("delete")),
+            Key::Delete => {
+                let note = self.key_label("delete");
+                self.turn_keys(false);
+                good(note)
+            }
             Key::Space => good(self.key_label("space")),
             Key::Tab | Key::Escape => good(format!("{key:?}: no effect")),
         }
@@ -1856,6 +1914,7 @@ impl SimPhone {
                     } else {
                         notes.push(format!("the keyboard goes to {id}"));
                         self.focus = Some(id);
+                        self.turn_keys(true);
                         self.reveal_focus();
                     }
                 }

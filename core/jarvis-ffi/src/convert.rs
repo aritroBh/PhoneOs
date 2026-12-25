@@ -587,6 +587,7 @@ impl From<p::RunnerCommand> for RunnerCommand {
             p::RunnerCommand::LaunchApp { bundle_id } => RunnerCommand::LaunchApp { bundle_id },
             p::RunnerCommand::OpenUrl { url } => RunnerCommand::OpenUrl { url },
             p::RunnerCommand::Wait { ms } => RunnerCommand::Wait { ms },
+            p::RunnerCommand::TouchKey { key, x, y, .. } => RunnerCommand::TouchKey { key, x, y },
         }
     }
 }
@@ -619,6 +620,12 @@ impl From<RunnerCommand> for p::RunnerCommand {
             RunnerCommand::LaunchApp { bundle_id } => p::RunnerCommand::LaunchApp { bundle_id },
             RunnerCommand::OpenUrl { url } => p::RunnerCommand::OpenUrl { url },
             RunnerCommand::Wait { ms } => p::RunnerCommand::Wait { ms },
+            RunnerCommand::TouchKey { key, x, y } => p::RunnerCommand::TouchKey {
+                key,
+                x,
+                y,
+                expect: None,
+            },
         }
     }
 }

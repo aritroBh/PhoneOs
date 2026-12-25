@@ -1266,7 +1266,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let unidentified = FrontApp.isUnidentified(bundleId)
         if unidentified {
             switch command {
-            case .typeText:
+            case .typeText, .touchKey:
                 return fail("not typed: an app Jarvis cannot identify is in front, and XCUITest types only into an app it can name")
             case .pressKey(let key):
                 if case .home = key { break }
@@ -1307,6 +1307,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
             }
         case .wait:
             return ok // handled before the main-actor hop
+        case .touchKey(let key, let x, let y):
+            return touchKey(key, x, y, of: app, on: ground)
         }
     }
 
@@ -1421,6 +1423,15 @@ final class XCUITestPhoneRunner: PhoneRunner {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.1))
             }
         }
+    }
+
+    /// Touches the key `name` of `app`'s keyboard, once a reading in this same step shows that it
+    /// still lies there (`KeyboardKey`).
+    private func touchKey(_ name: String, _ x: Double, _ y: Double, of app: XCUIApplication, on ground: XCUIApplication) -> RunnerResult {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists, let seen = try? keyboard.snapshot(),
+              KeyboardKey.lies(name, atX: x, y: y, in: SnapshotCopy.copy(seen)) else { return .keyGone }
+        return send { point(ground, x, y).press(forDuration: Touching.tap) }
     }
 
     private func typeKey(_ text: String, _ app: XCUIApplication) -> RunnerResult {

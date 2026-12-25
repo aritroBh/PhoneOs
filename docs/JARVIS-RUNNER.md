@@ -33,7 +33,7 @@ The core trusts a typed UI tree: roles, frames and flags. The safety gate decide
 | Simulator proofs: both ends in one process; the hand-over between two | `Shell/App/JarvisUITests/JarvisRunnerLoopbackTests.swift`, `RunnerHandoverTests.swift` | simulator QA |
 | App wiring (key adoption, client, watch, Apps screen) | `AppModel.swift`, `AppsView.swift` | simulator QA |
 
-## 3. Protocol (version 4)
+## 3. Protocol (version 5)
 
 ```text
 frame        = length (u32 BE, of body) || body           1 <= length <= limit
@@ -62,7 +62,7 @@ nonce = direction (0x43 c→s, 0x53 s→c) || 0 0 0 || counter     aad = "JRUN" 
   
   The body buffer grows only with bytes that actually arrive.
 - **Messages.** The plaintext of a data frame is `kind || request id (u64) || not_after_ms (u64, requests only) || body`. A compact binary codec covers exactly the `PhoneRunner` surface over the `jarvis-proto` types:
-  - requests: `hello(version)`, `snapshot(include_screenshot)`, `perform(RunnerCommand incl. expect)`, `lock_state`, `stay_awake` (version 4; the lock state too, below), `viewer_screenshot`, `front_bundle_id`;
+  - requests: `hello(version)`, `snapshot(include_screenshot)`, `perform(RunnerCommand incl. expect; `touch_key` since version 5: the runner touches a key of the keyboard only while it lies there)`, `lock_state`, `stay_awake` (version 4; the lock state too, below), `viewer_screenshot`, `front_bundle_id`;
   - replies: `hello(version, runner)`, `snapshot(typed tree (each node with its `filled` mark, version 4: a secure field holds something, never what), app, size, keyboard, orientation, locked, lock state, tree cut (version 3), notes, screenshot bytes)`, `performed(RunnerResult)` (keeps `failure`: locked, stale, unanswered, a banner that stays, other; a Jarvis that does not know the kind takes the reply for no answer), `lock_state`, `viewer_screenshot`, `front_bundle_id`, `error(message)`, `busy(operation, app, for_ms)` (version 4; answers any request).
 - **Trees.** Trees are written and read iteratively in pre-order: each node, then its child count. No input can exhaust a stack. Limits: 100,000 nodes, depth 160 (`jarvis_proto::MAX_TREE_DEPTH`, the root is level 1), 256 notes, 15 MiB screenshot. Numbers must be finite, strings must be UTF-8, and no bytes may follow a message.
 - **Oversize screenshots (review pass 33).** A snapshot's screenshot larger than 15 MiB (`MAX_SCREENSHOT_BYTES`; a noise page on a 1320 x 2868 screen can encode a PNG that large) is left out by the encoder, not refused: the snapshot goes out with its whole tree and no screenshot, and its notes end with "the screenshot was too large to send; this observation has no screenshot" (`SCREENSHOT_TOO_LARGE_NOTE`; it takes the last note's place when 256 are already there). The client hands the notes on as for any observation (the driver shows them in the run's notes); the core gets no screenshot, as when none was taken, decides on the element list (a text request, no image) and tells the model no picture came (`NO_SCREENSHOT_NOTE`). Before, the encoder refused the snapshot, the server answered an error reply, and every look with a screenshot failed until the task ended "Could not read the screen". The shell builds the screenshot's bytes before the FFI call and sends them unchanged (nothing changed there); a viewer screenshot that large is still answered with an error (the Live view shows no frame). The wire format is unchanged.

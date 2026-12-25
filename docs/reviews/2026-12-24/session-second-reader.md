@@ -13,7 +13,7 @@ Somebody who did not write `session.md` ran or traced each of its findings and l
 | RUN-20 | medium | The owner cannot get rid of a wrong routine: Stop during a replay does not count against it and nothing deletes it | fixed in 4d0dfbd8 (Stop counts) and e5330e5c (the owner sees and forgets them: `RoutineListTests`) |
 | RUN-21 | medium | A routine whose last tap leads to an error message still reports success | fixed in 4d0dfbd |
 | RUN-22 | medium | The time the owner needs to answer uses up the task's 10 minutes: a purchase is carried out and then reported as failed | fixed in `da2b4cd` |
-| RUN-23 | medium | Long final answers fail or are cut at 300 characters | fixed: the note names what was too long since `21febef`; up to 2,000 characters, and an answer cut off twice is given as far as it came, in `378f4496` |
+| RUN-23 | medium | Long final answers fail or are cut at 300 characters | fixed: the note names what was too long since `21febef`; up to 2,000 characters, and an answer cut off twice is given as far as it came, in `378f4496`; a workflow's condition on such an answer in `39842999` |
 | RUN-24 | medium | Two more silent cuts of the owner's words: answers after 300 characters, skill instructions after 24 lines | fixed in `9c4b2ca` |
 | RUN-25 | medium | A harmless tool call after a decline turns the result into Success | fixed in `da2b4cd` (a tool that declares no risk counts as reading) |
 | RUN-26 | medium | `clear` of a short text with blank lines leaves characters and reports ok | fixed in `22ded05` |

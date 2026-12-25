@@ -34,7 +34,7 @@
 //! `placeholder`, `frame`, `h`, `when` (visible if the expression is true), `enabled`,
 //! `selected`, `on_tap`, `on_submit`, `bind` (state variable edited by typing; makes the
 //! element a text input that takes focus when tapped), `input` (how that input treats what is
-//! typed: `format`, `max`, `on_full`, `shows`, see [`crate::input`]), `secure`, `layout`, `gap`, `scroll`,
+//! typed: `format`, `max`, `on_full`, `shows`, `capitals`, see [`crate::input`]), `secure`, `layout`, `gap`, `scroll`,
 //! `for_each`, `item`, `switch` (state variable shown as an on/off switch inside a row),
 //! `opaque` (swallows taps that reach it), `on_hold` (what touching and holding does), `reveal`,
 //! `actions` and `on_full_swipe` (a row's swipe actions, see [`ElementDef::reveal`]) and

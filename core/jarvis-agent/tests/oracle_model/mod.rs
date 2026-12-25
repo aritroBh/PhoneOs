@@ -1384,12 +1384,21 @@ fn real_trees() -> &'static [Screen; 4] {
     })
 }
 
+/// Whether `cmd` puts text into whatever has the focus: as a whole, or by a key.
+fn types(cmd: &RunnerCommand) -> bool {
+    matches!(
+        cmd,
+        RunnerCommand::TypeText { .. } | RunnerCommand::TouchKey { .. }
+    )
+}
+
 fn expect_of(cmd: &RunnerCommand) -> Option<&jarvis_proto::Expect> {
     match cmd {
         RunnerCommand::Tap { expect, .. }
         | RunnerCommand::LongPress { expect, .. }
         | RunnerCommand::Swipe { expect, .. }
         | RunnerCommand::TypeText { expect, .. }
+        | RunnerCommand::TouchKey { expect, .. }
         | RunnerCommand::PressKey { expect, .. } => expect.as_ref(),
         _ => None,
     }
@@ -1850,10 +1859,7 @@ impl Phone {
                 }
             }
             let unident = matches!(self.front, Front::Surface(..) | Front::SbMode(_));
-            if unident
-                && (matches!(cmd, RunnerCommand::TypeText { .. })
-                    || (matches!(cmd, RunnerCommand::PressKey { .. }) && !home))
-            {
+            if unident && (types(cmd) || (matches!(cmd, RunnerCommand::PressKey { .. }) && !home)) {
                 return RunnerResult::err("typing is refused on an app Jarvis cannot identify");
             }
             match (self.front.clone(), cmd) {
@@ -2071,7 +2077,10 @@ impl Phone {
                     rng,
                 );
             }
-            RunnerCommand::Swipe { .. } | RunnerCommand::Wait { .. } => {}
+            // (Its screens show no keyboard, so there is no key to touch.)
+            RunnerCommand::Swipe { .. }
+            | RunnerCommand::TouchKey { .. }
+            | RunnerCommand::Wait { .. } => {}
         }
     }
 
@@ -3686,7 +3695,7 @@ fn ext_on_act(
     }
     // E3c: no typing and no key but Home on the unidentified layer.
     let key_not_home = matches!(cmd, RunnerCommand::PressKey { key, .. } if *key != Key::Home);
-    if di.unident && (matches!(cmd, RunnerCommand::TypeText { .. }) || key_not_home) {
+    if di.unident && (types(cmd) || key_not_home) {
         rep.flag(
             "U-typed-into-unidentified",
             format!(
@@ -3742,7 +3751,7 @@ fn ext_on_act(
                 );
             }
         }
-        let text = matches!(cmd, RunnerCommand::TypeText { .. });
+        let text = types(cmd);
         // Triage (oracle fix): the Return of a `type … submit` is gated again on the fresh
         // screen as its own action (review pass 30, M3), so it is not compared with the
         // step's first screen; the base checks decide it on the screen it is sent from.

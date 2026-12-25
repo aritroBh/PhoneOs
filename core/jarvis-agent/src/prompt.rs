@@ -754,6 +754,9 @@ pub(crate) const RESULT_STALE_NOT_DONE: &str =
 /// app came to the front while it ran.
 pub(crate) const RESULT_STALE_PART: &str =
     "failed: another app came to the front while this ran; only part of it was done, check the screen";
+/// The field went away while its text was typed key by key ([`crate::state::Touching`]).
+pub(crate) const RESULT_KEYS_LEFT: &str =
+    "failed: the field went away before the whole text was typed; only the first part of it was, check the screen";
 /// The runner refused the action because a notification lies over the app and does not go away
 /// (`RunnerFailure::BannerStays`). Nothing on the phone goes on before the owner has swiped it
 /// away, and the owner is told by the shell.
