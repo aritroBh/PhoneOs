@@ -19,9 +19,9 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-13 | medium | "Show real screen in Live view" does nothing with Jarvis's own runner | fixed: the runner takes the picture (`viewerScreenshot()`); `TouchTests.testPictures` passed on iOS 26.5 (`5b18e88`, run 51719784390) |
 | GAP-14 | low | Nothing to start from: no built-in skill, no example workflow | fixed: Ask offers three examples since `25a81c8`; four built-in skills and two workflows to start from in bb3b4997 and ff7ec115 (`jarvis-sim/tests/built_in.rs`; `SkillLibraryTests`, `WorkflowLibraryTests`) |
 | GAP-15 | medium | Nothing says whether "Hey Jarvis" is being heard | fixed in `f5dae3f5`: a line under the switch in Control says whether it is heard now, and why not, and "Try it" shows how clearly (`ListeningStateTests`, `try_it.rs`) |
-| GAP-16 | low | Small promises: a queue for tasks, Face ID, battery and heat, export of the log, what to do before an iOS update | open, open: none of it is started |
+| GAP-16 | low | Small promises: a queue for tasks, Face ID, battery and heat, export of the log, what to do before an iOS update | fixed in `f87836e9` (up to three requests wait), `869c9d17` (battery), `581f05c7` (a run's steps as a file), `2abc297e` (iOS update, Vocal Shortcuts), `d55c8d94` (Face ID before payments, purchases and account changes); not tried on an iPhone |
 | GAP-17 | low | Nobody says whether the owner may touch the phone while Jarvis works | fixed in `25a81c8` |
-| GAP-18 | medium | Swiping a question down to look something up ends the whole task | open, open: not started |
+| GAP-18 | medium | Swiping a question down to look something up ends the whole task | fixed in `44194d12` (it waits, and a row on every page opens it again) |
 | GAP-19 | medium | After an answer Jarvis stays in front and the model spends a step on going back (after an approval it returns by itself) | fixed in `a3ec6b8f`: after an answer and after an approved tool the app comes back by itself |
 | GAP-20 | low | After a failed task the owner types everything again: "Change the words" is missing | fixed in `66df0218` |
 | GAP-21 | low | "No, the other Anna": the next request knows nothing of the run before | fixed in `ff471bb9`: it is told what was asked just before and how that ended |

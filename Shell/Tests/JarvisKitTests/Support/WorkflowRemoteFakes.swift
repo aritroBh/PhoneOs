@@ -178,7 +178,7 @@ final class AppHarness {
          settings: JarvisSettings = JarvisSettings(),
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          modelProblem: @escaping @MainActor () -> String? = { nil },
-         gate: StartGate? = nil, told: ToldFirst? = nil,
+         gate: StartGate? = nil, device: (any DevicePort)? = nil, told: ToldFirst? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
          configuration: DriverConfiguration = DriverConfiguration(), maxLockedWaitMs: UInt64? = nil,
@@ -199,6 +199,13 @@ final class AppHarness {
         )
         var missing: (@MainActor (TaskOrigin, UnaskedRun?) async -> ReadinessBlock?)?
         if let gate { missing = { origin, _ in await gate.look(origin) } }
+        if let device {
+            // As the app: the battery first, then the rest.
+            missing = { [missing] origin, unasked in
+                if let block = await BatteryRule.block(origin, unasked, device: device) { return block }
+                return await missing?(origin, unasked)
+            }
+        }
         center = TaskCenter(coordinator: coordinator, broker: owner.broker, attention: attention, settings: { settings },
                             settingsProblem: settingsProblem, modelProblem: modelProblem, missing: missing)
         if let told { center.tellFirst = { await told.tell($0) } }

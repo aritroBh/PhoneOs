@@ -6,7 +6,7 @@ import JarvisKit
 /// is gone. Until then a bar at the sheet's foot says that Jarvis works and stops it, and what
 /// Jarvis asks comes up over the sheet; what the owner was typing stays. Not for a sheet that
 /// closes by itself when a run starts (the setup's pages): a question over a sheet that is on its
-/// way out would go with it, and that counts as a No.
+/// way out would go with it, and the owner would have to open it again.
 private struct RunBehindSheet: ViewModifier {
     @EnvironmentObject private var model: AppModel
 
@@ -17,6 +17,7 @@ private struct RunBehindSheet: ViewModifier {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
+                    if model.question.isAside { QuestionWaitsRow() }
                     if isWaiting { RunBar() }
                     if model.launch.gallery.remoteStarts, !model.remoteDevices.isEmpty, !isWaiting {
                         // UI tests: a paired device starts a task while the sheet is open.

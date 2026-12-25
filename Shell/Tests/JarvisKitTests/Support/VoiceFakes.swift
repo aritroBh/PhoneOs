@@ -158,6 +158,9 @@ final class FakeAudioSession: AudioSessionControlling {
     let order = Mutex<[String]>([])
     /// A deactivation takes this long (a slow cleanup).
     let deactivateDelay = Mutex<Duration?>(nil)
+    /// Activations wait while this is set (at most 5 s); `waiting` counts them.
+    let holdsActivation = Mutex(false)
+    let waiting = Mutex(0)
 
     init() {
         (stream, sink) = AsyncStream.makeStream(of: AudioSessionEvent.self)
@@ -166,6 +169,12 @@ final class FakeAudioSession: AudioSessionControlling {
     func events() -> AsyncStream<AudioSessionEvent> { stream }
 
     func activate() async throws {
+        if holdsActivation.withLock({ $0 }) {
+            waiting.withLock { $0 += 1 }
+            let end = ContinuousClock.now + .seconds(5)
+            while holdsActivation.withLock({ $0 }), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(1)) }
+            waiting.withLock { $0 -= 1 }
+        }
         if failActivation.withLock({ $0 }) { throw InjectedError(message: "the audio session is busy") }
         activations.withLock { $0 += 1 }
         order.withLock { $0.append("activate") }

@@ -59,6 +59,43 @@ final class OwnerCheckUITests: QATestCase {
         waitFor(neverPays, toBe: "1")
     }
 
+    /// GAP-16, "Face ID before payments, purchases and account changes": on at once, off with the
+    /// check only, and a yes that iOS does not confirm answers nothing.
+    @MainActor
+    func testAnUnconfirmedYesLeavesTheQuestionOpen() {
+        let app = launch()
+        let check = app.switches["rules.ownerCheck"].firstMatch
+        reach(check, "Face ID before payments", in: app)
+        XCTAssertEqual(check.value as? String, "0", "it is on by itself")
+        touch(check)
+        waitFor(check, toBe: "1")
+        XCTAssertFalse(app.switches["rules.ask.payment"].firstMatch.isEnabled, "the question that the check needs can be switched off")
+        touch(check)
+        require(app.descendants(matching: .any)["settings.refused"].firstMatch, "why it stays on", in: app)
+        waitFor(check, toBe: "1")
+
+        let inBar = app.tabBars.buttons["Ask"]
+        (inBar.exists ? inBar : app.buttons["Ask"].firstMatch).tap()
+        let delete = app.buttons["ask.suggestion.1"].firstMatch
+        reach(delete, "Delete my account", in: app)
+        delete.tap()
+        // The first use of an app is no such question.
+        let approve = app.buttons["confirm.approve"]
+        requireEnabled(approve, "the first-use question", timeout: 30, in: app)
+        approve.tap()
+        let category = app.descendants(matching: .any)["confirm.category"].firstMatch
+        let deletes = expectation(for: NSPredicate(format: "exists == true AND label CONTAINS %@", "Delete"), evaluatedWith: category)
+        wait(for: [deletes], timeout: 60)
+        requireEnabled(approve, "the question about the account", timeout: 20, in: app)
+        approve.tap()
+        let why = app.descendants(matching: .any)["confirm.refused"].firstMatch
+        require(why, "why the yes did not count", in: app)
+        XCTAssertTrue(why.label.contains("iOS did not confirm that it is you"), why.label)
+        XCTAssertTrue(approve.isEnabled, "it cannot be tried again")
+        app.buttons["confirm.decline"].tap()
+        XCTAssertTrue(approve.waitForNonExistence(timeout: 10), "a No needs nobody's face")
+    }
+
     @MainActor
     func testADeviceGoesOnWaitingAndCanBeRemoved() {
         let app = launch("-jarvis-seed-remote-device")

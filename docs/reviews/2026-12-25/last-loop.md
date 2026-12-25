@@ -11,6 +11,10 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 | LAST-5 | low | A wait the runner could not do counts as a failed step: a right "done" after it ends as "Not confirmed" | fixed in `5392482f` |
 | LAST-6 | low | After a yes to Return that came too late the model reads "not done" and not that the text was typed | fixed in `5392482f` |
 | LAST-7 | medium | A step the lock gave back is missing from the learned routine: from then on the same words end as "Done (saved routine)." without it, and no model is asked | fixed in `40dd809a` |
+| LAST-8 | medium | A step that was never done counts as one that came to nothing: with a call in front twice, or two late answers, "Send" is not offered any more and the task cannot be finished | fixed in `456cb6d4` |
+| LAST-9 | low | "Blink the lamp three times" ends as "Stuck" after two rounds: the words from "two" to "five" are no numbers | fixed in `a063e709` |
+| LAST-10 | medium | Three late answers in a whole task end it, however far apart and however well it goes in between | fixed in `db81e016` |
+| LAST-11 | medium | The runner does not answer the tap on Send, then the phone locks: the model is told "done" for something nobody knows | fixed in `395b0218` |
 
 "`done` right after a step the lock had refused is a success" was found here too, while `da9846f5` fixed it.
 
@@ -61,3 +65,31 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 **Trace.** `put_off` (3042) tells the model and the evidence, not the recorder. A refused step does (`Recorder::step_refused`).
 
 **Fix.** The same call: the end of what is learned stays open, the model looks at it once and the routine is replaced by one that knows its end.
+
+## LAST-8. A step that was never done is no dead end
+
+**Scenario.** "Text Mom". Twice, when Send is chosen, a call is in front and the runner refuses the tap. Or the owner says yes twice and a line on the screen has changed each time. Send was never pressed. The model held to the grammar cannot choose it any more ("nothing came of it here"), until something else on the screen changes, and nothing does.
+
+**Trace.** SMA-2 (`session/offers.rs`) counts what the model chose and what the next look shows; `put_off` (3042), `approval_stale` (2843) and `banner_stays` (3415) give the step back and tell only `tries`, and `approval_stale` not even that ("not done: repeated action" at the third late yes).
+
+**Fix.** One helper (`not_tried`) for all three: chosen again it is no repetition, and it stays on offer. Each of the three has a limit of its own.
+
+## LAST-9. Three times
+
+`asked_times` (`core/jarvis-agent/src/rounds.rs:485`) lets a step lead back to the same screen as often as the request says. Digits count from 1, words began at "six". "Blink the lamp 3 times" worked, "three times" did not. **Fix.** The words from "twice" to "five".
+
+## LAST-10. Late answers far apart
+
+**Scenario.** "Delete all my alarms", six of them, each with its question. Three times in ten minutes a line on the screen changes while the owner reads. The task ends as "the screen kept changing after you approved", with one alarm left.
+
+**Trace.** `stale_approvals` (689, 2860) is never set back. The limit is there for a screen that never holds still (`MAX_STALE_APPROVALS`).
+
+**Fix.** An approved step that is carried out starts the count anew.
+
+## LAST-11. "Done", says nobody
+
+**Scenario.** The runner hangs on the tap on Send: 16 seconds without an answer. In that time the phone locks itself. After the unlock the model reads `tap "Send" -> done, but the phone locked before the result could be checked`. The message never left. If anything else on the screen is different by then, "Sent" is a success.
+
+**Trace.** `interrupt` (2276) says "done" for every command after which the look is missing: at the look, at the wait before a second one, and at the wait for a typed text. `pending.unanswered` stands beside it and is not asked. Both changes are right by themselves (a lock during the look; commands without an answer).
+
+**Fix.** Done is said only where the runner said so. Otherwise: "interrupted: the phone locked while this ran; it may or may not have happened, check the screen".
