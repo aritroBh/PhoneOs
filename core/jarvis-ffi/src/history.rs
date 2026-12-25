@@ -3,8 +3,6 @@
 //! logic is in `jarvis-memory`; the shell keeps the files, so these functions read the memory's
 //! text and give back the text to save.
 
-use std::collections::BTreeSet;
-
 use crate::error::JarvisError;
 use crate::guard::guarded;
 use crate::routines::{read, write};
@@ -52,7 +50,7 @@ pub fn memory_without_tasks(
     })
 }
 
-/// What the owner allowed once and Jarvis does not ask about again.
+/// Some of what the owner allowed once and Jarvis does not ask about again.
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct StandingApprovals {
     /// Bundle ids of the apps it may act in.
@@ -61,20 +59,6 @@ pub struct StandingApprovals {
     pub sites: Vec<String>,
     /// Names of the tools it may use.
     pub tools: Vec<String>,
-}
-
-/// What the owner allowed for good, each list sorted.
-#[uniffi::export]
-pub fn standing_approvals(memory_json: String) -> Result<StandingApprovals, JarvisError> {
-    guarded("standing_approvals", || {
-        let memory = read(&memory_json)?;
-        let list = |set: &BTreeSet<String>| set.iter().cloned().collect();
-        Ok(StandingApprovals {
-            apps: list(&memory.approved_apps),
-            sites: list(&memory.approved_sites),
-            tools: list(&memory.approved_tools),
-        })
-    })
 }
 
 /// `memory_json` without these approvals, to be saved in its place: Jarvis asks again before

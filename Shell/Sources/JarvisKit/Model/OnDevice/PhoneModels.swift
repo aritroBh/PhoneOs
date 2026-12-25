@@ -239,9 +239,42 @@ public final class PhoneModels {
         }
     }
 
-    /// What to offer beside the end of a task, which says `summary`: another model, when Apple's
-    /// gave no reply. `nil` for any other end, and when no other model can run here.
-    public func offer(after summary: String, with settings: JarvisSettings) -> ModelOffer? {
+    /// What to offer on the result of `run`: another model, when the one it ran on gave no reply
+    /// (Apple's) or was too large for the memory this phone had. `settings`: as they are now. `nil`
+    /// when nothing speaks for another model, and once the owner has chosen one.
+    public func offer(after run: LiveRun, with settings: JarvisSettings) -> ModelOffer? {
+        guard let result = run.result else { return nil }
+        guard let id = run.model else { return offerAfterApple(result.outcome.summary, settings) }
+        return settings.modelFile == id && MemoryShortage.madeSlow(run.costs) ? offerAfterShortage(of: id) : nil
+    }
+
+    /// The task became slow because iOS took parts of the model out of memory. The smallest model is
+    /// offered, also when one between the two is installed: counted on a computer, two steps of a
+    /// task read 2,603 MB of the file of Qwen3.5 4B (all of it), 2,696 of Gemma 4 E4B (of 4,901) and
+    /// 1,224 of Gemma 4 E2B (of 2,483), so from E4B to Qwen3.5 there is nothing to gain.
+    private func offerAfterShortage(of id: String) -> ModelOffer? {
+        guard let slow = library.items.first(where: { $0.id == id })?.entry else { return nil }
+        let why = "This task became slow because this iPhone had too little free memory for \(slow.name)"
+        let smaller = library.items.filter { item in
+            item.obstacle == nil && item.entry.bytes < slow.bytes && item.entry.memoryBytes < slow.memoryBytes
+                && (item.state == .installed || item.entry.url != nil)
+        }
+        guard let item = smaller.min(by: { $0.entry.bytes < $1.entry.bytes }) else {
+            return ModelOffer(text: "\(why), and Jarvis has no smaller model to offer.", button: nil)
+        }
+        return ModelOffer(text: "\(why). \(item.entry.name) needs less.", button: Self.button(for: item))
+    }
+
+    private static func button(for item: ModelItem) -> String {
+        switch item.state {
+        case .installed: "Choose \(item.entry.name)"
+        case .downloading, .checking: "See the download"
+        case .notInstalled, .paused, .failed: "Get \(item.entry.name)"
+        }
+    }
+
+    /// Apple's model gave no reply. (Nil when no other model can run here.)
+    private func offerAfterApple(_ summary: String, _ settings: JarvisSettings) -> ModelOffer? {
         guard settings.modelBackend == .apple, engineProblem == nil, library.problem == nil,
               // (The core cuts a long reason off.)
               AppleModelProblem.allCases.contains(where: { summary.contains($0.words.prefix(60)) }) else { return nil }
@@ -262,7 +295,7 @@ public final class PhoneModels {
 
     /// The owner's choice changed: a model that is no longer it gives its memory back.
     public func settingsChanged(_ settings: JarvisSettings) {
-        runtime.chosen(settings.modelBackend == .onDevice ? settings.onDeviceModel : nil)
+        runtime.chosen(settings.modelFile)
     }
 
     // MARK: - The connection tile
@@ -331,4 +364,9 @@ public final class PhoneModels {
         }
         throw ModelUnavailable("Jarvis could not make its test prompt.")
     }
+}
+
+extension JarvisSettings {
+    /// The model file tasks run with; `nil` when they run on Apple's model or on a server.
+    public var modelFile: String? { modelBackend == .onDevice ? onDeviceModel : nil }
 }

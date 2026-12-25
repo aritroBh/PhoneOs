@@ -18,7 +18,7 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-12 | medium | The runner can be wrong about the app in front for seconds: ask what lies at the point of the tap | built, its simulator test has not run yet: asked directly before every touch, and at up to three points for the app launched last (`PointOwner`) |
 | IPH-13 | medium | The Live Activity stands still while Jarvis works: only a running clock and Stop, questions as notifications | fixed in `cbd5985` and `9c8016f` |
 | IPH-14 | medium | The microphone cannot be opened again behind another app: keep its engine running between two listens | open, wake word, voice |
-| IPH-15 | medium | The model turns ten times slower when memory is short: log page-ins and speed at every step | the engine counts them (`pageReads` in every reply, `17a4f26`); left: the app writes them down and offers a smaller model |
+| IPH-15 | medium | The model turns ten times slower when memory is short: log page-ins and speed at every step | fixed: the engine counts them (`17a4f26`), every step of a past task shows them and the phone test prints them (`b5e956e4`), and the result of a task that memory made slow says so and offers the smallest model (`234467cf`). Tried on the numbers of a real iPhone 17 Pro and of a Linux computer short of memory, not on our phone |
 | IPH-16 | note | A model of this size fails half of the tasks by tapping: native tools and learned routines come first | open, everyday tasks |
 | IPH-17 | low | Two documents disagree on whether llama.cpp takes over when Apple's model stops answering | fixed in 35262cd: nothing takes over |
 | IPH-18 | medium | Some apps show almost nothing to the element list: read the picture's text then | open, open |

@@ -7,7 +7,8 @@ import JarvisCore
 /// What Jarvis typed and what the owner answered in words are there as a length only: either can be
 /// a message, an address or a code. Controls are there by name ("Tap “Wi-Fi”"), so these lines say
 /// something of what was on the screen. They stay on the phone, for the last runs only
-/// (`RunLogStore`), and no picture is kept.
+/// (`RunLogStore`), and no picture is kept. Beside a step stands what the replies took that led to
+/// it, in numbers, when the model on this phone gave them.
 public struct RunLog: Sendable, Equatable {
     public struct Line: Codable, Sendable, Equatable {
         public enum Kind: String, Codable, Sendable { case step, question }
@@ -18,12 +19,15 @@ public struct RunLog: Sendable, Equatable {
         public var note: String?
         /// It did not work.
         public var failed: Bool
+        /// What the model's replies took that led to it.
+        public var cost: ModelCost?
 
-        public init(kind: Kind, text: String, note: String? = nil, failed: Bool = false) {
+        public init(kind: Kind, text: String, note: String? = nil, failed: Bool = false, cost: ModelCost? = nil) {
             self.kind = kind
             self.text = text
             self.note = note
             self.failed = failed
+            self.cost = cost
         }
     }
 
@@ -33,6 +37,8 @@ public struct RunLog: Sendable, Equatable {
         /// Worded at the end, when the apps' names are asked for.
         case approval(ConfirmRequest, answer: String?)
         case question(String, answer: String?)
+        /// A reply came, and took this. It belongs to what follows.
+        case cost(ModelCost)
     }
 
     private var entries: [Entry] = []
@@ -44,6 +50,7 @@ public struct RunLog: Sendable, Equatable {
 
     /// Takes in one event. `steps`: how many the run view lists after it (`LiveRun.steps`).
     public mutating func apply(_ event: RunEvent, steps listed: Int) {
+        if case .cost(let cost) = event { entries.append(.cost(cost)) }
         guard case .update(let update) = event else { return }
         switch update {
         case .confirmationPending(let request):
@@ -74,29 +81,47 @@ public struct RunLog: Sendable, Equatable {
         switch entries.last {
         case .approval(let request, _)?: entries[entries.count - 1] = .approval(request, answer: words)
         case .question(let text, _)?: entries[entries.count - 1] = .question(text, answer: words)
-        case .step?, nil: break
+        case .step?, .cost?, nil: break
         }
     }
 
     /// The lines, first to last. `steps`: the run's own, as its view shows them
     /// (`LiveRun.shownSteps`).
     public func lines(steps: [LiveRun.Step], appName: (String) -> String = { $0 }) -> [Line] {
-        entries.compactMap { entry in
+        var lines: [Line] = []
+        // Of the replies since the last line.
+        var cost: ModelCost?
+        func add(_ line: Line) {
+            var line = line
+            (line.cost, cost) = (cost, nil)
+            lines.append(line)
+        }
+        for entry in entries {
             switch entry {
+            case .cost(let more):
+                cost = cost.map { $0 + more } ?? more
             case .step(let index):
-                guard steps.indices.contains(index) else { return nil }
+                guard steps.indices.contains(index) else { continue }
                 let step = steps[index]
                 // Why it did not work is the core's sentence, and can quote the screen.
-                if case .failed = step.state { return Line(kind: .step, text: step.label, note: "Did not work", failed: true) }
-                return Line(kind: .step, text: step.label)
+                if case .failed = step.state {
+                    add(Line(kind: .step, text: step.label, note: "Did not work", failed: true))
+                } else {
+                    add(Line(kind: .step, text: step.label))
+                }
             case .approval(let request, let answer):
                 let wording = ConfirmationWording(request, appName: appName(request.app))
-                return Line(kind: .question, text: wording.inOneLine, note: answer ?? Self.noAnswer)
+                add(Line(kind: .question, text: wording.inOneLine, note: answer ?? Self.noAnswer))
             case .question(let text, let answer):
-                return Line(kind: .question, text: text, note: answer ?? Self.noAnswer)
+                add(Line(kind: .question, text: text, note: answer ?? Self.noAnswer))
             }
         }
+        // The last reply ends the task: no step follows it, and it took its time like any other.
+        if cost != nil { add(Line(kind: .step, text: Self.last)) }
+        return lines
     }
+
+    private static let last = "Last look at the screen"
 
     private static let noAnswer = "Not answered"
 
