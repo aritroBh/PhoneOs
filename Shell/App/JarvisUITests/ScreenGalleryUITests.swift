@@ -72,7 +72,8 @@ final class ScreenGallerySmallUITests: XCTestCase {
     @MainActor func testQuestions() { walk(GalleryScreens.questions) }
     @MainActor func testSkillsAndWorkflows() { walk(GalleryScreens.skills + GalleryScreens.workflows + GalleryScreens.workflowEditor) }
     @MainActor func testAppsAndControl() { walk(GalleryScreens.apps + GalleryScreens.control + GalleryScreens.connections) }
-    @MainActor func testRemoteAndActivity() { walk(GalleryScreens.controller + GalleryScreens.activityAndAway) }
+    @MainActor func testBackup() { walk(GalleryScreens.backup) }
+    @MainActor func testRemoteAndActivity() { walk(GalleryScreens.remote + GalleryScreens.controller + GalleryScreens.activityAndAway) }
 
     /// Here the sheet's text scrolls, and it is iOS 26: both can read it in another order.
     @MainActor

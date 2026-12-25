@@ -4,9 +4,9 @@ One reviewer attacked the gate on commit `bf535a1a`; the line numbers are of tha
 
 "The question is off" means that the owner has switched off the question before messages, calls or purchases ("How careful", `JarvisSettings.relaxedCategories`). Times of the tests: a look 0.6 s, a command 1 s, a reply of the model 2 s.
 
-**The proposed fixes were tried** together on a throwaway copy of the core (about 200 lines, not pushed). 42 of the 44 tests pass there; the other two are P42C-3, whose fix is in Swift, and the last form of P42C-6, which was not tried. Of the 358 pinned questions of the scripted tasks none is added; one gets a needless "This may already have happened" (a date picker, after a Return that showed nothing). Besides that nine existing tests change: two compare closing words (P42C-8), one expects that a text whose typing got no answer warns its Return too (P42C-4), one searches the reason of a failed workflow step (P42C-14), four of `jarvis-memory` use a page without the name from the request, and one pins how many replies a second run needs (both P42C-15).
+**The proposed fixes were tried** together on a throwaway copy of the core (about 250 lines, not pushed). 43 of the 45 tests pass there; the other two are P42C-3, whose fix is in Swift, and the last form of P42C-6, which was not tried. Of the 358 pinned questions of the scripted tasks none is added; one gets a needless "This may already have happened" (a date picker, after a Return that showed nothing). Besides that ten existing tests change: two compare closing words (P42C-8), one expects that a text whose typing got no answer warns its Return too (P42C-4), one searches the reason of a failed workflow step (P42C-14), four of `jarvis-memory` use a page without the name from the request and one pins how many replies a second run needs (P42C-15), one begins its message with an article (P42C-16).
 
-All findings still stand on the branch as of `e829c52f`.
+All findings still stand on the branch as of `0e6b435f`.
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
@@ -21,6 +21,7 @@ All findings still stand on the branch as of `e829c52f`.
 | P42C-9 | medium | An app the owner set to "Trusted" is trusted for everybody's voice and for paired devices too: "turn off Find My" by any voice, without a question | reported |
 | P42C-10 | medium | The sheet of Apple Pay falls under the rule that keeps Jarvis out of Wallet: with the settings Jarvis comes with, every such purchase ends as "Blocked" at the moment the owner is to pay | reported |
 | P42C-12 | medium | The same text to the same person, or the same call, a second time in one task is not asked, or asked without a word about the first, when the first one had an effect | reported |
+| P42C-16 | medium | After "Tell Mom I am late" was done once, "Tell Mom what Bob wrote", "… a joke", "… in ten minutes that I am leaving" are sent to her word for word, at once, without the model and, when that question is off, without a question | reported |
 | P42C-5 | low | The first Return in a field that does not show its text is asked as if it had been pressed before | reported |
 | P42C-6 | low | After the owner's no to a message, or after one that never left, a tap on "Back" is enough for "I told Mom and Bob" to end as a success | reported |
 | P42C-11 | low | A purchase sheet the owner closed counts as dealt with as soon as anything on the page below changed, "Payment cancelled" included; and a check "I'm not a robot" that the page ticks itself counts as the owner's doing | reported |
@@ -192,6 +193,18 @@ Whoever runs it again orders twice. The first and the last tell the owner to, an
 **Cost.** One question when somebody really wants the same thing twice in one task and has switched the question off ("order two" by pressing the button twice). Deletions are left out: "delete the first three" is the same press three times.
 
 **Tests.** `p42c_12_*`, and the random sessions below.
+
+## P42C-16. What the owner describes is sent as the text
+
+**Scenario.** "Tell Mom I am late" was done once, so the routine is `tell mom {1}`. Then "Tell Mom what Bob wrote". Jarvis types "what Bob wrote" and sends it: no model, no question when that one is off; on, the question shows the words. The same with all twelve that were tried: "where I am", "how late the train is", "something nice", "a joke", "about the party", "the code I just got", "my address", "to call me", "not to wait", "nothing", and "in ten minutes that I am leaving", which goes out now.
+
+**Trace.** The rest of FLOW-6. `value_holds` (`core/jarvis-memory/src/request.rs:751`), asked by `find_for` (`store.rs:170`), holds a routine back for days, times in figures, "when" and "if", numbers, apps and a second request. A description has none of these. `ARCHITECTURE.md` says of these word lists that "a word missing from them costs a model call or is caught by what the screen shows". Here it is neither: the text is made of the owner's own words, so the gate has nothing to ask (R1), and the chat is the right one.
+
+**Proposed fix.** For a request that writes to somebody (tell, text, write, send, reply): a value that begins like a description goes to the model, every time, as a second request does. That is a question word without a "?" at the end, "to", "not", "that", "about", "something", "nothing", an article or "my"; and "ten minutes" is a time like "10 minutes". Behind a colon or in quotes it is the text itself and is taken as it stands.
+
+**Cost.** "Tell Mom the train is late" needs the model each time, "Tell Mom: the train is late" does not. None of the 58 scripted tasks that are run twice needs one reply more; one test of `routines.rs` does ("Tell the restaurant a table inside at 8:15").
+
+**Tests.** `p42c_16_*`.
 
 ## P42C-5. The first Return is asked as a second one
 
