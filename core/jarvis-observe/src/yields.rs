@@ -2,7 +2,7 @@
 //! others float over ([`RawNode::page_end`]), for the tap rule (`jarvis_safety::tap_spot`).
 //!
 //! The rule takes a control, and labelled content listed later, for something drawn over
-//! what it overlaps. Six kinds of node iOS lists are not (review of 2026-12-24, OBS-1,
+//! what it overlaps. Five kinds of node iOS lists are not (review of 2026-12-24, OBS-1,
 //! OBS-2, OBS-4 and OBS-20; all seen in the captured trees of iOS 26.5 and 27.2):
 //!
 //! * the **region around a popover** that a tap closes it with (`PopoverDismissRegion`, as
@@ -17,8 +17,6 @@
 //! * the **title of a button** that is a text field: Safari's landscape bar draws the address
 //!   and each tab as a button filled by a field "Address". A tap there is one on the button,
 //!   and beside its title a tab has its "Close", the address its "Page Menu";
-//! * a **group around a page** that reaches up under the navigation bar (the photo picker's
-//!   `Other "Photos"` around its grid) lies under the bar, as the page in it does;
 //! * the **title of a navigation bar** takes no tap from the bar's buttons. Its large title
 //!   stays in the tree when the page has scrolled and the small one is drawn instead, and on
 //!   iOS 27 it reaches over the back button.
@@ -26,6 +24,17 @@
 //! Each gives way to the one thing it belongs to and covers everything else as before: what
 //! a popover hides stays covered by the region. An identifier alone proves nothing (an app
 //! sets any it likes, and HTML's `id` is one), so a region is also known by its place.
+//!
+//! **The page under a bar** ([`BarNode::page`], REAL-2). UIKit puts a navigation bar and the
+//! view of its page into one container and lists the bar first and that view right after it. So
+//! where a container starts with a bar, the first view drawn after it is the bar's page, when a
+//! page scrolls in it: the photo picker's group "Photos" around the grid, the monogram behind
+//! a contact's card and what scrolls there all lie under the bar. Anything else after the bar
+//! is drawn over it: a further view in the same container (one that dims the app), a cover or
+//! a sheet beside the container. And when something is drawn before the bar, that is what the
+//! bar lies over, and nothing after the bar is. An app that puts a view of its own between the
+//! two (a background) has its bar's buttons refused where a row scrolls under them: nothing
+//! tells that view from a page that is still empty, with a cover after it.
 //!
 //! **Pages** (OBS-6). What scrolls in a page lies under every control listed after the page:
 //! Spotlight's field over its results, a "Compose" button over a list, Safari's buttons over
@@ -35,14 +44,14 @@
 //! and nothing in a menu, a sheet or another modal container lies in one: those are drawn over
 //! what comes after them too.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use jarvis_proto::{BarNode, RawNode, Rect, Role, Screen, UiNode};
 use jarvis_safety::{is_modal, takes_taps, PAGE_MIN_BAR_HEIGHTS, PAGE_MIN_HEIGHT, PAGE_MIN_WIDTH};
 
 use crate::compact::{contains_rect, is_secure, round};
 use crate::indicator::indicator;
-use crate::layout::{addr, is_content_role, is_web, RawIndex, PLAIN_GROUP};
+use crate::layout::{addr, is_content_role, is_web, RawIndex};
 
 /// The identifier UIKit gives the region around a popover that a tap closes it with.
 const DISMISS_REGION_ID: &str = "PopoverDismissRegion";
@@ -244,11 +253,11 @@ impl<'a> Yields<'a> {
         Some(first)
     }
 
-    /// Last, with every drawn node: the titles of a navigation bar give way to the bar, and
-    /// the groups around a page to the one beside them.
-    pub fn under_bars(&self, nodes: &mut [RawNode], bars: &[BarNode]) {
+    /// Last, with every drawn node: the titles of a navigation bar give way to the bar, and each
+    /// bar knows the page it is drawn over.
+    pub fn under_bars(&self, nodes: &mut [RawNode], bars: &mut [BarNode]) {
         self.titles(nodes, bars);
-        self.groups(nodes, bars);
+        self.pages(nodes, bars);
     }
 
     /// The texts right inside a navigation bar (UIKit's titles; a view of the app's own is a
@@ -266,61 +275,47 @@ impl<'a> Yields<'a> {
         }
     }
 
-    /// The groups around a page. UIKit puts the bar and the page's view into one container,
-    /// and from there to the page lie only plain groups (`Other`). So a sheet, a popover or a
-    /// menu with a page of its own covers the bar as before, and so does a group of another
-    /// container. A bar at the bottom needs nothing: what lies under it is listed before it.
-    fn groups(&self, nodes: &mut [RawNode], bars: &[BarNode]) {
-        // The containers that hold a navigation bar directly, with the first one.
-        let mut held: HashMap<u32, u32> = HashMap::new();
-        let mut tallest = 0.0_f64;
-        for b in bars.iter().filter(|b| b.role == Role::NavigationBar) {
-            if let Some(container) = self.index.parent(b.node) {
-                held.entry(container).or_insert(b.node);
-                tallest = tallest.max(b.frame.height);
+    /// The page of each bar that the tree lists before its page ([`BarNode::page`], see the
+    /// module docs).
+    fn pages(&self, nodes: &[RawNode], bars: &mut [BarNode]) {
+        // What scrolls over (nearly) the whole width, by node, with its height.
+        let wide: Vec<(u32, f64)> = nodes
+            .iter()
+            .filter(|n| is_content_role(&n.role) || n.role == Role::TextView)
+            .filter(|n| n.frame.width >= PAGE_MIN_WIDTH * self.width)
+            .map(|n| (n.node, n.frame.height))
+            .collect();
+        // By the container they are in, the bars in it: their places in `bars`, by node.
+        let mut held: BTreeMap<u32, BTreeMap<u32, usize>> = BTreeMap::new();
+        for (at, bar) in bars.iter().enumerate() {
+            if let Some(container) = self.index.parent(bar.node) {
+                held.entry(container).or_default().insert(bar.node, at);
             }
         }
-        if held.is_empty() {
-            return;
-        }
-        let plain = |i: u32| {
-            nodes
-                .binary_search_by_key(&i, |n| n.node)
-                .ok()
-                .and_then(|k| nodes.get(k))
-                .is_some_and(|n| matches!(&n.role, Role::Other(name) if name == PLAIN_GROUP))
-        };
-        // The bar each group around a page lies under, `None` for those under no bar. Each
-        // group is looked at once.
-        let mut above: HashMap<u32, Option<u32>> = HashMap::new();
-        for page in nodes.iter().filter(|n| {
-            is_content_role(&n.role)
-                && n.frame.width >= PAGE_MIN_WIDTH * self.width
-                && n.frame.height >= PAGE_MIN_BAR_HEIGHTS * tallest
-        }) {
-            let mut groups = Vec::new();
-            let mut at = page.node;
-            let bar = loop {
-                let Some(up) = self.index.parent(at) else {
-                    break None;
-                };
-                if let Some(known) = above.get(&up) {
-                    break *known;
+        for (container, inside) in held {
+            // The bars before any other view of the container.
+            let mut first: Vec<usize> = Vec::new();
+            let mut view = container + 1;
+            while view < self.index.end(container) {
+                let end = self.index.end(view).max(view + 1);
+                // A view of no size can hold something that is drawn.
+                let next = nodes.get(nodes.partition_point(|n| n.node < view));
+                let drawn = next.is_some_and(|n| n.node < end);
+                if let Some(at) = inside.get(&view) {
+                    first.push(*at);
+                } else if drawn {
+                    let in_view = wide.iter().skip(wide.partition_point(|(n, _)| *n < view));
+                    let in_view = in_view.take_while(|(n, _)| *n < end);
+                    let tallest = in_view.map(|(_, height)| *height).fold(0.0, f64::max);
+                    for at in first {
+                        if let Some(bar) = bars.get_mut(at) {
+                            let page = tallest >= PAGE_MIN_BAR_HEIGHTS * bar.frame.height;
+                            bar.page = page.then_some(view);
+                        }
+                    }
+                    break;
                 }
-                if let Some(bar) = held.get(&up) {
-                    break Some(*bar);
-                }
-                groups.push(up);
-                if !plain(up) {
-                    break None;
-                }
-                at = up;
-            };
-            above.extend(groups.into_iter().map(|g| (g, bar)));
-        }
-        for n in nodes {
-            if n.yields_to.is_none() {
-                n.yields_to = above.get(&n.node).copied().flatten();
+                view = end;
             }
         }
     }

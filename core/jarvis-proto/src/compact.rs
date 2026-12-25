@@ -322,6 +322,12 @@ pub struct BarNode {
     pub role: Role,
     /// Its shown frame (clipped to the screen, as an element's frame is).
     pub frame: Rect,
+    /// The raw node of the page it is drawn over, when the tree lists that page after the bar
+    /// (REAL-2): UIKit lists a navigation bar first and then, right after it in the same
+    /// container, the view of its page. `jarvis-observe` says which view that is; `None` when
+    /// something else comes before the bar, or when nothing shows that there is a page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
 }
 
 /// A drawn raw node of the tree a compact screen was built from, for the tap-point rule

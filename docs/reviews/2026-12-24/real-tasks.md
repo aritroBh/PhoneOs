@@ -6,15 +6,15 @@ The screens these findings are about are in `core/jarvis-agent/tests/fixtures/io
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| REAL-1 | high | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
-| REAL-2 | high | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
+| REAL-1 | high | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | fixed in `1608b7da` |
+| REAL-2 | high | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | fixed in `c148a52a` |
 | REAL-3 | high | `clear` never works in Safari's address field: the edit menu that the tap opens or closes makes the field look like another one, and the run gives up after four tries | fixed in `ab74b42b` |
 | REAL-4 | medium | A task that names a web address is done by typing into Safari's address field instead of `open_url`: 5 to 9 more replies of the model, and two tasks that never got there | fixed in `b49ad51c`, not measured with a model yet |
 | REAL-5 | medium | After the owner's yes, a change that means nothing stops the step: a heading "A" that is now "a", a row that appeared above the right one | reported |
 | REAL-6 | medium | A right answer ends as "failed", when the last step was left out because the page had just arrived | reported |
 | REAL-7 | medium | The owner's no to a permission ends the run: Jarvis may not press "Don't Allow" afterwards either | reported |
 | REAL-8 | low | The model wants to press "go" on the keyboard and taps something else, three times in one task | fixed in `971c765b`, not measured with a model yet |
-| REAL-9 | low | Rows without meaning cost tokens and attention: "chevron" (disabled) after every row of Language & Region, two nameless disabled buttons on the home screen | reported |
+| REAL-9 | low | Rows without meaning cost tokens and attention: "chevron" (disabled) after every row of Language & Region, two nameless disabled buttons on the home screen | fixed in `6eee7898` |
 | REAL-10 | medium | The tests start on iOS's first-run questions (Calendar wants the contacts, the location, notifications; Reminders' welcome page), which no owner's phone shows any more: 5 of the 12 failures say nothing about Jarvis | fixed in `eefc5898`: every app is opened until it asks nothing any more, before the first task; a task that still finds an alert counts as not started; the owner says yes to reading and going on (`OwnersYes`); not yet seen on a Mac |
 | REAL-11 | medium | Once Jarvis has opened Safari from the Home Screen, every link of a page without fields is asked about as "Sends: Address …": Safari's own address bar counts as a filled field of the page's form. Who is asked at every link stops reading the questions | fixed in `73fec56b` |
 

@@ -12,6 +12,8 @@ public enum WorkflowLibraryError: Error, Equatable, Sendable, CustomStringConver
     /// Reading or writing the file failed, or writing is blocked because an unreadable file
     /// could not be set aside.
     case io(String)
+    /// It came from a backup file, and the owner has not looked at its words yet (`adopt`).
+    case notLookedAt
 
     public init(core error: any Error) {
         let message = CoreErrorMessage(error)
@@ -22,6 +24,7 @@ public enum WorkflowLibraryError: Error, Equatable, Sendable, CustomStringConver
         switch self {
         case .invalidWorkflow(let m), .core(let m): m
         case .io(let m): "workflows file: \(m)"
+        case .notLookedAt: "its words are from a file and were not looked at"
         }
     }
 
@@ -307,7 +310,7 @@ public final class WorkflowLibrary: Sendable {
 
     /// Creates (draft without id: an id from the name) or updates a workflow and saves the
     /// file. Invalid drafts throw `.invalidWorkflow` with the core's reason; nothing is
-    /// saved then.
+    /// saved then. As with a skill, what the owner saves from the form is theirs.
     @discardableResult
     public func save(_ draft: WorkflowDraft) throws -> Workflow {
         let nowMs = self.nowMs
@@ -328,9 +331,26 @@ public final class WorkflowLibrary: Sendable {
         }
     }
 
+    /// Turns a workflow on or off; one from a file as `SkillLibrary.setEnabled`.
     public func setEnabled(_ enabled: Bool, id: String) throws {
         let nowMs = self.nowMs
-        try mutate { store in try store.setEnabled(id: id, enabled: enabled, nowMs: nowMs) }
+        try mutate { store in
+            if enabled, try store.get(id: id)?.fromFile == true { throw WorkflowLibraryError.notLookedAt }
+            try store.setEnabled(id: id, enabled: enabled, nowMs: nowMs)
+        }
+    }
+
+    /// As `SkillLibrary.adopt`: the owner has looked at the steps.
+    public func adopt(id: String) throws {
+        let nowMs = self.nowMs
+        try mutate { store in
+            guard var workflow = try store.get(id: id) else {
+                throw WorkflowLibraryError.invalidWorkflow("no workflow with id \"\(id)\"")
+            }
+            workflow.fromFile = false
+            workflow.enabled = true
+            _ = try store.upsert(workflow: workflow, nowMs: nowMs)
+        }
     }
 
     /// Removes a workflow (or a damaged entry kept with that id). False when there was neither.

@@ -46,15 +46,6 @@ struct SecureRandomSource: RandomSource {
 
 struct UserNotificationWorkflowNotifier: WorkflowNotifier { func post(_ note: WorkflowNote, workflow: String) async throws {} }
 
-/// No page of iOS to come up: a phone without a passcode.
-typealias SystemOwnerCheck = PhoneWithoutPasscode
-
-struct PlaygroundOwnerCheck: OwnerCheckPort {
-    var refuses: Bool
-    var hasPasscode: Bool { refuses }
-    func isOwner(_ reason: String) async -> Bool { false }
-}
-
 struct UnlockNotifier: OwnerAttention {
     func awaitUnlock(reason: String, waitedMs: UInt64) async {}
     func unlockWaitEnded() async {}
@@ -185,18 +176,8 @@ enum InstallationReminders { static func plan(_ reminders: [Installation.Reminde
     static var count: Int { 0 }
 }
 
-// MARK: The owner's check
-
-final class SystemOwnerCheck: OwnerCheckPort {
-    var hasPasscode: Bool { false }
-    func isOwner(_ reason: String) async -> Bool { true }
-}
-
-struct PlaygroundOwnerCheck: OwnerCheckPort {
-    var refuses: Bool
-    var hasPasscode: Bool { refuses }
-    func isOwner(_ reason: String) async -> Bool { false }
-}
+/// VoiceOver.
+func announce(_ text: String) {}
 
 // MARK: The phone test
 
@@ -239,7 +220,8 @@ struct GalleryStates {
     var ownerRefuses = false
     var startsSoon = false
     var demoPictures = false
-    var ownerRefuses = false
+    var isPictured = false
+    var device: DeviceState?
 
     init(arguments: [String]) { regularTabs = arguments.contains("-jarvis-regular-tabs") }
 

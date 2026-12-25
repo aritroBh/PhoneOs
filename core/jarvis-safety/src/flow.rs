@@ -1074,7 +1074,7 @@ pub fn home_screen_mode(root: &UiNode) -> Option<HomeScreenMode> {
 /// closed: it is treated as widget content. A dropped node is replaced by a **stub**: the
 /// same frame and drawing flags, no label, value, identifier (audit C2: one naming a risky
 /// SF Symbol excepted), placeholder or children. The stub of a control stays a (disabled)
-/// button without a word, any other stub is role `Other` and not listed. Neither can be
+/// button without a word, any other stub is role `Other`. Neither is listed (REAL-9) nor can be
 /// tapped, but a control's stub still covers what lies under it, so an icon under a widget is
 /// refused as covered as before.
 /// There is no marker line: nothing from a widget, not even its name, reaches the prompt.

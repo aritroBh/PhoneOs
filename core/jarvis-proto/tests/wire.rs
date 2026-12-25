@@ -551,6 +551,7 @@ fn session_config_and_progress_round_trip() {
         known_apps: vec![AppInfo::new("com.apple.MobileSMS", "Messages")],
         agent_bundle_ids: vec!["com.example.jarvis".into()],
         drive_own_app: true,
+        front_app_by_chance: true,
         skill: None,
     };
     round_trip(&cfg);
@@ -718,6 +719,7 @@ fn session_config_skill_is_optional_and_omitted_when_absent() {
             args: [("contact".to_owned(), "Mom".to_owned())]
                 .into_iter()
                 .collect(),
+            from_file: true,
             not_owners_words: true,
         }),
         ..SessionConfig::default()
@@ -748,6 +750,12 @@ fn task_origin_voice_wire_and_old_json() {
     let remote: TaskSpec =
         serde_json::from_str(r#"{"id":"t","text":"x","origin":"remote"}"#).unwrap();
     assert_eq!(remote.origin, TaskOrigin::Remote);
+    let file = TaskSpec::new("t-f", "Write to Ana").from_origin(TaskOrigin::File);
+    assert_eq!(
+        serde_json::to_value(&file).unwrap()["origin"],
+        json!("file")
+    );
+    assert!(!file.origin.is_owner_words());
     assert!(TaskOrigin::Phone.is_owner_words());
     assert!(!TaskOrigin::Remote.is_owner_words());
     assert!(!TaskOrigin::Voice.is_owner_words());

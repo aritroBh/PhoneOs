@@ -69,15 +69,17 @@ fn page_and_bar(
 }
 
 /// H1: the bar's control wins only over page content scrolled under it: a page-sized
-/// scroller before the bar. A scroller after a bottom bar, a narrow one, a short one, or a
-/// plain container all contest; so does a modal container (a menu) in the same window.
+/// scroller before the bar or, since REAL-2, right after it (before, refused: the tree lists
+/// the page of a navigation bar there, and a page that fills the screen lies under every bar).
+/// A narrow one, a short one, or a plain container all contest; so does a modal container (a
+/// menu) in the same window.
 #[test]
 fn a_bottom_bar_wins_only_over_page_content_scrolled_under_it() {
     let full = IPHONE_SIZE.to_rect();
     let cases = [
         (Role::ScrollView, full, false, true),
         (Role::CollectionView, full, false, true),
-        (Role::ScrollView, full, true, false),
+        (Role::ScrollView, full, true, true),
         (Role::ScrollView, rect(0.0, 0.0, 240.0, 852.0), false, false),
         (
             Role::ScrollView,
@@ -104,6 +106,43 @@ fn a_bottom_bar_wins_only_over_page_content_scrolled_under_it() {
                 );
             }
         }
+    }
+}
+
+/// REAL-2: a scroller after a bar is the page under it only when it comes right after the bar
+/// and no page comes before. A cover with a list, drawn over a page and its bar, keeps the
+/// points of the bar it covers, whatever kind of bar that is (until then the cover's rows gave
+/// way to a navigation bar: the known gap of the ninth review).
+#[test]
+fn a_scroller_that_is_not_the_bars_page_covers_the_bar() {
+    let size = IPHONE_SIZE.to_rect();
+    let scroller = |rows: Vec<UiNode>| UiNode::new(Role::ScrollView, size).with_children(rows);
+    let bars = [
+        (Role::NavigationBar, rect(0.0, 59.0, 393.0, 44.0)),
+        (Role::TabBar, rect(0.0, 769.0, 393.0, 83.0)),
+        (Role::Toolbar, rect(0.0, 769.0, 393.0, 83.0)),
+    ];
+    for (role, f) in bars {
+        let bar = UiNode::new(role.clone(), f).with_children(vec![node(
+            Role::Button,
+            "Compose",
+            rect(330.0, f.y, 44.0, 44.0),
+        )]);
+        let page = || scroller(vec![node(Role::Button, "A row of the page", f)]);
+        let cover = || scroller(vec![node(Role::Button, "A row of the cover", f)]);
+        let small = || node(Role::StaticText, "3 of 9", rect(170.0, 400.0, 60.0, 20.0));
+        let got = |kids: Vec<UiNode>| {
+            let s = app(vec![UiNode::new(Role::Window, size).with_children(kids)]);
+            let view = compact_view(&s);
+            let compose = find(&view, "Compose");
+            let spot = tap_spot(compose, &view.screen, Some(&tree(&view)), None);
+            spot.map(|p| assert_eq!(p, compose.frame.center())).is_ok()
+        };
+        assert!(got(vec![page(), bar.clone()]), "{role:?}");
+        assert!(got(vec![bar.clone(), page()]), "{role:?}");
+        assert!(!got(vec![page(), bar.clone(), cover()]), "{role:?}");
+        assert!(!got(vec![bar.clone(), page(), cover()]), "{role:?}");
+        assert!(!got(vec![bar, small(), cover()]), "{role:?}");
     }
 }
 
