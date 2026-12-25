@@ -246,6 +246,11 @@ pub enum RunnerFailure {
     /// and learns no routine from it; it reads the next screen before anything else and never
     /// sends the command again by itself.
     Unanswered,
+    /// A notification lies over the app and did not go away while the runner waited for it (its
+    /// app shows them until they are swiped away: "Persistent" in iOS's settings). Nothing was
+    /// carried out, and no gesture will be until the owner has swiped it away. A failed step:
+    /// looking again changes nothing.
+    BannerStays,
     /// Any other typed reason (also what unknown reasons from newer shells read as).
     #[serde(other)]
     Other,
@@ -319,6 +324,12 @@ impl RunnerResult {
     /// Whether this is a refusal because another app is in front.
     pub fn is_stale(&self) -> bool {
         !self.ok && self.failure == Some(RunnerFailure::Stale)
+    }
+
+    /// Whether this is a refusal because a notification stays over the app; nothing was carried
+    /// out ([`RunnerFailure::BannerStays`]).
+    pub fn is_banner_in_the_way(&self) -> bool {
+        !self.ok && self.failure == Some(RunnerFailure::BannerStays)
     }
 
     /// No answer came, `why`: what the command did is unknown

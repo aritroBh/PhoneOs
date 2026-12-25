@@ -134,6 +134,7 @@ public actor RunnerHost {
     private let startedMs: UInt64?
     private let processorSeconds: @Sendable () -> Double
     private let processorLimit: @Sendable () -> (percent: Int, seconds: Int)?
+    private let freeMemory: @Sendable () -> UInt64?
     private let sleep: @Sendable (Duration) async -> Void
     private let onState: @Sendable (State) -> Void
     private let onEvent: @Sendable (RunnerServer.Event) -> Void
@@ -153,7 +154,7 @@ public actor RunnerHost {
     /// when it does not answer, every start of the runner starts Jarvis again. `permission`: the
     /// one `runner` reports to. `onState`: every change, in order. `onEvent`: the server's events
     /// (kinds only, never a key or a tree). `startedMs`: when the runner's process was started;
-    /// with `processorSeconds` and `processorLimit` it goes into `RunnerFacts`.
+    /// with `processorSeconds`, `processorLimit` and `freeMemory` it goes into `RunnerFacts`.
     public init(
         ids: JarvisBundleIds?,
         runningAs: String,
@@ -169,6 +170,7 @@ public actor RunnerHost {
         startedMs: UInt64? = nil,
         processorSeconds: @escaping @Sendable () -> Double = ProcessorTime.used,
         processorLimit: @escaping @Sendable () -> (percent: Int, seconds: Int)? = ProcessorTime.limit,
+        freeMemory: @escaping @Sendable () -> UInt64? = ProcessorTime.freeMemory,
         sleep: (@Sendable (Duration) async -> Void)? = nil
     ) {
         self.ids = ids
@@ -185,6 +187,7 @@ public actor RunnerHost {
         self.startedMs = startedMs
         self.processorSeconds = processorSeconds
         self.processorLimit = processorLimit
+        self.freeMemory = freeMemory
         self.sleep = sleep ?? { try? await Task.sleep(for: $0) }
     }
 
@@ -202,7 +205,7 @@ public actor RunnerHost {
         // From an earlier start. Jarvis has it too, unless it lost it since.
         let kept = keys?.runnerKeys()?.lasting
         let facts = RunnerFactsBook(RunnerFacts(startedMs: startedMs, begunMs: clock()), processorSeconds: processorSeconds,
-                                     processorLimit: processorLimit)
+                                     processorLimit: processorLimit, freeMemory: freeMemory)
         let server = RunnerServer(runner: runner, key: kept, random: random, onNewKey: { keys?.keep($0) }, onEvent: onEvent, clock: clock, facts: { facts.now })
         self.facts = facts
         self.server = server

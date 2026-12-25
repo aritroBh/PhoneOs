@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // iOS suspends an app seconds after another one comes to the front, and driving another app is
 // what Jarvis does. An app that plays sound is not suspended, so Jarvis plays silence, for as
@@ -120,7 +121,7 @@ public final class KeepAlive {
     private var retryAtMs: UInt64 = 0
     private var working = false
     private var workAgain = false
-    private var loop: Task<Void, Never>?
+    private var timer: StrictTimer?
     private var reader: Task<Void, Never>?
     /// The seconds iOS granted, and when they were asked for.
     private var granted: (id: Int, atMs: UInt64)?
@@ -153,7 +154,7 @@ public final class KeepAlive {
     }
 
     deinit {
-        loop?.cancel()
+        timer?.cancel()
         reader?.cancel()
     }
 
@@ -286,20 +287,30 @@ public final class KeepAlive {
     }
 
     private func startBeating() {
-        guard beats, loop == nil else { return }
-        let every = watch.beat
-        loop = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: every)
-                guard let self, !Task.isCancelled else { return }
-                self.beat()
-                // Nothing needs it and the session is given back: no timer until next time.
-                if !self.isNeeded, !self.working, self.state == .off {
-                    self.loop = nil
-                    return
-                }
+        guard beats, timer == nil else { return }
+        let onItsWay = Mutex(false)
+        timer = StrictTimer("jarvis.keep-awake", every: watch.beat) { [weak self, watch] in
+            // Here and not only in `beat`: a main thread that is busy for long is no suspension.
+            watch.check()
+            let isFirst = onItsWay.withLock { onItsWay in
+                defer { onItsWay = true }
+                return !onItsWay
+            }
+            guard isFirst else { return }
+            Task { @MainActor in
+                onItsWay.withLock { $0 = false }
+                self?.timerBeat()
             }
         }
+    }
+
+    private func timerBeat() {
+        guard timer != nil else { return }
+        beat()
+        // Nothing needs it and the session is given back: no timer until next time.
+        guard !isNeeded, !working, state == .off else { return }
+        timer?.cancel()
+        timer = nil
     }
 
     // MARK: - The granted seconds

@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 import UIKit
 // The Live Activity's extension compiles this file too. It does not link JarvisKit; there the
@@ -171,10 +172,13 @@ func withMotion(_ animation: Animation, _ change: () -> Void) {
     if UIAccessibility.isReduceMotionEnabled { change() } else { withAnimation(animation, change) }
 }
 
-/// Has VoiceOver read `text` when something changed that it would not read by itself.
+/// Has VoiceOver read `text` when something changed that it would not read by itself. To its end:
+/// often a button goes at the same moment, and VoiceOver would read where it lands instead.
 @MainActor
 func announce(_ text: String) {
-    UIAccessibility.post(notification: .announcement, argument: text)
+    var words = AttributedString(text)
+    words.accessibilitySpeechAnnouncementPriority = .high
+    AccessibilityNotification.Announcement(words).post()
 }
 
 extension Color {

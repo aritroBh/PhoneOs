@@ -312,6 +312,8 @@ private struct PhoneScreen: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Live view")
         .accessibilityValue(scene?.accessibilityValue ?? "")
+        // VoiceOver looks at the value now and then while it stands here.
+        .accessibilityAddTraits(.updatesFrequently)
         .accessibilityIdentifier(identifierPrefix)
     }
 

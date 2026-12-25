@@ -209,7 +209,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P1 | Benchmark budgets | pass (`17b0ed9`, `core` run 51679737916) |
 | P2 | Time to the first step, and per step, with a real model; what the core adds is not noticeable | running: engine times being measured on Arm machines (run 51673929824) |
 | P3 | Launch time and scrolling in the app with a full history | running: fewer redraws and a quicker start, measured on Linux with stand-ins (`aa7efb3`, `d6fe62d`); the speed tests have not run on a Mac (`73b5ba9`) |
-| P4 | Processor seconds per finished task: LiteRT-LM against llama.cpp, same model, same prompts, on Arm machines with the phone's instructions | running: processor seconds per passed task (run 51673929824, `27b7b5d`): Qwen3.5 4B: LiteRT-LM 65 to 66, llama.cpp 100 to 114; Gemma 4 E4B: 82 to 91 against 129 to 222; E2B: 218 to 237 against 130 to 181 |
+| P4 | Processor seconds per finished task: LiteRT-LM against llama.cpp, same model, same prompts, on Arm machines with the phone's instructions | pass: measured and decided. LiteRT-LM needs 1.4 times less per finished task (Gemma 4 E4B 57 against 80 seconds, Qwen3.5 4B 70 against 113), the bar was 2; llama.cpp stays. When to look again: `docs/ENGINE-CHOICE.md` |
 | P5 | New prompt tokens per step on real screens, before and after | running: about 220 to 240 new prompt tokens per call now (same run); no figure from before |
 
 ## On the owner's iPhone
