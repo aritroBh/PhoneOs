@@ -324,11 +324,15 @@ extension BackupSettings {
     /// the owner set says so (else the rule for all apps does). When the core cannot say, an
     /// app counts as denied: every level of the file then waits for a switch of its own.
     private static func counting(_ ids: [String], under settings: JarvisSettings) -> [(level: TrustLevelOption, byRule: Bool)] {
-        guard !ids.isEmpty, var policy = try? defaultPolicy() else { return ids.map { _ in (.denied, true) } }
+        levels(of: ids, under: settings) ?? ids.map { _ in (.denied, true) }
+    }
+
+    /// The same, `nil` when the core cannot say.
+    fileprivate static func levels(of ids: [String], under settings: JarvisSettings) -> [(level: TrustLevelOption, byRule: Bool)]? {
+        guard !ids.isEmpty else { return [] }
+        guard var policy = try? defaultPolicy() else { return nil }
         settings.apply(to: &policy)
-        guard let levels = try? backupAppLevels(policy: policy, apps: ids), levels.count == ids.count else {
-            return ids.map { _ in (.denied, true) }
-        }
+        guard let levels = try? backupAppLevels(policy: policy, apps: ids), levels.count == ids.count else { return nil }
         return levels.map { counts in
             (TrustLevelOption.allCases.first { $0.core == counts.level } ?? .denied, counts.byRule)
         }
@@ -349,6 +353,53 @@ extension BackupSettings {
         let hasName = !name.isEmpty && AppTrust.key(name) != trust.key
         if trust.level == .denied, hasName, known == nil || !taken { return name }
         return known ?? (name.isEmpty || taken ? id : name)
+    }
+}
+
+extension SettingsChange {
+    /// What gets looser when the owner's settings go from `old` to `new`: the names of the
+    /// settings, as in a restore (`id`), none when nothing does. The owner can also take back or
+    /// change what a file only adds (a level for an app, a listed Shortcut) and say where the
+    /// text of the screens goes, which no file does.
+    static func loosened(from old: JarvisSettings, to new: JarvisSettings) -> Set<String> {
+        var simple = BackupSettings(new)
+        (simple.appTrust, simple.connections) = (nil, nil)
+        var names = Set(simple.changes(on: old).filter(\.loosens).map(\.id))
+
+        if new.appTrust != old.appTrust {
+            let apps = BackupSettings.levels(old.appTrust + new.appTrust).map(\.bundleIdPrefix)
+            // An id stands for the apps below it too, and the core reads one without a dot as a
+            // name: both are looked up.
+            let all = apps + apps.map { "\($0).0" }
+            if let before = BackupSettings.levels(of: all, under: old), let after = BackupSettings.levels(of: all, under: new) {
+                for (app, levels) in zip(apps + apps, zip(before, after)) where levels.1.level.freedom > levels.0.level.freedom {
+                    names.insert("app_trust.\(app)")
+                }
+            } else {
+                names.insert("app_trust")
+            }
+            // The core also keeps Jarvis out of whatever is called like a denied app.
+            let denied = { (all: [AppTrust]) in Set(all.filter { $0.level == .denied }.map { $0.name.lowercased() }) }
+            if !denied(old.appTrust).isSubset(of: denied(new.appTrust)) { names.insert("app_trust") }
+        }
+        for shortcut in new.connections.shortcuts {
+            // Asking every time and getting no text are the careful sides.
+            if let was = old.connections.shortcuts.first(where: { $0.id == shortcut.id }) {
+                var careful = was
+                careful.asksEveryTime = was.asksEveryTime || shortcut.asksEveryTime
+                careful.takesText = was.takesText && shortcut.takesText
+                if shortcut == careful { continue }
+            }
+            names.insert("shortcut.\(shortcut.id.uuidString)")
+        }
+        // Whoever answers there reads every screen, and at the runner's address also taps.
+        if new.modelBackend == .openAICompatible, old.modelBackend != .openAICompatible || old.modelBaseURL != new.modelBaseURL {
+            names.insert("model_base_url")
+        }
+        if new.runnerKind == .textRunner, old.runnerKind != .textRunner || old.runnerBaseURL != new.runnerBaseURL {
+            names.insert("runner_base_url")
+        }
+        return names
     }
 }
 

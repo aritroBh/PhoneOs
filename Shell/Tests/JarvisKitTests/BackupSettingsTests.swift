@@ -140,6 +140,58 @@ struct BackupSettingsTests {
         return out
     }
 
+    /// What Jarvis may do under `after` and not under `before`, as the core reads them.
+    private func freer(_ before: JarvisSettings, _ after: JarvisSettings) throws -> [String] {
+        var was = try defaultPolicy(), now = try defaultPolicy()
+        before.apply(to: &was)
+        after.apply(to: &now)
+        var out: [String] = []
+        let apps = ["com.bank", "com.bank.app", "com.bank.app.pro.x", "com.bank.other", "com.mail", "com.mail.app", "com.other", "org.other"]
+        func freedom(_ policy: Policy) throws -> [Int] {
+            try backupAppLevels(policy: policy, apps: apps).map { [.denied, .stepByStep, .guarded, .trusted].firstIndex(of: $0.level)! }
+        }
+        for (app, levels) in zip(apps, zip(try freedom(was), try freedom(now))) where levels.1 > levels.0 { out.append("\(app): \(levels.0) to \(levels.1)") }
+        func denied(_ policy: Policy) -> Set<String> { Set(policy.appRules.filter { $0.level == .denied }.compactMap(\.name)) }
+        out += denied(was).subtracting(denied(now)).map { "no longer denied by name: \($0)" }
+        if was.mode != now.mode, now.mode != .stepByStep { out.append("mode") }
+        out += Set(was.confirm).subtracting(now.confirm).map { "does not ask: \($0)" }
+        out += Set(was.denyCategories).subtracting(now.denyCategories).map { "no longer never: \($0)" }
+        if was.firstUseApproval, !now.firstUseApproval { out.append("first use") }
+        if now.maxSteps > was.maxSteps || now.maxDurationMs > was.maxDurationMs || now.maxLockedWaitMs > was.maxLockedWaitMs { out.append("limits") }
+        for at in [\JarvisSettings.liveViewScreenshots, \.voiceWakeWord, \.voiceListenInBackground, \.liveActivity, \.liveActivityAppName]
+        where after[keyPath: at] && !before[keyPath: at] { out.append("a switch") }
+        if after.voiceSpeakAnswers != before.voiceSpeakAnswers, after.voiceSpeakAnswers != .never { out.append("reads aloud") }
+        return out
+    }
+
+    /// One touch: `other`'s value for one thing.
+    private func touched(_ settings: JarvisSettings, like other: JarvisSettings, _ n: inout SeededNumbers) -> JarvisSettings {
+        var new = settings
+        let category = RiskCategoryOption.allCases.randomElement(using: &n)!
+        let touches: [() -> Void] = [
+            { new.policyMode = other.policyMode }, { new.firstUseApproval = other.firstUseApproval },
+            { new.setAsksBefore(category, other.asksBefore(category)) }, { new.relaxedCategories = other.relaxedCategories },
+            { new.denyCategories = other.denyCategories }, { new.denyCategories.removeAll { $0 == category } },
+            { new.maxSteps = other.maxSteps }, { new.maxMinutes = other.maxMinutes }, { new.maxLockedWaitMinutes = other.maxLockedWaitMinutes },
+            { new.appTrust = other.appTrust }, { new.appTrust = Array(new.appTrust.dropFirst()) }, { new.appTrust += other.appTrust.prefix(1) },
+            { if !new.appTrust.isEmpty { new.appTrust[0].level = other.appTrust.first?.level ?? .guarded } }, { new.appTrust.reverse() },
+            { new.liveViewScreenshots = other.liveViewScreenshots }, { new.voiceWakeWord = other.voiceWakeWord },
+            { new.voiceListenInBackground = other.voiceListenInBackground }, { new.voiceSpeakAnswers = other.voiceSpeakAnswers },
+            { new.liveActivity = other.liveActivity }, { new.liveActivityAppName = other.liveActivityAppName },
+        ]
+        touches.randomElement(using: &n)!()
+        return new
+    }
+
+    @Test("whatever the owner changes: what lets Jarvis do more, as the core reads it, is found looser", arguments: 1...1_000)
+    func looser(seed: UInt64) throws {
+        var n = SeededNumbers(seed)
+        let before = random(&n), after = touched(before, like: random(&n), &n)
+        let (freer, looser) = (try freer(before, after), SettingsChange.loosened(from: before, to: after))
+        #expect(freer.isEmpty || !looser.isEmpty, "\(freer)\nfrom \(before.appTrust)\nto \(after.appTrust)")
+        #expect(SettingsChange.loosened(from: before, to: before).isEmpty)
+    }
+
     @Test("whatever a file holds: what changes without a switch of its own never lets Jarvis do more, as the core reads it", arguments: 1...1_000)
     func neverMore(seed: UInt64) throws {
         var n = SeededNumbers(seed)
@@ -148,26 +200,7 @@ struct BackupSettingsTests {
         var after = before
         let changes = part.changes(on: before)
         for change in changes where BackupChoice().takes(change) { change.apply(to: &after) }
-
-        var was = try defaultPolicy(), now = try defaultPolicy()
-        before.apply(to: &was)
-        after.apply(to: &now)
-        let apps = ["com.bank", "com.bank.app", "com.bank.app.pro.x", "com.bank.other", "com.mail", "com.mail.app", "com.other", "org.other"]
-        func freedom(_ policy: Policy) throws -> [Int] {
-            try backupAppLevels(policy: policy, apps: apps).map { [.denied, .stepByStep, .guarded, .trusted].firstIndex(of: $0.level)! }
-        }
-        let (levelsWere, levelsAre) = (try freedom(was), try freedom(now))
-        #expect(zip(levelsAre, levelsWere).allSatisfy { $0 <= $1 }, "\(apps)\nwere \(levelsWere)\nare \(levelsAre)\n\(changes)")
-        func denied(_ policy: Policy) -> Set<String> { Set(policy.appRules.filter { $0.level == .denied }.compactMap(\.name)) }
-        #expect(denied(was).isSubset(of: denied(now)))
-        #expect(was.mode == now.mode || now.mode == .stepByStep)
-        #expect(Set(was.confirm).isSubset(of: Set(now.confirm)) && Set(was.denyCategories).isSubset(of: Set(now.denyCategories)))
-        #expect(now.firstUseApproval || !was.firstUseApproval)
-        #expect(now.maxSteps <= was.maxSteps && now.maxDurationMs <= was.maxDurationMs && now.maxLockedWaitMs <= was.maxLockedWaitMs)
-        for at in [\JarvisSettings.liveViewScreenshots, \.voiceWakeWord, \.voiceListenInBackground, \.liveActivity, \.liveActivityAppName] {
-            #expect(!after[keyPath: at] || before[keyPath: at])
-        }
-        #expect(after.voiceSpeakAnswers == before.voiceSpeakAnswers || after.voiceSpeakAnswers == .never)
+        #expect(try freer(before, after) == [], "\(changes)")
         #expect(after.connections == before.connections)
 
         // With every switch on, the phone does in the file's apps what the old one did there.

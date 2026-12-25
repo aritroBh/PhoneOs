@@ -74,6 +74,7 @@ struct AskView: View {
                         .accessibilityIdentifier("ask.setupError")
                         .id(Self.errorPlace)
                     }
+                    DeviceNewsCard()
                     StorageCard()
                     AutoLockReminder()
                     SetupCard().id(SetupCard.place)
