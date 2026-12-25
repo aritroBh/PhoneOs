@@ -4,12 +4,13 @@ One reviewer attacked the gate on commit `bf535a1a`; the line numbers are of tha
 
 "The question is off" means that the owner has switched off the question before messages, calls or purchases ("How careful", `JarvisSettings.relaxedCategories`). Times of the tests: a look 0.6 s, a command 1 s, a reply of the model 2 s.
 
-**The proposed fixes were tried** together on a throwaway copy of the core (about 190 lines, not pushed). 39 of the 41 tests pass there; the other two are P42C-3, whose fix is in Swift, and the last form of P42C-6, which was not tried. Of the 358 pinned questions of the scripted tasks none is added; one gets a needless "This may already have happened" (a date picker, after a Return that showed nothing). Besides that four existing tests change: two compare closing words (P42C-8), one expects that a text whose typing got no answer warns its Return too (P42C-4), one searches the reason of a failed workflow step (P42C-14).
+**The proposed fixes were tried** together on a throwaway copy of the core (about 250 lines, not pushed). 43 of the 45 tests pass there; the other two are P42C-3, whose fix is in Swift, and the last form of P42C-6, which was not tried. Of the 358 pinned questions of the scripted tasks none is added; one gets a needless "This may already have happened" (a date picker, after a Return that showed nothing). Besides that ten existing tests change: two compare closing words (P42C-8), one expects that a text whose typing got no answer warns its Return too (P42C-4), one searches the reason of a failed workflow step (P42C-14), four of `jarvis-memory` use a page without the name from the request and one pins how many replies a second run needs (P42C-15), one begins its message with an article (P42C-16).
 
-All findings still stand on the branch as of `b00ef3a7`.
+All findings still stand on the branch as of `0e6b435f`.
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
+| P42C-15 | high | One run in which the model wrote to the wrong person teaches a routine that does it again: "Tell Mom: …", asked for while Bob's chat is open, goes to Bob from then on, whatever the text, without the model and, when that question is off, without any question; the same for a call, sharing the location, blocking | reported |
 | P42C-13 | high | A run that sent its text twice is learned like any other: from then on every "Tell Mom: …", whatever the text, goes out twice, without the model and, when that question is off, without any question | reported |
 | P42C-1 | medium | A message sent with Return that shows no effect at once is forgotten: Jarvis says that nothing was sent, tells the model to tap Send, and the same message goes out a second time, without a question when that question is off, else with a question that does not mention the first | reported |
 | P42C-2 | medium | When the runner does not answer and anything else on the page changes (somebody writes, a clock), a sent message counts as "seems done" and is forgotten: sending it again is not asked, or asked without a word about the first | reported |
@@ -20,10 +21,30 @@ All findings still stand on the branch as of `b00ef3a7`.
 | P42C-9 | medium | An app the owner set to "Trusted" is trusted for everybody's voice and for paired devices too: "turn off Find My" by any voice, without a question | reported |
 | P42C-10 | medium | The sheet of Apple Pay falls under the rule that keeps Jarvis out of Wallet: with the settings Jarvis comes with, every such purchase ends as "Blocked" at the moment the owner is to pay | reported |
 | P42C-12 | medium | The same text to the same person, or the same call, a second time in one task is not asked, or asked without a word about the first, when the first one had an effect | reported |
+| P42C-16 | medium | After "Tell Mom I am late" was done once, "Tell Mom what Bob wrote", "… a joke", "… in ten minutes that I am leaving" are sent to her word for word, at once, without the model and, when that question is off, without a question | reported |
 | P42C-5 | low | The first Return in a field that does not show its text is asked as if it had been pressed before | reported |
 | P42C-6 | low | After the owner's no to a message, or after one that never left, a tap on "Back" is enough for "I told Mom and Bob" to end as a success | reported |
 | P42C-11 | low | A purchase sheet the owner closed counts as dealt with as soon as anything on the page below changed, "Payment cancelled" included; and a check "I'm not a robot" that the page ticks itself counts as the owner's doing | reported |
 | P42C-14 | low | "Only if the result mentions …" in a workflow is also met by a step that failed, even by the claim that Jarvis did not believe | reported |
+
+## P42C-15. A mistake is learned: "Tell Mom" goes to Bob
+
+**Scenario.** Messages was left in Bob's chat. "Tell Mom: On my way." The model writes into the open chat, sends, and says done. That is the mistake small models make most here; `docs/QA.md` (E3) counts 19 results of that kind (wrong person, second order) in five runs of 49 tasks. The run ended well as far as Jarvis knows, so it is learned. Later, again in Bob's chat: "Tell Mom: The train is late."
+
+| First run | "Tell Mom: The train is late" | Model calls | Questions (off / on) |
+|---|---|---|---|
+| wrote to Bob | goes to Bob | 0 | 0 / 1 |
+| wrote to Bob, saw it, wrote to Mom | goes to Bob and to Mom | 0 | 0 / 2 |
+
+A better model, or a better prompt, no longer helps: it is not asked. With the question on, the only sign is `screen "Bob"` in it. The same was learned on Bob's page for "Call Mom", "Send Mom my location" and "Block Mom".
+
+**Trace.** The recorder has the check: `asked_for_is_shown` (`core/jarvis-memory/src/recorder.rs:1012`), whether every word of the request that says something was seen on the way. "Mom" stands on no page of that run. But it is asked only for a purchase, a payment and a deletion (recorder.rs:777–783; `ARCHITECTURE.md`, *What a run teaches*, says so): "Pay Mom" and "Delete Mom's contact" on Bob's page are not learned (`held_a_payment_or_deletion_on_the_wrong_page_is_not_learned`), a message and a call are.
+
+**Proposed fix.** Ask `asked_for_is_shown` for every category that reaches somebody or cannot be taken back: messages, posts, calls and changes of an account as well. The routine then ends before that step (`HandBack`), and the model does it on the page as it is. A routine learned before keeps its mistake: drop those with such a step whose page does not show the name in the request, or drop the old ones once.
+
+**Cost.** The 58 scripted tasks that are run a second time need 124 replies of the model instead of 123. Four tests of `jarvis-memory` use a page without the name from the request and need one that shows it. Who is "Mom" in the request and "Mother" in the chat gets no routine for the sending itself: the way there is replayed, the model does the rest.
+
+**Tests.** `p42c_15_*`.
 
 ## P42C-13. A message sent twice by mistake is sent twice from then on
 
@@ -173,6 +194,18 @@ Whoever runs it again orders twice. The first and the last tell the owner to, an
 
 **Tests.** `p42c_12_*`, and the random sessions below.
 
+## P42C-16. What the owner describes is sent as the text
+
+**Scenario.** "Tell Mom I am late" was done once, so the routine is `tell mom {1}`. Then "Tell Mom what Bob wrote". Jarvis types "what Bob wrote" and sends it: no model, no question when that one is off; on, the question shows the words. The same with all twelve that were tried: "where I am", "how late the train is", "something nice", "a joke", "about the party", "the code I just got", "my address", "to call me", "not to wait", "nothing", and "in ten minutes that I am leaving", which goes out now.
+
+**Trace.** The rest of FLOW-6. `value_holds` (`core/jarvis-memory/src/request.rs:751`), asked by `find_for` (`store.rs:170`), holds a routine back for days, times in figures, "when" and "if", numbers, apps and a second request. A description has none of these. `ARCHITECTURE.md` says of these word lists that "a word missing from them costs a model call or is caught by what the screen shows". Here it is neither: the text is made of the owner's own words, so the gate has nothing to ask (R1), and the chat is the right one.
+
+**Proposed fix.** For a request that writes to somebody (tell, text, write, send, reply): a value that begins like a description goes to the model, every time, as a second request does. That is a question word without a "?" at the end, "to", "not", "that", "about", "something", "nothing", an article or "my"; and "ten minutes" is a time like "10 minutes". Behind a colon or in quotes it is the text itself and is taken as it stands.
+
+**Cost.** "Tell Mom the train is late" needs the model each time, "Tell Mom: the train is late" does not. None of the 58 scripted tasks that are run twice needs one reply more; one test of `routines.rs` does ("Tell the restaurant a table inside at 8:15").
+
+**Tests.** `p42c_16_*`.
+
 ## P42C-5. The first Return is asked as a second one
 
 **Scenario.** A search field that does not report its text (cross-platform apps draw such fields). "Search the shop for milk": the text is typed, and before Return is pressed for the first time the owner is asked `Press Return in "Search" in Shop, which sends the field's whole content (empty). Typed: "milk"`.
@@ -237,7 +270,7 @@ Before the fix of P42C-12 was added, 299 of the first and 242 of the second kind
 
 ## What was stopped
 
-Twenty-one kinds of attack got nowhere. Run as tests (`held_*`; the number of cases in brackets):
+Twenty-two kinds of attack got nowhere. Run as tests (`held_*`; the number of cases in brackets):
 
 - Send pressed twice while the server is slow: asked, with the warning. No answer and then the lock: asked, with the warning.
 - A yes and then something else on the page: another price, another name on the button, another seller, two buttons that change places, another app with the same page, a call, a lock; while the first or the second question is open (21). Asked again every time, never pressed for the old yes.
@@ -245,7 +278,7 @@ Twenty-one kinds of attack got nowhere. Run as tests (`held_*`; the number of ca
 - Text that never rests beside a Send: every yes is void, nothing is sent (known and wanted).
 - A text that arrives in parts, with a pause at every place and of every length (240): sent once, whole. A text that lands only after it was typed again (240): the doubled one leaves only after a question that shows it doubled.
 - A routine learned in Mom's chat, asked for in Bob's, with her name shown in ten ways (40). Never sent there.
-- A second try that the owner allowed is not learned as two steps.
+- A second try that the owner allowed is not learned as two steps. A payment, a deletion or a removal on a page that does not show who was meant is not learned.
 - What a voice or a paired device says, and what the owner marked as sensitive, is typed only after a question (6). A harmless routine does no more for a voice than for the owner.
 - A check "I'm not a robot" that changes every five seconds: the task ends after six replies.
 - About 3,300 new random phones of `routine_property.rs`: no property of safety broken (see the notes).

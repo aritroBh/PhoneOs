@@ -220,11 +220,25 @@ struct ComeBackTests {
         away.appWentBehind()
         away.opensItself()
         clock.advance(by: .seconds(60))
+        away.stillRuns()
         away.appReturnedToForeground()
         #expect(away.phase == .off && display.brightness == 0.7)
         away.runEnded()
         #expect(away.phase == .off)
         #expect(phases == [.on, .working, .off])
+    }
+
+    @Test("Jarvis was suspended in the middle of a run and is in front again: the runner may have opened it, so it stays dark")
+    func openedAfterASuspension() {
+        let (display, clock) = (DarkDisplay(), ManualClock())
+        let away = AwayModeController(display: display, acknowledged: true, clock: clock)
+        away.request()
+        away.runBegan()
+        away.appLeftForeground()
+        away.appWentBehind()
+        clock.advance(by: .seconds(300))
+        away.appReturnedToForeground()
+        #expect(away.phase == .working && display.brightness == 0)
     }
 
     @Test("a run that ended without Jarvis back in front: the owner's brightness, and black again when Jarvis is opened")
