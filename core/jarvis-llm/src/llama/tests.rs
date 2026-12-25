@@ -674,6 +674,53 @@ fn a_header_that_says_the_impossible_is_a_damaged_file() {
     std::fs::remove_file(&file).unwrap();
 }
 
+/// A model of sound has no words of its own: its file says so, and how many numbers the model
+/// chooses from instead. llama.cpp opens it and asserts the first question about a word, which
+/// ended Jarvis when the owner brought such a file.
+#[test]
+fn a_model_without_a_vocabulary_is_refused() {
+    let whole = std::fs::read(path(TINY)).unwrap();
+    // A key or a text as the header has it, and pairs of a key and its value.
+    let text = |t: &str| [&(t.len() as u64).to_le_bytes(), t.as_bytes()].concat();
+    let number = |key: &str, n: u32| [text(key), [4, n].map(u32::to_le_bytes).concat()].concat();
+    let word = |key: &str, w: &str| [text(key), 8u32.to_le_bytes().to_vec(), text(w)].concat();
+    let swap = |bytes: &[u8], old: Vec<u8>, new: Vec<u8>| {
+        let at = bytes.windows(old.len()).position(|w| w == old).unwrap();
+        [&bytes[..at], &new, &bytes[at + old.len()..]].concat()
+    };
+    let file = std::env::temp_dir().join(format!("jarvis-llm-words-{}.gguf", std::process::id()));
+    for kind in ["none", "no_vocab"] {
+        let bytes = swap(
+            &whole,
+            word("tokenizer.ggml.model", "llama"),
+            word("tokenizer.ggml.model", kind),
+        );
+        let bytes = swap(
+            &bytes,
+            number("tokenizer.ggml.padding_token_id", u32::MAX),
+            number("llama.vocab_size", 512),
+        );
+        // As long as before: the weights stay where they were.
+        let name = format!("llama{}", " ".repeat(whole.len() - bytes.len()));
+        let bytes = swap(
+            &bytes,
+            word("general.name", "llama"),
+            word("general.name", &name),
+        );
+        std::fs::write(&file, bytes).unwrap();
+        for purpose in [Purpose::Measure { repack: false }, RUN] {
+            match ModelFile::open(&file, purpose) {
+                Err(LlmError::Unsupported { reason }) => {
+                    assert!(reason.contains("vocabulary"), "{reason}");
+                }
+                Err(e) => panic!("{kind}: {e}"),
+                Ok(_) => panic!("{kind}: it was opened"),
+            }
+        }
+    }
+    std::fs::remove_file(&file).unwrap();
+}
+
 #[test]
 fn a_file_that_is_no_model_is_an_error_with_a_reason() {
     let dir = std::env::temp_dir().join(format!("jarvis-llm-{}", std::process::id()));

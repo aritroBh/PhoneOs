@@ -661,6 +661,7 @@ fn hub_effects() -> Vec<r::HubEffect> {
                 conn_id: Some(2),
                 device_id: Some(dev(6)),
                 event: r::AuditEvent::Connected,
+                more: 0,
             },
         },
     ]
@@ -703,6 +704,7 @@ fn remote_records_and_enums_round_trip() {
             conn_id: (i % 2 == 0).then_some(1),
             device_id: (i % 3 == 0).then(|| dev(9)),
             event: e.clone(),
+            more: u32::from(i % 2 == 0) * 7,
         });
     }
     assert_covers(audits.iter().map(audit_variant), 16, "AuditEvent");

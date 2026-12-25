@@ -666,6 +666,9 @@ pub(crate) enum State {
         /// The look it prepares.
         look: Box<ApprovalLook>,
     },
+    /// `Effect::Act` is outstanding that brings back the app the owner was asked in (see
+    /// `Session::bring_back`). A look to decide on follows either way.
+    AwaitingReturn,
     /// `Effect::Act` is outstanding for the settle wait before another look at a typed field
     /// that did not match yet (see `Session::verify_typing`). A `Verify` observation follows.
     AwaitingTypeWait {
@@ -744,6 +747,7 @@ impl State {
             State::AwaitingModel { .. } => "waiting for the model",
             State::AwaitingAct { .. }
             | State::AwaitingRelook { .. }
+            | State::AwaitingReturn
             | State::AwaitingTypeWait { .. }
             | State::AwaitingVerifyWait { .. }
             | State::AwaitingRoutineWait
@@ -781,6 +785,7 @@ impl State {
             State::AwaitingFocusRetry { .. } => Phase::Acting,
             State::AwaitingObservation { .. }
             | State::AwaitingRelook { .. }
+            | State::AwaitingReturn
             | State::AwaitingRoutineWait => Phase::Observing,
             State::AwaitingModel { .. } => Phase::Thinking,
             State::AwaitingAct { .. } => Phase::Acting,
