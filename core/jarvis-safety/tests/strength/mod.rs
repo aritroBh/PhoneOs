@@ -42,6 +42,17 @@ pub fn page(kids: Vec<UiNode>) -> UiNode {
     node(Role::ScrollView, "", FULL, kids)
 }
 
+fn is_bar(role: &Role) -> bool {
+    matches!(role, Role::NavigationBar | Role::TabBar | Role::Toolbar)
+}
+
+fn scrolls(role: &Role) -> bool {
+    matches!(
+        role,
+        Role::ScrollView | Role::Table | Role::CollectionView | Role::WebView | Role::TextView
+    )
+}
+
 /// What the gate gets of one screen.
 pub struct Page {
     /// The raw screen.
@@ -144,11 +155,12 @@ impl Page {
         if n.role == Role::WebView {
             self.webviews.push(at);
         }
-        if matches!(n.role, Role::NavigationBar | Role::TabBar | Role::Toolbar) {
+        if is_bar(&n.role) {
             self.bars.push(BarNode {
                 node: at,
                 role: n.role.clone(),
                 frame: n.frame,
+                page: None,
             });
         }
         self.nodes.push(RawNode {
@@ -166,7 +178,12 @@ impl Page {
             in_cell,
             whole: None,
         });
-        for k in &n.children {
+        let bar = self.bars.len();
+        for (place, k) in n.children.iter().enumerate() {
+            // The view right after the bar a container starts with is the bar's page.
+            if place == 1 && is_bar(&n.children[0].role) && k.iter().any(|v| scrolls(&v.role)) {
+                self.bars[bar].page = Some(u32::try_from(self.parents.len()).unwrap());
+            }
             self.add(k, at, in_cell || n.role == Role::Cell);
         }
         self.ends[at as usize] = u32::try_from(self.parents.len()).unwrap();

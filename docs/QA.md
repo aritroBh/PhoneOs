@@ -58,7 +58,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `privacy.md` | 8 | 0 | 8 | 0 | 0 | 0 |
 | `product-gaps.md` | 24 | 3 | 16 | 0 | 8 | 1 |
 | `real-iphone.md` | 20 | 7 | 13 | 0 | 7 | 2 |
-| `real-tasks.md` | 10 | 3 | 4 | 0 | 6 | 2 |
+| `real-tasks.md` | 10 | 3 | 7 | 0 | 3 | 0 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 13 | 3 | 9 | 1 | 3 | 1 |
@@ -70,7 +70,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 596 | 79 | 494 | 2 | 100 | 21 |
+| **all** | 596 | 79 | 497 | 2 | 97 | 19 |
 
 ### High findings still open
 
@@ -94,8 +94,6 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P42B-3 | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
 | P42C-13 | A run that sent its text twice is learned like any other: from then on every "Tell Mom: …", whatever the text, goes out twice, without the model and, when that question is off, without any question | reported |
 | P42C-15 | One run in which the model wrote to the wrong person teaches a routine that does it again: "Tell Mom: …", asked for while Bob's chat is open, goes to Bob from then on, whatever the text, without the model and, when that question is off, without any question; the same for a call, sharing the location, blocking | reported |
-| REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
-| REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
 | RUN-24 | On iOS 27.2 the runner never reads through the direct request: its time limit is said not to hold, so every tree comes from `snapshot()`, which fails on deep pages and waits as long as an app hangs | built: both sides of the limit are set, and without one the request is used all the same; its simulator test on iOS 27 has not run yet |
 <!-- findings: end -->
 

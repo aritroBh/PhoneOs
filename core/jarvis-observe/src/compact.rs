@@ -142,6 +142,19 @@ fn kind(node: &UiNode) -> Kind {
     }
 }
 
+/// The letters and digits of a cleaned text, in lower case, to tell whether two nodes say the
+/// same: iOS writes the "1,234,567.89" of a row's button as "1, 234, 567.89" in the label of
+/// the row. A text without any is compared as it is.
+fn plain(s: &str) -> String {
+    let letters = s.chars().filter(|c| c.is_alphanumeric());
+    let plain: String = letters.flat_map(char::to_lowercase).collect();
+    if plain.is_empty() {
+        s.to_lowercase()
+    } else {
+        plain
+    }
+}
+
 /// Collapses runs of whitespace (including newlines) into single spaces.
 fn clean(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -282,6 +295,12 @@ fn is_interactive_kind(node: &UiNode) -> bool {
     matches!(kind(node), Kind::Control | Kind::Input)
 }
 
+/// Whether the control `node` is only pressed. One that shows a state or a text is what its
+/// row is about: a row's words name the switch in it, but not the button.
+fn is_pressed(node: &UiNode) -> bool {
+    matches!(node.role, Role::Button | Role::Link) || node.role.is_menu_item()
+}
+
 /// What a labelled group or row says that is listed from nothing inside it (review of
 /// 2026-12-24, OBS-22): `Other "Total $49.99, 3 items"` around a picture, or `Other "Delete
 /// your account?"` around an "OK". Without its words the model cannot read them, and the
@@ -312,6 +331,34 @@ fn is_named_group(node: &UiNode) -> bool {
         && matches!(kind(node), Kind::Container | Kind::Mergeable)
         && non_empty(&node.label).is_some_and(|l| !GROUP_KINDS.contains(&l.as_str()))
         && indicator(node).is_none()
+}
+
+/// What the small arrow at the end of a row is called where iOS reports it as a button:
+/// "chevron" in Settings; the others are names of the same symbol, and UIKit's own.
+const ROW_ARROWS: [&str; 4] = [
+    "chevron",
+    "chevron.right",
+    "chevron.forward",
+    "disclosure indicator",
+];
+
+fn is_arrow(words: &str) -> bool {
+    ROW_ARROWS.contains(&words.to_lowercase().as_str())
+}
+
+/// Whether the button `node` is only drawn (REAL-9): it is disabled, and it says nothing, or
+/// nothing but the name of an arrow. There is nothing to tap and nothing to read there, and its
+/// row is one without a button. `inside`: the words of what it holds. An identifier is no word on
+/// the screen, but it tells the model what a button without words is: "send" is disabled until
+/// something is written.
+fn is_ornament<'w>(node: &UiNode, mut inside: impl Iterator<Item = &'w str>) -> bool {
+    if node.role != Role::Button || node.enabled || shown_value(node).is_some() {
+        return false;
+    }
+    match non_empty(&node.label).or_else(|| inside.next().map(str::to_owned)) {
+        Some(words) => is_arrow(&words) && inside.all(is_arrow),
+        None => non_empty(&node.identifier).is_none(),
+    }
 }
 
 /// What iOS puts between the labels of elements it combines into one.
@@ -409,6 +456,8 @@ struct Summaries<'a> {
     spans: BTreeMap<usize, Span>,
     /// By [`addr`]: the groups and rows whose own words nothing inside says.
     words: BTreeMap<usize, Words>,
+    /// By [`addr`]: the buttons that are only drawn ([`is_ornament`]).
+    ornaments: BTreeSet<usize>,
 }
 
 impl<'a> Summaries<'a> {
@@ -420,6 +469,7 @@ impl<'a> Summaries<'a> {
             states: Vec::new(),
             spans: BTreeMap::new(),
             words: BTreeMap::new(),
+            ornaments: BTreeSet::new(),
         };
         // What stands inside named groups so far: the words listed from there ([`say`]).
         let mut said: Vec<u64> = Vec::new();
@@ -433,6 +483,20 @@ impl<'a> Summaries<'a> {
                 let k = kind(node);
                 if is_content_role(&node.role) && rows > start.r0 {
                     lists += 1;
+                }
+                if k == Kind::Control && controls == start.c0 && !above.text {
+                    let texts = s.texts.get(start.t0..).unwrap_or_default().iter();
+                    let inside = texts.chain(s.images.get(start.g0..).unwrap_or_default());
+                    if is_ornament(node, inside.map(|(_, words)| words.as_str())) {
+                        // Neither a control nor a word of the row or the group it is in.
+                        s.ornaments.insert(addr(node));
+                        s.texts.truncate(start.t0);
+                        s.images.truncate(start.g0);
+                        controls -= 1;
+                        if !above.interactive {
+                            s.interactive.pop();
+                        }
+                    }
                 }
                 let listed = !above.interactive && !above.text;
                 if listed && is_named_group(node) && layout.shown_frame(node.frame).is_some() {
@@ -577,13 +641,41 @@ impl<'a> Summaries<'a> {
             .and_then(|n| shown_value(n))
     }
 
-    /// Whether the label of a control in the span holds `text` (case aside).
+    /// Whether the label of a control in the span holds `text` ([`plain`]).
     fn control_says(&self, sp: Span, text: &str) -> bool {
-        let text = text.to_lowercase();
+        let text = plain(text);
         let controls = self.interactive.get(sp.i0..sp.i1).unwrap_or_default();
         controls
             .iter()
-            .any(|c| clean_opt(&c.label).to_lowercase().contains(&text))
+            .any(|c| plain(&clean_opt(&c.label)).contains(&text))
+    }
+
+    /// The words that name the control `c` on the screen: its label, a field's placeholder,
+    /// or else what is written or drawn in it. Empty: nothing does.
+    fn name_of(&self, c: &UiNode) -> String {
+        let inside = || Some(self.merged_text(self.span(c)));
+        let own = non_empty(&c.label);
+        let name = if c.role.is_text_input() {
+            own.or_else(|| non_empty(&c.placeholder))
+        } else {
+            own.or_else(inside)
+        };
+        name.unwrap_or_default()
+    }
+
+    /// Whether a control in the row `node`, whose span is `sp`, is that row seen from within:
+    /// it says the same `words`, or lies over nearly all of it, so that a tap on the row is one
+    /// on the control. Settings' rows are a `Cell "Region, United States"` around a button with
+    /// these words.
+    fn is_a_control(&self, node: &UiNode, sp: Span, words: &str, layout: &Layout<'_>) -> bool {
+        let words = plain(words);
+        let controls = self.interactive.get(sp.i0..sp.i1).unwrap_or_default();
+        let shown = |c: &&&UiNode| layout.shown_frame(c.frame).is_some();
+        controls.iter().filter(shown).any(|c| {
+            let part = c.frame.intersection(&node.frame);
+            let covers = |f: Rect| f.area() >= REFINE_MIN_COVER * node.frame.area();
+            part.is_some_and(covers) || plain(&self.name_of(c)) == words
+        })
     }
 
     /// The labelled texts and images of the span (frames and words), in document order.
@@ -842,6 +934,8 @@ struct Walker<'a> {
     /// The frames of the pickers the walk is inside of ([`is_picker_box`]), the innermost
     /// last: iOS reports the wheels in them taller than what is drawn.
     pickers: Vec<Rect>,
+    /// What the listed row says that the walk is inside of ([`Walker::row`], [`say`]).
+    row: Option<BTreeSet<u64>>,
 }
 
 impl<'a> Walker<'a> {
@@ -872,6 +966,7 @@ impl<'a> Walker<'a> {
         match kind(node) {
             Kind::Skip => {}
             Kind::Input if st.inside == Inside::Text => self.descend(node, id, &st),
+            Kind::Control if self.sums.ornaments.contains(&addr(node)) => {}
             Kind::Input | Kind::Control if st.inside != Inside::No => {
                 self.control_inside(node, id, &st);
             }
@@ -884,6 +979,7 @@ impl<'a> Walker<'a> {
                 let words = self.sums.words.get(&addr(node)).copied();
                 let wheel = self.wheel_name(node);
                 let own = non_empty(&node.label).filter(|_| wheel.is_none());
+                let own = own.filter(|l| !self.row_says(l, shown_value(node)));
                 if let (Some(_), Some(label)) = (words, own) {
                     // The words of an alert or a list are a text on it, no second alert.
                     let role = match &node.role {
@@ -945,13 +1041,15 @@ impl<'a> Walker<'a> {
             }
             Kind::Text => {
                 let words = text_words(node, st.depth, self.layout);
-                if let Some(label) = words.filter(|_| !st.skip_text) {
+                let words = words.filter(|w| !st.skip_text && !self.row_says(w, None));
+                if let Some(label) = words {
                     self.push(node, label, &st, None);
                 }
                 self.inside(node, id, &st, None);
             }
             Kind::Image | Kind::Leaf => {
-                if let Some(label) = non_empty(&node.label) {
+                let words = non_empty(&node.label);
+                if let Some(label) = words.filter(|w| !self.row_says(w, shown_value(node))) {
                     self.push(node, label, &st, None);
                 }
                 self.inside(node, id, &st, None);
@@ -1103,12 +1201,20 @@ impl<'a> Walker<'a> {
             }
             return;
         }
-        // A row holding controls is not itself the target: list the controls, and lend the
-        // row's text to a single unlabeled control. Found by fuzzing: a row whose content is
-        // one combined element has no text node; its own label is the row's text then, and is
-        // listed as text when nothing in the row takes or repeats it (a row "Pay $500 to
-        // Mallory" with two unnamed buttons, or with an "OK", was not listed at all).
         let own = non_empty(&node.label);
+        // Whether the only control in it has no name.
+        let unlabeled = count == 1 && first.is_some_and(|c| self.sums.name_of(c).is_empty());
+        let rows_inside = sp.is_shelf() || sp.r1 > sp.r0;
+        if let Some(words) = own.as_ref().filter(|_| !rows_inside) {
+            let names_it = unlabeled && !first.is_some_and(is_pressed);
+            if !names_it && !self.sums.is_a_control(node, sp, words, self.layout) {
+                return self.row(node, id, words.clone(), sp, st);
+            }
+        }
+        // Any other row holding controls is not itself the target: list the controls, and lend
+        // the row's text to a single unlabeled control. Found by fuzzing: a row whose content is
+        // one combined element has no text node; its own label is the row's text then, and is
+        // listed as text when nothing in the row takes or repeats it.
         let texts = if sp.is_shelf() {
             String::new()
         } else {
@@ -1122,15 +1228,7 @@ impl<'a> Walker<'a> {
         };
         // A control whose picture has a name (the heart in a list of restaurants) is labelled
         // by that name: lent the row's text, it would only make the text disappear.
-        let unlabeled = first.is_some_and(|f| {
-            non_empty(&f.label).is_none()
-                && if f.role.is_text_input() {
-                    non_empty(&f.placeholder).is_none()
-                } else {
-                    self.sums.merged_text(self.sums.span(f)).is_empty()
-                }
-        });
-        let lend = count == 1 && unlabeled && !merged.is_empty() && !sp.is_shelf();
+        let lend = unlabeled && !merged.is_empty() && !sp.is_shelf();
         if let Some(l) = own.as_ref().filter(|_| !(lend && only_own)) {
             if self.sums.words.contains_key(&addr(node)) && !self.sums.control_says(sp, l) {
                 // One of the row's own: it names the row's "Buy again" ([`row_names`]).
@@ -1160,6 +1258,51 @@ impl<'a> Walker<'a> {
             ..st.clone()
         };
         self.descend(node, id, &inner);
+    }
+
+    /// Lists the row `node`, which says `words` and holds controls (REAL-1): the row, which is
+    /// tapped beside them (`jarvis_safety::tap_spot`), then the controls, each under its own
+    /// name, and what is written there that the row does not say.
+    ///
+    /// Each row of Contacts holds a button as soon as its photo has loaded. Until then the row
+    /// was listed, from then on only its parts were: the button "Contact photo for Tove
+    /// Lindqvist" and the text "Tove Lindqvist". The model looked for the row and scrolled.
+    fn row(&mut self, node: &'a UiNode, id: usize, words: String, sp: Span, st: &State) {
+        let state = self.sums.state_of(sp, &words);
+        let mut said = Vec::new();
+        for w in [Some(&words), shown_value(node).as_ref(), state.as_ref()] {
+            w.iter().for_each(|w| say(&mut said, w));
+        }
+        let own = State {
+            group: id,
+            ..st.clone()
+        };
+        let inside = State {
+            sticky: true,
+            context: Arc::from(words.as_str()),
+            inherit: None,
+            ..own.clone()
+        };
+        self.push(node, words, &own, Some(Target::itself(node, state)));
+        let around = self.row.replace(said.into_iter().collect());
+        self.descend(node, id, &inside);
+        self.row = around;
+    }
+
+    /// Whether the listed row the walk is inside of says `words`, and `value` if there is one,
+    /// already: in one piece, or in the parts that iOS joined ([`PART`]).
+    fn row_says(&self, words: &str, value: Option<String>) -> bool {
+        let Some(row) = &self.row else {
+            return false;
+        };
+        let says = |text: &str| {
+            let mut said = Vec::new();
+            say(&mut said, text);
+            let mut said = said.iter();
+            let whole = said.next().is_some_and(|w| row.contains(w));
+            whole || (said.len() > 0 && said.all(|p| row.contains(p)))
+        };
+        says(words) && value.is_none_or(|v| says(&v))
     }
 
     fn descend(&mut self, node: &'a UiNode, id: usize, st: &State) {
@@ -1630,7 +1773,9 @@ impl Said {
 ///   and the type its identifier names to `cues.return_key_type` (audit C1: the identifier
 ///   is the `UIReturnKeyType` name in every language).
 /// * Cells (and hittable `Other` rows) take their label from child static texts, and those
-///   texts are not listed again. A row holding controls is not listed; its controls are.
+///   texts are not listed again. A row holding controls is listed before them when it has a
+///   label and none of them is the row itself; without a label only its texts and its controls
+///   are.
 /// * Secure fields never carry a value, only that they are filled (`cues.filled`); a value
 ///   equal to the placeholder is dropped.
 pub fn compact(screen: &Screen) -> CompactScreen {
@@ -1673,6 +1818,7 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
         next_id: 0,
         holders: Vec::new(),
         pickers: Vec::new(),
+        row: None,
     };
     let start = State {
         depth: 0,
@@ -1892,6 +2038,7 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
                 node: i,
                 role: node.role.clone(),
                 frame,
+                page: None,
             };
             let outer = floating.last().is_none_or(|f| i >= f.end);
             if node.role == Role::Toolbar && outer && system_bar(&bar, screen.size).is_none() {
@@ -1918,7 +2065,7 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
         }
     }
 
-    yields.under_bars(&mut nodes, &bars);
+    yields.under_bars(&mut nodes, &mut bars);
 
     let bounds = screen.bounds();
     // Review pass 28 (M1): every shown keyboard's Return key is read; the cue is the
