@@ -46,7 +46,7 @@
     "search": { "title": "Search", "inline_title": true,
       "toolbar": [{ "id": "search", "role": "search_field", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search" }],
       "elements": [{ "kind": "list", "children": [
-        { "kind": "cell", "h": 70, "for_each": "events", "item": "e", "when": "query != '' && (finds(e.title, query) || finds(e.place, query))", "label": "{e.title}", "subtitle": "{e.place}", "detail": "{e.day}, {e.time}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "event" }] }
+        { "kind": "cell", "h": 70, "for_each": "events", "item": "e", "empty": "{query == '' ? '' : 'No Results'}", "when": "query != '' && (finds(e.title, query) || finds(e.place, query))", "label": "{e.title}", "subtitle": "{e.place}", "detail": "{e.day}, {e.time}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "event" }] }
       ] }]
     },
     "event": {

@@ -118,13 +118,30 @@ pub fn cover_marker(by: CoverKind) -> &'static str {
 /// (`jarvis_safety::unplaced_target`, the same cue). Fixed text.
 pub const UNPLACED_MARKER: &str = " (position not known: cannot be tapped)";
 
-/// `e`'s line, with the cover marker when the screen's cues say a tap on it is refused, or
-/// the position marker when its position is not known.
+/// Longest name of a row after a control that reads like another one, in characters.
+const ROW_NAME_CHARS: usize = 40;
+
+/// `e`'s line. With the name of its row when another control reads the same (`[5] Button "Mark
+/// as completed" for "Pay rent"`); with the cover marker when the screen's cues say a tap on it
+/// is refused, or the position marker when its position is not known. A focused input needs no
+/// tap: iOS keeps it clear of the keyboard, over the rows of the list (Spotlight's field in
+/// probe run 134), and typing goes into it as it is.
 fn line_of(screen: &CompactScreen, e: &Element, cap: Option<usize>) -> String {
     let mut line = element_line(e, cap);
+    if let Some(row) = screen.cues.row_name_of(e.index).and_then(|i| screen.get(i)) {
+        let cap = cap.map_or(ROW_NAME_CHARS, |c| c.min(ROW_NAME_CHARS));
+        line.push_str(&format!(
+            " for \"{}\"",
+            escape(&truncate(&row.label, Some(cap)))
+        ));
+    }
     if screen.cues.is_unplaced(e.index) {
         line.push_str(UNPLACED_MARKER);
-    } else if let Some(by) = screen.cues.cover_of(e.index) {
+    } else if let Some(by) = screen
+        .cues
+        .cover_of(e.index)
+        .filter(|_| !(e.focused && e.role.is_text_input()))
+    {
         line.push_str(cover_marker(by));
     }
     line
@@ -184,8 +201,8 @@ fn header(screen: &CompactScreen) -> String {
     if let Some((page, count)) = screen.cues.page {
         out.push_str(&format!("\nPage {page} of {count}"));
         out.push_str(match (page > 1, page < count) {
-            (_, true) => " (swipe left for the next page)",
-            (true, false) => " (swipe right for the previous page)",
+            (_, true) => " (scroll right for the next page)",
+            (true, false) => " (scroll left for the previous page)",
             (false, false) => "",
         });
     }
