@@ -77,7 +77,7 @@ use crate::classify::type_target;
 use crate::evaluate::{ScreenSource, ScreenTree};
 use crate::gestures::{drag_gesture, GestureKind};
 use crate::hit::takes_taps;
-use crate::unseen::as_drawn;
+use crate::unseen::as_judged;
 
 /// The bundle id a web link opens in when nothing else says (the system browser): the app
 /// part of an `open_url` destination ([`url_destination`]). A link that opens elsewhere
@@ -2470,6 +2470,34 @@ pub fn edit_menu_shape(root: &UiNode) -> EditMenuShape {
     out
 }
 
+/// Identifiers iOS gives what it lays over a page without a role that says so: the region
+/// around a popover that a tap closes it with, and the dialog Safari shows for a web page. An
+/// app or a page can use them too; then a question is asked once more.
+const OVERLAY_IDS: &[&str] = &["PopoverDismissRegion", "SFDialogView"];
+
+/// REAL-5 (review of 25 December 2026): whether anything lies over the page of `screen`, shown
+/// or not: an alert, a sheet, a popover, a dialog, a menu or an item of one
+/// ([`crate::hit::is_modal`], [`OVERLAY_IDS`], [`EditMenuShape`]), or the backdrop iOS draws
+/// behind a sheet it presents.
+pub fn lies_over_the_page(screen: &Screen) -> bool {
+    let bounds = screen.bounds();
+    let mut stack = vec![&screen.root];
+    while let Some(n) = stack.pop() {
+        if crate::hit::is_modal(&n.role)
+            || n.role.is_menu_item()
+            || backdrop(n, &bounds)
+            || n.identifier
+                .as_deref()
+                .is_some_and(|i| OVERLAY_IDS.contains(&i))
+        {
+            return true;
+        }
+        stack.extend(n.children.iter());
+    }
+    let menu = edit_menu_shape(&screen.root);
+    menu.list && menu.os_words
+}
+
 /// Probe run 135 (iOS 26.5 simulator): the edit menu's expanded list (what its "Forward"
 /// shows: Cut, Copy, Replace…, AutoFill, Look Up, Translate, Search Web, Share…) has no
 /// `MenuItem`: its items are plain `Button`s in `Cell`s of a `CollectionView`, the shape of
@@ -2541,7 +2569,7 @@ pub fn insert_control(
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
 ) -> Option<RiskCategory> {
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     let (el, pressed) = match actuation(action, screen) {
         Actuation::Press(el) => (el, true),
         Actuation::Drag(el) => (el, false),
@@ -2585,7 +2613,7 @@ pub fn handoff_control(
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
 ) -> bool {
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     let Actuation::Press(el) = actuation(action, screen) else {
         return false;
     };
@@ -2621,7 +2649,7 @@ pub fn share_sheet_control(
     tree: Option<&ScreenTree<'_>>,
     share: Option<bool>,
 ) -> bool {
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     // Only a press can be one (typing, Return, drags: nothing to scan).
     let el = match actuation(action, screen) {
         Actuation::Press(el) => Some(el),
@@ -2660,7 +2688,7 @@ pub fn share_sheet_control(
 /// of the context in front ([`Confinement::copied`]). Copy itself is not asked: nothing
 /// leaves the context until something is pasted, and a Paste always asks (Rule P).
 pub fn copy_control(action: &Action, screen: &CompactScreen) -> bool {
-    as_drawn!(screen);
+    as_judged!(screen);
     let Actuation::Press(el) = actuation(action, screen) else {
         return false;
     };

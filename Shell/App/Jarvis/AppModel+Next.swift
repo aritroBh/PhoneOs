@@ -5,8 +5,7 @@ import JarvisKit
 /// `WaitingRequests` holds the list and says when the next one may start).
 extension AppModel {
     func makeWaitingRequests() -> WaitingRequests {
-        let list = WaitingRequests(center: center, isInFront: { [weak self] in self?.background.keepAlive.scene != .background },
-                                   ask: { [weak self] in self?.startWaiting($0, $1) ?? false })
+        let list = WaitingRequests(center: center) { [weak self] in self?.startWaiting($0, $1) ?? false }
         list.onChange = { [weak self] in
             guard let self, self.waiting != self.waitingRequests.state else { return }
             self.waiting = self.waitingRequests.state
@@ -22,7 +21,7 @@ extension AppModel {
 
     /// The one before it ended as done. Nobody is asked anything here: what cannot start without the
     /// owner stays in the list, and their touch on "Go on with the next one" says why.
-    private func startWaiting(_ words: String, _ unasked: UnaskedRun?) -> Bool {
+    private func startWaiting(_ words: String, _ unasked: UnaskedRun) -> Bool {
         switch askDesk.ask(words, unasked: unasked) {
         case .startedTask, .startedWorkflow:
             startedFromOutside()

@@ -23,7 +23,7 @@ use crate::shape::{
     has_number_word, link_shaped, money_shaped, names_someone, number_shaped, owner_words,
 };
 use crate::text::{has_money, CURRENCY_WORDS};
-use crate::unseen::as_drawn;
+use crate::unseen::{as_drawn, as_judged};
 use crate::validate::{looks_like_url, validate_action, validate_url};
 use crate::words::Words;
 
@@ -692,6 +692,33 @@ pub fn planned_path(
         shortened(g, bound)
     } else {
         g
+    })
+}
+
+/// Whether no row of the screen can stand against a sideways drag, whatever its path
+/// ([`planned_path`]): none is too narrow and none shows its swipe actions. One reading of the
+/// tree for someone who asks about many drags on one screen. `false` says nothing (the rows of
+/// one path may be fine): ask for each drag.
+///
+/// It reads the rows of a path as large as the screen. Every row a drag crosses is among them,
+/// and every fact but one is the same or stricter there: whether a narrow cell is one of a grid
+/// (which spares it the refusal) depends on what is beside it in the rows of the path, so a
+/// screen with such a cell is not let pass here.
+pub fn rows_let_drags_pass(screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> bool {
+    use crate::gestures::{INSET_ROW_MAX_SHARE, MIN_TRAVEL, ROW_SWIPE_SHARE};
+    let everywhere = crate::gestures::Gesture {
+        from: jarvis_proto::Point::new(0.0, 0.0),
+        to: jarvis_proto::Point::new(screen.size.width, screen.size.height),
+        duration_ms: 0,
+    };
+    crossed_rows(everywhere, screen, tree).is_none_or(|c| {
+        let list = |w: f64| ROW_SWIPE_SHARE * w >= MIN_TRAVEL;
+        let inset = |w: f64| (ROW_SWIPE_SHARE * w).max(MIN_TRAVEL) <= INSET_ROW_MAX_SHARE * w;
+        !c.shown_left
+            && !c.shown_right
+            && c.floor_width.is_none()
+            && c.list_width.is_none_or(list)
+            && c.inset_width.is_none_or(inset)
     })
 }
 
@@ -1973,6 +2000,9 @@ pub fn evaluate_sheeted(
     // What is drawn is what is judged (`crate::unseen`).
     let hidden = crate::unseen::hidden_risk(action, screen);
     as_drawn!(screen, tree);
+    let listed = screen;
+    let gapped = crate::unseen::with_gaps(screen);
+    let screen = &*gapped;
     // Review pass 36 (F8): every classification of this screen during the decision is
     // worked out once (the point's target, each control's category, the context counts).
     let _look = crate::classify::look_scope(screen);
@@ -2250,6 +2280,14 @@ pub fn evaluate_sheeted(
         unclear = true;
         forced = true;
     }
+    // REAL-7: the button of a system alert that only refuses. What the rules above say of it
+    // comes from words they cannot read or from what was typed elsewhere before.
+    if source == ScreenSource::Typed && !unreadable && refuses_system_alert(action, screen, tree) {
+        category = RiskCategory::None;
+        carried = vec![category];
+        unclear = false;
+        forced = false;
+    }
     let source_rule = source_rule(action, screen, source);
     let incomplete = incomplete(screen, source);
     // Review pass 30 (M1): on a screen not read completely, a denied category may be in what
@@ -2352,11 +2390,13 @@ pub fn evaluate_sheeted(
                 notes.push(handoff_note(&place_name(screen)));
             }
             notes.extend(round3_question_notes(action, screen, tree));
+            // The same screen, but for the gaps in its texts.
+            let _look = crate::classify::look_scope(listed);
             let mut request = ConfirmRequest::from_rows(
                 category,
                 question_beside(
                     action,
-                    screen,
+                    listed,
                     category,
                     source,
                     tree,
@@ -3017,8 +3057,9 @@ fn alert_role(role: &Role, springboard: bool) -> bool {
 
 /// Audit of real trees (C2): the riskiest category the SF Symbol identifiers
 /// (`RawNode::symbol`, [`crate::identifier_symbol_risk`]) of the control `action` presses or
-/// drags give — its own raw node's and those of the images inside it (an icon-only
-/// button's image child: `Button id=… > Image "Löschen" id=trash`). `None` without the raw
+/// drags give — its own raw node's, those of the images inside it (an icon-only
+/// button's image child: `Button id=… > Image "Löschen" id=trash`) and those of the control in
+/// it that a tap on it reaches (P42B-18). `None` without the raw
 /// tree, for any other action, and when no identifier names a risky symbol. One pass over
 /// the control's subtree's drawn nodes (in node order), only when a decision is made.
 fn symbol_identifier_risk(
@@ -3047,7 +3088,7 @@ fn symbol_identifier_risk(
         .unwrap_or_default()
         .iter()
         .take_while(|n| n.node == own || n.node < end)
-        .filter(|n| n.node == own || n.role == Role::Image)
+        .filter(|n| n.node == own || n.role == Role::Image || crate::hit::refined_inner(n, el))
         .filter_map(|n| n.symbol)
         .fold(RiskCategory::None, crate::phrases::max_risk)
 }
@@ -3174,15 +3215,7 @@ fn alert_of(
     texts.dedup();
     let all = texts.join(" ").to_lowercase().replace('\u{2019}', "'");
     let permission = PERMISSION_SHAPES.iter().any(|p| all.contains(p));
-    let label: String = crate::text::tokens(&target.label.replace('\u{2019}', "'")).join(" ");
-    let whole = target
-        .label
-        .trim()
-        .trim_matches(|c: char| c.is_ascii_punctuation() && c != '\'')
-        .to_lowercase()
-        .replace('\u{2019}', "'");
-    let dismiss = ALERT_DISMISS_LABELS.contains(&whole.as_str())
-        || ALERT_DISMISS_LABELS.contains(&label.as_str());
+    let dismiss = dismisses(&target.label);
     Some(AlertTap {
         title: texts.into_iter().next().unwrap_or_default(),
         permission,
@@ -3191,10 +3224,61 @@ fn alert_of(
     })
 }
 
+/// Whether a button of this name only dismisses its alert ([`ALERT_DISMISS_LABELS`]).
+fn dismisses(label: &str) -> bool {
+    let toks: String = crate::text::tokens(&label.replace('\u{2019}', "'")).join(" ");
+    let whole = label
+        .trim()
+        .trim_matches(|c: char| c.is_ascii_punctuation() && c != '\'')
+        .to_lowercase()
+        .replace('\u{2019}', "'");
+    ALERT_DISMISS_LABELS.contains(&whole.as_str()) || ALERT_DISMISS_LABELS.contains(&toks.as_str())
+}
+
+/// REAL-7 (review of 25 December 2026): whether `action` taps the button of an alert of the
+/// system that only refuses or puts off what it asks: "Don't Allow", "Cancel", "Not Now"
+/// ([`ALERT_DISMISS_LABELS`]), or one of these in a language of [`crate::lang`].
+///
+/// Such a button can always be pressed: the gate asks nothing about it, and Rule T neither
+/// (the session's `flow_for`). It leaves everything as it was: nothing is allowed, sent,
+/// bought or changed by it, and whoever asked learns only that they did not get it, which is
+/// also what they have while nobody answers. While the alert is up nothing else can be done on
+/// the phone, so to refuse this press too would end the task, or leave the owner with "Allow".
+///
+/// Why the words of other languages may take a question away here and nowhere else: these
+/// buttons are the system's own. It is an alert (by the raw tree: not a sheet, not a banner)
+/// that SpringBoard shows. An app or a site has its name and its reason in it, never the
+/// words of a button. In an app's own alert these words stay English, as in R4.
+pub fn refuses_system_alert(
+    action: &Action,
+    screen: &CompactScreen,
+    tree: Option<&ScreenTree<'_>>,
+) -> bool {
+    let Action::Tap { element } = action else {
+        return false;
+    };
+    let (Some(target), Some(tree)) = (screen.get(*element), tree) else {
+        return false;
+    };
+    let in_an_alert = || {
+        tree.ancestors(target)
+            .into_iter()
+            .any(|a| crate::hit::raw_node(tree, a).is_some_and(|n| n.role == Role::Alert))
+    };
+    let refuses = || {
+        let label = &target.label;
+        dismisses(label) || crate::lang::refuses(label, &crate::text::tokens(label))
+    };
+    target.role == Role::Button
+        && crate::app::is_springboard(&screen.app_bundle_id)
+        && in_an_alert()
+        && refuses()
+}
+
 /// Fifteenth review (R4b): whether the control `action` presses is inside an alert, a
 /// SpringBoard sheet or a notification banner (never a home-screen launch).
 pub fn in_alert(action: &Action, screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> bool {
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     alert_of(action, screen, tree).is_some()
 }
 
@@ -7821,7 +7905,7 @@ pub fn presumed_submit_owned(
     if is_springboard(&screen.app_bundle_id) {
         return false;
     }
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     // Return after `type` is presumed on its own terms (the typing sets the state); every
     // other actuation needs the state (the cheap test first: no classification without it).
     if typed.is_empty() && !matches!(action, Action::Type { submit: true, .. }) {

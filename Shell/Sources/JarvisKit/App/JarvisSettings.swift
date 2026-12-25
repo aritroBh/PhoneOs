@@ -541,10 +541,11 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
 
     /// The settings a task of `origin` runs under. A question the owner has switched off is
     /// switched off for what they ask for themselves. Whose voice it was, or who holds a paired
-    /// device, nobody can tell, so in such a task every question is asked again. What Jarvis
-    /// must never do, the levels of the apps and the limits stay as the owner set them.
+    /// device, nobody can tell, so in such a task, and in a step of a workflow that a voice
+    /// started, every question is asked again. What Jarvis must never do, the levels of the apps
+    /// and the limits stay as the owner set them.
     func forTask(of origin: TaskOrigin) -> JarvisSettings {
-        guard !origin.isOwnersWords else { return self }
+        guard !origin.isOwnersRequest else { return self }
         var asking = self
         asking.relaxedCategories = []
         asking.firstUseApproval = true

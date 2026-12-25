@@ -28,7 +28,7 @@ App: Contacts (com.apple.MobileAddressBook)
 
 == contact-card-scrolled
 App: Contacts (com.apple.MobileAddressBook)
-[1] Other "RB" @ 0,0 440x956
+[1] Other "RB" @ 0,0 440x956 tap 220,159
 [2] Button "Back" @ 20,62 44x44
 [3] Button "Edit" @ 362,66 54x36
 [4] StaticText "Rolf Brandt" @ 142,237 157x61
@@ -47,7 +47,7 @@ App: Contacts (com.apple.MobileAddressBook)
 
 == contact-card
 App: Contacts (com.apple.MobileAddressBook)
-[1] Other "RB" @ 0,0 440x956
+[1] Other "RB" @ 0,0 440x956 tap 220,319
 [2] Button "Back" @ 20,62 44x44
 [3] Button "Edit" @ 362,66 54x36
 [4] StaticText "Rolf Brandt" @ 142,383 157x61

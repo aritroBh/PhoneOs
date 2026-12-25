@@ -342,7 +342,7 @@ fn a_saved_step_is_told_as_one_and_ends_the_routine() {
         }),
         ("too old", Fit::Missed, |s, step| {
             let what = (step.action.clone(), step.source);
-            s.stale_failed(0, what.0, what.1, "type".into(), "not done".into());
+            s.stale_failed(0, what.0, what.1, "type".into(), "not done".into(), false);
         }),
         ("the same again", Fit::Missed, |s, step| {
             // Chosen before on this screen, without any effect.
@@ -377,7 +377,14 @@ fn a_screen_that_never_holds_still_ends_the_task() {
     let mut s = at(page(SHOP, vec![button("Like", 0)]));
     s.config.policy.max_consecutive_failures = 3;
     let mut next = || {
-        let out = s.stale_failed(0, TAP, Source::Model, "tap".into(), "not done".into());
+        let out = s.stale_failed(
+            0,
+            TAP,
+            Source::Model,
+            "tap".into(),
+            "not done".into(),
+            false,
+        );
         s.budget.record_success(); // an answer in between ends no such row
         out.into_effect().name()
     };
@@ -419,6 +426,7 @@ fn a_changed_screen_gives_a_step_back_twice() {
             action: TAP,
             source: Source::Model,
             seen: s.current.clone(),
+            deed: false,
         };
         s.screen_changed(0, basis, "another app is in front");
         (s.budget.steps(), s.budget.consecutive_failures())

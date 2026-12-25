@@ -7,6 +7,7 @@
 | ENG-1 | medium | A model file without a vocabulary (of sound, for example) ends Jarvis the moment the owner brings it in | fixed (`91ea76d1`) |
 | ENG-2 | low | A grammar with a hidden loop, or with repetitions of something optional inside each other, fills the memory or never returns, although the engine says that nothing in a request can end the process | fixed (`f86c6858`): the loop; nested repetitions of something optional are only said to be possible |
 | ENG-3 | low | A model whose task is stopped while it loads stays in memory behind another app | fixed (`590c527c`) |
+| ENG-4 | low | What the engine cannot read of a grammar goes to llama.cpp all the same, past every check: five kinds fill the memory or the stack | fixed (`34a2cd04`) |
 
 ## ENG-1. A model file without a vocabulary ends Jarvis the moment the owner brings it in
 
@@ -71,13 +72,39 @@ Found on the way: the engine read an empty set (`[]`, `[^]`) as a character, lla
 
 **Test.** `goesWhileLoading` (`LocalModelRuntimeTests.swift`), for all three ways. Each waited in vain before the fix.
 
+## ENG-4. What the engine cannot read of a grammar goes to llama.cpp all the same
+
+`core/jarvis-llm/src/gbnf.rs:26`, low
+
+**Scenario.** A request with one of these grammars (`\r` is a carriage return):
+
+- `root ::= # x\r"a"{5,3}`: a comment that ends at the carriage return;
+- `root ::= ("a"{5 # }` and in the next line `, 3})`: a comment between the two numbers;
+- `root ::= <|"|> "a"{5,3}`: the name of a token with a quote in it, which Gemma 4 has;
+- the loop of ENG-2 with one more rule that the engine does not read, `z ::= .`;
+- 50,000 parentheses behind the first of these comments.
+
+**What happens.** The first four fill the memory until the limit set for the test process stops them (3 GB, after 6 to 11 seconds). The last one overflows the stack, which ends the process.
+
+**What should happen.** `BadGrammar`, as for the same mistakes without a disguise.
+
+**Trace.** `gbnf::check` looked through the text by itself, for `{5,3}` and for the depth of parentheses. It took a comment to end at a line break only; llama.cpp ends it at a carriage return too (`llama-grammar.cpp:130`). It took what stands between `{` and `}` as it is; llama.cpp skips comments there. A quote began a text for it wherever it stood. And the loops of ENG-2 are looked for in what the engine has read itself, so not at all when it could not read something: then the grammar went on to llama.cpp.
+
+**How it was found.** By the fuzz target `grammar`, seven minutes with the current engine (the first kind); the others by asking where else the two readings differ.
+
+**Limits.** As for ENG-2: only the core writes grammars, and 2,000 random variants of its own are all read to the end.
+
+**Fix.** One reading instead of three. llama.cpp gets a grammar only when the engine's own reader (`forced.rs`), which is compared with llama.cpp on random grammars, has read it to its end; the reader refuses `{5,3}` and deep parentheses itself.
+
+**Test.** `a_grammar_that_cannot_be_used_is_an_error_with_a_reason` (`src/llama/tests.rs`) with all five, and `what_it_does_not_survive_is_refused_with_a_reason` (`src/gbnf.rs`).
+
 ## What was attacked and what held
 
 On Linux, with the test models, the three models Jarvis offers and 36 other real files.
 
 | Attack | How | Result |
 |---|---|---|
-| Damaged, hostile and foreign files | Fuzzing of headers, whole files, grammars and requests with the address and undefined-behaviour sanitizers; the tiny model under the name of all 155 architectures llama.cpp knows; 36 real files an owner could pick by mistake (search models, rerankers, picture parts of other models, Mamba, RWKV, the other byte order, a file of zeros) | Only ENG-1. Everything else is refused in words or answers. What stays possible is written at `LocalModel::open`: a file that is incomplete behind a sound header can end Jarvis with its first prompt (one of the 155 names did). |
+| Damaged, hostile and foreign files | Fuzzing of headers, whole files, grammars and requests with the address and undefined-behaviour sanitizers; the tiny model under the name of all 155 architectures llama.cpp knows; 36 real files an owner could pick by mistake (search models, rerankers, picture parts of other models, Mamba, RWKV, the other byte order, a file of zeros) | ENG-1 and ENG-4. Everything else is refused in words or answers. What stays possible is written at `LocalModel::open`: a file that is incomplete behind a sound header can end Jarvis with its first prompt (one of the 155 names did). |
 | Memory errors and undefined behaviour | The engine's tests with both sanitizers (but for the one that measures memory), matrix products by a library as on the iPhone | Held. The only reports are signed shifts in llama.cpp's Intel code, which a phone does not run. |
 | Data races, order of locks | The engine's tests with the thread sanitizer, llama.cpp and Rust's standard library included | Held: no report. |
 | Memory left behind | Gemma 4 E2B opened, asked and closed six times, a small Gemma 3 twelve times | Held: it does not grow. 123 and 61 MB stay with the allocator, which gives back all but 3 and 12 when asked. |

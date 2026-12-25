@@ -34,8 +34,8 @@ pub mod fixtures;
 
 pub use action::{Action, Direction};
 pub use compact::{
-    BarNode, CompactScreen, CoverKind, CoveredControl, CutElement, Element, NamedBy, Offer,
-    OfferKind, RawInput, RawNode, ScreenCues,
+    BarNode, CompactScreen, CoverKind, CoveredControl, CutElement, Element, HiddenBy, HiddenText,
+    NamedBy, NarrowText, Offer, OfferKind, RawInput, RawNode, ScreenCues,
 };
 pub use geometry::{Point, Rect, Size};
 pub use model::{ChatTurn, Mark, ModelOutput, ModelProfile, ModelRequest, RequestKind};

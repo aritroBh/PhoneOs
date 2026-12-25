@@ -134,6 +134,7 @@ pub(super) const TABLE: Language = Language {
              läs mer|mer information|lär dig mer|hjälp|detaljer|meny|sök|hem|startsida|\
              villkor|integritetspolicy",
         ),
+        (Refuses, "avbryt|tillåt inte|inte nu|senare|stäng"),
         (
             SecretField,
             "lösenord|lösenkod|pinkod|verifieringskod|säkerhetskod|engångskod|bekräftelsekod|\

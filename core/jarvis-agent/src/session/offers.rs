@@ -22,9 +22,10 @@
 
 use jarvis_proto::Direction;
 use jarvis_safety::gestures::{finger_direction, GestureKind};
-use jarvis_safety::{signin, unplaced_target, validate_action};
+use jarvis_safety::{rows_let_drags_pass, signin, unplaced_target, validate_action};
 
 use super::*;
+use crate::commands::drag_start;
 use crate::schema::{Drag, Drags};
 use crate::wording::asks_back;
 
@@ -35,6 +36,12 @@ const DIRECTIONS: [Direction; 4] = [
     Direction::Left,
     Direction::Right,
 ];
+
+/// How many nodes may be read in a request to see whether rows of the page stand against its
+/// sideways drags. Where it would be more, the drags are offered unread, and the session refuses
+/// as always. The largest captured page has 662 nodes and room for all its rows; it is the long
+/// pages of the web that go beyond.
+const MAX_NODES_READ: usize = 200_000;
 
 /// How often a step may come to nothing on one screen before it is not offered there again.
 const TRIES_HERE: u32 = 2;
@@ -175,10 +182,14 @@ impl Session {
     /// What can be done on the screen in front: with `rows`, the elements the prompt shows (the
     /// place of each on the screen, and the number the model knows it by), and without one.
     pub(super) fn offer_on(&self, rows: &[(u32, u32)]) -> Offer {
-        let page = self.drawn(None, None);
+        let page = self.drawn(None, true);
+        // Two drags a row go sideways, and each reads the whole tree for the rows it crosses.
+        let reads = self.current.parents.len().saturating_mul(2 * rows.len());
+        let crossing = reads <= MAX_NODES_READ
+            && !rows_let_drags_pass(&self.current.screen, Some(&self.tree()));
         let rows: Vec<Row> = rows
             .iter()
-            .filter_map(|(index, number)| self.row(*index, *number))
+            .filter_map(|(index, number)| self.row(*index, *number, crossing))
             .collect();
         let numbers = |can: &dyn Fn(&Row) -> bool| {
             Numbers::of(rows.iter().filter(|r| can(r)).map(|r| r.number))
@@ -316,8 +327,9 @@ impl Session {
         !self.dead_ends.closed(what) && !self.is_repeated(action)
     }
 
-    /// What can be done with element `index`, which the model knows by `number`.
-    fn row(&self, index: u32, number: u32) -> Option<Row> {
+    /// What can be done with element `index`, which the model knows by `number`. `crossing`: the
+    /// rows of the page may stand against a drag.
+    fn row(&self, index: u32, number: u32, crossing: bool) -> Option<Row> {
         let element = self.current.screen.get(index)?;
         let control = self.control(index)?;
         let tap = Action::Tap { element: index };
@@ -355,7 +367,7 @@ impl Session {
                 && self.holds_something(element)
                 && self.possible(&clear)
                 && self.is_open(&Move::Clear(control), &clear),
-            drawn: self.drawn(Some(element), Some(control)),
+            drawn: self.drawn(Some((element, control)), crossing),
         })
     }
 
@@ -367,39 +379,57 @@ impl Session {
 
     /// The commands of `action`, if it is [`Self::possible`].
     fn plan_of(&self, action: &Action) -> Option<VecDeque<RunnerCommand>> {
+        if self.stands_against(action) {
+            return None;
+        }
+        plan(action, &self.current.screen, Some(&self.tree())).ok()
+    }
+
+    /// Whether `action` is refused before anything of it is planned.
+    fn stands_against(&self, action: &Action) -> bool {
         let screen = &self.current.screen;
-        let stands = (uses_foreground_app(action) && self.withheld.is_some())
+        (uses_foreground_app(action) && self.withheld.is_some())
             || unplaced_target(action, screen).is_some()
             || validate_action(action, screen).is_err()
             || (!matches!(action, Action::Tap { .. })
                 && !screen.cues.offers.is_empty()
-                && signin::offer_touched(action, screen).is_some());
-        if stands {
-            return None;
-        }
-        plan(action, screen, Some(&self.tree())).ok()
+                && signin::offer_touched(action, screen).is_some())
     }
 
-    /// In which directions a finger can be drawn over `element` (as a control, `control`), or over the page. A scroll
-    /// and a swipe of the same finger take the same path.
+    /// In which directions a finger can be drawn over an element (with what it is as a control),
+    /// or over the page. A scroll and a swipe of the same finger take the same path.
     ///
     /// A drag has a shortest length, so on a small element it begins beside it: up and down on a
     /// row of a list, any way on a button. Such a step is given back as "covered" at the fresh
     /// look every reply that took its time gets (`Session::plan_holds`), and no yes of the owner
     /// carries it (`Session::recheck_approved`).
-    fn drawn(&self, element: Option<&Element>, control: Option<Control>) -> [bool; 4] {
-        let index = element.map(|e| e.index);
+    ///
+    /// `crossing`: whether the rows a sideways drag crosses are read (see
+    /// [`Session::offer_on`]). Unread, a drag that they stand against is offered.
+    fn drawn(&self, on: Option<(&Element, Control)>, crossing: bool) -> [bool; 4] {
+        let control = on.map(|(_, control)| control);
         let mut open = [false; 4];
         for (way, (open, direction)) in open.iter_mut().zip(DIRECTIONS).enumerate() {
             let swipe = Action::Swipe {
                 direction,
-                element: index,
+                element: on.map(|(e, _)| e.index),
             };
-            let begins = |plan| planned_point(&Exec::Runner(plan));
+            let sideways = matches!(direction, Direction::Left | Direction::Right);
             *open = !self.dead_ends.closed(&Move::Draw(way, control))
-                && self.plan_of(&swipe).is_some_and(|plan| {
-                    element.is_none_or(|e| begins(plan).is_some_and(|p| e.frame.contains(p)))
-                });
+                && match on {
+                    None => self.possible(&swipe),
+                    Some((e, _)) => {
+                        let begins = if sideways && !crossing {
+                            let (screen, tree) = (&self.current.screen, self.tree());
+                            let start = drag_start(GestureKind::Swipe, direction, e, screen, &tree);
+                            start.ok().filter(|_| !self.stands_against(&swipe))
+                        } else {
+                            let plan = self.plan_of(&swipe);
+                            plan.and_then(|plan| planned_point(&Exec::Runner(plan)))
+                        };
+                        begins.is_some_and(|p| e.frame.contains(p))
+                    }
+                };
         }
         open
     }

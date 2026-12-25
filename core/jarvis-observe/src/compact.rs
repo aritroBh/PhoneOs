@@ -46,8 +46,8 @@ use std::ptr;
 use std::sync::Arc;
 
 use jarvis_proto::{
-    BarNode, CompactScreen, CoverKind, CoveredControl, CutElement, Element, NamedBy, Offer,
-    RawInput, RawNode, Rect, Role, Screen, ScreenCues, UiNode,
+    BarNode, CompactScreen, CoverKind, CoveredControl, CutElement, Element, HiddenBy, HiddenText,
+    NamedBy, Offer, RawInput, RawNode, Rect, Role, Screen, ScreenCues, UiNode,
 };
 use jarvis_safety::Suggestion;
 
@@ -814,8 +814,10 @@ impl Target {
     /// control covers at least [`REFINE_MIN_COVER`] of the wrapper's area: a card `Button
     /// "Wool socks"` showing its title and price beside an unlabelled trash button is the
     /// card, not the trash button (the trash button then contests the card's tap point as a
-    /// nested control). When refined, the labels and image names drawn inside the inner
-    /// frame are kept in [`Target::extra`] for the element's label.
+    /// nested control). Review pass 42: the same card without a title or a price in the tree is
+    /// known by its label, and the button in it by its identifier (`trash`). When refined, the
+    /// labels and image names drawn inside the inner frame are kept in [`Target::extra`] for
+    /// the element's label.
     ///
     /// A `Switch` is always refined to its inner `Switch`, whatever the row shows beside it:
     /// a real SwiftUI row carries its own title as a text next to the switch (captured,
@@ -832,6 +834,16 @@ impl Target {
         let mut current = node;
         while let Some(inner) = single_nested(current, layout) {
             if !same_control(node, inner) || !contains_rect(&current.frame, &inner.frame) {
+                break;
+            }
+            // The trash button on the card "Wool socks" (P42B-18): what is known by an
+            // identifier alone, in something known by its words alone, is another control.
+            if is_pressed(node)
+                && non_empty(&node.label).is_some()
+                && non_empty(&node.identifier).is_none()
+                && non_empty(&inner.label).is_none()
+                && non_empty(&inner.identifier).is_some()
+            {
                 break;
             }
             let covers = current.frame.area() > 0.0
@@ -925,6 +937,8 @@ struct Walker<'a> {
     index: &'a RawIndex,
     sums: Summaries<'a>,
     scope: Option<&'a UiNode>,
+    /// What stands behind the sheet in front, and what kind of sheet that is ([`asks`]).
+    behind: Option<(HiddenBy, Vec<HiddenText>)>,
     cands: Vec<Cand>,
     ordinals: FingerprintAssigner,
     path: Vec<&'a Role>,
@@ -1368,6 +1382,16 @@ impl<'a> Walker<'a> {
         target: Option<Target>,
     ) {
         if !st.emit {
+            if let Some((by, behind)) = &mut self.behind {
+                if self.layout.shown_frame(node.frame).is_some() {
+                    behind.push(HiddenText {
+                        by: *by,
+                        role,
+                        label,
+                        value: shown_value(node),
+                    });
+                }
+            }
             return;
         }
         let mut key = identity_key(node.identifier.as_deref().filter(|s| !s.is_empty()), &label);
@@ -1798,6 +1822,25 @@ pub fn compact_view_unverified(screen: &Screen) -> CompactView {
     view
 }
 
+/// Whether the sheet `front` only asks something: it holds texts, pictures and buttons, and
+/// nothing to choose, fill in or scroll through. (iOS reports a confirmation, SwiftUI's and
+/// UIKit's, as such a sheet; a share sheet, a list to pick from or a date picker is one too, with
+/// rows and wheels.)
+fn asks(front: &UiNode) -> bool {
+    let mut open = vec![front];
+    let mut button = false;
+    while let Some(n) = open.pop() {
+        match &n.role {
+            Role::Button => button = true,
+            Role::Sheet | Role::StaticText | Role::Image | Role::ScrollView => {}
+            Role::Other(name) if name == "Other" => {}
+            _ => return false,
+        }
+        open.extend(&n.children);
+    }
+    button
+}
+
 /// Adds the raw subtree from node `i` to before node `end` to `ranges` (ascending), unless it
 /// lies in the last one: they stay disjoint.
 fn add_subtree(ranges: &mut Vec<(u32, u32)>, i: u32, end: u32) {
@@ -1815,6 +1858,13 @@ fn view_of(screen: &Screen, layout: Layout<'_>, verified: bool) -> CompactView {
         index: &index,
         sums: Summaries::build(&screen.root, &layout),
         scope: alert,
+        behind: alert.filter(|a| a.role == Role::Sheet).map(|a| {
+            let by = match asks(a) {
+                true => HiddenBy::Question,
+                false => HiddenBy::Sheet,
+            };
+            (by, Vec::new())
+        }),
         cands: Vec::new(),
         ordinals: FingerprintAssigner::default(),
         path: Vec::new(),
@@ -2110,11 +2160,22 @@ fn view_of(screen: &Screen, layout: Layout<'_>, verified: bool) -> CompactView {
         Some(_) => layout.on_screen(c.frame),
         None => layout.shown_frame(c.frame),
     };
-    let mut kept: Vec<(Cand, Rect)> = walker
-        .cands
-        .into_iter()
-        .filter_map(|c| shown(&c).map(|f| (c, f)))
-        .collect();
+    // On the screen, but behind a sheet or under the keyboard: not listed, and told to the gate
+    // (`ScreenCues::hidden`).
+    let mut hidden = walker.behind.map(|(_, texts)| texts).unwrap_or_default();
+    let mut kept: Vec<(Cand, Rect)> = Vec::with_capacity(walker.cands.len());
+    for c in walker.cands {
+        match shown(&c) {
+            Some(f) => kept.push((c, f)),
+            None if layout.under_keyboard(c.frame) => hidden.push(HiddenText {
+                by: HiddenBy::Keyboard,
+                role: c.role,
+                label: c.label,
+                value: c.value,
+            }),
+            None => {}
+        }
+    }
 
     // Texts that repeat the label of something else in the same group are redundant: the
     // title beside a switch or a field. What shows its own words has its title inside; the
@@ -2247,6 +2308,9 @@ fn view_of(screen: &Screen, layout: Layout<'_>, verified: bool) -> CompactView {
         .find(|(e, s)| back.contains(*s) && !e.label.trim().eq_ignore_ascii_case("back"))
         .map(|(e, _)| e.index);
     screen_out.cues.named_by = row_names(&screen_out.elements, &groups);
+    screen_out.cues.narrow =
+        crate::gaps::narrow_texts(&screen.root, &screen_out.elements, &mut hidden);
+    screen_out.cues.hidden = hidden;
     screen_out.cues.cut = cut;
     if !(assistants.is_empty() && password_keys.is_empty()) {
         // A key inside the element's own subtree, the element itself included.
