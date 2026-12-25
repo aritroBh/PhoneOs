@@ -272,6 +272,7 @@ fn config() -> SessionConfig {
         ],
         agent_bundle_ids: Vec::new(),
         drive_own_app: false,
+        front_app_by_chance: false,
         skill: None,
     }
 }
