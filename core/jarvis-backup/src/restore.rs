@@ -22,7 +22,7 @@
 //! happens.
 
 use jarvis_memory::store::MAX_FLOWS;
-use jarvis_memory::{describe, Flow, FlowStore, MemoryStore};
+use jarvis_memory::{describe, Flow, FlowStore, MemoryStore, UpsertOutcome};
 use jarvis_skills::{Skill, SkillKind, SkillStore, Workflow, WorkflowStore};
 use serde::Deserialize;
 
@@ -392,9 +392,13 @@ fn add_routine(store: &mut FlowStore, flow: &Flow, now_ms: u64) -> Fate {
     if store.len() >= MAX_FLOWS {
         return Fate::NoRoom;
     }
-    store.upsert(Flow {
+    let outcome = store.upsert(Flow {
         last_used_ms: now_ms,
         ..flow.clone()
     });
-    Fate::Added
+    match outcome {
+        UpsertOutcome::Inserted | UpsertOutcome::Replaced => Fate::Added,
+        // The phone does the same for any text: it keeps none for this text alone beside that.
+        UpsertOutcome::Kept => Fate::PhoneKept,
+    }
 }

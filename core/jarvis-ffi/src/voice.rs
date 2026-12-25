@@ -66,23 +66,55 @@ pub enum VoiceTaskEvent {
 /// passed through).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum VoiceEvent {
-    WakeDetected { sure: bool },
-    PushToTalk { pressed: bool },
-    PartialTranscript { text: String },
-    FinalTranscript { text: String },
-    RecognizerFailed { reason: String },
-    SpeechFinished { utterance_id: u64 },
+    WakeDetected {
+        sure: bool,
+    },
+    PushToTalk {
+        pressed: bool,
+    },
+    PartialTranscript {
+        text: String,
+    },
+    FinalTranscript {
+        text: String,
+    },
+    RecognizerFailed {
+        reason: String,
+    },
+    SpeechFinished {
+        utterance_id: u64,
+    },
     Tick,
-    Task { event: VoiceTaskEvent },
-    RequestTask { request: u64, event: VoiceTaskEvent },
-    LockChanged { locked: bool },
-    ForegroundChanged { active: bool },
-    SceneChanged { scene: VoiceScene },
-    AudioInterrupted { began: bool, should_resume: bool },
+    Task {
+        event: VoiceTaskEvent,
+    },
+    RequestTask {
+        request: u64,
+        event: VoiceTaskEvent,
+    },
+    LockChanged {
+        locked: bool,
+    },
+    ForegroundChanged {
+        active: bool,
+    },
+    SceneChanged {
+        scene: VoiceScene,
+    },
+    AudioInterrupted {
+        began: bool,
+        should_resume: bool,
+    },
     AudioRefused,
+    /// The microphone stopped by itself and cannot be started again where Jarvis is now.
+    MicrophoneLost,
     RouteChanged,
-    SettingsChanged { settings: VoiceSettings },
-    TranscriptConfirmed { text: String },
+    SettingsChanged {
+        settings: VoiceSettings,
+    },
+    TranscriptConfirmed {
+        text: String,
+    },
     TranscriptDiscarded,
 }
 
@@ -179,6 +211,11 @@ pub struct VoiceStatus {
     pub speaking: bool,
     pub other_task_running: bool,
     pub interrupted: bool,
+    /// The microphone stays switched on also while nothing listens for a moment.
+    pub keeps_microphone: bool,
+    /// Nothing listens for the wake word although it is on, and nothing will before the owner
+    /// does something (comes back to Jarvis, touches the microphone button).
+    pub needs_owner: bool,
 }
 
 /// The core's timing constants, in milliseconds (for the shell's tick and its tests).
@@ -295,6 +332,7 @@ impl From<VoiceEvent> for v::VoiceEvent {
                 should_resume,
             },
             VoiceEvent::AudioRefused => v::VoiceEvent::AudioRefused,
+            VoiceEvent::MicrophoneLost => v::VoiceEvent::MicrophoneLost,
             VoiceEvent::RouteChanged => v::VoiceEvent::RouteChanged,
             VoiceEvent::SettingsChanged { settings } => {
                 v::VoiceEvent::SettingsChanged(settings.into())
@@ -386,6 +424,8 @@ impl From<v::VoiceStatus> for VoiceStatus {
             speaking: s.speaking,
             other_task_running: s.other_task_running,
             interrupted: s.interrupted,
+            keeps_microphone: s.keeps_microphone,
+            needs_owner: s.needs_owner,
         }
     }
 }

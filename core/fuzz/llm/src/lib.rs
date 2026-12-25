@@ -70,6 +70,7 @@ pub fn options(context_tokens: u32) -> ModelOptions {
         threads: 1,
         template: TEMPLATE,
         repack_weights: false,
+        accelerate_spreads: false,
     }
 }
 
@@ -81,6 +82,7 @@ pub fn use_it(path: &Path) {
     if let Ok(model) = LocalModel::open(path, &options) {
         let _ = model.generate(&Request {
             system: "Tell a story.".to_owned(),
+            turns: Vec::new(),
             user: "Lily went to the park".to_owned(),
             grammar: None,
             max_reply_tokens: 2,

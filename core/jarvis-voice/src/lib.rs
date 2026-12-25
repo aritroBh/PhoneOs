@@ -61,7 +61,13 @@
 //!    stopped.
 //! 10. With [`VoiceSettings::listen_in_background`] the wake phrase also works while other
 //!     apps are used. Never while the phone is locked, never while the audio session is
-//!     interrupted; the origin, the one-task rule and the stop words are the same.
+//!     interrupted; the origin, the one-task rule and the stop words are the same. Behind
+//!     another app listening goes on and never begins, because iOS opens no microphone there: so
+//!     with that setting the audio session is kept from one listen to the next, in front already
+//!     ([`VoiceStatus::keeps_microphone`]), a row that waits for Start does not stop the wake
+//!     phrase, and what is gone behind another app waits for the owner
+//!     ([`VoiceStatus::needs_owner`]). After a call it is asked for again there, because iOS may
+//!     let what it interrupted go on.
 //! 11. The wake-word engine reports the phrase without words ([`VoiceEvent::WakeDetected`]).
 //!     When it is sure the exchange opens at once, and the recogniser hears what follows the
 //!     phrase. When it is not, the recogniser hears the phrase too and must find the name in
