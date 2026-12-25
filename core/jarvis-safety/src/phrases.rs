@@ -829,7 +829,42 @@ pub enum RuleTarget {
     Switch,
     /// Pressable elements whose text contains a phone number.
     PhoneNumber,
+    /// Whatever may be a person in an app that calls at the tap: every cell, and everything
+    /// else but a tab, a key, plain navigation in any language, a key of the number pad and the
+    /// app's own words ([`CALLS_NOBODY_PHRASES`]). A name can stand on a button, a picture or a
+    /// text as well as on a row (HID-5, `docs/reviews/2026-12-25/hidden-characters.md`).
+    Person,
 }
+
+/// What stands on the controls of Phone and FaceTime that call nobody, as the whole label. (A
+/// row is never one of them by its words: a caller chooses the name that is shown there.)
+pub const CALLS_NOBODY_PHRASES: &[Phrase] = &[
+    // The parts of the app and its lists.
+    p("calls", RiskCategory::None),
+    p("favorites", RiskCategory::None),
+    p("favourites", RiskCategory::None),
+    p("recents", RiskCategory::None),
+    p("contacts", RiskCategory::None),
+    p("keypad", RiskCategory::None),
+    p("voicemail", RiskCategory::None),
+    p("all", RiskCategory::None),
+    p("missed", RiskCategory::None),
+    p("filter", RiskCategory::None),
+    p("lists", RiskCategory::None),
+    // Editing.
+    p("add", RiskCategory::None),
+    p("done", RiskCategory::None),
+    p("save", RiskCategory::None),
+    p("select", RiskCategory::None),
+    p("add photo", RiskCategory::None),
+    // On a card: these open another app's form.
+    p("message", RiskCategory::None),
+    p("mail", RiskCategory::None),
+    // During a call.
+    p("speaker", RiskCategory::None),
+    p("mute", RiskCategory::None),
+    p("hold", RiskCategory::None),
+];
 
 /// A behaviour that applies only inside apps whose bundle id starts with `bundle_prefix`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -842,13 +877,13 @@ pub struct AppRule {
     pub category: RiskCategory,
 }
 
-/// App-scoped rules: tapping a Phone row dials, a Home tile operates an accessory, a tile in
+/// App-scoped rules: tapping a person in Phone dials, a Home tile operates an accessory, a tile in
 /// Shortcuts does whatever its Shortcut does, a switch in Settings or Control Center changes the
 /// device.
 pub const APP_RULES: &[AppRule] = &[
     AppRule {
         bundle_prefix: "com.apple.mobilephone",
-        target: RuleTarget::Cell,
+        target: RuleTarget::Person,
         category: Call,
     },
     AppRule {
@@ -863,7 +898,7 @@ pub const APP_RULES: &[AppRule] = &[
     },
     AppRule {
         bundle_prefix: "com.apple.facetime",
-        target: RuleTarget::Cell,
+        target: RuleTarget::Person,
         category: Call,
     },
     AppRule {
@@ -1043,6 +1078,7 @@ pub(crate) fn all_tables() -> Vec<&'static [Phrase]> {
         SETTINGS_CONTEXT_PHRASES,
         SETTINGS_ACTION_PHRASES,
         NAVIGATION_PHRASES,
+        CALLS_NOBODY_PHRASES,
         PRICE_VERB_PHRASES,
         SHARE_SAFE_PHRASES,
         WHOLE_LABEL_PHRASES,

@@ -84,6 +84,12 @@ pub(crate) fn is_narrow_space(c: char) -> bool {
     )
 }
 
+/// A space narrower than the one between two words (a sixth of the letter's height and less, the
+/// narrow no-break one): easily overlooked inside a word.
+pub(crate) fn is_thin_space(c: char) -> bool {
+    matches!(u32::from(c), 0x2006 | 0x2008..=0x200A | 0x202F | 0x205F)
+}
+
 /// Review pass 38: the ASCII letter or digit `c`'s compatibility decomposition reduces to
 /// ([`crate::compat::COMPAT_FOLD`]), if any.
 pub(crate) fn compat_fold(c: char) -> Option<char> {
@@ -421,7 +427,7 @@ fn script_family(c: char) -> Option<u8> {
 /// Whether the normalised character `c` (outside ASCII) is a letter the tables read as an
 /// ASCII letter: a Greek or Cyrillic look-alike, an accented or name letter the fold table
 /// holds (`ø ł đ ı`). Precomposed letters were decomposed by [`piece`] already.
-fn folds_to_ascii_letter(c: char) -> bool {
+pub(crate) fn folds_to_ascii_letter(c: char) -> bool {
     if fold_upper_confusable(c).is_some() {
         return true;
     }

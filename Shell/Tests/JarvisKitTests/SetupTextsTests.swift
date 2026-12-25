@@ -128,13 +128,25 @@ struct SetupTextsTests {
         #expect(SetupPage.runnerUpdated.check == .runner)
     }
 
+    /// What iOS shows the owner when it asks for a permission, as project.yml has it.
+    private func question(_ key: String) throws -> Substring {
+        let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("project.yml")
+        return try #require(String(contentsOf: project, encoding: .utf8).split(separator: "\n").first { $0.contains("\(key):") })
+    }
+
+    @Test("iOS's question about the camera names its one use and what is not kept")
+    func cameraQuestion() throws {
+        let line = try question("NSCameraUsageDescription")
+        #expect(line.contains("pairing code") && line.contains("Control another phone") && line.contains("no picture"), "\(line)")
+        #expect(!line.contains("Playground"), "the owner would read that Jarvis does not ask for this: \(line)")
+    }
+
     /// iOS's question about the local network shows this text, and nothing else, whatever brought
     /// the question up.
     @Test("iOS's question about the local network names every use of it")
     func localNetworkQuestion() throws {
-        let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("project.yml")
-        let line = try #require(String(contentsOf: project, encoding: .utf8).split(separator: "\n").first { $0.contains("NSLocalNetworkUsageDescription:") })
+        let line = try question("NSLocalNetworkUsageDescription")
         #expect(line.contains("a model you connected there") && line.contains("Remote control"))
         #expect(!line.contains("only for"))
     }

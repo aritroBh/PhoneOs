@@ -8,12 +8,13 @@
 //!
 //! # Secrets across the boundary
 //!
-//! Exactly three things that cross into Swift are secret, and each is returned by one call:
-//! `PairingOffer` (from `openPairing`: the pairing code and QR payload), the hub store
-//! JSON (from `toJson`: every device key) and a remote's credentials JSON (in
-//! `ClientEvent.paired`). Inside Rust they live in zeroizing buffers; the copies Swift gets
-//! are ordinary `String`s that Swift must treat as secrets: Keychain only (store JSON and
-//! credentials: `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synchronizable),
+//! Exactly four things that cross into Swift are secret, and each is returned by one call:
+//! `PairingOffer` (from `openPairing`: the pairing code and QR payload), the pairing code read
+//! off another phone (`remoteScannedCode`), the hub store JSON (from `toJson`: every device
+//! key) and a remote's credentials JSON (in `ClientEvent.paired`). Inside Rust they live in
+//! zeroizing buffers; the copies Swift gets are ordinary `String`s that Swift must treat as
+//! secrets: Keychain only (store JSON and credentials:
+//! `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synchronizable),
 //! never logged, never in `UserDefaults`, files, the pasteboard or crash reports. No error,
 //! no `Debug` output and no audit entry contains any of them.
 //!
@@ -36,7 +37,8 @@ use crate::error::JarvisError;
 use crate::guard::{guarded, panic_message};
 use crate::types::{
     ClientEvent, ClientMessage, ClientReceived, DeviceInfo, HubEffect, LocalEvent, PairingOffer,
-    PendingDevice, RemoteHeartbeat, RemotePermissions, RemoteTaskProblem, RiskCategory,
+    PendingDevice, RemoteHeartbeat, RemotePermissions, RemoteScannedCode, RemoteTaskProblem,
+    RiskCategory,
 };
 
 /// Maps a store or credentials loading error without echoing any input (the input holds
@@ -673,6 +675,13 @@ impl JarvisRemoteClient {
         })
     }
 
+    /// Whether the phone was showing a pairing code when this connection opened; `nil` until it
+    /// has said its first word. `false` after a pairing that failed: the code's time had run out,
+    /// or it had been used or withdrawn. `true`: it was not the code the phone shows.
+    pub fn phone_shows_code(&self) -> Result<Option<bool>, JarvisError> {
+        self.with("phone_shows_code", |c| Ok(c.phone_shows_code()))
+    }
+
     // ---- Live view over remote control -----------------------------------------------
 
     /// Like `receive`, plus the Live view stream: feed each `RemoteViewerEvent.delta` /
@@ -766,6 +775,23 @@ pub fn remote_phone_recognised(credentials_json: String, mark: String) -> bool {
         Ok(r::ClientCredentials::from_json(&json).is_ok_and(|c| c.recognises(&mark)))
     })
     .unwrap_or(false)
+}
+
+/// What the text of a QR code is that somebody held in front of the camera. Only what a phone's
+/// pairing sheet shows is a code, and that one is read by the parser of typed codes.
+#[uniffi::export]
+pub fn remote_scanned_code(text: String) -> RemoteScannedCode {
+    let text = Zeroizing::new(text);
+    guarded("remote_scanned_code", || {
+        Ok(match r::scanned_code(&text) {
+            r::ScannedCode::Code(code) => RemoteScannedCode::Code {
+                code: code.as_str().to_owned(),
+            },
+            r::ScannedCode::OtherVersion => RemoteScannedCode::OtherVersion,
+            r::ScannedCode::NotJarvis => RemoteScannedCode::NotJarvis,
+        })
+    })
+    .unwrap_or(RemoteScannedCode::NotJarvis)
 }
 
 /// Why the phone would refuse `text` as a task, or `nil` when it would take it (whether this

@@ -126,6 +126,20 @@ final class RemoteNetworkTests: XCTestCase {
         XCTAssertEqual(phone.service.devices.count, 1, "no second pairing")
     }
 
+    /// The list of phones to pair with leaves this phone itself out by the mark it announces
+    /// (`RemoteAnnouncement.others`): what arrives over the network is the mark it knows.
+    @MainActor
+    func testPhoneKnowsItsOwnAnnouncement() async throws {
+        executionTimeAllowance = 120
+        let phone = Phone()
+        defer { phone.end() }
+        phone.service.setEnabled(true)
+        try await wait("the listener (\(phone.service.status))") { phone.port != nil }
+        let mark = try XCTUnwrap(phone.service.announcedMark)
+        let found = await NetworkRemoteDialer().find(for: .seconds(30)) { $0 == mark }
+        XCTAssertNotNil(found, "this phone's announcement was not seen, or with another mark")
+    }
+
     /// A search for a phone that is not there ends by itself, and takes nobody else's.
     @MainActor
     func testSearchTakesNoOtherPhone() async throws {

@@ -1615,6 +1615,28 @@ pub enum RemoteTaskProblem {
     TooLong { characters: u32, limit: u32 },
 }
 
+/// What the text of a scanned QR code is (`remoteScannedCode(text:)`). SECRET: `Code` is a
+/// pairing code, to be kept no longer than a typed one.
+#[derive(Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum RemoteScannedCode {
+    /// A pairing code, in the form it is typed in (`ABCD-EFGH-…`).
+    Code { code: String },
+    /// The pairing code of another version of Jarvis.
+    OtherVersion,
+    /// Anything else.
+    NotJarvis,
+}
+
+impl std::fmt::Debug for RemoteScannedCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Code { .. } => "Code(<redacted>)",
+            Self::OtherVersion => "OtherVersion",
+            Self::NotJarvis => "NotJarvis",
+        })
+    }
+}
+
 /// How a device and the phone notice that the other side is gone (`remoteHeartbeat()`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct RemoteHeartbeat {

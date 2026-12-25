@@ -19,13 +19,13 @@ pub(super) fn is_thai(c: char) -> bool {
 
 /// A character of an entry written in Latin letters: the Latin blocks with their accented
 /// letters (Vietnamese ones too), and what stands between words.
-pub(super) fn is_latin(c: char) -> bool {
+pub(crate) fn is_latin(c: char) -> bool {
     matches!(u32::from(c), 0x0000..=0x024F | 0x1E00..=0x1EFF | 0x2010..=0x2019)
 }
 
 /// A letter of a script whose entries match inside a run: Thai, Hangul (syllables and
 /// letters), Kana (half-width too) and Han with its radicals.
-pub(super) fn is_unspaced(c: char) -> bool {
+pub(crate) fn is_unspaced(c: char) -> bool {
     matches!(
         u32::from(c),
         0x0E01..=0x0E5B

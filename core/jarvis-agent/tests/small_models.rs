@@ -434,6 +434,67 @@ fn step_results_say_what_changed() {
     assert_eq!(count.get(), 1);
 }
 
+/// A router app: the switch, and the networks that go with it.
+fn radio(on: bool, title: &str) -> Screen {
+    let mut kids = vec![
+        text(title, rect(120.0, 70.0, 200.0, 30.0)),
+        node(Role::Switch, "Wi-Fi", rect(312.0, 160.0, 51.0, 31.0)).with_value(if on {
+            "1"
+        } else {
+            "0"
+        }),
+    ];
+    for n in (0u32..7).filter(|_| on) {
+        let y = 220.0 + 60.0 * f64::from(n);
+        let frame = rect(16.0, y, 361.0, 44.0);
+        kids.push(node(Role::Cell, &format!("Network {n}"), frame));
+    }
+    screen("com.example.router", "Router", root("Router", kids), false)
+}
+
+/// SMA-3. The run that lost Wi-Fi read "screen changed: 0 new, 7 gone" and turned it on again.
+/// Now the step says what became of the switch, in a whole prompt and in the turn of a
+/// conversation, whose rows show the rest; and also when the page has another title with it.
+#[test]
+fn what_became_of_the_pressed_control_is_always_said() {
+    for (conversing, title, rest) in [
+        (false, "Networks", "; 7 gone"),
+        (false, "Not connected", "; now in Router > Not connected"),
+        (true, "Networks", ""),
+        (true, "Not connected", ""),
+    ] {
+        let task = TaskSpec::new("t", "Turn the radio off");
+        let mut session = Session::new(config(), task, MemoryStore::new());
+        if conversing {
+            session = session.conversing();
+        }
+        let mut shown = radio(true, "Networks");
+        let mut event = Event::Start;
+        let mut prompts = Vec::new();
+        for now in 0..40 {
+            event = match session.step(TimedEvent::new(1_000 + 50 * now, event)) {
+                Effect::Observe { .. } => Event::Observed(Observation::new(shown.clone())),
+                Effect::Infer(request) => {
+                    prompts.push(request.user);
+                    if prompts.len() == 2 {
+                        break;
+                    }
+                    let text = tap("Wi-Fi", &shown);
+                    Event::ModelOutput(jarvis_proto::ModelOutput { text })
+                }
+                Effect::Confirm(_) => Event::phone_decision(true),
+                Effect::Act(_) => {
+                    shown = radio(false, title);
+                    Event::ActResult(jarvis_proto::RunnerResult::ok())
+                }
+                other => panic!("{other:?}"),
+            };
+        }
+        let line = format!("\"Wi-Fi\" -> ok; changed: Switch \"Wi-Fi\" on -> off{rest}\n");
+        assert!(prompts[1].contains(&line), "{line}\n{}", prompts[1]);
+    }
+}
+
 /// Model evaluation finding 1 ("Why tasks failed"): "Add to Cart" tapped 8 to 10 times. Now
 /// the third time draws a warning with what changed since the first, the fifth a last
 /// warning, and choosing it a sixth time ends the session as stuck.
