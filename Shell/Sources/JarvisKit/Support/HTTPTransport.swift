@@ -165,12 +165,17 @@ public struct URLSessionTransport: HTTPTransport {
         }
 
         func complete(_ response: URLResponse?) {
-            // Apple's URLSession takes any bytes for an HTTP/0.9 answer: status 200 and not one
-            // header field. Every runner and model server sends some.
-            guard let http = response as? HTTPURLResponse, !http.allHeaderFields.isEmpty else {
+            guard let http = response as? HTTPURLResponse, Self.hasHeader(http) else {
                 return finish(.failure(HTTPTransportError.notHTTP))
             }
             finish(.success((state.withLock { $0.body }, http)))
+        }
+
+        /// Apple's URLSession takes any bytes for an HTTP/0.9 answer: status 200 and no header but
+        /// the `Date` and `Max-Age` it puts there itself (macOS 26, run 51686808243). Every runner
+        /// and model server sends more, at least the length of its answer or its kind.
+        private static func hasHeader(_ response: HTTPURLResponse) -> Bool {
+            response.allHeaderFields.keys.contains { !["date", "max-age"].contains("\($0)".lowercased()) }
         }
     }
 
