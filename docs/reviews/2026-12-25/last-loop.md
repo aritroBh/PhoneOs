@@ -15,6 +15,7 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 | LAST-9 | low | "Blink the lamp three times" ends as "Stuck" after two rounds: the words from "two" to "five" are no numbers | fixed in `a063e709` |
 | LAST-10 | medium | Three late answers in a whole task end it, however far apart and however well it goes in between | fixed in `db81e016` |
 | LAST-11 | medium | The runner does not answer the tap on Send, then the phone locks: the model is told "done" for something nobody knows | fixed in `395b0218` |
+| LAST-12 | low | After a lock the question says "the phone did not answer the first try" of a step the phone had answered | fixed in `HASH12` |
 
 "`done` right after a step the lock had refused is a success" was found here too, while `da9846f5` fixed it.
 
@@ -93,3 +94,7 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 **Trace.** `interrupt` (2276) says "done" for every command after which the look is missing: at the look, at the wait before a second one, and at the wait for a typed text. `pending.unanswered` stands beside it and is not asked. Both changes are right by themselves (a lock during the look; commands without an answer).
 
 **Fix.** Done is said only where the runner said so. Otherwise: "interrupted: the phone locked while this ran; it may or may not have happened, check the screen".
+
+## LAST-12. Why nobody knows
+
+Jarvis pressed Send, the runner said so, and the phone locked before the next look. The question before a second try gave the reason of another case: `This may already have happened: the phone did not answer the first try` (`tried_note`, `core/jarvis-agent/src/prompt.rs`). The owner reads that nothing may have been pressed. **Fix.** "…: the phone locked before the result of the first try could be seen".

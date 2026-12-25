@@ -918,3 +918,23 @@ fn last_11_control_an_answered_command_is_told_as_done() {
         r.told()
     );
 }
+
+/// LAST-12: Jarvis pressed Send, the runner said so, and the phone locked before the next look.
+/// The question before a second try says why nobody knows, and it was not a missing answer.
+#[test]
+fn last_12_a_question_after_a_lock_does_not_say_that_the_phone_did_not_answer() {
+    // The message is on its way and does not show yet.
+    let mut chat = Chat::with(SAY);
+    chat.server = 900_000;
+    let looks = |e: &Effect, c: &Chat| matches!(e, Effect::Observe { .. }) && c.commands == 1;
+    let (r, w) = Rig::new(chat, &[tap("Send"), tap("Send"), DONE.into()])
+        .fault(locks_once(looks))
+        .owner(|q, _, _| !q.summary.contains(MAY_HAVE_HAPPENED))
+        .run(config(), TELL_MOM);
+    assert_eq!(w.sent.len(), 1, "{}", r.transcript());
+    let asked = r.asked();
+    let second = asked.last().unwrap();
+    assert!(second.contains(MAY_HAVE_HAPPENED), "{asked:#?}");
+    assert!(!second.contains("did not answer"), "{second}");
+    assert!(second.contains("the phone locked"), "{second}");
+}

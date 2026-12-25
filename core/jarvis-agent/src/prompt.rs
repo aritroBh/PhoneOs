@@ -598,8 +598,11 @@ pub(crate) fn tried_note(typing: bool, why: Silence) -> QuestionRow {
             Silence::Unseen => {
                 ". This may already have happened: Jarvis did it once, and the screen did not change"
             }
-            Silence::Runner | Silence::Tool | Silence::Lock => {
+            Silence::Runner | Silence::Tool => {
                 ". This may already have happened: the phone did not answer the first try"
+            }
+            Silence::Lock => {
+                ". This may already have happened: the phone locked before the result of the first try could be seen"
             }
         }
         .to_owned(),
