@@ -22,6 +22,7 @@ use crate::shape::{
     has_number_word, link_shaped, money_shaped, names_someone, number_shaped, owner_words,
 };
 use crate::text::{has_money, CURRENCY_WORDS};
+use crate::unseen::as_drawn;
 use crate::validate::{looks_like_url, validate_action, validate_url};
 use crate::words::Words;
 
@@ -132,6 +133,11 @@ impl ScreenTree<'_> {
             .copied()
             .unwrap_or(0);
         n > container && n < end
+    }
+
+    /// Whether raw node `n` is a child of raw node `parent`.
+    pub(crate) fn is_child(&self, n: u32, parent: u32) -> bool {
+        self.parent_of(n) == Some(parent)
     }
 
     /// Whether raw nodes `a` and `b` are the same or one holds the other.
@@ -1973,6 +1979,9 @@ pub fn evaluate_sheeted(
     tainted: bool,
     share_sheet: Option<bool>,
 ) -> Decision {
+    // What is drawn is what is judged (`crate::unseen`).
+    let hidden = crate::unseen::hidden_risk(action, screen);
+    as_drawn!(screen, tree);
     // Review pass 36 (F8): every classification of this screen during the decision is
     // worked out once (the point's target, each control's category, the context counts).
     let _look = crate::classify::look_scope(screen);
@@ -2050,16 +2059,8 @@ pub fn evaluate_sheeted(
         // Leaving a denied app stays possible; how it is gated does not depend on it.
         level = app_level(&without_app_denials(policy), &affected_app);
     }
-    // Narrowing (b), ninth review: a "Forward" in a system bar that also holds "Back" is a
-    // browser's navigation, read like "Back" (not the send phrase "forward").
-    let nav = browser_forward(action, screen, tree).map(|index| {
-        let mut nav = screen.clone();
-        if let Some(e) = nav.elements.iter_mut().find(|e| e.index == index) {
-            e.label = "Back".to_owned();
-        }
-        nav
-    });
-    let read = nav.as_ref().unwrap_or(screen);
+    let placed = read_by_place(action, screen, tree);
+    let read = placed.as_ref().unwrap_or(screen);
     let mut category = classify_from(action, read, tool, source);
     // Review pass 28 (H2): every category a rule attaches is carried, not only the riskiest:
     // the question shows the riskiest, and a denial of ANY carried category refuses.
@@ -2074,8 +2075,9 @@ pub fn evaluate_sheeted(
     for c in readings.risks.iter().copied().chain(readings.words.iter()) {
         category = carry(&mut carried, category, c);
     }
-    // Review pass 37 (F5): a label read only after the normalisation keeps `Unverified`.
-    if readings.unread_beside {
+    // Review pass 37 (F5): a label read only after the normalisation keeps `Unverified`; so
+    // does one that hides a character inside a word.
+    if readings.unread_beside || hidden != RiskCategory::None {
         category = carry(&mut carried, category, RiskCategory::Unverified);
     }
     // Words of other languages only add ([`crate::lang`]). Where they made a reading riskier,
@@ -3160,6 +3162,7 @@ fn alert_of(
 /// Fifteenth review (R4b): whether the control `action` presses is inside an alert, a
 /// SpringBoard sheet or a notification banner (never a home-screen launch).
 pub fn in_alert(action: &Action, screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> bool {
+    as_drawn!(screen, tree);
     alert_of(action, screen, tree).is_some()
 }
 
@@ -3219,6 +3222,45 @@ fn browser_forward(
     ((only_forward && crate::hit::in_bar_with_back(t, screen, tree))
         || crate::flow::menu_pager(t, tree))
     .then_some(t.index)
+}
+
+/// `screen` with the control `action` presses as its place in the real tree says it is to be
+/// read, when that is not what its label and role say; `None` when they are right.
+///
+/// * Narrowing (b), ninth review: a "Forward" in a system bar that also holds "Back" is a
+///   browser's navigation, read like "Back" (not the send phrase "forward").
+/// * In Phone and FaceTime a button of the tab bar is a tab, whatever language its name is in
+///   ([`crate::phrases::RuleTarget::Person`]); iOS reports it as a button.
+fn read_by_place(
+    action: &Action,
+    screen: &CompactScreen,
+    tree: Option<&ScreenTree<'_>>,
+) -> Option<CompactScreen> {
+    let with = |index: u32, change: &dyn Fn(&mut Element)| {
+        let mut read = screen.clone();
+        read.elements
+            .iter_mut()
+            .filter(|e| e.index == index)
+            .for_each(change);
+        read
+    };
+    if let Some(index) = browser_forward(action, screen, tree) {
+        return Some(with(index, &|e| e.label = "Back".to_owned()));
+    }
+    let (Action::Tap { element } | Action::LongPress { element, .. }) = action else {
+        return None;
+    };
+    let calls = crate::phrases::APP_RULES.iter().any(|r| {
+        r.target == crate::phrases::RuleTarget::Person
+            && crate::phrases::in_app(&screen.app_bundle_id, r.bundle_prefix)
+    });
+    let (t, tree) = (screen.get(*element).filter(|_| calls)?, tree?);
+    let tab = t.role == Role::Button
+        && tree
+            .bars
+            .iter()
+            .any(|b| b.role == Role::TabBar && tree.inside(t, b.node));
+    tab.then(|| with(t.index, &|e| e.role = Role::Tab))
 }
 
 /// `policy` with no app denied, for gating the way out of a denied app.
@@ -6192,6 +6234,7 @@ pub fn question_noted_unreadable(
     notes: &[QuestionRow],
     unreadable: Option<Unreadable>,
 ) -> Vec<QuestionRow> {
+    as_drawn!(screen, tree);
     let mut all: Vec<QuestionRow> = also_touched(action, screen).into_iter().collect();
     all.extend_from_slice(notes);
     all.extend(alert_rows(action, screen, tree));
@@ -6404,6 +6447,7 @@ pub fn return_question_noted_unreadable(
     notes: &[QuestionRow],
     unreadable: Option<Unreadable>,
 ) -> Vec<QuestionRow> {
+    as_drawn!(screen, tree);
     let action = Action::Type {
         element: Some(field),
         text: text.to_owned(),
@@ -7582,6 +7626,7 @@ pub fn presumed_submit_owned(
     if is_springboard(&screen.app_bundle_id) {
         return false;
     }
+    as_drawn!(screen, tree);
     // Return after `type` is presumed on its own terms (the typing sets the state); every
     // other actuation needs the state (the cheap test first: no classification without it).
     if typed.is_empty() && !matches!(action, Action::Type { submit: true, .. }) {
@@ -8672,16 +8717,8 @@ impl Question {
             let own = if !presumed || category != RiskCategory::SendMessage {
                 category
             } else {
-                match browser_forward(action, raw, tree) {
-                    Some(index) => {
-                        let mut nav = raw.clone();
-                        if let Some(e) = nav.elements.iter_mut().find(|e| e.index == index) {
-                            e.label = "Back".to_owned();
-                        }
-                        classify_from(action, &nav, None, source)
-                    }
-                    None => classify_from(action, raw, None, source),
-                }
+                let placed = read_by_place(action, raw, tree);
+                classify_from(action, placed.as_ref().unwrap_or(raw), None, source)
             };
             SENDING_CATEGORIES.contains(&own)
         };

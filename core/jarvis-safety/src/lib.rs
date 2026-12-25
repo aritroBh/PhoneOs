@@ -69,6 +69,7 @@ mod strength;
 #[cfg(test)]
 extern crate self as jarvis_safety;
 mod text;
+mod unseen;
 mod validate;
 mod words;
 
@@ -275,10 +276,10 @@ pub mod reference {
 pub use lang::languages;
 pub use phrases::{
     identifier_symbol_risk, label_risk, max_risk, AppRule, Phrase, RuleTarget, ACTION_PHRASES,
-    APP_PHRASES, APP_RULES, APP_STORE_BUNDLE_ID, COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES,
-    CREDENTIAL_FIELD_PHRASES, HIDDEN_FIELD_PHRASES, NAVIGATION_PHRASES, PRICE_VERB_PHRASES,
-    SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID, SETTINGS_CONTEXT_PHRASES, SF_SYMBOLS,
-    SHARE_SAFE_PHRASES,
+    APP_PHRASES, APP_RULES, APP_STORE_BUNDLE_ID, CALLS_NOBODY_PHRASES, COMPOSE_FIELD_PHRASES,
+    CONTEXT_PHRASES, CREDENTIAL_FIELD_PHRASES, HIDDEN_FIELD_PHRASES, NAVIGATION_PHRASES,
+    PRICE_VERB_PHRASES, SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID, SETTINGS_CONTEXT_PHRASES,
+    SF_SYMBOLS, SHARE_SAFE_PHRASES,
 };
 pub use redact::{
     contains_secret, credential_like_field, redact, redact_element, redact_screen, ACCOUNT_MASK,
