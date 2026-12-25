@@ -1069,7 +1069,7 @@ pub(crate) fn read_targets<'a>(
             let hits: Vec<&Element> = screen
                 .elements
                 .iter()
-                .filter(|e| e.frame.contains(p) && !screen.cues.is_unplaced(e.index))
+                .filter(|e| screen.reaches(e, p) && !screen.cues.is_unplaced(e.index))
                 .collect();
             let pressable: Vec<(&Element, bool)> = hits
                 .iter()
@@ -2120,7 +2120,7 @@ fn tap_point_uncached<'a>(x: f64, y: f64, r: &Reader<'a>) -> (RiskCategory, Opti
     let hits: Vec<&Element> = screen
         .elements
         .iter()
-        .filter(|e| e.frame.contains(p) && !screen.cues.is_unplaced(e.index))
+        .filter(|e| screen.reaches(e, p) && !screen.cues.is_unplaced(e.index))
         .collect();
     // Pressable elements first, smallest first (what a finger hits), then capped: texts
     // and containers under the point never use up the window.
@@ -2196,7 +2196,7 @@ pub(crate) fn many_controls<'a>(
             let hits: Vec<&Element> = screen
                 .elements
                 .iter()
-                .filter(|e| e.frame.contains(p) && !screen.cues.is_unplaced(e.index))
+                .filter(|e| screen.reaches(e, p) && !screen.cues.is_unplaced(e.index))
                 .collect();
             let pressable = hits.iter().filter(|e| is_pressable(&e.role)).count();
             if pressable > MAX_SCANNED_CONTROLS {

@@ -286,6 +286,7 @@ pub fn random_compact_screen(seed: u64) -> CompactScreen {
                         CoverKind::Toolbar,
                         CoverKind::Keyboard,
                         CoverKind::Other,
+                        CoverKind::OutOfView,
                     ]),
                 });
             }
@@ -320,6 +321,7 @@ pub fn random_compact_screen(seed: u64) -> CompactScreen {
                 .then(|| (*r.pick(&["return", "send", "go", "search"])).to_owned()),
             return_key_unknown: false,
             covered,
+            cut: Vec::new(),
             unplaced: Vec::new(),
             named_by: Vec::new(),
             truncated: false,

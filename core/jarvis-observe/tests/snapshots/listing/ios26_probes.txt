@@ -40,7 +40,7 @@ App: com.apple.springboard
 
 == context_menu
 App: Jarvis (dev.jarvis.app)
-[1] Other "Preview" @ 20,220 400x110
+[1] Other "Preview" @ 20,220 400x110 no point
 [2] Other "Hold for the context menu" @ 20,220 400x110
 [3] Button "Probe first action" @ 95,360 250x42
 [4] Button "Probe second action" @ 95,402 250x42
