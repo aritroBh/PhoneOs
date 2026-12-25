@@ -85,10 +85,9 @@ fn edit(n: &mut UiNode, in_page: bool, f: &mut impl FnMut(&mut UiNode, bool)) {
 /// The captured page without its own fields: text, buttons and links are left.
 fn links_only(name: &str) -> Screen {
     let mut s = ios::capture(name);
-    edit(&mut s.root, false, &mut |n, _| {
-        if n.role != Role::Application && n.children.iter().any(|c| c.role.is_text_input()) {
-            let own_bar = |c: &UiNode| jarvis_safety::address_like(c);
-            n.children.retain(|c| !c.role.is_text_input() || own_bar(c));
+    edit(&mut s.root, false, &mut |n, in_page| {
+        if in_page || n.role == Role::WebView {
+            n.children.retain(|c| !c.role.is_text_input());
         }
     });
     s
@@ -305,6 +304,12 @@ fn only_an_edited_bar_holds_something_entered() {
     let mut unknown = edited.clone();
     edit(&mut unknown.root, false, &mut |n, _| n.focused = false);
     assert_eq!(marks(&edited), marks(&unknown));
+    // So is the focus, for a browser that calls its field the same at all times.
+    let mut focused = ios::capture("ios27_tasks/safari-page-kettles");
+    edit(&mut focused.root, false, &mut |n, in_page| {
+        n.focused = !in_page && jarvis_safety::address_like(n);
+    });
+    assert_eq!(marks(&focused).len(), 1);
     // Runner text can name a field so: there it always counts.
     let s = ios::capture(UPRIGHT[1]);
     assert_eq!(compact_view_unverified(&s).input_marks.len(), 1);
