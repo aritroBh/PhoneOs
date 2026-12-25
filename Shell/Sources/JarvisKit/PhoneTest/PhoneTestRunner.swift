@@ -88,8 +88,11 @@ public final class PhoneTestRunner: Sendable {
         var hasSearchField = false
         /// How the text in that field differs from `sentence`.
         var typed: Typed?
-        /// The highest number of the test's Live Activity on the screen.
+        /// The highest number of the test's Live Activity on the screen, and the element that
+        /// shows it: what it is and where.
         var activityNumber: Int?
+        var activityRole: PhoneTestWord?
+        var activityFrame: Rect?
         /// The deepest level of the test's own deep page that was read.
         var level: Int?
         /// The requests the tree came in, when one was not enough, and the levels of each.
@@ -285,6 +288,7 @@ public final class PhoneTestRunner: Sendable {
                 look.level = max(look.level ?? level, level)
             }
             if place == .home, let number = Self.activityNumber(in: node.label) ?? Self.activityNumber(in: node.value) {
+                if number >= look.activityNumber ?? number { (look.activityRole, look.activityFrame) = (Self.word(node.role), node.frame) }
                 look.activityNumber = max(look.activityNumber ?? number, number)
             }
             for child in node.children { stack.append((child, depth + 1)) }
@@ -366,7 +370,8 @@ public final class PhoneTestRunner: Sendable {
             try await $0.perform(.tap(x: x, y: y), expect: CommandExpect(bundleId: app))
         }
         if result.ok { return .done(milliseconds: milliseconds) }
-        if result.failure == .stale { return .heldBack(milliseconds: milliseconds) }
+        // A banner that stays until it is swiped away is held back for as well.
+        if [.stale, .bannerStays].contains(result.failure) { return .heldBack(milliseconds: milliseconds) }
         throw refusal(result)
     }
 
@@ -508,6 +513,16 @@ public final class PhoneTestRunner: Sendable {
             return rest.hasPrefix("true") ? true : rest.hasPrefix("false") ? false : nil
         }
         return Signals(notification: answer(after: "lockstate)="), lockScreen: answer(after: "lock screen="))
+    }
+
+    private static func word(_ role: Role) -> PhoneTestWord {
+        switch role {
+        case .button: "button"
+        case .staticText: "static_text"
+        case .image: "image"
+        case .other: "other"
+        default: "another_role"
+        }
     }
 
     /// The run of the test's Live Activity. Under this name, and no other, the activity's small

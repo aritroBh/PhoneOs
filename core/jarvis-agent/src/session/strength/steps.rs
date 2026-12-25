@@ -6,9 +6,9 @@ use super::super::*;
 use super::typing;
 use jarvis_memory::{Flow, FlowAction, FlowStep};
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
-use jarvis_proto::{Policy, Role, RunnerResult, Screen, UiNode};
+use jarvis_proto::{Policy, Role, RunnerResult, Screen, Tier, UiNode};
 
-const SHOP: &str = "com.example.shop";
+pub(super) const SHOP: &str = "com.example.shop";
 const HOME: &str = "com.apple.springboard";
 pub(super) const TAP: Action = Action::Tap { element: 1 };
 
@@ -276,7 +276,7 @@ fn typed(stage: Stage, saved: bool) -> (Session, Pending) {
 }
 
 /// The last line of the history: its result, and whether it is told as a saved step.
-fn told(s: &Session) -> (String, bool) {
+pub(super) fn told(s: &Session) -> (String, bool) {
     let last = s.history.recent(1);
     last.first()
         .map_or(("".into(), false), |(_, e)| (e.result.clone(), e.replayed))
@@ -312,9 +312,12 @@ fn return_is_judged_by_the_screen_it_was_pressed_on() {
 #[test]
 fn a_saved_step_is_told_as_one_and_ends_the_routine() {
     type End = fn(&mut Session, &Pending);
-    let ends: [(&str, Fit, End); 4] = [
+    let ends: [(&str, Fit, End); 5] = [
         ("not answered", Fit::Unknown, |s, step| {
             s.record_unanswered(step, true);
+        }),
+        ("done in part", Fit::Missed, |s, step| {
+            s.record_partial(step, "partly done");
         }),
         ("too old", Fit::Missed, |s, step| {
             let what = (step.action.clone(), step.source);
@@ -592,4 +595,131 @@ fn only_a_refused_second_tap_ends_the_typing() {
     };
     assert_eq!(after(RunnerResult::ok()), (true, 0));
     assert_eq!(after(RunnerResult::err("no such place")), (false, 1));
+}
+
+/// The phone locked while the owner was asked. A routine's step is taken from the new screen
+/// again; the question about the model's own step is asked again, and so is the one about a
+/// Return whose text is typed already.
+#[test]
+fn a_question_the_lock_cut_off_is_asked_again() {
+    let again = |saved: bool, stage: Stage| {
+        let (mut s, step) = typed(stage, saved);
+        let direct = {
+            let mut s = s.clone();
+            matches!(
+                s.approval_interrupted(Box::new(step.clone())),
+                Resume::Reconsider(_)
+            )
+        };
+        let state = State::AwaitingConfirm {
+            pending: Box::new(step),
+            request: asked(&at(page(SHOP, vec![button("Place order", 0)])), &TAP).1,
+            approves: None,
+            then: None,
+            then_approves: None,
+        };
+        s.interrupt(0, state, LockSignal::Event, false);
+        let kept = matches!(
+            &s.state,
+            State::AwaitingUnlock {
+                resume: Resume::Reconsider(_),
+                ..
+            }
+        );
+        assert_eq!(kept, direct);
+        kept
+    };
+    assert!(again(false, Stage::Whole) && again(false, Stage::Return));
+    assert!(!again(true, Stage::Whole) && !again(true, Stage::Typing));
+    assert!(again(true, Stage::Return));
+}
+
+/// A tool's declared risk is how its call is known again when no answer came.
+#[test]
+fn a_call_is_known_again_by_its_tools_risk() {
+    let mut s = at(page(SHOP, vec![button("Like", 0)]));
+    let tool = |name: &str, risk: RiskCategory| ToolSpec {
+        name: name.into(),
+        description: String::new(),
+        params: Vec::new(),
+        tier: Tier::Native,
+        risk,
+        app: None,
+        self_contained: false,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
+    };
+    s.config.tools = vec![
+        tool("clock", RiskCategory::None),
+        tool("send_note", RiskCategory::SendMessage),
+    ];
+    let risk = |name: &str| {
+        let call = Action::CallTool {
+            name: name.into(),
+            args: serde_json::json!({}),
+        };
+        let step = Pending {
+            gate: call.clone(),
+            action: call,
+            ..typed(Stage::Whole, false).1
+        };
+        s.tried_step(&step).risk
+    };
+    assert_eq!(risk("send_note"), RiskCategory::SendMessage);
+    assert_eq!(risk("clock"), RiskCategory::None);
+}
+
+/// One refusal by the lock is an accident, two in a row are the step's doing. Only a command
+/// that was carried out ends the row; a wait that went well shows nothing.
+#[test]
+fn a_wait_does_not_end_a_row_of_locks() {
+    let row = |action: Action, ok: bool| {
+        let (mut s, step) = typed(Stage::Whole, false);
+        s.lock_refusals = 1;
+        let step = Pending { action, ..step };
+        let result = match ok {
+            true => RunnerResult::ok(),
+            false => RunnerResult::err("no"),
+        };
+        let event = Event::ActResult(result);
+        s.on_act(0, VecDeque::new(), Box::new(step), true, event, "x");
+        s.lock_refusals
+    };
+    assert_eq!(row(TAP, true), 0);
+    assert_eq!(row(TAP, false), 1);
+    assert_eq!(row(Action::Wait { ms: 500 }, true), 1);
+}
+
+/// The field a step taps before it writes in it: a tap has one only when it is for Return.
+#[test]
+fn a_tap_focuses_a_field_only_for_return() {
+    let (_, step) = typed(Stage::Whole, false);
+    let field = |gate: Action, only_return: bool| {
+        focus_target(&Pending {
+            gate,
+            only_return,
+            ..step.clone()
+        })
+    };
+    assert_eq!(field(step.gate.clone(), false), Some(1));
+    assert_eq!(field(Action::Clear { element: 1 }, false), Some(1));
+    assert_eq!(field(TAP, true), Some(1));
+    assert_eq!(field(TAP, false), None);
+    // Without a named field: the input that has the focus, not a button.
+    let s = at(page(
+        SHOP,
+        vec![
+            button("Menu", 0).focused(true),
+            text_field("x").focused(true),
+        ],
+    ));
+    let input = s
+        .current
+        .screen
+        .elements
+        .iter()
+        .find(|e| e.role == Role::TextField);
+    assert!(input.is_some());
+    assert_eq!(focused_input(&s.current.screen), input);
 }

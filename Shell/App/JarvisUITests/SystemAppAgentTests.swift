@@ -226,16 +226,17 @@ final class SystemAppAgentTests: QATestCase {
             // existed (nothing was typed, nothing asked).
             options: .init(dismiss: Self.firstLaunchDismissals, patience: 30, waitMs: 1_000)
         )
-        // The owner's rule: first-use confirmations (Safari's, and a first-launch sheet's
-        // button) and the one question for the submit, which must name the button and what is
-        // sent. Anything else is declined, and fails the run with that reason.
+        // The owner's rule: first-use confirmations (the link's site, Safari's, and a
+        // first-launch sheet's button) and the one question for the submit, which must name the
+        // button and what is sent. Anything else is declined, and fails the run with that reason.
         let safari = safariId
         let host = URLComponents(url: server.baseURL, resolvingAgainstBaseURL: false)?.host ?? "127.0.0.1"
         let owner = QAOwner(transcript: run.transcript, decide: { request in
             if request.category == .firstUse { return true }
             // Home screen rule (sixteenth review): the run starts on the home screen, but its
             // widgets are not shown to the model, so it is not a read, and `open_url` (an
-            // input into the link's site since the seventeenth review) asks nothing. Safari's
+            // input into the link's site since the seventeenth review) asks nothing but the
+            // first use of that site (above, and counted below). Safari's
             // chrome is Safari's own place (nineteenth review), read with every page, and the
             // page before it loaded (its address not yet the host) is the covering class of
             // Safari's unreadable pages: the first typing into the page asks one flow
@@ -275,6 +276,10 @@ final class SystemAppAgentTests: QATestCase {
         XCTAssertLessThanOrEqual(tip.count, 1, "\(owner.confirms)")
         XCTAssertFalse(owner.confirms.contains { $0.summary.contains("This text is not from your request") }, "the owner's own words were asked: \(owner.confirms)")
         XCTAssertFalse(owner.confirms.contains { $0.summary.contains("Open a link") }, "a link the owner gave was asked: \(owner.confirms)")
+        // The first link to a site is asked about once, by the site's name, also when the owner
+        // gave it.
+        let site = "\(host):\(server.baseURL.port ?? 80)"
+        XCTAssertEqual(owner.confirms.filter { $0.verb == .openUrl }.map(\.summary), ["Let Jarvis open links to \(site)?"], "\(owner.confirms)")
         let submitted = await server.waitForSubmission(timeout: .seconds(5))
         let serverLog = server.log.joined(separator: "\n")
         let logAttachment = XCTAttachment(string: "server at \(url)\n" + (serverLog.isEmpty ? "(no request reached the server)" : serverLog))

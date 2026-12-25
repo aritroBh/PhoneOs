@@ -277,7 +277,9 @@ impl Conversation {
     ) -> (Vec<ChatTurn>, String) {
         // A picture is not sent again with later prompts, so its turn cannot be gone on with.
         let alone = parts.vision;
-        if alone {
+        // Nor can a prompt whose reply never came (the phone was locked, or Jarvis suspended,
+        // meanwhile): it is not among the turns, so the rows it showed are not known.
+        if alone || self.asked.is_some() {
             self.start_afresh();
         }
         let count = u32::try_from(parts.screen.elements.len()).unwrap_or(u32::MAX);

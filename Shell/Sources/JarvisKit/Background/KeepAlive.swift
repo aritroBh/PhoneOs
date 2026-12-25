@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // iOS suspends an app seconds after another one comes to the front, and driving another app is
 // what Jarvis does. An app that plays sound is not suspended, so Jarvis plays silence, for as
@@ -120,7 +121,7 @@ public final class KeepAlive {
     private var retryAtMs: UInt64 = 0
     private var working = false
     private var workAgain = false
-    private var loop: Task<Void, Never>?
+    private var timer: StrictTimer?
     private var reader: Task<Void, Never>?
     /// The seconds iOS granted, and when they were asked for.
     private var granted: (id: Int, atMs: UInt64)?
@@ -153,7 +154,7 @@ public final class KeepAlive {
     }
 
     deinit {
-        loop?.cancel()
+        timer?.cancel()
         reader?.cancel()
     }
 
@@ -286,20 +287,26 @@ public final class KeepAlive {
     }
 
     private func startBeating() {
-        guard beats, loop == nil else { return }
-        let every = watch.beat
-        loop = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: every)
-                guard let self, !Task.isCancelled else { return }
-                self.beat()
-                // Nothing needs it and the session is given back: no timer until next time.
-                if !self.isNeeded, !self.working, self.state == .off {
-                    self.loop = nil
-                    return
-                }
+        guard beats, timer == nil else { return }
+        let messenger = BeatMessenger()
+        timer = StrictTimer("jarvis.keep-awake", every: watch.beat) { [weak self, watch] in
+            // Here and not only in `beat`: a main thread that is busy for long is no suspension.
+            watch.check()
+            guard messenger.leaves() else { return }
+            Task { @MainActor in
+                messenger.arrives()
+                self?.timerBeat()
             }
         }
+    }
+
+    private func timerBeat() {
+        guard timer != nil else { return }
+        beat()
+        // Nothing needs it and the session is given back: no timer until next time.
+        guard !isNeeded, !working, state == .off else { return }
+        timer?.cancel()
+        timer = nil
     }
 
     // MARK: - The granted seconds
@@ -351,4 +358,15 @@ public final class KeepAlive {
         posted = true
         notices.post(.interrupted, after: Self.noticeAfter)
     }
+}
+
+/// Lets one beat at a time go from the timer's thread to the main one: a main thread that is busy
+/// for long finds one waiting, not hundreds. (A class: Xcode 26's compiler refuses a `Mutex` that
+/// is a local of `startBeating`, "sending risks causing data races".)
+private final class BeatMessenger: Sendable {
+    private let underWay = Atomic(false)
+
+    /// Whether this one may go: none is under way.
+    func leaves() -> Bool { !underWay.exchange(true, ordering: .acquiringAndReleasing) }
+    func arrives() { underWay.store(false, ordering: .releasing) }
 }

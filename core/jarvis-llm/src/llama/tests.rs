@@ -108,17 +108,16 @@ fn after_prompt(e: &mut Engine<Llama>, request: &Request) -> (Vec<f32>, u32) {
     (e.backend().scores().unwrap().to_vec(), reply.reused_tokens)
 }
 
-/// How far apart the scores of two evaluations of one prompt may be when it was cut into other
-/// pieces. llama.cpp's own code adds up in another order then. With a library for matrix
-/// products it matters more: the library takes the pieces of 32 tokens and more and computes
-/// with 32-bit numbers, llama.cpp's own code takes the shorter ones and rounds to 8 bits. Up
-/// to 0.99 was measured there.
-fn rounding() -> f32 {
-    if accelerated() {
-        1.5
-    } else {
-        0.1
-    }
+/// The scores after `tokens`, from an empty memory that gets the first `cut` of them as one
+/// piece and the others as the next.
+fn in_two_pieces(e: &mut Engine<Llama>, tokens: &[Token], cut: usize) -> Vec<f32> {
+    e.reset();
+    let model = e.backend();
+    model.evaluate(&tokens[..cut], 0, false, NEVER).unwrap();
+    model.evaluate(&tokens[cut..], cut, true, NEVER).unwrap();
+    let scores = model.scores().unwrap().to_vec();
+    e.reset();
+    scores
 }
 
 /// The largest difference between two scores of the same token.
@@ -128,21 +127,21 @@ fn apart(a: &[f32], b: &[f32]) -> f32 {
     differences.fold(0.0, f32::max)
 }
 
-/// The same scores but for rounding. The likeliest token is the same one too, except with a
-/// library for matrix products: there two that are nearly level may change places. (Seen on a
-/// machine for which OpenBLAS has other code: the scores were 0.91 apart.)
+/// The same scores but for rounding. That the likeliest token is the same one would add
+/// nothing: only two that are level within twice this limit can change places.
 fn assert_same(a: &[f32], b: &[f32], rounding: f32, what: &str) {
-    let top = |s: &[f32]| (0..s.len()).max_by(|x, y| s[*x].total_cmp(&s[*y]));
     let apart = apart(a, b);
     assert!(apart < rounding, "{what}: scores up to {apart} apart");
-    assert!(
-        accelerated() || top(a) == top(b),
-        "{what}: another token is the likeliest; scores up to {apart} apart"
-    );
 }
 
 /// What is reused must be what evaluating it again would give: each step's scores with reuse
-/// against the scores of a model that has seen nothing before.
+/// against those of a memory that was empty and gets the prompt cut at the same place.
+///
+/// Where a prompt is cut matters by itself, with nothing reused. A library for matrix products
+/// takes the pieces of 32 tokens and more and computes with 32-bit numbers, llama.cpp's own code
+/// takes the shorter ones and rounds to 8 bits. How much that is depends on the code either has
+/// for the machine's processor: up to 1 was seen, enough for two nearly level words to change
+/// places. So it is measured here and not part of the limit.
 #[test]
 fn a_reused_prefix_gives_the_scores_of_a_fresh_evaluation() {
     let qwen35 = || real(QWEN35, Template::ChatMlNoThink, 512);
@@ -164,21 +163,22 @@ fn a_reused_prefix_gives_the_scores_of_a_fresh_evaluation() {
             warm.generate(&ask("Tell me a story."), &NEVER).unwrap();
             let (with, reused) = after_prompt(&mut warm, &ask(user));
             fresh.reset();
-            let (without, none) = after_prompt(&mut fresh, &ask(user));
+            let (whole, none) = after_prompt(&mut fresh, &ask(user));
             assert_eq!(none, 0);
             assert!(reused >= 40, "{reuse:?} step {step}: only {reused} reused");
-            assert_same(
-                &with,
-                &without,
-                rounding(),
-                &format!("{reuse:?} step {step}"),
-            );
-            // The measure can tell: the question before had other scores.
+            assert_eq!(warm.held(), fresh.held());
+            let without = in_two_pieces(&mut fresh, warm.held(), reused as usize);
             let same = apart(&with, &without);
+            println!(
+                "{reuse:?} step {step}: {same}; the cut alone {}",
+                apart(&without, &whole)
+            );
+            assert_same(&with, &without, 0.1, &format!("{reuse:?} step {step}"));
+            // The measure can tell: the question before had other scores.
             if let Some(before) = before.replace(with) {
                 let other = apart(&before, &without);
-                println!("{reuse:?} step {step}: {same}, the question before {other}");
-                assert!(other > 2.0 * same, "{other}, {same}");
+                println!("  the question before {other}");
+                assert!(other > 10.0 * same, "{other}, {same}");
             }
         }
     }
@@ -264,7 +264,9 @@ fn another_model_reuses_its_prefix_and_survives_a_cancel() {
     let mut fresh = Vec::new();
     for user in ["Who is Lily?", "Who is sad?"] {
         e.reset();
-        fresh.push(after_prompt(&mut e, &ask(user)).0);
+        let (scores, _) = after_prompt(&mut e, &ask(user));
+        e.reset();
+        fresh.push((scores, e.generate(&ask(user), &NEVER).unwrap().text));
     }
     for user in ["Tell me a story.", "Who ran away?"] {
         e.generate(&ask(user), &NEVER).unwrap();
@@ -280,15 +282,24 @@ fn another_model_reuses_its_prefix_and_survives_a_cancel() {
             });
             assert_eq!(r, Err(LlmError::Cancelled));
         }
-        for (user, expected) in ["Who is Lily?", "Who is sad?"].iter().zip(&fresh) {
+        for (user, (expected, said)) in ["Who is Lily?", "Who is sad?"].iter().zip(&fresh) {
             let (scores, reused) = after_prompt(&mut e, &ask(user));
             assert!(reused > 1_024, "{:?}: {reused} reused", facts.prefix_reuse);
-            // Evaluating the same prompt from scratch in pieces of 100 tokens instead of 128
-            // moves the scores of Qwen3-4B by up to 1.1, in a range from -16 to 46.
-            assert_same(&scores, expected, 1.5, user);
+            let reply = e.generate(&ask(user), &NEVER).unwrap();
+            assert!(reply.reused_tokens > 1_024, "{reply:?}");
+            if facts.prefix_reuse == PrefixReuse::SavedState {
+                // Cut at the same place, so it is the same computation to the last bit.
+                assert_eq!(apart(&scores, expected), 0.0, "{user}");
+                assert_eq!(reply.text, *said);
+            } else {
+                // Evaluating the same prompt from scratch in pieces of 100 tokens instead of
+                // 128 moves the scores of Qwen3-4B by up to 1.1, in a range from -16 to 46.
+                assert_same(&scores, expected, 1.5, user);
+            }
         }
     }
-    println!("{name}: {:?}, {own:?}", facts.prefix_reuse);
+    let replies: Vec<&String> = fresh.iter().map(|(_, said)| said).collect();
+    println!("{name}: {:?}, {own:?}, {replies:?}", facts.prefix_reuse);
 }
 
 /// Cancelled in the middle of a long prompt, at different depths of the computation: the call

@@ -65,6 +65,7 @@ enum NativeToolSpecs {
             optional("day", .date, "The day of an all-day event, instead of start."),
             optional("place", .string, "Where it is."),
             optional("notes", .string, "Notes."),
+            optional("calendar", .string, "The calendar it goes to, if one is named; left out: the usual one."),
         ],
         app: calendarApp,
         selfContained: true,
@@ -79,6 +80,7 @@ enum NativeToolSpecs {
             ToolSpecs.param("title", .string, "The event's title."),
             ToolSpecs.param("day", .date, "The day it starts."),
             optional("start", .dateTime, "When it starts, if two events that day have this title."),
+            optional("notify", .boolean, "true when the owner wants the other people who are invited to be told."),
         ],
         risk: .delete,
         app: calendarApp,
@@ -97,7 +99,7 @@ enum NativeToolSpecs {
         ],
         app: remindersApp,
         selfContained: true,
-        keywords: ["reminder", "remind", "todo", "task", "list", "open", "due", "forget"]
+        keywords: ["reminder", "remind", "todo", "task", "list", "open", "due", "forget", "have", "today"]
     )
 
     static let remindersAdd = ToolSpecs.spec(
@@ -112,15 +114,17 @@ enum NativeToolSpecs {
         ],
         app: remindersApp,
         selfContained: true,
-        keywords: ["remind", "reminder", "remember", "todo", "task", "forget", "buy", "later", "tomorrow", "tonight"] + weekdays
+        keywords: ["remind", "reminder", "remember", "todo", "task", "forget", "buy", "later", "tomorrow", "tonight", "list", "shopping", "groceries",
+                   "put", "add", "write", "note"] + weekdays
     )
 
     static let remindersDone = ToolSpecs.spec(
         name: "reminders_done",
-        description: "Marks one reminder as done: its title as reminders_find shows it, list only if two have that title.",
+        description: "Marks one reminder as done: its title as reminders_find shows it, list or day only if two have that title.",
         params: [
             ToolSpecs.param("title", .string, "The reminder's title."),
             optional("list", .string, "Its list, if two have this title."),
+            optional("day", .date, "The day it is due, if two have this title or it repeats."),
         ],
         app: remindersApp,
         selfContained: true,
@@ -175,10 +179,11 @@ enum NativeToolSpecs {
 
     static let alarmCancel = ToolSpecs.spec(
         name: "alarm_cancel",
-        description: "Cancels one alarm or timer Jarvis set, by its title or time as alarms_list shows them.",
+        description: "Cancels one alarm or timer Jarvis set, by its title or time as alarms_list shows them. A repeating one ends for all days.",
         params: [
             optional("title", .string, "Its title."),
             optional("time", .dateTime, "When it rings."),
+            optional("repeats", .choice(values: AlarmDays.allCases.map(\.rawValue)), "How often it rings; needed to end one that repeats."),
         ],
         risk: .delete,
         app: clockApp,

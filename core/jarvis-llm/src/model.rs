@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::calls::Beat;
 use crate::types::{
     CpuLimit, LlmError, MemoryNeed, ModelInfo, ModelOptions, Progress, Reply, Request,
 };
@@ -81,6 +82,11 @@ impl LocalModel {
 
     /// Whether Jarvis is on the screen.
     pub fn set_in_front(&self, _in_front: bool) {
+        match self.calls {}
+    }
+
+    /// Who is told that a call goes on.
+    pub fn set_beat(&self, _beat: Option<Beat>) {
         match self.calls {}
     }
 
@@ -186,6 +192,14 @@ impl LocalModel {
     /// with what is used from then on. A model begins in the background.
     pub fn set_in_front(&self, in_front: bool) {
         self.pacer.set_in_front(in_front);
+    }
+
+    /// Who is told that a call goes on: about once a second, on the thread the call runs on,
+    /// while it computes and while it rests. For whoever has to tell a call that takes long from
+    /// an app that iOS has suspended: its own timers may come late. `beat` returns at once and
+    /// calls nothing of this model. It holds for the calls that begin from now on.
+    pub fn set_beat(&self, beat: Option<Beat>) {
+        self.calls.set_beat(beat);
     }
 
     /// Replaces the limits on processor time in the background ([`CpuLimit::STRICT`]), from

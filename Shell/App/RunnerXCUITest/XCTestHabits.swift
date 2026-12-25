@@ -16,7 +16,7 @@ enum XCTestHabits {
     /// What could not be switched off in this version of XCTest, for the notes of a look.
     private(set) static var missing: [String] = []
 
-    private static func note(_ what: String) {
+    static func note(_ what: String) {
         if !missing.contains(what) { missing.append(what) }
     }
 
@@ -45,25 +45,44 @@ enum XCTestHabits {
 
     /// So long a question about an element may take while the runner is at work (`exists`, for
     /// one). Well under the time Jarvis waits for a look or a command.
+    #if targetEnvironment(simulator)
+    // XCTest's own numbers: a simulator on a busy Mac is slow, and each time limit that runs out
+    // is a failure of the test.
+    static let answer = 30.0
+    static let opening = 60.0
+    #else
     static let answer = 10.0
-    private static let answerLimit = PrivateCalls.limit("_XCTXPCRequestTimeout", "_XCTSetXPCRequestTimeout")
+    /// So long XCTest may wait for an app to open.
+    static let opening = 6.0
+    #endif
+    private static let limits = [
+        (PrivateCalls.limit("_XCTXPCRequestTimeout", "_XCTSetXPCRequestTimeout"), answer, "a question about an element can take 30 s"),
+        (PrivateCalls.limit("_XCTApplicationStateTimeout", "_XCTSetApplicationStateTimeout"), opening, "opening an app can take 60 s"),
+    ]
 
     /// Runs `work` without XCTest's wait for an app to be idle. It comes before and after every
     /// event and before every question, for up to a minute: a tap with the keyboard up took 26 s
     /// with it and 1.4 s without (docs/research/iphone/what-it-means.md, 1.5), and one that
     /// waited there when Jarvis gave up still landed. The runner waits for a still screen itself
-    /// (`StillScreen`). A question about an element of an app that hangs ends after `answer`.
+    /// (`StillScreen`). A question about an element of an app that hangs ends after `answer`, and
+    /// XCTest's own wait for an app to open after `opening`.
     static func withoutIdleWait<T>(_ work: () throws -> T) rethrows -> T {
         if !replaced { note("XCTest waits for apps to be idle") }
-        if answerLimit == nil { note("a question about an element can take 30 s") }
+        for (limit, _, without) in limits where limit == nil { note(without) }
         let before = off.withLock { o -> Bool in
             defer { o = true }
             return o
         }
-        let limit = before ? nil : answerLimit?.read()
-        if limit != nil { answerLimit?.set(answer) }
+        var restore: [() -> Void] = []
+        if !before {
+            for case (let limit?, let seconds, _) in limits {
+                let usual = limit.read()
+                limit.set(seconds)
+                restore.append { limit.set(usual) }
+            }
+        }
         defer {
-            if let limit { answerLimit?.set(limit) }
+            restore.forEach { $0() }
             off.withLock { $0 = before }
         }
         return try work()
