@@ -1054,6 +1054,30 @@ A restore is refused while a task or a workflow runs. A backup and a restore are
 
 **Not known before a phone has shown it**: how long the key derivation takes on an iPhone and whether iOS lets Jarvis have its 64 MiB beside a loaded model, how the share sheet and "Open in Jarvis" behave with the file from Messages, Mail and AirDrop, and two Jarvis of different signing accounts on one phone.
 
+## What a failure leaves behind
+
+iOS ends Jarvis whenever it likes, disks fill up and clocks are set. Three rules hold for the whole shell; the tests named here put a failure at every step (`FaultyFiles` counts the calls of `FileLayer`, `RecordingSecretStore` those of the Keychain).
+
+**1. A file holds the old or the new content.** `StoredFile.write`: write a hidden file beside it, sync, rename, sync the folder; savers of one file wait for each other (`StoredFile.exclusively`). A file that cannot be read is never written over and is read again later; a damaged one is set aside under a name with its time and never deleted (`Shell/README.md`, *Stored files*). The owner is told from the folder itself (`SetAsideNotices`), so a kill right after the rename, or a launch in the background, loses no notice. A change that could not be written is undone in memory too, and said.
+
+**2. After a restart nothing goes on by itself.** What was open is not continued, and the history says what happened:
+
+| When Jarvis was closed | Afterwards |
+|---|---|
+| a task or a workflow ran | "Interrupted, Jarvis was closed". Before a run acts, its entry is written to a file of its own (`running/<id>.json`, `TaskLedger`) and brought up to date after every step; the next launch moves what it finds there into the history, once |
+| a question or an unlock notice was open | gone, and with it every answer to it: an answer counts only for the prompt with its number |
+| a scheduled minute was due | the workflow runs if the minute was at most 15 minutes ago and has not been started, by whomever. That it starts is on the disk before it starts; when that cannot be written it waits (`WorkflowScheduler`) |
+| a pairing code was shown | void. A device that was not confirmed still waits, without any permission, for at most ten minutes after its pairing |
+| a paired device was connected | it finds the phone again by itself |
+
+**3. Whatever does not answer has an end**, in time and in size: every wait for the runner, the model, a tool and the owner has a deadline (`DriverConfiguration`), an answer is read up to a limit, and one that comes late counts for nothing. A command without an answer may have happened: *What became of a command*, under jarvis-proto. What a page can make long is bounded where it is kept: a learned routine holds 16 KB of text, a memory file with more than 500,000 values is set aside before it is read.
+
+**Clocks.** Deadlines and durations are counted on a clock that nobody can set. The phone's clock decides only what is about dates: a schedule never repeats a minute when the clock goes back and is not silenced by a day it was ahead (`WorkflowScheduler`); the history stands in the order in which things ended, whatever their dates say; a pairing code ends after the time that passed (the hub's clock never steps back), and the pages show that time.
+
+**Remote control's state** is one value in the Keychain, written before any device hears of a change. When it is damaged or from a newer Jarvis nothing listens, and the page offers to start again without the devices; the old list is kept (`RemoteControlService.startAgainWithoutDevices`).
+
+**All of it at once.** `ShellRandomTests` runs the shell (tasks, workflows, a schedule, voice, a paired device) in random order with locks, kills at any file call, failing files, a runner and a model that hang, refuse and answer late or wrongly, and checks after every step: one run at a time, every run ends, every question is answered or withdrawn, no command without a run or after Stop, nothing twice, nothing by itself after a restart, one entry per run, nothing left open. A failure prints its seed and the shortest sequence that still fails; found cases stay in `ShellRandomTests.found`. More of them: `JARVIS_SHELL_RUNS=4000 JARVIS_SHELL_SEED=1`.
+
 ## Installing on an iPhone
 
 Being built.
