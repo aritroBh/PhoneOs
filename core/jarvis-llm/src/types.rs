@@ -51,7 +51,7 @@ pub enum PrefixReuse {
     /// differs is kept.
     Truncate,
     /// It does not (recurrent, hybrid and sliding-window models): the state after the system
-    /// prompt is saved once and restored for each call.
+    /// prompt is saved once and restored for each call that does not go on from the last one.
     SavedState,
 }
 
@@ -164,11 +164,30 @@ pub struct Progress {
     pub waiting_ms: Option<u64>,
 }
 
+/// One exchange of the conversation a request goes on from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turn {
+    /// The user part, as [`Request::user`] had it.
+    pub user: String,
+    /// The model's reply, as [`Reply::text`] had it.
+    pub reply: String,
+}
+
 /// One model call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     /// The system prompt, identical at every step.
     pub system: String,
+    /// What was said before, oldest first; empty when a conversation starts. The prompt is
+    /// `system`, every turn, then `user`, each in the template's marks. The turns of a request
+    /// are the ones of the request before with that request's user part and its reply added, or
+    /// none: so everything before `user` is in the context already, as the tokens that were
+    /// evaluated and generated, and no kind of memory has to take anything back
+    /// ([`PrefixReuse::SavedState`] included). For that an earlier reply is written as it was
+    /// generated, the empty thinking block before it too.
+    ///
+    /// As with `user`, nothing in a turn can become a control token.
+    pub turns: Vec<Turn>,
     /// The user part. Holds text from the screen: it is data, and nothing in it can become
     /// one of the template's control tokens.
     pub user: String,

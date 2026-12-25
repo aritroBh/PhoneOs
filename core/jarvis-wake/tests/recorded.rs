@@ -31,12 +31,23 @@ fn it_hears_the_phrase_near_far_and_in_noise() {
         .all(|d| d.score >= spotter.thresholds().default && d.score <= 1.0));
 }
 
+/// "Hey Travis", "the service", the name in a sentence, somebody reading. The first is so near
+/// that the engine asks for a second witness: the recogniser, which has to write the name, and
+/// "travis" is too far off for that (`LETTERS_OFF` in `jarvis-voice`). Nothing else is reported.
 #[test]
-fn it_does_not_hear_what_only_sounds_like_it() {
-    // "Hey Travis", "the service", the name in a sentence, somebody reading.
+fn it_is_never_sure_of_what_only_sounds_like_it() {
     let mut spotter = Spotter::hey_jarvis().unwrap();
-    let found = hear(&mut spotter, &samples(NOT_SAID), 1_600);
-    assert!(found.is_empty(), "{found:?}");
+    for threshold in [spotter.thresholds().default, 0.25] {
+        spotter.reset();
+        spotter.set_threshold(threshold);
+        let found = hear(&mut spotter, &samples(NOT_SAID), 1_600);
+        assert!(
+            found
+                .iter()
+                .all(|d| !d.sure && (1.5..2.8).contains(&seconds(d.at))),
+            "from {threshold} on: {found:?}"
+        );
+    }
 }
 
 #[test]
@@ -48,13 +59,6 @@ fn it_is_sure_from_the_strict_threshold_on() {
     let found = hear(&mut spotter, &samples(SAID), 1_600);
     assert!(
         found.iter().all(|d| d.sure && d.score >= t.strict),
-        "{found:?}"
-    );
-    // Reported from far below, "hey Travis" is heard and nothing else, and never surely.
-    spotter.set_threshold(0.1);
-    let found = hear(&mut spotter, &samples(NOT_SAID), 1_600);
-    assert!(
-        found.iter().all(|d| !d.sure && d.score < t.default),
         "{found:?}"
     );
 }

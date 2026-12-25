@@ -95,6 +95,8 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    deep levels: 90
    deep seen: 90
    deep: 260 ms
+   deep requests: 3
+   deep request levels: 56
    sees after: yes
 
 12. Typing a sentence: measured, 1.12 s
@@ -257,7 +259,7 @@ Over the whole test
 {"seconds":30,"state":"done","step":"runner_start","values":{"afresh":true,"jarvis_open_s":1.5,"opened_by":"runner","ran_before":false,"runner_ready_s":4.5,"waited_s":30}}
 {"seconds":1.8,"state":"done","step":"runner_link","values":{"answers":10,"ask_max_ms":40,"ask_ms":40,"captured":false,"connect_ms":40,"lock":"unlocked","question_up":false,"runner_limit_over_s":60,"runner_limit_percent":80}}
 {"seconds":5.58,"state":"done","step":"taps","values":{"landed":9,"moving_ms":[180,180],"moving_sent":2,"off":0,"off_max":0,"sent":9,"took_max_ms":180,"took_ms":180}}
-{"seconds":8.04,"state":"done","step":"odd_screens","values":{"alerts_answered":0,"alerts_shown":3,"deep_levels":90,"deep_ms":260,"deep_seen":90,"sees_after":true}}
+{"seconds":8.04,"state":"done","step":"odd_screens","values":{"alerts_answered":0,"alerts_shown":3,"deep_levels":90,"deep_ms":260,"deep_request_levels":56,"deep_requests":3,"deep_seen":90,"sees_after":true}}
 {"seconds":1.12,"state":"done","step":"typing","values":{"characters":40,"extra":[0,0,0,0,0],"missing":[0,0,0,0,0],"took_ms":[180,180,180,180,180]}}
 {"seconds":6.62,"state":"done","step":"settings","values":{"characters":305,"cut":false,"depth":2,"elements":46,"emptied":true,"extra":0,"missing":0,"open_ms":180,"read_ms":[420,420,420,420,420],"runner_busy_ms":150,"search_field":true,"type_ms":180}}
 {"seconds":11.6,"state":"done","step":"home","values":{"activity":"seen","characters":205,"cut":false,"depth":2,"elements":30,"home_came":4,"home_pressed":4,"open_ms":180,"read_ms":[260,260,260,260,260],"runner_busy_ms":150,"seen_after_ms":820,"updates":6,"updates_seen":6}}

@@ -8,11 +8,20 @@
     clippy::indexing_slicing
 )]
 
-use jarvis_agent::{action_gbnf_for, parse_model_output, Offer, ParseError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use jarvis_agent::{action_gbnf_for, parse_model_output, Numbers, Offer, ParseError};
 use jarvis_llm::{LocalModel, ModelOptions, Request, Stop, Template};
 use jarvis_proto::Action;
 use jarvis_sim::cli::main_with;
 use serde_json::Value;
+
+/// One model at a time. Each has a thread for every core, and they wait for each other without
+/// sleeping: two models at once took three seconds for a token instead of a fiftieth.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
@@ -85,6 +94,7 @@ const SYSTEM_PROMPT: u64 = 500;
 #[test]
 #[ignore = "needs llama.cpp and a model file: .github/workflows/llm.yml"]
 fn three_tasks_through_the_engine() {
+    let _alone = alone();
     let dir = std::env::var("JARVIS_LLM_MODELS").expect("JARVIS_LLM_MODELS names the models");
     // One model that can forget its tail and one that has to be put back to a saved state.
     for model in ["Qwen3-0.6B-Q4_K_M.gguf", "Qwen3.5-0.8B-UD-Q3_K_XL.gguf"] {
@@ -155,6 +165,7 @@ fn three_tasks_through_the_engine() {
 #[test]
 #[ignore = "needs llama.cpp and a model file: .github/workflows/llm.yml"]
 fn whatever_the_grammar_lets_a_model_write_is_read() {
+    let _alone = alone();
     let dir = std::env::var("JARVIS_LLM_MODELS").expect("JARVIS_LLM_MODELS names the models");
     let options = ModelOptions {
         context_tokens: 512,
@@ -170,7 +181,7 @@ fn whatever_the_grammar_lets_a_model_write_is_read() {
     let mut finished = 0;
     for (elements, seeds) in [(3, 0..12), (150, 12..24)] {
         let offer = Offer {
-            elements,
+            elements: Numbers::up_to(elements),
             tools: true,
             vision: true,
             picture: true,
@@ -178,8 +189,9 @@ fn whatever_the_grammar_lets_a_model_write_is_read() {
         for seed in seeds {
             let request = Request {
                 system: "You operate a phone.".to_owned(),
+                turns: Vec::new(),
                 user: "What next?".to_owned(),
-                grammar: Some(action_gbnf_for(offer)),
+                grammar: Some(action_gbnf_for(&offer)),
                 max_reply_tokens: 120,
                 temperature: 2.5,
                 seed,

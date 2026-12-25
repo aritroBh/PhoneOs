@@ -250,15 +250,15 @@ pub fn parse_utterance(text: &str) -> Utterance {
 }
 
 /// Words that may come before the name in [`parse_after_report`]: "hey", and before it the end
-/// of what was said until then. The shell gives the recogniser the sound from about a second and
-/// a half before the report on; the phrase itself takes more than half a second of it, and
+/// of what was said until then. The shell gives the recogniser the sound from 1.6 s before the
+/// report on; the phrase itself takes more than half a second of it, and
 /// people say three to four words a second.
 pub(crate) const BEFORE_NAME: usize = 5;
 
 /// Letters by which a word may be off and still be what the recogniser made of the name, after
-/// a report of the wake-word engine ("jervis", "javis", "darvis"). On synthetic voices a
-/// recogniser wrote the name itself in about seven of eight cases, and within two letters in
-/// nearly all (`jarvis-wake/measure/README.md`).
+/// a report of the wake-word engine ("jervis", "javis", "darvis"). Of synthetic voices near the
+/// phone a recogniser wrote the name itself in 87 % of the cases and within two letters in 94 %,
+/// in 25 false reports never (`jarvis-wake/measure/README.md`).
 const LETTERS_OFF: usize = 2;
 
 /// Reads the transcript of sound in which the wake-word engine has just heard the wake phrase.

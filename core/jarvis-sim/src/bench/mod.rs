@@ -8,7 +8,7 @@
 
 mod budget;
 pub mod fixtures;
-mod gen;
+pub(crate) mod gen;
 mod memory;
 mod report;
 mod stages;

@@ -60,6 +60,7 @@ fn a_structured_question_reaches_the_remote_exactly_as_its_text_did() {
     rich.verb = p::ConfirmVerb::Tap;
     rich.target = Some(Box::new(p::ConfirmTarget {
         element: Some(7),
+        row: Some(12),
         node: Some(31),
         frame: Some(p::Rect::new(16.0, 700.0, 361.0, 50.0)),
         point: Some(p::Point::new(196.5, 725.0)),

@@ -1,9 +1,14 @@
 import Foundation
+import JarvisCore
 
 /// The screen as a model reads it: the element lines of the data block in a prompt's user
 /// part (`[17] Button "Sign in"`, `[4] TextField "Email" value="a@b.c" (focused)`), plus the
 /// header and the step history. Used by `ScriptedModel` to answer the way a model would (by
 /// reading the rendered screen, never by peeking at the tree), and by QA artifacts.
+///
+/// A conversation shows a whole screen once and then only what is new on it: read from a
+/// request (`init(request:)`), the elements are those of the last whole screen with every
+/// change since applied.
 public struct PromptScreen: Sendable, Equatable {
     /// One `[N] Role "label" …` line.
     public struct Element: Sendable, Equatable {
@@ -65,7 +70,7 @@ public struct PromptScreen: Sendable, Equatable {
     /// Closing marker (jarvis-safety `SCREEN_BLOCK_END`).
     public static let blockEnd = "<<<END_SCREEN_DATA>>>"
 
-    /// The text between the markers, `nil` when the prompt has no screen block.
+    /// The text between the markers of the last user part, `nil` when it has no screen block.
     public var block: String?
     /// `App: …` header line, without the prefix.
     public var app: String?
@@ -73,7 +78,7 @@ public struct PromptScreen: Sendable, Equatable {
     public var keyboardVisible: Bool
     /// The element lines, in order.
     public var elements: [Element]
-    /// The `Steps so far:` lines (`1. tap [3] "Wi-Fi" -> ok`), in order.
+    /// The step lines (`1. tap [3] "Wi-Fi" -> ok`), in order.
     public var history: [String]
     /// `Note: …` lines.
     public var notes: [String]
@@ -120,40 +125,51 @@ public struct PromptScreen: Sendable, Equatable {
         }
     }
 
-    /// Parses the user part of a `ModelRequest`.
+    /// The screen the model has in front of it: everything the request's conversation said.
+    public init(request: ModelRequest) {
+        self.init(conversation: request.userParts)
+    }
+
+    /// Parses one user part that shows a whole screen.
     public init(prompt: String) {
-        var block: String?
-        if let start = prompt.range(of: Self.blockStart),
-           let end = prompt.range(of: Self.blockEnd, range: start.upperBound..<prompt.endIndex) {
-            block = String(prompt[start.upperBound..<end.lowerBound]).trimmingCharacters(in: .newlines)
-        }
-        self.block = block
-        var app: String?
-        var keyboard = false
-        var elements: [Element] = []
-        var cues = Cues()
-        for line in (block ?? "").split(separator: "\n", omittingEmptySubsequences: true) {
-            let text = String(line)
-            if text.hasPrefix("App: ") {
-                app = String(text.dropFirst(5))
-            } else if text == "Keyboard: visible" {
-                keyboard = true
-            } else if Cues.parse(text, into: &cues) {
-                continue
-            } else if let element = Self.parseElement(text) {
-                elements.append(element)
+        self.init(conversation: [prompt])
+    }
+
+    /// Reads the user parts of a conversation (`ModelRequest.userParts`).
+    public init(conversation: [String]) {
+        block = nil
+        app = nil
+        keyboardVisible = false
+        elements = []
+        history = []
+        notes = []
+        cues = Cues()
+        for text in conversation { read(text) }
+    }
+
+    private mutating func read(_ text: String) {
+        block = nil
+        var head = text
+        if let start = text.range(of: Self.blockStart) {
+            head = String(text[..<start.lowerBound])
+            if let end = text.range(of: Self.blockEnd, range: start.upperBound..<text.endIndex) {
+                block = String(text[start.upperBound..<end.lowerBound]).trimmingCharacters(in: .newlines)
             }
         }
-        self.cues = cues
-        self.app = app
-        self.keyboardVisible = keyboard
-        self.elements = elements
+        readSteps(head)
+        // Where the next new row goes.
+        var at = elements.count
+        for line in (block ?? "").split(separator: "\n", omittingEmptySubsequences: true) {
+            readLine(String(line), &at)
+        }
+    }
 
-        // History and notes live before the block.
-        let head = prompt.range(of: Self.blockStart).map { String(prompt[..<$0.lowerBound]) } ?? prompt
-        var history: [String] = []
-        var notes: [String] = []
-        var inSteps = false
+    /// The steps and notes, which stand before the block: under `Steps so far:` where a prompt
+    /// starts with the task, by themselves in a later part of a conversation.
+    private mutating func readSteps(_ head: String) {
+        notes = []
+        var inSteps = !head.hasPrefix("Task: ")
+        if !inSteps { history = [] }
         for line in head.split(separator: "\n", omittingEmptySubsequences: true) {
             let text = String(line)
             if text == "Steps so far:" {
@@ -173,8 +189,53 @@ public struct PromptScreen: Sendable, Equatable {
                 }
             }
         }
-        self.history = history
-        self.notes = notes
+    }
+
+    /// One line of a block. `at`: where the next element line without a word before it goes.
+    private mutating func readLine(_ text: String, _ at: inout Int) {
+        if text.hasPrefix("App: ") {
+            // A whole screen.
+            app = String(text.dropFirst(5))
+            keyboardVisible = false
+            elements = []
+            cues = Cues()
+            at = 0
+        } else if text.hasPrefix("Keyboard: ") {
+            keyboardVisible = text.hasPrefix("Keyboard: visible")
+        } else if text == "the top of the list" {
+            cues.moreAbove = false
+        } else if text == "the end of the list" {
+            cues.moreBelow = false
+        } else if Cues.parse(text, into: &cues) {
+            return
+        } else if text == "new at the top:" {
+            at = 0
+        } else if text.hasPrefix("new after ") {
+            let above = Self.numbers(text.dropFirst("new after ".count).dropLast()).first?.lowerBound
+            at = elements.firstIndex { $0.index == above }.map { $0 + 1 } ?? elements.count
+        } else if text.hasPrefix("gone: ") {
+            let gone = Self.numbers(text.dropFirst("gone: ".count))
+            elements.removeAll { e in gone.contains { $0.contains(e.index) } }
+        } else if text.hasPrefix("now "), let changed = Self.parseElement(String(text.dropFirst(4))) {
+            if let i = elements.firstIndex(where: { $0.index == changed.index }) { elements[i] = changed }
+        } else if let element = Self.parseElement(text) {
+            elements.insert(element, at: min(at, elements.count))
+            at += 1
+        }
+    }
+
+    /// `[7]-[9] [12]` as 7...9 and 12...12.
+    static func numbers(_ text: Substring) -> [ClosedRange<UInt32>] {
+        text.split(separator: " ").compactMap { part in
+            let ends = part.split(separator: "-").compactMap { UInt32($0.dropFirst().dropLast()) }
+            guard let first = ends.first, let last = ends.last, first <= last else { return nil }
+            return first...last
+        }
+    }
+
+    /// The whole screen as the model knows it: the app and every element line.
+    public var listing: String {
+        (["App: \(app ?? "?")"] + elements.map(\.line)).joined(separator: "\n")
     }
 
     /// The result part (after ` -> `) of the last history line, including what changed
@@ -194,8 +255,8 @@ public struct PromptScreen: Sendable, Equatable {
         return (ok, String(result[open.upperBound...].dropLast()))
     }
 
-    /// The step number of the last "Steps so far" line (`7. tap …` is 7), 0 without history.
-    /// The prompt shows only the most recent steps, so the line count stops growing; the
+    /// The step number of the last step line (`7. tap …` is 7), 0 without history. A prompt
+    /// that starts afresh shows only the most recent steps, so the line count can shrink; the
     /// number does not. Falls back to the line count for lines without a number.
     public var historyNumber: Int {
         guard let line = history.last else { return 0 }
@@ -298,7 +359,7 @@ public struct PromptScreen: Sendable, Equatable {
 }
 
 
-/// How a step in "Steps so far" ended, read from the start of its result. What follows
+/// How a step ended, read from the start of its result. What follows
 /// `ok;` (the change summary) is never looked at: it quotes screen text.
 public enum StepOutcome: Sendable, Equatable {
     /// `ok` / `ok; changed: …` / `ok; now in …` / `ok; screen unchanged`, or a tool's `ok: …`.
