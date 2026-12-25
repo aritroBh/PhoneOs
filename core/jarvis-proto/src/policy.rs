@@ -116,7 +116,8 @@ pub enum TrustLevel {
     Denied,
 }
 
-/// A per-app trust level. The rule with the longest matching `bundle_id_prefix` wins.
+/// A per-app trust level. The rule with the longest matching `bundle_id_prefix` wins; of two
+/// equally long ones the stricter does (`Denied`, `StepByStep`, `Guarded`, `Trusted`).
 ///
 /// A prefix matches a bundle id case-insensitively when the id equals it or continues it
 /// at a `.` (`com.example` matches `com.example.shop`, not `com.examples`); a trailing `.`
