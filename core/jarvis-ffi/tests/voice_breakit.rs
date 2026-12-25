@@ -142,6 +142,7 @@ fn event(rng: &mut Rng) -> VoiceEvent {
             began: rng.below(2) == 0,
             should_resume: rng.below(2) == 0,
         },
+        12 if rng.below(2) == 0 => VoiceEvent::AudioRefused,
         12 => VoiceEvent::RouteChanged,
         13 => VoiceEvent::SettingsChanged {
             settings: VoiceSettings {

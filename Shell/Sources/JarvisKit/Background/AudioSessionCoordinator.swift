@@ -237,6 +237,9 @@ public actor AudioSessionCoordinator {
 
     public func holds(_ claim: AudioClaim) -> Bool { claims.contains(claim) }
 
+    /// Whether another app plays sound now.
+    public var isOtherAudioPlaying: Bool { port.isOtherAudioPlaying }
+
     /// Holds `claim` and puts the session in the state all held claims need. Throws, and does
     /// not hold it, when iOS refuses.
     public func claim(_ claim: AudioClaim) throws {
@@ -454,6 +457,8 @@ public final class CoordinatedVoiceAudio: AudioSessionControlling {
     public func events() -> AsyncStream<AudioSessionEvent> { stream }
 
     public func activate() async throws { try await activate(for: .listening) }
+
+    public func isOtherAudioPlaying() async -> Bool { await coordinator.isOtherAudioPlaying }
 
     public func activate(for use: VoiceAudioUse) async throws {
         switch use {

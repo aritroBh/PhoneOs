@@ -26,10 +26,10 @@
 //!    on a final or once its words have not changed for [`ENDPOINT_SILENCE_MS`]. A bare
 //!    stop inside other speech never stops. A stop acts once; words heard before the stop
 //!    context began are not read as its stop. A line Jarvis says ends at once at any stop
-//!    phrase that is not its own. A recogniser that fails during the task is
-//!    started again after [`WAKE_RETRY_MS`], as often as it fails. What a recogniser does
-//!    with its text after a pause (some start it over, some keep everything) changes
-//!    nothing: the words are cut at the pauses.
+//!    phrase that is not its own. A recogniser that fails during the task is started
+//!    again as often as it fails. What a recogniser does with its text after a pause (some
+//!    start it over, some keep everything) changes nothing: the words are cut at the
+//!    pauses.
 //! 4. Jarvis does not hear itself: while it speaks and for [`SPEAKING_TAIL_MS`] after,
 //!    transcripts are ignored except the stop words, and a transcript contained in what it
 //!    is saying or just said is ignored. While it reads a (model-written) answer and for
@@ -68,6 +68,12 @@
 //!     name in the sound too, within [`PHRASE_CHECK_MS`], and until then no cue is played and
 //!     nothing is shown. While a task started elsewhere runs, or Jarvis speaks, only the stop
 //!     words are read from it, for at most [`LISTEN_NO_SPEECH_MS`].
+//! 12. Nothing that takes the microphone away switches voice off for good, and nothing that
+//!     cannot listen is tried for ever. An interruption is over when its end is reported,
+//!     when the owner comes back or touches something, or when the audio session can be had
+//!     again ([`VoiceEffect::RetryAudioSession`], at [`SESSION_RETRY_MS`]). A wake word that
+//!     fails [`MAX_FAILED_STARTS`] times within [`FAILED_START_MS`] of its start waits for the
+//!     owner, and the phone shows why ([`VoiceEffect::ListeningFailed`]).
 //!
 //! See `docs/ARCHITECTURE.md`, section *Voice*, for the state machine and the residuals.
 
@@ -97,9 +103,9 @@ pub use parse::{
 };
 pub use phrases::{answer_line, clean_spoken, MAX_SPOKEN_ANSWER_CHARS};
 pub use session::{
-    VoiceSession, ECHO_WINDOW_MS, ENDPOINT_SILENCE_MS, LISTEN_NO_SPEECH_MS, MAX_REQUEST_CHARS,
-    MAX_SPEAKING_MS, MAX_UTTERANCE_MS, PHRASE_CHECK_MS, SPEAKING_TAIL_MS, START_TIMEOUT_MS,
-    WAKE_RETRY_MS,
+    VoiceSession, ECHO_WINDOW_MS, ENDPOINT_SILENCE_MS, FAILED_START_MS, LISTEN_NO_SPEECH_MS,
+    MAX_FAILED_STARTS, MAX_REQUEST_CHARS, MAX_SPEAKING_MS, MAX_UTTERANCE_MS, PHRASE_CHECK_MS,
+    SESSION_RETRY_MS, SPEAKING_TAIL_MS, START_TIMEOUT_MS, WAKE_RETRY_MS,
 };
 pub use types::{
     AppScene, CueKind, SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase,

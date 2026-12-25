@@ -518,11 +518,13 @@ final class OnDeviceSpeechRecognizer: SpeechRecognizing, @unchecked Sendable {
     }
 
     func isAvailable() async -> Bool {
-        guard let recognizer = SFSpeechRecognizer(locale: VoiceAdapters.locale),
-              recognizer.supportsOnDeviceRecognition else { return false }
-        let status = SFSpeechRecognizer.authorizationStatus()
-        return status != .denied && status != .restricted
+        let readiness = VoiceAdapters.readiness()
+        return readiness == .ready || readiness == .notAsked
     }
+
+    func readiness() async -> VoiceReadiness { VoiceAdapters.readiness() }
+
+    func prepare() async { _ = await VoiceAdapters.authorize() }
 
     func events() -> AsyncStream<SpeechRecognitionEvent> { stream }
 
@@ -677,6 +679,7 @@ final class SystemSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynth
     private let sink: AsyncStream<UInt64>.Continuation
     private let lock = NSLock()
     private var ids: [ObjectIdentifier: UInt64] = [:]
+    private var observer: (any NSObjectProtocol)?
 
     override init() {
         (stream, sink) = AsyncStream.makeStream(of: UInt64.self)

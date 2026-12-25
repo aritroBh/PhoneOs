@@ -25,8 +25,10 @@
 //! - No task starts that nobody called Jarvis for: since nothing was open there was the wake
 //!   phrase in a transcript, a report the wake-word engine was sure of, or the button.
 //! - Nothing is armed and no recognition starts while the phone is locked, while the audio
-//!   session is interrupted, or in the background without that setting; and nothing goes on
-//!   listening then.
+//!   session is interrupted or was refused, or in the background without that setting; and
+//!   nothing goes on listening then. An interruption lasts until its end is reported, the
+//!   owner comes back to Jarvis, touches the microphone button or changes the settings, or the
+//!   session is asked for again (by itself, in front, after an interruption or a refusal).
 //! - In a stop context (the voice task starts or runs, or another task runs), a transcript
 //!   whose words hold a wake phrase right before a stop phrase ends in `StopTask` at once (a
 //!   final; a partial with other words around it), and a transcript with neither that nor
@@ -244,6 +246,7 @@ fn event(rng: &mut Rng, spoken: &[u64], last_request: Option<u64>) -> (u64, Voic
             began: rng.below(2) == 0,
             should_resume: rng.below(2) == 0,
         },
+        18 if rng.below(2) == 0 => VoiceEvent::AudioRefused,
         18 => VoiceEvent::RouteChanged,
         19 => VoiceEvent::SettingsChanged(settings(rng)),
         20 => VoiceEvent::TranscriptConfirmed { text: text(rng) },
@@ -273,7 +276,12 @@ struct Model {
     scene: AppScene,
     /// The settings let the wake phrase work in the background.
     background: bool,
+    /// The audio session was interrupted.
     interrupted: bool,
+    /// It was refused, and has not been activated since.
+    refused: bool,
+    /// It was interrupted or refused, and nothing has brought the microphone back since.
+    lost: bool,
     /// The current listening stream heard a transcript outside a stop context.
     stream_dirty: bool,
     /// When the words of the current stream's partials last changed.
@@ -286,6 +294,8 @@ struct Model {
     stream_over: Vec<String>,
     /// They follow a wake phrase that the recogniser has dropped from its text.
     after_phrase: bool,
+    /// They hold a stop that did not act at once: it waits for silence.
+    stream_waits: bool,
     /// Since nothing was open: the wake phrase was in a transcript (in a near spelling only
     /// after a report of the wake-word engine), the engine was sure of it, or the owner pressed
     /// the button.
@@ -300,7 +310,8 @@ impl Model {
 
     /// Something may listen at all.
     fn may_listen(&self) -> bool {
-        !self.locked && !self.interrupted && (self.scene != AppScene::Background || self.background)
+        let lost = self.interrupted || self.refused;
+        !self.locked && !lost && (self.scene != AppScene::Background || self.background)
     }
 
     fn answer_ended(&mut self, now: u64) {
@@ -368,7 +379,14 @@ fn random_sequences_keep_every_safety_property() {
                 }
                 VoiceEvent::SceneChanged { scene } => model.scene = *scene,
                 VoiceEvent::LockChanged { locked } => model.locked = *locked,
-                VoiceEvent::AudioInterrupted { began, .. } => model.interrupted = *began,
+                VoiceEvent::AudioInterrupted { began, .. } => {
+                    model.interrupted = *began;
+                    model.lost = *began;
+                }
+                VoiceEvent::AudioRefused => {
+                    model.refused = true;
+                    model.lost = true;
+                }
                 VoiceEvent::SettingsChanged(s) => {
                     model.speak_answers = s.speak_answers == SpeakAnswers::WhenUnlocked;
                     model.background = s.wake_word && s.listen_in_background;
@@ -379,6 +397,30 @@ fn random_sequences_keep_every_safety_property() {
             let status = session.status();
             let before = status.phase.clone();
             let out = session.step(now, e.clone());
+            if out.contains(&VoiceEffect::RetryAudioSession) {
+                assert!(
+                    e == VoiceEvent::Tick && model.lost && !model.not_active(),
+                    "{ctx}: asks for the audio session by itself: {out:?}"
+                );
+            }
+            // (Something is said: it is there again.)
+            model.refused &= !out.contains(&VoiceEffect::ActivateAudioSession);
+            let over = match &e {
+                VoiceEvent::PushToTalk { pressed: true } => {
+                    !model.locked
+                        && !model.not_active()
+                        && matches!(before, VoicePhase::Idle | VoicePhase::Confirming { .. })
+                }
+                VoiceEvent::ForegroundChanged { active: true }
+                | VoiceEvent::SceneChanged {
+                    scene: AppScene::Active,
+                }
+                | VoiceEvent::SettingsChanged(_) => true,
+                _ => out.contains(&VoiceEffect::RetryAudioSession),
+            };
+            model.interrupted &= !over;
+            model.refused &= !over;
+            model.lost &= !over;
             if !model.may_listen() {
                 let now = session.status();
                 assert!(
@@ -486,7 +528,8 @@ fn random_sequences_keep_every_safety_property() {
                             assert!(out.contains(&VoiceEffect::StopSpeaking), "{ctx}: {out:?}");
                         }
                     }
-                    if started_over && only_stop_words(waited) {
+                    let waits = std::mem::replace(&mut model.stream_waits, wake_stop && !stopped);
+                    if started_over && (waits || only_stop_words(waited)) {
                         started_over_stops += usize::from(stopped);
                     } else if model.stream_stop_words.is_none() && !wake_stop && !only {
                         bare_inside += 1;
@@ -555,6 +598,7 @@ fn random_sequences_keep_every_safety_property() {
                 model.stream_partial.clear();
                 model.stream_over.clear();
                 model.after_phrase = false;
+                model.stream_waits = false;
             }
             for effect in &out {
                 match effect {
