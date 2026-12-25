@@ -125,7 +125,14 @@ extension Main {
         // Asked later: the look at the first number is not empty.
         let isFine = before == 0 && after > 0
         print("\(isFine ? "ok    " : "FAILED")  the Keychain before the first screen: asked \(before) times, at most 0 (\(after) a second later)")
-        exit(isFine ? 0 : 1)
+
+        // A Shortcut starts Jarvis behind another app: no scene comes to say so.
+        UIApplication.shared.applicationState = .background
+        let behind = AppModel(launch: LaunchOptions(arguments: []))
+        let isBehind = behind.background.keepAlive.scene == .background && behind.voice.currentScene == .background
+        print("\(isBehind ? "ok    " : "FAILED")  started behind another app: staying awake believes \(behind.background.keepAlive.scene), "
+            + "voice \(behind.voice.currentScene)")
+        exit(isFine && isBehind ? 0 : 1)
     }
 }
 

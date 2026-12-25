@@ -65,7 +65,7 @@ Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. P
 
 ## What is kept
 
-On this iPhone only: your rules, skills, workflows, learned tasks, and the last 200 tasks with how they ended (Activity). Pictures of the screen are never stored. Control > **Backup** makes one file of it; make one before the 7 days of the signature are over.
+On this iPhone only: your rules, skills, workflows, learned tasks, and the last 200 tasks with how they ended (Activity). Pictures of the screen are never stored. Control > **Backup** makes one file of it (the past tasks only when you switch them on); make one before the 7 days of the signature are over.
 
 ## When something goes wrong
 
