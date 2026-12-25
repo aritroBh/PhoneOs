@@ -2,15 +2,13 @@ name: engine-bench
 
 # LiteRT-LM against llama.cpp on an Arm processor with the instructions the iPhone has (dotprod,
 # i8mm): what a step costs in processor seconds, and how many of Jarvis's scripted tasks a model
-# finishes. docs/ENGINE-CHOICE.md has the results. Starts only when its own files change;
-# tools/engine-bench/plan.json says what to run. The Arm machines are free for a public repository.
+# finishes. docs/ENGINE-CHOICE.md has the results. A run takes hours, so it starts only when
+# tools/engine-bench/plan.json changes, which says what to measure; work on the scripts starts
+# nothing. The Arm machines are free for a public repository.
 on:
   push:
     paths:
-      - ".github/workflows/engine-bench.yml"
-      - "tools/engine-bench/*.py"
-      - "tools/engine-bench/*.sh"
-      - "tools/engine-bench/*.json"
+      - "tools/engine-bench/plan.json"
 
 # A run takes hours: a later push that wants something else measured does not end it.
 concurrency:
