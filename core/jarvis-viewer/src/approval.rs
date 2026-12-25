@@ -164,7 +164,7 @@ pub(crate) fn mark_for(
         };
     }
     match target.element {
-        Some(index) => element_mark(evaluated, index, target.frame, verb, size, labels),
+        Some(index) => element_mark(evaluated, index, target, verb, size, labels),
         None => nothing(UNMARKED_CAPTION),
     }
 }
@@ -185,7 +185,7 @@ fn usable(size: ViewerSize) -> Option<ViewerSize> {
 fn element_mark(
     evaluated: &Evaluated<'_>,
     index: u32,
-    resolved: Option<p::Rect>,
+    target: &p::ConfirmTarget,
     verb: &str,
     size: ViewerSize,
     labels: &mut LabelCache,
@@ -201,7 +201,7 @@ fn element_mark(
         ));
     };
     // The element the core resolved has exactly this frame, or nothing is marked.
-    if resolved != Some(element.frame) {
+    if target.frame != Some(element.frame) {
         return nothing(UNMARKED_CAPTION);
     }
     let role = role_name(&element.role);
@@ -214,7 +214,7 @@ fn element_mark(
         evaluated
             .sight
             .iter()
-            .find(|e| e.index == index && e.role == role)
+            .find(|e| Some(e.index) == target.row && e.role == role)
             .and_then(|e| labels.label(Some(&e.label)))
     };
     let described = match &label {

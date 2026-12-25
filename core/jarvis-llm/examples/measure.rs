@@ -83,6 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for step in 1..=number("--steps", 3)? {
         let reply = model.generate(&Request {
+            turns: Vec::new(),
             system: system.clone(),
             user: format!("Step {step}\n{user}"),
             grammar: grammar.clone(),
@@ -118,6 +119,7 @@ fn cancels(model: &LocalModel, system: &str, times: u32) {
     for i in 0..times {
         // Another text each time, so that all of it has to be evaluated.
         let request = Request {
+            turns: Vec::new(),
             system: system.to_owned(),
             user: format!(
                 "{i} {}",

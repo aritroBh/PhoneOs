@@ -215,15 +215,9 @@ final class FakePhone: PhoneRunner {
 
 // MARK: - Model
 
-/// The element number of the prompt line `[N] <role> "<label…`.
-func elementIndex(_ prompt: String, role: String, label: String) -> UInt32? {
-    let needle = "] \(role) \"\(label)"
-    for line in prompt.split(separator: "\n") where line.contains(needle) {
-        let trimmed = line.drop(while: { $0 == " " })
-        guard trimmed.first == "[", let close = trimmed.firstIndex(of: "]") else { continue }
-        return UInt32(trimmed[trimmed.index(after: trimmed.startIndex)..<close])
-    }
-    return nil
+/// The number of the row `[N] <role> "<label…` on the screen the model has in front of it.
+func elementIndex(_ request: ModelRequest, role: String, label: String) -> UInt32? {
+    PromptScreen(request: request).elements.first { $0.role == role && $0.label.hasPrefix(label) }?.index
 }
 
 func tapJSON(_ element: UInt32) -> String {
@@ -235,11 +229,11 @@ let doneJSON = #"{"thought":"done","action":"done","summary":"Wi-Fi is off"}"#
 /// Turns Wi-Fi off by reading the prompt: tap the Wi-Fi cell, then the switch, then done.
 @Sendable func wifiOffScript(_ request: ModelRequest, _ call: Int) async throws -> String {
     // Reads the screen like a model: a Wi-Fi switch shown `(on)` is tapped.
-    let screen = PromptScreen(prompt: request.user)
+    let screen = PromptScreen(request: request)
     if let sw = ElementQuery("Wi-Fi", match: .exact, roles: ["Switch"], isOn: true).find(in: screen) {
         return tapJSON(sw.index)
     }
-    if let i = elementIndex(request.user, role: "Cell", label: "Wi-Fi") {
+    if let i = elementIndex(request, role: "Cell", label: "Wi-Fi") {
         return tapJSON(i)
     }
     return doneJSON

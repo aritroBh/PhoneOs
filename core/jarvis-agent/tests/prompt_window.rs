@@ -131,7 +131,7 @@ fn a_window_too_small_for_any_task_says_so() {
 #[test]
 fn whatever_is_sent_fits_and_shows_the_screen() {
     let mut sent = 0;
-    for window in [512, 1_024, 1_536, 2_048, 3_072, 4_096, 6_144, 8_192] {
+    for window in [512, 1_024, 1_536, 2_560, 3_072, 4_096, 6_144, 8_192, 16_384] {
         for guidance in [0, 1, 300, 1_000, 2_000] {
             for (value, fields) in [(0, 0), (60, 5), (500, 0), (0, 40)] {
                 let Ok(r) = first(&mut session(window, guidance, value, fields)) else {
@@ -148,10 +148,8 @@ fn whatever_is_sent_fits_and_shows_the_screen() {
             }
         }
     }
-    // The rule is no excuse to send nothing: from 2,048 tokens on most of these are ordinary.
-    // (75; more than 80 before the fixed part of the prompt grew by 177 tokens, which leaves a
-    // window of 1,024 no room for a screen.)
-    assert!(sent > 70, "{sent} of 160 were sent");
+    // The rule is no excuse to send nothing: about half of these are ordinary.
+    assert!(sent > 80, "{sent} of 180 were sent");
 }
 
 #[test]

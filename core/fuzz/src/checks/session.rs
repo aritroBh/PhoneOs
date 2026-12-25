@@ -173,7 +173,13 @@ fn observation(s: &mut Src<'_>, w: &World) -> Event {
 
 /// A reply the model could give to the screen it was shown. When the bytes are used up it
 /// says the same (`stubborn`) for ever: only the session's own limits end the run then.
-fn reply(s: &mut Src<'_>, seen: &Seen, stubborn: &Action) -> (String, Option<Action>) {
+/// `number`: what the prompts call a row of the screen.
+fn reply(
+    s: &mut Src<'_>,
+    seen: &Seen,
+    stubborn: &Action,
+    number: impl Fn(u32) -> Option<u32>,
+) -> (String, Option<Action>) {
     if s.done() {
         return (reply::canonical(stubborn), Some(stubborn.clone()));
     }
@@ -199,7 +205,11 @@ fn reply(s: &mut Src<'_>, seen: &Seen, stubborn: &Action) -> (String, Option<Act
         }
         _ => screen::action(s, &shown),
     };
-    (reply::canonical(&a), Some(a))
+    let mut said = a.clone();
+    if let Some(row) = said.element_mut() {
+        *row = number(*row).unwrap_or(*row);
+    }
+    (reply::canonical(&said), Some(a))
 }
 
 /// The label of what a touch at `p` presses, when that is beyond doubt: one control there
@@ -311,9 +321,12 @@ fn config(s: &mut Src<'_>) -> SessionConfig {
     }
 }
 
-/// A prompt and the reply it asks for fit the model's context together.
+/// A prompt, with all it goes on from, and the reply it asks for fit the model's context
+/// together.
 pub(super) fn fits(r: &ModelRequest, context_tokens: u32) {
-    let used = estimate_tokens(&r.system) + estimate_tokens(&r.user);
+    let said = r.turns.iter().flat_map(|t| [&t.user, &t.reply]);
+    let texts = [&r.system, &r.user].into_iter().chain(said);
+    let used: u32 = texts.map(|t| estimate_tokens(t)).sum();
     assert!(
         used + r.max_tokens <= context_tokens,
         "a prompt of {used} tokens and a reply of {} for a context of {context_tokens}",
@@ -411,7 +424,7 @@ fn told(e: &TimedEvent) -> String {
 /// An effect as one line, a prompt without its fixed part.
 fn wanted(e: &Effect) -> String {
     match e {
-        Effect::Infer(r) => format!("infer\n{}", r.user),
+        Effect::Infer(r) => format!("infer after {} turns\n{}", r.turns.len(), r.user),
         other => format!("{other:?}"),
     }
 }
@@ -464,7 +477,17 @@ pub fn check(data: &[u8]) {
     let task = TaskSpec::new("t", text(&mut s)).from_origin(origin);
     let twice = s.chance(25);
     let trace = std::env::var_os("TRACE").is_some();
-    let mut session = Session::new(config.clone(), task.clone(), memory.clone());
+    // The app's sessions go on in one conversation.
+    let talks = s.chance(60);
+    let begin = |config, task, memory| {
+        let new = Session::new(config, task, memory);
+        if talks {
+            new.conversing()
+        } else {
+            new
+        }
+    };
+    let mut session = begin(config.clone(), task.clone(), memory.clone());
     let mut w = World {
         screens: (0..1 + s.below(3)).map(|_| page(&mut s)).collect(),
         front: 0,
@@ -532,7 +555,8 @@ pub fn check(data: &[u8]) {
                 e
             }
             Effect::Infer(_) => {
-                let (text, wanted) = reply(&mut s, &seen, &stubborn);
+                let number = |index| session.number_shown(index);
+                let (text, wanted) = reply(&mut s, &seen, &stubborn, number);
                 seen.wanted = wanted;
                 if s.chance(3) {
                     Event::ModelFailed { error: text }
@@ -607,7 +631,7 @@ pub fn check(data: &[u8]) {
         json.len()
     );
     if twice {
-        let mut again = Session::new(config, task, memory);
+        let mut again = begin(config, task, memory);
         for (e, before) in events.into_iter().zip(&effects) {
             let effect = again.step(e);
             assert_eq!(

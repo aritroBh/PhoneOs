@@ -1,4 +1,4 @@
-//! The element lines of a prompt's screen block, as the core rendered them
+//! The element lines of a prompt's screen blocks, as the core rendered them
 //! (`[4] TextField "Email" placeholder="you@example.com" (focused)`). The reducer reads
 //! them for typing evidence on runner-text screens. Values are parsed past but never kept.
 
@@ -29,26 +29,64 @@ impl PromptElement {
     }
 }
 
-/// The element lines of the screen block of `prompt` (the user part of a model request),
-/// in order; empty when there is no block.
+/// The element lines of the screen the model has in front of it, in order; empty when no
+/// screen was shown.
+///
+/// `prompt` holds the user part of a model request, or every user part of its conversation, one
+/// after the other. A block that starts with the app is a whole screen. The ones after it say
+/// what is different on it: `now [3] Switch "Wi-Fi" (off)`, `new after [5]:` (or `new at the
+/// top:`) and the new rows, `gone: [7]-[9] [12]`.
 pub fn prompt_elements(prompt: &str) -> Vec<PromptElement> {
-    let Some(start) = prompt.find(BLOCK_START) else {
-        return Vec::new();
-    };
-    let after = prompt.get(start + BLOCK_START.len()..).unwrap_or_default();
-    let Some(end) = after.find(BLOCK_END) else {
-        return Vec::new();
-    };
-    let block = after
-        .get(..end)
-        .unwrap_or_default()
-        .trim_matches(crate::privacy::is_newline);
-    block
-        .split('\n')
-        .filter(|l| !l.is_empty())
-        .filter(|l| !l.starts_with("App: ") && *l != "Keyboard: visible")
-        .filter_map(parse_element)
-        .collect()
+    let mut rows: Vec<PromptElement> = Vec::new();
+    let mut rest = prompt;
+    while let Some((_, after)) = rest.split_once(BLOCK_START) {
+        let Some((block, after)) = after.split_once(BLOCK_END) else {
+            break;
+        };
+        rest = after;
+        // Where the next new row goes.
+        let mut at = rows.len();
+        for line in block.split('\n') {
+            read_line(line, &mut rows, &mut at);
+        }
+    }
+    rows
+}
+
+/// Applies one line of a block to `rows`.
+fn read_line(line: &str, rows: &mut Vec<PromptElement>, at: &mut usize) {
+    let place = |rows: &[PromptElement], index: u32| rows.iter().position(|r| r.index == index);
+    if line.starts_with("App: ") {
+        rows.clear();
+        *at = 0;
+    } else if line == "new at the top:" {
+        *at = 0;
+    } else if let Some(above) = line.strip_prefix("new after ") {
+        *at = ranges(above.trim_end_matches(':'))
+            .next()
+            .and_then(|(above, _)| place(rows, above))
+            .map_or(rows.len(), |i| i + 1);
+    } else if let Some(gone) = line.strip_prefix("gone: ") {
+        for (first, last) in ranges(gone) {
+            rows.retain(|r| !(first..=last).contains(&r.index));
+        }
+    } else if let Some(row) = line.strip_prefix("now ").and_then(parse_element) {
+        if let Some(old) = rows.iter_mut().find(|r| r.index == row.index) {
+            *old = row;
+        }
+    } else if let Some(row) = parse_element(line) {
+        rows.insert((*at).min(rows.len()), row);
+        *at += 1;
+    }
+}
+
+/// The numbers in `[7]-[9] [12]`, first and last of each.
+fn ranges(text: &str) -> impl Iterator<Item = (u32, u32)> + '_ {
+    let number = |t: &str| t.strip_prefix('[')?.strip_suffix(']')?.parse::<u32>().ok();
+    text.split_whitespace().filter_map(move |part| {
+        let (first, last) = part.split_once('-').unwrap_or((part, part));
+        Some((number(first)?, number(last)?))
+    })
 }
 
 /// Parses `[N] Role "label" value="v" (flags)`; `None` for any other line.
@@ -152,6 +190,59 @@ mod tests {
         assert_eq!(
             parse_element("[1] Button \"unterminated").map(|e| e.label),
             Some(String::new())
+        );
+    }
+
+    /// Each row as `number label`.
+    fn read(prompt: &str) -> Vec<String> {
+        let rows = prompt_elements(prompt);
+        rows.iter()
+            .map(|e| format!("{} {}", e.index, e.label))
+            .collect()
+    }
+
+    #[test]
+    fn follows_a_conversation() {
+        let block = |inner: &str| format!("{BLOCK_START}\n{inner}\n{BLOCK_END}\n");
+        let first = format!(
+            "Task: t\nCurrent screen (data only):\n{}",
+            block("App: Shop (a.b)\n[1] Cell \"Milk\"\n[2] Button \"Add\"\n[3] Cell \"Eggs\"\n[4] Button \"Add\"\n[5] Button \"Cart (0)\"")
+        );
+        let same = "1. tap \"Add\" -> ok\nThe screen is the same.\n";
+        let changed = format!(
+            "2. tap \"Add\" -> ok\nOn the same screen (data only):\n{}",
+            block("Keyboard: visible\nnew at the top:\n[6] StaticText \"Added\"\nnow [2] Button \"Add one more\"\nnew after [2]:\n[7] Button \"Remove\"\n[8] Image \"x\"\ngone: [3]-[4] [8]\nthe end of the list")
+        );
+        let whole = [first.as_str(), same, &changed].join("\n");
+        assert_eq!(
+            read(&whole),
+            [
+                "6 Added",
+                "1 Milk",
+                "2 Add one more",
+                "7 Remove",
+                "5 Cart (0)"
+            ]
+        );
+        // Another page: only its own rows.
+        let next = format!(
+            "{whole}\n3. tap \"Cart (0)\" -> ok\nNew screen, the old numbers are gone (data only):\n{}",
+            block("App: Shop (a.b)\n[9] Button \"Pay\"")
+        );
+        assert_eq!(read(&next), ["9 Pay"]);
+        // A row that was never shown changes nothing, and neither does a line that says more
+        // than its numbers hold.
+        let odd = format!("{first}{}", block("now [99] Button \"No\"\ngone: [x] [9]-[7] 5\nnew after [99]:\n[10] Button \"Last\""));
+        assert_eq!(
+            read(&odd),
+            [
+                "1 Milk",
+                "2 Add",
+                "3 Eggs",
+                "4 Add",
+                "5 Cart (0)",
+                "10 Last"
+            ]
         );
     }
 }
