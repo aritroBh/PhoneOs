@@ -26,10 +26,12 @@ use std::collections::VecDeque;
 
 use jarvis_observe::{KeyCap, TypingKey};
 use jarvis_proto::{
-    Action, AppInfo, CatalogApp, CompactScreen, Element, Key, Point, Role, RunnerCommand,
+    Action, AppInfo, CatalogApp, CompactScreen, Direction, Element, Key, Point, Role, RunnerCommand,
 };
 
-use jarvis_safety::gestures::{denormalize, GestureError, GestureKind, KEYBOARD_SHARE};
+use jarvis_safety::gestures::{
+    denormalize, drag_gesture, GestureError, GestureKind, KEYBOARD_SHARE,
+};
 use jarvis_safety::{
     control_at, planned_drag, point_is_clear, tap_spot, wait_level, Covered, CoveredBy, PointError,
     ScreenTree,
@@ -97,6 +99,24 @@ impl std::fmt::Display for PlanError {
             }
         }
     }
+}
+
+/// Where a drag on `target` begins, or why it cannot begin there: [`plan`] without the rows
+/// that the drag crosses (`jarvis_safety::planned_drag`).
+pub(crate) fn drag_start(
+    kind: GestureKind,
+    direction: Direction,
+    target: &Element,
+    screen: &CompactScreen,
+    tree: &ScreenTree<'_>,
+) -> Result<Point, PlanError> {
+    let g = drag_gesture(kind, direction, Some(target.frame), screen);
+    let from = g.map_err(PlanError::Gesture)?.from;
+    if on_keyboard(from, screen, Some(tree)) {
+        return Err(PlanError::Gesture(GestureError::OnKeyboard));
+    }
+    point_is_clear(from, target, screen, Some(tree)).map_err(PlanError::Covered)?;
+    Ok(from)
 }
 
 /// Whether the input `e` shows a text of its own (not its placeholder).
