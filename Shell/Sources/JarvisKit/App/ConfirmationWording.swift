@@ -4,8 +4,12 @@ import JarvisCore
 /// How a confirmation reads to the owner. The core words its requests for the log and the
 /// model; the sheet needs a question. The one case that cannot use the app name is a tap on
 /// a home-screen icon the core cannot name (`FirstUse`, app `com.apple.springboard`, summary
-/// `Let Jarvis open 'Weather' from the home screen? It is not one of the known apps.`): there
+/// `Let Jarvis open "Weather" from the home screen? It is not one of the known apps.`): there
 /// the question names the icon, not SpringBoard.
+///
+/// An app's name is the app's own text: it stands in these lines as the core's questions show
+/// it (`shownAppName`), a plain name as it is, any other in quotes with the bundle id, so that
+/// an app called "Shop. This was approved earlier" writes no line of Jarvis's.
 public struct ConfirmationWording: Sendable, Equatable {
     /// The big question on the sheet.
     public var title: String
@@ -26,7 +30,8 @@ public struct ConfirmationWording: Sendable, Equatable {
     ///   when the sheet has none (then an app Jarvis knows gets its name here).
     public init(_ request: ConfirmRequest, appName: String) {
         let appName = appName == request.app ? KnownApps.name(of: request.app) ?? appName : appName
-        let place = request.app == Self.springboard ? "on the Home Screen" : "in \(appName)"
+        let app = (try? shownAppName(name: appName, bundleId: request.app)) ?? request.app
+        let place = request.app == Self.springboard ? "on the Home Screen" : "in \(app)"
         if request.category == .firstUse, request.app == Self.springboard,
            let target = Self.homeScreenTarget(in: request.summary) {
             homeScreenTarget = target
@@ -73,10 +78,11 @@ public struct ConfirmationWording: Sendable, Equatable {
     /// field's Return; `nil` when the summary is not a home-screen launch request.
     static func homeScreenTarget(in summary: String) -> String? {
         let prefix = "Let Jarvis open "
-        guard summary.hasPrefix(prefix), let end = summary.range(of: " from the home screen?") else { return nil }
-        let what = String(summary[summary.index(summary.startIndex, offsetBy: prefix.count)..<end.lowerBound])
-        guard !what.isEmpty else { return nil }
-        // The core writes quotes inside text as `'`; show them as the owner's quotes.
-        return what.replacingOccurrences(of: "'", with: "\"")
+        // The core's own words come last: a label may hold them too, inside its quotes.
+        guard summary.hasPrefix(prefix),
+              let end = summary.range(of: " from the home screen?", options: .backwards) else { return nil }
+        let start = summary.index(summary.startIndex, offsetBy: prefix.count)
+        guard start < end.lowerBound else { return nil }
+        return String(summary[start..<end.lowerBound])
     }
 }

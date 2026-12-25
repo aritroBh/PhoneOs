@@ -300,7 +300,8 @@ final class ShellWorld {
         secrets = dead?.secrets ?? InMemorySecretStore()
         let transport = transport
         remote = RemoteControlService(secrets: secrets, random: GeneratorRandomSource(), transport: { transport }, phoneName: "Phone",
-                                      center: app.center, runner: app.runner, tickInterval: .seconds(3_600))
+                                      center: app.center, runner: app.runner, owner: OwnerCheck(port: PhoneWithoutPasscode()),
+                                      notices: SimulatedNotices(), tickInterval: .seconds(3_600))
         app.center.observe { [weak self] event in
             guard let self else { return }
             // As the app: the scheduler hears of every start, whoever asked for it.

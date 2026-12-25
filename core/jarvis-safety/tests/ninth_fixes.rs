@@ -76,7 +76,8 @@ fn a_merchant_payee_anywhere_on_screen_is_listed_first() {
     let sum = pay_summary(s, 4);
     assert!(
         // Eleventh review (F3a): a heading pair read from the screen's text is shown under `Screen says:`, never under `To/Account:` (only the form's recipient fields are).
-        sum.contains("Recipient not verified. Screen says: Pay to: Mallory's Merch LLC"),
+        // Review pass 41 (F4): the page's text stands in quotes (was without).
+        sum.contains("Recipient not verified. Screen says: \"Pay to: Mallory's Merch LLC\""),
         "{sum}"
     );
     // An email-shaped value in a field not named like a recipient is no payee.
@@ -99,7 +100,8 @@ fn a_recipient_heading_alone_takes_the_name_beside_it() {
     let sum = pay_summary(s, 4);
     assert!(
         // Eleventh review (F3a): a heading pair read from the screen's text is shown under `Screen says:`, never under `To/Account:` (only the form's recipient fields are).
-        sum.contains("Screen says: Pay to: Northwind Traders"),
+        // Review pass 41 (F4): the page's text stands in quotes (was without).
+        sum.contains("Screen says: \"Pay to: Northwind Traders\""),
         "{sum}"
     );
 }
@@ -136,7 +138,11 @@ fn contact_fields_never_push_the_payee_or_the_total_out() {
     // verified` (was `To/Account (30 different): Send receipt to 0: …`).
     assert!(!sum.contains("To/Account"), "{sum}");
     assert!(sum.contains("Recipient not verified"), "{sum}");
-    assert!(sum.contains("Screen says: Pay to: @mallory_merch"), "{sum}");
+    // Review pass 41 (F4): the page's text stands in quotes (was without).
+    assert!(
+        sum.contains("Screen says: \"Pay to: @mallory_merch\""),
+        "{sum}"
+    );
     assert!(sum.contains("Sends: 30 fields ("), "{sum}");
     assert!(sum.contains(" more"), "{sum}");
 }

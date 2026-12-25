@@ -362,9 +362,13 @@ fn s8_invisible_characters_are_refused() {
     .unwrap();
     let mut w = workflow_with(vec![Step::Notify {
         text: "hi\u{202E}".into(),
+        with_result: false,
     }]);
     assert!(w.validate().is_err());
-    w.steps = vec![Step::Notify { text: "hi".into() }];
+    w.steps = vec![Step::Notify {
+        text: "hi".into(),
+        with_result: false,
+    }];
     w.name = "Bed\u{200B}time".into();
     assert!(w.validate().is_err());
 }
@@ -434,6 +438,7 @@ fn w1_last_result_is_the_most_recent_task_or_failure() {
             },
             Step::Notify {
                 text: "should not run".into(),
+                with_result: false,
             },
         ]),
         RunLimits::default(),
@@ -489,7 +494,10 @@ fn w1_last_result_is_the_most_recent_task_or_failure() {
             Step::AskOwner {
                 question: "go?".into(),
             },
-            Step::Notify { text: "n".into() },
+            Step::Notify {
+                text: "n".into(),
+                with_result: false,
+            },
             Step::Wait { ms: 5 },
             Step::StopUnless {
                 condition: Condition::LastSucceeded,
@@ -586,7 +594,10 @@ fn w4_backwards_clock_is_ignored() {
     let skills = SkillStore::new();
     let wf = workflow_with(vec![
         Step::Wait { ms: 60_000 },
-        Step::Notify { text: "x".into() },
+        Step::Notify {
+            text: "x".into(),
+            with_result: false,
+        },
     ]);
     let mut r = WorkflowRun::new(wf.clone(), RunLimits::default());
     r.step(10_000_000, WorkflowEvent::Start, &skills).unwrap();
@@ -706,7 +717,10 @@ fn phrase_workflow(id: &str, phrase: &str) -> Workflow {
         trigger: Trigger::Phrase {
             text: phrase.into(),
         },
-        steps: vec![Step::Notify { text: "x".into() }],
+        steps: vec![Step::Notify {
+            text: "x".into(),
+            with_result: false,
+        }],
         ..Workflow::default()
     }
 }

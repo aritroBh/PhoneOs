@@ -170,8 +170,8 @@ public final class JarvisCoordinator: Sendable {
     let files: any FileLayer
     /// The task history, true also when Jarvis is closed while a run goes on.
     public let ledger: TaskLedger
-    /// What the owner had Jarvis forget (`forgetRoutines`).
-    let forgotten = ForgottenRoutines()
+    /// What the owner had taken out of the memory (`forgetRoutines`, `delete`).
+    let memoryChanges = MemoryChanges()
     /// Why what the last run learned was not saved.
     private let unsavedMemory = Mutex<String?>(nil)
     /// The memory as it was last parsed for the screens, with the text it was parsed from.
@@ -314,11 +314,14 @@ public final class JarvisCoordinator: Sendable {
         return parsed
     }
 
-    /// Keeps what Jarvis did in the run of `task` (`TaskRecord.id`) for its page in Activity. When
-    /// that cannot be written the page has no steps; the entry and its answer are the ledger's.
-    public func keepLog(_ lines: [RunLog.Line], of task: String) {
-        let history = Set(ledger.records().map(\.id)).union([task])
-        try? RunLogStore(paths: paths, files: files).save(lines, for: task, history: history)
+    /// Keeps what Jarvis did in the run of `task` for its page in Activity, without anything private
+    /// (`RunLog.safeToKeep`). When that cannot be written the page has no steps; the entry and its
+    /// answer are the ledger's.
+    public func keepLog(_ lines: [RunLog.Line], of task: TaskSpec) {
+        // Not of a task the owner has deleted already.
+        let history = Set(ledger.records().map(\.id))
+        guard history.contains(task.id) else { return }
+        try? RunLogStore(paths: paths, files: files).save(RunLog.safeToKeep(lines, of: task.text), for: task.id, history: history)
     }
 
     /// What Jarvis did in the run of `task`; `nil` when it is not kept (any more).
@@ -338,6 +341,23 @@ public final class JarvisCoordinator: Sendable {
     private func ownPage(_ settings: JarvisSettings) -> String? {
         guard let own = agentBundleIds.first, settings.trust(for: own) != .denied else { return nil }
         return own
+    }
+
+    /// Opens Jarvis's own app, as it is, behind a run that has ended. Only from the app the run
+    /// ended in (`app`; `nil`: not known): in any other the owner has gone on by themselves. Not
+    /// on a locked phone. Returns whether Jarvis was opened; `false` when it was in front already.
+    ///
+    /// `willOpen`: called right before.
+    func comeForward(from app: String?, settings: JarvisSettings, willOpen: @MainActor () -> Void) async -> Bool {
+        let runner: (any PhoneRunner)? = switch selection {
+        case .demo: demoRunner?(demoDelay, demoLockedPolls)
+        case .live: settings.runnerKind == .jarvis ? jarvisRunner?() : nil
+        }
+        guard let runner, runner.opensAppsAsTheyAre, let own = ownPage(settings), (try? await runner.lockState()) == .unlocked,
+              let front = try? await runner.frontBundleId(), front != own, app == nil || front == app, !Task.isCancelled
+        else { return false }
+        await willOpen()
+        return (try? await runner.perform(.launchApp(bundleId: own)))?.ok == true
     }
 
     private func noteMemory(_ status: MemorySaveStatus) {
@@ -460,18 +480,19 @@ public final class JarvisCoordinator: Sendable {
         // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
         // while Jarvis is behind another app.
         let tools = toolHost(settings.connections, runner: runner)
+        let rules = settings.forTask(of: origin)
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
                 capabilities: model.capabilities,
-                tools: await tools.toolSpecs(),
+                tools: await tools.toolSpecs().map { $0.offered(toTaskOf: origin) },
                 knownApps: knownApps,
                 // [app catalog] apps `open_app` can name; never listed in a prompt.
                 catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
                 skill: skill,
                 adjustPolicy: { [maxLockedWaitOverrideMs] policy in
-                    settings.apply(to: &policy)
+                    rules.apply(to: &policy)
                     // The app's UI tests: a lock that never clears must end the run in seconds.
                     if let maxLockedWaitOverrideMs { policy.maxLockedWaitMs = maxLockedWaitOverrideMs }
                 }
@@ -484,7 +505,7 @@ public final class JarvisCoordinator: Sendable {
         // when it ends, so a run that could not read it must not start: it would replace the
         // file with a fresh memory (and forget every first-use approval).
         let memory = FileMemoryStore(fileURL: memoryURL, files: files)
-        let memoryOfRun = MemoryOfRun(store: memory, forgotten: forgotten, before: forgotten.count)
+        let memoryOfRun = MemoryOfRun(store: memory, changes: memoryChanges, before: memoryChanges.count)
         let memoryJSON: String
         switch await memory.read() {
         case .loaded(let json):
@@ -528,9 +549,13 @@ public final class JarvisCoordinator: Sendable {
         let entry = TaskRecord.unfinished(task, skill: skill, origin: origin, at: Date())
         ledger.open(entry)
         let started = ContinuousClock.now
+        let toolApps = Dictionary(config.tools.compactMap { tool in tool.app.map { (tool.name, $0) } }, uniquingKeysWith: { first, _ in first })
         let forward = Task { [ledger] in
             var entry = entry
+            // The apps it read or changed through a tool, without being in them.
+            var throughTools: [String] = []
             for await event in events {
+                if case .update(.effect(.callTool(let call), _)) = event, let app = toolApps[call.name] { throughTools.append(app) }
                 if case .update(.progress(let p)) = event {
                     if let app = p.app, !entry.apps.contains(app) { entry.apps.append(app) }
                     // Once per step (at most `maxSteps` times), before anyone hears of it.
@@ -544,15 +569,16 @@ public final class JarvisCoordinator: Sendable {
                 }
                 onEvent(event)
             }
-            return entry.apps
+            return (entry.apps, throughTools)
         }
-        let result = await withTaskCancellationHandler {
+        var result = await withTaskCancellationHandler {
             await driver.run()
         } onCancel: {
             Task { await driver.cancel() }
         }
         line.finish()
-        let apps = await forward.value
+        let (apps, throughTools) = await forward.value
+        result.apps = apps + throughTools.filter { !apps.contains($0) }
         // Nobody watches this run's Live view (started remotely or by a schedule, or the app
         // is in the background): its real-screen frames go now; the wireframe stays.
         viewerFrames.runEnded()

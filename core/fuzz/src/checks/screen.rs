@@ -144,7 +144,12 @@ fn check_render(v: &CompactView, budget: u32) {
                 .lines()
                 .find(|l| l.starts_with(&format!("[{}] ", c.index)))
                 .unwrap_or_else(|| panic!("covered element {} has no line", c.index));
-            assert!(line.ends_with(cover_marker(c.by)), "{line}");
+            // A field that has the cursor needs no tap to be typed into: its line says nothing.
+            let typed_into = v
+                .screen
+                .get(c.index)
+                .is_some_and(|e| e.focused && e.role.is_text_input());
+            assert_eq!(line.ends_with(cover_marker(c.by)), !typed_into, "{line}");
         }
     }
 }
@@ -428,5 +433,9 @@ pub fn check_json(data: &[u8]) {
     assert_eq!(before, back, "a screen changes when it is stored");
     jarvis_proto::cut_tree(&mut screen.root);
     tree::hide_secrets(&mut screen.root);
+    let named = [Some(&screen.app_bundle_id), screen.app_name.as_ref()];
+    if named.into_iter().flatten().any(|t| t.contains(SECRET)) {
+        return;
+    }
     run(&screen, &mut Src::new(&data[data.len() / 2..]));
 }

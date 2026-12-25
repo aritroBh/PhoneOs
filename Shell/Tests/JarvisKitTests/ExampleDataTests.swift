@@ -27,7 +27,7 @@ struct ExampleDataTests {
         let settings = try #require(preview.settings)
         #expect(Set(settings.filter { !$0.loosens }.map(\.id)) == ["never.payment", "never.purchase", "max_minutes"])
         #expect(settings.filter(\.loosens).count == 3, "\(settings.map(\.id))")
-        restore.restore()
+        await restore.restore()
         #expect({ if case .done = restore.step { true } else { false } }(), "\(restore.step) \(restore.problem ?? "")")
     }
 
@@ -110,7 +110,8 @@ struct ExampleDataTests {
             return
         }
         #expect(result.outcome.status == .success, "\(result.outcome.summary)")
-        #expect(owner.questions == ["Which network should be off tonight?"])
+        // Before SEC-2 without the line that says where Jarvis is.
+        #expect(owner.questions == ["Jarvis is in Demo Settings; what you answer may be entered there.\nWhich network should be off tonight?"])
         #expect(result.outcome.summary == "Wi-Fi is off")
     }
 

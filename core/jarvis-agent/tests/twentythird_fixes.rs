@@ -522,7 +522,9 @@ fn a_tap_on_a_page_keeps_full_for_the_page_and_observe_for_the_chrome() {
 /// question repeats.
 #[test]
 fn partial_approvals_with_mixed_kinds_finish() {
-    const LONG_APP: &str = "com.example.longname";
+    // Review pass 41 (F4): the name below is not plain, so its places are named by the bundle
+    // id: that one is long now (was 20 characters, and the name stood in the question, cut).
+    const LONG_APP: &str = "com.example.shop-long-name";
     const LONG_NAME: &str = "Shop $1000.00 $2000.00 $3000.00 $4000.00";
     // The button says what it did: the tap has to change something, or the task is no
     // success (a wait after it used to make it one, review finding RUN-3).

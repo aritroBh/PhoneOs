@@ -298,8 +298,11 @@ fn a_swap_of_hidden_texts_a_label_is_made_of_is_asked_again() {
     assert_eq!(compact(&a).elements[0].label, "Pay Alice, $40.00");
     assert_eq!(compact(&b).elements[0].label, "$40.00, Pay Alice");
     assert_ne!(screen_digest(&a), screen_digest(&b));
+    // Review pass 41 (e): the payment is asked on a look taken after the answer about the
+    // app, so `a` is shown to that look too (was: `a` once; the payment was then asked on
+    // the look from before that answer).
     let r = drive(
-        vec![a.clone(), b.clone()],
+        vec![a.clone(), a.clone(), b.clone()],
         weather(),
         &[
             r#"{"action":"tap","element":1}"#,

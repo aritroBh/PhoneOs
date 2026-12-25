@@ -111,8 +111,9 @@ targets:
         NSPhotoLibraryUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSPhotoLibraryAddUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         NSUserTrackingUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
-        # Sign-in probes (Playground, App/Jarvis/Playground/CredentialFixtures.swift).
-        NSFaceIDUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
+        # iOS's check of the owner (App/Jarvis/Platform/SystemOwnerCheck.swift); also the sign-in
+        # probes of the Playground.
+        NSFaceIDUsageDescription: "Before Jarvis may do more, another device gets to use it, or a backup is made, iOS checks that it is you."
         # The owner's backup file (Sources/JarvisKit/Backup/BackupFile.swift; a test compares the
         # identifier and the ending): "Open in Jarvis" in Files, Mail and other apps. The
         # identifier is not made from the bundle id: under a new signing account that is another

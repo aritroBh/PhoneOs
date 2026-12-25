@@ -227,7 +227,9 @@ fn an_unknown_icon_asks_first_with_its_label() {
     assert_eq!(declined.confirms.len(), 1);
     let c = &declined.confirms[0];
     assert_eq!(c.category, RiskCategory::FirstUse);
-    assert!(c.summary.contains("'Weather'"), "{}", c.summary);
+    // Review pass 41 (F4): the label stands in the question's own quotes (was `'Weather'`:
+    // the whole line was cleaned after it was written, quotes included).
+    assert!(c.summary.contains("open \"Weather\" from"), "{}", c.summary);
     assert!(c.summary.contains("home screen"), "{}", c.summary);
     assert!(declined.acts.is_empty());
 
@@ -985,8 +987,9 @@ fn every_request_ends_with_the_task_and_whether_it_is_done() {
     assert!(user.ends_with(&end), "{user}");
 }
 
-/// A chat list of a model that answered with the number of the prompt's example: element 4 was
-/// Dad. The prompt shows no element number to copy.
+/// Small models named the elements of the prompt's examples, 4 and 17, on screens where these
+/// were something else. The prompt shows no element number to copy. (A wrong row has other
+/// causes too: for a message to Mom, Gemma 4 E4B opens "Dad" with and without them.)
 #[test]
 fn the_fixed_prompt_shows_no_element_number_to_copy() {
     for vision in [false, true] {

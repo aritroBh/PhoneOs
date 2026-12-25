@@ -25,7 +25,7 @@ It prints how many inputs each target tried, and fails when one of them found so
 | `screen` | a tree built from the bytes, or a captured iOS tree with random changes | the listing, the rendering, the digests, tap points and cover marks keep their rules; the gate's question fits and says nothing secret |
 | `screen_json` | a tree as JSON | the same, and a stored screen reads back the same |
 | `reply` | a reply from the JSON schema, from the grammar, damaged, or any text | what the schema and the grammar allow is accepted and means the same; the rest never panics |
-| `stored` | memory, skills, workflows and settings: whole, cut, doubled, newer | read or refused; what was read is stable; a learned flow is found before and after a restart |
+| `stored` | memory, skills, workflows and settings: whole, cut, doubled, newer | read or refused; what was read is stable; what the recorder learned is found by the same request before and after a restart, types what the owner wrote, and holds nothing secret |
 | `backup` | a backup file a stranger made: frame, list and parts, whole, damaged and lying, behind right checksums | refused, or it only adds checked things that are switched off; the same file twice changes nothing; what the phone then writes comes back whole; a changed byte or another passphrase opens nothing |
 | `remote` | a hub, two paired devices and strangers | a device never answers what only the phone may answer, and sees only what it may |
 | `runner` | the runner's messages and a channel whose bytes are damaged on the way | what arrives is what was sent, or nothing |
@@ -34,9 +34,10 @@ It prints how many inputs each target tried, and fails when one of them found so
 | `wake` | any sound in any pieces, and model files with odd numbers in them | no panic; the same sound gives the same detections however it is cut |
 | `words` | labels, card numbers and links in every disguise | nothing invisible gets through; a disguised risky word is still asked |
 | `gate` | a screen, and the same screen with something added | what was asked or refused never becomes free |
-| `session` | a whole task: random screens, replies, faults and answers | it ends; nothing risky without a fresh approval on the phone; nothing of a secure field or the lock screen in any effect, prompt or file; the same events give the same effects |
+| `session` | a whole task: random screens, replies, faults and answers | it ends; nothing risky without a fresh approval on the phone; nothing of a secure field, the lock screen, a denied app or Jarvis itself in any effect, prompt, file or in the Live view; prompts that go on from each other add up to the screen in front, and lead to what whole prompts lead to; the same events give the same effects |
 | `phone` | one to three tasks on the simulator's phones, whose apps react | nothing is sent, bought, called or deleted more often than the owner agreed to; a denied app is never touched; a typed password is nowhere; what was learned does nothing unasked in the next task |
-| `ffi` | the entry points the app calls, in any order | no panic, also none that the bridge would catch |
+| `ffi` | sessions through the bridge, and its functions with any text | no panic, also none that the bridge would catch |
+| `bridge` | the objects the app holds (skills, workflows and a run, the Live view, both sides of remote control and of the runner's channel), called in any order | no panic; what crosses the bridge is the same on the other side; a refused event changes nothing; every number can be drawn; a device that watches sees the phone's view |
 
 ## The engine that runs model files
 
@@ -68,7 +69,7 @@ The input is kept in `artifacts/<target>/`. These tools need no fuzzer (build th
 ```
 target/release/soak session artifacts/session/crash-…           run it again
 target/release/soak session shrink artifacts/session/crash-…    make it as small as possible
-TRACE=1 target/release/soak session FILE                         every event and effect of it
+TRACE=1 target/release/soak session FILE                         every event and effect of it (`voice` too)
 ```
 
 Fix the core, not the check: a check is only wrong when it demands something the

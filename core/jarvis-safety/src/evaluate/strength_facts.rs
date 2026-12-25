@@ -169,9 +169,10 @@ fn a_button_is_named_by_the_texts_around_it() {
         button("Delete order", [16.0, 240.0, 361.0, 44.0]),
     ]);
     let t = p.tree();
-    assert_eq!(row_texts(p.find("Buy socks"), &p.screen), ["$5.00"]);
+    let labels = |found: Vec<&Element>| found.iter().map(|e| e.label.clone()).collect::<Vec<_>>();
+    assert_eq!(labels(row_texts(p.find("Buy socks"), &p.screen)), ["$5.00"]);
     assert_eq!(
-        item_texts(p.find("Delete order"), &p.screen, Some(&t)),
+        labels(item_texts(p.find("Delete order"), &p.screen, Some(&t))),
         ["Order #1001", "Placed Nov 20"]
     );
     // How high a text may be and still name a row; without a screen size, any.
@@ -192,7 +193,7 @@ fn amounts(p: &Page, target: &str) -> [Vec<String>; 2] {
     let tree = p.tree();
     [Some(&tree), None].map(|tree| {
         let anchor = Anchor::new(Some(p.find(target)), tree);
-        let facts = amount_facts(&p.screen, &anchor);
+        let facts = amount_facts(&p.screen, &anchor, &LeftOut::default());
         facts.into_iter().map(|f| f.text).collect()
     })
 }
@@ -325,7 +326,7 @@ fn a_cut_never_goes_through_an_amount() {
         let filler = |n: usize| "x".repeat(n % 3) + &" ab".repeat(n / 3);
         let name = format!("{} USD 5,000.00 {}", filler(before), filler(after));
         for max in [40, 60] {
-            let shown = clean_label(&name, max);
+            let shown = Quote::new(&name, 0).render(Room::brief(max));
             assert!(shown.contains("USD 5,000.00"), "{before} {after}: {shown}");
         }
     }
@@ -347,22 +348,20 @@ fn fields_beyond_the_bound_are_counted() {
     let (list, more) = field_facts(&p.screen, &p.screen, None, &[], &[]);
     assert_eq!((list.len(), more), (MAX_LISTED_INPUTS, 3));
     // What is not listed is counted, with what was not even read.
-    let items: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
-    let list = |max, entry| fact_list("Fields", &items, 3, max, entry).unwrap();
-    assert_eq!(list(2, 40), "Fields: a; b and 5 more");
-    assert_eq!(list(2, 0), "Fields: 7 not shown");
-    assert_eq!(
-        fact_list("Fields", &[], 3, 2, 40).unwrap(),
-        "Fields: 3 not shown"
-    );
-    assert_eq!(fact_list("Fields", &[], 0, 2, 40), None);
+    let list = |n: usize, beyond: usize, max: usize| {
+        fact_list("Fields", n, beyond, max, |k| ["a", "b", "c", "d"][k].into())
+    };
+    assert_eq!(list(4, 3, 2).unwrap(), "Fields: a; b and 5 more");
+    assert_eq!(list(4, 3, 0).unwrap(), "Fields: 7 not shown");
+    assert_eq!(list(0, 3, 2).unwrap(), "Fields: 3 not shown");
+    assert_eq!(list(0, 0, 2), None);
 }
 
 /// The line "Amounts on screen" about `target` in at most `room` characters.
 fn slot(p: &Page, target: &str, room: usize) -> String {
     let tree = p.tree();
     let anchor = Anchor::new(Some(p.find(target)), Some(&tree));
-    let line = amounts_slot(&amount_facts(&p.screen, &anchor), room);
+    let line = amounts_slot(&amount_facts(&p.screen, &anchor, &LeftOut::default()), room);
     line.strip_prefix(". Amounts on screen").unwrap().to_owned()
 }
 
@@ -413,29 +412,40 @@ fn totals_and_the_largest_amount_stay_when_room_is_short() {
 /// end with the count of what is left out; only at the very least the field's name is cut.
 #[test]
 fn a_recipient_is_cut_last() {
-    let to = |head: &str, value: &str, field: Option<usize>| Recipient {
-        head: head.into(),
-        value: value.into(),
-        close: if field.is_some() { "\"" } else { "" }.into(),
-        lookalike: false,
-        field,
+    let to = |head: &str, value: &str, field: Option<usize>| {
+        // Review pass 41 (F4): what the screen says stands in the quote with its heading.
+        let head_of = |name: &str| match field {
+            Some(_) => format!("{name}: \""),
+            None => format!("\"{name}: "),
+        };
+        let name = FieldName::new(head);
+        Recipient {
+            head: head_of(&name.full),
+            short_head: head_of(&name.short),
+            value: value.into(),
+            beyond: 0,
+            lookalike: false,
+            field,
+        }
     };
     let name = "Mallory's Merchandise and Payments Ltd, account ending 4471";
-    let field = to("Recipient's account name: \"", name, Some(0));
-    let said = to("Pay to: ", name, None);
-    let whole = format!("Recipient's account name: \"{name}\"");
+    let field = to("Recipient's account name", name, Some(0));
+    let said = to("Pay to", name, None);
+    // Review pass 41 (F2, F4): the field's name as a question writes it, and shortened only
+    // when that saves room (was `Recipient's\u{2026}`); the screen's heading in the quote.
+    let whole = format!("'Recipient\u{2019}s account name': \"{name}\"");
     assert_eq!(recipient_text(&field, 60, false), whole);
     assert_eq!(
         recipient_text(&field, 30, false),
-        "Recipient's account name: \"Mallory's Merch … ending 4471\" (32 not shown)"
+        "'Recipient\u{2019}s account name': \"Mallory's Merch … ending 4471\" (32 not shown)"
     );
     assert_eq!(
         recipient_text(&field, 0, true),
-        "Recipient's…: \"Mallory's … ending 4471\" (38 not shown)"
+        "'Recipient\u{2019}s account name': \"Mallory's … ending 4471\" (38 not shown)"
     );
     assert_eq!(
         recipient_text(&said, 0, true),
-        "Pay to: Mallory's … ending 4471 (38 not shown)"
+        "\"Pay to: Mallory's … ending 4471\" (38 not shown)"
     );
     // What is shown and what is not add up, at any length.
     let long = "a".repeat(80);
@@ -461,8 +471,9 @@ fn a_payees_name_stands_right_under_its_heading() {
     ]);
     let tree = p.tree();
     let anchor = Anchor::new(Some(p.find("Pay")), Some(&tree));
+    let paid = recipient_facts(&p.screen, &anchor, &LeftOut::default());
     assert_eq!(
-        recipient_facts(&p.screen, &anchor),
+        paid.iter().map(|f| f.text.as_str()).collect::<Vec<_>>(),
         ["Pay to: Mallory's Merch"]
     );
     for (name, is) in [
@@ -483,8 +494,9 @@ fn a_payees_name_stands_right_under_its_heading() {
 fn recipients_that_are_not_shown_are_counted() {
     let entry = |k: usize| Recipient {
         head: "To: \"".into(),
+        short_head: "To: \"".into(),
         value: format!("Person {k}"),
-        close: "\"".into(),
+        beyond: 0,
         lookalike: false,
         field: Some(k),
     };
@@ -507,22 +519,30 @@ fn recipients_that_are_not_shown_are_counted() {
 /// The other facts give up their words before anything is cut off.
 #[test]
 fn the_other_facts_become_counts_when_room_is_short() {
+    let chosen = |text: &str| Fact {
+        text: text.into(),
+        beyond: 0,
+    };
+    let field = |name: &str, state: FieldState| FieldFact {
+        name: FieldName::new(name),
+        state,
+    };
     let facts = Facts {
         amounts: vec![],
         recipients: vec![],
         selected: vec![
-            "Express delivery tomorrow".into(),
-            "Gift wrapping with a card".into(),
+            chosen("Express delivery tomorrow"),
+            chosen("Gift wrapping with a card"),
         ],
         fields: vec![
-            "Street and house number (filled)".into(),
-            "City (empty)".into(),
+            field("Street and house number", FieldState::Filled),
+            field("City", FieldState::Empty),
         ],
         fields_more: 0,
         note: String::new(),
     };
     let at = |budget: usize| {
-        let (inline, rows) = other_slot("", "", &facts, budget);
+        let (inline, rows) = other_slot(None, None, &facts, budget);
         assert!(inline.is_empty());
         let line = render_rows(&rows);
         assert!(line.chars().count() <= budget, "{budget}: {line}");
@@ -530,8 +550,9 @@ fn the_other_facts_become_counts_when_room_is_short() {
     };
     assert_eq!(
         at(160),
-        ". Selected: Express delivery tomorrow; Gift wrapping with a card. Fields: Street and \
-         house number (filled); City (empty)"
+        // (Review pass 41, F4: more than three words stand in quotes.)
+        ". Selected: Express delivery tomorrow; \"Gift wrapping with a card\". Fields: 'Street \
+         and house number' (filled); City (empty)"
     );
     assert_eq!(at(48), ". Selected: 2 options. Fields: 2 not shown");
     // Cut rows keep their kinds: each takes as many characters as its own text has.
@@ -802,7 +823,7 @@ fn return_alone_always_says_how_much_it_sends() {
     let sent = |open| Sent {
         fields: vec![sent_field(t, "", ValueLen { chars: 17, open }, true)],
         total: 1,
-        listed: vec![t],
+        listed: vec![t.index],
         mode: SendMode::ReturnAlone,
         sends: true,
     };
@@ -848,7 +869,7 @@ fn of_too_many_fields_the_nearest_are_read() {
     let centre = jarvis_proto::Point::new(355.0, 414.0);
     let sent = sent_of(all, SendMode::Tap, None, centre, true, &p.screen, &[]);
     assert_eq!((sent.fields.len(), sent.total), (200, 210));
-    let read = |k: usize| sent.fields.iter().any(|f| f.name == format!("F{k}"));
+    let read = |k: usize| sent.fields.iter().any(|f| f.name.full == format!("F{k}"));
     // The ten farthest: the top of the first column, and two beside it.
     let gone: Vec<usize> = (0..210).filter(|k| !read(*k)).collect();
     assert_eq!(gone, [0, 1, 5, 6, 10, 15, 20, 25, 30, 35]);
@@ -936,7 +957,8 @@ fn the_question_names_everyone_the_screen_names() {
             ". Sends: 'How much?': \"900\"; Table: \"Window\"",
             ". Recipient not verified",
             // The name nearest the button first.
-            ". Screen says (2 different): Pay to: Anna; Payee: Anna; Pay to: Bob",
+            // Review pass 41 (F4): in quotes, as every text of the page.
+            ". Screen says (2 different): \"Pay to: Anna\"; \"Payee: Anna\"; \"Pay to: Bob\"",
         ]
     );
     // A payment only by what the form holds: its number is named with the field, not the name
@@ -988,7 +1010,7 @@ fn the_question_names_everyone_the_screen_names() {
         [
             "Tap \"Continue\" in Example",
             ". Sends: Message: \"x\"",
-            ". Screen says: To: Anna",
+            ". Screen says: \"To: Anna\"",
         ]
     );
 }
@@ -1054,7 +1076,7 @@ fn a_screen_is_named_by_its_bar() {
     let bar = |label: &str, kids: Vec<UiNode>| {
         let bar = node(Role::NavigationBar, label, [0.0, 50.0, 393.0, 44.0], kids);
         let p = on(vec![line("Welcome", 200.0), bar]);
-        screen_title(&p.screen, Some(&p.tree()))
+        screen_title(&p.screen, Some(&p.tree()), &LeftOut::default()).map(|t| t.text())
     };
     let title = || line("Inbox", 60.0);
     assert_eq!(bar("Mail", vec![title()]).as_deref(), Some("Inbox"));
@@ -1102,28 +1124,32 @@ fn a_link_is_shown_with_its_port() {
     let (port, no_port) = (format!("{long}:8443"), format!("{long}:844x"));
     for (after, shown) in [
         ("a.example:8443/x", "a.example:8443, path and query \"/x\""),
-        // The port of a long name is not taken for its end.
+        // The port of a long name is not taken for its end. Review pass 41 (F2): and the cut
+        // is counted (was without).
         (
             port.as_str(),
-            "a-very-long-\u{2026}-and-on.payments.example:8443",
+            "a-very-long-\u{2026}-and-on.payments.example:8443 (22 not shown)",
         ),
+        // (What is not shaped like a host, in quotes: F4.)
         (
             no_port.as_str(),
-            "a-very-long-\u{2026}on.payments.example:844x",
+            "\"a-very-long-host-n \u{2026} yments.example:844x\" (26 not shown)",
         ),
-        ("a.example:80andmoreofit", "a.example:80andmoreofit"),
-        ("a.example:/x", "a.example:, path and query \"/x\""),
-        ("a.example:80x", "a.example:80x"),
+        ("a.example:80andmoreofit", "\"a.example:80andmoreofit\""),
+        ("a.example:/x", "\"a.example:\", path and query \"/x\""),
+        ("a.example:80x", "\"a.example:80x\""),
         // The question's own brackets are never the page's.
-        ("[::1]:8080", "(::1):8080"),
-        ("::1", "::1"),
+        ("[::1]:8080", "\"(::1)\":8080"),
+        ("::1", "\"::1\""),
     ] {
         assert_eq!(link_place(after, 40), shown, "{after}");
     }
-    let sms = |url: &str| open_url_line(url, RiskCategory::SendMessage, 40);
+    // The link and what it sends, a row of its own.
+    let sms = |url: &str| open_url_line(url, 40);
     let to = "Open a sms link that was not in your request, to \"555\"";
-    assert_eq!(sms("sms:555?body="), to);
-    assert_eq!(sms("sms:555?body=hi"), format!("{to}. Sends: body: \"hi\""));
+    assert_eq!(sms("sms:555?body="), (to.into(), String::new()));
+    let hi = (to.into(), ". Sends: body: \"hi\"".into());
+    assert_eq!(sms("sms:555?body=hi"), hi);
     let p = form(vec![field("Address", "", 100.0)], "Go");
     for (submit, line) in [
         (
@@ -1199,6 +1225,11 @@ fn crowded() -> Page {
 /// Everything on a crowded page has its line in the question, shortened, never dropped
 /// without a word: what is pressed and where, what is sent, the amounts with the total, who
 /// is paid, and how much else there is.
+///
+/// Review pass 41 (F2, F4): every cut says how much it leaves out (was `Confirm your \u{2026} in
+/// the basket now` alone), what a page says is quoted whole or cut (`Screen says:`), and the
+/// app's name of eight words gives way to its bundle id (was cut without quotes). For the
+/// counts, the amounts that are no total are shown without their words.
 #[test]
 fn a_crowded_page_keeps_every_line_of_its_question() {
     let p = crowded();
@@ -1208,13 +1239,13 @@ fn a_crowded_page_keeps_every_line_of_its_question() {
     assert_eq!(
         asked,
         [
-            "Tap \"Confirm your \u{2026} in the basket now\" next to \"Basket \u{2026} number 17\" \
-             in The Very Good Online Shop of\u{2026}, screen \"Checkout for returning customers\"",
+            "Tap \"Confirm your order and pay for \u{2026} now\" (26 not shown) next to \"Basket \
+             number 17\" in com.example.app, screen \"Checkout for returning customers\"",
             ". Sends: 3 fields (1 shown): 'Recipient\u{2019}s account name' (shown above)",
-            ". Amounts on screen: Order total \u{2026} $512.40; You could pay in instalments of \
-             $42.70; Compare at \u{2026} of $1,899.00",
-            ". To/Account: 'Recipient\u{2026}': \"Mallory's \u{2026} ending 4471\" (42 not shown)",
-            ". Screen says: Pay to: Someone Else Entirely",
+            ". Amounts on screen: \"Order total \u{2026} $512.40\" (26 not shown); $42.70; $1,899.00",
+            ". To/Account: 'Recipient\u{2019}s account name': \"Mallory's Merchandise and \u{2026} \
+             ending 4471\" (26 not shown)",
+            ". Screen says: \"Pay to: Someone Else Entirely\"",
             ". Selected: 2 options",
             ". Fields: 2 not shown",
         ]
@@ -1233,49 +1264,63 @@ fn a_crowded_page_keeps_every_line_of_its_question() {
         asked,
         [
             UNVERIFIED_SCREEN_WARNING,
-            "Type \"and one more thing: tha\u{2026}\" into \"Message\" and press Return in The \
-             Very Good Onlin\u{2026}",
+            // Review pass 41: the last line is no longer cut in the middle of Jarvis's words;
+            // for that the text to type is shorter.
+            "Type \"and one\" (65 not shown) into \"Message\" and press Return in com.example.app",
             ", which submits the form. Sends: 3 fields (0 shown)",
-            ". Amounts on screen: Order total \u{2026} $512.40; You could \u{2026} of $42.70; \
-             Compare at \u{2026} $1,899.00",
-            ". To/Account: 'Recipient\u{2026}': \"Mallory's \u{2026} ending 4471\" (42 not shown)",
-            ". Screen says: Pay to: Someone Else Entirely",
+            ". Amounts on screen: \"Order total \u{2026} $512.40\" (26 not shown); $42.70; $1,899.00",
+            ". To/Account: 'Recipient\u{2019}s account name': \"Mallory's \u{2026} ending 4471\" (42 \
+             not shown)",
+            ". Screen says: \"Pay to: Someone Else Entirely\"",
             ". Selected: 2 options",
-            ". Fields: 2 not sh\u{2026}",
+            ". Fields: 2 not shown",
         ]
     );
-    assert_eq!(render_rows(&rows).chars().count(), MAX_SUMMARY_CHARS);
+    assert!(render_rows(&rows).chars().count() <= MAX_SUMMARY_CHARS);
 }
 
 /// The warning about a control Jarvis cannot read is whole while the question has room for
 /// it; beside a note the reason alone stays, and the question keeps its length.
+///
+/// Review pass 41 (F6): what gives way is Jarvis's own words, before the least of any other
+/// line does (they were cut: `Tap "Confirm \u{2026} basket now" in The Very Go\u{2026}, screen
+/// "Checkout\u{2026}`). So on a crowded page the reason alone stays without a note too, and
+/// beside one only that the control cannot be read.
 #[test]
 fn the_warning_about_a_control_gives_way_to_the_notes() {
     let p = crowded();
     let tree = p.tree();
-    let tap = p.tap("Confirm your order and pay for everything in the basket now");
     let read = flow_note(&["Messages", "Notes", "bank.example", "Mail"].map(String::from));
     let brief =
         "Warning: Jarvis cannot read this control's text reliably (too long: 900 characters). ";
+    let briefest = "Warning: Jarvis cannot read this control. ";
     let whole = "Warning: Jarvis cannot read this control's text reliably: too long (900 \
                  characters). Label: 59 characters, shown cleaned (a long one cut). The button in \
                  the middle of the screen (marked on the screen). ";
-    for (notes, warning) in [(vec![], whole), (vec![read], brief)] {
+    let label = "Confirm your order and pay for everything in the basket now";
+    let button = button(label, [100.0, 400.0, 277.0, 44.0]);
+    let roomy = on(vec![button]);
+    let tree_of_roomy = roomy.tree();
+    let whole_line = format!("Tap \"{label}\" in Example");
+    let cut_line =
+        "Tap \"Confirm \u{2026} order \u{2026} pay\" (44 not shown) in com.example.app, screen";
+    for (p, tree, notes, warning, action) in [
+        (&roomy, &tree_of_roomy, vec![], whole, whole_line.as_str()),
+        (&p, &tree, vec![], brief, cut_line),
+        (&p, &tree, vec![read], briefest, cut_line),
+    ] {
         let rows = question_noted_unreadable(
-            &tap,
+            &p.tap(label),
             &p.screen,
             RiskCategory::Payment,
             ScreenSource::Typed,
-            Some(&tree),
+            Some(tree),
             &[],
             &notes,
             Some(Unreadable::TooLong { chars: 900 }),
         );
         assert_eq!(rows[0].text, warning);
-        // The line about the action itself is cut last, at its end.
-        let action =
-            "Tap \"Confirm \u{2026} basket now\" in The Very Go\u{2026}, screen \"Checkout\u{2026}";
-        assert_eq!(rows[1].text, action);
+        assert!(rows[1].text.starts_with(action), "{rows:?}");
         assert!(render_rows(&rows).chars().count() <= MAX_SUMMARY_CHARS);
         assert!(notes.iter().all(|n| rows.contains(n)), "{rows:?}");
     }
@@ -1441,6 +1486,9 @@ fn a_page_turned_forward_has_no_recipient() {
 
 /// A long name of the button, of the app and of the page all fit when little else is to be
 /// said; the page's name takes no room from the others.
+///
+/// Review pass 41 (F4): an app's name of more than three words is quoted, cut to 30 characters
+/// and counted, its bundle id beside it (was as it is).
 #[test]
 fn long_names_are_whole_while_there_is_room() {
     let label = "Delete the whole folder with all the pictures in it for good";
@@ -1461,7 +1509,11 @@ fn long_names_are_whole_while_there_is_room() {
     assert_eq!(
         asked,
         [
-            format!("Tap \"{label}\" in {app}, screen \"{title}\"").as_str(),
+            format!(
+                "Tap \"{label}\" in \"The Very \u{2026} and Its Sons\" (com.example.app; 39 not \
+                 shown), screen \"{title}\""
+            )
+            .as_str(),
             ". Selected: Folder",
         ]
     );
@@ -1470,6 +1522,9 @@ fn long_names_are_whole_while_there_is_room() {
 /// Return after the typing, asked on its own: the text just typed is quoted once more, and
 /// shortened with the rest when there is little room. Return in a password field lists
 /// nothing of the form.
+///
+/// Review pass 41 (F2, F4): the changes of
+/// [`a_crowded_page_keeps_every_line_of_its_question`], and the text typed keeps its end too.
 #[test]
 fn the_question_about_return_names_what_was_typed() {
     let p = crowded();
@@ -1482,19 +1537,19 @@ fn the_question_about_return_names_what_was_typed() {
         rows.into_iter().map(|r| r.text).collect::<Vec<_>>()
     };
     let same = [
-        ". Amounts on screen: Order total \u{2026} $512.40; You could \u{2026} of $42.70; \
-         Compare at \u{2026} $1,899.00",
-        ". To/Account: 'Recipient\u{2026}': \"Mallory's \u{2026} ending 4471\" (42 not shown)",
-        ". Screen says: Pay to: Someone Else Entirely",
+        ". Amounts on screen: \"Order total \u{2026} $512.40\" (26 not shown); $42.70; $1,899.00",
+        ". To/Account: 'Recipient\u{2019}s account name': \"Mallory's \u{2026} ending 4471\" (42 not \
+         shown)",
+        ". Screen says: \"Pay to: Someone Else Entirely\"",
     ];
     let typed = asked(ScreenSource::Typed);
     assert_eq!(
         typed[..3],
         [
-            "Press Return in \"Message\" in The Very Good Online Shop of\u{2026}, screen \
-             \"Checkout for returning customers\"",
+            "Press Return in \"Message\" in com.example.app, screen \"Checkout for returning \
+             customers\"",
             ", which submits the form. Sends: 3 fields (0 shown)",
-            ". Typed: \"and one more thing: thank you very much\u{2026}\"",
+            ". Typed: \"and one more \u{2026} delivery\" (42 not shown)",
         ]
     );
     assert_eq!(typed[3..6], same);
@@ -1502,9 +1557,9 @@ fn the_question_about_return_names_what_was_typed() {
     assert_eq!(
         runner[1..4],
         [
-            "Press Return in \"Message\" in The Very Good Onlin\u{2026}",
+            "Press Return in \"Message\" in com.example.app",
             ", which submits the form. Sends: 3 fields (0 shown)",
-            ". Typed: \"and one more thing: tha\u{2026}\"",
+            ". Typed: \"and one\" (55 not shown)",
         ]
     );
     assert_eq!(runner[4..7], same);
@@ -1531,6 +1586,9 @@ fn field_of(label: &str) -> UiNode {
 
 /// The line about the action keeps within its room at any length, with the text typed
 /// before Return in it.
+///
+/// Review pass 41 (F6): from the least the line needs on, which its slot always has (its
+/// floor: what Jarvis says, and the start of each text); the line was cut below that before.
 #[test]
 fn the_action_line_keeps_within_its_room() {
     let p = crowded();
@@ -1539,14 +1597,30 @@ fn the_action_line_keeps_within_its_room() {
         text: "and one more thing: thank you very much".into(),
         submit: true,
     };
-    let send = RiskCategory::SendMessage;
-    for title in ["", ", screen \"Checkout\""] {
-        for room in 40..200 {
-            let (head, tail, typed) =
-                action_slot(&enter, &p.screen, send, true, false, title, room);
-            let line = format!("{head}{tail}{typed}");
-            assert!(line.chars().count() <= room, "{room}: {line}");
-            assert!(line.starts_with("Press Return in"), "{room}: {line}");
+    for title in [None, Some(Quote::new("Checkout", 0))] {
+        let line = ActionLine::read(&LineRead {
+            action: &enter,
+            screen: &p.screen,
+            raw: &p.screen,
+            left: &LeftOut::default(),
+            category: RiskCategory::SendMessage,
+            return_only: true,
+            type_return: false,
+            unread: None,
+            title: title.clone(),
+        });
+        let least = line.least_len();
+        assert!(least < 120, "{least}");
+        for room in least..200 {
+            let l = line.within(room);
+            let shown = format!("{}{}{}{}", l.head, l.tail, l.sends, l.typed);
+            assert!(shown.chars().count() <= room, "{room}: {shown}");
+            assert!(
+                shown.starts_with("Press Return in \"Message\" in "),
+                "{shown}"
+            );
+            assert!(shown.contains(". Typed: \"and one"), "{room}: {shown}");
+            assert_eq!(shown.contains(", screen \"Checkout\""), title.is_some());
         }
     }
 }

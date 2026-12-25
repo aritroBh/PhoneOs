@@ -261,3 +261,52 @@ fn a_key_with_no_literal_word_is_not_slotted() {
     let f = common::record_text_flow("running late", "running late").unwrap();
     assert_eq!(f.intent_key, "running late");
 }
+
+/// What a replay types has everything that was typed when the routine was learned: its signs
+/// and brackets too. (More may stand there: the owner wrote "late!", the model "late".) Quotes
+/// around it and the full stop only set it off.
+#[test]
+fn a_value_keeps_what_is_written_onto_it() {
+    for (task, typed) in [
+        ("text mom are you home?", "are you home?"),
+        ("text mom running late!", "running late"),
+        ("text mom (see you)", "(see you)"),
+        ("text mom [draft] hello", "[draft] hello"),
+        ("text mom *very* important", "*very* important"),
+        ("text mom \"see you\"", "see you"),
+        ("text mom $20 is fine", "$20 is fine"),
+        ("text mom -5 degrees", "-5 degrees"),
+        ("text mom I like C++", "I like C++"),
+        ("text mom {song}", "{song}"),
+        ("text mom see you \u{1f600}", "see you \u{1f600}"),
+        ("(text mom see you)", "see you"),
+    ] {
+        let mut store = FlowStore::new();
+        store.upsert(common::record_text_flow(task, typed).expect(task));
+        let Some((flow, bindings)) = store.find(task) else {
+            continue;
+        };
+        let text = common::replay_all(flow, bindings)
+            .into_iter()
+            .find_map(|a| match a {
+                jarvis_proto::Action::Type { text, .. } => Some(text),
+                _ => None,
+            });
+        let text = text.expect(task);
+        assert!(text.contains(typed), "{task:?}: {typed:?} is {text:?} now");
+    }
+    // The next request through the same routine, and what is no part of a value.
+    for (task, value) in [
+        ("text mom (see you)", "(see you)"),
+        ("text mom see (you) soon", "see (you) soon"),
+        ("text mom \"see you\".", "see you"),
+        ("(text mom see you)", "see you"),
+        ("text mom, see you.", "see you"),
+        ("text mom see you!", "see you!"),
+    ] {
+        let bound = match_slotted("text mom {1}", task).expect(task);
+        assert_eq!(bound.get(&1).map(String::as_str), Some(value), "{task}");
+    }
+    let bound = match_slotted("search {1} and dogs on x", "search cats (and dogs) on x").unwrap();
+    assert_eq!(bound.get(&1).map(String::as_str), Some("cats"));
+}

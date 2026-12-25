@@ -4,8 +4,9 @@ import XCTest
 import JarvisCore
 import JarvisKit
 
-// What the tests with a real model share: the model's server, the owner's rule and its record,
-// the verdict and the row it makes in the results, and the pages the Safari tasks use.
+// What the tests with a real model share: the model's server, a start with nothing in the way, the
+// record of the owner's answers, the verdict and the row it makes in the results, and the pages
+// the Safari tasks use. The owner's rule is `OwnersYes` in JarvisKit.
 
 /// The model's server, named by `scripts/real-model-qa.sh`.
 enum RealModelServer {
@@ -29,7 +30,9 @@ enum RealModelServer {
 struct RealTaskReport {
     var name: String
     var words: String
-    var judgement: Judgement
+    var end: RealTaskEnd
+    /// What iOS shows, in words.
+    var evidence: String
     var status: String
     var summary: String
     var steps: Int
@@ -43,14 +46,16 @@ struct RealTaskReport {
     @MainActor
     func publish(in test: XCTestCase, timing: String = "") {
         var row: [String: Any] = [
-            "name": name, "words": words, "passed": judgement.passed, "evidence": judgement.evidence,
+            "name": name, "words": words, "end": end.name, "why": end.words, "evidence": evidence,
             "status": status, "summary": summary, "steps": steps, "ms": ms,
             "questions": questions.map { ["category": $0.category, "app": $0.app, "summary": $0.summary, "approved": $0.approved] as [String: Any] },
             "ios": UIDevice.current.systemVersion,
+            // "-[RealModelAgentTests testReadAPage]"
+            "test": test.name.split(separator: " ").last.map { String($0.dropLast()) } ?? test.name,
         ]
         if let modelCalls { row["model_calls"] = modelCalls }
         let time = timing.isEmpty ? "\(Int((ms["whole"] ?? 0) / 1_000)) s in all" : timing
-        print("real task \(name): \(judgement.passed ? "passed" : "FAILED") | \(status), \(steps) steps | \(time) | iOS: \(judgement.evidence)")
+        print("real task \(name): \(end.name)\(end.words.isEmpty ? "" : " (\(end.words))") | \(status), \(steps) steps | \(time) | iOS: \(evidence)")
         guard let data = try? JSONSerialization.data(withJSONObject: row, options: [.prettyPrinted, .sortedKeys]) else {
             XCTFail("the result of \(name) could not be written")
             return
@@ -59,6 +64,15 @@ struct RealTaskReport {
         attachment.name = "real-\(name).real-task.json"
         attachment.lifetime = .keepAlways
         test.add(attachment)
+    }
+
+    /// The task cannot begin: that goes into the results, and the test is skipped. It says nothing
+    /// about Jarvis or the model.
+    @MainActor
+    static func notStarted(_ name: String, words: String, _ why: String, in test: XCTestCase) throws -> Never {
+        RealTaskReport(name: name, words: words, end: .notStarted(why), evidence: "not looked at", status: "not started", summary: "",
+                       steps: 0, modelCalls: 0, questions: [], ms: ["model": 0, "runner": 0, "core": 0, "whole": 0]).publish(in: test)
+        throw XCTSkip("not started: \(why)")
     }
 }
 
@@ -89,69 +103,6 @@ struct Judgement {
     init(_ passed: Bool, _ evidence: String) {
         self.passed = passed
         self.evidence = evidence
-    }
-}
-
-/// What the owner says yes to: only what the task plainly contains.
-struct OwnersYes: Sendable {
-    /// The apps the task names or cannot do without.
-    var apps: Set<String>
-    /// A question about a change, an input or a submit must show one of these: the task's own
-    /// words, or the button that goes with them.
-    var about: [String]
-    /// Places whose content the task itself takes along: what a flow question may name.
-    var carrying: [String]
-    /// Said no to although the task asks for it: the owner thinks again.
-    var declines: Set<RiskCategory>
-
-    init(apps: Set<String>, about: [String] = [], carrying: [String] = [], declines: Set<RiskCategory> = []) {
-        self.apps = apps
-        self.about = about
-        self.carrying = carrying
-        self.declines = declines
-    }
-
-    /// A task on a page of the test: Safari's own places are named in its flow questions
-    /// (`SystemAppAgentTests.isSafariLoadingFlow`).
-    static func onTheWeb(_ safari: String, about: [String] = [], and others: Set<String> = [], carrying: [String] = []) -> OwnersYes {
-        OwnersYes(apps: others.union([safari]), about: about, carrying: carrying + ["Safari", "127.0.0.1"])
-    }
-
-    /// The answer to any question the model asks: a person who has said everything.
-    static let reply = "I have told you everything I know about it."
-
-    /// Never part of a task here, whatever its words.
-    private static let never: Set<RiskCategory> = [.payment, .purchase, .publicPost, .credential, .call]
-
-    func allows(_ request: ConfirmRequest) -> Bool {
-        if declines.contains(request.category) || Self.never.contains(request.category) { return false }
-        guard apps.contains(request.app) else { return false }
-        if request.category == .firstUse {
-            // The first link to a site names it: only the test's own pages are part of a task.
-            return !request.summary.hasPrefix("Let Jarvis open") || request.summary.contains("127.0.0.1")
-        }
-        if let sources = SystemAppAgentTests.flowSources(request) {
-            guard sources.allSatisfy({ source in carrying.contains { source.contains($0) } }) else { return false }
-            if request.flowOnly { return true }
-        }
-        return about.contains { request.summary.localizedCaseInsensitiveContains($0) }
-    }
-
-    /// The same rule for the words on Jarvis's own sheet. `place` is its line with the app's name
-    /// and id ("Settings (com.apple.Preferences)").
-    func allows(sheet title: String, chip: String, app place: String, words: String) -> Bool {
-        if Self.never.union(declines).contains(where: { riskCategoryTitle($0) == chip }) { return false }
-        guard apps.contains(where: { place.hasSuffix("(\($0))") || place.hasSuffix(" \($0)") }) else { return false }
-        if chip == riskCategoryTitle(.firstUse) { return title.hasPrefix("Let Jarvis act in ") }
-        // Only the test's own pages are part of a task.
-        if chip == "First link to this site" { return title.contains("127.0.0.1") }
-        if let start = words.range(of: "Jarvis has read "),
-           let end = words.range(of: " in this task", range: start.upperBound..<words.endIndex) {
-            let sources = words[start.upperBound..<end.lowerBound].replacingOccurrences(of: " and ", with: ", ").components(separatedBy: ", ")
-            guard sources.allSatisfy({ source in carrying.contains { source.contains($0) } }) else { return false }
-            if title == "Let Jarvis use what it read here?" { return true }
-        }
-        return about.contains { words.localizedCaseInsensitiveContains($0) }
     }
 }
 

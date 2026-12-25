@@ -805,6 +805,9 @@ fn f2_a_picker_in_jarvis_own_app_stays_hidden() {
     assert!(flows(&r).is_empty(), "{:#?}", r.confirms);
 }
 
+/// The picker's place in a question.
+const PICKER_IN: &str = "dev.jarvis.app (showing the contact picker)";
+
 /// A session on the real contact picker: tapping a contact asks the flow question naming
 /// the picker as what was read (the name is handed to the app); review M2: "Cancel" asks
 /// too (nothing on a picker screen is local to it).
@@ -829,8 +832,10 @@ fn f2_a_session_asks_before_handing_a_contact_to_the_app() {
     assert_eq!(fq.len(), 2, "{fq:#?}");
     assert!(fq[0].starts_with("Tap \"John Appleseed\""), "{}", fq[0]);
     assert!(fq[1].starts_with("Tap \"Cancel\""), "{}", fq[1]);
+    // Review pass 41 (F4): an app that calls itself "Jarvis" (a word of the questions') is
+    // named by its bundle id as a place (was `Jarvis (showing …)`).
     for q in &fq {
-        assert!(q.contains("Jarvis (showing the contact picker)"), "{q}");
+        assert!(q.contains(PICKER_IN), "{q}");
     }
 }
 
@@ -885,13 +890,13 @@ fn f2_the_picker_is_sticky_and_a_read_name_typed_into_the_app_asks() {
     );
     let fq = flows(&r);
     assert!(
-        fq.iter().any(|q| q.starts_with("Tap \"Kate Bell\"")
-            && q.contains("Jarvis (showing the contact picker)")),
+        fq.iter()
+            .any(|q| q.starts_with("Tap \"Kate Bell\"") && q.contains(PICKER_IN)),
         "{fq:#?}"
     );
     assert!(
         fq.iter()
-            .any(|q| q.starts_with("Type") && q.contains("Jarvis (showing the contact picker)")),
+            .any(|q| q.starts_with("Type") && q.contains(PICKER_IN)),
         "{fq:#?}"
     );
 }

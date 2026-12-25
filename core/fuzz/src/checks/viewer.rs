@@ -138,7 +138,7 @@ fn step(s: &mut Src<'_>, number: u32) -> Value {
 
 /// A delta of a known kind with values from the bytes. `next` is the number the next step
 /// of an honest phone has.
-fn delta(s: &mut Src<'_>, gen: u64, seq: u64, next: &mut u32) -> Value {
+pub(super) fn delta(s: &mut Src<'_>, gen: u64, seq: u64, next: &mut u32) -> Value {
     let id = |s: &mut Src<'_>| u32::from(s.u8() % 4) + 1;
     // The number of a step the stream has already sent, or of one it has not.
     let old = |s: &mut Src<'_>, next: u32| next.saturating_sub(u32::from(s.u8() % 4));

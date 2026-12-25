@@ -36,12 +36,15 @@ final class PhoneWithApps: PhoneRunner, Sendable {
     }
 
     private let state: Mutex<State>
+    /// Called with the id of an app that opens, right before it is in front.
+    private let onLaunch: (@Sendable (String) -> Void)?
     let opensAppsAsTheyAre: Bool
     let verifiesFrontApp = true
 
     init(front: App = messages, locked: Bool = false, ownLaunch: OwnLaunch = .works, opensAppsAsTheyAre: Bool = true,
-         knowsItsLock: Bool = true) {
+         knowsItsLock: Bool = true, onLaunch: (@Sendable (String) -> Void)? = nil) {
         self.opensAppsAsTheyAre = opensAppsAsTheyAre
+        self.onLaunch = onLaunch
         state = Mutex(State(front: front, locked: locked, ownLaunch: ownLaunch, knowsItsLock: knowsItsLock))
     }
 
@@ -54,6 +57,7 @@ final class PhoneWithApps: PhoneRunner, Sendable {
 
     func note(_ call: Call) { state.withLock { $0.calls.append(call) } }
     func setLocked(_ locked: Bool) { state.withLock { $0.locked = locked } }
+    func isInFront(_ app: App) -> Bool { state.withLock { !$0.locked && $0.front == app } }
     /// The owner opens an app.
     func open(_ app: App) { state.withLock { $0.front = app } }
 
@@ -104,6 +108,7 @@ final class PhoneWithApps: PhoneRunner, Sendable {
         }
         if case .launchApp(let id) = command {
             guard let app = Self.all.first(where: { $0.id == id }) else { return RunnerResult(ok: false, error: "no such app") }
+            onLaunch?(id)
             state.withLock { $0.front = app }
         }
         return RunnerResult(ok: true, error: nil)

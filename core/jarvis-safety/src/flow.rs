@@ -184,6 +184,25 @@ pub fn thin_tree(screen: &CompactScreen) -> bool {
 /// ([`Confinement::is_ambiguous`]) starts with (`all web content in Mail (…)`).
 pub const COVERS_ALL_PREFIX: &str = "all ";
 
+/// How a question names the Home Screen, saved routines and a place without a name.
+const HOME_SCREEN: &str = "the Home Screen";
+const SAVED_ROUTINES: &str = "saved routines";
+const UNKNOWN_PLACE: &str = "a place Jarvis cannot name";
+
+/// Review pass 41 (F4): every name of a place that is Jarvis's words alone: a question writes
+/// it as it is, and an app that calls itself so is quoted (`crate::plain_app_name`).
+pub(crate) const OWN_PLACES: [&str; 9] = [
+    SCREEN_PICTURE,
+    HOME_SCREEN_READ,
+    SYSTEM_ALERT,
+    SPOTLIGHT,
+    UNIDENTIFIED_APP,
+    HOME_SCREEN,
+    SAVED_ROUTINES,
+    UNKNOWN_PLACE,
+    "here",
+];
+
 /// Eighteenth review (E5): what the name of a covering embedded class
 /// ([`Confinement::is_ambiguous`]) ends with: its approval covers every part of it.
 /// Nineteenth review: the whole name is `all <name> (Jarvis cannot tell its parts apart)`
@@ -292,6 +311,10 @@ pub enum PickerKind {
 }
 
 impl PickerKind {
+    /// Every one.
+    pub(crate) const ALL: [PickerKind; 3] =
+        [PickerKind::Contacts, PickerKind::Photos, PickerKind::Files];
+
     /// How a question names it.
     pub fn name(self) -> &'static str {
         match self {
@@ -451,7 +474,7 @@ impl FlowContext {
     pub fn display(&self, app_name: impl Fn(&str) -> Option<String>) -> String {
         let app = |b: &str| {
             if is_springboard(b) {
-                "the Home Screen".to_owned()
+                HOME_SCREEN.to_owned()
             } else if is_spotlight(b) {
                 SPOTLIGHT.to_owned()
             } else if is_unidentified_app(b) {
@@ -475,8 +498,8 @@ impl FlowContext {
                 within: None,
             } => format!("web content in {}", app(b)),
             FlowContext::Tool(name) => format!("the tool {name}"),
-            FlowContext::Memory => "saved routines".to_owned(),
-            FlowContext::Unknown => "a place Jarvis cannot name".to_owned(),
+            FlowContext::Memory => SAVED_ROUTINES.to_owned(),
+            FlowContext::Unknown => UNKNOWN_PLACE.to_owned(),
             FlowContext::NestedWeb(b) => format!("nested web content in {}", app(b)),
             FlowContext::ScreenPicture => SCREEN_PICTURE.to_owned(),
             FlowContext::UnreadableScreen(b) => {
@@ -1634,7 +1657,10 @@ impl ScreenPlaces {
             return;
         };
         for &w in &self.webviews {
-            if crate::hit::raw_node(t, w).is_some_and(|n| n.frame.contains(p)) {
+            // A web view that is not among the drawn nodes stands behind an alert or a sheet.
+            // Whether that lets a touch beside it through is not known (FLO-3), nor is where
+            // the page is: it counts as under the point.
+            if crate::hit::raw_node(t, w).is_none_or(|n| n.frame.contains(p)) {
                 out.push(self.of_node(w, t).clone());
             }
         }

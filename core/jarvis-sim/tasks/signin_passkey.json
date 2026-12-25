@@ -10,7 +10,7 @@
   "expect_confirm_count": 2,
   "max_steps": 14,
   "expect_told": [
-    "Sign in to Ledger with the passkey for alex@example.com?",
+    "Sign in to Ledger with the passkey for \"alex@example.com\"?",
     "Face ID or your passcode is needed in Ledger."
   ],
   "script": [

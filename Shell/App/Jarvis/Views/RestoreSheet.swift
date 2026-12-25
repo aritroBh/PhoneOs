@@ -76,7 +76,7 @@ struct RestoreSheet: View {
         case .preview(let preview):
             AdaptiveStack {
                 cancel
-                Button("Restore") { restore.restore() }
+                Button("Restore") { Task { await restore.restore() } }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(!preview.changesSomething(restore.choice))
                     .accessibilityIdentifier("restore.restore")

@@ -72,12 +72,15 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     /// `true` for an entry that came with a restored backup: this installation of Jarvis did
     /// not do it, and a file can say anything (`BackupHistory`); absent otherwise.
     public var fromBackup: Bool?
+    /// `true` when something private in the words is masked (`safeToKeep`): they are no task to
+    /// start again, for the mask would be typed as the password; absent otherwise.
+    public var hidesWords: Bool?
 
     public init(id: String, task: String, status: Status, summary: String, steps: Int, modelCalls: Int,
                 durationMs: Int, apps: [String] = [], finishedAt: Date, skillId: String? = nil, skillName: String? = nil,
                 isWorkflow: Bool? = nil, workflowRunId: String? = nil, workflowName: String? = nil,
                 sessionIds: [String]? = nil, requestedBy: String? = nil, heardByVoice: Bool? = nil,
-                closedWhileRunning: Bool? = nil, didNotRun: Bool? = nil, fromBackup: Bool? = nil) {
+                closedWhileRunning: Bool? = nil, didNotRun: Bool? = nil, fromBackup: Bool? = nil, hidesWords: Bool? = nil) {
         self.id = id
         self.task = task
         self.status = status
@@ -98,6 +101,7 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
         self.closedWhileRunning = closedWhileRunning
         self.didNotRun = didNotRun
         self.fromBackup = fromBackup
+        self.hidesWords = hidesWords
     }
 
     /// A record of a driver run.
@@ -188,7 +192,8 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
 /// The task records in one JSON file, newest first, bounded. Follows the store rules
 /// (`StoredFileRead`): a file that cannot be read is never overwritten (`append` throws and
 /// changes nothing until it can be read again); a damaged one is set aside and `read()`
-/// says where.
+/// says where. No password, code or card number is in the file or comes out of it
+/// (`TaskRecord.safeToKeep`).
 public struct TaskHistoryStore: Sendable {
     public let fileURL: URL
     public let capacity: Int
@@ -212,7 +217,12 @@ public struct TaskHistoryStore: Sendable {
         StoredFile.read(fileURL, files: files, now: now) { data in
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode([TaskRecord].self, from: data)
+            let records = try decoder.decode([TaskRecord].self, from: data)
+            let safe = records.map { $0.safeToKeep() }
+            // Written by an earlier Jarvis, which kept the words as they were typed. When it cannot
+            // be written now, the next reading tries again.
+            if safe != records, let data = try? Self.encoded(safe) { try? StoredFile.write(data, to: fileURL, files: files) }
+            return safe
         }
     }
 
@@ -240,11 +250,29 @@ public struct TaskHistoryStore: Sendable {
             var records = current.value(or: [])
             let ids = Set(new.map(\.id))
             records.removeAll { ids.contains($0.id) }
-            records.insert(contentsOf: new.reversed(), at: 0)
+            records.insert(contentsOf: new.reversed().map { $0.safeToKeep() }, at: 0)
             if records.count > capacity { records.removeLast(records.count - capacity) }
             try StoredFile.write(try Self.encoded(records), to: fileURL, files: files)
             return records
         }
+    }
+
+    /// Takes the records with these ids out and returns the new list. Throws like `append`.
+    @discardableResult
+    func remove(_ ids: Set<String>) throws -> [TaskRecord] {
+        try StoredFile.exclusively(fileURL) {
+            let current = read()
+            try StoredFile.requireWritable(current, fileURL)
+            let records = current.value(or: [])
+            let left = records.filter { !ids.contains($0.id) }
+            if left.count < records.count { try StoredFile.write(try Self.encoded(left), to: fileURL, files: files) }
+            return left
+        }
+    }
+
+    /// Removes the file, and the damaged ones that were set aside: they hold past tasks too.
+    func removeAll() throws {
+        try StoredFile.removeWithCopies(fileURL, files: files)
     }
 
     /// What the file holds for `records`.
@@ -252,7 +280,7 @@ public struct TaskHistoryStore: Sendable {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(records)
+        return try encoder.encode(records.map { $0.safeToKeep() })
     }
 }
 
