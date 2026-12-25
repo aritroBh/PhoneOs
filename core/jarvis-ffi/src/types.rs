@@ -514,7 +514,9 @@ pub enum TrustLevel {
 /// stricter.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AppRule {
-    /// Bundle id or bundle id prefix (matched at `.` boundaries).
+    /// Bundle id or bundle id prefix (matched at `.` boundaries). One of three or more parts is
+    /// one app's: for the apps whose ids go on after it the rule counts only where it is the
+    /// stricter one, unless it ends with `.` or `*`.
     pub bundle_id_prefix: String,
     /// Trust level for matching apps.
     pub level: TrustLevel,
@@ -790,6 +792,9 @@ pub enum Effect {
     /// when it is done, and emits this again while it is not.
     AwaitOwner {
         need: OwnerNeed,
+        /// The bundle id of the app it is needed in; empty when not known. The Live view keeps
+        /// nothing of any other app until the wait is over.
+        app: String,
         /// The app or site, as the phone names it; empty when not known.
         place: String,
         reason: String,
@@ -864,9 +869,14 @@ pub struct SessionProgress {
     pub screen_locked: bool,
     /// Seventeenth review: the latest observation was Jarvis's own app while the run does
     /// not drive it (a stub for the model), or a screen with a field for a password or a
-    /// code. Remote control never sends its screen.
+    /// code. Or it is the owner's turn: a wait for them has begun, and the session has not
+    /// looked for itself since. Remote control never sends its screen, app or action.
     #[uniffi(default = false)]
     pub screen_hidden: bool,
+    /// The session has ended, and its summary says what is the owner's alone. Remote control
+    /// tells this end in words of its own.
+    #[uniffi(default = false)]
+    pub private_end: bool,
     /// What only the owner can do and the session waits for (its looks in between included).
     #[uniffi(default = None)]
     pub owner_need: Option<OwnerNeed>,
@@ -1470,6 +1480,18 @@ pub enum AuditEvent {
     PendingExpired,
 }
 
+/// The part of the log an entry belongs to; each has room the others never use up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum AuditShare {
+    /// What a device decided, and what was decided about one: paired, confirmed, its
+    /// permissions, removed.
+    Decided,
+    /// What a device started.
+    Started,
+    /// Who connected, what was refused, who looked on.
+    Rest,
+}
+
 /// One entry of the phone's remote-control audit log (append it on `HubEffect.audit`).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AuditEntry {
@@ -1479,6 +1501,11 @@ pub struct AuditEntry {
     /// 32 hex characters, when a device is involved.
     pub device_id: Option<String>,
     pub event: AuditEvent,
+    /// 0: this happened once. Otherwise the device did the same so many more times in the
+    /// minute after an entry of its own, and this one stands for all of them.
+    pub more: u32,
+    /// The part of the log it belongs to.
+    pub share: AuditShare,
 }
 
 /// What the shell must do for the hub. Carry them out IN ORDER: on `storeChanged`, write

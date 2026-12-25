@@ -14,7 +14,8 @@ import Synchronization
 ///   until it is deactivated.
 /// - Deactivating a session that still plays works, and reports an error.
 /// - An interruption deactivates the session and stops its sound.
-/// - The microphone's category works in front only.
+/// - The microphone's category can be activated in front only, and behind another app once after an
+///   interruption that took it there from a session that mixes.
 public final class SimulatedAudioSession: AudioSessionPort {
     public struct Refused: Error, Equatable, CustomStringConvertible {
         public var description: String
@@ -30,6 +31,8 @@ public final class SimulatedAudioSession: AudioSessionPort {
         public var inBackground = false
         public var inCall = false
         public var callAllowsMixing = false
+        /// An interruption took the microphone from a session that mixes.
+        var recordingMayResume = false
         /// Another app plays now, or waits to be told that it may go on.
         public var otherAppPlays = false
         public var otherAppWaits = false
@@ -81,10 +84,12 @@ public final class SimulatedAudioSession: AudioSessionPort {
             }
             if s.inCall, !(s.callAllowsMixing && s.mixes) { throw Refused("a call has the audio") }
             if s.inBackground, !s.mixes { throw Refused("cannot stop other apps' sound from the background") }
-            if s.inBackground, s.category == .playAndRecord { throw Refused("cannot start recording from the background") }
+            if s.inBackground, s.category == .playAndRecord, !s.recordingMayResume {
+                throw Refused("cannot start recording from the background")
+            }
             if !s.mixes, s.otherAppPlays { (s.otherAppPlays, s.otherAppWaits) = (false, true) }
             if s.options.contains(.duckOthers), s.otherAppPlays { s.otherAppIsLowered = true }
-            s.isActive = true
+            (s.isActive, s.recordingMayResume) = (true, false)
         }
     }
 
@@ -130,6 +135,7 @@ public final class SimulatedAudioSession: AudioSessionPort {
     /// A call, Siri or an alarm takes the session. `inCall`: until `endInterruption`.
     public func interrupt(inCall: Bool = true) {
         state.withLock { s in
+            s.recordingMayResume = s.isActive && s.category == .playAndRecord && s.mixes
             (s.isActive, s.playsSilence, s.inCall) = (false, false, inCall)
         }
         sink.yield(.interruptionBegan)

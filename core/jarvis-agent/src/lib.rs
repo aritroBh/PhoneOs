@@ -51,7 +51,7 @@ pub use prompt::{split_user, PromptPart};
 pub use prompt::{system_prompt, ACTION_MAX_TOKENS, NO_SCREENSHOT_NOTE};
 pub use schema::{
     action_examples, action_gbnf, action_gbnf_for, action_json_schema, action_json_schema_for,
-    action_names, Numbers, Offer,
+    action_names, Drag, Drags, Numbers, Offer,
 };
 pub use session::{
     Session, APPROVAL_SETTLE_MS, BANNER_IN_THE_WAY, FILL_WAIT_MS, MAX_MODEL_RETRIES, MAX_REPLANS,

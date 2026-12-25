@@ -350,6 +350,15 @@ struct RemoteControlTests {
         }
         // One that is not known is still shown.
         #expect(text(.accepted(request: "new_thing", detail: "1")) == "Accepted new_thing: 1")
+        // What a device repeated is one line with a number (SEC-12).
+        func again(_ more: UInt32) -> String {
+            let entry = AuditEntry(atMs: 0, connId: nil, deviceId: nil, event: .denied(request: "start_watching", reason: .notPermitted),
+                                   more: more, share: .rest)
+            return RemoteAuditText.describe(entry, phoneTime: { _ in Date() }).text
+        }
+        #expect(again(0) == "Refused to show the screen layout: not allowed for this device")
+        #expect(again(1) == "Refused to show the screen layout: not allowed for this device, 1 more time")
+        #expect(again(399) == "Refused to show the screen layout: not allowed for this device, 399 more times")
     }
 }
 

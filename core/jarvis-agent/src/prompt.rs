@@ -1,11 +1,11 @@
 //! Every piece of text the model reads, in one place so it is easy to tune.
 //!
 //! The system prompt is fixed (role, output format, one example per action, rules). The user
-//! part is, in order: task, the request before it when the task points back at that one, the
-//! owner's guidance when the session runs a skill, tools, profile keys, recent steps, notes, the
-//! screen inside the data block, and the closing lines (the task again, and whether it is done).
-//! The whole request is kept within
-//! `context_tokens` less the room for the reply (estimated with `jarvis_observe::estimate_tokens`):
+//! part is, in order: task, the request before it when the task points back at that one, how a
+//! web address in the task is opened, the owner's guidance when the session runs a skill, tools,
+//! profile keys, recent steps, notes, the screen inside the data block, and the closing lines
+//! (the task again, and whether it is done). The whole request is kept within `context_tokens`
+//! less the room for the reply (estimated with `jarvis_observe::estimate_tokens`):
 //! first the screen is shrunk down to [`MIN_SCREEN_TOKENS`], then the oldest steps are
 //! dropped, then tools, and only then the screen goes below its floor. Rules, notes and the
 //! owner's words (the task, the guidance, answers) are never dropped or cut: words that do not
@@ -128,7 +128,7 @@ fn system_text(vision: bool, thought: bool, numbers: &str, steps: &str) -> Strin
          - type taps the field first and adds to what it holds: use clear first to replace that. \
          submit:true presses Return, for searches and forms. In a message field keep submit:false and \
          tap the Send button: Return does not send there, unless the keyboard line says \
-         (Return key: \"send\").\n\
+         \"send\" = submit:true.\n\
          - Text that is not in the owner's request is shown to them first: prefer their own words.\n\
          {steps}\
          - \"… more below\" means the list continues: scroll before deciding something is missing.\n\
@@ -379,6 +379,15 @@ pub(crate) const STUCK_CIRCLE_HINT: &str =
 pub(crate) const STUCK_WAIT_HINT: &str =
     "You waited several times and the screen did not change. Waiting longer will not help. Try something different, scroll, go back, or use fail.";
 
+/// The note when the grammar leaves out a step because nothing came of it twice on this screen
+/// (`crate::session`, `offers`): the step stands in the line above.
+pub(crate) const DEAD_END: &str =
+    "That did nothing here twice, so it is not offered again on this screen. Try another way, go back, or use fail.";
+
+/// The same for waiting.
+pub(crate) const NO_MORE_WAITING: &str =
+    "The screen stayed the same all the time you waited, so waiting is not offered here any more. Try another way, go back, or use fail.";
+
 /// Most earlier actions a [`back_note`] names (the last ones).
 const MAX_BACK_ACTIONS: usize = 3;
 
@@ -455,6 +464,8 @@ pub(crate) const RETURN_IDLE: &str = "pressing Return changed nothing on the scr
 pub(crate) const RETURN_NEW_LINE: &str = "Return only added a line to the text";
 /// Behind the result of a tap that gave a field the keyboard and changed nothing else.
 pub(crate) const FIELD_FOCUSED: &str = "the field has the keyboard now";
+/// Behind the result of an `open_app` that names the app in front.
+pub(crate) const OPEN_ALREADY: &str = "it was open already: go on from this screen";
 /// Behind the result of a typing without Return after which a button came up, while it is the
 /// newest step: small models take "typed" for "sent", say so and stop, or type the same text
 /// again. Left in the list after the text was sent, it made them send it once more.
@@ -474,6 +485,9 @@ pub(crate) const TYPED_TAKEN_NO_RETURN: &str =
 /// Behind the result of a `type … submit` whose text was in the field already.
 pub(crate) const ALREADY_TYPED: &str =
     "the text was in the field already, so it was not typed again, only Return was pressed";
+/// Behind the result of a `type` that was carried out as `open_url` (REAL-4).
+pub(crate) const TYPED_LINK_OPENED: &str =
+    "the address was opened with open_url instead of typing it, so there is nothing to press";
 /// The result of a `type` whose text is in the field already.
 pub(crate) const RESULT_ALREADY_TYPED: &str =
     "ok; the text is in the field already, so it was not typed again. To send it, tap the send button or press Return alone (type with text \"\" and submit:true)";
@@ -853,6 +867,9 @@ pub(crate) struct PromptParts<'a> {
     pub task: &'a str,
     /// The line about the request before, for a task that points back at it ([`asked_before`]).
     pub before: Option<&'a str>,
+    /// The web address in the task, ready to open, while no link was opened yet
+    /// ([`address_line`]).
+    pub address: Option<&'a str>,
     /// The owner's answers so far, oldest first.
     pub answers: &'a [Answer],
     /// Tool lines, most relevant first (already sanitised).
@@ -990,6 +1007,9 @@ fn user_text(
 ) -> String {
     let mut u = format!("Task: {}\n", show(parts.task).text());
     u.push_str(parts.before.unwrap_or_default());
+    if let Some(address) = parts.address {
+        u.push_str(&address_line(address));
+    }
     if let Some(g) = parts.guidance {
         u.push_str(g);
     }
@@ -1034,6 +1054,22 @@ fn user_text(
     let again = repeated(parts.task).filter(|_| repeat);
     u.push_str(&closing_with(again, history.last().map(|(_, e)| *e)));
     u
+}
+
+/// The longest line about the address in the request, in estimated tokens: the words are 9 of
+/// them, an ordinary address 7 to 18, one of numbers (`http://127.0.0.1:60182/kettles`) 21.
+const MAX_ADDRESS_LINE: u32 = 30;
+
+/// How the web address in the request is opened: the line behind the task (REAL-4). The system
+/// prompt lists `open_url`, but a real model did all five tasks with an address in them by
+/// typing it into Safari, 5 to 9 replies more each, and two never got there. A long address is
+/// not written out a second time.
+fn address_line(address: &str) -> String {
+    let line = format!("Open it with open_url: {}\n", show(address).text());
+    if estimate_tokens(&line) <= MAX_ADDRESS_LINE {
+        return line;
+    }
+    "Open its address with open_url.\n".to_owned()
 }
 
 /// Whether step `n` is the newest one of `history`.
@@ -1227,7 +1263,8 @@ pub(crate) fn screen_block(rows: &Rows, first: u32) -> String {
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PromptPart {
-    /// The task line, the request before it, the owner's guidance and answers.
+    /// The task line, the request before it, how its web address is opened, the owner's guidance
+    /// and answers.
     Task,
     /// The tools and the profile keys.
     Tools,
@@ -1526,6 +1563,7 @@ mod differential {
             let parts = PromptParts {
                 task: "Order the usual \"coffee\"",
                 before: before.as_deref(),
+                address: None,
                 answers: &answers,
                 tools,
                 tools_note: r.chance(50).then(|| random_text(&mut r)),

@@ -112,13 +112,15 @@ public enum ModelBackendFactory {
     }
 }
 
-/// A `ModelProvider` wrapper that reports each prompt (user part) and reply.
+/// A `ModelProvider` wrapper that reports each prompt (user part) and reply, and what the reply
+/// took when the model counts that.
 public final class TappedModel: ModelProvider {
     private let inner: any ModelProvider
     private let onPrompt: @Sendable (ModelRequest) -> Void
-    private let onReply: @Sendable (String) -> Void
+    private let onReply: @Sendable (String, ModelCost?) -> Void
 
-    public init(_ inner: any ModelProvider, onPrompt: @escaping @Sendable (ModelRequest) -> Void, onReply: @escaping @Sendable (String) -> Void) {
+    public init(_ inner: any ModelProvider, onPrompt: @escaping @Sendable (ModelRequest) -> Void,
+                onReply: @escaping @Sendable (String, ModelCost?) -> Void) {
         self.inner = inner
         self.onPrompt = onPrompt
         self.onReply = onReply
@@ -128,10 +130,16 @@ public final class TappedModel: ModelProvider {
 
     public func generate(_ request: ModelRequest) async throws -> String {
         onPrompt(request)
-        let reply = try await inner.generate(request)
+        let reply: String
+        var cost: ModelCost?
+        if let counting = inner as? any CountingModel {
+            (reply, cost) = try await counting.generateCounted(request)
+        } else {
+            reply = try await inner.generate(request)
+        }
         // Nobody waits any more (the deadline passed, the phone locked, the task was stopped):
         // the driver drops this answer, so nobody is shown it as the model's choice either.
-        if !Task.isCancelled { onReply(reply) }
+        if !Task.isCancelled { onReply(reply, cost) }
         return reply
     }
 }
@@ -183,6 +191,8 @@ public final class JarvisCoordinator: Sendable {
     /// is asked; emptied when a run starts and ends). Filled only while
     /// `JarvisSettings.approvalScreenshots` is on.
     public let approvalFrames: ApprovalFrameStore
+    /// Test seam: how long a run waits for the owner (default: the core's own limit).
+    private let maxOwnerWaitMs: UInt64?
     /// Test seam: the runner of a demo run (default `DemoPhone(delay:lockedPolls:)`).
     private let demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?
     /// Test seam: the model of a demo run for the task's text (default `ScriptedModel`).
@@ -243,6 +253,7 @@ public final class JarvisCoordinator: Sendable {
         demoOwnerLooks: Int = 0,
         demoPicture: DemoPhone.Picture? = nil,
         maxLockedWaitOverrideMs: UInt64?,
+        maxOwnerWaitMs: UInt64? = nil,
         viewerFrames: ViewerFrameStore,
         approvalFrames: ApprovalFrameStore,
         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)?,
@@ -268,6 +279,7 @@ public final class JarvisCoordinator: Sendable {
         self.demoOwnerLooks = demoOwnerLooks
         self.demoPicture = demoPicture
         self.maxLockedWaitOverrideMs = maxLockedWaitOverrideMs
+        self.maxOwnerWaitMs = maxOwnerWaitMs
         self.native = native
         if let tools {
             self.tools = tools
@@ -478,7 +490,10 @@ public final class JarvisCoordinator: Sendable {
         let model = TappedModel(
             baseModel,
             onPrompt: { line.yield(.prompt($0.userParts)) },
-            onReply: { line.yield(.reply($0)) }
+            onReply: { reply, cost in
+                line.yield(.reply(reply))
+                if let cost { line.yield(.cost(cost)) }
+            }
         )
 
         // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
@@ -495,10 +510,11 @@ public final class JarvisCoordinator: Sendable {
                 catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
                 skill: skill,
-                adjustPolicy: { [maxLockedWaitOverrideMs] policy in
+                adjustPolicy: { [maxLockedWaitOverrideMs, maxOwnerWaitMs] policy in
                     rules.apply(to: &policy)
                     // The app's UI tests: a lock that never clears must end the run in seconds.
                     if let maxLockedWaitOverrideMs { policy.maxLockedWaitMs = maxLockedWaitOverrideMs }
+                    if let maxOwnerWaitMs { policy.maxOwnerWaitMs = maxOwnerWaitMs }
                 }
             )
         } catch {

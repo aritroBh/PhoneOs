@@ -9,6 +9,8 @@ public enum RunEvent: Sendable, Equatable {
     case prompt([String])
     /// The model's reply text.
     case reply(String)
+    /// What the reply before it took, from a model that counts (`CountingModel`).
+    case cost(ModelCost)
 }
 
 /// The state of the run view, reduced from `RunEvent`s. Plain value, tested on Linux; the
@@ -83,6 +85,11 @@ public struct LiveRun: Sendable, Equatable {
     public var result: RunResult?
     /// Notes and IO failures, newest last.
     public var notes: [String] = []
+    /// The model file on this phone the task runs with (`LocalModelEntry.id`); `nil` for any other
+    /// model.
+    public var model: String?
+    /// What each reply took, in order; none from a model that does not count.
+    public var costs: [ModelCost] = []
     /// While `status == .locked`: why the session waits, and for how long so far.
     public var lockReason: String?
     public var lockedWaitMs: UInt64 = 0
@@ -100,12 +107,13 @@ public struct LiveRun: Sendable, Equatable {
     private var lastReplyAction: String?
 
     public init(task: String = "", maxSteps: Int = 0, skillName: String? = nil, heardByVoice: Bool = false,
-                requestedBy: String? = nil) {
+                requestedBy: String? = nil, model: String? = nil) {
         self.task = task
         self.maxSteps = maxSteps
         self.skillName = skillName
         self.heardByVoice = heardByVoice
         self.requestedBy = requestedBy
+        self.model = model
     }
 
     /// Beside "Run again" when the words were not the owner's own: that touch makes them so,
@@ -197,6 +205,8 @@ public struct LiveRun: Sendable, Equatable {
                 chosen = Self.verbsWithElement.contains(chosenVerb ?? "") ? json["element"]?.numberValue.map(\.clampedUInt32) : nil
                 lastReplyAction = chosenVerb
             }
+        case .cost(let cost):
+            costs.append(cost)
         case .update(let update):
             apply(update)
         }
