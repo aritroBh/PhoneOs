@@ -296,7 +296,7 @@ private struct ShortcutEditorView: View {
                     option("It works with a text", "Jarvis hands it a text from your request, for example what to note down.",
                            isOn: $draft.takesText, identifier: "shortcut.edit.takesText")
                     Divider().overlay(Theme.bezel)
-                    option("Ask me every time", "When this is off, Jarvis asks only the first time, and when the text did not come from you.",
+                    option("Ask me every time", "When this is off, Jarvis asks only the first time, and when the text did not come from you. A task started by voice or from another device always asks.",
                            isOn: $draft.asksEveryTime, identifier: "shortcut.edit.asks")
                 }
                 .card()

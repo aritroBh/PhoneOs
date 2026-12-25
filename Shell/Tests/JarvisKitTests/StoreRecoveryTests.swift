@@ -305,10 +305,14 @@ struct StorageNoticeTests {
     func savedWithoutALook() async throws {
         let h = AppHarness("history-again")
         defer { h.cleanUp() }
-        // Room for the file of the run as it begins, and for nothing from then on.
+        // Room for the file of the run as it begins, and for nothing from then on. Decided at each
+        // write: the whole run can be over, and its file gone, before a test looks once.
+        let running = h.coordinator.paths.running
+        h.files.setFault { _, call in
+            guard case .write = call, names(in: running).contains(where: { !$0.hasPrefix(".") }) else { return nil }
+            return .full
+        }
         guard case .success(let task) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
-        try await eventually("the run's file") { !names(in: h.coordinator.paths.running).filter { !$0.hasPrefix(".") }.isEmpty }
-        h.files.setFault { _, call in if case .write = call { .full } else { nil } }
         #expect(try await value(of: task, "the task").outcome.status == .success)
         let ledger = h.coordinator.ledger
         ledger.saveAgain()

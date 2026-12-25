@@ -51,10 +51,10 @@ jobs:
     strategy:
       fail-fast: false
       # Leaves places for the other workflows.
-      max-parallel: 8
+      max-parallel: 12
       matrix:
-        model: ${{ fromJSON(needs.build.outputs.plan).models }}
         way: ${{ fromJSON(needs.build.outputs.plan).ways }}
+        model: ${{ fromJSON(needs.build.outputs.plan).models }}
         run: ${{ fromJSON(needs.build.outputs.plan).runs }}
     name: ${{ matrix.model.model }}, ${{ matrix.way.way }}, ${{ matrix.run.run }}
     runs-on: ubuntu-24.04-arm

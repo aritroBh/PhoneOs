@@ -62,18 +62,21 @@ impl Phone1 {
         self.step(Event::ModelOutput(ModelOutput { text: reply.into() }))
     }
 
-    /// The model's `reply` on `asked` leads to one question after the other; the owner says yes
-    /// to each. The questions.
-    fn yes_to_all(&mut self, asked: &Screen, reply: &str) -> Vec<ConfirmRequest> {
+    /// The model's `reply` on `asked` leads to a question, the owner says yes. The question.
+    fn yes(&mut self, asked: &Screen, reply: &str) -> ConfirmRequest {
         assert!(matches!(self.shows(asked), Effect::Infer(_)));
-        let mut questions = Vec::new();
-        let mut effect = self.model(reply);
-        while let Effect::Confirm(q) = effect {
-            questions.push(q);
-            effect = self.step(Event::phone_decision(true));
-        }
-        assert_eq!(effect, Effect::Observe { screenshot: false });
-        questions
+        let question = self.model(reply);
+        self.says_yes(question)
+    }
+
+    /// The owner says yes to `question`, and Jarvis looks again.
+    fn says_yes(&mut self, question: Effect) -> ConfirmRequest {
+        let Effect::Confirm(q) = question else {
+            panic!("no question: {question:?}")
+        };
+        let next = self.step(Event::phone_decision(true));
+        assert_eq!(next, Effect::Observe { screenshot: false });
+        q
     }
 
     /// The looks after the yes, when the phone shows `then`: what comes of the step.
@@ -115,7 +118,7 @@ fn came(effect: &Effect) -> Came {
 /// The step `reply` on `asked`, answered with yes, when the phone shows `then` afterwards.
 fn after_yes(config: SessionConfig, asked: &Screen, reply: &str, then: &Screen) -> Came {
     let mut p = Phone1::new(config, "Do it");
-    p.yes_to_all(asked, reply);
+    p.yes(asked, reply);
     came(&p.looks(then))
 }
 
@@ -165,9 +168,8 @@ fn a_row_that_came_in_above_the_right_one_does_not_stop_a_first_step_in_settings
         recorded("settings-optimizing-row"),
     );
     let mut p = Phone1::new(first_use_config(), "How much storage is left?");
-    let q = p.yes_to_all(&asked, &tap(&asked, "General"));
-    assert_eq!(q.len(), 1);
-    assert_eq!(q[0].category, RiskCategory::FirstUse);
+    let question = p.yes(&asked, &tap(&asked, "General"));
+    assert_eq!(question.category, RiskCategory::FirstUse);
     // Where the row is now, 87 points further down; its old place is the new row's.
     assert_pressed(&came(&p.looks(&then)), &then, "General");
     let frame = |s: &Screen| the_one(s, &Role::Button, "General").frame;
@@ -307,10 +309,9 @@ fn after_yes_to_a_flow(asked: &Screen, reply: &str, then: &Screen) -> (ConfirmRe
         Effect::Act(_)
     ));
     p.step(Event::ActResult(RunnerResult::ok()));
-    let questions = p.yes_to_all(asked, reply);
-    assert_eq!(questions.len(), 1);
-    assert!(questions[0].summary.contains("Jarvis has read Messages"));
-    (questions[0].clone(), came(&p.looks(then)))
+    let question = p.yes(asked, reply);
+    assert!(question.summary.contains("Jarvis has read Messages"));
+    (question, came(&p.looks(then)))
 }
 
 #[test]
@@ -349,7 +350,8 @@ fn a_yes_to_what_was_read_elsewhere_holds_for_the_control_where_it_is_now() {
 }
 
 /// Every kind of question about what the step does holds for the screen it was asked on, also
-/// where the first use of the app was asked before it.
+/// where the first use of the app was asked before it. That one is asked on the look after the
+/// yes to the app, about the control where it is by then.
 #[test]
 fn a_question_about_a_consequence_is_as_strict_as_it_was() {
     for label in [
@@ -364,16 +366,37 @@ fn a_question_about_a_consequence_is_as_strict_as_it_was() {
         "Löschen",
     ] {
         let button = format!("Button:{label}");
-        let asked = page("Shop", rows(&["Welcome", "Button:Lists", &button]));
-        let then = page(
+        let few = page("Shop", rows(&["Welcome", "Button:Lists", &button]));
+        let more = page(
             "Shop",
             rows(&["Welcome", "Button:Coupons", "Button:Lists", &button]),
         );
+        for (first, asked, then) in [(&few, &few, &more), (&few, &more, &few)] {
+            let mut p = Phone1::new(first_use_config(), "Do it");
+            let app = p.yes(first, &tap(first, label));
+            assert_eq!(app.category, RiskCategory::FirstUse, "{label}");
+            let question = p.looks(asked);
+            let question = p.says_yes(question);
+            assert_ne!(question.category, RiskCategory::FirstUse, "{label}");
+            let place = question.target.expect("what is asked about").frame;
+            assert_eq!(
+                place,
+                Some(the_one(asked, &Role::Button, label).frame),
+                "{label}"
+            );
+            assert_refused(&came(&p.looks(then)), label);
+
+            let mut p = Phone1::new(first_use_config(), "Do it");
+            p.yes(first, &tap(first, label));
+            let question = p.looks(asked);
+            p.says_yes(question);
+            assert_pressed(&came(&p.looks(asked)), asked, label);
+        }
+        // Not about another control of the name: the model is told and chooses again.
+        let other = page("Shop", rows(&["Offers", "Button:Hats", "New", &button]));
         let mut p = Phone1::new(first_use_config(), "Do it");
-        let questions = p.yes_to_all(&asked, &tap(&asked, label));
-        assert_eq!(questions.len(), 2, "{label}");
-        assert_ne!(questions[1].category, RiskCategory::FirstUse, "{label}");
-        assert_refused(&came(&p.looks(&then)), label);
+        p.yes(&few, &tap(&few, label));
+        assert_refused(&came(&p.looks(&other)), label);
     }
 }
 
@@ -624,7 +647,7 @@ fn a_typing_goes_into_its_field_where_that_is_now() {
     );
     let typed = |then: &Screen| {
         let mut p = Phone1::new(first_use_config(), "Set my nickname to Ada");
-        p.yes_to_all(&asked, &reply);
+        p.yes(&asked, &reply);
         came(&p.looks(then))
     };
     let now = ["New", "Welcome", "About you", "For all", "Your name"];
@@ -661,9 +684,9 @@ fn letter_case_alone_is_a_change_in_the_controls_own_words_only() {
     let reply = tap(&asked, "Delete contact");
     let deleted = |then: &Screen| {
         let mut p = Phone1::new(config(), "Do it");
-        let q = p.yes_to_all(&asked, &reply);
-        assert_eq!(q[0].category, RiskCategory::Delete);
-        (q[0].summary.clone(), came(&p.looks(then)))
+        let question = p.yes(&asked, &reply);
+        assert_eq!(question.category, RiskCategory::Delete);
+        (question.summary, came(&p.looks(then)))
     };
     let small = book("a", "Delete contact", "chat.example/Ab3");
     let (_, came) = deleted(&small);

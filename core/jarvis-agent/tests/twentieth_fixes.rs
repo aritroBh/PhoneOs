@@ -330,7 +330,10 @@ fn a_tap_point_with_two_destinations_keeps_nothing() {
 
 // ---- R20-A rule 5: naming every destination within the budget ----------------------------
 
-const LONG_APP: &str = "com.example.longname";
+/// Review pass 41 (F4): the app's display name below is not plain (sums and signs), so a flow
+/// question names the app by its bundle id: this one is long now (was 20 characters, and the
+/// name stood in the question, cut to 40).
+const LONG_APP: &str = "com.example.shop-a-long-name-1";
 const LONG_NAME: &str = "Shop $1000.00 $2000.00 $3000.00 $4000.00";
 
 /// An app (not a browser) whose web content holds a nested web view: three places, each

@@ -133,9 +133,15 @@ final class FakeSynthesizer: SpeechSynthesizing {
 
     func playCue(_ cue: VoiceCueSound) async { cues.withLock { $0.append(cue) } }
 
-    /// Every open utterance ends.
-    func finishAll() {
-        for id in open.withLock({ let ids = $0; $0 = []; return ids }) { sink.yield(id) }
+    /// Every open utterance ends, but one with words that `stays` names.
+    func finishAll(but stays: (String) -> Bool = { _ in false }) {
+        let ended = open.withLock { ids -> [UInt64] in
+            let staying = Set(said.withLock { $0.filter { stays($0.text) }.map(\.id) })
+            let ended = ids.filter { !staying.contains($0) }
+            ids.removeAll { !staying.contains($0) }
+            return ended
+        }
+        for id in ended { sink.yield(id) }
     }
 
     var texts: [String] { said.withLock { $0.map(\.text) } }

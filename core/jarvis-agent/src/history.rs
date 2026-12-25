@@ -23,6 +23,8 @@ pub(crate) struct Entry {
     pub change: Option<String>,
     /// What else there is to say, after the change (`(done 3 times in a row)`).
     pub remark: String,
+    /// It typed a text that waits to be sent or submitted (told while it is the newest step).
+    pub unsent: bool,
     /// The step came from a learned flow, not the model.
     pub replayed: bool,
 }
@@ -62,6 +64,7 @@ impl History {
             result: result.into(),
             change: None,
             remark: String::new(),
+            unsent: false,
             replayed,
         });
     }
@@ -69,6 +72,13 @@ impl History {
     /// Appends a step with all that is known of it.
     pub(crate) fn add(&mut self, step: Entry) {
         self.entries.push(step);
+    }
+
+    /// Marks the newest step ([`Entry::unsent`]).
+    pub(crate) fn mark_unsent(&mut self, unsent: bool) {
+        if let Some(step) = self.entries.last_mut() {
+            step.unsent = unsent;
+        }
     }
 
     /// Every step, oldest first.

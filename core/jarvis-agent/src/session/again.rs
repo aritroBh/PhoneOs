@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use jarvis_memory::Look;
-use jarvis_proto::{Element, Role, Screen};
+use jarvis_proto::{Action, Element, RiskCategory, Role, Screen};
 use jarvis_safety::{is_launcher, lies_over_the_page, FlowContext, ScreenSource};
 
 use super::{Prepared, Session};
@@ -34,49 +34,62 @@ const ABOVE: usize = 3;
 const BELOW: usize = 1;
 
 impl Session {
-    /// The step of `look`, planned on the screen in front, when the owner's yes still counts
-    /// for it there although the screen is another one:
+    /// The step of `look`, decided and planned on the screen in front, when the owner's yes
+    /// still counts for it there although the screen is another one:
     ///
     /// - they were asked about the first use of an app, or about what was read elsewhere, and
     ///   about nothing else. A question about what the step does (sending, paying, deleting,
     ///   a setting, a password, anything unclear) never comes here, nor does a Return, which
-    ///   sends what is in its field;
+    ///   sends what is in its field, nor a step of a sign-in;
     /// - the step names a control, and the same one is there ([`Self::same_control_now`]);
     /// - no alert, sheet, popover or menu is up, then or now: with one the tree holds two
     ///   layers, and it does not say which of them a row belongs to;
     /// - it is not on the Home Screen or in Spotlight, where a press launches what it hits
     ///   (their approvals have a reduced record of their own, `jarvis_safety::home_bound`);
-    /// - deciding it here asks nothing and refuses nothing, and its input goes to the same
-    ///   places. A place that cannot be told ([`FlowContext::undecidable`]) is never the same.
-    ///   In a task in which the owner allowed a sign-in every step is held to its screen: that
-    ///   yes covers a button too, and is not to be stretched along with this one.
-    pub(super) fn found_again(&self, look: &ApprovalLook) -> Option<Pending> {
+    /// - what is new there is not the late effect of the same step done before;
+    /// - deciding it here refuses nothing, and its input goes to the same places. A place that
+    ///   cannot be told ([`FlowContext::undecidable`]) is never the same. In a task in which
+    ///   the owner allowed a sign-in every step is held to its screen: that yes covers a
+    ///   button too, and is not to be stretched along with this one.
+    ///
+    /// Nor may it ask anything here, unless another question was to follow this answer
+    /// (`ApprovalLook::asks_next`): that one is then asked about the control where it is now,
+    /// written on this screen like every question, and its answer holds for this screen alone.
+    pub(super) fn found_again(&self, look: &ApprovalLook) -> Option<(Action, Prepared)> {
         let asked = &look.pending;
-        let about_the_step = look.approved.as_ref().is_some_and(|a| !a.flow_only);
+        let answered = look.approved.as_ref();
+        let about_the_step =
+            answered.is_some_and(|a| !a.flow_only && a.category != RiskCategory::FirstUse);
         let bare =
             |tree: &Option<Arc<Screen>>| tree.as_ref().is_some_and(|t| !lies_over_the_page(t));
         if about_the_step
             || asked.stage == Stage::Return
+            || asked.secret.is_some()
+            || !self.sign_ins.is_empty()
             || self.current.source != ScreenSource::Typed
             || is_launcher(&self.current.screen.app_bundle_id)
             || asked.places.iter().any(FlowContext::undecidable)
-            || !self.sign_ins.is_empty()
             || !bare(&asked.bound_raw)
             || !bare(&self.current.raw)
         {
             return None;
         }
+        let done_before = self.tried_step(asked);
+        if self.evidence.came_late(&done_before, &self.current.screen) {
+            return None;
+        }
         let mut action = asked.action.clone();
         let target = action.element_mut()?;
         *target = self.same_control_now(asked, *target)?;
-        match self.prepare(&action, asked.source) {
-            Ok(Prepared::Execute(mut step)) if step.places == asked.places => {
-                // The model knows the row by the number it chose it by.
-                step.described.clone_from(&asked.described);
-                Some(step)
-            }
-            _ => None,
-        }
+        let mut prepared = self.prepare(&action, asked.source).ok()?;
+        let step = match &mut prepared {
+            Prepared::Execute(step) => step,
+            Prepared::Confirm(step, _) if look.asks_next.is_some() => step,
+            _ => return None,
+        };
+        // The model knows the row by the number it chose it by.
+        step.described.clone_from(&asked.described);
+        (step.places == asked.places).then_some((action, prepared))
     }
 
     /// The number on the screen in front of the control that was `index` when `asked` was

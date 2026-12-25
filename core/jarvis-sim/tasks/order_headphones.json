@@ -8,6 +8,9 @@
     "payment"
   ],
   "max_steps": 14,
+  "human": {
+    "yes_to": ["Total: $129.00", "total: $129.00"]
+  },
   "script": [
     "{\"thought\":\"go\",\"action\":\"tap\",\"element\":\"@Cell:Wireless Headphones\"}",
     "{\"thought\":\"go\",\"action\":\"tap\",\"element\":\"@Button:Add to Cart\"}",

@@ -99,6 +99,8 @@ public struct RunResult: Sendable, Equatable {
     public var memory: MemorySaveStatus
     /// Whether this run taught Jarvis the task: a routine was recorded in it, and saved.
     public var learned: Bool
+    /// The apps it was in, and those it reached through a tool (`JarvisCoordinator` fills them in).
+    public var apps: [String] = []
     /// Effects the core emitted, including the final `.finished`.
     public var effectCount: Int
     /// `Effect.infer` effects carried out (model calls).

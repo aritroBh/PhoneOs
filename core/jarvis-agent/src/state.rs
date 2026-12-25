@@ -609,6 +609,11 @@ pub(crate) struct ApprovalLook {
     /// The risk confirmation that was approved (`None` when only a first-use approval was
     /// asked).
     pub approved: Option<ConfirmRequest>,
+    /// Review pass 41 (e): another question follows this approval (`approved` is the one just
+    /// answered): the action with the screen it was planned on. When that plan still holds on
+    /// the fresh look, the question is composed there; `None`: the approved action itself
+    /// follows.
+    pub asks_next: Option<Box<PlanBasis>>,
     /// The asked app was brought back to the front once.
     pub activated: bool,
     /// The one settle wait was taken.
@@ -706,10 +711,12 @@ pub(crate) enum State {
     },
     /// `Effect::AskUser` is outstanding.
     AwaitingAnswer {
-        /// The question as the owner sees it.
+        /// The question alone, as the history and the prompt keep it.
         question: String,
         /// History description of the question.
         described: String,
+        /// The place said before it (`Session::question_place`).
+        place: Option<String>,
     },
     /// `Effect::AwaitUnlock` is outstanding: the phone is locked.
     AwaitingUnlock {
