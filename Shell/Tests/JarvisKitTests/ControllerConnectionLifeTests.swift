@@ -299,7 +299,7 @@ struct ControllerConnectionLifeTests {
     // MARK: - REM-15
 
     /// A device whose own task runs while it is away, and the end of that task on the phone.
-    private func endsWhileAway(_ name: String, _ permissions: RemotePermissions, meanwhile: (RemoteHarness, String) throws -> Void)
+    private func endsWhileAway(_ name: String, _ permissions: RemotePermissions, meanwhile: (RemoteHarness, RemoteControllerModel, String) throws -> Void)
         async throws -> (RemoteHarness, RemoteControllerModel) {
         let hold = Latch()
         defer { hold.release() }
@@ -315,7 +315,7 @@ struct ControllerConnectionLifeTests {
         try await eventually("its task on the device") { c.state.canStop }
         line.cut()
         try await eventually("the loss") { !c.state.isConnected }
-        try meanwhile(r, id)
+        try meanwhile(r, c, id)
         hold.release()
         try await eventually("the end on the phone") { r.base.center.session == nil }
         line.cut(false)
@@ -326,11 +326,8 @@ struct ControllerConnectionLifeTests {
 
     /// Connects again and waits until the phone has said, after everything else, what is true now.
     private func reconnected(_ c: RemoteControllerModel) async throws {
-        let mark = c.received.count
         c.reconnect()
-        try await eventually("the phone again") {
-            c.received.dropFirst(mark).contains { if case .welcome = $0 { true } else { false } }
-        }
+        try await eventually("the phone's welcome") { c.isWelcomed }
     }
 
     private func outcomes(_ c: RemoteControllerModel) -> [String] {
@@ -339,7 +336,7 @@ struct ControllerConnectionLifeTests {
 
     @Test("a device that was away when its own task ended is told how it ended, and shows it once")
     func missedEnd() async throws {
-        let (r, c) = try await endsWhileAway("life-missed", .device()) { _, _ in }
+        let (r, c) = try await endsWhileAway("life-missed", .device()) { _, _, _ in }
         defer { r.cleanUp() }
         #expect(r.base.history.first?.status == .success)
         #expect(c.state.statusTitle == "Ended \u{00B7} Done", "\(entries(c))")
@@ -395,6 +392,46 @@ struct ControllerConnectionLifeTests {
         #expect(c.live.model.timeline == .empty)
     }
 
+    /// The phone may be there and well: another address, another try do not help.
+    @Test("a device that iOS keeps out of the network names the switch, asks for no other address, and connects when its owner is back from Settings")
+    func refusedNetwork() async throws {
+        let r = RemoteHarness("life-refused-network")
+        defer { r.cleanUp() }
+        let line = CuttableDialer(r.transport)
+        let c = r.controller(dialer: line)
+        line.refuse()
+        r.service.setEnabled(true)
+        try await eventually("the listener") { r.transport.isListening }
+        let code = try r.service.openPairing().code
+        await #expect(throws: RemoteControllerError.self) { try await c.pair(code: code, address: .inProcess) }
+        #expect(c.state.lastError == LocalNetwork.refusedText)
+
+        line.refuse(false)
+        try await r.pair(c)
+        line.refuse()
+        c.reconnect()
+        try await eventually("the refusal") { if case .disconnected(let d) = c.state.phase { d.reason == .networkRefused } else { false } }
+        guard case .disconnected(let d) = c.state.phase else { return }
+        #expect(!d.retrying && d.reason.text == LocalNetwork.refusedText && !c.state.offersNewAddress)
+        line.refuse(false)
+        c.cameToFront()
+        try await eventually("connected again") { c.state.isConnected }
+    }
+
+    @Test("a phone that could not be reached is said to be so once")
+    func unreachableOnce() async throws {
+        let r = RemoteHarness("life-unreachable")
+        defer { r.cleanUp() }
+        let line = CuttableDialer(r.transport)
+        let c = r.controller(dialer: line)
+        line.cut()
+        r.service.setEnabled(true)
+        try await eventually("the listener") { r.transport.isListening }
+        let code = try r.service.openPairing().code
+        await #expect(throws: RemoteControllerError.self) { try await c.pair(code: code, address: .inProcess) }
+        #expect(c.state.lastError == "The phone could not be reached: no answer")
+    }
+
     @Test("a connection given up before its attempt began is never opened, and is not in the way of a new pairing")
     func givenUpBeforeItBegan() async throws {
         let r = RemoteHarness("life-given-up")
@@ -415,7 +452,7 @@ struct ControllerConnectionLifeTests {
     /// The end comes before the welcome, so its words are not yet known to be the phone's own.
     @Test("the words of a missed end go with \u{201C}See what Jarvis sees\u{201D}, also when it was given while the device was away")
     func missedEndsWords() async throws {
-        let (r, c) = try await endsWhileAway("life-missed-words", .device()) { r, id in
+        let (r, c) = try await endsWhileAway("life-missed-words", .device()) { r, _, id in
             try r.service.setPermissions(deviceId: id, .device(text: true))
         }
         defer { r.cleanUp() }
@@ -428,6 +465,32 @@ struct ControllerConnectionLifeTests {
         try await r.allow(c, id, .device())
         #expect(!entries(c).contains { $0.contains(end.summary) }, "\(entries(c))")
         #expect(c.state.activity == .ended(.init(status: .success, summary: "Done")))
+    }
+
+    /// Found by random runs: the message stayed in memory, because the device never knew that it
+    /// had been allowed the words.
+    @Test("words told before a welcome that never came go with the permission, too")
+    func missedEndWithoutAWelcome() async throws {
+        let words = "Wi-Fi is off"
+        var seen = false
+        let (r, c) = try await endsWhileAway("life-missed-no-welcome", .device()) { r, c, id in
+            try r.service.setPermissions(deviceId: id, .device(text: true))
+            c.onChange = {
+                guard case .ended(let end) = c.state.activity, end.summary.contains(words) else { return }
+                seen = true
+                c.onChange = nil
+                // The connection goes before the welcome, and the owner takes the words back.
+                c.disconnect()
+                try? r.service.setPermissions(deviceId: id, .device())
+                c.reconnect()
+            }
+        }
+        defer { r.cleanUp() }
+        #expect(seen, "the scenario")
+        #expect(!c.received.contains { String(describing: $0).contains(words) })
+        var kept = ""
+        dump(c.state, to: &kept)
+        #expect(!kept.contains(words), "\(entries(c)) \(c.state.activity)")
     }
 
     // MARK: - REM-19, UI-3

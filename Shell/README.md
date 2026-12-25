@@ -347,7 +347,11 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   workflow was saved are skipped; while something runs it waits for the next check. A workflow
   that something else starts in its minute (`heard` gets every start: an automation, a
   phrase, Run now, a paired device) has had that minute's run, and an automation that comes
-  within two minutes after the schedule started it is told so (`externalRefusal`). iOS does
+  within two minutes after the schedule started it is told so (`externalRefusal`). A time that
+  is over and did not start is found before anything else at every check (`PassedTimes`: per
+  workflow the last local slot whose fate is known, never a UTC minute), and told once: one
+  line in Activity for those in a row (`TaskRecord.didNotRun`, at most 20 new ones per check)
+  and a mark on the card (`missedRuns`) with the reason. It is never made up for. iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from
   a Shortcuts automation calling `RunJarvisWorkflowIntent`.
 - **`RemoteControlService`** (main actor) over `JarvisRemoteHub`: every hub call goes through
