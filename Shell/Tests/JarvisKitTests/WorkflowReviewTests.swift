@@ -782,7 +782,7 @@ struct ExternalAnswerTests {
         let words = ["Morning", "Text Mom that I am late", "Mom", "late"]
         let summary = "Done. Text Mom that I am late"
         for answer in [
-            ExternalAnswer.refused("The workflow \u{201C}Morning\u{201D} is already running; one workflow runs at a time."),
+            ExternalAnswer.refused(StandingProblem("The workflow \u{201C}Morning\u{201D} is already running; one workflow runs at a time.")),
             .unknown("Morning"), .startedBySchedule(workflow: "Morning"),
             .running(workflow: "Morning"), .running(workflow: nil),
             .ended(workflow: "Morning", summary: summary, succeeded: true), .ended(workflow: "Morning", summary: summary, succeeded: false),
@@ -801,7 +801,7 @@ struct ExternalAnswerTests {
 
     @Test("an unlocked phone tells what happened, as before")
     func unlocked() {
-        #expect(ExternalAnswer.refused("Why.").text(phoneLocked: false) == "Why.")
+        #expect(ExternalAnswer.refused(StandingProblem("Why.")).text(phoneLocked: false) == "Why.")
         #expect(ExternalAnswer.unknown("Morning").text(phoneLocked: false) == "There is no workflow \u{201C}Morning\u{201D} (or it is off).")
         #expect(ExternalAnswer.startedBySchedule(workflow: "Morning").text(phoneLocked: false).hasPrefix("\u{201C}Morning\u{201D} was already started by its schedule"))
         #expect(ExternalAnswer.running(workflow: "Morning").text(phoneLocked: false) == "Morning is still running in Jarvis.")

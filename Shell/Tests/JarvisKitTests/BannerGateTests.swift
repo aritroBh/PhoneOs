@@ -39,14 +39,33 @@ struct BannerGateTests {
         #expect(!BannerGate.mayProceed(.typeText(text: "x"), bannersUp: true))
     }
 
-    @Test("the refusal: stale, nothing carried out, the banner-up reason, how long it waited")
+    @Test("the refusal: nothing carried out, the banner-up reason, how long it waited; stale only when the banner went")
     func refusal() {
         let r = BannerGate.refusal(waited: .milliseconds(5_600), bannerLeft: true)
         #expect(!r.ok)
         #expect(r.failure == .stale)
         #expect(r.error?.contains("a notification banner was up; the gesture was not carried out") == true)
         #expect(r.error?.contains("5.6 s") == true)
-        #expect(BannerGate.refusal(waited: .zero, bannerLeft: false).error?.contains("still up") == true)
+        // TIME-7 (docs/reviews/2026-12-24/time-limits.md): this one was called stale too, and the
+        // model and the owner were told that another app had come to the front.
+        let stays = BannerGate.refusal(waited: .seconds(10), bannerLeft: false)
+        #expect(!stays.ok && stays.failure == .bannerStays)
+        #expect(stays.error?.contains("still up") == true)
+    }
+
+    @Test("a banner that has outlived a whole wait is not waited for again; the next banner is")
+    func patience() {
+        var patience = BannerPatience()
+        #expect(patience.wait(BannerGate.maxWait) == BannerGate.maxWait)
+        patience.waited(left: false)
+        #expect(patience.wait(BannerGate.maxWait) == .zero)
+        patience.waited(left: false)
+        #expect(patience.wait(BannerGate.maxWait) == .zero)
+        // The owner has swiped it away: at the next touch there is none, then a new one comes.
+        patience.noBanner()
+        #expect(patience.wait(BannerGate.maxWait) == BannerGate.maxWait)
+        patience.waited(left: true)
+        #expect(patience.wait(BannerGate.maxWait) == BannerGate.maxWait)
     }
 
     @Test("the wait fits the server's command deadline, with 6 s left for the rest of the command")

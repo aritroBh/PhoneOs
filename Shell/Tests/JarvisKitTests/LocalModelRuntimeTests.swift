@@ -66,6 +66,33 @@ struct LocalModelProviderTests {
         #expect(h.engine.requests.count == 2)
     }
 
+    /// TIME-3: whoever waits for the model hears that it works, also while it still does what
+    /// comes before the request (the warm-up can take longer than the reply).
+    @Test("a request that waits hears every sign of life of the model, and nothing after its end")
+    @MainActor
+    func signsOfLife() async throws {
+        let h = try RuntimeHarness("local-beat")
+        defer { h.cleanUp() }
+        let provider = try await h.runtime.lend(h.model)
+        let heard = Mutex(0)
+        h.engine.gate.close()
+        let warmUp = Task { await provider.warmUp(system: "SYSTEM") }
+        try await eventually("the warm-up to run") { h.engine.state.withLock { $0.began } == 1 }
+        let reply = Task {
+            try await WorkBeat.$current.withValue({ heard.withLock { $0 += 1 } }) { try await provider.generate(JarvisKitTests.request()) }
+        }
+        try await eventually("the request to wait") { h.runtime.waitingJobs == 1 }
+        #expect(heard.withLock { $0 } == 0)
+        h.engine.sayThatItWorks()
+        #expect(heard.withLock { $0 } == 1, "the warm-up's work is not heard")
+        h.engine.gate.open()
+        _ = try await reply.value
+        await warmUp.value
+        #expect(heard.withLock { $0 } == 2, "the reply's own work is not heard")
+        _ = try await provider.generate(JarvisKitTests.request())
+        #expect(heard.withLock { $0 } == 2, "told although it has its reply")
+    }
+
     @Test("everything that blocks runs on the model's own thread")
     @MainActor
     func ownThread() async throws {

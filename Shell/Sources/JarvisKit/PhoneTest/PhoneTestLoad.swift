@@ -186,15 +186,24 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
         paced?.setInFront(inFront: inFront)
     }
 
-    /// Of the engine's own words only whether three names are in them: without any of these it is
-    /// several times slower (`LocalModelInfo.systemInfo`).
+    /// Of the engine's own words only whether three names are in them, without any of which it is
+    /// several times slower, and whether it found a device beside the processor: with a graphics
+    /// chip it could not work behind another app (`LocalModelInfo.systemInfo`).
     public func facts() -> [PhoneTestReading] {
         guard let info = paced?.info() else { return [] }
         return [
             PhoneTestReading("engine_dotprod", info.systemInfo.contains("DOTPROD = 1")),
             PhoneTestReading("engine_i8mm", info.systemInfo.contains("MATMUL_INT8 = 1")),
             PhoneTestReading("engine_accelerate", info.systemInfo.contains("BLAS")),
+            PhoneTestReading("engine_gpu", Self.hasOtherDevice(info.systemInfo)),
         ]
+    }
+
+    /// "… | devices: BLAS, CPU"
+    private static func hasOtherDevice(_ words: String) -> Bool {
+        guard let start = words.range(of: "devices: ") else { return false }
+        return words[start.upperBound...].prefix { $0 != "|" }.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            .contains { !$0.isEmpty && $0 != "BLAS" && $0 != "CPU" }
     }
 
     public func prepare(threads: Int) async throws {

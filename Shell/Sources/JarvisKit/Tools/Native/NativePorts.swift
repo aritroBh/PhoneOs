@@ -54,9 +54,13 @@ public struct CalendarEvent: Sendable, Equatable, Identifiable {
     public var repeats: Bool
     /// The owner may change that calendar (not a subscribed one, not birthdays).
     public var canChange: Bool
+    /// How many other people are invited: they are told when the owner deletes it.
+    public var invited: Int
+    /// `false` when somebody else invited the owner: they are told that the owner does not come.
+    public var isOwners: Bool
 
     public init(id: String, title: String, start: Date, end: Date, allDay: Bool = false, place: String? = nil, notes: String? = nil,
-                calendar: String, repeats: Bool = false, canChange: Bool = true) {
+                calendar: String, repeats: Bool = false, canChange: Bool = true, invited: Int = 0, isOwners: Bool = true) {
         self.id = id
         self.title = title
         self.start = start
@@ -67,6 +71,8 @@ public struct CalendarEvent: Sendable, Equatable, Identifiable {
         self.calendar = calendar
         self.repeats = repeats
         self.canChange = canChange
+        self.invited = invited
+        self.isOwners = isOwners
     }
 }
 
@@ -77,21 +83,26 @@ public struct NewCalendarEvent: Sendable, Equatable {
     public var allDay: Bool
     public var place: String?
     public var notes: String?
+    /// The calendar it goes to, one of `CalendarPort.calendars`; `nil`: the owner's default one.
+    public var calendar: String?
 
-    public init(title: String, start: Date, end: Date, allDay: Bool, place: String?, notes: String?) {
+    public init(title: String, start: Date, end: Date, allDay: Bool, place: String?, notes: String?, calendar: String? = nil) {
         self.title = title
         self.start = start
         self.end = end
         self.allDay = allDay
         self.place = place
         self.notes = notes
+        self.calendar = calendar
     }
 }
 
 public protocol CalendarPort: Sendable {
     /// Every event that overlaps `start ..< end`, in any order.
     func events(from start: Date, to end: Date) async throws -> [CalendarEvent]
-    /// Saves a new event in the owner's default calendar and returns it as saved.
+    /// The names of the calendars an event can be added to; a name twice when two have it.
+    func calendars() async throws -> [String]
+    /// Saves a new event and returns it as saved.
     func add(_ event: NewCalendarEvent) async throws -> CalendarEvent
     /// Deletes this event; of a repeating one this occurrence only.
     func delete(_ event: CalendarEvent) async throws
@@ -171,7 +182,10 @@ public enum AlarmRepeat: String, Sendable, Codable, CaseIterable {
 
 /// When an alarm rings, as iOS is told.
 public enum AlarmWhen: Sendable, Equatable {
+    /// At this moment, whatever time of day it is then where the phone is.
     case once(Date)
+    /// The next time the phone's clock shows this time of day, in whatever time zone it is.
+    case next(hour: Int, minute: Int)
     /// A timer: this many seconds from now, counted down on the lock screen where iOS can show it.
     case after(seconds: Int)
     /// At this time of day on these weekdays (0 is Sunday), every week.
@@ -290,6 +304,9 @@ public enum LinkOpening: Sendable, Equatable {
     case opened
     /// Nothing was opened, and why.
     case refused(String)
+    /// Nobody can say whether it was opened, and why: no answer came, or the phone locked
+    /// meanwhile.
+    case unclear(String)
 }
 
 /// Something that can open a link on this phone. iOS lets an app do it only while it is in
