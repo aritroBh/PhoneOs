@@ -28,7 +28,7 @@ public final class LiveViewModel: Sendable {
     /// Wireframes kept in the cache.
     public static let maxCachedScreens = 4
     /// Apps named by their display name in "Open …" captions.
-    public static var knownApps: [AppInfo] { KnownApps.common + DemoPhone.knownApps }
+    public static var knownApps: [AppInfo] { KnownApps.all.map { AppInfo(bundleId: $0.bundleId, name: $0.name) } + DemoPhone.knownApps }
 
     private struct State {
         var timeline: CoreViewerTimeline = .empty

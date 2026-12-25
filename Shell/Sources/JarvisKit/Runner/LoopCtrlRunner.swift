@@ -357,6 +357,11 @@ public final class LoopCtrlRunner: PhoneRunner {
             if LoopCtrlAPI.lockedRefusalWords.contains(where: lowered.contains), (try? await lockState()) != .unlocked {
                 return .deviceLocked(text)
             }
+            // The wording of a launch of a missing app was not seen from this runner; only a
+            // message that says so is read that way.
+            if case .launchApp = command, lowered.contains("not installed") {
+                return .notInstalled(text)
+            }
             // The runner stopped waiting for its own gesture or typing: it may go on.
             if LoopCtrlAPI.timeoutWords.contains(where: lowered.contains) {
                 return .unanswered(text)
