@@ -262,18 +262,103 @@ fn typing_that_stops_after_four_characters_is_typed_on() {
         assert_eq!(text(&r), message, "{}", r.transcript());
         assert_eq!(
             typed(&r),
-            [
-                message,
-                "ing twelve minutes",
-                "twelve minutes",
-                "ve minutes",
-                "inutes"
-            ]
+            // Twice as a whole; then what is missing goes key by key (before: three more
+            // times the same way, which a phone that always loses the rest never ends).
+            [message, "ing twelve minutes"]
         );
         assert_eq!(presses(&r, Key::Delete), 0);
         succeeded(&r);
         assert_eq!(r.counts.model_calls, 2, "{mode:?}");
     }
+}
+
+/// How often a key of the keyboard was touched.
+fn key_taps(r: &RunReport) -> usize {
+    let on_key = |t: &&jarvis_sim::TranscriptStep| t.result.contains(" on key ");
+    r.steps.iter().filter(on_key).count()
+}
+
+/// A phone that loses characters of every text it is sent, however often: only the first four
+/// arrive (iOS 27.0), or some in the middle are missing (27.0.1). The keys work, so the text gets
+/// there, with its capitals, numbers and signs, behind what the owner wrote.
+#[test]
+fn a_phone_that_always_loses_characters_is_typed_on_key_by_key() {
+    let always = usize::MAX;
+    let hole = Faults {
+        drop_chars: Some(DropChars {
+            every: 5,
+            times: always,
+        }),
+        ..Faults::default()
+    };
+    for mode in MODES {
+        for faults in [cut(4, always), hole.clone()] {
+            for (held, wanted) in [
+                ("", "Running twelve minutes late"),
+                ("Dear Ines, ", "I'm at 12 Hill St. (door B)"),
+            ] {
+                let r = run_in(
+                    mode,
+                    forms(json!({}), held),
+                    faults.clone(),
+                    &format!("Enter {wanted}"),
+                    &[entry(wanted), done("Entered")],
+                );
+                let what = format!("{mode:?}\n{}", r.transcript());
+                assert_eq!(text(&r), format!("{held}{wanted}"), "{what}");
+                assert_eq!(typed(&r).len(), 2, "{what}");
+                assert!(key_taps(&r) > 10, "{what}");
+                assert!(sent(&r).is_empty(), "Return was never touched: {what}");
+                assert_eq!(r.counts.model_calls, 2, "{what}");
+                succeeded(&r);
+            }
+        }
+    }
+}
+
+/// What the keys cannot type (a letter that is on none of them), or what is too long for them,
+/// is told as it is, and nothing is typed twice.
+#[test]
+fn what_the_keys_cannot_type_is_reported() {
+    // (Eight times four characters as a whole, and the last sixty by keys, would do for 90.)
+    let long = "All of this is far too long to be typed key by key on a telephone, is it not, \
+                and nobody would like to watch it for minutes on end either";
+    for (wanted, begins) in [
+        ("Voil\u{e0} un caf\u{e9} noir", "Voil\u{e0} un caf"),
+        (long, "All of t"),
+    ] {
+        let r = run(
+            forms(json!({}), ""),
+            cut(4, usize::MAX),
+            &format!("Enter {wanted}"),
+            &[entry(wanted), done("Entered")],
+        );
+        let now = text(&r);
+        assert!(wanted.starts_with(now) && now.starts_with(begins), "{now}");
+        assert!(now.len() < wanted.len(), "{now}");
+        assert!(
+            told(&r).contains("the end is missing"),
+            "{}\n{}",
+            told(&r),
+            r.transcript()
+        );
+        assert_ne!(r.outcome.status, OutcomeStatus::Success);
+    }
+}
+
+/// A field that takes only so many characters is no phone that loses them: a key or two show
+/// that, not dozens.
+#[test]
+fn a_full_field_is_not_hammered_with_keys() {
+    let r = run(
+        forms(json!({"input": {"max": 9}}), ""),
+        cut(4, usize::MAX),
+        "Enter Running twelve minutes late",
+        &[entry("Running twelve minutes late"), done("Entered")],
+    );
+    assert_eq!(text(&r), "Running t");
+    assert!(key_taps(&r) <= 30, "{}", r.transcript());
+    assert_ne!(r.outcome.status, OutcomeStatus::Success);
 }
 
 /// When nothing at all arrived the model decides, and the text is there once in the end.
