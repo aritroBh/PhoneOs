@@ -1,0 +1,174 @@
+observation 6: com.apple.MobileAddressBook
+screen 440x956 pt, keyboard hidden
+nodes 168, XCUITest snapshot 9898 ms
+types without a core role: Other×117
+
+== typed tree (what the core receives) ==
+Application "Contacts" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  NavigationBar id=CNContactView {{0, 62}, {440, 54}}
+                    Button "Back" id=BackButton {{20, 62}, {44, 44}}
+                    Button "Edit" {{361.7, 66.0}, {54.3, 36.0}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              Other(Other) {{0, 0}, {440, 956}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  Other(Other) {{0, 0}, {440, 956}}
+                                    Other(Other) {{0, 0}, {440, 956}}
+                                      Other(Other) "RB" id=ContactCardScrollViewReader {{0, 0}, {440, 956}}
+                                      CollectionView id=ContactCardScrollViewReader {{0, 0}, {440, 956}}
+                                        Other(Other) {{-20, -1796}, {480, 2164.3}}
+                                        Other(Other) {{0, 0}, {440, 956}}
+                                          Other(Other) {{0, 0}, {440, 156}}
+                                        Other(Other) {{0, 0}, {440, 956}}
+                                        Cell {{20, 116}, {400, 252.3}}
+                                          Other(Other) {{20, 116}, {400, 252.3}}
+                                            Other(Other) {{20, 116}, {400, 252.3}}
+                                              Other(Other) {{20, 116}, {400, 252.3}}
+                                                Other(Other) {{20, 116}, {400, 252.3}}
+                                          Other(Other) {{20, 116}, {400, 252.3}}
+                                            Other(Other) {{20, 116}, {400, 252.3}}
+                                              Other(Other) {{20, 116}, {400, 252.3}}
+                                                Other(Other) {{20, 116}, {400, 252.3}}
+                                        Other(Other) {{-20, 368.3}, {480, 152.7}}
+                                        Cell {{20, 368.3}, {400, 152.7}}
+                                          Other(Other) {{20, 368.3}, {400, 152.7}}
+                                            Other(Other) {{20, 368.3}, {400, 152.7}}
+                                              Other(Other) {{20, 368.3}, {400, 152.7}}
+                                                Other(Other) {{20, 368.3}, {400, 152.7}}
+                                          Other(Other) {{20, 368.3}, {400, 152.7}}
+                                            Other(Other) {{20, 368.3}, {400, 152.7}}
+                                              Other(Other) {{20, 368.3}, {400, 152.7}}
+                                                StaticText "Rolf Brandt" id=ContactCardHeaderView {{141.7, 383.3}, {157.0, 60.7}}
+                                                Image "Message" id=InlineActionsHStack {{84, 442}, {62, 62}}
+                                                Image "Call" id=InlineActionsHStack {{154, 442}, {62, 62}}
+                                                Image "Video" id=InlineActionsHStack {{224, 442}, {62, 62}}
+                                                Image "Mail" id=InlineActionsHStack {{294, 442}, {62, 62}}
+                                        Other(Other) {{-20, 524}, {480, 68.3}}
+                                        Cell {{20, 524}, {400, 68.3}}
+                                          Other(Other) {{20, 524}, {400, 68.3}}
+                                            Other(Other) {{20, 524}, {400, 68.3}}
+                                              Other(Other) {{20, 524}, {400, 68.3}}
+                                                Other(Other) {{20, 524}, {400, 68.3}}
+                                          Other(Other) {{20, 524}, {400, 68.3}}
+                                            Other(Other) {{20, 524}, {400, 68.3}}
+                                              Other(Other) {{20, 524}, {400, 68.3}}
+                                                Button "mobile, (555) 010-9921" id=ContactCardDetailsView {{20, 524}, {400, 68.3}}
+                                                  StaticText "mobile" {{40, 539}, {46, 18}}
+                                                  StaticText "(555) 010-9921" {{40, 557}, {120.7, 20.3}}
+                                                  Image "Call" id=phone.fill {{386.3, 552}, {12.3, 12.3}}
+                                        Other(Other) {{-20, 598.3}, {480, 108}}
+                                        Cell {{20, 598.3}, {400, 108}}
+                                          Other(Other) {{20, 598.3}, {400, 108}}
+                                            Other(Other) {{20, 598.3}, {400, 108}}
+                                              Other(Other) {{20, 598.3}, {400, 108}}
+                                                Other(Other) {{20, 598.3}, {400, 108}}
+                                          Other(Other) {{20, 598.3}, {400, 108}}
+                                            Other(Other) {{20, 598.3}, {400, 108}}
+                                              Other(Other) {{20, 598.3}, {400, 108}}
+                                                StaticText "Notes" id=ContactCardDetailsView {{40, 613.3}, {40.7, 18}}
+                                                TextView id=ContactCardDetailsView {{35, 631.3}, {370, 60}}
+                                        Other(Other) {{-20, 712.3}, {480, 52}}
+                                        Cell {{20, 712.3}, {400, 52}}
+                                          Other(Other) {{20, 712.3}, {400, 52}}
+                                            Other(Other) {{20, 712.3}, {400, 52}}
+                                              Other(Other) {{20, 712.3}, {400, 52}}
+                                                Other(Other) {{20, 712.3}, {400, 52}}
+                                          Other(Other) {{20, 712.3}, {400, 52}}
+                                            Other(Other) {{20, 712.3}, {400, 52}}
+                                              Other(Other) {{20, 712.3}, {400, 52}}
+                                                Button "Share Contact" id=ContactCardActionsAfterProperties {{40, 728.2}, {360, 20.3}}
+                                                  StaticText "Share Contact" {{40, 728.2}, {109, 20.3}}
+                                                  StaticText {{0, 0}, {0, 0}} [hidden]
+                                                Other(Other) id=ContactCardActionsAfterProperties {{40, 728.3}, {360, 20}}
+                                        Other(Other) {{-20, 770.3}, {480, 52}}
+                                        Cell {{20, 770.3}, {400, 52}}
+                                          Other(Other) {{20, 770.3}, {400, 52}}
+                                            Other(Other) {{20, 770.3}, {400, 52}}
+                                              Other(Other) {{20, 770.3}, {400, 52}}
+                                                Other(Other) {{20, 770.3}, {400, 52}}
+                                          Other(Other) {{20, 770.3}, {400, 52}}
+                                            Other(Other) {{20, 770.3}, {400, 52}}
+                                              Other(Other) {{20, 770.3}, {400, 52}}
+                                                Button "Add as Downtime Contact" id=ContactCardActionsAfterProperties {{20, 770.3}, {400, 52}}
+                                                  StaticText "Add as Downtime Contact" {{40, 786.2}, {198.3, 20.3}}
+                                                  StaticText {{0, 0}, {0, 0}} [hidden]
+                                        Other(Other) {{-20, 828.3}, {480, 52}}
+                                        Cell {{20, 828.3}, {400, 52}}
+                                          Other(Other) {{20, 828.3}, {400, 52}}
+                                            Other(Other) {{20, 828.3}, {400, 52}}
+                                              Other(Other) {{20, 828.3}, {400, 52}}
+                                                Other(Other) {{20, 828.3}, {400, 52}}
+                                          Other(Other) {{20, 828.3}, {400, 52}}
+                                            Other(Other) {{20, 828.3}, {400, 52}}
+                                              Other(Other) {{20, 828.3}, {400, 52}}
+                                                Button "Add to List" id=ContactCardActionsAfterProperties {{20, 828.3}, {400, 52}}
+                                                  StaticText "Add to List" {{40, 844.2}, {81.7, 20.3}}
+                                                  StaticText {{0, 0}, {0, 0}} [hidden]
+                                        Other(Other) {{-20, 886.3}, {480, 52}}
+                                        Cell {{20, 886.3}, {400, 52}}
+                                          Other(Other) {{20, 886.3}, {400, 52}}
+                                            Other(Other) {{20, 886.3}, {400, 52}}
+                                              Other(Other) {{20, 886.3}, {400, 52}}
+                                                Other(Other) {{20, 886.3}, {400, 52}}
+                                          Other(Other) {{20, 886.3}, {400, 52}}
+                                            Other(Other) {{20, 886.3}, {400, 52}}
+                                              Other(Other) {{20, 886.3}, {400, 52}}
+                                                Button "Add to Emergency Contacts" id=ContactCardActionsAfterProperties {{40, 902.2}, {360, 20.3}}
+                                                  StaticText "Add to Emergency Contacts" {{40, 902.2}, {213.7, 20.3}}
+                                                  StaticText {{0, 0}, {0, 0}} [hidden]
+                                                Other(Other) id=ContactCardActionsAfterProperties {{40, 902.3}, {360, 20}}
+                                        Other(Other) {{-20, 944.3}, {480, 1984}}
+                                        Cell {{20, 944.3}, {400, 52}}
+                                          Other(Other) {{20, 944.3}, {400, 52}}
+                                            Other(Other) {{20, 944.3}, {400, 52}}
+                                              Other(Other) {{20, 944.3}, {400, 52}}
+                                                Other(Other) {{20, 944.3}, {400, 52}}
+                                          Other(Other) {{20, 944.3}, {400, 52}}
+                                            Other(Other) {{20, 944.3}, {400, 52}}
+                                              Other(Other) {{20, 944.3}, {400, 52}}
+                                                Button "Block Contact" id=ContactCardActionsFooter {{40, 960.2}, {360, 20.3}} [hidden]
+                                                  StaticText "Block Contact" {{40, 960.2}, {107, 20.3}} [hidden]
+                                                  StaticText {{0, 0}, {0, 0}} [hidden]
+                                                Other(Other) id=ContactCardActionsFooter {{40, 960.3}, {360, 20}} [hidden]
+                                Toolbar "Toolbar" id=Toolbar {{0, 21}, {440, 48}}
+                                  Other(Other) {{0, 21}, {440, 48}}
+                        Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                  Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 62}, {440, 894}}
+                        Other(Other) {{0, 62}, {440, 894}}
+                          Other(Other) {{0, 62}, {0, 0}} [hidden]
+                            Other(Other) {{27.9, 880.0}, {324.1, 48.1}}
+                              Other(Other) {{27.9, 880.0}, {324.1, 48.1}}
+                                Other(Other) {{27.9, 880.0}, {324.1, 48.1}}
+                                  Other(Other) {{0, 0}, {0, 0}} [hidden]
+                                    SearchField "Search" placeholder="Search" {{0, 0}, {0, 0}} [hidden]
+                                      Button "Dictate" id=Dictate {{0, 0}, {0, 0}} [hidden]
+                                      Image "Search" id=magnifyingglass {{0, 0}, {0, 0}} [hidden]
+                                      Button "Dictate" id=Dictate {{0, 0}, {0, 0}} [hidden]
+                            Other(Other) {{364.0, 880.0}, {48.1, 48.1}}
+                              Other(Other) {{364.0, 880.0}, {48.1, 48.1}}
+                                Other(Other) {{364.0, 880.0}, {48.1, 48.1}}
+                                  Other(Other) {{0, 0}, {0, 0}} [hidden]
+                                    Other(Other) {{0, 0}, {0, 0}} [hidden]
+                                      Button "Add" {{0, 0}, {0, 0}} [hidden]
+              Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
