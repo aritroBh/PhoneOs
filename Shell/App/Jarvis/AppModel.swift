@@ -884,7 +884,8 @@ final class AppModel: ObservableObject {
 
     /// Values entered for a skill. Returns the core's reason when it refuses them.
     func submitArguments(_ choice: SkillChoice, values: [String: String]) -> String? {
-        guard case .arguments(let task, let candidate, let skill, _) = choice else { return nil }
+        guard case .arguments(let task, let candidate, let skill, let params) = choice else { return nil }
+        if let problem = FormProblem.values(values, for: params) { return problem }
         do {
             let context: SkillContext
             let text: String
@@ -1782,6 +1783,18 @@ final class AppModel: ObservableObject {
     }
 
     func controllerStart(_ text: String) -> String? { controllerAction { try controller.startTask(text) } }
+    /// Runs a skill of the other phone, or opens its form when it asks for values.
+    func controllerRunSkill(_ id: String) -> String? { controllerAction { try controller.runSkill(id) } }
+    func controllerRunWorkflow(_ id: String) -> String? { controllerAction { try controller.runWorkflow(id) } }
+    /// "Run" in that form. It says itself what keeps the skill from starting.
+    func controllerRunForm(_ values: [String: String]) {
+        controller.runForm(values)
+        mirrorController()
+    }
+    func controllerCloseForm() {
+        controller.closeForm()
+        mirrorController()
+    }
     func controllerStop() -> String? { controllerAction { try controller.stop() } }
     /// Answers the question `requestId`, the one the owner saw when they tapped.
     func controllerAnswer(approved: Bool, to requestId: UInt64) -> String? {
