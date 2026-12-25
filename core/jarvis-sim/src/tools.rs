@@ -4,7 +4,7 @@
 //! `tools/native.json` is a list of [`SimTool`]. Its `spec` is what the session is told about
 //! the tool, word for word what the shell declares (JarvisKit's tests compare its own with
 //! this file), so a scripted task or a local model meets the tools the phone has. The rest
-//! says what a call does here.
+//! says what a call does on the small phone; on the everyday phone [`crate::native`] does.
 //!
 //! Expressions and templates ([`crate::expr`]) see `args` (the call's arguments), and, with a
 //! `find`, `count` (how many items match), `index` (the first one's position), `lines` (the

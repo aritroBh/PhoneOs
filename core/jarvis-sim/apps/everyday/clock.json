@@ -17,7 +17,7 @@
     "recent": ["3 min", "8 min", "12 min", "25 min", "1 hr"], "h": "0", "m": "15", "s": "0",
     "hs": ["0", "1", "2", "3"], "ms": ["0", "5", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"], "ss": ["0", "15", "30", "45"],
     "hours": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], "minutes": ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"], "halves": ["AM", "PM"],
-    "hour": "9", "minute": "40", "half": "AM", "name": "", "editing": false, "open": 0, "stopwatch": false, "running": [], "paused": [], "added": [], "deleted": []
+    "hour": "9", "minute": "40", "half": "AM", "name": "", "editing": false, "open": 0, "stopwatch": false, "running": [], "by_jarvis": [], "paused": [], "added": [], "deleted": []
   },
   "tabs": [
     { "label": "World Clock", "icon": "globe", "selected": "tab == 'world'", "on_tap": [{ "do": "set", "var": "tab", "value": "world" }, { "do": "goto", "screen": "world", "reset": true }] },

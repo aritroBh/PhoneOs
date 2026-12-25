@@ -35,6 +35,7 @@ final class PhoneWithApps: PhoneRunner, Sendable {
         var calls: [Call] = []
         var lockPolls = 0
         var knowsItsLock = true
+        var unlocksWhenAsked = false
     }
 
     private let state: Mutex<State>
@@ -59,6 +60,9 @@ final class PhoneWithApps: PhoneRunner, Sendable {
 
     func note(_ call: Call) { state.withLock { $0.calls.append(call) } }
     func setLocked(_ locked: Bool) { state.withLock { $0.locked = locked } }
+    /// The owner unlocks it in the moment after it was asked for its lock.
+    func unlockWhenAsked() { state.withLock { $0.unlocksWhenAsked = true } }
+    func setOwnLaunch(_ ownLaunch: OwnLaunch) { state.withLock { $0.ownLaunch = ownLaunch } }
     func isInFront(_ app: App) -> Bool { state.withLock { !$0.locked && $0.front == app } }
     /// The owner opens an app.
     func open(_ app: App) { state.withLock { $0.front = app } }
@@ -69,6 +73,7 @@ final class PhoneWithApps: PhoneRunner, Sendable {
     func lockState() async throws -> DeviceLockState {
         state.withLock { s in
             if s.locked { s.lockPolls += 1 }
+            defer { if s.unlocksWhenAsked { s.locked = false } }
             return s.knowsItsLock ? (s.locked ? .locked : .unlocked) : .unknown
         }
     }

@@ -89,4 +89,4 @@ cargo run -q -p jarvis-sim -- tokens everyday                  # or builtin; --l
 cargo run -q -p jarvis-sim -- tokens everyday --whole-prompts  # as it was before
 ```
 
-Whole tasks: a new `tools/prompt-eval/plan.json` says which models, ways and seeds, and starts the workflow `prompt-eval`. `--whole-prompts` and `--no-thought` are options of `jarvis-sim` for such comparisons; the app has neither.
+Whole tasks: a new `tools/prompt-eval/plan.json` says which models, ways and seeds, and with which native tools on, and starts the workflow `prompt-eval` (`plan-tools.json` beside it compares the tools off and on). `--whole-prompts` and `--no-thought` are options of `jarvis-sim` for such comparisons; the app has neither.

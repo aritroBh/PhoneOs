@@ -16,6 +16,8 @@ public final class InMemoryNativePhone: PermissionPort, CalendarPort, RemindersP
         public var calendars = ["Home"]
         public var reminders: [ReminderItem] = []
         public var lists = ["Reminders"]
+        /// Where a reminder goes when no list is named; `nil`: to the first one.
+        public var defaultList: String?
         public var done: [ReminderItem] = []
         public var notes: [String: String] = [:]
         public var contacts: [ContactCard] = []
@@ -115,7 +117,7 @@ public final class InMemoryNativePhone: PermissionPort, CalendarPort, RemindersP
     public func add(title: String, due: ReminderItem.Due?, list: String?, notes: String?) async throws -> ReminderItem {
         try with { s in
             s.made += 1
-            let saved = ReminderItem(id: "new-\(s.made)", title: title, due: due, list: list ?? s.lists.first ?? "Reminders")
+            let saved = ReminderItem(id: "new-\(s.made)", title: title, due: due, list: list ?? s.defaultList ?? s.lists.first ?? "Reminders")
             s.reminders.append(saved)
             s.notes[saved.id] = notes
             return saved

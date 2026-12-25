@@ -165,11 +165,23 @@ final class AppModel: ObservableObject {
     }
     @ObservationIgnored private lazy var settingsChanges = SettingsChanges(
         owner: ownerCheck, current: { [unowned self] in rules }, take: { [unowned self] in rules = $0 },
-        refused: { [unowned self] in update(\.settingsRefused, to: $0) }
+        refused: { [unowned self] in changeWasRefused($0) }
     )
-    /// Why the last change of the settings came to nothing (`RefusedChange`).
+    /// Why the last change of the settings came to nothing, for some seconds (`RefusedChange`).
     private(set) var settingsRefused: String?
-    func refusalWasShown() { update(\.settingsRefused, to: nil) }
+    @ObservationIgnored private var refusalGoes: Task<Void, Never>?
+
+    private func changeWasRefused(_ why: String?) {
+        update(\.settingsRefused, to: why)
+        refusalGoes?.cancel()
+        guard let why else { return }
+        announce(why)
+        guard !launch.gallery.isPictured else { return }
+        refusalGoes = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { self?.update(\.settingsRefused, to: nil) }
+        }
+    }
     let ownerCheck: OwnerCheck
     private var rules: JarvisSettings {
         didSet {
@@ -189,7 +201,7 @@ final class AppModel: ObservableObject {
             if settings.liveActivity != oldValue.liveActivity || settings.liveActivityAppName != oldValue.liveActivityAppName {
                 background.settingsChanged()
             }
-            if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
+            if settings.voice != oldValue.voice { voiceSettingsChanged() }
             modelSettingsChanged(from: oldValue)
             if settings.connections != oldValue.connections {
                 native.ownerChanged(settings.connections)
@@ -312,6 +324,11 @@ final class AppModel: ObservableObject {
     /// On-device recognition can run (the mic button is offered).
     private(set) var voiceAvailable = false
     private(set) var voiceError: String?
+    /// Whether "Hey Jarvis" is heard now, and why not.
+    private(set) var voiceListening = ListeningState.notListening(.notYet)
+    /// "Try it" beside it, while it goes on and until the owner leaves the page.
+    private(set) var voiceTrial: WakeWordTrial?
+    private(set) var voiceCanTry = false
     /// Playground: final transcripts heard while a question was pending (the UI test reads it).
     private(set) var voiceHeardDuringQuestion = 0
 
@@ -529,8 +546,11 @@ final class AppModel: ObservableObject {
         return s
     }
 
-    /// Something other than the owner's settings changed `voiceSettings`.
-    func voiceSettingsChanged() { voice.setSettings(voiceSettings) }
+    /// `voiceSettings` changed: the owner's, or whether the phone test runs.
+    func voiceSettingsChanged() {
+        voice.isPhoneTestRunning = phoneTestState.isRunning && settings.voiceWakeWord
+        voice.setSettings(voiceSettings)
+    }
 
     @ObservationIgnored private(set) lazy var away: AwayModeController = {
         let away = AwayModeController(display: UIKitAwayDisplay(), acknowledged: settings.awayAcknowledged,
@@ -990,7 +1010,11 @@ final class AppModel: ObservableObject {
 
     func setVoiceWakeWord(_ on: Bool) {
         settings.voiceWakeWord = on
+        if !on { tryWakeWord(false) }
     }
+
+    /// "Try it" under the switch, and Done.
+    func tryWakeWord(_ on: Bool) { voice.tryWakeWord(on) }
 
     func setVoiceListenInBackground(_ on: Bool) {
         settings.voiceListenInBackground = on
@@ -1010,6 +1034,9 @@ final class AppModel: ObservableObject {
             followAskOpening()
         }
         if voiceError != voice.lastError { voiceError = voice.lastError }
+        update(\.voiceListening, to: voice.listeningState)
+        update(\.voiceCanTry, to: voice.canTry)
+        update(\.voiceTrial, to: voice.trial)
         if voiceHeardDuringQuestion != voice.heardWhileQuestionPending {
             voiceHeardDuringQuestion = voice.heardWhileQuestionPending
         }

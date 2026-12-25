@@ -1,5 +1,9 @@
-//! Whether a text asks something, whatever its language and with or without a question mark:
-//! what one says to a phone has none.
+//! What the owner's words are about, where no more than a word shows it: whether an answer is a
+//! question itself, whether a switch is wanted both ways.
+//!
+//! The words are those of English and of the languages `jarvis_safety` has tables for. They only
+//! decide what a model is offered or told once; no question to the owner hangs on them. In
+//! another language, and for a word that is missing here, the model is told once too often.
 
 /// Question marks of all scripts, and those that stand for one with an exclamation mark. The
 /// Greek one is typed as a semicolon ([`is_marked`]).
@@ -61,11 +65,59 @@ const CLOSING: &[&str] = &[
     "หรือยัง",
 ];
 
+/// Words that a task has in it which wants a switch to go both ways or a setting anew ("off and
+/// on again", "restart").
+const AGAIN: &[&str] = &[
+    "again back restart reboot reset reconnect toggle cycle blink flash",
+    "wieder erneut nochmal nochmals zurück neu neustarten umschalten blinken",
+    "opnieuw weer terug herstart herstarten",
+    "nouveau encore rallume rallumer réactive réactiver redémarre redémarrer relance",
+    "vuelve volver nuevo reinicia reiniciar reactiva reactivar",
+    "nuovo ancora riaccendi riaccendere riattiva riavvia riavviare",
+    "novo novamente religa religar reinicia reiniciar",
+    "nou iar iarăși repornește",
+    "igen tillbaka omstart tilbage genstart igjen tilbake",
+    "ponownie znowu znów znovu zase opět zrestartuj restartuj",
+    "újra megint vissza tekrar yeniden geri",
+    "lagi kembali ulang lại",
+    "снова опять обратно заново перезапусти перезагрузи",
+    "знову знов назад перезапусти перезавантаж",
+    "ξανά πάλι πίσω",
+    "مجددا مجدداً أخرى أعد إعادة",
+    "שוב מחדש חזרה",
+    "फिर दोबारा दुबारा वापस पुनः",
+];
+/// The same where words are not parted by spaces, or have endings.
+const AGAIN_INSIDE: &[&str] = &[
+    "もう一度",
+    "また",
+    "再",
+    "戻",
+    "重新",
+    "重启",
+    "重啟",
+    "다시",
+    "재시작",
+    "อีกครั้ง",
+    "ใหม่",
+    "กลับ",
+];
+
 /// The owner's answer to a question is a question itself ("Which ones are there?").
 pub(crate) fn asks_back(answer: &str) -> bool {
     let first = words(answer).next();
-    let opens = |w: String| OPENING.iter().any(|l| l.split_whitespace().any(|o| o == w));
-    is_marked(answer) || first.is_some_and(opens) || closes(answer)
+    is_marked(answer) || first.is_some_and(|w| listed(OPENING, &w)) || closes(answer)
+}
+
+/// The owner's words want something undone or done anew: "off and on again".
+pub(crate) fn wants_again(text: &str) -> bool {
+    words(text).any(|w| listed(AGAIN, &w)) || AGAIN_INSIDE.iter().any(|w| text.contains(w))
+}
+
+/// Whether `word` is one of the words of a table with a line for each language.
+fn listed(table: &[&str], word: &str) -> bool {
+    let mut all = table.iter().flat_map(|line| line.split_whitespace());
+    all.any(|w| w == word)
 }
 
 /// Whether a question mark of any script stands in `text`.
@@ -138,6 +190,47 @@ mod tests {
             "คนที่โทรมาเมื่อวาน",
         ] {
             assert!(!asks_back(answer), "{answer}");
+        }
+    }
+
+    #[test]
+    fn a_switch_that_is_wanted_both_ways_is_known() {
+        for both in [
+            "Turn Wi-Fi off and on again",
+            "restart bluetooth",
+            "Schalte das WLAN aus und wieder ein",
+            "Zet wifi uit en weer aan",
+            "Coupe le Wi-Fi puis rallume-le",
+            "Vuelve a encender el wifi",
+            "Spegni e riaccendi il Wi-Fi",
+            "Desliga o Wi-Fi e liga novamente",
+            "Stäng av wifi och slå på det igen",
+            "Wyłącz i włącz ponownie Wi-Fi",
+            "Wi-Fi'yi kapatıp tekrar aç",
+            "Выключи и снова включи Wi-Fi",
+            "أوقف الواي فاي ثم شغله مجددا",
+            "כבה והדלק שוב את ה-Wi-Fi",
+            "Wi-Fiをオフにしてもう一度オンにして",
+            "关闭Wi-Fi再打开",
+            "와이파이를 껐다가 다시 켜 줘",
+            "ปิดแล้วเปิด Wi-Fi อีกครั้ง",
+        ] {
+            assert!(wants_again(both), "{both}");
+        }
+        for one in [
+            "Turn off Wi-Fi",
+            "Switch the lamp on and the heating off",
+            "Schalte das WLAN aus",
+            "Coupe le Wi-Fi",
+            "Apaga el wifi",
+            "Выключи Wi-Fi",
+            "أوقف الواي فاي",
+            "Wi-Fiをオフにして",
+            "关闭Wi-Fi",
+            "와이파이 꺼 줘",
+            "",
+        ] {
+            assert!(!wants_again(one), "{one}");
         }
     }
 }

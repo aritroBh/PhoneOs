@@ -6,9 +6,10 @@ import Foundation
 ///
 /// While another app is in front a notification says so, `notice` ahead, and names neither the
 /// workflow nor an app nor a device. On Jarvis's own page the time runs down over Stop
-/// (`startsAt`). Whoever knows already is not kept waiting: who has just spoken to Jarvis (it
-/// answers aloud, and "stop" ends the run) or to Siri, and who has opened Jarvis on a run that
-/// goes on. (After a suspension it may have been the runner that opened it, `RunnerHost`.)
+/// (`startsAt`); when the owner leaves it meanwhile, the notification comes then. Whoever knows
+/// already is not kept waiting: who has just spoken to Jarvis (it answers aloud, and "stop" ends
+/// the run) or to Siri, and who has opened Jarvis on a run that goes on. (After a suspension it
+/// may have been the runner that opened it, `RunnerHost`.)
 ///
 /// It looks at the clock with every beat of `KeepAlive`, which runs meanwhile: iOS delivers its
 /// timer on time also behind another app.
@@ -74,8 +75,8 @@ final class BeforeRun {
                 notices.remove(words)
             }
         }
-        var knows = isOnPage
-        if !knows {
+        var onPage = isOnPage
+        if !onPage {
             guard await notices.areSeen() else {
                 openedForIt = !cameForIt
                 return .needsOwnPage
@@ -84,18 +85,25 @@ final class BeforeRun {
             notices.post(words, stops: run)
         }
         // A page that came up by itself is as unexpected as a notification.
-        var until = begin(in: knows && !cameForIt ? Self.onPage : Self.notice)
+        var until = begin(in: onPage && !cameForIt ? Self.onPage : Self.notice)
         let suspensions = keepAlive.suspensions
         while clock.nowMs() < until {
             await nextBeat()
             // The run was stopped or the phone locked; or iOS had suspended Jarvis, and the ten
             // seconds that the owner was told of are long over.
             guard !Task.isCancelled, keepAlive.suspensions == suspensions else { return .notNow }
-            // The notification was tapped, most likely to stop the run.
-            if isOnPage, !knows {
-                knows = true
+            guard isOnPage != onPage else { continue }
+            onPage.toggle()
+            if onPage {
+                // The notification was tapped, most likely to stop the run. (It has gone with that.)
                 let left = Duration.milliseconds(Int64(until) - Int64(clock.nowMs()))
                 until = begin(in: max(left, Self.onPage))
+            } else if await notices.areSeen() {
+                // They have left Jarvis: from the app they are in now the phone would be taken
+                // without a word.
+                guard call == calls, !Task.isCancelled else { return .notNow }
+                notices.post(words, stops: run)
+                until = begin(in: Self.notice)
             }
         }
         startsAt = nil
