@@ -65,6 +65,13 @@ final class JarvisAppUITests: QATestCase {
         require(app.staticTexts["workflows.title"], "the Workflows title", in: app)
         require(app.descendants(matching: .any)["workflows.empty"].firstMatch, "the empty Workflows message", in: app)
         XCTAssertTrue(app.buttons["workflows.new"].exists, "no New workflow button")
+        // An example opens filled in; what is not saved is not there.
+        app.buttons["workflows.example.0"].tap()
+        let name = app.textFields["workflow.edit.name"]
+        require(name, "the form with the example", in: app)
+        XCTAssertEqual(name.value as? String, "Good night")
+        toolbarButton("workflow.edit.cancel", label: "Cancel", in: app).tap()
+        require(app.descendants(matching: .any)["workflows.empty"].firstMatch, "no workflow after Cancel", in: app)
 
         tab("Apps", in: app).tap()
         require(app.staticTexts["apps.title"], "the Apps title", in: app)
