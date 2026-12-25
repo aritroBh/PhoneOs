@@ -227,7 +227,9 @@ fn an_unknown_icon_asks_first_with_its_label() {
     assert_eq!(declined.confirms.len(), 1);
     let c = &declined.confirms[0];
     assert_eq!(c.category, RiskCategory::FirstUse);
-    assert!(c.summary.contains("'Weather'"), "{}", c.summary);
+    // Review pass 41 (F4): the label stands in the question's own quotes (was `'Weather'`:
+    // the whole line was cleaned after it was written, quotes included).
+    assert!(c.summary.contains("open \"Weather\" from"), "{}", c.summary);
     assert!(c.summary.contains("home screen"), "{}", c.summary);
     assert!(declined.acts.is_empty());
 

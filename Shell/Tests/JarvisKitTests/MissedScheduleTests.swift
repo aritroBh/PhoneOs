@@ -4,14 +4,6 @@ import Synchronization
 import Testing
 @testable import JarvisKit
 
-/// A value that closures share. (A `Mutex` as a local is refused by Xcode 26's compiler.)
-private final class Shared<Value: Sendable>: Sendable {
-    private let value: Mutex<Value>
-    init(_ value: Value) { self.value = Mutex(value) }
-    func change<Result: Sendable>(_ change: @Sendable (inout Value) -> Result) -> Result { value.withLock { change(&$0) } }
-    var now: Value { value.withLock { $0 } }
-}
-
 /// A Jarvis whose owner opens it when the test says so.
 @MainActor
 private final class ScheduledPhone {

@@ -59,7 +59,9 @@
 //! 14. Rule T: before a model step is carried out, every (D, S, kind) above must be granted
 //!     at that kind or stronger, or approved for this action; otherwise the step asks on the
 //!     phone (whatever `confirm` holds), and nothing is sent, looked at or called before the
-//!     answer. `done`, `fail`, `ask_user` are never gated.
+//!     answer. `done`, `fail`, `ask_user` are never gated. Review pass 41 (e): when the
+//!     owner answered a question since the last look, one look may come before the next
+//!     question, outside the restricted state (18).
 //! 15. What an approval keeps, per named (D, S): an observer pair keeps observe; an own
 //!     pair keeps the action's kind for observe and scroll; for full only with exactly one
 //!     decidable own destination and not a swipe; otherwise this action only. A grant never
@@ -185,8 +187,8 @@ fn fuzz_rule_t_against_the_independent_oracle() {
         started.elapsed().as_secs_f64()
     );
     eprintln!(
-        "checked: {} sends, {} flow questions, {} must-ask steps, {} looks in the restricted state; by owner (tasks, steps, tasks >= 30 steps): {:?}",
-        rep.sends_checked, rep.questions_checked, rep.must_ask, rep.restricted_looks, rep.by_owner
+        "checked: {} sends, {} flow questions, {} must-ask steps, {} looks in the restricted state, {} looks before a question; by owner (tasks, steps, tasks >= 30 steps): {:?}",
+        rep.sends_checked, rep.questions_checked, rep.must_ask, rep.restricted_looks, rep.looks_before_question, rep.by_owner
     );
     eprintln!(
         "approve-all load: {} tasks, median {}, p90 {}, max {}",

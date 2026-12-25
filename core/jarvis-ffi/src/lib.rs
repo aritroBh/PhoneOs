@@ -58,7 +58,9 @@
 //!   the shell saves the text they return).
 //! - Free functions: `actionJsonSchema()`, `actionGbnf()`, `systemPrompt()`,
 //!   `coreVersion()`, `parseRunnerTextToScreen(snapshot:)`, `defaultPolicy()`,
-//!   `defaultModelProfile()`, `defaultSessionConfig()`, and for the Live view
+//!   `defaultModelProfile()`, `defaultSessionConfig()`, `shownAppName(name:bundleId:)` (an
+//!   app's name inside a line the shell writes, as the core's questions show it), and for
+//!   the Live view
 //!   `redactScreenText(text:)` and `fieldValueIsHidden(role:label:placeholder:identifier:secure:)`
 //!   ([`api`]; kept for the shell's Swift Live view until it uses `JarvisViewer`).
 //! - Mirrors of every type in the `Event`/`Effect` graph as records and enums

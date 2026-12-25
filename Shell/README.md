@@ -328,7 +328,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `TaskCenter.run` (origin `.workflow`; each begins on Jarvis's own page unless its step has
   `onScreen`), `askOwner` → the broker's yes/no prompt
   (`HumanPrompt.yesNo`; at most `askLimit`, as a question inside a task, then `notAnswered` and
-  the run stops), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
+  the run stops), `notify` → `WorkflowNotifier` (a `WorkflowNote`: with what the last task
+  answered, and without it for a phone that shows notifications while it is locked), `wait` →
+  a cancellable sleep on the
   monotonic clock, `finished` → `recordRun` plus an Activity entry (`TaskRecord.isWorkflow`,
   `sessionIds`; sessions carry `workflowRunId`). A second start is refused with the running
   workflow's name; `cancel()` stops the session, withdraws a question, ends a wait.
