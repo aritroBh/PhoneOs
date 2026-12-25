@@ -482,3 +482,153 @@ fn last_2_the_keyboard_is_no_sign_that_the_text_arrived() {
         r.transcript()
     );
 }
+
+/// LAST-3: nobody knows what became of the first message. The owner allows a second one, which
+/// the phone refuses: nothing more is known of the first than before.
+#[test]
+fn last_3_a_refused_second_try_does_not_forget_the_first() {
+    for refused in [
+        RunnerResult::device_locked(),
+        RunnerResult::stale("com.apple.springboard"),
+    ] {
+        // (The command between them is the wait before the second look.)
+        let mut chat = Chat::with(SAY)
+            .answer(0, RunnerResult::unanswered("timed out"), true)
+            .answer(2, refused.clone(), false);
+        chat.server = 300_000;
+        let send = tap("Send");
+        let (r, w) = Rig::new(chat, &[&send, &send, &send, DONE]).run(config(), TELL_MOM);
+        let asked = r.asked();
+        assert_eq!(asked.len(), 3, "{}", r.transcript());
+        assert!(asked[1].contains(MAY_HAVE_HAPPENED), "{}", asked[1]);
+        assert!(
+            asked[2].contains(MAY_HAVE_HAPPENED),
+            "{refused:?}: {}",
+            asked[2]
+        );
+        assert_eq!(w.sent.len(), 2);
+    }
+}
+
+/// The same for a tool: the second call says that it could not be done, and nobody knows of the
+/// first.
+#[test]
+fn last_3_a_failed_second_call_does_not_forget_the_first() {
+    struct Calendar(Vec<ToolResult>);
+    impl World for Calendar {
+        fn screen(&mut self, _now: u64) -> Screen {
+            page(
+                "com.example.shop",
+                "Shop",
+                vec![text("Hello", rect(16.0, 70.0, 200.0, 30.0))],
+                false,
+            )
+        }
+        fn act(&mut self, _cmd: &RunnerCommand, _now: u64) -> RunnerResult {
+            RunnerResult::ok()
+        }
+        fn tool(&mut self, _call: &ToolCall, _now: u64) -> ToolResult {
+            self.0.remove(0)
+        }
+    }
+    let answer = |ok, unanswered| ToolResult {
+        ok,
+        unanswered,
+        output: String::new(),
+        error: (!ok).then(|| "no access".into()),
+    };
+    let mut config = config();
+    let tool = serde_json::json!({
+        "name": "calendar_add", "description": "Adds an event", "tier": "native",
+        "app": "com.apple.mobilecal", "self_contained": true,
+        "params": [{"name": "title", "description": "Its name", "required": true}],
+    });
+    config.tools = vec![serde_json::from_value(tool).unwrap()];
+    let calendar = Calendar(vec![
+        answer(false, true),
+        answer(false, false),
+        answer(true, false),
+    ]);
+    let call = r#"{"action":"call_tool","name":"calendar_add","args":{"title":"Dinner"}}"#;
+    let (r, _) =
+        Rig::new(calendar, &[call, call, call, DONE]).run(config, "Add Dinner to my calendar");
+    let asked = r.asked();
+    let warned = asked
+        .iter()
+        .filter(|q| q.contains(MAY_HAVE_HAPPENED))
+        .count();
+    assert_eq!(warned, 2, "{asked:#?}\n{}", r.transcript());
+}
+
+/// LAST-4: the first message shows late, and between it and that a second try was refused. The
+/// chat shows the message: "done" is right.
+#[test]
+fn last_4_a_second_try_that_did_nothing_does_not_outlive_the_effect_of_the_first() {
+    let mut chat =
+        Chat::with(SAY).answer(2, RunnerResult::err("the touch could not be made"), false);
+    chat.server = 20_000;
+    let wait = r#"{"action":"wait","ms":10000}"#.to_owned();
+    let (r, w) =
+        Rig::new(chat, &[tap("Send"), tap("Send"), wait, DONE.into()]).run(config(), TELL_MOM);
+    assert_eq!((w.sent.len(), w.shown.len()), (1, 1), "{}", r.transcript());
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Success,
+        "{}",
+        r.transcript()
+    );
+}
+
+/// The control: as long as the chat does not show it, "done" is not confirmed.
+#[test]
+fn last_4_control_without_an_effect_it_is_not_confirmed() {
+    let mut chat =
+        Chat::with(SAY).answer(2, RunnerResult::err("the touch could not be made"), false);
+    chat.server = 900_000;
+    let (r, _) = Rig::new(chat, &[tap("Send"), tap("Send"), DONE.into()]).run(config(), TELL_MOM);
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Failed,
+        "{}",
+        r.transcript()
+    );
+}
+
+/// LAST-5: a wait the runner could not do changes nothing about the task.
+#[test]
+fn last_5_a_wait_that_failed_does_not_speak_against_done() {
+    let chat = Chat::with(SAY).answer(1, RunnerResult::err("the runner was busy"), false);
+    let wait = r#"{"action":"wait","ms":1000}"#.to_owned();
+    let (r, w) = Rig::new(chat, &[tap("Send"), wait, DONE.into()]).run(config(), TELL_MOM);
+    assert_eq!(w.shown.len(), 1);
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Success,
+        "{}",
+        r.transcript()
+    );
+}
+
+/// LAST-6: the owner allows Return, and somebody writes meanwhile. The text is in the field.
+#[test]
+fn last_6_a_return_that_came_too_late_says_that_the_text_was_typed() {
+    let (r, w) = Rig::new(
+        Chat::with(""),
+        &[type_in("Message", SAY, true), DONE.into()],
+    )
+    .owner(|_, w, _| {
+        w.shown.push("Where are you?".into());
+        true
+    })
+    .run(config(), TELL_MOM);
+    assert_eq!(w.draft, SAY);
+    let told = r.told();
+    assert!(
+        told.contains("not done: the screen changed after the owner approved it"),
+        "{told}"
+    );
+    assert!(
+        told.contains("so Return was not pressed; the text was typed"),
+        "{told}"
+    );
+}
