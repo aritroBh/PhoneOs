@@ -33,15 +33,25 @@ use crate::text::tokens;
 /// case), and what each asks for. The runner reports such a process as the app in front, with
 /// the application node alone: nothing on the sheet is read, listed or pressed.
 pub const SHEET_OWNERS: &[(&str, OwnerNeed)] = &[
+    // Captured on iOS 27.2 (docs/spikes/S5-system-ui.md, *Signing in*). Each runs in the
+    // foreground with a window while its sheet is up, and has no window any more afterwards.
     (
         "com.apple.LocalAuthenticationUIService",
         OwnerNeed::Identity,
     ),
+    ("com.apple.AuthenticationServicesUI", OwnerNeed::Passkey),
+    ("com.apple.ServicesPaymentAngel", OwnerNeed::Purchase),
+    ("com.apple.PassbookUIService", OwnerNeed::ApplePay),
+    // Not captured: older names, and the sheet for an Apple Account that is signed in.
     ("com.apple.CoreAuthUI", OwnerNeed::Identity),
     ("com.apple.AuthKitUIService", OwnerNeed::AppleAccount),
     ("com.apple.ios.StoreKitUIService", OwnerNeed::Purchase),
-    ("com.apple.PassbookUIService", OwnerNeed::ApplePay),
 ];
+
+/// How the identifiers begin in the alert that comes when Face ID did not know the face ("Face
+/// Not Recognized", *Try Face ID Again*, *Cancel*; captured on iOS 27.2). It stands in
+/// SpringBoard's tree; the identifiers are the system's, in every language.
+const IDENTITY_ALERT: &str = "com.apple.localauthentication.";
 
 /// What the sheet of process `bundle_id` asks the owner for, when it is on [`SHEET_OWNERS`].
 pub fn sheet_owner(bundle_id: &str) -> Option<OwnerNeed> {
@@ -53,8 +63,9 @@ pub fn sheet_owner(bundle_id: &str) -> Option<OwnerNeed> {
 }
 
 /// What the screen in front asks of the owner alone, when it is a sheet of the system's own:
-/// one of a process on [`SHEET_OWNERS`], or an alert of SpringBoard's that holds a password
-/// field (an account's password, a passcode: no app can put a field into SpringBoard's tree).
+/// one of a process on [`SHEET_OWNERS`], or an alert of SpringBoard's that is Face ID's
+/// ([`IDENTITY_ALERT`]) or holds a password field (an account's password, a passcode: no app can
+/// put a field into SpringBoard's tree).
 /// Everything else is not such a sheet, whatever it looks like.
 pub fn owner_sheet(screen: &Screen) -> Option<OwnerNeed> {
     if let Some(need) = sheet_owner(&screen.app_bundle_id) {
@@ -64,6 +75,10 @@ pub fn owner_sheet(screen: &Screen) -> Option<OwnerNeed> {
         return None;
     }
     let alert = screen.root.iter().find(|n| n.role == Role::Alert)?;
+    let id = alert.identifier.as_deref().unwrap_or_default();
+    if id.to_ascii_lowercase().starts_with(IDENTITY_ALERT) {
+        return Some(OwnerNeed::Identity);
+    }
     alert
         .iter()
         .any(|n| n.secure || n.role == Role::SecureTextField)
@@ -459,6 +474,23 @@ pub fn asks_for_secret(question: &str) -> bool {
     let words = tokens(question);
     let any = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
     any(SECRET_WORDS) && any(ASKING_WORDS)
+}
+
+/// The title of iOS's question whether a password is to be saved, in small letters without its
+/// question mark: an alert in the tree of the browser in front, the same for a changed password
+/// (iOS 27.2), and the older title for that.
+const KEEP_PASSWORD_TITLES: &[&str] = &["save password", "update password"];
+
+/// Whether the alert `screen` shows is iOS's question whether a password is saved: the owner's to
+/// answer. It has no identifier, so its title tells, in English only; in another language it is an
+/// alert like any other. A page can write the same title into an alert of its own: then the owner
+/// is waited for over that one, which gives nothing away.
+pub fn asks_to_keep_password(screen: &CompactScreen) -> bool {
+    screen
+        .elements
+        .iter()
+        .filter(|e| !e.role.is_interactive())
+        .any(|e| KEEP_PASSWORD_TITLES.contains(&tokens(&e.label).join(" ").as_str()))
 }
 
 /// Labels of the common tests that a person is there. They are page content, so this never
