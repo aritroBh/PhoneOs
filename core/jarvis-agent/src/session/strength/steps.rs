@@ -310,7 +310,7 @@ fn return_is_judged_by_the_screen_it_was_pressed_on() {
     let unanswered = |stage: Stage| {
         let (mut s, step) = typed(stage, false);
         s.unknown_result(&step, prompt::RESULT_UNANSWERED, Silence::Runner);
-        s.evidence.seen(&s.current.screen);
+        s.evidence.seen(&s.current.screen, false);
         s.evidence.doubt()
     };
     // The typing changed the field, so it happened; of Return nothing is to be seen.

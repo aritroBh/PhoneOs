@@ -16,6 +16,7 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 | LAST-10 | medium | Three late answers in a whole task end it, however far apart and however well it goes in between | fixed in `db81e016` |
 | LAST-11 | medium | The runner does not answer the tap on Send, then the phone locks: the model is told "done" for something nobody knows | fixed in `395b0218` |
 | LAST-12 | low | After a lock the question says "the phone did not answer the first try" of a step the phone had answered | fixed in `5420ac40` |
+| LAST-13 | medium | The app goes to the background or crashes after a tap nobody answered for: "seems to have worked, only late", and "done" is a success although nothing was sent | fixed in `HASH13` |
 
 "`done` right after a step the lock had refused is a success" was found here too, while `da9846f5` fixed it.
 
@@ -98,3 +99,11 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 ## LAST-12. Why nobody knows
 
 Jarvis pressed Send, the runner said so, and the phone locked before the next look. The question before a second try gave the reason of another case: `This may already have happened: the phone did not answer the first try` (`tried_note`, `core/jarvis-agent/src/prompt.rs`). The owner reads that nothing may have been pressed. **Fix.** "…: the phone locked before the result of the first try could be seen".
+
+## LAST-13. The Home Screen is no sign of anything
+
+**Scenario.** "Take yoga out of my calendar". The tap on "Delete This Event Only" gets no answer and never happens. While the model thinks, the app goes to the background: it crashed, or the owner pressed Home. The model reads `The screen changed before the action (the same step from before seems to have worked, only late)`, says "Yoga is gone", and the task ends as a success. Found by whole tasks of the simulator with random faults (`cancel_yoga`).
+
+**Trace.** `Before::differs` (`core/jarvis-agent/src/evidence.rs:203`) takes every other screen for a sign of the step. It decides three things: the note above (`came_late`), whether a doubt falls (`seen`), and "seems done" at the look right after a command without an answer (`record_unanswered`, where the diff alone decided).
+
+**Fix.** No step inside an app leads to the Home Screen but Home. There it is no sign, in all three. An alert of the system, which is SpringBoard's too, still is one. The model is told that the app is not in front any more, and to open it and check.

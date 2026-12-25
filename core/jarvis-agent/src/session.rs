@@ -2898,7 +2898,7 @@ impl Session {
         let result = prompt::approval_stale(&change, pending.stage == Stage::Return);
         self.not_tried();
         let step = self.tried_step(pending);
-        if self.evidence.came_late(&step, &self.current.screen) {
+        if self.came_late(&step) {
             // Nothing was sent, and nothing was missed: what changed is most likely what the
             // first time did. No failure, but one of the stale approvals that are allowed.
             self.did_not_work(pending, &result);
@@ -3172,6 +3172,18 @@ impl Session {
         weight(&pending.action, &pending.before, expect_change, tool_risk)
     }
 
+    /// Whether the Home Screen is in front, and not an alert over an app, which is SpringBoard's
+    /// as well.
+    fn at_home(&self) -> bool {
+        is_springboard(&self.current.screen.app_bundle_id) && self.here != FlowContext::SystemAlert
+    }
+
+    /// Whether the screen in front shows what an earlier step like `step` did.
+    fn came_late(&self, step: &Tried) -> bool {
+        self.evidence
+            .came_late(step, &self.current.screen, self.at_home())
+    }
+
     /// How `pending` is recognised when it is tried again (`crate::evidence`).
     fn tried_step(&self, pending: &Pending) -> Tried {
         let risk = pending.asked.unwrap_or_else(|| {
@@ -3192,8 +3204,11 @@ impl Session {
         // Either way it counts towards the failures in a row: a runner that answers every
         // look and no command must end the task.
         self.budget.record_failure();
-        if !changed {
-            let msg = if pending.stage == Stage::Return {
+        let left = self.at_home() && before(pending).app_was_left();
+        if left || !changed {
+            let msg = if left {
+                prompt::RESULT_UNANSWERED_LEFT
+            } else if pending.stage == Stage::Return {
                 prompt::RESULT_RETURN_UNANSWERED
             } else {
                 prompt::RESULT_UNANSWERED
@@ -3365,9 +3380,9 @@ impl Session {
         let (was, action) = (&basis.seen, &basis.action);
         let risk = classify_from(action, &was.screen, None, was.source);
         let step = tried(action, Stage::Whole, risk, &was.screen);
-        if self.evidence.came_late(&step, &self.current.screen) {
+        if self.came_late(&step) {
             // Said once: the note about the late effect would say the same again.
-            self.evidence.seen(&self.current.screen);
+            self.evidence.seen(&self.current.screen, false);
             return self.screen_changed(now, basis, prompt::CAME_LATE);
         }
         match self.plan_holds(&basis) {
@@ -4316,7 +4331,8 @@ impl Session {
     /// taken (twenty-fourth review, F3: after a decline — the owner's answer is no reason to
     /// look).
     fn decide_with(&mut self, now: u64, vision: bool) -> Out {
-        if let Some(step) = self.evidence.seen(&self.current.screen) {
+        let home = self.at_home();
+        if let Some(step) = self.evidence.seen(&self.current.screen, home) {
             self.notes.push(prompt::came_late_note(&step));
         }
         if let Some(stop) = self.budget_stop(now) {
@@ -7954,6 +7970,7 @@ fn before(pending: &Pending) -> Before {
     Before {
         screen: pending.bound.clone(),
         holds: pending.sends.as_ref().map(|(field, _)| *field),
+        goes_home: false,
     }
 }
 
@@ -7965,6 +7982,7 @@ fn before_it_ran(pending: &Pending) -> Before {
     Before {
         screen: pending.before.clone(),
         holds: field.map(|e| e.fingerprint),
+        goes_home: matches!(pending.action, Action::PressHome),
     }
 }
 

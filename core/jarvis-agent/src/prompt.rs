@@ -540,6 +540,9 @@ pub(crate) fn typing_failed(
 /// became of it (`crate::evidence`).
 pub(crate) const RESULT_UNANSWERED: &str =
     "interrupted: no answer from the phone's runner, and the screen shows no change; it may or may not have happened, check the screen (wait, or look elsewhere) before you do it again";
+/// The same when the Home Screen is in front now, where no step in an app leads.
+pub(crate) const RESULT_UNANSWERED_LEFT: &str =
+    "interrupted: no answer from the phone's runner, and the app is not in front any more; it may or may not have happened, open the app again and check before you do it again";
 /// The same for Return after the typing.
 pub(crate) const RESULT_RETURN_UNANSWERED: &str =
     "interrupted: the text is typed in the field, but no answer from the phone's runner when Return was pressed, and the screen shows no change; it may or may not have happened, check the screen. Do not type the text again";
