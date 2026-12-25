@@ -1,8 +1,8 @@
-//! Which drawn nodes give way to another one ([`RawNode::yields_to`]), for the tap rule
-//! (`jarvis_safety::tap_spot`).
+//! Which drawn nodes give way to another one ([`RawNode::yields_to`]) or lie in a page that
+//! others float over ([`RawNode::page_end`]), for the tap rule (`jarvis_safety::tap_spot`).
 //!
 //! The rule takes a control, and labelled content listed later, for something drawn over
-//! what it overlaps. Five kinds of node iOS lists are not (review of 2026-12-24, OBS-1,
+//! what it overlaps. Six kinds of node iOS lists are not (review of 2026-12-24, OBS-1,
 //! OBS-2, OBS-4 and OBS-20; all seen in the captured trees of iOS 26.5 and 27.2):
 //!
 //! * the **region around a popover** that a tap closes it with (`PopoverDismissRegion`, as
@@ -18,20 +18,31 @@
 //!   and each tab as a button filled by a field "Address". A tap there is one on the button,
 //!   and beside its title a tab has its "Close", the address its "Page Menu";
 //! * a **group around a page** that reaches up under the navigation bar (the photo picker's
-//!   `Other "Photos"` around its grid) lies under the bar, as the page in it does.
+//!   `Other "Photos"` around its grid) lies under the bar, as the page in it does;
+//! * the **title of a navigation bar** takes no tap from the bar's buttons. Its large title
+//!   stays in the tree when the page has scrolled and the small one is drawn instead, and on
+//!   iOS 27 it reaches over the back button.
 //!
 //! Each gives way to the one thing it belongs to and covers everything else as before: what
 //! a popover hides stays covered by the region. An identifier alone proves nothing (an app
 //! sets any it likes, and HTML's `id` is one), so a region is also known by its place.
+//!
+//! **Pages** (OBS-6). What scrolls in a page lies under every control listed after the page:
+//! Spotlight's field over its results, a "Compose" button over a list, Safari's buttons over
+//! a web page. A page is a scroll, table, collection or web view with
+//! [`PAGE_MIN_WIDTH`] of the screen's width and [`PAGE_MIN_HEIGHT`] of its height. Nothing
+//! inside a web view is one (a web page orders its layers as it likes, whatever its own order),
+//! and nothing in a menu, a sheet or another modal container lies in one: those are drawn over
+//! what comes after them too.
 
 use std::collections::HashMap;
 
 use jarvis_proto::{BarNode, RawNode, Rect, Role, Screen, UiNode};
-use jarvis_safety::{takes_taps, PAGE_MIN_BAR_HEIGHTS, PAGE_MIN_WIDTH};
+use jarvis_safety::{is_modal, takes_taps, PAGE_MIN_BAR_HEIGHTS, PAGE_MIN_HEIGHT, PAGE_MIN_WIDTH};
 
 use crate::compact::{contains_rect, is_secure, round};
 use crate::indicator::indicator;
-use crate::layout::{addr, is_content_role, RawIndex};
+use crate::layout::{addr, is_content_role, is_web, RawIndex, PLAIN_GROUP};
 
 /// The identifier UIKit gives the region around a popover that a tap closes it with.
 const DISMISS_REGION_ID: &str = "PopoverDismissRegion";
@@ -40,12 +51,35 @@ const DISMISS_REGION_ID: &str = "PopoverDismissRegion";
 /// one, the control), the role, the label, the value and the place in whole points.
 type Look<'a> = (u32, &'a Role, &'a str, &'a str, [i64; 4]);
 
+/// A page, a web view or a modal container the walk is in.
+#[derive(Clone, Copy)]
+struct Layer {
+    /// One past its last node.
+    end: u32,
+    /// [`RawNode::page_end`] of what is inside.
+    page: Option<u32>,
+    /// No page starts inside: it is a web view or a modal container, or in one.
+    closed: bool,
+}
+
+/// Around the first layer.
+const NO_LAYER: Layer = Layer {
+    end: u32::MAX,
+    page: None,
+    closed: false,
+};
+
 /// What the walk over the drawn nodes has seen so far (see the module docs).
 pub(crate) struct Yields<'a> {
     index: &'a RawIndex,
     bounds: Rect,
-    /// The screen's width.
+    /// The screen's width and height.
     width: f64,
+    height: f64,
+    /// The layers the walk is in, the innermost last, and the one around the node just
+    /// entered.
+    layers: Vec<Layer>,
+    around: Layer,
     /// A popover's region and the popover.
     regions: HashMap<u32, u32>,
     /// The scroll views the walk is in, the innermost last: the node, and one past its last
@@ -65,6 +99,9 @@ impl<'a> Yields<'a> {
             index,
             bounds: screen.bounds(),
             width: screen.size.width,
+            height: screen.size.height,
+            layers: Vec::new(),
+            around: NO_LAYER,
             regions: HashMap::new(),
             scrollers: Vec::new(),
             controls: Vec::new(),
@@ -81,6 +118,18 @@ impl<'a> Yields<'a> {
         }
         while self.controls.last().is_some_and(|(_, end, _)| i >= *end) {
             self.controls.pop();
+        }
+        while self.layers.last().is_some_and(|l| i >= l.end) {
+            self.layers.pop();
+        }
+        self.around = self.layers.last().copied().unwrap_or(NO_LAYER);
+        let modal = is_modal(&node.role);
+        if modal || is_web(&node.role) {
+            self.layers.push(Layer {
+                end: self.index.end(i),
+                page: self.around.page.filter(|_| !modal),
+                closed: true,
+            });
         }
         if !in_content {
             self.popover(node);
@@ -118,6 +167,28 @@ impl<'a> Yields<'a> {
             && f.y <= s.y
             && f.max_x() >= s.max_x()
             && f.max_y() >= s.max_y()
+    }
+
+    /// The page the node just entered, drawn at `frame`, scrolls in: one past the page's last
+    /// node. The node may be the page of what is inside it.
+    pub fn page(&mut self, i: u32, node: &UiNode, frame: &Rect) -> Option<u32> {
+        if is_content_role(&node.role)
+            && !self.around.closed
+            && frame.width >= PAGE_MIN_WIDTH * self.width
+            && frame.height >= PAGE_MIN_HEIGHT * self.height
+        {
+            let end = self.index.end(i);
+            match self.layers.last_mut().filter(|_| is_web(&node.role)) {
+                // A web view is a layer already.
+                Some(own) => own.page = Some(end),
+                None => self.layers.push(Layer {
+                    end,
+                    page: Some(end),
+                    closed: false,
+                }),
+            }
+        }
+        self.around.page
     }
 
     /// What the node just entered gives way to, if it is drawn on the screen and no part of
@@ -173,12 +244,33 @@ impl<'a> Yields<'a> {
         Some(first)
     }
 
-    /// Last, with every drawn node: the groups around a page give way to the navigation bar
-    /// beside them. UIKit puts the bar and the page's view into one container, and from there
-    /// to the page lie only plain groups (`Other`). So a sheet, a popover or a menu with a
-    /// page of its own covers the bar as before, and so does a group of another container. A
-    /// bar at the bottom needs nothing: what lies under it is listed before it.
+    /// Last, with every drawn node: the titles of a navigation bar give way to the bar, and
+    /// the groups around a page to the one beside them.
     pub fn under_bars(&self, nodes: &mut [RawNode], bars: &[BarNode]) {
+        self.titles(nodes, bars);
+        self.groups(nodes, bars);
+    }
+
+    /// The texts right inside a navigation bar (UIKit's titles; a view of the app's own is a
+    /// group with the text in it).
+    fn titles(&self, nodes: &mut [RawNode], bars: &[BarNode]) {
+        for bar in bars.iter().filter(|b| b.role == Role::NavigationBar) {
+            let from = nodes.partition_point(|n| n.node <= bar.node);
+            let end = self.index.end(bar.node);
+            let inside = nodes.iter_mut().skip(from).take_while(|n| n.node < end);
+            for n in inside.filter(|n| n.role == Role::StaticText) {
+                if self.index.parent(n.node) == Some(bar.node) {
+                    n.yields_to.get_or_insert(bar.node);
+                }
+            }
+        }
+    }
+
+    /// The groups around a page. UIKit puts the bar and the page's view into one container,
+    /// and from there to the page lie only plain groups (`Other`). So a sheet, a popover or a
+    /// menu with a page of its own covers the bar as before, and so does a group of another
+    /// container. A bar at the bottom needs nothing: what lies under it is listed before it.
+    fn groups(&self, nodes: &mut [RawNode], bars: &[BarNode]) {
         // The containers that hold a navigation bar directly, with the first one.
         let mut held: HashMap<u32, u32> = HashMap::new();
         let mut tallest = 0.0_f64;
@@ -242,6 +334,3 @@ pub(crate) fn is_title_of(node: &UiNode, holder: &UiNode) -> bool {
         && contains_rect(&holder.frame, &node.frame)
         && contains_rect(&node.frame, &holder.frame)
 }
-
-/// XCUITest's type name of a view that is nothing in particular.
-const PLAIN_GROUP: &str = "Other";

@@ -1201,3 +1201,160 @@ fn obs5_a_title_is_said_once() {
     assert_eq!(title(Role::Switch, aside), 1);
     assert_eq!(title(Role::TextField, aside), 1);
 }
+
+/// Where `clear` taps the field that holds the text `value`: near its end.
+fn clear(s: &Screen, value: &str) -> Result<Point, String> {
+    let view = compact_view(s);
+    let field = (view.screen.elements.iter())
+        .find(|e| e.role.is_text_input() && e.value.as_deref() == Some(value))
+        .expect("the field");
+    let end = Point::new(field.frame.max_x() - 8.0, field.frame.center().y);
+    let tree = ScreenTree {
+        sources: &view.sources,
+        parents: &view.parents,
+        ends: &view.ends,
+        bars: &view.bars,
+        nodes: &view.nodes,
+        inputs: &view.inputs,
+    };
+    tap_spot(field, &view.screen, Some(&tree), Some(end)).map_err(|c| format!("{:?}", c.by))
+}
+
+/// OBS-6: Spotlight's field floats over its results. The search in it could not be cleared,
+/// nor "Clear text" be tapped, as soon as a result had scrolled under them.
+#[test]
+fn obs6_spotlights_field_can_be_cleared() {
+    for (capture_name, words) in [
+        ("ios26_probes/spotlight_example_com", "example.com"),
+        ("ios26_probes/spotlight_example_com_134", "example.com"),
+        ("ios26_probes/spotlight_search_key", "Settings"),
+        ("ios26_probes/spotlight_settings_134", "Settings"),
+        ("ios27/fact-spotlight-rows-04", "example.com"),
+    ] {
+        let s = capture(capture_name);
+        let at = clear(&s, words).unwrap_or_else(|by| panic!("{capture_name}: {by}"));
+        assert!(at.x > 400.0 && at.y > 582.0, "{capture_name}: {at:?}");
+        assert!(tap(&s, "Clear text").is_ok(), "{capture_name}");
+    }
+}
+
+/// OBS-6 (second reader): while Safari loads a page, the page's own empty text view was in
+/// the way of 12 of Safari's 13 controls, "Back" and "Close" among them.
+#[test]
+fn obs6_safaris_own_buttons_can_be_tapped_while_a_page_loads() {
+    let s = capture("safari_form/02");
+    for label in ["close", "Back", "Close", "More", "Customize Start Page"] {
+        assert!(tap(&s, label).is_ok(), "{label}: {:?}", tap(&s, label));
+    }
+}
+
+/// The real long list with a round button "Compose" that floats over it, listed after the
+/// list, and `f` applied to the container of the two (the button is the last child).
+fn floating_compose(f: impl Fn(&mut UiNode)) -> Screen {
+    let mut s = fixture("long_list_scrolled");
+    let mut around = &mut s.root;
+    while !(around.children.iter()).any(|c| c.role == Role::CollectionView) {
+        around = (around.children.iter_mut())
+            .find(|c| holds(c, &Role::CollectionView))
+            .expect("the list");
+    }
+    let round = Rect::new(364.0, 797.0, 56.0, 56.0);
+    around.children.push(node(Role::Button, "Compose", round));
+    f(around);
+    s
+}
+
+/// Whether `n` holds a node of `role`.
+fn holds(n: &UiNode, role: &Role) -> bool {
+    n.children.iter().any(|c| c.role == *role || holds(c, role))
+}
+
+/// OBS-6: a button that floats over a list is tapped in its middle, wherever the list
+/// stands: it was refused, because of the row that had scrolled under it. The row itself is
+/// tapped beside the button.
+#[test]
+fn obs6_a_button_that_floats_over_a_list_can_be_tapped() {
+    let s = floating_compose(|_| {});
+    let middle = Point::new(392.0, 825.0);
+    assert_eq!(tap(&s, "Compose"), Ok(middle));
+    let under: Vec<_> = (taps(&s).into_iter())
+        .filter(|(e, _)| e.frame.contains(middle) && e.label != "Compose")
+        .collect();
+    assert!(!under.is_empty(), "no row lies under the button");
+    for (row, spot) in under {
+        let at = spot.unwrap_or_else(|by| panic!("{}: {by}", row.label));
+        let button = Rect::new(364.0, 797.0, 56.0, 56.0);
+        assert!(!button.contains(at), "{} at {at:?}", row.label);
+    }
+}
+
+/// What may lie over such a button still covers it: a list the tree has after it, one inside
+/// a menu, one that is no page (suggestions that opened over a form), and in a web page any,
+/// because a page orders its layers as it likes.
+#[test]
+fn obs6_what_may_lie_over_a_floating_button_covers_it() {
+    let refused = |s: &Screen, what: &str| {
+        let by = tap(s, "Compose").expect_err(what);
+        assert!(by.starts_with("Item "), "{what}: {by}");
+    };
+    let list_last = floating_compose(|n| n.children.rotate_right(1));
+    refused(&list_last, "the list comes after the button");
+    let in_menu = floating_compose(|n| {
+        let list = n.children.remove(0);
+        let menu = UiNode::new(Role::Other("Menu".into()), list.frame).with_children(vec![list]);
+        n.children.insert(0, menu);
+    });
+    refused(&in_menu, "the list is in a menu");
+    let short = floating_compose(|n| {
+        n.children[0].frame = Rect::new(0.0, 500.0, 440.0, 456.0);
+    });
+    refused(&short, "the list is no page");
+    let web = floating_compose(|n| n.role = Role::WebView);
+    refused(&web, "list and button are in a web page");
+    // And what is drawn over the button after it, as over any control.
+    let menu = floating_compose(|n| {
+        let over = Rect::new(300.0, 780.0, 140.0, 90.0);
+        n.children.push(
+            UiNode::new(Role::Other("Menu".into()), over).with_children(vec![node(
+                Role::Button,
+                "Delete",
+                over,
+            )]),
+        );
+    });
+    assert_eq!(tap(&menu, "Compose"), Err("Delete".to_owned()));
+}
+
+/// iOS 27 keeps a navigation bar's large title in the tree when the page has scrolled and
+/// the small one is drawn instead. It reaches over the back button, which was refused.
+#[test]
+fn the_large_title_of_a_bar_does_not_cover_its_back_button() {
+    for name in [
+        "ios27/p6c-webview-05-form-keyboard",
+        "ios27/p6c-webview-06-after-return",
+    ] {
+        let s = capture(name);
+        assert_eq!(
+            tap(&s, "Fact probes 3"),
+            Ok(Point::new(42.0, 84.0)),
+            "{name}"
+        );
+        // A text on the button that is no part of the bar's own titles covers it.
+        let banner = changed(
+            &s,
+            |n| n.role == Role::NavigationBar,
+            |n| {
+                let over = Rect::new(10.0, 62.0, 200.0, 54.0);
+                n.children.push(
+                    UiNode::new(Role::Other("Other".into()), over)
+                        .with_children(vec![text("No connection", over)]),
+                );
+            },
+        );
+        assert_eq!(
+            tap(&banner, "Fact probes 3"),
+            Err("No connection".to_owned()),
+            "{name}"
+        );
+    }
+}

@@ -304,8 +304,8 @@ Keyboard: visible (Return key: "search")
 [8] Cell "example.com, example.com" @ 0,367 440x96
 [9] Cell "Generate from real-world examples | Examples.com, examples.com" @ 0,463 440x92
 [10] Cell "example.com, en.wikipedia.org › wiki › Example" @ 0,555 440x81 tap 220,582
-[11] TextField "Search" value="example.com" (focused) @ 8,585 424x48 refused: [10]
-[12] Button "Clear text" (covered) @ 395,599 20x20 refused: [10]
+[11] TextField "Search" value="example.com" (focused) @ 8,585 424x48
+[12] Button "Clear text" @ 395,599 20x20
 
 == fact-spotlight-rows-05
 as fact-b-browser-sheets-02
@@ -999,7 +999,7 @@ App: Jarvis (dev.jarvis.app)
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible (Return key: "go")
 … more above; scroll up
-[1] Button "Fact probes 3" (covered) @ 20,62 44x44 refused: [2]
+[1] Button "Fact probes 3" @ 20,62 44x44
 [2] StaticText "Web view" @ 20,68 152x41
 [3] StaticText "Web view" @ 182,74 76x21
 [4] Other "Probe3 web" @ 0,78 440x490
@@ -1034,7 +1034,7 @@ Keyboard: visible (Return key: "go")
 
 == p6c-webview-06-after-return
 App: Jarvis (dev.jarvis.app)
-[1] Button "Fact probes 3" (covered) @ 20,62 44x44 refused: [2]
+[1] Button "Fact probes 3" @ 20,62 44x44
 [2] StaticText "Web view" @ 20,68 152x41
 [3] StaticText "Web view" @ 182,74 76x21
 [4] StaticText "Host chrome" @ 16,116 102x20

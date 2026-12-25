@@ -807,11 +807,12 @@ fn the_bar_rule_measured_on_the_fixtures() {
     println!("{}", rows.join("\n"));
     println!("total: refused {total_rule}, no bars {total_none}, excused {total_excused}");
     // The rule in force refuses exactly the two genuine covers (`KNOWN_REFUSALS`); without
-    // bars the back button and the tab-bar buttons of `long_list_scrolled` are refused
-    // (rows scrolled under them), and the rows under the bars are not.
+    // bars the back button of `long_list_scrolled` is refused (a row scrolled under it), and
+    // the rows under the bars are not. Until OBS-6 its five tab-bar buttons needed the bar
+    // rule too (6 and 6): the tree lists them after the page, so they float over it now.
     assert_eq!(total_rule, KNOWN_REFUSALS.len());
-    assert_eq!(total_excused, 6, "{}", rows.join("\n"));
-    assert_eq!(total_none, 6, "{}", rows.join("\n"));
+    assert_eq!(total_excused, 1, "{}", rows.join("\n"));
+    assert_eq!(total_none, 1, "{}", rows.join("\n"));
 }
 
 /// With the keyboard up every listed control that is not under the `Keyboard` node's own

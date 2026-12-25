@@ -16,23 +16,23 @@ Page 2 of 2 (scroll left for the previous page)
 == 02
 App: Safari (com.apple.mobilesafari)
 [1] TextView (focused) @ 0,62 440x894
-[2] StaticText "Start Page" @ 178,102 84x20 no point
-[3] Button "close" (covered) @ 381,98 23x23 refused: [1]
-[4] StaticText "Customize your wallpaper and sections that appear when creating new tabs." @ 40,276 360x38 no point
-[5] Button "Customize Start Page" (covered) @ 40,326 360x34 refused: [1]
-[6] StaticText "Favorites" @ 20,411 123x26 no point
-[7] Cell "A, Apple" (covered) @ 20,447 72x94 refused: [1]
-[8] Cell "B, Bing" (covered) @ 129,447 72x94 refused: [1]
-[9] Cell "G, Google" (covered) @ 239,447 72x94 refused: [1]
-[10] Cell "Y, Yahoo" (covered) @ 348,447 72x94 refused: [1]
-[11] StaticText "Privacy Report" @ 20,571 151x26 no point
-[12] Cell "In the last seven days, Safari has prevented 0 trackers from profiling you." (covered) @ 20,608 400x78 refused: [1]
-[13] Button "Edit" (covered) @ 185,724 71x34 refused: [1]
-[14] Button "Back" (disabled) (covered) @ 34,874 48x48 refused: [1]
-[15] Button "PageFormatMenuButton" (covered) @ 94,878 40x40 refused: [1]
-[16] StaticText "‎127.0.0.1" @ 187,888 66x20 no point
-[17] Button "Close" (covered) @ 319,888 18x20 refused: [1]
-[18] Button "More" (covered) @ 358,874 48x48 refused: [1]
+[2] StaticText "Start Page" @ 178,102 84x20
+[3] Button "close" @ 381,98 23x23
+[4] StaticText "Customize your wallpaper and sections that appear when creating new tabs." @ 40,276 360x38
+[5] Button "Customize Start Page" @ 40,326 360x34
+[6] StaticText "Favorites" @ 20,411 123x26
+[7] Cell "A, Apple" @ 20,447 72x94
+[8] Cell "B, Bing" @ 129,447 72x94
+[9] Cell "G, Google" @ 239,447 72x94
+[10] Cell "Y, Yahoo" @ 348,447 72x94
+[11] StaticText "Privacy Report" @ 20,571 151x26
+[12] Cell "In the last seven days, Safari has prevented 0 trackers from profiling you." @ 20,608 400x78
+[13] Button "Edit" @ 185,724 71x34
+[14] Button "Back" (disabled) @ 34,874 48x48
+[15] Button "PageFormatMenuButton" @ 94,878 40x40
+[16] StaticText "‎127.0.0.1" @ 187,888 66x20
+[17] Button "Close" @ 319,888 18x20
+[18] Button "More" @ 358,874 48x48
 
 == 03
 App: Safari (com.apple.mobilesafari)

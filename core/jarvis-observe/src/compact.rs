@@ -1715,6 +1715,11 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                     } else {
                         None
                     },
+                    page_end: if v.quiet == Quiet::No {
+                        yields.page(i, node, &frame)
+                    } else {
+                        None
+                    },
                     symbol: jarvis_safety::identifier_symbol_risk(node),
                     in_cell: usize::try_from(i)
                         .ok()

@@ -146,8 +146,8 @@ Keyboard: visible (Return key: "go")
 [8] Cell "example.com, en.wikipedia.org › wiki › Example" @ 0,437 440x92
 [9] StaticText "Search in Apps" @ 20,545 107x18
 [10] Cell "Search Maps" @ 0,571 440x56 tap 220,581
-[11] TextField "Search" value="example.com" (focused) @ 8,582 424x48 refused: [10]
-[12] Button "Clear text" (covered) @ 395,597 20x19 refused: [10]
+[11] TextField "Search" value="example.com" (focused) @ 8,582 424x48
+[12] Button "Clear text" @ 395,597 20x19
 
 == spotlight_example_com_134
 as spotlight_example_com
@@ -165,9 +165,9 @@ Keyboard: visible (Return key: "search")
 [8] StaticText "Websites" @ 20,475 66x18
 [9] Button "Show More" @ 340,475 80x18
 [10] Cell "Search Settings, ContentManage the kinds of search results you see by setting preferences for personalization and explicit content. FeedbackHelp Privacy Terms. LanguageManage the language of your Google Search display, and select preferences for your results. DesktopCustomize how Google Search looks and functions on your device., google.com › preferences" @ 0,501 440x92
-[11] TextField "Search" value="Settings" (focused) @ 8,582 424x48 refused: [12]
+[11] TextField "Search" value="Settings" (focused) @ 8,582 424x48
 [12] Cell "http://developer.android.com/reference/android/provider/Settings?authuser=83&hl=id, developer.android.com › reference › android" @ 0,593 440x45 tap 220,631
-[13] Button "Clear text" (covered) @ 395,597 20x19 refused: [12]
+[13] Button "Clear text" @ 395,597 20x19
 … more below; scroll down
 
 == spotlight_settings
@@ -199,8 +199,8 @@ Keyboard: visible (Return key: "go")
 [7] StaticText "Settings" @ 20,483 60x18
 [8] Button "Show More" @ 340,483 80x18
 [9] Cell "Silent Mode" value="0" @ 0,509 440x96
-[10] TextField "Settings" value="Settings" (focused) @ 8,582 424x48 refused: [12]
-[11] Button "Clear text" (covered) @ 395,597 20x19 refused: [12]
+[10] TextField "Settings" value="Settings" (focused) @ 8,582 424x48
+[11] Button "Clear text" @ 395,597 20x19
 [12] Cell "Always On Display" value="1" @ 0,605 440x33 tap 220,633
 … more below; scroll down
 

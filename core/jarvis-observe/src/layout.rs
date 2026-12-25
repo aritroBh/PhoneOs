@@ -139,10 +139,14 @@ pub(crate) struct Visit {
     pub in_content: bool,
 }
 
+/// XCUITest's type name of a view that is nothing in particular: most nodes of a real tree.
+pub(crate) const PLAIN_GROUP: &str = "Other";
+
 /// Whether `role` is a web view, scroll view, table or collection view.
 pub(crate) fn is_content_role(role: &Role) -> bool {
     match role {
         Role::WebView | Role::ScrollView | Role::Table | Role::CollectionView => true,
+        Role::Other(name) if name == PLAIN_GROUP => false,
         Role::Other(name) => {
             let n: String = name
                 .chars()
@@ -197,9 +201,10 @@ fn keyboard_parts(screen: &Screen, excluded: &HashSet<usize>) -> HashMap<usize, 
 }
 
 /// Whether `role` is a web view.
-fn is_web(role: &Role) -> bool {
+pub(crate) fn is_web(role: &Role) -> bool {
     match role {
         Role::WebView => true,
+        Role::Other(name) if name == PLAIN_GROUP => false,
         Role::Other(name) => {
             let n: String = name
                 .chars()
