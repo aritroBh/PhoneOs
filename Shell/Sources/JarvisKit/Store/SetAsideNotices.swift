@@ -48,6 +48,12 @@ public struct SetAsideNotices: Sendable {
         return setAsideNames().last { Self.original(of: $0) == fileName && !seen.contains($0) }
     }
 
+    /// When the newest file was set aside from `fileName`, seen or not; `nil` when none was.
+    func newest(of fileName: String) -> Date? {
+        setAsideNames().last { Self.original(of: $0) == fileName }
+            .map { Date(timeIntervalSince1970: Double(Self.time(of: $0).0) / 1_000) }
+    }
+
     /// Marks everything set aside from `fileName` as seen.
     func markSeen(of fileName: String) throws {
         try markSeen(names: setAsideNames().filter { Self.original(of: $0) == fileName })
@@ -109,6 +115,9 @@ public struct SetAsideNotices: Sendable {
             (what, then) = ("The record of which scheduled workflows ran", "Times missed before it was found are not caught up.")
         case paths.remoteAudit.lastPathComponent:
             (what, then) = ("Remote control's log", "A new log was started.")
+        case paths.alarms.lastPathComponent:
+            (what, then) = ("The list of the alarms and timers that Jarvis has set",
+                            "Those that are set still ring, but Jarvis no longer knows what they are called.")
         default:
             return nil
         }

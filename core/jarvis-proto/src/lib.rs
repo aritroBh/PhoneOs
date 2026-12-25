@@ -52,5 +52,5 @@ pub use skill::SkillContext;
 pub use task::{AppInfo, SessionConfig, TaskOrigin, TaskSpec};
 pub use tool::{ParamKind, Tier, ToolCall, ToolParam, ToolResult, ToolSpec, SHORTCUT_TOOL_PREFIX};
 pub use ui::{
-    cut_tree, drop_iteratively, ImageRef, Observation, Orientation, Role, Screen, UiNode,
+    cut_tree, drop_iteratively, may_go_on, ImageRef, Observation, Orientation, Role, Screen, UiNode,
 };

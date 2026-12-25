@@ -8,7 +8,8 @@ import Testing
 /// wake-word engine or the recogniser is given it as on the phone (`MicrophoneRoute`).
 final class RecordedMicrophone: WakeMicrophone {
     static let bytesPerSecond = 32_000
-    let route = MicrophoneRoute<Data>()
+    /// Cut at whole samples of two bytes.
+    let route = MicrophoneRoute<Data>(cut: { Data($0.dropFirst(Int($1 * Double(bytesPerSecond)) / 2 * 2)) })
 
     func authorize() async -> Bool { true }
     func startWake(id: UInt64, sound: @escaping @Sendable (Data) -> Void,
@@ -32,6 +33,7 @@ final class ListeningRecognizer: SpeechRecognizing {
         var sound = Data()
         var running: UInt64?
         var starting: (id: UInt64, pieces: Int)?
+        var answered: UInt64?
     }
 
     private let state = Mutex(State())
@@ -75,8 +77,11 @@ final class ListeningRecognizer: SpeechRecognizing {
 
     var sound: Data { state.withLock { $0.sound } }
     var running: UInt64? { state.withLock { $0.running } }
+    /// The recognition that `final` ended last.
+    var answered: UInt64? { state.withLock { $0.answered } }
     func final(_ text: String) {
         guard let id = running else { return }
+        state.withLock { $0.answered = id }
         sink.yield(.final(id: id, text: text))
     }
 }
@@ -152,15 +157,15 @@ struct WakeWordRecordingTests {
         }
         #expect(rig.synth.cues.withLock { $0 } == [.listening])
         let given = rig.recognizer.sound
+        // The engine is sure, so the recogniser hears what follows the phrase, although it began
+        // only half a second later.
         let from = Double(ended - given.count) / 32_000
-        // The phrase begins at 1.5 s.
-        #expect(from <= 1.5, "the phrase is not whole: the recogniser hears from \(from) s")
-        #expect(from >= 0, "sound from before the wake word was armed")
+        #expect((2.0...2.12).contains(from), "the recogniser hears from \(from) s")
         #expect(given == sound.subdata(in: ended - given.count..<ended), "a gap, or sound out of order")
 
-        rig.recognizer.final("Hey Jervis, set a timer for ten minutes")
+        rig.recognizer.final("Set a timer for ten minutes")
         try await eventually("the task") { rig.app.center.session != nil }
-        #expect(rig.app.center.session?.text == "set a timer for ten minutes")
+        #expect(rig.app.center.session?.text == "Set a timer for ten minutes")
         #expect(rig.app.center.session?.origin.isVoice == true, "never the owner's own words")
     }
 
@@ -168,11 +173,21 @@ struct WakeWordRecordingTests {
         let rig = try await Rig("wake-recording-other")
         defer { rig.cleanUp() }
         // "Hey Travis, over here.", "The service was very slow.", the name in a sentence,
-        // somebody reading a book.
-        try await rig.play(RecordedMicrophone.recording("not-said.wav"))
-        #expect(rig.voice.status.wakeArmed, "it was never disarmed")
-        #expect(rig.recognizer.sound.isEmpty, "the recogniser never ran")
+        // somebody reading a book. The engine is not sure of the first and asks the recogniser,
+        // which writes what was said: no name in it.
+        var asked = 0
+        try await rig.play(RecordedMicrophone.recording("not-said.wav")) { played in
+            if let running = rig.recognizer.running, running != rig.recognizer.answered {
+                asked += 1
+                #expect(played < 5 * RecordedMicrophone.bytesPerSecond, "only the first sounds like it")
+                rig.recognizer.final("Hey Travis, over here.")
+            }
+            return false
+        }
+        #expect(asked <= 1)
+        try await eventually("the engine listens again") { rig.voice.status.wakeArmed && rig.voice.isSettled }
         #expect(rig.synth.cues.withLock { $0 }.isEmpty)
+        #expect(rig.voice.transcript == nil)
         #expect(rig.app.center.session == nil)
     }
 

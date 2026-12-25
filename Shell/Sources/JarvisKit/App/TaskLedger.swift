@@ -121,6 +121,15 @@ public final class TaskLedger: Sendable {
         }
     }
 
+    /// Tries once more to save what could not be saved (`problem`); nothing to do otherwise. The
+    /// app calls it every few seconds: Jarvis may be ended before Activity is opened or another
+    /// task ends, and the next launch would tell of a finished task as cut off. It writes a whole
+    /// file, so not on the main thread.
+    public func saveAgain() {
+        guard problem != nil else { return }
+        state.withLock { flush(&$0) }
+    }
+
     /// Adds the ended runs to the history file and removes their own files.
     private func flush(_ s: inout State) {
         guard !s.unsaved.isEmpty else { return }
