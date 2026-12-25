@@ -190,6 +190,29 @@ struct PhoneTestPartsTests {
         ] { #expect(RunnerFacts(note: note) == nil, "\(note)") }
     }
 
+    /// The runner's sentences are not shared constants: a changed one would be missed in silence.
+    @Test("every sentence of the runner that the phone test understands stands in the runner's source")
+    func runnerSentences() throws {
+        let folders = ["Shell/App/RunnerXCUITest", "Shell/Sources/JarvisKit/Runner"].map { Self.repository.appendingPathComponent($0) }
+        var source = ""
+        for folder in folders {
+            for case let file as URL in try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)) where file.pathExtension == "swift" {
+                source += try String(contentsOf: file, encoding: .utf8)
+            }
+        }
+        let (start, middle, end) = PhoneTestRunner.requestsNote
+        let sentences = PhoneTestRunner.Lack.allCases.map(\.rawValue) + [
+            "\"\(start)\\(", ")\(middle)\\(", ")\(end)\"", PhoneTestRunner.bannerNote, "\"front app: \\(", "the last launched app", "the known apps", "private path (",
+            "lock signals: ", "lockstate)=", "lock screen=",
+        ]
+        for sentence in sentences { #expect(source.contains(sentence), "\(sentence)") }
+        #expect(PhoneTestRunner.requests("the tree came in 3 requests of 56 levels").map { [$0.requests, $0.levels] } == [3, 56])
+        for note in ["the tree came in 3 requests of levels", "the tree came in  requests of 56 levels", "the tree came in 3 requests of 56 levels of Mum",
+                     "the tree came in Mum requests of 56 levels", "the tree came in 3 requests of 99999999 levels"] {
+            #expect(PhoneTestRunner.requests(note) == nil, "\(note)")
+        }
+    }
+
     // MARK: - The runner that can only do what is harmless
 
     /// Shows one tree and notes every command.
@@ -372,6 +395,24 @@ struct PhoneTestPartsTests {
         await load.finish()
         _ = try await load.work(threads: 1, for: .milliseconds(1))
         #expect(load.threadsMade == 3)
+    }
+
+    @Test("waits beside the work: how late the latest of each length was, and every start begins anew")
+    func waits() async throws {
+        let waits = PhoneTestSystemWaits(short: .milliseconds(5), long: .milliseconds(20))
+        #expect(waits.latest() == PhoneTestLateness())
+        waits.start()
+        try await waitUntil { waits.latest().short != nil && waits.latest().long != nil }
+        let late = waits.latest()
+        #expect((late.short ?? -1) >= 0 && (late.long ?? -1) >= 0, "a wait ended too early: \(late)")
+        waits.stop()
+        #expect(waits.latest().short != nil, "what was measured stays")
+        // Too long to end here.
+        let slow = PhoneTestSystemWaits(short: .seconds(600), long: .seconds(600))
+        slow.start()
+        slow.start()
+        #expect(slow.latest() == PhoneTestLateness())
+        slow.stop()
     }
 
     @Test("a processor's limits that the system does not tell are unknown, not zero")

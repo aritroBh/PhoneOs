@@ -137,12 +137,13 @@ App: Settings (com.apple.Preferences)
 [11] Button "StandBy" @ 20,744 400x52
 [12] Button "Screen Time" @ 20,831 400x52
 [13] SearchField "Search" @ 33,885 374x38
-[14] Button "Passcode" (under the toolbar: scroll) @ 20,918 400x38 refused: the toolbar
+[14] Button "Dictate" @ 374,893 17x22
+[15] Button "Passcode" (under the toolbar: scroll) @ 20,918 400x38 refused: the toolbar
 … more below; scroll down
 
 == springboard_home
 App: com.apple.springboard
-Page 1 of 2 (swipe left for the next page)
+Page 1 of 2 (scroll right for the next page)
 [1] Button (disabled) @ 4,92 181x203
 [2] Button (disabled) @ 205,92 181x203
 [3] Button "Calendar" value="Sunday, November 22" @ 7,309 72x95

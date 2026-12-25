@@ -112,6 +112,12 @@ pub struct ScreenCues {
     /// rendered line says so (`jarvis_observe::UNPLACED_MARKER`): one decision.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unplaced: Vec<u32>,
+    /// Listed controls that read the same as another one (a "Mark as completed" in every row
+    /// of a list), each with the listed element that names its row, by ascending index of the
+    /// control. Indices only: the words are that element's label. The rendered line says so
+    /// (`jarvis_observe::render`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub named_by: Vec<NamedBy>,
     /// Review pass 30 (M1): the raw tree is deeper than the core reads
     /// ([`crate::MAX_TREE_DEPTH`]): part of the screen is not read, listed or seen by any
     /// rule. The screen is incomplete (`jarvis_safety::ScreenSource::Incomplete`): every
@@ -131,7 +137,18 @@ impl ScreenCues {
             && !self.return_key_unknown
             && self.covered.is_empty()
             && self.unplaced.is_empty()
+            && self.named_by.is_empty()
             && !self.truncated
+    }
+
+    /// The index of the element that names the row of control `index`, when another control
+    /// reads the same ([`Self::named_by`]).
+    pub fn row_name_of(&self, index: u32) -> Option<u32> {
+        let at = self
+            .named_by
+            .binary_search_by_key(&index, |n| n.index)
+            .ok()?;
+        self.named_by.get(at).map(|n| n.by)
     }
 
     /// The words the rules read for the Return key (audit C1): its type by identifier
@@ -177,6 +194,15 @@ pub enum CoverKind {
     Keyboard,
     /// Another control or node (a sheet, a banner, a floating button, ...).
     Other,
+}
+
+/// A listed control and the element that names its row (see [`ScreenCues::named_by`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedBy {
+    /// The control's index in the screen.
+    pub index: u32,
+    /// The index of the element whose label names its row.
+    pub by: u32,
 }
 
 /// A listed control that a tap would be refused for (see [`ScreenCues::covered`]).
@@ -317,9 +343,13 @@ impl std::fmt::Debug for RawInput {
 }
 
 impl CompactScreen {
-    /// The element with this index, if present.
+    /// The element with this index, if present. A compacted screen numbers its elements 1, 2, 3
+    /// in order, so the element stands where its number says; any other screen is searched.
     pub fn get(&self, index: u32) -> Option<&Element> {
-        self.elements.iter().find(|e| e.index == index)
+        let at = usize::try_from(index).ok().and_then(|i| i.checked_sub(1));
+        at.and_then(|i| self.elements.get(i))
+            .filter(|e| e.index == index)
+            .or_else(|| self.elements.iter().find(|e| e.index == index))
     }
 
     /// The first element with this fingerprint, if present.

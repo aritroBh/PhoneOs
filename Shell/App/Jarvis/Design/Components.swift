@@ -338,6 +338,50 @@ struct Chip: View {
     }
 }
 
+/// A list with nothing in it yet: what will be here, and how it gets there.
+struct EmptyCard: View {
+    var title: String
+    var text: String
+    var identifier: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+            Text(text).font(Theme.body).foregroundStyle(Theme.textSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(Theme.gutter)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// "Add a phrase", "Add a step": a quiet button under a list in a form, as wide as the form, so
+/// that it is easy to hit.
+struct AddRowButton: View {
+    var title: String
+    var identifier: String
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label {
+                Text(title)
+            } icon: {
+                Image.decorative(.plus, size: Theme.iconCompact)
+            }
+            .font(Theme.meta.weight(.semibold))
+            .foregroundStyle(Theme.textSoft)
+            .frame(maxWidth: .infinity, minHeight: Theme.minTarget, alignment: .leading)
+            .contentShape([.interaction, .accessibility], Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 /// A section label above a card ("Learned flows", "Always ask before"). No icon.
 struct SectionLabel: View {
     var text: String

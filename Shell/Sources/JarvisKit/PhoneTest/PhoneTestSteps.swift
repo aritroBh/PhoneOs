@@ -376,7 +376,11 @@ extension PhoneTest {
         let began = now()
         do {
             let look = try await runner.look()
-            keep(PhoneTestReading("deep_seen", look.level ?? 0), PhoneTestReading("deep_ms", look.milliseconds))
+            keep(
+                PhoneTestReading("deep_seen", look.level ?? 0), PhoneTestReading("deep_ms", look.milliseconds),
+                PhoneTestReading("deep_requests", look.requests ?? 1)
+            )
+            if let levels = look.levels { keep(PhoneTestReading("deep_request_levels", levels)) }
         } catch let problem as PhoneTestProblem where [.refused, .failed, .tookTooLong].contains(problem) {
             keep(PhoneTestReading("deep_seen", 0), PhoneTestReading("deep_ms", seconds(since: began) * 1_000))
         }
@@ -672,6 +676,9 @@ extension PhoneTest {
         let load = try await load(threads: threads)
         keep(PhoneTestReading("works_with", load.kind), PhoneTestReading("battery_before", ports.screen.battery ?? .nan),
              PhoneTestReading("charging", ports.screen.isCharging))
+        // Beside the work, as a task's beat and time limits are.
+        ports.waits.start()
+        defer { ports.waits.stop() }
         let began = now()
         let part = max(1, times.work.wholeMilliseconds / 10)
         var speeds: [Double] = [], heats: [Double] = [], reads: [Double] = [], pages: [Double] = []
@@ -700,7 +707,11 @@ extension PhoneTest {
                 speeds.append(busy > 0 ? units / busy : 0)
                 heats.append(Double(heat.rawValue))
                 (units, busy) = (0, 0)
-                keep(PhoneTestReading("speed", speeds), PhoneTestReading("heat", heats))
+                let late = ports.waits.latest()
+                keep(
+                    PhoneTestReading("speed", speeds), PhoneTestReading("heat", heats),
+                    PhoneTestReading("sleep_1s_late_ms", late.short ?? .nan), PhoneTestReading("sleep_10s_late_ms", late.long ?? .nan)
+                )
                 if !pages.isEmpty {
                     pageReads.append((pages.reduce(0, +) / Double(pages.count)).rounded())
                     pages = []

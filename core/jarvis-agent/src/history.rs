@@ -60,8 +60,15 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", clean(text, QUOTE_CHARS))
 }
 
-/// `[3] "Wi-Fi"` using the (sanitised) screen the action was chosen on.
+/// `[3] "Wi-Fi"` using the (sanitised) screen the action was chosen on, with the name of its row
+/// when another control there reads the same (`[5] "Mark as completed" for "Pay rent"`).
 fn element_ref(index: u32, screen: &CompactScreen) -> String {
+    let row = screen.cues.row_name_of(index).and_then(|i| screen.get(i));
+    let row = row.map_or_else(String::new, |r| format!(" for {}", quoted(&r.label)));
+    format!("{}{row}", element_words(index, screen))
+}
+
+fn element_words(index: u32, screen: &CompactScreen) -> String {
     match screen.get(index) {
         Some(e) if !e.label.trim().is_empty() => format!("[{index}] {}", quoted(&e.label)),
         Some(e) => format!("[{index}] {}", e.role.as_str()),

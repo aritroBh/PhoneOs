@@ -110,15 +110,15 @@ public final class RemoteAuditLog: Sendable {
             onDisk = []
             s.issue = nil
         case .unreadable(let reason):
-            s.issue = "The audit log could not be read (\(reason)); new entries are kept until it can be."
+            s.issue = "The list of what devices did could not be read (\(reason)); new entries are kept until it can be."
             return false
         case .damaged(let reason, let setAside):
             guard let setAside else {
-                s.issue = "The audit log is damaged (\(reason)) and could not be set aside; it is not changed."
+                s.issue = "The list of what devices did is damaged (\(reason)) and could not be set aside; it is not changed."
                 return false
             }
             onDisk = []
-            s.issue = "The audit log was damaged (\(reason)) and was kept as \(setAside.lastPathComponent); nothing was deleted."
+            s.issue = "The list of what devices did was damaged (\(reason)) and was kept as \(setAside.lastPathComponent); nothing was deleted."
         }
         let collected = s.records
         s.unread = false

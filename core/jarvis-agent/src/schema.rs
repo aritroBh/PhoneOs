@@ -312,7 +312,7 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
             Need::Optional,
             &["result", "message", "text", "answer", "reason"],
         )],
-        example: r#"{"action":"done","summary":"<what was done>"}"#,
+        example: r#"{"action":"done","summary":"<what was done, or the answer>"}"#,
     },
     ActionSpec {
         name: "fail",

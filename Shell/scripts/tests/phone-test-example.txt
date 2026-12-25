@@ -95,6 +95,8 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    deep levels: 90
    deep seen: 90
    deep: 260 ms
+   deep requests: 3
+   deep request levels: 56
    sees after: yes
 
 12. Typing a sentence: measured, 1.12 s
@@ -201,6 +203,8 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    charging: no
    speed: 180, 180, 180, 180, 180, 180, 180, 180, 180, 180
    heat: 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+   sleep 1s late: 4 ms
+   sleep 10s late: 21 ms
    runner step: 150 ms
    serious after: none
    highest 60: 30
@@ -255,7 +259,7 @@ Over the whole test
 {"seconds":30,"state":"done","step":"runner_start","values":{"afresh":true,"jarvis_open_s":1.5,"opened_by":"runner","ran_before":false,"runner_ready_s":4.5,"waited_s":30}}
 {"seconds":1.8,"state":"done","step":"runner_link","values":{"answers":10,"ask_max_ms":40,"ask_ms":40,"captured":false,"connect_ms":40,"lock":"unlocked","question_up":false,"runner_limit_over_s":60,"runner_limit_percent":80}}
 {"seconds":5.58,"state":"done","step":"taps","values":{"landed":9,"moving_ms":[180,180],"moving_sent":2,"off":0,"off_max":0,"sent":9,"took_max_ms":180,"took_ms":180}}
-{"seconds":8.04,"state":"done","step":"odd_screens","values":{"alerts_answered":0,"alerts_shown":3,"deep_levels":90,"deep_ms":260,"deep_seen":90,"sees_after":true}}
+{"seconds":8.04,"state":"done","step":"odd_screens","values":{"alerts_answered":0,"alerts_shown":3,"deep_levels":90,"deep_ms":260,"deep_request_levels":56,"deep_requests":3,"deep_seen":90,"sees_after":true}}
 {"seconds":1.12,"state":"done","step":"typing","values":{"characters":40,"extra":[0,0,0,0,0],"missing":[0,0,0,0,0],"took_ms":[180,180,180,180,180]}}
 {"seconds":6.62,"state":"done","step":"settings","values":{"characters":305,"cut":false,"depth":2,"elements":46,"emptied":true,"extra":0,"missing":0,"open_ms":180,"read_ms":[420,420,420,420,420],"runner_busy_ms":150,"search_field":true,"type_ms":180}}
 {"seconds":11.6,"state":"done","step":"home","values":{"activity":"seen","characters":205,"cut":false,"depth":2,"elements":30,"home_came":4,"home_pressed":4,"open_ms":180,"read_ms":[260,260,260,260,260],"runner_busy_ms":150,"seen_after_ms":820,"updates":6,"updates_seen":6}}
@@ -267,7 +271,7 @@ Over the whole test
 {"seconds":13.72,"state":"done","step":"speed_behind","values":{"busy_1":1,"busy_2":2,"busy_4":4,"limit_mb":3400,"limit_over_s":60,"limit_percent":80,"rate_1":90,"rate_2":180,"rate_4":234,"works_with":"fixed_load"}}
 {"seconds":28.7,"state":"done","step":"apple_behind","values":{"again_in_front":"answered","answered":7,"asked_at_most":15,"charging":false,"max_ms":700,"ms":700,"stopped_by":"rate_limited"}}
 {"seconds":2,"state":"done","step":"sound_again","values":{"back_after_s":2,"plays_again":true}}
-{"seconds":634.96,"state":"done","step":"work","values":{"battery_after":0.82,"battery_before":0.82,"charging":false,"heat":[0,0,0,0,0,0,0,0,0,0],"highest_60":30,"missed_touches":0,"read_ms":[260,260,260,260,260,260,260,260],"runner_step_ms":150,"serious_after_s":"none","speed":[180,180,180,180,180,180,180,180,180,180],"still_unlocked":true,"works_with":"fixed_load"}}
+{"seconds":634.96,"state":"done","step":"work","values":{"battery_after":0.82,"battery_before":0.82,"charging":false,"heat":[0,0,0,0,0,0,0,0,0,0],"highest_60":30,"missed_touches":0,"read_ms":[260,260,260,260,260,260,260,260],"runner_step_ms":150,"serious_after_s":"none","sleep_10s_late_ms":21,"sleep_1s_late_ms":4,"speed":[180,180,180,180,180,180,180,180,180,180],"still_unlocked":true,"works_with":"fixed_load"}}
 {"seconds":265.74,"state":"done","step":"limit_two","values":{"began_after_s":58.1,"charging":false,"highest_60":72,"share":0.6,"sound":true,"survived":true,"threads":2}}
 {"seconds":207.4,"state":"done","step":"limit_new","values":{"began_after_s":0,"charging":false,"highest_60":72,"share":1,"sound":true,"survived":true,"threads":1}}
 {"ending":{"afterSeconds":47.69,"byPulse":"processor","bySystem":"processor","freeMB":3300,"processor60":46.8},"seconds":47.69,"state":"ended","step":"limit_one","values":{"began_after_s":0,"charging":false,"share":1,"sound":true,"threads":1}}

@@ -243,6 +243,22 @@ fn a_row_beside_a_text_is_still_a_row() {
     assert_eq!(beside(Role::Cell), Harmless);
 }
 
+/// A long row that begins with "OK" answers the warning above it, also when the O is a zero.
+/// A row that begins with other words is a text to read.
+#[test]
+fn a_row_that_begins_with_ok_answers_the_warning() {
+    let row = |first: &str| {
+        let words = format!("{first}, I know that all of my pictures are gone after this");
+        tap_on(vec![
+            cell(1, &words),
+            label(2, "Delete all photos? This cannot be undone."),
+        ])
+    };
+    assert_eq!(row("OK"), Delete);
+    assert_eq!(row("0K"), Delete);
+    assert_eq!(row("Fine"), Harmless);
+}
+
 /// "Get" beside a price buys, whether it is drawn as a button, a tab or a text.
 #[test]
 fn a_get_beside_a_price_buys() {

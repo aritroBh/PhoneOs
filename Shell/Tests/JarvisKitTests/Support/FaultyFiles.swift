@@ -57,6 +57,8 @@ final class FaultyFiles: FileLayer {
     /// Runs before a call is carried out, outside every lock of this layer (two savers that
     /// must meet at one step).
     let before = Mutex<(@Sendable (Call) -> Void)?>(nil)
+    /// Runs when a file was read, before the reader has its bytes, in the same way.
+    let afterRead = Mutex<(@Sendable () -> Void)?>(nil)
 
     /// Whether the machine under the tests has to write its own disk. What a power cut would
     /// lose is worked out here either way; a test that saves thousands of times goes without.
@@ -143,7 +145,9 @@ final class FaultyFiles: FileLayer {
 
     func read(_ url: URL) throws -> Data {
         _ = try enter(.read(url.lastPathComponent), url.lastPathComponent)
-        return try disk.read(url)
+        let bytes = try disk.read(url)
+        afterRead.withLock { $0 }?()
+        return bytes
     }
 
     func exists(_ url: URL) -> Bool { disk.exists(url) }
