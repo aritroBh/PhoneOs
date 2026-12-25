@@ -25,7 +25,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 | TOOL-19 | medium | A Shortcut whose name has only short words, such as "TV on" or "Get up", is not offered when the owner asks for it by exactly that name | fixed in `eac17890` |
 | TOOL-20 | medium | Deleting a meeting that others are invited to cancels it for all of them, and neither the question nor the result says so | fixed in `b134270f` |
 | TOOL-21 | low | A song or album with a name longer than 60 characters cannot be chosen among several: the name the tool itself shows is answered with "Nothing in the music library is called ..." | fixed in `b134270f` |
-| TOOL-22 | low | A Shortcut's answer that is already there when the time is up can be thrown away by the timer of the wait, and its test fails now and then on a busy computer | reported (found by the random runs of the whole test suite) |
+| TOOL-22 | low | A Shortcut's answer that is already there when the time is up can be thrown away by the timer of the wait, and its test fails now and then on a busy computer | fixed in `76faacdd` (found by the random runs of the whole test suite) |
 
 ## TOOL-1. A Shortcut that ran is reported as "did not run", so it can be run a second time (paid or sent twice)
 

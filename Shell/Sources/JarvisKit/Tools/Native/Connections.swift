@@ -81,6 +81,13 @@ public struct ConnectionSettings: Codable, Sendable, Equatable {
         }
     }
 
+    /// Why `shortcut` could not be saved as it is; `nil` when it could.
+    public func problem(with shortcut: ListedShortcut) -> ListedShortcut.Problem? {
+        var tried = self
+        do throws(ListedShortcut.Problem) { try tried.save(shortcut) } catch { return error }
+        return nil
+    }
+
     public mutating func removeShortcut(id: UUID) {
         shortcuts.removeAll { $0.id == id }
     }

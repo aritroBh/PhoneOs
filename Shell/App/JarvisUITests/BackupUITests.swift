@@ -75,9 +75,10 @@ final class BackupUITests: QATestCase {
         type("1234567890", into: "backup.passphrase", in: app)
         require(element("backup.hint", in: app), "what is wrong with it", in: app)
         XCTAssertFalse(make.isEnabled)
-        type(ExampleBackup.passphrase, into: "backup.passphrase", in: app)
+        // Return leads to the second field, which can lie under the keyboard.
+        type(ExampleBackup.passphrase + "\n", into: "backup.passphrase", in: app)
         XCTAssertFalse(make.isEnabled)
-        type(ExampleBackup.passphrase, into: "backup.again", in: app)
+        app.secureTextFields["backup.again"].firstMatch.typeText(ExampleBackup.passphrase)
         XCTAssertTrue(make.isEnabled)
         tap("backup.make", in: app)
         let ready = element("backup.ready", in: app)

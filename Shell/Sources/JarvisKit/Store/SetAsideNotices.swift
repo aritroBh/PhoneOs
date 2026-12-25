@@ -119,7 +119,7 @@ public struct SetAsideNotices: Sendable {
             (what, then) = ("Remote control's log", "A new log was started.")
         case paths.alarms.lastPathComponent:
             (what, then) = ("The list of the alarms and timers that Jarvis has set",
-                            "Those that are set still ring, but Jarvis no longer knows what they are called.")
+                            "Those that are set still ring, but Jarvis no longer knows what they are called. You can cancel them in Connections.")
         default:
             return nil
         }

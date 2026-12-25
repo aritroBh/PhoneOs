@@ -19,7 +19,7 @@ Type it on **Ask**, or tap the microphone, speak, check the words, tap **Start**
 
 It works better when you name the app and the person, put exact words in quotation marks, and ask for one thing. For several things in a row make a workflow.
 
-Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). Others can say it too, so a task started that way asks before it types anything.
+Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. Others can say it too, so a task started that way asks before it types anything.
 
 ## While it works
 
@@ -65,7 +65,7 @@ Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. P
 
 ## What is kept
 
-On this iPhone only: your rules, skills, workflows, learned tasks, and the last 200 tasks with how they ended (Activity). Touch one there to read its answer again and, for the last 50, what Jarvis did step by step. Those steps name the buttons and fields it used; what was typed or answered is there only as a length. Pictures of the screen are never stored. Control > **Backup** makes one file of it; make one before the 7 days of the signature are over.
+On this iPhone only: your rules, skills, workflows, learned tasks, and the last 200 tasks with how they ended (Activity). Touch one there to read its answer again and, for the last 50, what Jarvis did step by step. Those steps name the buttons and fields it used; what was typed or answered is there only as a length. Pictures of the screen are never stored. Control > **Backup** makes one file of it (the past tasks only when you switch them on, and without their steps); make one before the 7 days of the signature are over.
 
 ## When something goes wrong
 

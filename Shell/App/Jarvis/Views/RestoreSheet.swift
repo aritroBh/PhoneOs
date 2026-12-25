@@ -25,7 +25,7 @@ struct RestoreSheet: View {
                     .font(Theme.body)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                PassphraseField(label: "Passphrase", text: $passphrase, identifier: "restore.passphrase", submit: unlock)
+                PassphraseField(label: "Passphrase", text: $passphrase, identifier: "restore.passphrase", returnKey: .go, submit: unlock)
                 if restore.isUnlocking { BusyLine(text: "Opening it") }
             case .preview(let preview):
                 RestorePreview(preview: preview, choice: $restore.choice)

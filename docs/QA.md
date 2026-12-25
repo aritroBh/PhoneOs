@@ -20,7 +20,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: more tests no longer depend on the machine's speed (`2a1ed0f`, `29ee870`, `e6acc46`, `1e2f464`) |
 | N5c | The Swift check was red by chance since `89ebfce`: one test compared JSON whose keys come in random order; the other showed a real bug, a prompt could overtake the step before it and the Live view named the wrong control | pass on Linux: fixed (`e2dc5ea`, `0f1cdf7`), `shell` green on `664c958` |
 | N9 | Code that only a Mac compiles is checked within minutes of a push. Twice in one day it did not compile and the answer came with the whole build, 40 to 60 minutes later | pass: `app-types` type-checks the app, the runner and the UI tests on an Intel Mac in 5 to 6 minutes. Its first run (51698458230) found the one real fault of that commit (N10) and nothing else |
-| N10 | JarvisKit compiles with the compilers of both Xcodes (Swift 6.3.3 and 6.4.3), plain and optimised | running: a check of its own since `6a8e1cd`. On `2ea91b6` it found that `KeepAlive.swift` did not compile with Xcode 26 (between 00:30 and 01:08 on 25 December); fixed in `496b1a6`, green run pending |
+| N10 | JarvisKit compiles with the compilers of both Xcodes (Swift 6.3.3 and 6.4.3), plain and optimised | pass on `d6d122c` (`shell` run 51702248328), a check of its own since `6a8e1cd`. On `2ea91b6` it found that `KeepAlive.swift` did not compile with Xcode 26 (between 00:30 and 01:08 on 25 December; fixed in `496b1a6`) |
 | N7 | The core check gives an answer: 19 of 31 runs were cut off by their own time limit (FFI-1) | pass: 4 to 7 minutes instead of 20 (`664c958`, `77993a9`) |
 | N8 | A Mac takes our jobs within minutes. Found on 24 December: 15 outdated Linux runs held the account's places while no Apple-silicon Mac started; and GitHub itself is short of those Macs | running: outdated runs are cancelled and iOS 27 is one job (`77993a9`); that job waited 31 minutes for its Mac, and most Mac runs are still replaced by a newer push before they start |
 | N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | open; both tests passed in the next two runs |
@@ -38,19 +38,19 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `driver-app.md` | 15 | 2 | 15 | 0 | 0 | 0 |
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
-| `first-hour.md` | 12 | 0 | 9 | 0 | 3 | 0 |
+| `first-hour.md` | 12 | 0 | 11 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
-| `ios27-tests.md` | 15 | 1 | 13 | 1 | 1 | 0 |
+| `ios27-tests.md` | 15 | 1 | 14 | 1 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 16 | 0 | 14 | 4 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 21 | 0 | 1 | 0 |
 | `observe.md` | 22 | 3 | 18 | 0 | 4 | 0 |
-| `phone-model.md` | 7 | 0 | 0 | 0 | 7 | 0 |
+| `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 2 | 0 | 6 | 0 |
-| `product-gaps.md` | 23 | 3 | 2 | 0 | 21 | 3 |
+| `product-gaps.md` | 23 | 3 | 3 | 0 | 20 | 3 |
 | `real-iphone.md` | 20 | 7 | 8 | 0 | 12 | 4 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
-| `restart.md` | 12 | 0 | 7 | 0 | 5 | 0 |
+| `restart.md` | 12 | 0 | 11 | 0 | 1 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
 | `session.md` | 29 | 8 | 26 | 0 | 3 | 0 |
 | `skills-workflows.md` | 24 | 4 | 21 | 0 | 3 | 1 |
@@ -58,7 +58,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 419 | 53 | 322 | 2 | 95 | 12 |
+| **all** | 419 | 53 | 337 | 2 | 80 | 12 |
 
 ### High findings still open
 
@@ -173,7 +173,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | V1 | Both voice UI tests | pass (`fbff943`, `ec56065`; and on iOS 27, `77993a9`) |
 | V2 | Listening while another app is in front: only when switched on, stops when switched off, locked or interrupted | landed, Mac pending: off by default (`65522ed`, `e00ae43`; Linux, `c08dbbb`) |
-| V3 | "Hey Jarvis" recognised, and not recognised in ordinary speech, measured on recordings | running: engine built (`50cff45`) and in the app (`e00ae43`), measured with synthetic voices only; its final miss and false-alarm figures are not written down yet |
+| V3 | "Hey Jarvis" recognised, and not recognised in ordinary speech, measured on recordings | pass on synthetic voices (`9575fbb`; 572 phrases per case, `core/jarvis-wake/measure/README.md`): missed 1 % close by, 3 % across the room with noise, 8 % at worst; opens by mistake about once in 10 hours of speech. The owner's voice, the iPhone's microphone and the battery: phone |
 | V4 | Eight hours of listening: battery, still alive | phone |
 
 ## Screens
