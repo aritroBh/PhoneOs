@@ -367,6 +367,140 @@ fn app_rules_set_the_level_with_longest_prefix() {
     assert_eq!(evaluate(&p, &tap(1), &s, None), Decision::Allow);
 }
 
+/// The owner typed `com.apple.maps` and later denied the app under its real id: both rules
+/// fit it equally well, and the first one used to count. The stricter one does, in any order.
+#[test]
+fn two_rules_for_one_app_take_the_stricter() {
+    use TrustLevel::{Denied, Guarded, StepByStep, Trusted};
+    let from_strict = [Denied, StepByStep, Guarded, Trusted];
+    for (i, strict) in from_strict.iter().enumerate() {
+        for loose in &from_strict[i..] {
+            for (first, second) in [(strict, loose), (loose, strict)] {
+                let p = Policy {
+                    app_rules: vec![
+                        AppRule::new("com.apple.maps", *first),
+                        AppRule::new("com.apple.Maps.*", *second),
+                    ],
+                    ..Policy::default()
+                };
+                for app in ["com.apple.Maps", "com.apple.maps", "COM.APPLE.MAPS"] {
+                    assert_eq!(app_level(&p, app), *strict, "{first:?} then {second:?}");
+                    assert_eq!(check_app(&p, app).is_denied(), *strict == Denied);
+                }
+            }
+        }
+    }
+
+    // Denied counts everywhere the id is asked about: acting there, opening it, a link to it.
+    let p = Policy {
+        app_rules: vec![
+            AppRule::new("com.apple.maps", Trusted),
+            AppRule::new("com.apple.Maps", Denied),
+        ],
+        ..Policy::default()
+    };
+    let there = screen("com.apple.Maps", "Maps", vec![button(1, "Directions")]);
+    let home = screen("com.apple.springboard", "Home", vec![]);
+    let open = Action::OpenApp {
+        app: "com.apple.Maps".to_owned(),
+    };
+    let link = Action::OpenUrl {
+        url: "maps://?q=coffee".to_owned(),
+    };
+    for (action, on) in [(&tap(1), &there), (&open, &home), (&link, &home)] {
+        assert!(
+            matches!(evaluate(&p, action, on, None), Decision::Deny(_)),
+            "{action:?}"
+        );
+    }
+}
+
+/// Numbers from a seed (xorshift), so a failure can be repeated.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % n as u64).unwrap()
+    }
+
+    fn pick<'a, T: ?Sized>(&mut self, from: &[&'a T]) -> &'a T {
+        from[self.below(from.len())]
+    }
+
+    /// `id` in random capitals.
+    fn spelled(&mut self, id: &str) -> String {
+        id.chars()
+            .map(|c| match self.below(3) {
+                0 => c.to_ascii_uppercase(),
+                _ => c,
+            })
+            .collect()
+    }
+}
+
+/// Whether a rule for `rule` (small letters, no `*`) is about `app`: that very id, or one that
+/// goes on after it at a dot.
+fn is_about(rule: &str, app: &str) -> bool {
+    app == rule || app.starts_with(&format!("{rule}."))
+}
+
+/// Whatever other rules stand beside it, in whatever order and capitals: an app whose longest
+/// rules hold a `Denied` one is denied.
+#[test]
+fn a_denied_app_stays_denied_among_any_other_rules() {
+    use TrustLevel::{Denied, Guarded, StepByStep, Trusted};
+    const IDS: &[&str] = &[
+        "com",
+        "com.example",
+        "com.examples",
+        "com.example.shop",
+        "com.example.shop.lite",
+        "com.example.shop.lite.beta",
+        "com.example.shopping",
+    ];
+    let mut denied = 0;
+    for seed in 1..=20_000_u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let rules: Vec<(&str, TrustLevel)> = (0..=rng.below(6))
+            .map(|_| {
+                let level = *rng.pick(&[&Denied, &StepByStep, &Guarded, &Trusted]);
+                (rng.pick(IDS), level)
+            })
+            .collect();
+        let policy = Policy {
+            mode: *rng.pick(&[&PolicyMode::Guarded, &PolicyMode::StepByStep]),
+            app_rules: rules
+                .iter()
+                .map(|(id, level)| {
+                    let end = rng.pick(&["", "", ".", "*", ".*"]);
+                    AppRule::new(format!("{}{end}", rng.spelled(id)), *level)
+                })
+                .collect(),
+            ..Policy::default()
+        };
+        let app = rng.pick(IDS);
+        let longest = rules
+            .iter()
+            .filter(|(id, _)| is_about(id, app))
+            .map(|(id, _)| id.len())
+            .max();
+        if rules
+            .iter()
+            .any(|(id, level)| *level == Denied && is_about(id, app) && Some(id.len()) == longest)
+        {
+            denied += 1;
+            let app = rng.spelled(app);
+            let context = format!("seed {seed}: {app} under {:?}", policy.app_rules);
+            assert!(check_app(&policy, &app).is_denied(), "{context}");
+            assert_eq!(app_level(&policy, &app), Denied, "{context}");
+        }
+    }
+    assert!(denied > 3_000, "only {denied} cases with a denied app");
+}
+
 #[test]
 fn denied_app_rule_behaves_like_the_deny_list() {
     let by_rule = Policy {

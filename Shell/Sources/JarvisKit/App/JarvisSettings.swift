@@ -433,7 +433,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         } catch {
             runnerKind = .textRunner
         }
-        appTrust = try Self.strict(c, .appTrust, d.appTrust)
+        appTrust = AppTrust.merged(try Self.strict(c, .appTrust, d.appTrust))
         awayAcknowledged = (try? c.decodeIfPresent(Bool.self, forKey: .awayAcknowledged)) ?? d.awayAcknowledged
         awayProximity = (try? c.decodeIfPresent(Bool.self, forKey: .awayProximity)) ?? d.awayProximity
         remoteControlEnabled = try Self.strict(c, .remoteControlEnabled, d.remoteControlEnabled)
@@ -506,36 +506,20 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
                 // The name the owner sees: the core refuses a denied app's home-screen icon,
                 // app-switcher card or `open_app` by it.
                 let name = trust.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                return AppRule(bundleIdPrefix: trust.bundleIdPrefix.trimmingCharacters(in: .whitespaces),
+                return AppRule(bundleIdPrefix: BackupSettings.typed(trust.bundleIdPrefix),
                                level: trust.level.core,
                                name: name.isEmpty ? nil : name)
             }
             + suggestedRules()
     }
 
-    /// The catalog's proposal for `app` that applies under these settings, `nil` when none
-    /// does. An entry of `appTrust` for this very id is the owner's word and ends it. A wider
-    /// one (`com`, `com.bank`) ends it only when it is stricter: the owner did not say of this
-    /// app that it may be opened, and a restored file must not unlock a password manager by
-    /// naming everything around it.
-    func suggestion(for app: KnownApp) -> TrustLevelOption? {
-        guard let level = app.suggestedTrust else { return nil }
-        let id = app.bundleId.lowercased()
-        var covering: (length: Int, level: TrustLevelOption)?
-        for trust in appTrust {
-            let prefix = BackupSettings.id(trust.bundleIdPrefix).lowercased()
-            if prefix == id { return nil }
-            if id.hasPrefix(prefix + "."), prefix.count > (covering?.length ?? 0) { covering = (prefix.count, trust.level) }
-        }
-        return level.freedom <= (covering?.level ?? .guarded).freedom ? level : nil
-    }
-
-    /// The proposals as rules for the core. Only a denied one carries the app's name (the core
-    /// then also refuses a home-screen icon so labelled); a name on the others would make
-    /// their icons known ones, which launch unasked.
+    /// The catalog's proposals (`AppLevels.suggestion`) as rules for the core. Only a denied one
+    /// carries the app's name (the core then also refuses a home-screen icon so labelled); a
+    /// name on the others would make their icons known ones, which launch unasked.
     private func suggestedRules() -> [AppRule] {
-        KnownApps.all.compactMap { app in
-            guard let level = suggestion(for: app) else { return nil }
+        let levels = AppLevels(appTrust)
+        return KnownApps.all.compactMap { app in
+            guard let level = levels.suggestion(for: app) else { return nil }
             return AppRule(bundleIdPrefix: app.bundleId, level: level.core, name: level == .denied ? app.name : nil)
         }
     }
@@ -549,14 +533,6 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     public mutating func setAsksBefore(_ category: RiskCategoryOption, _ asks: Bool) {
         relaxedCategories.removeAll { $0 == category }
         if !asks { relaxedCategories.append(category) }
-    }
-
-    /// The trust level set for `bundleId` (longest matching prefix), `nil` when none.
-    public func trust(for bundleId: String) -> TrustLevelOption? {
-        appTrust
-            .filter { bundleId == $0.bundleIdPrefix || bundleId.hasPrefix($0.bundleIdPrefix + ".") }
-            .max { $0.bundleIdPrefix.count < $1.bundleIdPrefix.count }?
-            .level
     }
 }
 

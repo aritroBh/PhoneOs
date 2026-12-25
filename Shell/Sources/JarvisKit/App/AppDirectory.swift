@@ -15,9 +15,14 @@ public struct AppDirectory: Sendable, Equatable {
 
     public init(settings: JarvisSettings, knownApps: [AppInfo], tools: [ToolSpec], coreDeniedApps: [String]) {
         apps = AppAccessCatalog.make(settings: settings, knownApps: knownApps, tools: tools, coreDeniedApps: coreDeniedApps)
-        names = Dictionary(apps.map { ($0.bundleId, $0.name) }, uniquingKeysWith: { first, _ in first })
+        names = Dictionary(apps.map { (AppTrust.key($0.bundleId), $0.name) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// The app's name, its bundle id when it is not known.
-    public func name(of bundleId: String) -> String { names[bundleId] ?? KnownApps.name(of: bundleId) ?? bundleId }
+    public func name(of bundleId: String) -> String {
+        names[AppTrust.key(bundleId)] ?? KnownApps.name(of: bundleId) ?? bundleId
+    }
+
+    /// Whether the app has a row in Apps, in whatever capitals the owner typed its id.
+    public func lists(_ bundleId: String) -> Bool { names[AppTrust.key(bundleId)] != nil }
 }
