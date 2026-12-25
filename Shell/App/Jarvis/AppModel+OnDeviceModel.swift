@@ -13,6 +13,8 @@ struct ModelScreenState: Equatable {
     var problem: String?
     /// Something about a model that has no row any more.
     var notice: String?
+    /// This installation's memory, when it is too little for one of the models.
+    var memoryNote: String?
     var isImporting = false
     var apple = AppleModelAvailability.notSupported
     /// The model tasks run on, as the owner chose it.
@@ -157,6 +159,7 @@ extension AppModel {
         screen.recommended = library.recommended
         screen.problem = library.problem ?? phoneModels.engineProblem
         screen.notice = library.notice
+        screen.memoryNote = library.memoryNote
         screen.isImporting = library.isImporting
         screen.chosenName = phoneModels.name(for: settings)
         screen.refusal = phoneModels.refusal(for: settings)
@@ -179,8 +182,8 @@ extension AppModel {
         return phoneModels.refusal(for: settings)
     }
 
-    /// What the page of a finished task offers when Apple's model left it unfinished.
-    func modelOffer(after summary: String) -> ModelOffer? { phoneModels.offer(after: summary, with: settings) }
+    /// What the result of a run offers when its model was the trouble.
+    func modelOffer(after run: LiveRun) -> ModelOffer? { phoneModels.offer(after: run, with: settings) }
 
     var modelIsOnThisPhone: Bool { !launch.playground && settings.modelBackend != .openAICompatible }
 
@@ -223,7 +226,7 @@ extension AppModel {
     func chooseModelServer() { settings.modelBackend = .openAICompatible }
 
     /// Whether tasks run on the installed model `id`.
-    func isChosenModel(_ id: String) -> Bool { settings.modelBackend == .onDevice && settings.onDeviceModel == id }
+    func isChosenModel(_ id: String) -> Bool { settings.modelFile == id }
 
     // MARK: - Getting and deleting
 

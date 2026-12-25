@@ -25,7 +25,7 @@ struct RunView: View {
                     if let at = model.startsAt { StartsSoon(at: at) }
                     OwnerWait(live: live)
                     if let result = live.result {
-                        ResultCard(result: result, canChangeWords: live.canChangeWords)
+                        ResultCard(result: result, canChangeWords: live.canChangeWords, offer: model.modelOffer(after: live))
                     }
                     NextRequests(takesMore: true)
                     AnswersBefore()
@@ -299,6 +299,8 @@ private struct ResultCard: View {
     @EnvironmentObject private var model: AppModel
     var result: RunResult
     var canChangeWords: Bool
+    /// Another model to go on with.
+    var offer: ModelOffer?
 
     private var status: TaskRecord.Status { TaskRecord.Status(result.outcome.status) }
 
@@ -323,17 +325,19 @@ private struct ResultCard: View {
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityIdentifier("run.stepsAndTime")
             }
-            if let offer = model.modelOffer(after: result.outcome.summary) {
+            if let offer {
                 Text(offer.text)
                     .font(Theme.body)
                     .foregroundStyle(Theme.textSoft)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("run.offer.text")
-                Button(offer.button) { model.setupPage = .model }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .strayTapGuard()
-                    .accessibilityHint("Opens the models on this iPhone.")
-                    .accessibilityIdentifier("run.offer")
+                if let button = offer.button {
+                    Button(button) { model.setupPage = .model }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .strayTapGuard()
+                        .accessibilityHint("Opens the models on this iPhone.")
+                        .accessibilityIdentifier("run.offer")
+                }
             }
             if canChangeWords {
                 Button("Change the words") { model.changeWords() }

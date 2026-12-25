@@ -312,6 +312,9 @@ public struct MemorySnapshot: Sendable, Equatable {
     public var log: [LogEntry]
     public var flows: [LearnedFlow]
     public var approvedApps: [String]
+    /// Hosts of the sites and names of the tools the owner allowed once (`OnceAllowed`).
+    public var approvedSites: [String]
+    public var approvedTools: [String]
 
     public static let empty = MemorySnapshot(log: [], flows: [], approvedApps: [])
 
@@ -360,12 +363,17 @@ public struct MemorySnapshot: Sendable, Equatable {
                 retired: f["retired"] as? Bool ?? false
             )
         }
-        approvedApps = list(root["approved_apps"]).compactMap { $0 as? String }
+        func texts(_ value: Any?) -> [String] { list(value).compactMap { $0 as? String } }
+        approvedApps = texts(root["approved_apps"])
+        approvedSites = texts(root["approved_sites"])
+        approvedTools = texts(root["approved_tools"])
     }
 
-    public init(log: [LogEntry], flows: [LearnedFlow], approvedApps: [String]) {
+    public init(log: [LogEntry], flows: [LearnedFlow], approvedApps: [String], approvedSites: [String] = [], approvedTools: [String] = []) {
         self.log = log
         self.flows = flows
         self.approvedApps = approvedApps
+        self.approvedSites = approvedSites
+        self.approvedTools = approvedTools
     }
 }

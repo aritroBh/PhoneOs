@@ -195,7 +195,9 @@ public enum RunnerKind: String, Codable, CaseIterable, Sendable {
 
 /// One app's trust level, as the owner set it.
 public struct AppTrust: Codable, Sendable, Equatable, Identifiable {
-    /// Bundle id or prefix (matched at `.` boundaries by the core).
+    /// Bundle id, or what several begin with (matched at `.` boundaries by the core): one or two
+    /// parts (`com.example`) or anything with a `*` at its end stand for all apps whose ids begin
+    /// so. A whole id is one app's, and its level lets Jarvis do no more in any other.
     public var bundleIdPrefix: String
     /// Display name.
     public var name: String
@@ -536,7 +538,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// carries the app's name (the core then also refuses a home-screen icon so labelled); a
     /// name on the others would make their icons known ones, which launch unasked.
     private func suggestedRules() -> [AppRule] {
-        let levels = AppLevels(appTrust)
+        let levels = self.levels
         return KnownApps.all.compactMap { app in
             guard let level = levels.suggestion(for: app) else { return nil }
             return AppRule(bundleIdPrefix: app.bundleId, level: level.core, name: level == .denied ? app.name : nil)
