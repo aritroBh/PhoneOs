@@ -108,7 +108,7 @@ What lies in JarvisKit has a test that failed before its fix. App code compiles 
 
 **Scenario.** The last page of the first run, "Start the task": "Open Settings, go to General, then About, and tell me the iOS version."
 
-**What happens.** Jarvis finds it, and nothing more happens on the screen: Settings stays in front. A notification may not be allowed yet. After "When does my flight leave?" Jarvis comes back with the answer, after its own first task it does not.
+**What happens.** Jarvis finds it, and nothing more happens on the screen: Settings stays in front. Only a notification says "Jarvis is done.", and only if the owner allowed notifications a moment before. After "When does my flight leave?" Jarvis comes back with the answer, after its own first task it does not.
 
 **Trace.** `wish` went by the first word that says what is wanted, and "open" asks for an app.
 
