@@ -754,3 +754,34 @@ fn last_8_a_step_that_was_never_done_stays_on_offer() {
         }
     }
 }
+
+/// LAST-9: "three times" is as often as "3 times".
+#[test]
+fn last_9_a_light_blinks_as_often_as_was_asked() {
+    let done = r#"{"action":"done","summary":"Blinked"}"#;
+    for (often, times) in [
+        ("3 times", 3),
+        ("three times", 3),
+        ("four times", 4),
+        ("five times", 5),
+    ] {
+        let mut script = vec![tap("Power"); times * 2];
+        script.push(done.into());
+        let lamp = Lamp {
+            on: false,
+            open: true,
+            answers: Vec::new(),
+            commands: 0,
+        };
+        let task = format!("Blink the lamp {often}");
+        let (r, w) = Rig::new(lamp, &script).run(config(), &task);
+        let taps = r.log.iter().filter(|l| l.contains("act Tap")).count();
+        assert_eq!(
+            (taps, w.on),
+            (times * 2, false),
+            "{often}: {}",
+            r.transcript()
+        );
+        assert_eq!(r.outcome.status, OutcomeStatus::Success, "{often}");
+    }
+}
