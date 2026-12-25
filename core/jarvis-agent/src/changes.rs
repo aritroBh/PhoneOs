@@ -90,7 +90,7 @@ pub(crate) fn title(screen: &CompactScreen) -> Option<&str> {
 }
 
 /// `Settings > Wi-Fi`.
-fn place(screen: &CompactScreen) -> String {
+pub(crate) fn place(screen: &CompactScreen) -> String {
     let app = screen
         .app_name
         .as_deref()
@@ -102,6 +102,51 @@ fn place(screen: &CompactScreen) -> String {
         }
         _ => clean(app, QUOTE_CHARS),
     }
+}
+
+/// Most differences [`describe_return`] names.
+const MAX_RETURN_ITEMS: usize = 2;
+
+/// What is different on a screen the task was on before (`last`: as the model read it then),
+/// for the line of the step that led back to it. The effect of a button often shows there and
+/// not on the screen it is on: "Trash" closes the mail and the mail is gone from the list.
+/// Rows that went first, then what reads differently, then what is new. Empty when nothing is
+/// different, or when too much is (another part of the list, a page that was loaded again).
+pub(crate) fn describe_return(last: &CompactScreen, after: &CompactScreen) -> String {
+    let there = |s: &CompactScreen| -> HashSet<u64> { listed(s).map(|e| e.fingerprint).collect() };
+    let (was, is) = (there(last), there(after));
+    let gone: Vec<&Element> = listed(last)
+        .filter(|e| !is.contains(&e.fingerprint))
+        .collect();
+    let mut new: Vec<&Element> = listed(after)
+        .filter(|e| !was.contains(&e.fingerprint))
+        .collect();
+    if gone.len() + new.len() > MANY_CHANGES {
+        return String::new();
+    }
+    // The same row with other words ("Wi-Fi, HomeNet" that is now "Wi-Fi, Off") keeps its
+    // first part.
+    let head = |e: &Element| e.label.split(',').next().unwrap_or("").trim().to_owned();
+    let (mut items, mut reworded) = (Vec::new(), Vec::new());
+    for g in gone {
+        let same = new
+            .iter()
+            .position(|n| n.role == g.role && !head(g).is_empty() && head(n) == head(g));
+        match same {
+            Some(i) => {
+                let n = new.remove(i);
+                reworded.push(format!("{} -> {}", name(g), quoted(&n.label)));
+            }
+            None => items.push(format!("gone {}", name(g))),
+        }
+    }
+    items.append(&mut reworded);
+    items.extend(new.iter().map(|n| format!("new {}", name(n))));
+    items.truncate(MAX_RETURN_ITEMS);
+    if items.is_empty() {
+        return String::new();
+    }
+    cap(format!("; since last time there: {}", items.join("; ")))
 }
 
 /// Element-level changes from `before` to `after`, in screen order.
@@ -193,6 +238,28 @@ fn cap(s: String) -> String {
     t
 }
 
+/// What a typing changed besides its field: the Send button that came, the rows a search left.
+/// A model that is only told what its field holds searches again. What the keyboard covers has
+/// not gone, so nothing counts as gone while it is up.
+fn besides_the_field(before: &CompactScreen, after: &CompactScreen, field: u64) -> String {
+    let there = |s: &CompactScreen| -> HashSet<u64> { listed(s).map(|e| e.fingerprint).collect() };
+    let (was, is) = (there(before), there(after));
+    let missing = |e: &&Element, other: &HashSet<u64>| {
+        e.fingerprint != field && !other.contains(&e.fingerprint)
+    };
+    let new: Vec<&Element> = listed(after).filter(|e| missing(e, &was)).collect();
+    let gone = if after.keyboard_visible {
+        0
+    } else {
+        listed(before).filter(|e| missing(e, &is)).count()
+    };
+    match new.as_slice() {
+        [] if gone == 0 => String::new(),
+        [one] if gone == 0 => format!("; new {}", name(one)),
+        _ => format!("; the list changed: {} new, {gone} gone", new.len()),
+    }
+}
+
 /// What visibly changed between `before` (the prompt-safe screen the action was chosen on)
 /// and `after` (the prompt-safe screen now), for the history line of `action`.
 pub(crate) fn describe_change(
@@ -217,10 +284,11 @@ pub(crate) fn describe_change(
             .and_then(|t| after.find_by_fingerprint(t.fingerprint))
             .filter(|f| !f.secure);
         if let (Some(f), false) = (field, title_changed) {
-            return cap(match f.value.as_deref().filter(|v| !v.is_empty()) {
+            let now = match f.value.as_deref().filter(|v| !v.is_empty()) {
                 Some(v) => format!("field now {}", quoted(v)),
                 None => "field now empty".to_owned(),
-            });
+            };
+            return cap(now + &besides_the_field(before, after, f.fingerprint));
         }
     }
     let (items, churn) = element_changes(before, after);
@@ -339,10 +407,11 @@ mod reference {
                 .and_then(|t| after.find_by_fingerprint(t.fingerprint))
                 .filter(|f| !f.secure);
             if let (Some(f), false) = (field, title_changed) {
-                return cap(match f.value.as_deref().filter(|v| !v.is_empty()) {
+                let now = match f.value.as_deref().filter(|v| !v.is_empty()) {
                     Some(v) => format!("field now {}", quoted(v)),
                     None => "field now empty".to_owned(),
-                });
+                };
+                return cap(now + &besides_the_field(before, after, f.fingerprint));
             }
         }
         let (items, churn) = element_changes(before, after);
@@ -522,6 +591,43 @@ mod tests {
         assert_eq!(out, "screen unchanged");
     }
 
+    /// A typing says what else it changed: the button that came, the rows a search left. Rows
+    /// the keyboard covers are not told as gone.
+    #[test]
+    fn typing_tells_what_changed_besides_the_field() {
+        let field = |v: Option<&str>| el(9, Role::SearchField, "Search", v, 700.0, 9);
+        let row = |i: u32| {
+            let y = 100.0 + 50.0 * f64::from(i);
+            el(i, Role::Cell, &format!("Mail {i}"), None, y, u64::from(i))
+        };
+        let shown = |rows: &[u32], more: Vec<Element>, v: Option<&str>, keyboard: bool| {
+            let all = rows.iter().map(|i| row(*i)).chain(more);
+            let mut s = screen("com.apple.mobilemail", all.chain([field(v)]).collect());
+            s.keyboard_visible = keyboard;
+            s
+        };
+        let typed = Action::Type {
+            element: Some(9),
+            text: "3".into(),
+            submit: true,
+        };
+        let before = shown(&[1, 2, 3], vec![], None, false);
+        let tell = |after: &CompactScreen| describe_change(&typed, &before, after);
+        assert_eq!(
+            tell(&shown(&[3], vec![], Some("3"), false)),
+            "field now \"3\"; the list changed: 0 new, 2 gone"
+        );
+        assert_eq!(
+            tell(&shown(&[1], vec![], Some("3"), true)),
+            "field now \"3\""
+        );
+        let send = el(4, Role::Button, "Send", None, 720.0, 44);
+        assert_eq!(
+            tell(&shown(&[1], vec![send], Some("3"), true)),
+            "field now \"3\"; new Button \"Send\""
+        );
+    }
+
     #[test]
     fn long_and_hostile_text_is_capped_and_cleaned() {
         let long = "x".repeat(500);
@@ -546,5 +652,41 @@ mod tests {
         assert!(out.chars().count() <= MAX_CHANGE_CHARS, "{out}");
         assert!(!out.contains("<<<END_SCREEN_DATA>>>"), "{out}");
         assert!(out.ends_with("+1 more"), "{out}");
+    }
+
+    /// Back on a list, the step says what is not as it was: the row that was deleted, the
+    /// setting that reads differently, the event that was added; nothing on a list that is the
+    /// same or was loaded anew.
+    #[test]
+    fn coming_back_tells_what_is_different_there() {
+        let list = |rows: &[&str]| {
+            let row = |(i, label): (usize, &&str)| {
+                let n = u32::try_from(i).unwrap() + 1;
+                let fp = label
+                    .bytes()
+                    .fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
+                el(n, Role::Cell, label, None, 100.0 + 50.0 * f64::from(n), fp)
+            };
+            screen(
+                "com.example.app",
+                rows.iter().enumerate().map(row).collect(),
+            )
+        };
+        let then = list(&["Trail weekly", "Wi-Fi, HomeNet", "Hannah"]);
+        assert_eq!(describe_return(&then, &then), "");
+        assert_eq!(
+            describe_return(&then, &list(&["Wi-Fi, HomeNet", "Hannah"])),
+            "; since last time there: gone Cell \"Trail weekly\""
+        );
+        assert_eq!(
+            describe_return(&then, &list(&["Trail weekly", "Wi-Fi, Off", "Hannah"])),
+            "; since last time there: Cell \"Wi-Fi, HomeNet\" -> \"Wi-Fi, Off\""
+        );
+        assert_eq!(
+            describe_return(&then, &list(&["Trail weekly", "Wi-Fi, Off", "Hannah", "Lunch"])),
+            "; since last time there: Cell \"Wi-Fi, HomeNet\" -> \"Wi-Fi, Off\"; new Cell \"Lunch\""
+        );
+        let other = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+        assert_eq!(describe_return(&then, &list(&other)), "");
     }
 }
