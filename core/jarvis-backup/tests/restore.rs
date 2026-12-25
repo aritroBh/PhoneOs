@@ -168,6 +168,20 @@ fn an_item_that_holds_a_password_or_a_code_is_left_out_and_named() {
         .any(|p| p.kind == PartKind::Workflows));
 }
 
+/// Twelve short words in small letters read like the recovery phrase of a wallet, and a
+/// routine's key is in small letters: what the owner wrote decides.
+#[test]
+fn a_routine_for_a_request_of_twelve_words_goes_into_the_file() {
+    let request = "Open camera, switch video mode, record ten second clip, save album holiday";
+    let mut old = empty_phone();
+    old.memory.flows.upsert(jarvis_memory::Flow {
+        request: request.to_owned(),
+        ..flow(&jarvis_memory::intent_key(request), "com.example.camera")
+    });
+    let collected = collect(&old).unwrap();
+    assert_eq!((collected.routines, collected.left_out), (1, Vec::new()));
+}
+
 /// Every text the owner, a screen or the model can have put a key or a code into.
 #[test]
 fn a_secret_is_found_wherever_a_text_can_be() {

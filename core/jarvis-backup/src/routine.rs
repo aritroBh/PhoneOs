@@ -24,7 +24,9 @@ const MAX_APP_CHARS: usize = jarvis_memory::MAX_BUNDLE_ID_LEN;
 /// longest request as the owner's list shows it.
 const MAX_SHORT_CHARS: usize = 200;
 
-/// Every text of `flow` that came from a screen, the owner or the model.
+/// Every text of `flow` that came from a screen, the owner or the model. Its key only where the
+/// request itself is not kept: in small letters twelve ordinary words read like the recovery
+/// phrase of a wallet.
 fn texts(flow: &Flow) -> impl Iterator<Item = &str> {
     let steps = flow.steps.iter().flat_map(|step| {
         let own = match &step.action {
@@ -38,9 +40,12 @@ fn texts(flow: &Flow) -> impl Iterator<Item = &str> {
         };
         [Some(step.called.as_str()), own].into_iter().flatten()
     });
-    [flow.intent_key.as_str(), flow.request.as_str()]
-        .into_iter()
-        .chain(steps)
+    let request = if flow.request.is_empty() {
+        &flow.intent_key
+    } else {
+        &flow.request
+    };
+    std::iter::once(request.as_str()).chain(steps)
 }
 
 /// Whether something in `flow` looks like a password, a code, a card or account number or a

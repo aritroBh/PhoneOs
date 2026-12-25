@@ -323,3 +323,46 @@ fn a_flow_with_too_much_text_is_left_out_when_the_file_is_read() {
     assert_eq!(back, populated());
     assert_eq!(back.to_json().unwrap().len(), small);
 }
+
+/// A routine that was learned is still there after a restart. Its key is the request in small
+/// letters, and there twelve short words read like the recovery phrase of a wallet.
+#[test]
+fn a_request_of_twelve_words_keeps_its_routine() {
+    let task = "Open camera, switch video mode, record ten second clip, save album holiday";
+    let key = intent_key(task);
+    assert!(jarvis_safety::contains_secret(&key) && !jarvis_safety::contains_secret(task));
+    let mut m = MemoryStore::new();
+    m.flows.upsert(record_tap_flow(task).unwrap());
+    assert!(m.flows.find(task).is_some());
+    let back = MemoryStore::from_json(&m.to_json().unwrap()).unwrap();
+    assert_eq!(back, m);
+    // One from before the request was kept is still judged by its key.
+    let mut old: serde_json::Value = serde_json::from_str(&m.to_json().unwrap()).unwrap();
+    old["flows"]["flows"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("request");
+    let back = MemoryStore::from_json(&old.to_string()).unwrap();
+    assert!(back.flows.is_empty());
+}
+
+/// Reading a memory drops nothing the recorder took: a typed word that the key leaves out
+/// ("please") stands in the request, and of a long request only the start is kept, where the
+/// cut is no part of a word.
+#[test]
+fn what_the_recorder_takes_is_not_dropped_when_it_is_read() {
+    let long = format!("Play the PIN song {}", "PIN ".repeat(80));
+    for (task, typed) in [
+        ("please go ahead and turn on bluetooth", "please"),
+        (long.as_str(), "song"),
+    ] {
+        let mut m = MemoryStore::new();
+        m.flows.upsert(record_text_flow(task, typed).unwrap());
+        assert!(m.flows.find(task).is_some(), "{task}");
+        let back = MemoryStore::from_json(&m.to_json().unwrap()).unwrap();
+        assert_eq!(back.flows, m.flows, "{task}");
+    }
+    // Twelve lines of a word each are one line when they are stored, and that is taken for a
+    // recovery phrase: nothing is learned that would be gone the next time.
+    assert_eq!(record_text_flow(&"trash\n".repeat(12), "zzz"), None);
+}

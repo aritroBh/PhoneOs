@@ -199,13 +199,66 @@ pub fn literal_count(key: &str) -> usize {
         .count()
 }
 
+/// The value whose words stand at `words` in `text`, with what is written onto them: a
+/// question or exclamation mark ("are you home?", "happy birthday!"), brackets and marks
+/// around some of them ("(see you)", "*very* late"). Quotes and sentence punctuation at its
+/// edges are not part of it, nor is a bracket whose partner is outside, nor what joins it to
+/// the word before or after (which end and start at `before` and `after`).
+fn as_written(
+    text: &str,
+    before: Option<usize>,
+    words: std::ops::Range<usize>,
+    after: Option<usize>,
+) -> Option<&str> {
+    let sets_off = |c: char| {
+        matches!(
+            c,
+            '.' | ','
+                | ';'
+                | ':'
+                | '\u{2026}'
+                | '"'
+                | '\''
+                | '\u{2018}'
+                | '\u{2019}'
+                | '\u{201c}'
+                | '\u{201d}'
+                | '\u{201e}'
+                | '\u{ab}'
+                | '\u{bb}'
+        )
+    };
+    let gap = text.get(before.unwrap_or(0)..words.start)?;
+    let front = match gap.rfind(char::is_whitespace) {
+        Some(space) => gap.get(space..)?.trim_start(),
+        None if before.is_none() => gap,
+        None => "",
+    }
+    .trim_start_matches(sets_off);
+    let gap = text.get(words.end..after.unwrap_or(text.len()))?;
+    let back = match gap.find(char::is_whitespace) {
+        Some(space) => gap.get(..space)?,
+        None if after.is_none() => gap,
+        None => "",
+    }
+    .trim_end_matches(sets_off);
+    let mut value = text.get(words.start - front.len()..words.end + back.len())?;
+    for (open, close) in [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')] {
+        let count = |c: char| value.matches(c).count();
+        if count(open) > count(close) {
+            value = value.trim_start_matches(open);
+        } else if count(close) > count(open) {
+            value = value.trim_end_matches(close);
+        }
+    }
+    Some(value.trim())
+}
+
 /// Matches `task_text` against a slotted intent key and returns the slot values.
 ///
 /// Literals must appear in order (filler words may be interspersed). A slot swallows words up
 /// to the next literal, which must occur exactly once after the slot starts; a trailing slot
-/// swallows the rest. Values are the task's own words as written, without outer sentence
-/// punctuation; a question or exclamation mark right behind the value belongs to it ("are
-/// you home?", "happy birthday!").
+/// swallows the rest. Values are the task's own words as written ([`as_written`]).
 /// Returns `None` for non-slotted keys, adjacent or repeated slots, any mismatch, and any
 /// ambiguity.
 pub fn match_slotted(key: &str, task_text: &str) -> Option<Bindings> {
@@ -248,13 +301,10 @@ pub fn match_slotted(key: &str, task_text: &str) -> Option<Bindings> {
                         }
                     }
                 };
-                let last = ws.get(last_idx)?;
-                let marks = task_text
-                    .get(last.end..)?
-                    .bytes()
-                    .take_while(|b| matches!(b, b'?' | b'!'))
-                    .count();
-                let value = task_text.get(first.start..last.end + marks)?;
+                let before = i.checked_sub(1).and_then(|b| ws.get(b)).map(|w| w.end);
+                let after = ws.get(last_idx + 1).map(|w| w.start);
+                let words = first.start..ws.get(last_idx)?.end;
+                let value = as_written(task_text, before, words, after)?;
                 if out.insert(*id, value.to_owned()).is_some() {
                     return None;
                 }

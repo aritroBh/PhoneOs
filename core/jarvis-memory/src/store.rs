@@ -372,17 +372,33 @@ fn is_better(new: &Flow, old: &Flow) -> bool {
     }
 }
 
+/// Whether anything is left of `flow` when it is read from the file it is stored in.
+pub(crate) fn is_kept(flow: &Flow, sensitive: &[String]) -> bool {
+    cleaned(flow.clone(), sensitive).is_some()
+}
+
 /// A stored flow without what a flow must not hold. Older versions kept typed codes and
 /// passwords, replies the model had written and labels from screens. A flow whose request is
 /// private is dropped. One that types a text or opens an address that is not in its request
 /// ends before that step. Of a label only the owner's own words stay.
 fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
     let private = |text: &str| is_private(text) || holds_value(text, sensitive);
-    if private(&flow.intent_key) || private(&flow.request) {
+    // Judged by the request, as when it was learned. The key is all in small letters, and
+    // there twelve ordinary words read like the recovery phrase of a wallet: it is asked only
+    // where there is no request (a flow from before it was kept).
+    let request = if flow.request.is_empty() {
+        &flow.intent_key
+    } else {
+        &flow.request
+    };
+    // (Of a long request the start is kept; the ellipsis at its cut is no part of a word.)
+    if private(request.trim_end_matches('\u{2026}')) || holds_value(&flow.intent_key, sensitive) {
         return None;
     }
-    let key = tokens(&flow.intent_key);
-    let in_request = |text: &str| holds(&key, &tokens(&intent_key(text)));
+    // The key leaves out small words ("please"), the request has them.
+    let (key, written) = (tokens(&flow.intent_key), tokens(&flow.request));
+    let in_request =
+        |text: &str| holds(&key, &tokens(&intent_key(text))) || holds(&written, &tokens(text));
     let foreign = |s: &FlowStep| match &s.action {
         FlowAction::Type {
             text: FlowText::Literal { text },
