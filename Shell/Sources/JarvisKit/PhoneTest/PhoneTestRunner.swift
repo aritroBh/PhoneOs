@@ -92,6 +92,9 @@ public final class PhoneTestRunner: Sendable {
         var activityNumber: Int?
         /// The deepest level of the test's own deep page that was read.
         var level: Int?
+        /// The requests the tree came in, when one was not enough, and the levels of each.
+        var requests: Int?
+        var levels: Int?
         /// What the runner says about itself.
         var facts: RunnerFacts?
 
@@ -142,8 +145,32 @@ public final class PhoneTestRunner: Sendable {
         case heldBack(milliseconds: Double)
     }
 
+    /// What Apple's test framework does not have on this iPhone, of the private ways the runner
+    /// uses it. The runner says each once (App/RunnerXCUITest: `XCTestHabits`,
+    /// `XCUITestPhoneRunner`), in a sentence that begins like this.
+    enum Lack: String, Sendable, CaseIterable {
+        /// It may answer an alert.
+        case alertSwitch = "XCTest may answer an alert by itself"
+        /// It waits until nothing moves.
+        case idleSwitch = "XCTest waits for apps to be idle"
+        /// A question about an element is not given up after ten seconds.
+        case answerLimit = "a question about an element can take 30 s"
+        /// A tree is asked for as a whole, and without a time limit.
+        case directTree = "the direct request for a tree is not used"
+
+        var word: PhoneTestWord {
+            switch self {
+            case .alertSwitch: "lacks_alert_switch"
+            case .idleSwitch: "lacks_idle_switch"
+            case .answerLimit: "lacks_answer_limit"
+            case .directTree: "lacks_direct_tree"
+            }
+        }
+    }
+
     /// How the connection did so far.
     struct Contact: Sendable, Equatable {
+        var lacks: Set<Lack> = []
         var losses = 0
         var firstMs: UInt64?
         var lastMs: UInt64?
@@ -229,8 +256,10 @@ public final class PhoneTestRunner: Sendable {
 
     func look() async throws(PhoneTestProblem) -> Look {
         let (seen, milliseconds) = try await timed { try await $0.snapshot(includeScreenshot: false) }
+        let lacks = Lack.allCases.filter { lack in seen.notes.contains { $0.hasPrefix(lack.rawValue) } }
         let number = state.withLock { s in
             s.contact.permissionGone = false
+            s.contact.lacks.formUnion(lacks)
             s.looks += 1
             return s.looks
         }
@@ -444,10 +473,22 @@ public final class PhoneTestRunner: Sendable {
             if let signals = Self.signals(note) { look.signals = signals }
             if note.hasPrefix(Self.bannerNote) { look.banner = true }
             if let facts = RunnerFacts(note: note) { look.facts = facts }
+            if let (requests, levels) = Self.requests(note) { (look.requests, look.levels) = (requests, levels) }
         }
     }
 
-    private static let bannerNote = "a notification banner (SpringBoard's) is up"
+    static let requestsNote = ("the tree came in ", " requests of ", " levels")
+
+    static func requests(_ note: String) -> (requests: Int, levels: Int)? {
+        let (start, middle, end) = requestsNote
+        guard note.hasPrefix(start), note.hasSuffix(end), let between = note.range(of: middle) else { return nil }
+        let from = note.index(note.startIndex, offsetBy: start.count), to = note.index(note.endIndex, offsetBy: -end.count)
+        guard from <= between.lowerBound, between.upperBound <= to, let requests = Int(note[from..<between.lowerBound]),
+              let levels = Int(note[between.upperBound..<to]), (1...9_999).contains(requests), (1...9_999).contains(levels) else { return nil }
+        return (requests, levels)
+    }
+
+    static let bannerNote = "a notification banner (SpringBoard's) is up"
 
     static func namedBy(_ note: String) -> NamedBy? {
         let start = "front app: "
