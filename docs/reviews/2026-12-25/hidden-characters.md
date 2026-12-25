@@ -9,7 +9,7 @@ The gate must not ask less after something was added to a screen. The fuzzing (`
 | HID-3 | medium | One element that says it is a menu item, anywhere beside it, makes a mail's "Forward" the paging button of the edit menu | fixed in `0bc30744` |
 | HID-4 | low | An accent of its own (U+0301) takes words of other languages out of the tables | fixed in `0bc30744` |
 | HID-5 | medium | A favourite in Phone is a button, and a tap on it calls unasked | fixed in `0bc30744` |
-| HID-6 | medium | What lies under the keyboard is read by nobody: "OK" over "Pay Mallory $500" is pressed unasked | fixed in `HASH4` |
+| HID-6 | medium | What lies under the keyboard is read by nobody: "OK" over "Pay Mallory $500" is pressed unasked | fixed in `9cbd5a95` |
 
 ## HID-1. A character nobody sees
 
