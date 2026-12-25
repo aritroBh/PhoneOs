@@ -38,6 +38,7 @@ fn options(template: Template) -> ModelOptions {
 
 fn ask(user: &str) -> Request {
     Request {
+        turns: Vec::new(),
         system: SYSTEM.to_owned(),
         user: user.to_owned(),
         grammar: None,

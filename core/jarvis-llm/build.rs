@@ -36,6 +36,7 @@ fn shim() -> Result<(), String> {
             return Err(format!("{} is missing", header.display()));
         }
     }
+    let apple = std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "apple");
     cc::Build::new()
         .cpp(true)
         .std("c++17")
@@ -45,7 +46,8 @@ fn shim() -> Result<(), String> {
         // As a system folder: its own warnings are not ours.
         .flag("-isystem")
         .flag(source.display().to_string())
-        .warnings_into_errors(true)
+        // Not for the app: the Xcode of whoever installs it may be newer and warn about more.
+        .warnings_into_errors(!apple)
         // The C++ library is linked once, by llama-cpp-sys-2.
         .cpp_link_stdlib(None)
         .compile("jarvis_llm_shim");

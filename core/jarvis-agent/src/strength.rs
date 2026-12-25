@@ -12,7 +12,7 @@ use crate::history::describe;
 use crate::parser::{open_text, OpenText};
 use crate::profile::substitute;
 use crate::rounds::step_key;
-use crate::schema::{action_gbnf_for, Offer};
+use crate::schema::{action_gbnf_for, Numbers, Offer};
 use crate::tools::{check_call, relevant, tells_today, ToolError};
 use jarvis_memory::Profile;
 use jarvis_proto::{
@@ -361,9 +361,9 @@ fn small_words_do_not_rank_a_tool() {
 #[test]
 fn an_empty_screen_offers_no_element() {
     let rules = |elements: u32| {
-        action_gbnf_for(Offer {
-            elements,
-            ..Offer::ANY
+        action_gbnf_for(&Offer {
+            elements: Numbers::up_to(elements),
+            ..Offer::any()
         })
     };
     assert!(!rules(0).contains("element ::="));

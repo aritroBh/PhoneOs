@@ -11,7 +11,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 | TIME-5 | low | A workflow's hour counts the time the phone is locked or Jarvis is suspended, so a workflow whose tasks all succeeded ends as "ran out of time" and its last steps never run | in work (recovery) |
 | TIME-6 | low | After a suspension the owner's time to answer grows by the whole length of the suspension instead of the rest of his ten minutes, so a question can hold Jarvis for hours | in work (recovery) |
 | TIME-7 | low | A notification that stays on the screen (banner style "Persistent") makes Jarvis refuse every touch for minutes and then give up, and neither the model nor the owner is told why | reported |
-| TIME-8 | low | The loaded model is not given back after a task that ends behind another app, because iOS suspends Jarvis long before the five minutes are over | reported |
+| TIME-8 | low | The loaded model is not given back after a task that ends behind another app, because iOS suspends Jarvis long before the five minutes are over | decided otherwise in `35262cd`: it stays, so that the next task starts at once (ARCHITECTURE, *On-device model*, Running) |
 | TIME-9 | medium | A button that reacts late and stays the same is pressed a second time, although Jarvis's own look right before the second press already shows that the first one worked | reported |
 | TIME-10 | medium | A task in an app whose pages each need more than three seconds ends after the fourth step with "Gave up after 4 failed actions in a row.", although every step worked | reported |
 | TIME-11 | low | An "Ask you" question of a workflow counts the time Jarvis was suspended, so after a long call it is gone before the owner can answer | in work (recovery) |

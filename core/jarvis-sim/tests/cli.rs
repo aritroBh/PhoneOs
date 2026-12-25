@@ -132,10 +132,13 @@ fn eval_json_is_machine_readable_and_strict_controls_the_exit_code() {
     assert!(t["system"].as_str().unwrap().starts_with("You are Jarvis."));
     assert_eq!(t["prompts"].as_array().unwrap().len(), 3);
     assert_eq!(t["replies"].as_array().unwrap().len(), 3);
-    assert!(t["prompts"][1]
-        .as_str()
-        .unwrap()
-        .contains("-> ok; now in Settings > Wi-Fi"));
+    // (`-> ok; now in Settings > Wi-Fi` until a later prompt told only what is new: the new
+    // page follows the step now.)
+    let second = t["prompts"][1].as_str().unwrap();
+    assert!(
+        second.starts_with("1. tap \"Wi-Fi, HomeNet\" -> ok\nNew screen"),
+        "{second}"
+    );
     assert!(t["effects"]
         .as_array()
         .unwrap()
