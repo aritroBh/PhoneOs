@@ -542,6 +542,7 @@ Ten fact probes (`TreeFactProbeTests`, CI runs 134 and 135, iPhone 17 Pro Max si
 - **A gap too narrow to be noticed** (U+2006, U+2008..U+200A, U+202F, U+205F, and the letters of which only the width is drawn) makes no word more in a list row, joins the digits of a telephone number and of a price, and stands inside a word as well: the word is read closed up, in every language, and is `Unverified`. Beside a digit it is how times and units are written.
 - **An edit menu's "Forward"** is recognised by the whole menu (its own window, a collection view with nothing but menu items, both paging buttons), no longer by one menu item beside the button.
 - **In Phone and FaceTime** a tap on whatever may be a person is a call, also on a button, a picture or a text. Left out: tabs by their place in the tab bar, keys, navigation words of all the languages, the apps' own words (`CALLS_NOBODY_PHRASES`, English).
+- **"Done" in Safari's sheet for a date field** keeps the date; it asked as a deletion, for the "Reset" beside it. In a sheet that holds a date picker, its toolbar and nothing else with a name, outside any web view, what stands beside a button says nothing about it (`evaluate::sets_a_date`; recorded on iOS 26 and 27). "Reset" itself asks as before.
 
 ### Risk words of other languages
 
