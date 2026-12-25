@@ -266,6 +266,7 @@ fn a_routine_belongs_to_the_skill_it_was_learned_under() {
         tools: vec![],
         args: [("drink".to_owned(), drink.to_owned())].into(),
         from_file: false,
+        not_owners_words: false,
     };
     let request = |i: &str, d: &str| Request::new("open mom's chat").under_skill(&skill(i, d));
     let i = inbox();

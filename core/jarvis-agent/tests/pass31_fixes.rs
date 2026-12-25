@@ -395,6 +395,7 @@ fn m1_a_skill_session_on_an_incomplete_screen_asks() {
         args: std::collections::BTreeMap::new(),
         tools: Vec::new(),
         from_file: false,
+        not_owners_words: false,
     });
     let r = drive(
         deep_with(170, buy_now()),

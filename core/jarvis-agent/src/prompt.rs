@@ -576,6 +576,7 @@ pub(crate) fn of_return_alone(result: &str) -> String {
     [
         "the text was typed, but ",
         "the text is typed in the field, but ",
+        "; the text was typed",
         ". Do not type it again",
         ". Do not type the text again",
     ]
@@ -698,6 +699,9 @@ pub(crate) const RESULT_LOCK_NOT_DONE: &str =
 /// History result: the phone locked after a field was tapped and before anything was typed.
 pub(crate) const RESULT_LOCK_NOT_TYPED: &str =
     "not done: the phone locked before anything was typed; the screen was read again after the unlock";
+/// History result: the phone locked between two pieces of a long text.
+pub(crate) const RESULT_LOCK_TYPED_PART: &str =
+    "failed: the phone locked while the text was typed; the first part of the text is in the field, check what it holds and type only the rest";
 /// History result: the phone locked while the action ran.
 pub(crate) const RESULT_LOCK_UNKNOWN: &str =
     "interrupted: the phone locked while this ran; it may or may not have happened, check the screen";
@@ -714,9 +718,15 @@ pub(crate) const RESULT_LOCK_UNANSWERED: &str =
 /// about (the raw tree's digest differs, or the approved control moved or changed).
 /// `change` says what changed (cleaned screen text, see
 /// `jarvis_safety::ApprovalContext::change_note`, or [`CHANGE_UNSEEN`]).
-pub(crate) fn approval_stale(change: &str) -> String {
+/// `of_return`: it was about the Return after a text was typed.
+pub(crate) fn approval_stale(change: &str, of_return: bool) -> String {
+    let typed = if of_return {
+        ", so Return was not pressed; the text was typed"
+    } else {
+        ""
+    };
     format!(
-        "not done: the screen changed after the owner approved it ({change}); read the screen again and choose again"
+        "not done: the screen changed after the owner approved it ({change}){typed}; read the screen again and choose again"
     )
 }
 

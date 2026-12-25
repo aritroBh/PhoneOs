@@ -368,6 +368,7 @@ fn run_and_resolution_types_round_trip() {
                 tools: vec!["contacts.lookup".into()],
                 args: args(),
                 from_file: true,
+                not_owners_words: true,
             }),
             on_screen: false,
             from_file: true,

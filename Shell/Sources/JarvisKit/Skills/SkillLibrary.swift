@@ -178,6 +178,9 @@ public final class SkillLibrary: Sendable {
         /// The store's list, once asked for (it copies every text out of the core). `mutate`
         /// drops it, whatever became of the change.
         var list: [Skill]?
+        /// There was no file, none was set aside, and nothing was saved since: this library never
+        /// held anything.
+        var isNew = false
     }
 
     private let state: Mutex<State>
@@ -218,7 +221,7 @@ public final class SkillLibrary: Sendable {
         case .loaded(let store):
             return State(store: store, issues: (try? store.loadIssues()) ?? [], writeBlocked: nil)
         case .missing:
-            return State(store: empty(), issues: [], writeBlocked: nil)
+            return State(store: empty(), issues: [], writeBlocked: nil, isNew: !StoredFile.wasSetAside(fileURL, files: files))
         case .unreadable(let reason):
             let why = "cannot read \(fileURL.lastPathComponent): \(reason)"
             return State(store: empty(), issues: ["The skills file could not be read (\(why)). Saving is off so it is not overwritten."],
@@ -284,6 +287,21 @@ public final class SkillLibrary: Sendable {
     }
 
     // MARK: - Changing
+
+    /// Puts the skills Jarvis comes with into a library that never held anything. Only there: the
+    /// owner may remove them for good, and none comes in between skills the owner has made.
+    public func addBuiltInIfNew() {
+        guard state.withLock({ $0.isNew }) else { return }
+        let nowMs = self.nowMs
+        // What cannot be written now is tried again at the next launch.
+        try? mutate { store in
+            for var skill in try builtInSkills() {
+                skill.createdMs = nowMs
+                skill.updatedMs = nowMs
+                _ = try store.upsert(skill: skill)
+            }
+        }
+    }
 
     /// Creates (draft without id: a Written skill with an id made from the name) or updates
     /// a skill and saves the file. Returns the stored skill. Invalid drafts throw
@@ -503,6 +521,7 @@ public final class SkillLibrary: Sendable {
                 if let undone = try? JarvisSkills(json: before) { s.store = undone }
                 throw error
             }
+            s.isNew = false
             return value
         }
     }

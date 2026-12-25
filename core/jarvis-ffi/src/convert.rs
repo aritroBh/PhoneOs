@@ -1905,6 +1905,7 @@ impl From<p::SkillContext> for SkillContext {
             tools,
             args,
             from_file,
+            not_owners_words,
         } = v;
         SkillContext {
             id,
@@ -1915,6 +1916,7 @@ impl From<p::SkillContext> for SkillContext {
             args: args.into_iter().collect(),
             tools,
             from_file,
+            not_owners_words,
         }
     }
 }
@@ -1930,6 +1932,7 @@ impl From<SkillContext> for p::SkillContext {
             args,
             tools,
             from_file,
+            not_owners_words,
         } = v;
         p::SkillContext {
             id,
@@ -1940,6 +1943,7 @@ impl From<SkillContext> for p::SkillContext {
             tools,
             args: args.into_iter().collect(),
             from_file,
+            not_owners_words,
         }
     }
 }

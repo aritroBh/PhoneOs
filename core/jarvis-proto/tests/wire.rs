@@ -719,6 +719,7 @@ fn session_config_skill_is_optional_and_omitted_when_absent() {
                 .into_iter()
                 .collect(),
             from_file: true,
+            not_owners_words: true,
         }),
         ..SessionConfig::default()
     };

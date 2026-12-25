@@ -914,6 +914,7 @@ fn policy_task_and_config_round_trip() {
                 .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .collect(),
             from_file: true,
+            not_owners_words: true,
         }),
     });
 }

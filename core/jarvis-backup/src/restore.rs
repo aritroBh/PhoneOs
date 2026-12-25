@@ -13,7 +13,7 @@
 //!   time or an automation. One that does not can still be named by a workflow or an
 //!   automation that is on the phone already, which would then run it by itself. All of them
 //!   are marked (`from_file`): until the owner has looked at their words, nobody takes those
-//!   for the owner's.
+//!   for the owner's. (Not a skill Jarvis comes with, when it is that one word for word.)
 //! - **Learned routines** are checked and stripped as `routine` describes.
 //! - **Nothing else of the core's memory** is read from a file: not the apps the owner
 //!   allowed, not the profile, not the log.
@@ -203,17 +203,23 @@ impl Backup {
         let store = SkillStore::from_json(json).map_err(|_| BackupError::Malformed {
             what: "skills that are none",
         })?;
+        let own = jarvis_skills::built_in_skills();
         self.skills = store
             .list()
             .iter()
-            .map(|skill| Skill {
-                // Only the app ships skills.
-                kind: match skill.kind {
-                    SkillKind::BuiltIn => SkillKind::Written,
-                    kind => kind,
-                },
-                from_file: true,
-                ..definition_of_skill(skill)
+            .map(|skill| {
+                // Only the app ships skills: what else says so is the file's own claim.
+                let jarvis = skill.kind == SkillKind::BuiltIn;
+                let jarvis = jarvis && own.iter().any(|o| same_skill(o, skill));
+                Skill {
+                    kind: match skill.kind {
+                        SkillKind::BuiltIn if !jarvis => SkillKind::Written,
+                        kind => kind,
+                    },
+                    // Jarvis's own words are known, and never count as the owner's.
+                    from_file: !jarvis,
+                    ..definition_of_skill(skill)
+                }
             })
             .collect();
         Ok(store.damaged_ids().len())

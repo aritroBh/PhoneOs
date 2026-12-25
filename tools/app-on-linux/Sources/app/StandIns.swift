@@ -46,6 +46,15 @@ struct SecureRandomSource: RandomSource {
 
 struct UserNotificationWorkflowNotifier: WorkflowNotifier { func post(_ note: WorkflowNote, workflow: String) async throws {} }
 
+/// No page of iOS to come up: a phone without a passcode.
+typealias SystemOwnerCheck = PhoneWithoutPasscode
+
+struct PlaygroundOwnerCheck: OwnerCheckPort {
+    var refuses: Bool
+    var hasPasscode: Bool { refuses }
+    func isOwner(_ reason: String) async -> Bool { false }
+}
+
 struct UnlockNotifier: OwnerAttention {
     func awaitUnlock(reason: String, waitedMs: UInt64) async {}
     func unlockWaitEnded() async {}
@@ -213,6 +222,7 @@ struct GalleryStates {
     var demoSlow = false
     var ownerRefuses = false
     var demoPictures = false
+    var ownerRefuses = false
 
     init(arguments: [String]) { regularTabs = arguments.contains("-jarvis-regular-tabs") }
 

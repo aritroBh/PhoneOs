@@ -236,6 +236,7 @@ fn a_confined_skill_session_refuses_to_open_another_app() {
         args: HashMap::new(),
         tools: vec![],
         from_file: false,
+        not_owners_words: false,
     });
     let s = JarvisSession::new(config, task(), String::new()).unwrap();
     assert!(matches!(s.step(1, Event::Start), Effect::Observe { .. }));

@@ -409,6 +409,7 @@ impl Skill {
             tools: self.tools.clone(),
             args,
             from_file: self.from_file,
+            not_owners_words: self.kind == SkillKind::BuiltIn,
         })
     }
 

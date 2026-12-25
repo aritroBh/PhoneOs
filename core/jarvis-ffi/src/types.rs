@@ -984,6 +984,10 @@ pub struct SkillContext {
     /// `Skill.fromFile`: the instructions are not the owner's words.
     #[uniffi(default = false)]
     pub from_file: bool,
+    /// The owner has not written the instructions (a built-in skill): no text, link or sign-in
+    /// counts as the owner's wish because it stands in them. Defaults to false.
+    #[uniffi(default)]
+    pub not_owners_words: bool,
 }
 
 /// Where a skill came from.

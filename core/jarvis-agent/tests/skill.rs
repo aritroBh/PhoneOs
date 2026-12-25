@@ -33,6 +33,7 @@ fn settings_skill() -> SkillContext {
         args: BTreeMap::new(),
         tools: Vec::new(),
         from_file: false,
+        not_owners_words: false,
     }
 }
 
@@ -114,6 +115,7 @@ fn skill_prompt_snapshot() {
         args: BTreeMap::new(),
         tools: Vec::new(),
         from_file: false,
+        not_owners_words: false,
     };
     skill.args.insert("contact".into(), "Mom".into());
     skill

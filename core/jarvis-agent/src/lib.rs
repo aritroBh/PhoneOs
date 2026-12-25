@@ -34,6 +34,7 @@ mod owner;
 mod parser;
 mod profile;
 mod prompt;
+mod question;
 mod reply;
 mod rounds;
 mod schema;
