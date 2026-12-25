@@ -15,7 +15,7 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 | LAST-9 | low | "Blink the lamp three times" ends as "Stuck" after two rounds: the words from "two" to "five" are no numbers | fixed in `a063e709` |
 | LAST-10 | medium | Three late answers in a whole task end it, however far apart and however well it goes in between | fixed in `db81e016` |
 | LAST-11 | medium | The runner does not answer the tap on Send, then the phone locks: the model is told "done" for something nobody knows | fixed in `395b0218` |
-| LAST-12 | low | After a lock the question says "the phone did not answer the first try" of a step the phone had answered | fixed in `HASH12` |
+| LAST-12 | low | After a lock the question says "the phone did not answer the first try" of a step the phone had answered | fixed in `5420ac40` |
 
 "`done` right after a step the lock had refused is a success" was found here too, while `da9846f5` fixed it.
 
