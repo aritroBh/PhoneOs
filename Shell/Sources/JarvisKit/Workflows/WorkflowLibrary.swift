@@ -178,25 +178,19 @@ public final class WorkflowLibrary: Sendable {
     }
 
     /// Says that another workflow has the word that starts `workflow` from Shortcuts: `find`
-    /// takes one of them, always the same. The word is the key, or the name of one with a
-    /// schedule, which is what the app tells the owner to put into the automation.
+    /// takes one of them, always the same. The word is the key, or the name.
     private func sameWord(as workflow: Workflow, id: String?) -> String? {
-        guard workflow.enabled else { return nil }
-        switch workflow.trigger {
-        case .external(let key):
-            guard let other = forExternal(key: key).first(where: { $0.id != id }) else { return nil }
+        guard workflow.enabled, workflow.trigger.startsByItself else { return nil }
+        if case .external(let key) = workflow.trigger, let other = forExternal(key: key).first(where: { $0.id != id }) {
             return "\u{201C}\(other.name)\u{201D} uses the word \u{201C}\(key)\u{201D} too, and only one of them starts."
-        case .schedule:
-            let name = workflow.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let other = forExternal(key: name).first(where: { $0.id != id }) {
-                return "\u{201C}\(name)\u{201D} is the word of \u{201C}\(other.name)\u{201D} for Shortcuts. "
-                    + "An automation with this name starts that one."
-            }
-            guard workflows.contains(where: { $0.id != id && $0.enabled && $0.trigger.startsByItself && $0.isCalled(name) }) else { return nil }
-            return "Another workflow is called \u{201C}\(name)\u{201D} too. An automation with this name starts only one of them."
-        case .manual, .phrase:
-            return nil
         }
+        let name = workflow.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let other = forExternal(key: name).first(where: { $0.id != id }) {
+            return "\u{201C}\(name)\u{201D} is the word of \u{201C}\(other.name)\u{201D} for Shortcuts. "
+                + "An automation with this name starts that one."
+        }
+        guard workflows.contains(where: { $0.id != id && $0.enabled && $0.trigger.startsByItself && $0.isCalled(name) }) else { return nil }
+        return "Another workflow is called \u{201C}\(name)\u{201D} too. An automation with this name starts only one of them."
     }
 
     /// Warnings for a form that is not saved yet, for the workflow that saving it would make.

@@ -314,6 +314,20 @@ struct SameWordTests {
         #expect(shown(h.library.warnings(for: first)) == ["“Morning” is the word of “Coffee” for Shortcuts. An automation with this name starts that one."])
         #expect(h.library.find("Morning") == .starts(try #require(h.library.workflows.first { $0.name == "Coffee" })))
     }
+
+    @Test("two with words of their own and one name: an automation that uses the name starts only one")
+    func sameNameOwnWords() throws {
+        let h = AppHarness("same-name-own-words")
+        defer { h.cleanUp() }
+        let first = try h.library.save(external("Lights", "lights-on"))
+        let second = try h.library.save(external("Lights", "lights-off"))
+        #expect(h.library.find("Lights") == .starts(first))
+        for workflow in [first, second] {
+            #expect(shown(h.library.warnings(for: workflow)) == ["Another workflow is called “Lights” too. An automation with this name starts only one of them."])
+        }
+        // A word that is its own name is no quarrel with itself.
+        #expect(h.library.warnings(for: try h.library.save(external("Coffee", "coffee"))).isEmpty)
+    }
 }
 
 // MARK: - ENT-4, ENT-8, ENT-10
