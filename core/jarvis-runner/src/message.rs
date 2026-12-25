@@ -385,6 +385,7 @@ const CMD_KEY: u8 = 5;
 const CMD_LAUNCH: u8 = 6;
 const CMD_OPEN_URL: u8 = 7;
 const CMD_WAIT: u8 = 8;
+const CMD_TOUCH_KEY: u8 = 9;
 
 fn write_expect(w: &mut Writer, expect: Option<&Expect>) -> Result<(), MessageError> {
     w.opt_str(expect.map(|e| e.bundle_id.as_str()))
@@ -438,6 +439,13 @@ fn write_command(w: &mut Writer, command: &RunnerCommand) -> Result<(), MessageE
             w.u8(key_byte(*key));
             write_expect(w, expect.as_ref())
         }
+        RunnerCommand::TouchKey { key, x, y, expect } => {
+            w.u8(CMD_TOUCH_KEY);
+            w.str(key)?;
+            w.f64(*x)?;
+            w.f64(*y)?;
+            write_expect(w, expect.as_ref())
+        }
         RunnerCommand::LaunchApp { bundle_id } => {
             w.u8(CMD_LAUNCH);
             w.str(bundle_id)
@@ -485,6 +493,12 @@ fn read_command(r: &mut Reader<'_>) -> Result<RunnerCommand, MessageError> {
         },
         CMD_KEY => RunnerCommand::PressKey {
             key: read_key(r)?,
+            expect: read_expect(r)?,
+        },
+        CMD_TOUCH_KEY => RunnerCommand::TouchKey {
+            key: r.string()?,
+            x: r.f64()?,
+            y: r.f64()?,
             expect: read_expect(r)?,
         },
         CMD_LAUNCH => RunnerCommand::LaunchApp {

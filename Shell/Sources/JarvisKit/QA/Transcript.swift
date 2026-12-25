@@ -206,6 +206,8 @@ public final class Transcript: Sendable {
         case .launchApp(let id): "launch_app(\(id))"
         case .openUrl(let url): "open_url(\(url))"
         case .wait(let ms): "wait(\(ms) ms)"
+        // Neither which key nor where: one after the other they are the text.
+        case .touchKey: "touch_key"
         }
     }
 

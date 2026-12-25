@@ -15,7 +15,7 @@ struct BannerGateTests {
             .tap(x: 220, y: 406.3), .longPress(x: 1, y: 2, durationMs: 800),
             .swipe(from: p, to: p, durationMs: 300), .typeText(text: "a"),
             .pressKey(key: .return), .pressKey(key: .delete), .pressKey(key: .tab),
-            .pressKey(key: .space), .pressKey(key: .escape),
+            .pressKey(key: .space), .pressKey(key: .escape), .touchKey(key: "q", x: 20, y: 700),
         ]
         let no: [RunnerCommand] = [
             .pressKey(key: .home), .launchApp(bundleId: "com.apple.Preferences"),

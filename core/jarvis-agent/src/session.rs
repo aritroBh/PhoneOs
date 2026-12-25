@@ -151,19 +151,18 @@ use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{address_in, is_address_input, typed_address, SYSTEM_BROWSER};
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
-    copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
-    first_use_request, flow_checked, flow_note_in, fold_char, handoff_control, handoff_note,
-    home_view, in_alert, insert_control, is_invisible, is_launcher, is_spotlight, is_springboard,
-    is_unidentified_app, label_names_denied_app, leaves_out, link_app, names_the_flow,
-    not_owner_note, observed_places, paste_note, plain_app_name, point_is_clear,
-    question_noted_unreadable, quoted_text, redact, redact_screen,
-    return_question_noted_unreadable, sanitize_screen_text, sanitize_screen_text_with_limit,
-    search_names_denied_app, sensitive_note, tool_place, touches_screen, url_destination, verb_of,
-    wait_level, widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
-    Decision, FirstUse, FlowContext, FlowRoom, InputKind, PointError, ScreenPlaces, ScreenSource,
-    ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ,
-    MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT,
-    UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
+    copy_control, evaluate_sheeted, first_use, first_use_question, first_use_request, flow_checked,
+    flow_note_in, fold_char, handoff_control, handoff_note, home_view, in_alert, insert_control,
+    is_invisible, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
+    label_names_denied_app, leaves_out, link_app, names_the_flow, observed_places, paste_note,
+    plain_app_name, point_is_clear, question_beside, quoted_text, redact, redact_screen,
+    return_question_beside, sanitize_screen_text, sanitize_screen_text_with_limit,
+    search_names_denied_app, sensitive_note, tool_place, touches_screen, unreadable_cause,
+    url_destination, verb_of, wait_level, widget_names_denied_app, Beside, Budget, BudgetVerdict,
+    Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, FlowRoom, Foreign, InputKind,
+    PointError, ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL,
+    COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS,
+    SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
 };
 
 use crate::act::{Out, TypedState};
@@ -192,7 +191,7 @@ use crate::schema::{action_gbnf_for, action_json_schema_for, Numbers, Offer, MIN
 use crate::state::{
     ApprovalLook, Came, Chosen, ClearCheck, Exec, FlowAsk, FlowGrant, FocusCheck, FormField,
     InField, Keep, Late, ObservePurpose, Owed, Pending, PlanBasis, Resume, SecretStep, Settle,
-    SignInKey, Source, Stage, State, TypeCheck, Why,
+    SignInKey, Source, Stage, State, Touching, TypeCheck, Why,
 };
 use crate::tools::{check_call, date_note, relevant, signature, MAX_TOOLS, MAX_TOOL_LINE_CHARS};
 use crate::typing::{
@@ -686,7 +685,7 @@ pub struct Session {
     /// again: what is missing is typed key by key (`next_repair_by_keys`).
     loses_text: bool,
     /// The app in front when the owner was asked last, until something is sent to the phone or
-    /// a look after the answer was taken ([`Self::bring_back`]).
+    /// a look shows any app but Jarvis and the Home Screen ([`Self::bring_back`]).
     left_app: Option<String>,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
@@ -1126,12 +1125,9 @@ impl Session {
         }
     }
 
-    /// Whether the model text of `decided` (placeholders kept) is the owner's (R1): no
-    /// sensitive profile value, and the text as typed is the owner's words.
-    fn egress_is_owners(&self, decided: &Action) -> bool {
-        if !self.sensitive_keys(decided).is_empty() {
-            return false;
-        }
+    /// What of `decided` (placeholders kept) is not from the request (R1, P42A-27), as it is
+    /// carried out: its text with the profile's values in it.
+    fn foreign(&self, decided: &Action) -> Foreign {
         let executed = match decided {
             Action::Type {
                 element,
@@ -1143,7 +1139,12 @@ impl Session {
                     text,
                     submit: *submit,
                 },
-                Err(_) => return false,
+                Err(_) => {
+                    return Foreign {
+                        text: true,
+                        ..Foreign::default()
+                    }
+                }
             },
             other => other.clone(),
         };
@@ -1151,12 +1152,19 @@ impl Session {
             Action::CallTool { name, .. } => self.config.tools.iter().find(|t| t.name == *name),
             _ => None,
         };
-        egress_owned_by(
+        Foreign::of(
             &executed,
+            &self.current.screen,
             &self.owner_texts(),
             tool,
             self.read_for(&executed, tool),
         )
+    }
+
+    /// Whether the model text of `decided` (placeholders kept) is the owner's (R1): no
+    /// sensitive profile value, and the text as typed is the owner's words.
+    fn egress_is_owners(&self, decided: &Action) -> bool {
+        self.sensitive_keys(decided).is_empty() && !self.foreign(decided).sends()
     }
 
     /// Whether anything was read in this task that `action` could take somewhere else: for a
@@ -1171,18 +1179,14 @@ impl Session {
     }
 
     /// The notes a question about `decided` carries (R1): which sensitive profile values it
-    /// types (by key), else that its text is not from the request.
-    fn egress_notes(&self, decided: &Action) -> Vec<QuestionRow> {
+    /// types (by key), else which part of it is not from the request (`foreign`).
+    fn egress_notes(&self, decided: &Action, foreign: &Foreign) -> Vec<QuestionRow> {
         let keys = self.sensitive_keys(decided);
         if !keys.is_empty() {
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             return vec![sensitive_note(&keys)];
         }
-        if self.egress_is_owners(decided) {
-            Vec::new()
-        } else {
-            vec![not_owner_note()]
-        }
+        foreign.note().into_iter().collect()
     }
 
     /// The gate's decision on `executed` (profile values substituted) for `decided`
@@ -1532,6 +1536,12 @@ impl Session {
             self.private_end = true;
             return self.finish(now, OutcomeStatus::Blocked, &summary);
         }
+        // The app a question was asked in comes back from Jarvis and the Home Screen alone
+        // (`bring_back`). Any other app here means that the owner went there since, or that it
+        // is back already; from then on it is not brought back for that question.
+        if !is_springboard(&app) && !self.is_agent_app(&app) {
+            self.left_app = None;
+        }
         if let Some(need) = self.sheet {
             return self.on_sheet(now, need, purpose);
         }
@@ -1853,6 +1863,16 @@ impl Session {
         if result.ok && !matches!(pending.action, Action::Wait { .. }) {
             self.lock_refusals = 0;
         }
+        // A key that is not where it was, or could not be touched, types nothing, and none is
+        // touched after it. How far the text came is what the field shows now.
+        let answers = result.ok || result.is_unanswered() || result.is_banner_in_the_way();
+        let mut pending = pending;
+        if let Some(check) = pending.check.as_mut().filter(|_| !answers) {
+            if check.touching != Touching::Nothing {
+                check.touching = Touching::Refused;
+                return self.observe(Owed::AfterCommand, ObservePurpose::Verify(pending));
+            }
+        }
         if result.is_stale() {
             return self.runner_stale(&pending, fresh);
         }
@@ -1876,7 +1896,6 @@ impl Session {
             self.sent_again(&pending);
         }
         if unanswered && !focusing {
-            let mut pending = pending;
             pending.unanswered = true;
             return self.observe(Owed::AfterCommand, ObservePurpose::Verify(pending));
         }
@@ -2888,14 +2907,24 @@ impl Session {
     /// tool they approved) shows Jarvis itself or the Home Screen instead: they answered in
     /// Jarvis. Once, as [`Self::act_approved`] does for an approved touch; it is no step, and
     /// neither the model nor the answer decides about it, so it carries nothing of either. Not
-    /// when the owner is somewhere else, and not after a "no".
+    /// when the owner is or was somewhere else since, not after a "no", and not to an app that
+    /// is outside those the skill is confined to.
     fn bring_back(&mut self) -> Option<Out> {
         let asked = self.left_app.take()?;
         let front = self.current.screen.app_bundle_id.trim();
         let left = (is_springboard(front) && self.here != FlowContext::SystemAlert)
             || self.is_agent_app(front);
-        if !left || check_app(&self.config.policy, &asked).is_denied() || self.app_declined(&asked)
-        {
+        let open = Action::OpenApp { app: asked.clone() };
+        let refused = check_app(&self.config.policy, &asked).is_denied()
+            || check_confinement(
+                self.config.skill.as_ref(),
+                &open,
+                &self.current.screen,
+                None,
+            )
+            .is_denied()
+            || self.app_declined(&asked);
+        if !left || refused {
             return None;
         }
         self.state = State::AwaitingReturn;
@@ -2943,7 +2972,7 @@ impl Session {
         let result = prompt::approval_stale(&change, pending.stage == Stage::Return);
         self.not_tried();
         let step = self.tried_step(pending);
-        if self.evidence.came_late(&step, &self.current.screen) {
+        if self.came_late(&step) {
             // Nothing was sent, and nothing was missed: what changed is most likely what the
             // first time did. No failure, but one of the stale approvals that are allowed.
             self.did_not_work(pending, &result);
@@ -3217,6 +3246,18 @@ impl Session {
         weight(&pending.action, &pending.before, expect_change, tool_risk)
     }
 
+    /// Whether the Home Screen is in front, and not an alert over an app, which is SpringBoard's
+    /// as well.
+    fn at_home(&self) -> bool {
+        is_springboard(&self.current.screen.app_bundle_id) && self.here != FlowContext::SystemAlert
+    }
+
+    /// Whether the screen in front shows what an earlier step like `step` did.
+    fn came_late(&self, step: &Tried) -> bool {
+        self.evidence
+            .came_late(step, &self.current.screen, self.at_home())
+    }
+
     /// How `pending` is recognised when it is tried again (`crate::evidence`).
     fn tried_step(&self, pending: &Pending) -> Tried {
         let risk = pending.asked.unwrap_or_else(|| {
@@ -3237,8 +3278,11 @@ impl Session {
         // Either way it counts towards the failures in a row: a runner that answers every
         // look and no command must end the task.
         self.budget.record_failure();
-        if !changed {
-            let msg = if pending.stage == Stage::Return {
+        let left = self.at_home() && before(pending).app_was_left();
+        if left || !changed {
+            let msg = if left {
+                prompt::RESULT_UNANSWERED_LEFT
+            } else if pending.stage == Stage::Return {
                 prompt::RESULT_RETURN_UNANSWERED
             } else {
                 prompt::RESULT_UNANSWERED
@@ -3410,9 +3454,9 @@ impl Session {
         let (was, action) = (&basis.seen, &basis.action);
         let risk = classify_from(action, &was.screen, None, was.source);
         let step = tried(action, Stage::Whole, risk, &was.screen);
-        if self.evidence.came_late(&step, &self.current.screen) {
+        if self.came_late(&step) {
             // Said once: the note about the late effect would say the same again.
-            self.evidence.seen(&self.current.screen);
+            self.evidence.seen(&self.current.screen, false);
             return self.screen_changed(now, basis, prompt::CAME_LATE);
         }
         match self.plan_holds(&basis) {
@@ -4176,7 +4220,8 @@ impl Session {
             }
             other => other,
         };
-        let mut notes = self.egress_notes(gate);
+        let foreign = self.foreign(gate);
+        let mut notes = self.egress_notes(gate, &foreign);
         // Sixteenth review: Rule P's note (what the clipboard may hold), then Rule T's.
         if insert_control(gate, &self.current.screen, Some(&tree)).is_some() {
             let place = self.target_place_name(gate);
@@ -4225,8 +4270,7 @@ impl Session {
                     text: text.clone(),
                     submit: true,
                 };
-                let why = jarvis_safety::unreadable_cause(&returned, &self.current.screen);
-                return_question_noted_unreadable(
+                return_question_beside(
                     *field,
                     text,
                     screen,
@@ -4234,19 +4278,25 @@ impl Session {
                     source,
                     Some(&tree),
                     &self.typed_here(),
-                    &notes,
-                    why,
+                    &Beside {
+                        notes: &notes,
+                        unreadable: unreadable_cause(&returned, &self.current.screen),
+                        foreign: &foreign,
+                    },
                 )
             }
-            _ => question_noted_unreadable(
+            _ => question_beside(
                 gate,
                 screen,
                 category,
                 source,
                 Some(&tree),
                 &self.typed_here(),
-                &notes,
-                jarvis_safety::unreadable_cause(gate, &self.current.screen),
+                &Beside {
+                    notes: &notes,
+                    unreadable: unreadable_cause(gate, &self.current.screen),
+                    foreign: &foreign,
+                },
             ),
         }
     }
@@ -4364,7 +4414,8 @@ impl Session {
     /// taken (twenty-fourth review, F3: after a decline — the owner's answer is no reason to
     /// look).
     fn decide_with(&mut self, now: u64, vision: bool) -> Out {
-        if let Some(step) = self.evidence.seen(&self.current.screen) {
+        let home = self.at_home();
+        if let Some(step) = self.evidence.seen(&self.current.screen, home) {
             self.notes.push(prompt::came_late_note(&step));
         }
         if let Some(stop) = self.budget_stop(now) {
@@ -5786,7 +5837,7 @@ impl Session {
                         };
                         first_use_request(app, name.as_deref())
                     }
-                    other => first_use_question(&executed, other, tool),
+                    other => first_use_question(&executed, other, tool, &self.foreign(&gate)),
                 };
                 let request = self.stamped(request, &gate, stage, &pending.exec);
                 return Ok(Prepared::FirstUse {
@@ -6491,6 +6542,12 @@ impl Session {
                 None => field.is_some(),
             };
         let field_fp = field.map(|e| e.fingerprint).or(check.field);
+        // The field went while keys were left to touch: nothing shows how far the text came,
+        // only that it is not whole.
+        if matches!(check.touching, Touching::Some | Touching::Refused) && !same_field {
+            self.record_failure(&pending, prompt::RESULT_KEYS_LEFT);
+            return self.decide(now);
+        }
         let (kind, found) = match verdict {
             // No answer came and the field does not say what it holds: nothing more is sent.
             // (That the field has the keyboard is the doing of the tap before the text.)
@@ -6621,6 +6678,7 @@ impl Session {
                         .then(|| next_repair(&check, &reading, placeholder.as_deref()))
                         .flatten()?;
                     check.retyped = check.retyped.saturating_add(u32::from(fix.2.is_none()));
+                    check.touching = Touching::Nothing;
                     Some(fix)
                 });
             if let Some((queue, came, keeps)) = fix {
@@ -6816,6 +6874,8 @@ impl Session {
                     retyped: 0,
                     by_keys: false,
                     turned: 0,
+                    touching: Touching::Nothing,
+                    refused: false,
                     came: None,
                     keeps: None,
                     last: None,
@@ -8012,6 +8072,7 @@ fn before(pending: &Pending) -> Before {
     Before {
         screen: pending.bound.clone(),
         holds: pending.sends.as_ref().map(|(field, _)| *field),
+        goes_home: false,
     }
 }
 
@@ -8023,6 +8084,7 @@ fn before_it_ran(pending: &Pending) -> Before {
     Before {
         screen: pending.before.clone(),
         holds: field.map(|e| e.fingerprint),
+        goes_home: matches!(pending.action, Action::PressHome),
     }
 }
 
@@ -8207,7 +8269,9 @@ fn deletes(n: usize) -> VecDeque<RunnerCommand> {
 /// deleted as usual, what is missing is typed key by key. `None` when the keys cannot do it, the
 /// last ones brought nothing, or more is missing than is typed this way.
 ///
-/// The first key goes alone, to see that it does what it should before dozens follow.
+/// The first key goes alone, to see that it does what it should before others follow. They go in
+/// short rows with a look in between ([`by_keys`]), and the runner touches each only while it
+/// lies where it was seen.
 fn next_repair_by_keys(
     check: &mut TypeCheck,
     reading: &str,
@@ -8227,7 +8291,9 @@ fn next_repair_by_keys(
     )?
     else {
         // (Deleting works as it is; only then the rest is typed.)
-        return next_repair(check, reading, placeholder).filter(|fix| fix.2.is_some());
+        let fix = next_repair(check, reading, placeholder).filter(|fix| fix.2.is_some())?;
+        check.touching = Touching::Nothing;
+        return Some(fix);
     };
     let missing = rest.chars().count();
     let came = (
@@ -8235,8 +8301,12 @@ fn next_repair_by_keys(
         Reverse(0),
     );
     let first = !check.by_keys;
-    let further = first || check.turned > 0 || check.came.is_none_or(|last| came > last);
-    if !further || (first && missing > MAX_BY_KEYS) {
+    let further = first || check.came.is_none_or(|last| came > last);
+    check.refused &= !further;
+    // iOS may have changed the keys just before one was refused.
+    let again = check.touching == Touching::Refused && !check.refused;
+    check.refused |= again;
+    if !(further || check.turned > 0 || again) || (first && missing > MAX_BY_KEYS) {
         return None;
     }
     let next: String = rest.chars().take(if first { 1 } else { missing }).collect();
@@ -8247,10 +8317,16 @@ fn next_repair_by_keys(
     if typed == 0 {
         // Other keys are brought up: the text stands where it stood.
         check.turned = check.turned.saturating_add(1);
+        check.touching = Touching::Some;
         return Some((taps, came, Some(reading.to_owned())));
     }
     check.turned = 0;
     check.by_keys = true;
+    check.touching = if typed == missing {
+        Touching::Rest
+    } else {
+        Touching::Some
+    };
     let shows = next
         .chars()
         .take(typed)

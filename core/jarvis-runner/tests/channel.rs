@@ -261,6 +261,12 @@ fn every_command() -> Vec<RunnerCommand> {
         },
         RunnerCommand::PressKey {
             key: Key::Home,
+            expect: expect.clone(),
+        },
+        RunnerCommand::TouchKey {
+            key: "\u{e9}".into(),
+            x: 24.5,
+            y: 690.0,
             expect,
         },
         RunnerCommand::LaunchApp {

@@ -112,7 +112,10 @@ fn done_after_an_unanswered_command_goes_by_what_the_screen_shows() {
         said.starts_with("Not confirmed: the phone did not answer the last step"),
         "{said}"
     );
-    assert!(said.contains("the screen is as it was before"), "{said}");
+    assert!(
+        said.contains("nothing since shows that it worked"),
+        "{said}"
+    );
 
     // It is tried again and works: nothing is left to confirm.
     let run = turn_off(

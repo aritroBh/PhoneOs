@@ -18,7 +18,6 @@ use std::time::Instant;
 
 use crate::backend::{Backend, EvalError, Grammar, Token};
 use crate::forced::Forced;
-use crate::gbnf;
 use crate::pace::{millis, Control};
 use crate::prompt::{self, Prompt};
 use crate::sampler::{self, Sampler};
@@ -58,12 +57,7 @@ impl<G: Grammar> Writing<G> {
     fn new<B: Backend<Grammar = G>>(backend: &B, request: &Request) -> Result<Self, LlmError> {
         let (grammar, ahead) = match &request.grammar {
             Some(text) => {
-                let bad = |reason: String| LlmError::BadGrammar { reason };
-                gbnf::check(text).map_err(bad)?;
-                let ahead = Forced::new(text);
-                if ahead.as_ref().is_some_and(Forced::loops) {
-                    return Err(bad("a rule comes back to itself at its start".to_owned()));
-                }
+                let ahead = Forced::of_request(text)?;
                 (Some(backend.grammar(text)?), ahead)
             }
             None => (None, None),
