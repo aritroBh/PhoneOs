@@ -48,6 +48,8 @@ struct PhoneTestTests {
         #expect(readings(record, .taps).numbers("moving_ms")?.count == 2)
         #expect(readings(record, .oddScreens).number("alerts_shown") == 3 && readings(record, .oddScreens).number("alerts_answered") == 0)
         #expect(readings(record, .oddScreens).number("deep_seen") == 90 && readings(record, .oddScreens).flag("sees_after") == true)
+        #expect(readings(record, .oddScreens).number("deep_requests") == 3 && readings(record, .oddScreens).number("deep_request_levels") == 56)
+        #expect(!readings(record, .runnerLink).contains { $0.name.text.hasPrefix("lacks") })
         #expect(readings(record, .runnerLink).number("runner_limit_percent") == 80 && readings(record, .runnerLink).number("runner_limit_over_s") == 60)
         #expect(readings(record, .typing).numbers("missing") == [0, 0, 0, 0, 0])
         #expect(readings(record, .settings).number("missing") == 0)
@@ -406,7 +408,7 @@ struct PhoneTestTests {
     @Test("what goes wrong is measured, not hidden: lost characters, a touch beside its mark, a Live Activity that stands still, a banner nobody may show, alerts the test framework answers, a deep screen it cannot read")
     func badPhone() async throws {
         let phone = TestPhone("bad", traits: PhoneTraits(losesEvery: 10, touchIsOff: 7, activityArrives: false, losesFirstTouch: true, noticesAllowed: false,
-                                                            answersAlerts: true, readsLevels: 62))
+                                                            answersAlerts: true, readsLevels: 62, lacks: [.alertSwitch, .directTree]))
         defer { phone.cleanUp() }
         phone.open().test.start(ticked: [])
         let record = try await phone.untilDone()
@@ -417,6 +419,7 @@ struct PhoneTestTests {
         #expect(readings(record, .oddScreens).number("alerts_shown") == 3 && readings(record, .oddScreens).number("alerts_answered") == 3)
         #expect(readings(record, .oddScreens).number("deep_seen") == 0 && readings(record, .oddScreens).number("deep_levels") == 90)
         #expect(record[.oddScreens]?.state == .done && readings(record, .oddScreens).flag("sees_after") == true)
+        #expect(readings(record, .runnerLink).filter { $0.name.text.hasPrefix("lacks") }.map(\.name.text) == ["lacks_alert_switch", "lacks_direct_tree"])
         #expect(readings(record, .home).word("activity") == "not_seen")
         #expect(record[.banner]?.problem == .notAllowed)
     }
