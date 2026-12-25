@@ -348,6 +348,8 @@ final class AppModel: ObservableObject {
     @ObservationIgnored var askedText: String?
     /// iOS kept Jarvis out of the local network at the last look at a model there.
     @ObservationIgnored var modelNetworkIsRefused = false
+    /// UI tests: which states the checks of `-jarvis-setup states-all` are in.
+    @ObservationIgnored let setupColumn = SetupFixture.Column()
     var unstartedText: String?
     /// The words of a task that did not work out, for Ask's field: the owner wants to change them.
     var wordsToChange: String?
@@ -1011,6 +1013,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// What Jarvis did in the run that ended, for the task's page in Activity.
+    private func keepLog(of task: String) {
+        let lines = run.log(appName: name(ofApp:))
+        Task.detached(priority: .utility) { [coordinator] in coordinator.keepLog(lines, of: task) }
+    }
+
+    /// What Jarvis did in a past task; `nil` when it is not kept (any more).
+    func log(of record: TaskRecord) async -> [RunLog.Line]? {
+        await Task.detached(priority: .userInitiated) { [coordinator] in coordinator.log(of: record.id) }.value
+    }
+
     // MARK: - Approval preview
 
     /// The approval sheet's screenshot (one, memory only, held only while asked).
@@ -1072,6 +1085,7 @@ final class AppModel: ObservableObject {
             showRun(runEvent)
         case .sessionFinished(let session, let outcome):
             if case .notStarted(let why) = outcome { standingProblem = StandingProblem(why) }
+            if case .finished(let task, _) = outcome { keepLog(of: task.id) }
             if let end = outcome.endOfNoRun { showRun(end) }
             let ran: String? = if case .finished = outcome { session.skill?.id } else { nil }
             Task {
@@ -1303,6 +1317,7 @@ final class AppModel: ObservableObject {
     /// What could not be saved when it should have been (a full disk) is tried again, whatever is
     /// on the screen: Jarvis may be ended before the owner comes back.
     private func saveAgain() async {
+        phoneModels.library.saveAgain()
         settingsGate.saveAgain()
         update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
         guard coordinator.ledger.problem != nil else { return }

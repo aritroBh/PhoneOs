@@ -17,7 +17,8 @@ use jarvis_runner::crypto::{check_entropy, ClientHello, KeyKind, Psk, SessionKey
 use jarvis_runner::message::{decode_reply, decode_request, encode_reply, encode_request};
 use jarvis_runner::{
     ClientEvent, LockState, Reply, Request, RunnerClientChannel, RunnerError, RunnerServerChannel,
-    ServerEvent, Snapshot, MAX_CLIENT_FRAME, MAX_SERVER_FRAME,
+    Screenshot, ServerEvent, Snapshot, MAX_CLIENT_FRAME, MAX_NOTES, MAX_SCREENSHOT_BYTES,
+    MAX_SERVER_FRAME,
 };
 
 const KEY: [u8; 32] = [0x5a; 32];
@@ -200,6 +201,49 @@ fn a_reply_too_long_for_a_frame_is_answered_with_a_short_error() {
     };
     assert!(message.len() < 200, "{message}");
     assert!(core.is_open() && core.request(&type_text(3), LATER).is_ok());
+}
+
+/// A screen too large for one frame: what arrives is marked as incomplete, and it is as much
+/// as fits. The tree gives way to a picture, to notes and to a long name, never the other
+/// way round, and nothing is left out for room that is there.
+#[test]
+fn as_much_of_a_large_screen_arrives_as_fits() {
+    let long = || "x".repeat(1_000);
+    let texts = (Role::StaticText, Some(long()));
+    let own_kinds = (Role::Other(long()), None);
+    for (what, (role, label), notes, name) in [
+        ("texts", texts.clone(), 0, 10),
+        ("controls of the app's own kinds", own_kinds, 0, 10),
+        ("many long notes", texts.clone(), MAX_NOTES, 10),
+        ("an endless name", texts, 0, 10_000),
+    ] {
+        let mut sent = screen(Role::Button, Orientation::Portrait);
+        let row = UiNode {
+            role,
+            label,
+            ..UiNode::default()
+        };
+        sent.root.children = vec![row; 2_000];
+        sent.notes = vec![long(); notes];
+        sent.app_name = Some("n".repeat(name));
+        sent.screenshot = Some(Screenshot {
+            mime_type: "image/jpeg".into(),
+            data: vec![7; MAX_SCREENSHOT_BYTES],
+            pixel_width: 1_320,
+            pixel_height: 2_868,
+            scale: Some(3.0),
+        });
+        let bytes = encode_reply(1, &Reply::Snapshot(Box::new(sent.clone()))).unwrap();
+        let (1, Reply::Snapshot(got)) = decode_reply(&bytes).unwrap() else {
+            panic!("{what}: another reply")
+        };
+        assert!(got.tree_cut, "{what}");
+        assert_eq!((&got.notes, &got.app_name), (&sent.notes, &sent.app_name));
+        assert!(got.screenshot == sent.screenshot, "{what}");
+        // The 4 KiB kept free, and less than one more row.
+        let free = MAX_SERVER_FRAME - bytes.len();
+        assert!((DATA_OVERHEAD..6 * 1_024).contains(&free), "{what}: {free}");
+    }
 }
 
 /// Once the channel has failed the runner answers nothing any more, and says why.

@@ -301,6 +301,22 @@ struct KeepAliveTests {
         #expect(h.phone.now.log.filter { $0 == "silence on" }.count == 1)
     }
 
+    /// The first beat after waking starts a new one: nobody waits to see whether the old one moves.
+    @Test("after a suspension the player from before is not trusted")
+    func deafAfterSuspension() async throws {
+        let h = await AwakeHarness()
+        h.awake.set(.run, true)
+        try await h.until(.on)
+        try await h.leave()
+        try await h.run(3)
+        // It went on for a moment after the last look, so it has moved since then.
+        h.phone.set { $0.isActive = false; $0.playerIsDeaf = true; $0.position += 0.5 }
+        h.clock.advance(by: .seconds(30))
+        #expect(h.phone.isPlayingSilence, "it says that it plays")
+        try await h.run(1)
+        #expect(h.phone.now.keepsRunning, "\(h.phone.now.log)")
+    }
+
     @Test("nothing claims the session back once the run has ended during the call")
     func endedDuringTheCall() async throws {
         let h = await AwakeHarness()
@@ -379,6 +395,60 @@ struct KeepAliveTests {
         #expect(h.toldTimes == 1, "one notification, not one for each suspension")
     }
 
+    /// The waiting one is due 60 s after Jarvis left. Jarvis runs again 1.5 s before that, and
+    /// would tell it itself 2 s after waking.
+    @Test("woken right before iOS tells it: the phone sounds once")
+    func bothTell() async throws {
+        let h = await AwakeHarness()
+        h.awake.set(.run, true)
+        try await h.until(.on)
+        try await h.leave()
+        try await h.run(3)
+        h.suspend(for: .milliseconds(55_500))
+        h.awake.beat()
+        try await h.run(1)
+        #expect(h.notices.now.waiting[.interrupted] != nil, "it stays: iOS may suspend Jarvis again before the 2 s are over")
+        h.clock.advance(by: .milliseconds(500))
+        h.notices.timePasses()
+        try await h.run(20)
+        #expect(h.notices.now.alerts == [.interrupted], "\(h.notices.now.log)")
+        #expect(h.notices.now.shown == [.interrupted])
+        #expect(h.notices.now.waiting.isEmpty)
+        // It is this Jarvis's own, and goes with its run.
+        h.awake.set(.run, false)
+        try await h.settle()
+        #expect(h.notices.now.shown.isEmpty)
+    }
+
+    /// The owner opens the App Switcher or taps the notification and goes back at once.
+    @Test("a half opening takes the notification away, and the next suspension is told again", arguments: [false, true])
+    func halfOpened(foundUnderCover: Bool) async throws {
+        let h = await AwakeHarness()
+        h.awake.set(.run, true)
+        try await h.until(.on)
+        try await h.leave()
+        try await h.run(3)
+        h.suspend(for: .seconds(600))
+        h.notices.timePasses()
+        if foundUnderCover {
+            // Jarvis finds the suspension only now, and stays half open for a while.
+            h.awake.setScene(.covered)
+            try await h.run(5)
+        } else {
+            try await h.run(5)
+            #expect(h.notices.now.shown == [.interrupted])
+            h.awake.setScene(.covered)
+        }
+        h.awake.setScene(.background)
+        try await h.settle()
+        #expect(h.notices.now.shown.isEmpty)
+        #expect(h.notices.now.waiting[.interrupted] != nil, "\(h.notices.now.log)")
+        try await h.run(30)
+        h.suspend(for: .seconds(600))
+        h.notices.timePasses()
+        #expect(h.notices.now.shown == [.interrupted])
+    }
+
     @Test("woken by the owner opening Jarvis: nothing to tell")
     func ownerWakes() async throws {
         let h = await AwakeHarness()
@@ -397,22 +467,23 @@ struct KeepAliveTests {
 
     /// iOS ended Jarvis in the middle of a run and showed the notification; then a Shortcut starts
     /// Jarvis in the background before the owner has looked at the phone.
-    @Test("started again in the background, Jarvis leaves what the last one had to say; opened, it goes")
+    @Test("started again in the background, Jarvis leaves what the last one had to say, also after a run of its own; opened, it goes")
     func leftByTheLastOne() async throws {
         let h = await AwakeHarness()
-        await h.notices.post(.interrupted, after: .zero)
+        h.notices.leftBehind(.interrupted)
         h.awake.setScene(.background)
         try await h.settle()
         #expect(h.notices.now.shown == [.interrupted])
         // Its own, waiting for a run of its own, goes with that run.
-        try await h.open()
-        #expect(h.notices.now.shown.isEmpty)
         h.awake.set(.run, true)
-        try await h.leave()
+        try await h.run(5)
         #expect(h.notices.now.waiting[.interrupted] != nil)
         h.awake.set(.run, false)
         try await h.settle()
         #expect(h.notices.now.waiting.isEmpty)
+        #expect(h.notices.now.shown == [.interrupted], "\(h.notices.now.log)")
+        try await h.open()
+        #expect(h.notices.now.shown.isEmpty)
     }
 
     @Test("a suspension when nothing ran is nobody's business")
@@ -455,10 +526,18 @@ struct KeepAliveTests {
         try await eventually("the session given back") { awake.state == .off }
         #expect(!phone.now.isActive)
         let last = beats
-        // A timer that went on would beat within this time.
-        let deadline = ContinuousClock.now + .seconds(2)
-        while ContinuousClock.now < deadline, beats == last { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(beats <= last + 1)
+        // The time in which it would have gone on, measured by another timer with the same beat.
+        // (Before: until its next beat, at most 2 s. One further beat is allowed, so a timer that
+        // never ended passed.)
+        let others = Mutex(0)
+        let clock = StrictTimer("test.clock", every: .seconds(1)) { others.withLock { $0 += 1 } }
+        try await eventually("four beats of the other timer") { others.withLock { $0 } >= 4 }
+        clock.cancel()
+        #expect(beats <= last + 1, "\(beats - last) beats with nothing to do")
+        // And the next run has one again.
+        awake.set(.run, true)
+        try await eventually("two beats") { beats >= last + 3 }
+        awake.set(.run, false)
     }
 }
 

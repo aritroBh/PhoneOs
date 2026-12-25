@@ -54,6 +54,13 @@ struct ExampleDataTests {
         let history = TaskHistoryStore(fileURL: paths.history).load()
         #expect(history.map(\.id) == ExampleData.history(now: now).map(\.id), "newest first, as written")
         #expect(Set(history.map(\.status)) == [.success, .failed, .cancelled, .blocked, .interrupted])
+        // The steps told of a task are as many as its row says.
+        let log = RunLogStore(paths: paths)
+        for (id, lines) in ExampleData.logs {
+            #expect(log.lines(for: id) == lines)
+            let record = try #require(history.first { $0.id == id })
+            #expect(record.stepsText == OwnerText.steps(lines.count { $0.kind == .step }), "\(id)")
+        }
         let run = try #require(history.first { $0.isWorkflow == true })
         #expect(run.sessionIds?.allSatisfy { id in history.contains { $0.id == id && $0.isWorkflowSession } } == true)
     }

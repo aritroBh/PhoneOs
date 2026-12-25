@@ -255,11 +255,16 @@ private struct ActivityRow: View {
     }
 }
 
-/// One past task, to read again: what was asked, how it ended, and all that Jarvis answered.
+/// One past task, to read again: what was asked, how it ended, all that Jarvis answered, and what
+/// it did.
 private struct TaskRecordView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var textSize
     var record: TaskRecord
+    /// What Jarvis did; `nil` when it is not kept.
+    @State private var log: [RunLog.Line]?
+    /// `log` has been looked for.
+    @State private var hasRead = false
 
     var body: some View {
         ScrollView {
@@ -305,11 +310,74 @@ private struct TaskRecordView: View {
                     }
                 }
                 .card()
+                // A workflow's tasks have pages of their own. A task that took no step has none to list.
+                if hasRead, record.isWorkflow != true, log != nil || record.stepsText != nil {
+                    RunLogSection(lines: log ?? [])
+                }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 24)
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: record.id) {
+            log = await model.log(of: record)
+            hasRead = true
+        }
+    }
+}
+
+/// What Jarvis did in a past task: its steps as in the run view, its questions with their answers.
+private struct RunLogSection: View {
+    var lines: [RunLog.Line]
+    /// See `StepTimeline.middle`.
+    @ScaledMetric(relativeTo: .subheadline) private var middle: CGFloat = 5
+
+    private static let kept = "The steps of the last \(RunLogStore.capacity) tasks stay on this phone. "
+        + "What was typed or answered is not kept, only how long it was."
+    private static let notKept = "The steps of this task are not there: Jarvis keeps those of the last \(RunLogStore.capacity) tasks, "
+        + "on the phone that did them."
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.gapSmall) {
+            SectionLabel(text: "What Jarvis did")
+            if !lines.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { number, line in
+                        row(line).accessibilityIdentifier("activity.record.line.\(number)")
+                    }
+                }
+                .padding(.horizontal, Theme.gutter)
+                .padding(.vertical, Theme.gapSmall)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card()
+            }
+            Text(lines.isEmpty ? Self.notKept : Self.kept)
+                .font(Theme.meta)
+                .foregroundStyle(Theme.textTertiary)
+                .padding(.horizontal, 4)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("activity.record.kept")
+        }
+    }
+
+    private func row(_ line: RunLog.Line) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.gap) {
+            Image.decorative(line.failed ? .error : line.kind == .question ? .askOwner : .check, size: Theme.iconStandard)
+                .foregroundStyle(line.failed ? Theme.errorText : line.kind == .question ? Theme.textSecondary : Theme.textPrimary)
+                .frame(minWidth: 20, minHeight: 20)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line.text).font(Theme.body).foregroundStyle(Theme.textSoft)
+                if let note = line.note { Text(note).font(Theme.meta).foregroundStyle(Theme.textSecondary) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(line.text)
+        // The mark in words: a step without a note is done.
+        .accessibilityValue(line.note ?? "Done")
     }
 }

@@ -139,7 +139,7 @@ struct SetupTextsTests {
     @Test("the fixture holds every state of every check in the app's order")
     func fixture() async {
         let ready = await ReadinessList(checks: SetupFixture.checks(SetupFixture.ready)).look()
-        #expect(ready.rows.map(\.id) == [.runner, .room, .model, .installation, .notifications, .background, .voice, .connections, .localNetwork, .away])
+        #expect(ready.rows.map(\.id) == [.runner, .room, .model, .installation, .notifications, .background, .calls, .backup, .voice, .connections, .localNetwork, .away])
         #expect(ready.rows.allSatisfy { $0.state.isReady })
         #expect(SetupFixture.states[.runner]?.count == RunnerAndModelCheckTests.runners.count)
         #expect(SetupFixture.states[.model]?.count == RunnerAndModelCheckTests.models.count)
@@ -151,6 +151,16 @@ struct SetupTextsTests {
         }
         for (id, states) in SetupFixture.states {
             #expect(seen[id] == Set(states.map { "\($0)" }), "not every state of \(id) is shown")
+        }
+        // The one for the UI test goes through the same states in one list.
+        let column = SetupFixture.Column()
+        let all = await ReadinessList(checks: SetupFixture.checks(SetupFixture.allColumns, column: column))
+        for n in 0..<SetupFixture.columns {
+            let name = "\(SetupFixture.columnPrefix)\(n)"
+            #expect(column.name == name)
+            let expected = await ReadinessList(checks: SetupFixture.checks(name)).look().rows
+            #expect(await all.look().rows == expected, "\(name)")
+            column.next()
         }
         let fresh = await ReadinessList(checks: SetupFixture.checks(SetupFixture.fresh)).look()
         #expect(fresh.block(for: .task)?.missing.map(\.id) == [.runner, .model])
@@ -170,7 +180,7 @@ struct SetupTextsTests {
     func settings() throws {
         var settings = JarvisSettings()
         #expect(settings.setupProgress.opensAtLaunch && !settings.localNetworkAsked)
-        settings.setupProgress = SetupProgress(phase: .left, step: .tryIt)
+        settings.setupProgress = SetupProgress(phase: .left, step: .tryIt, callsAreBanners: true, lastBackup: 1_798_000_000)
         settings.localNetworkAsked = true
         let kept = try JSONDecoder().decode(JarvisSettings.self, from: JSONEncoder().encode(settings))
         #expect(kept == settings)

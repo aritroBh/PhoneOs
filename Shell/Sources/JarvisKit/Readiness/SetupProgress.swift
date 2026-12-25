@@ -34,24 +34,36 @@ public struct SetupProgress: Codable, Sendable, Equatable {
     public var step: Step
     /// The owner has refused notifications and wants no card about it on Ask.
     public var leavesNotificationsOff: Bool
+    /// The owner says that incoming calls show as a banner.
+    public var callsAreBanners: Bool
+    /// When the owner made a backup last, in whole seconds since 1970.
+    public var lastBackup: Int64?
 
-    public init(phase: Phase = .notStarted, step: Step = .welcome, leavesNotificationsOff: Bool = false) {
+    public init(phase: Phase = .notStarted, step: Step = .welcome, leavesNotificationsOff: Bool = false,
+                callsAreBanners: Bool = false, lastBackup: Int64? = nil) {
         self.phase = phase
         self.step = step
         self.leavesNotificationsOff = leavesNotificationsOff
+        self.callsAreBanners = callsAreBanners
+        self.lastBackup = lastBackup
     }
 
     enum CodingKeys: String, CodingKey {
         case phase, step
         case leavesNotificationsOff = "leaves_notifications_off"
+        case callsAreBanners = "calls_are_banners"
+        case lastBackup = "last_backup"
     }
 
-    /// The last one is newer than the others: without it the place in the first run still counts.
+    /// The last three are newer than the others: without them the place in the first run still
+    /// counts.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         phase = try c.decode(Phase.self, forKey: .phase)
         step = try c.decode(Step.self, forKey: .step)
         leavesNotificationsOff = (try? c.decodeIfPresent(Bool.self, forKey: .leavesNotificationsOff)) ?? false
+        callsAreBanners = (try? c.decodeIfPresent(Bool.self, forKey: .callsAreBanners)) ?? false
+        lastBackup = (try? c.decodeIfPresent(Int64.self, forKey: .lastBackup)) ?? nil
     }
 
     /// Whether the flow comes up by itself when Jarvis starts.

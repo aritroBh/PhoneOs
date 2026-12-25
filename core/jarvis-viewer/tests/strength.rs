@@ -124,6 +124,124 @@ fn one_sign_of_a_secret_field_hides_the_text() {
     }
 }
 
+/// The block with the element list that the model was shown, as the core writes it.
+fn list(lines: &str) -> String {
+    format!("<<<SCREEN_DATA>>>\nApp: Shop (com.example.shop)\n{lines}\n<<<END_SCREEN_DATA>>>")
+}
+
+/// The field that was tapped says where typed text goes only right after that tap and on the
+/// same screen. Later, with no field that has the focus, nobody knows: the text is hidden.
+#[test]
+fn a_tapped_field_counts_only_right_after_the_tap() {
+    use p::Role::{Button, Cell, TextField};
+    let name = || field(TextField, "Name", 200.0);
+    let after = |then: fn(&mut Run)| {
+        let mut run = Run::new("t");
+        run.observe(page(vec![name(), field(Button, "Help", 300.0)]));
+        run.act(tap(100.0, 220.0));
+        then(&mut run);
+        shown(run)
+    };
+    assert_eq!(after(|_| {}).as_deref(), Some("hello there"));
+    assert_eq!(after(|r| r.act(tap(100.0, 320.0))), None, "another tap");
+    let another = |r: &mut Run| r.observe(page(vec![field(TextField, "City", 200.0)]));
+    assert_eq!(after(another), None, "another screen");
+
+    // A secret thing that is no text field, tapped while a plain field still has the focus.
+    let mut run = Run::new("t");
+    let code = field(Cell, "Code", 300.0).secure(true);
+    run.observe(page(vec![name().focused(true), code]));
+    run.act(tap(100.0, 320.0));
+    assert_eq!(shown(run), None, "a secret cell");
+}
+
+/// The step names its field by a number of the list. Text for something that is no text field
+/// is hidden, and so is a text that is not the one the phone was told to type.
+#[test]
+fn text_is_shown_only_for_a_named_text_field_and_as_it_was_typed() {
+    use p::Role::{Cell, TextField};
+    let typed = |action: p::Action| {
+        let mut run = Run::new("t");
+        let name = field(TextField, "Name", 200.0).focused(true);
+        run.observe(page(vec![name, field(Cell, "Wi-Fi", 300.0)]));
+        run.prompt(&list("[1] TextField \"Name\"\n[2] Cell \"Wi-Fi\""));
+        run.act_typed(type_text("hello there"), action);
+        match run.timeline().steps.last().map(|s| s.gesture.clone()) {
+            Some(Gesture::Type(text)) => text,
+            other => panic!("{other:?}"),
+        }
+    };
+    let hello = |element: Option<u32>| typed(type_action(element, "hello there"));
+    assert_eq!(hello(Some(1)).as_deref(), Some("hello there"));
+    assert_eq!(hello(Some(2)), None, "a cell");
+    assert_eq!(typed(type_action(Some(1), "hallo there")), None, "as long");
+    assert_eq!(typed(type_action(Some(1), "hello")), None, "a part");
+}
+
+/// The screen says whether the field that has the focus is a secret one.
+#[test]
+fn a_screen_says_whether_its_focus_is_in_a_secret_field() {
+    use p::Role::{Button, SecureTextField, TextField};
+    let secret = |fields: Vec<N>| {
+        let mut run = Run::new("t");
+        run.observe(page(fields));
+        run.timeline().screens[0].focused_input_secure
+    };
+    let at = |role: p::Role, y: f64, focus: bool| field(role, "Name", y).focused(focus);
+    assert_eq!(secret(vec![at(TextField, 200.0, false)]), None);
+    assert_eq!(secret(vec![at(Button, 200.0, true)]), None);
+    assert_eq!(secret(vec![at(TextField, 200.0, true)]), Some(false));
+    assert_eq!(secret(vec![at(SecureTextField, 200.0, true)]), Some(true));
+    assert_eq!(
+        secret(vec![at(TextField, 200.0, true).secure(true)]),
+        Some(true)
+    );
+    for (first, second) in [(TextField, SecureTextField), (SecureTextField, TextField)] {
+        let both = vec![at(first, 200.0, true), at(second, 300.0, true)];
+        assert_eq!(secret(both), Some(true));
+    }
+}
+
+/// "Open …" names the host an address really goes to, or nothing: an address that hides it is
+/// not shown as another one, and only the kind of any other link is told.
+#[test]
+fn an_address_is_named_by_its_real_host_or_not_at_all() {
+    use jarvis_viewer::privacy::link_of;
+    let long = |n: usize| format!("{}://x", "a".repeat(n));
+    for (url, named) in [
+        (
+            "https://bank.example@evil.example/login",
+            Some("evil.example"),
+        ),
+        ("http://[2001:db8::1]:8080/a", Some("[2001:db8::1]")),
+        // The first letter is a Cyrillic one.
+        ("https://\u{430}pple.example/", None),
+        ("https://ex%61mple.org/", None),
+        ("https://example.org:80a/", None),
+        ("https:///path", None),
+        ("http:example.org", None),
+        ("tel:+491234567", Some("tel:")),
+        (&long(32), Some(&format!("{}:", "a".repeat(32)))),
+        (&long(33), None),
+        ("//example.org", None),
+    ] {
+        assert_eq!(link_of(url).as_deref(), named, "{url}");
+    }
+}
+
+/// Where the owner's stored values go, dots are shown and the words around them stay.
+#[test]
+fn a_stored_value_is_shown_as_dots_among_the_words() {
+    use jarvis_viewer::privacy::typed_text;
+    let shown = |text: &str| typed_text(text, false).unwrap();
+    let dots = "\u{2022}\u{2022}\u{2022}\u{2022}";
+    assert_eq!(
+        shown("Call my wife at {{profile.a}} or {{profile.b}}"),
+        format!("Call my wife at {dots} or {dots}")
+    );
+    assert_eq!(shown("Dear {{profile.name"), format!("Dear {dots}"));
+}
+
 /// A tap outlines what it hit, a password field as one: by its kind or by its flag.
 #[test]
 fn a_tapped_password_field_is_drawn_as_one() {

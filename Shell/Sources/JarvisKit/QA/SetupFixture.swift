@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The setup without a phone: states chosen by name (`-jarvis-setup <name>`, playground mode
 /// only), for the UI tests and the pictures of every screen. The words are the real checks':
@@ -17,6 +18,19 @@ public enum SetupFixture {
     public static let quiet = "quiet"
     /// `states-0`, `states-1`, …: in the nth, every check is in its nth state (`states`).
     public static let columnPrefix = "states-"
+    /// `states-0` at first, and the next one after each touch on the button that the Setup page then
+    /// has: one start of the app shows every state.
+    public static let allColumns = "states-all"
+
+    /// Which of the `states-n` the checks of `states-all` are in.
+    public final class Column: Sendable {
+        private let number = Mutex(0)
+
+        public init() {}
+
+        public var name: String { "\(SetupFixture.columnPrefix)\(number.withLock { $0 })" }
+        public func next() { number.withLock { $0 += 1 } }
+    }
 
     /// 24 December 2026, 12:00 in the calendar's time zone; the installation ends at 18:40.
     private static func date(day: Int, hour: Int, minute: Int = 0) -> Date {
@@ -25,6 +39,10 @@ public enum SetupFixture {
 
     private static func installation(daysBefore: Int) -> ReadinessState {
         Installation.state(end: date(day: 24, hour: 18, minute: 40), now: date(day: 24 - daysBefore, hour: 12), calendar: .current)
+    }
+
+    private static func backup(daysAgo days: Int?) -> ReadinessState {
+        BackupCheck.state(last: days.map { date(day: 24 - $0, hour: 9) }, now: date(day: 24, hour: 12), calendar: .current)
     }
 
     private static let gigabyte: Int64 = 1_000_000_000
@@ -49,6 +67,8 @@ public enum SetupFixture {
         .installation: [6, 2, 1, 0, -1].map(installation) + [Installation.state(end: nil, now: date(day: 1, hour: 0), calendar: .current)],
         .notifications: [NotificationAccess.allowed, .notDetermined, .denied, .unknown].map(NotificationsCheck.state),
         .background: BackgroundReadiness.allCases.map(BackgroundCheck.state),
+        .calls: [true, false].map { CallsCheck.state(areBanners: $0) },
+        .backup: [1, nil, 0, 5, 20].map(backup),
         .voice: VoiceReadiness.allCases.map(VoiceCheck.state),
         .connections: ([
             [:], [.location: .notAsked], [.calendar: .denied], [.calendar: .denied, .reminders: .denied, .contacts: .partly],
@@ -62,15 +82,16 @@ public enum SetupFixture {
     public static var columns: Int { states.values.map(\.count).max() ?? 0 }
 
     /// The checks of fixture `name`, in the app's order; an unknown name counts as `ready`.
-    public static func checks(_ name: String) -> [any ReadinessCheck] {
+    /// `column`: for `states-all`.
+    public static func checks(_ name: String, column: Column = Column()) -> [any ReadinessCheck] {
         // The texts come from the real checks; what they would read is never asked for.
         let real: [any ReadinessCheck] = [
             RunnerCheck(read: { .unknown }, start: {}), RoomCheck(model: { .elsewhere }, room: { PhoneRoom(freeStorage: nil, memoryLimit: nil) }),
             ModelCheck(read: { .none }, start: {}), InstallationCheck(end: { nil }), NotificationsCheck(read: { .unknown }, ask: {}),
-            BackgroundCheck(read: { .notBuiltIn }), VoiceCheck(read: { .notAsked }, ask: {}), ConnectionsCheck(read: { [:] }),
+            BackgroundCheck(read: { .notBuiltIn }), CallsCheck(areBanners: { false }), BackupCheck(last: { nil }), VoiceCheck(read: { .notAsked }, ask: {}), ConnectionsCheck(read: { [:] }),
             LocalNetworkCheck(read: { .notUsed }), AwayCheck(explained: { false }),
         ]
-        return real.map { FixedCheck($0, state(of: $0.id, in: name)) }
+        return real.map { FixedCheck($0, fixture: { name == allColumns ? column.name : name }) }
     }
 
     static func state(of id: ReadinessCheckID, in name: String) -> ReadinessState {
@@ -86,6 +107,8 @@ public enum SetupFixture {
         case (fresh, .notifications), (runnerStarted, .notifications): return NotificationsCheck.state(.notDetermined)
         case (fresh, .voice), (runnerStarted, .voice): return VoiceCheck.state(.notAsked)
         case (fresh, .away), (runnerStarted, .away): return AwayCheck.state(explained: false)
+        case (fresh, .calls), (runnerStarted, .calls): return CallsCheck.state(areBanners: false)
+        case (fresh, .backup), (runnerStarted, .backup): return backup(daysAgo: nil)
         case (downloading, .model): return ModelCheck.state(.downloading(progress: 0.42))
         case (ending, .installation): return installation(daysBefore: 1)
         case (quiet, .notifications): return NotificationsCheck.state(.denied)
@@ -104,22 +127,24 @@ private actor FixedCheck: ReadinessCheck {
     nonisolated let needs: ReadinessNeeds
     /// It answers at once; on a crowded test machine "at once" can take a while.
     nonisolated let timeLimit: Duration = .seconds(60)
-    private var state: ReadinessState
+    /// Its fixture: always the same one, but for `states-all`.
+    private let fixture: @Sendable () -> String
+    private var isAnswered = false
 
-    init(_ check: any ReadinessCheck, _ state: ReadinessState) {
+    init(_ check: any ReadinessCheck, fixture: @escaping @Sendable () -> String) {
         id = check.id
         title = check.title
         noun = check.noun
         purpose = check.purpose
         needs = check.needs
-        self.state = state
+        self.fixture = fixture
     }
 
-    func look() async -> ReadinessState { state }
+    func look() async -> ReadinessState {
+        SetupFixture.state(of: id, in: isAnswered ? SetupFixture.ready : fixture())
+    }
 
     @MainActor func act(_ action: SetupAction) async { await answered() }
 
-    private func answered() {
-        state = SetupFixture.state(of: id, in: SetupFixture.ready)
-    }
+    private func answered() { isAnswered = true }
 }
