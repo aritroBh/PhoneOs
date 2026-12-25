@@ -658,6 +658,11 @@ fn steps_per_char(l: &str, n: u32, a: &Action) -> f64 {
 /// question is composed too). Before this change: 17.93 and 28.74 (each reading tokenized
 /// again, the multi-letter prescan searched the table per character, the intruder check
 /// ran twice per control and normalised every character twice).
+///
+/// Review pass 41 (F1), a rule change: a text that holds a right-to-left character is read in
+/// the order it is drawn too. The label here holds two (Arabic presentation forms): 2.87 for
+/// the point and 11.32 for the tap (was 2.23 and 6.79; bounds 3.2 and 13, were 2.6 and 8). The
+/// same label without the two keeps the bounds it had.
 #[cfg(feature = "reference")]
 #[test]
 fn other_scripts_cost_bounded_normalisation_work() {
@@ -681,9 +686,16 @@ fn other_scripts_cost_bounded_normalisation_work() {
         "steps per character per label: tap_point x200 other {o_point:.2} ascii {a_point:.2}; \
          tap other {o_tap:.2} ascii {a_tap:.2}"
     );
-    assert!(o_point <= 2.6, "{o_point}");
-    assert!(o_point <= 2.6 * a_point.max(1.0), "{o_point} vs {a_point}");
+    assert!(o_point <= 3.2, "{o_point}");
+    assert!(o_point <= 3.2 * a_point.max(1.0), "{o_point} vs {a_point}");
     assert!(a_point <= 1.2, "{a_point}");
-    assert!(o_tap <= 8.0, "{o_tap}");
+    assert!(o_tap <= 13.0, "{o_tap}");
     assert!(a_tap <= 2.5, "{a_tap}");
+    let left_to_right = OTHER.replace(['\u{FB50}', '\u{FE70}'], "\u{3131}");
+    let (point, tap) = (
+        steps_per_char(&left_to_right, 200, &point),
+        steps_per_char(&left_to_right, 1, &tap),
+    );
+    println!("without right-to-left letters: tap_point x200 {point:.2}; tap {tap:.2}");
+    assert!(point <= 2.6 && tap <= 8.0, "{point} {tap}");
 }

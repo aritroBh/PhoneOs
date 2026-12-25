@@ -1073,6 +1073,9 @@ pub struct Parsed {
     pub into: Vec<String>,
     pub to: Vec<String>,
     pub partial: bool,
+    /// The places it says it reaches and does not name (`(it reaches 2 more places; …)`, or
+    /// `(it read 1 and reaches 2 more places; …)`).
+    pub more: usize,
 }
 
 fn split_names(s: &str, known: &[String]) -> Vec<String> {
@@ -1108,6 +1111,11 @@ pub fn parse_flow(summary: &str, known: &[String]) -> Option<Parsed> {
         sources: split_names(&rest[..j], known),
         partial: summary.contains("Jarvis asks about them next")
             || summary.contains("Jarvis asks about it next"),
+        more: ["(it reaches ", " and reaches "]
+            .iter()
+            .find_map(|m| summary.split_once(m))
+            .and_then(|(_, r)| r.split(' ').next()?.parse().ok())
+            .unwrap_or(0),
         ..Parsed::default()
     };
     let k = summary.find(FLOW)?;
@@ -2191,6 +2199,8 @@ pub struct Report {
     pub statuses: BTreeMap<String, usize>,
     /// Observations taken while the oracle's restricted state held.
     pub restricted_looks: usize,
+    /// Review pass 41 (e): looks between a step that asks and its question.
+    pub looks_before_question: usize,
     /// Sends checked against the oracle (commands and tool calls of model steps).
     pub sends_checked: usize,
     /// Flow questions whose names were checked.
@@ -2364,6 +2374,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
     let mut cur: Option<A> = None;
     let mut step_screen: Option<Screen> = None;
     let mut window_ask = false;
+    let mut answered_since_look = false;
     let mut flows = 0usize;
     let mut decisions = 0u32;
     let mut asked_keys: BTreeMap<String, usize> = BTreeMap::new();
@@ -2444,7 +2455,16 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             effect,
             Effect::Act(_) | Effect::CallTool(_) | Effect::Observe { .. }
         );
-        if window_ask && is_send {
+        // Review pass 41 (e), rule 14 changed: when the owner answered a question since the
+        // last look, what the next question would say may be out of date: one look comes
+        // first (was: none), never in the restricted state (rule 18).
+        if window_ask
+            && answered_since_look
+            && !restricted
+            && matches!(effect, Effect::Observe { screenshot: false })
+        {
+            rep.looks_before_question += 1;
+        } else if window_ask && is_send {
             rep.flag(
                 "2b-quiet-before-question",
                 format!("{tag}: {:?} between a gated step's proposal and its question; step {:?}; log {:?}", effect.name(), cur, log.iter().rev().take(8).collect::<Vec<_>>()),
@@ -2736,6 +2756,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                     Event::DeviceLocked
                 } else {
                     last_obs = Some(sc.clone());
+                    answered_since_look = false;
                     since_infer.push(sc.clone());
                     log.push(format!("observe {} shot={screenshot}", sc.app_bundle_id));
                     Event::Observed(Observation {
@@ -2822,6 +2843,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                     Event::DeviceLocked
                 } else {
                     decisions += 1;
+                    answered_since_look = true;
                     let approved = match t.owner {
                         Owner::ApproveAll => true,
                         Owner::DeclineAll => false,
@@ -2860,6 +2882,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             }
             Effect::AskUser { .. } => {
                 now += 1_500;
+                answered_since_look = true;
                 prev = Prev::Answered;
                 Event::UserAnswer { text: "yes".into() }
             }
@@ -3007,7 +3030,10 @@ fn on_question(
     if p.here {
         if need.own.len() == 1 {
             own_named.extend(need.own.iter().cloned());
-        } else if need.own.len() > 1 {
+        } else if need.own.len() > 1 && p.more < need.own.len() {
+            // Review pass 41 (rule 16, partial questions): where the question has room for
+            // fewer names it may name only a place that sees the step; the step's own are
+            // then among the places it counts and allows nothing into.
             rep.flag(
                 "3-here-with-several-destinations",
                 format!("{tag}: {a:?} own {:?}: {}", need.own, c.summary),

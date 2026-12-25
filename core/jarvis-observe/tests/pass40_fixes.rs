@@ -191,4 +191,6 @@ fn trusted_under_a_deny_adds_these_questions() {
     assert_eq!(added.len(), ADDED);
 }
 
-const ADDED: usize = 128;
+// Review pass 41 (b), a rule change: 40 more (was 128): tabs and a static text in another
+// language are `Unverified` too, see `pass41_fixes.rs`.
+const ADDED: usize = 168;

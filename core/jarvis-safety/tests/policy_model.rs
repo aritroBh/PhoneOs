@@ -148,10 +148,13 @@ fn non_english_and_unlabeled_controls_are_unverified() {
     // Context still wins over "unknown": a trash prompt makes an unlabeled button Delete.
     let s = app_screen(vec![label(1, "Delete this photo?"), button(2, "")]);
     assert_eq!(classify(&tap(2), &s, None), RiskCategory::Delete);
-    // A tab with a label in another language is never pressed into confirmation (Finnish
-    // "profile"; the German "Kasse" that stood here is read now, and asks like "Checkout").
+    // Review pass 41 (b): a tab in a language the tables do not have is asked as a button
+    // there is (Finnish "profile"; was `None`: its role alone let it pass, under a deny of any
+    // category too). The German "Kasse" that stood here is read now, and asks like "Checkout".
     let s = app_screen(vec![el(1, Role::Tab, "Käyttäjä")]);
     assert!(label_is_foreign("Käyttäjä"));
+    assert_eq!(classify(&tap(1), &s, None), RiskCategory::Unverified);
+    let s = app_screen(vec![el(1, Role::Tab, "Search")]);
     assert_eq!(classify(&tap(1), &s, None), RiskCategory::None);
     for lbl in ["Kasse", "Checkout"] {
         let s = app_screen(vec![el(1, Role::Tab, lbl)]);
@@ -673,7 +676,9 @@ fn first_use_targets_the_app_acted_in() {
     // Names from the screen are sanitised.
     let req = first_use_request("com.x", Some("Shop\u{202E}\"evil\""));
     assert!(!req.summary.contains('\u{202E}'));
-    assert!(!req.summary.contains('"'));
+    // Review pass 41 (F4): a name that is not plain stands in quotes, its own turned into `'`
+    // (was unquoted: no quotation mark at all).
+    assert_eq!(req.summary, "Let Jarvis act in \"Shop'evil'\" (com.x)?");
 }
 
 #[test]

@@ -115,6 +115,9 @@ fn screen_with(label: &str, role: Role, bundle: &str) -> CompactScreen {
 /// With the tables of other languages (`jarvis-safety/src/lang.rs`) 123 and 1,625: only the
 /// German "Löschen" changed, 7 taps from `Unverified` to `Delete` and 4 (a tab, a text)
 /// from nothing to `Delete`.
+///
+/// Review pass 41 (b), a rule change: 40 more of each, a tab with a text that is `Unverified`
+/// on a button (38 taps) and "Zahlen" as static text (2); the list is in `pass41_fixes.rs`.
 #[test]
 fn real_tree_texts_ask_exactly_as_before() {
     let (trees, all) = real_texts();
@@ -147,8 +150,8 @@ fn real_tree_texts_ask_exactly_as_before() {
         all.len()
     );
     assert!(trees >= 142, "{trees}");
-    assert_eq!(unverified, 123, "Unverified taps");
-    assert_eq!(asked, 1625, "asked taps");
+    assert_eq!(unverified, 123 + 40, "Unverified taps");
+    assert_eq!(asked, 1625 + 40, "asked taps");
 }
 
 /// No real text holds an intruder in a word with an ASCII letter (the words the intruder
