@@ -43,6 +43,7 @@ fn arrived(typed: &str, before: &str, after: &str) -> bool {
 #[test]
 fn a_number_arrives_behind_what_was_there() {
     assert!(arrived("1234567", "Tel ", "Tel 123 4567"));
+    assert!(arrived("1234567", "Reach me at ", "Reach me at 123 4567"));
     assert!(arrived("4", "123", "1,234"));
     assert!(!arrived("1234567", "Tel ", "Tel 123 4568"));
     assert!(!arrived("4", "123", "1,235"));
@@ -51,6 +52,7 @@ fn a_number_arrives_behind_what_was_there() {
     assert!(!inside("1234567", "Tel ", "Tel 123 4567"));
     assert!(!inside("Bob", "Hello", "Hello Bob"));
     assert!(inside("Bob", "Hello you", "Hello Bob you"));
+    assert!(inside("12", "11", "1121"), "between the two ones");
 }
 
 /// In which way a text is wrong.

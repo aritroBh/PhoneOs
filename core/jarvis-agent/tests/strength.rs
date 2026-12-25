@@ -1073,3 +1073,115 @@ fn only_steps_of_a_routine_are_marked_as_saved() {
     let saved = lock_during_the_tap(first.memory);
     assert!(saved.contains("(saved)"), "{saved}");
 }
+
+/// Back on a screen it left before, the model is told how it left it: each step that led
+/// away, once, the latest last. A step that changed nothing there is not one of them.
+#[test]
+fn back_on_a_screen_the_model_is_told_how_it_left_it() {
+    const SHOP: &str = "com.example.shop";
+    let button = |name: &str, y: f64| node(Role::Button, name, rect(16.0, y, 361.0, 44.0));
+    let rows = vec![
+        button("Blue", 140.0),
+        button("Red", 200.0),
+        button("Help", 260.0),
+    ];
+    let list = app(SHOP, "Shop", rows, false);
+    let coat = |name: &str| {
+        let title = text(name, rect(16.0, 140.0, 361.0, 30.0));
+        app(SHOP, "Shop", vec![title, button("All coats", 200.0)], false)
+    };
+    let (blue, red) = (coat("Blue coat"), coat("Red coat"));
+    let mut t = Talk::new(config(), "Find the cheaper coat", MemoryStore::new());
+    assert!(looks(&t.step(Event::Start)));
+    assert!(!told(t.sees(&list)).contains("did there"));
+    let waited = told(wait_for(&mut t, &list));
+    assert!(!waited.contains("did there"), "{waited}");
+    let mut taps = |from: &Screen, what: &str, to: &Screen| {
+        let mut e = t.says(&tap(index_of(from, what)));
+        while !matches!(e, Effect::Infer(_)) {
+            e = match e {
+                Effect::Act(_) => t.done(),
+                Effect::Observe { .. } => t.sees(to),
+                other => panic!("{other:?}"),
+            };
+        }
+        let user = told(e);
+        let note = user.lines().find(|l| l.contains("did there")).unwrap_or("");
+        // Which of the three buttons the note names, in its order.
+        let mut named: Vec<_> = ["Blue", "Red", "Help"]
+            .into_iter()
+            .flat_map(|b| note.match_indices(&format!("\"{b}\"")).collect::<Vec<_>>())
+            .map(|(at, name)| (at, name.trim_matches('"').to_owned()))
+            .collect();
+        named.sort();
+        named.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+    };
+    assert!(taps(&list, "Help", &list).is_empty(), "nothing happened");
+    assert!(taps(&list, "Blue", &blue).is_empty(), "a new screen");
+    assert_eq!(taps(&blue, "All coats", &list), ["Blue"]);
+    taps(&list, "Red", &red);
+    assert_eq!(taps(&red, "All coats", &list), ["Blue", "Red"]);
+    taps(&list, "Blue", &blue);
+    assert_eq!(taps(&blue, "All coats", &list), ["Red", "Blue"]);
+}
+
+/// A reply can call a tool when the prompt names one, and only then.
+#[test]
+fn a_tool_can_be_called_when_the_prompt_names_one() {
+    let mut c = config();
+    c.model.supports_grammar = true;
+    let grammar = |c: &SessionConfig| {
+        let mut t = Talk::new(c.clone(), "Turn on the torch", MemoryStore::new());
+        assert!(looks(&t.step(Event::Start)));
+        match t.sees(&article()) {
+            Effect::Infer(r) => r.grammar.unwrap(),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(!grammar(&c).contains("call_tool"));
+    c.tools = vec![jarvis_proto::ToolSpec {
+        name: "torch_on".into(),
+        description: "Turns the torch on".into(),
+        params: Vec::new(),
+        tier: jarvis_proto::Tier::Native,
+        risk: RiskCategory::None,
+        app: None,
+        self_contained: true,
+        public_fact: false,
+        always_ask: false,
+        keywords: Vec::new(),
+    }];
+    assert!(grammar(&c).contains("call_tool"));
+}
+
+/// The owner's text is long, so the model gets room for a long reply, unless that room is
+/// what the prompt is missing: then the reply is a short one, before the task is given up.
+#[test]
+fn a_long_reply_is_given_up_before_the_task_is() {
+    let task = format!("Write to Anna: {}", "We meet at the lake. ".repeat(60));
+    let room = |fields: usize| {
+        let mut memory = MemoryStore::new();
+        for k in 0..fields {
+            let field = jarvis_memory::ProfileField {
+                value: "x".into(),
+                sensitive: false,
+            };
+            // A script that takes a token for each character.
+            let name = format!("{k} {}", "住所".repeat(18));
+            memory.profile.fields.insert(name, field);
+        }
+        let mut c = config();
+        c.model.context_tokens = 4_096;
+        let mut t = Talk::new(c, &task, memory);
+        assert!(looks(&t.step(Event::Start)));
+        match t.sees(&article()) {
+            Effect::Infer(r) => Some(r.max_tokens),
+            _ => None,
+        }
+    };
+    let short = jarvis_agent::ACTION_MAX_TOKENS;
+    assert!(room(0).is_some_and(|r| r > short));
+    let all: Vec<u32> = (0..60).map_while(|k| room(k * 5)).collect();
+    assert!(all.len() < 60, "some profile is too long");
+    assert_eq!(all.last(), Some(&short));
+}

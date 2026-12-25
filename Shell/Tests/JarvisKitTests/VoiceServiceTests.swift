@@ -151,6 +151,8 @@ struct VoiceServiceTests {
         try await eventually("listening for the request") { h.recognizer.running != nil && h.service.isSettled }
         let cut = try #require(h.recognizer.running)
         h.recognizer.partial("turn off")
+        // (Until it is over iOS refuses the audio session, which voice asks for again by itself.)
+        h.audio.failActivation.withLock { $0 = true }
         h.audio.interrupt()
         try await eventually("the recogniser stopped") { h.service.isSettled && h.service.status.interrupted }
         #expect(h.recognizer.stopped.withLock { $0 }.contains(cut))
@@ -161,6 +163,7 @@ struct VoiceServiceTests {
         try await eventually("settled") { h.service.isSettled }
         #expect(h.specs.isEmpty)
         let before = h.wake.arms.withLock { $0.count }
+        h.audio.failActivation.withLock { $0 = false }
         h.audio.endInterruption(shouldResume: true)
         try await eventually("armed again") { h.wake.arms.withLock { $0.count } == before + 1 && h.wake.armed != nil }
     }

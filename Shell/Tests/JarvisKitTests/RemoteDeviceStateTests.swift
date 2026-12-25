@@ -262,6 +262,66 @@ struct RemoteDeviceStateTests {
         #expect(c.live.model.cachedScreenCount == 0)
     }
 
+    // MARK: - PRIV-3
+
+    /// The words on the screen, the app's name and what a step was done to.
+    private func words(_ c: RemoteControllerModel) -> [String] {
+        let picture = String(decoding: c.live.model.encode() ?? Data(), as: UTF8.self)
+        return [DemoPhone.appName, DemoPhone.bundleId, "Wi-Fi", "PAGE-WORDS"].filter { picture.contains($0) }
+    }
+
+    @Test("a device that may only watch the layout sees where things are and where Jarvis taps, and no word of the screen")
+    func layoutHasNoWords() async throws {
+        let staged = StagedPhone(words: "PAGE-WORDS")
+        let r = RemoteHarness("state-layout", demoRunner: { _, _ in staged })
+        defer { r.cleanUp() }
+        let phone = FedPhoneViewer(r)
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        _ = try await value(of: try r.ownerStarts(), "the task")
+        try await eventually("the end and the last screen") {
+            // A screen that came too soon after the last one waits for the next tick.
+            r.service.tick()
+            let shown = c.live.model.timeline
+            return shown.activity == phone.viewer.timeline.activity && shown.currentScreen != nil
+        }
+        let (seen, shown) = (phone.viewer.timeline, c.live.model.timeline)
+        #expect(!seen.steps.isEmpty && shown.steps.map(\.number) == seen.steps.map(\.number))
+        #expect(shown.steps.map(\.target?.frame) == seen.steps.map(\.target?.frame))
+        #expect(shown.currentScreen?.elementCount == seen.currentScreen?.elementCount)
+        #expect(words(c) == [], "\(shown.steps.map(\.caption))")
+        #expect(Set(shown.steps.map(\.caption)).isSubset(of: ["Tap", "Open an app"]), "\(shown.steps.map(\.caption))")
+    }
+
+    @Test("the words of the picture come with \u{201C}See what Jarvis sees\u{201D} and are gone the moment it goes, while the device keeps watching")
+    func wordsOfThePictureGoWithTheirPermission() async throws {
+        let staged = StagedPhone(words: "PAGE-WORDS")
+        let r = RemoteHarness("state-picture-words", rules: silentOwner, demoRunner: { _, _ in staged })
+        defer { r.cleanUp() }
+        let phone = FedPhoneViewer(r)
+        let line = CuttableDialer(r.transport)
+        let c = r.controller(dialer: line)
+        let id = try await r.pair(c)
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        try r.ownerStarts()
+        try await eventually("the drawing") { c.live.model.timeline.currentScreenId != nil }
+        #expect(words(c) == [])
+
+        try await r.allow(c, id, .device(text: true))
+        try await eventually("the words") { words(c).contains("PAGE-WORDS") }
+
+        // Told of the change, and nothing after it: the words are gone all the same.
+        var wordsAfter: [String]?
+        c.onChange = { if wordsAfter == nil, c.state.permissions?.seeScreenText == false { wordsAfter = self.words(c) } }
+        try await r.allow(c, id, .device())
+        #expect(wordsAfter == [])
+        try await eventually("the drawing again") { c.live.model.timeline.currentScreenId == phone.viewer.timeline.currentScreenId }
+        #expect(c.state.live == .watching && words(c) == [])
+    }
+
     /// Its owner could switch the permission off meanwhile, and a device that does not watch is
     /// not told: the old picture would be on its screen again from the tap to the refusal.
     @Test("a device that stops watching keeps no picture")
@@ -359,6 +419,7 @@ struct RemoteDeviceStateTests {
         let phone = FedPhoneViewer(r)
         let c = r.controller()
         let id = try await r.pair(c)
+        try await r.allow(c, id, .device(text: true))
         try r.service.setWatchScreen(deviceId: id, true)
         try c.startWatching()
         _ = try await value(of: try r.ownerStarts(), "the task")

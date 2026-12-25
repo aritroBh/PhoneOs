@@ -445,7 +445,9 @@ struct ControllerView: View {
                 .padding(Theme.gutter)
                 .card()
             }
-            Text("You see that phone\u{2019}s screen as a drawing, with the words on it (shortened), where Jarvis taps and what it types. Never pictures, and never the lock screen.")
+            Text(state.permissions?.seeScreenText == true
+                ? "You see that phone\u{2019}s screen as a drawing, with the words on it (shortened), where Jarvis taps and what it types. Never pictures, and never the lock screen."
+                : "You see that phone\u{2019}s screen as a drawing without its words, and where Jarvis taps. Its owner can show this device the words too (\u{201C}See what Jarvis sees\u{201D}). Never pictures, and never the lock screen.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

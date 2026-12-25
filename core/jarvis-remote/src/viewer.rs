@@ -31,6 +31,10 @@
 //!   (`viewer_ended { permission_revoked }`, audited).
 //! * Deltas go only to authenticated connections that asked to watch and hold the
 //!   permission. A stream starts with a snapshot; `viewer_resync` asks for another.
+//! * The words on the screen need `see_screen_text` as well. Without it every delta and
+//!   snapshot has them taken out ([`jarvis_viewer::ViewerDelta::without_words`]): outlines,
+//!   taps and the kind of each step stay. When that permission changes the stream starts
+//!   again with a snapshot, and nothing that was queued before is sent.
 //! * Backpressure: per connection the hub keeps at most [`VIEWER_QUEUE_BYTES`] of deltas
 //!   not yet handed to the shell, and hands out more only while fewer than
 //!   [`VIEWER_WINDOW_BYTES`] it sent are unconfirmed ([`crate::RemoteHub::written`]). On

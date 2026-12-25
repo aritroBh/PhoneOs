@@ -291,3 +291,20 @@ fn a_question_that_cannot_name_all_places_is_asked_in_parts() {
     let long = "Shop $1000.00 $2000.00 $3000.00 $4000.00";
     assert_eq!(asked(long), (3, 2, true));
 }
+
+/// Of a long text in a field the model sees the beginning and more of the end, which is
+/// where a text that is typed in parts goes on.
+#[test]
+fn a_long_field_is_shown_with_its_end() {
+    let words: Vec<String> = (0..400).map(|n| format!("{n:03}")).collect();
+    let long = words.join(" ");
+    let shown = field_text(&long);
+    assert_eq!(shown.chars().count(), MAX_SCREEN_TEXT_CHARS);
+    let Some((start, end)) = shown.split_once(" … ") else {
+        panic!("{shown}");
+    };
+    assert!(long.starts_with(start) && long.ends_with(end), "{shown}");
+    assert!(start.len() > 100 && end.len() > start.len(), "{shown}");
+    let fits = &long[..MAX_SCREEN_TEXT_CHARS - 1];
+    assert_eq!(field_text(fits), fits);
+}
