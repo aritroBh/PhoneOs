@@ -57,8 +57,8 @@ public enum SetupFixture {
         ],
         .model: ([
             .ready, .none, .downloading(progress: 0.42), .paused(progress: 0.42), .notChosen, .waitsForWiFi(progress: 0.42),
-            .waitsForNetwork(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedRefused, .connectedNotTried,
-            .apple(.available), .apple(.notSupported), .apple(.switchedOff), .apple(.notReady), .apple(.other),
+            .waitsForNetwork(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .tooHot, .connectedAnswers, .connectedSilent, .connectedRefused, .connectedNotTried,
+            .apple(.available), .appleRests, .apple(.notSupported), .apple(.switchedOff), .apple(.notReady), .apple(.other),
         ] as [ModelReadiness]).map(ModelCheck.state),
         .installation: [6, 2, 1, 0, -1].map(installation) + [Installation.state(end: nil, now: date(day: 1, hour: 0), calendar: .current)],
         .notifications: [NotificationAccess.allowed, .notDetermined, .denied, .unknown].map(NotificationsCheck.state),

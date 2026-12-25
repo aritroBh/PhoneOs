@@ -283,6 +283,8 @@ final class SystemRunActivity: RunActivityPort, @unchecked Sendable {
                                 staleAfter: Duration?) -> ActivityContent<JarvisActivityAttributes.ContentState> {
         let phase: JarvisActivityAttributes.ContentState.Phase = switch state.phase {
         case .working: .working
+        case .resting: .resting
+        case .cooling: .cooling
         case .needsOK: .needsOK
         case .needsUnlock: .needsUnlock
         case .needsYou: .needsYou

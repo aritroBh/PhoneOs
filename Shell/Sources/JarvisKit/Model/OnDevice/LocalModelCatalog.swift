@@ -90,27 +90,52 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
     }
 }
 
-/// The models Jarvis offers, in the order the screen shows them. This is the one place to
-/// change them; `LocalModelCatalogTests` checks the shape of every entry.
+/// The models Jarvis offers. This is the one place to change them; `LocalModelCatalogTests`
+/// checks the shape of every entry.
 ///
 /// How the values were found:
 /// - `bytes` and `sha256`: from the file downloaded once at the pinned commit.
-/// - the notes: `docs/MODEL-EVAL.md`. Gemma 4 E2B was measured there too and finished no
-///   task, so it is not offered.
-/// - `contextTokens`: 4,096, the window of every run of that evaluation (its largest prompt
-///   was 864 tokens).
+/// - the notes: the 44 everyday tasks of the simulator with the likeliest reply at every step, as
+///   Jarvis asks for it (`docs/ENGINE-CHOICE.md`, 24 and 25 December 2026). The smallest was
+///   measured there as another file of the same model, and got clearly fewer right.
+/// - `contextTokens`: 4,096, the window of every run of that evaluation.
 /// - `memoryBytes`: what the engine says for a window of 6,400 tokens (`memoryNeed`; the first
 ///   line of `cargo run --release --features llama --example measure -- FILE --context 6400` in
 ///   core/jarvis-llm), rounded up. It was asked on a Linux computer in a build like the
 ///   phone's: with a matrix library, prompts are read in pieces of 512 tokens (128 without
 ///   one), and that takes more room. The window is 4,608 now, so this is the most it can
 ///   need. Not measured on a phone.
+///
+/// No model under 2 GB is offered: of those that were tried none got more than two of eight tasks
+/// right.
 public enum LocalModelCatalog {
-    public static let standard: [LocalModelEntry] = [
+    /// The model Jarvis recommends. To recommend another one, change this line. (Where iOS leaves
+    /// too little memory for it, `ModelLibrary.recommended` is the next one that fits.)
+    static let recommended = "qwen3.5-4b-q4_k_m"
+
+    /// In the order the screen shows them: the recommended one first.
+    public static let standard = offered.filter { $0.id == recommended } + offered.filter { $0.id != recommended }
+
+    private static let offered: [LocalModelEntry] = [
+        LocalModelEntry(
+            id: "gemma-4-e4b-it-qat-q4_0",
+            name: "Gemma 4 E4B",
+            note: "Finished 34 of 44 test tasks, on a computer. The largest download.",
+            url: huggingFace("google/gemma-4-E4B-it-qat-q4_0-gguf", commit: "4b4a2c1d584be7264f87aac328a1bc739ce81b6c",
+                             file: "gemma-4-E4B_q4_0-it.gguf"),
+            bytes: 5_154_941_280,
+            sha256: "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee",
+            licence: "Apache 2.0",
+            licenceURL: gemmaLicence,
+            template: .gemma4,
+            contextTokens: 4_096,
+            // 799 MiB: 350 for the prompt, 449 to work in.
+            memoryBytes: 840_000_000
+        ),
         LocalModelEntry(
             id: "qwen3.5-4b-q4_k_m",
             name: "Qwen3.5 4B",
-            note: "The most capable of the models tried so far: 14 of the 17 test tasks it finished were right.",
+            note: "Finished 30 of 44 test tasks, on a computer.",
             url: huggingFace("unsloth/Qwen3.5-4B-GGUF", commit: "e87f176479d0855a907a41277aca2f8ee7a09523",
                              file: "Qwen3.5-4B-Q4_K_M.gguf"),
             bytes: 2_740_937_888,
@@ -123,21 +148,25 @@ public enum LocalModelCatalog {
             memoryBytes: 700_000_000
         ),
         LocalModelEntry(
-            id: "qwen3-4b-instruct-2507-q4_k_m",
-            name: "Qwen3 4B",
-            note: "Simpler and older. About a third of the test tasks were right.",
-            url: huggingFace("unsloth/Qwen3-4B-Instruct-2507-GGUF", commit: "a06e946bb6b655725eafa393f4a9745d460374c9",
-                             file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"),
-            bytes: 2_497_281_120,
-            sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+            id: "gemma-4-e2b-it-qat-ud-q4_k_xl",
+            name: "Gemma 4 E2B",
+            note: "The smallest and the quickest, and it gets clearly fewer tasks right than the others. "
+                + "It can type a message again after it was sent: watch it when it writes to someone.",
+            url: huggingFace("unsloth/gemma-4-E2B-it-qat-GGUF", commit: "66a399f68ddd113b06dff02fca9523e55465d11d",
+                             file: "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf"),
+            bytes: 2_620_370_976,
+            sha256: "e531007218dfab990486a5de7676a6932d6ea8dea233d1f698d7c21cf8a16889",
             licence: "Apache 2.0",
-            licenceURL: URL(string: "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/blob/main/LICENSE"),
-            template: .chatML,
+            licenceURL: gemmaLicence,
+            template: .gemma4,
             contextTokens: 4_096,
-            // 1,232 MiB: 900 for the prompt, 332 to work in.
-            memoryBytes: 1_300_000_000
+            // 523 MiB: 112 for the prompt, 411 to work in.
+            memoryBytes: 550_000_000
         ),
     ]
+
+    /// Where the pages of both files point.
+    private static let gemmaLicence = URL(string: "https://ai.google.dev/gemma/docs/gemma_4_license")
 
     /// The address of one file of a repository at one commit: the bytes behind it never
     /// change (a branch name instead of the commit would follow every upload).

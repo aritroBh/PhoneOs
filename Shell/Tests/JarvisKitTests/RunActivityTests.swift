@@ -48,6 +48,39 @@ struct RunActivityContentTests {
         #expect(h.screen.now.starts == 1)
     }
 
+    /// IPH-19. Behind another app the engine rests up to two minutes within one step: without a word
+    /// that looks like a Jarvis that hangs.
+    @Test("a model that rests is shown as that, with the heat as its reason; then the model goes, and only then the sound")
+    func modelRests() async throws {
+        let latch = Latch()
+        defer { latch.release() }
+        let h = BackgroundHarness("activity-model-rests", demoRunner: { _, _ in PhoneBehindLatch(latch) })
+        defer { h.cleanUp() }
+        // "Hey Jarvis" listens during the run (iOS gives the microphone only in front).
+        try await h.audio.claim(.voiceListeningBesideOthers)
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        h.leave()
+        try await eventually("the silence") { h.phone.now.keepsRunning }
+        for (pause, phase) in [(.processorLimit, .resting), (.heat, .cooling), (nil, .working)] as [(ModelPause?, RunActivityState.Phase)] {
+            h.model.state.withLock { $0.pause = pause }
+            try await h.beat()
+            #expect(h.screen.now.up?.state.phase == phase)
+        }
+        // The engine has to leave more room while the microphone is open.
+        try await eventually("the microphone") { h.model.state.withLock { $0.microphone } == [true] }
+        await h.audio.release(.voiceListeningBesideOthers)
+        try await h.beat()
+        try await eventually("no microphone") { h.model.state.withLock { $0.microphone } == [true, false] }
+
+        #expect(h.model.state.withLock { $0.rests } == 0, "the model went while the run needs it")
+        let heardAtRest = Mutex<[Bool]>([])
+        h.model.onRest.withLock { $0 = { [phone = h.phone] in heardAtRest.withLock { $0.append(phone.now.keepsRunning) } } }
+        latch.release()
+        _ = try await value(of: task, "the run")
+        try await eventually("the model to go") { heardAtRest.withLock { !$0.isEmpty } }
+        #expect(heardAtRest.withLock { $0.first } == true, "the sound had stopped before: iOS may have suspended Jarvis with the model")
+    }
+
     /// Whatever the task, the question and the screen say: the words are nowhere in what iOS is
     /// given. There is no field for them, and the app's name is off.
     @Test("no word of the task, the question, the screen or the answer")
