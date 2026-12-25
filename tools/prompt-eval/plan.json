@@ -1,11 +1,13 @@
 {
-  "models": [
-    {"model": "qwen3.5-4b", "weights": "llama", "template": "chatml-no-think"}
-  ],
   "ways": [
     {"way": "conversation", "flags": ""},
     {"way": "whole-prompts", "flags": "--whole-prompts"},
     {"way": "no-thought", "flags": "--no-thought"}
+  ],
+  "models": [
+    {"model": "gemma-4-e4b", "weights": "llama", "template": "gemma4"},
+    {"model": "qwen3.5-4b", "weights": "llama", "template": "chatml-no-think"},
+    {"model": "gemma-4-e2b", "weights": "llama", "template": "gemma4"}
   ],
   "runs": [
     {"run": "greedy", "temperature": 0, "seed": 0},
