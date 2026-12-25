@@ -171,7 +171,8 @@ enum GalleryScreens {
     static let activityAndAway: [GalleryScreen] = [
         .start("activity-none", .tap("ask.history"), .wait("activity.empty")),
         .start("activity", with: [examples], pages: true, .tap("ask.history"), .wait("activity.title")),
-        .then("activity-answer", .tap("activity.row.example-7"), .wait("activity.record.answer")),
+        .then("activity-answer", .tap("activity.row.example-7"), .wait("activity.record.line.0")),
+        .then("activity-steps", pages: true, .back, .tap("activity.row.example-3"), .wait("activity.record.line.0")),
         .start("activity-learned", .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status"), .tap("run.newTask"), .tap("ask.history"), .wait("activity.flows")),
         .then("activity-save-as-skill", .tapFirst("activity.promote."), .waitName("Save as a skill")),
         .start("away-explained", pages: true, .tap("ask.away"), .wait("away.explain.title")),

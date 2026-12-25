@@ -15,6 +15,8 @@ public struct JarvisPaths: Sendable, Equatable {
 
     public var settings: URL { directory.appendingPathComponent("settings.json") }
     public var history: URL { directory.appendingPathComponent("history.json") }
+    /// What Jarvis did in the last tasks (`RunLogStore`).
+    public var runLog: URL { directory.appendingPathComponent("run-log.json") }
     /// The core's memory for real runs.
     public var memory: URL { directory.appendingPathComponent("memory.json") }
     /// A separate memory for demo runs, so demo flows never mix with real ones.
@@ -365,6 +367,16 @@ public final class JarvisCoordinator: Sendable {
         parsedMemory.withLock { $0 = parsed }
         return parsed
     }
+
+    /// Keeps what Jarvis did in the run of `task` (`TaskRecord.id`) for its page in Activity. When
+    /// that cannot be written the page has no steps; the entry and its answer are the ledger's.
+    public func keepLog(_ lines: [RunLog.Line], of task: String) {
+        let history = Set(ledger.records().map(\.id)).union([task])
+        try? RunLogStore(paths: paths, files: files).save(lines, for: task, history: history)
+    }
+
+    /// What Jarvis did in the run of `task`; `nil` when it is not kept (any more).
+    public func log(of task: String) -> [RunLog.Line]? { RunLogStore(paths: paths, files: files).lines(for: task) }
 
     /// What is wrong with saving now, in the owner's words: finished tasks that are not in the
     /// history file, what the last task learned, and a restored backup that is not in place

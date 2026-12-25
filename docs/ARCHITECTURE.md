@@ -1106,7 +1106,7 @@ The format, the encryption, every check and the merge are the crate `jarvis-back
 | Addresses of a model or a runner, the chosen model, the runner's kind | They belong to one phone and one network. At another place another computer has the address, and everything on the screen would go there. |
 | Which connections (Calendar, Contacts, …) are on | iOS asks for each when it is switched on, on this phone. |
 | Away mode's acknowledgement, the place in the first run | Answers and states of one phone. |
-| The profile, the core's own task log, when schedules ran last, the remote control log, runs that were going on, statistics, the alarms Jarvis set | Private, of no use on another phone, or (alarms) held by iOS on the phone they were set on. |
+| The profile, the core's own task log, when schedules ran last, the remote control log, runs that were going on, statistics, the alarms Jarvis set, the steps of past tasks | Private, of no use on another phone, or (alarms) held by iOS on the phone they were set on. |
 | The model file, pictures | Too large and to be had again; never stored. |
 | A skill, workflow or routine that holds what looks like a password, a code, a card number or a key | It is named on the screen, and in the file neither it nor its name. |
 

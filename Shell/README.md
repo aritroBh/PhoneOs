@@ -228,6 +228,10 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   inside its window; a remote start is answered as a failed task).
 - **`TaskHistoryStore`**: `read()`; `append` throws while unreadable; a damaged file is set
   aside and the list starts again.
+- **`RunLogStore`** (`run-log.json`): what Jarvis did in the last 50 tasks (`RunLog`: the steps by
+  the names of their controls, what it asked, and how the owner answered; typed words and answers
+  in words as a length only, no pictures), for a task's page in Activity. An entry goes with its
+  task: whoever deletes a past task calls `remove`. Not part of a backup.
 - **`RemoteAuditLog`**: while unreadable new entries stay in memory and the file is not
   touched (`clear()` empties only memory); once readable both are merged, newest first,
   bounded. `loadIssue` says what happened.
