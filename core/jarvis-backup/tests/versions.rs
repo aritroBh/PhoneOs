@@ -52,7 +52,9 @@ fn version_1() {
             matches!(&workflow.steps[0], Step::RunSkill { skill_id, .. } if skill_id == "water-the-garden")
         );
         assert_eq!(plan.routines[0].words, "open page 1 0");
-        assert_eq!(plan.routines[0].steps.len(), 1);
+        // The step, and since the list says what is left to the model, that: the file is from
+        // before the look of the end was kept.
+        assert_eq!(plan.routines[0].steps.len(), 2);
     }
 }
 

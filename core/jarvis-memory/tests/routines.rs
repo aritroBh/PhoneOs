@@ -368,7 +368,7 @@ fn a_stored_routine_holds_no_text_of_a_screen() {
     assert!(json.contains("text mom {1}"), "only the owner's own words");
     assert_eq!(describe::words_of(&flow), "text mom \u{2026}");
     assert_eq!(
-        describe::steps_of(&flow),
+        describe::steps_of(&flow, &|_| None),
         [
             "Type what you said at \u{201C}\u{2026}\u{201D} (in com.apple.MobileSMS)",
             "Tap \u{201C}Send\u{201D}"
@@ -424,14 +424,16 @@ fn a_step_says_the_owners_words_of_its_control() {
     );
 }
 
-/// A store as an older version wrote it: labels of screens, a typed code, a password in the
-/// request, a reply the model wrote, a value the owner marked as sensitive.
+/// A store as an older version wrote it: labels of screens, the website a step was done on, a
+/// typed code, a password in the request, a reply the model wrote, a value the owner marked as
+/// sensitive.
 #[test]
 fn an_old_store_is_cleaned_when_it_is_loaded() {
     let step = |action: serde_json::Value| {
         serde_json::json!({
             "fingerprint": 7, "role": "text_field", "label": "Dr. Weber, Your test result",
-            "app_bundle_id": "com.example.a", "action": action, "screen_hash_before": 1
+            "app_bundle_id": "com.example.a", "action": action, "screen_hash_before": 1,
+            "place": "site:com.example.a clinic.example"
         })
     };
     let open = step(serde_json::json!({"type": "open_app", "app": "com.example.a"}));
@@ -489,6 +491,7 @@ fn an_old_store_is_cleaned_when_it_is_loaded() {
         "4711",
         "Weber",
         "label",
+        "clinic.example",
     ] {
         assert!(!json.contains(gone), "{gone}: {json}");
     }
@@ -529,11 +532,12 @@ fn an_old_label_leaves_the_owners_words() {
     }]}});
     let loaded = MemoryStore::from_json(&store.to_string()).unwrap();
     assert_eq!(
-        describe::steps_of(&loaded.flows.flows()[0]),
+        describe::steps_of(&loaded.flows.flows()[0], &|_| None),
         [
             "Tap \u{201C}Sam \u{2026}\u{201D} (in com.apple.MobileSMS)",
             "Tap a button whose name is not kept",
             "Tap \u{201C}Send\u{201D}",
+            "Let the model look whether it is done",
         ]
     );
 }

@@ -17,6 +17,7 @@
 use std::time::Instant;
 
 use crate::backend::{Backend, EvalError, Grammar, Token};
+use crate::forced::Forced;
 use crate::gbnf;
 use crate::pace::{millis, Control};
 use crate::prompt::{self, Prompt};
@@ -38,6 +39,93 @@ struct Answered {
     turns: Vec<Turn>,
     /// Its prompt with the tokens of the reply behind it.
     said: Prompt,
+}
+
+/// A reply while it is written.
+struct Writing<G> {
+    grammar: Option<G>,
+    /// The same grammar, asked for what has to come next.
+    ahead: Option<Forced>,
+    bytes: Vec<u8>,
+    /// Tokens so far.
+    count: u32,
+    most: u32,
+    /// The grammar allows nothing more.
+    complete: bool,
+}
+
+impl<G: Grammar> Writing<G> {
+    fn new<B: Backend<Grammar = G>>(backend: &B, request: &Request) -> Result<Self, LlmError> {
+        let grammar = match &request.grammar {
+            Some(text) => {
+                gbnf::check(text).map_err(|reason| LlmError::BadGrammar { reason })?;
+                Some(backend.grammar(text)?)
+            }
+            None => None,
+        };
+        Ok(Self {
+            grammar,
+            ahead: request.grammar.as_deref().and_then(Forced::new),
+            bytes: Vec::new(),
+            count: 0,
+            most: request.max_reply_tokens,
+            complete: false,
+        })
+    }
+
+    fn token(&mut self, bytes: Vec<u8>, token: Token) -> Result<(), LlmError> {
+        self.bytes.extend(bytes);
+        self.count += 1;
+        if let Some(g) = &mut self.grammar {
+            g.accept(token)?;
+            self.complete = g.is_complete()?;
+        }
+        Ok(())
+    }
+
+    /// Appends a token the model chose, and what has to come after it.
+    fn choice<B: Backend<Grammar = G>>(
+        &mut self,
+        backend: &B,
+        token: Token,
+        out: &mut Vec<Token>,
+    ) -> Result<(), LlmError> {
+        let bytes = backend.bytes(token);
+        if let Some(ahead) = &mut self.ahead {
+            ahead.accept(&bytes);
+        }
+        self.token(bytes, token)?;
+        out.push(token);
+        self.forced(backend, out)
+    }
+
+    /// Appends the text the grammar leaves no choice about, as the tokens the model's own
+    /// tokeniser makes of it: those the model would write.
+    fn forced<B: Backend<Grammar = G>>(
+        &mut self,
+        backend: &B,
+        out: &mut Vec<Token>,
+    ) -> Result<(), LlmError> {
+        let text = self.ahead.as_mut().map(Forced::take).unwrap_or_default();
+        if text.is_empty() || self.complete {
+            return Ok(());
+        }
+        let mut tokens = Vec::new();
+        prompt::plain(backend, &text, &mut tokens)?;
+        let bytes: Vec<Vec<u8>> = tokens.iter().map(|t| backend.bytes(*t)).collect();
+        let room = (self.most - self.count) as usize;
+        if bytes.concat() != text.as_bytes() || tokens.len() > room {
+            // A tokeniser that puts a space before every text, or a reply at its limit: the
+            // model is asked for the rest, token by token.
+            self.ahead = None;
+            return Ok(());
+        }
+        for (bytes, token) in bytes.into_iter().zip(tokens) {
+            self.token(bytes, token)?;
+            out.push(token);
+        }
+        Ok(())
+    }
 }
 
 /// A model with one memory.
@@ -102,13 +190,7 @@ impl<B: Backend> Engine<B> {
     ) -> Result<Reply, LlmError> {
         let started = Instant::now();
         let mut sampler = Sampler::new(request.temperature, request.seed)?;
-        let mut grammar = match &request.grammar {
-            Some(text) => {
-                gbnf::check(text).map_err(|reason| LlmError::BadGrammar { reason })?;
-                Some(self.backend.grammar(text)?)
-            }
-            None => None,
-        };
+        let mut writing = Writing::new(&self.backend, request)?;
         let limit = self.limit(request.max_reply_tokens);
         let before: usize = request
             .turns
@@ -138,43 +220,40 @@ impl<B: Backend> Engine<B> {
         }
 
         let length = prompt.tokens.len();
+        // What the reply has to start with stands in the piece the prompt ends with.
+        writing.forced(&self.backend, &mut prompt.tokens)?;
         let kept = self.reuse_start(&prompt);
-        control.begins(Phase::Prompt, length, kept);
+        control.begins(Phase::Prompt, prompt.tokens.len(), kept);
         self.evaluate_prompt(&prompt, kept, true, control)?;
         let waited = control.waited();
         let prompt_time = started.elapsed().saturating_sub(waited);
 
-        control.begins(Phase::Reply, length, length);
+        control.begins(Phase::Reply, prompt.tokens.len(), prompt.tokens.len());
         let started = Instant::now();
-        let mut bytes = Vec::new();
-        let mut reply_tokens = 0;
         let stop = loop {
-            if reply_tokens == request.max_reply_tokens {
+            if writing.complete {
+                break Stop::EndOfReply;
+            }
+            if writing.count == request.max_reply_tokens {
                 break Stop::MaxTokens;
             }
             if control.cancelled() {
                 return Err(LlmError::Cancelled);
             }
-            let token = sampler.pick(&self.backend, grammar.as_mut())?;
+            let token = sampler.pick(&self.backend, writing.grammar.as_mut())?;
             if self.backend.is_end(token) {
                 break Stop::EndOfReply;
             }
-            bytes.extend(self.backend.bytes(token));
-            prompt.tokens.push(token);
-            reply_tokens += 1;
-            if let Some(g) = &mut grammar {
-                g.accept(token)?;
-                if g.is_complete()? {
-                    break Stop::EndOfReply;
-                }
-            }
-            // The last token needs no evaluation: nothing is asked after it.
-            if reply_tokens < request.max_reply_tokens {
-                self.evaluate(&[token], true, control)?;
+            let evaluated = prompt.tokens.len();
+            writing.choice(&self.backend, token, &mut prompt.tokens)?;
+            // The last tokens need no evaluation: nothing is asked after them.
+            if !writing.complete && writing.count < request.max_reply_tokens {
+                let new = prompt.tokens.get(evaluated..).unwrap_or_default();
+                self.evaluate(new, true, control)?;
             }
         };
         let waited_in_reply = control.waited().saturating_sub(waited);
-        let text = sampler::text(bytes);
+        let text = sampler::text(writing.bytes);
         let mut turns = request.turns.clone();
         turns.push(Turn {
             user: request.user.clone(),
@@ -188,8 +267,8 @@ impl<B: Backend> Engine<B> {
         Ok(Reply {
             text,
             prompt_tokens: count(length),
-            reused_tokens: count(kept),
-            reply_tokens,
+            reused_tokens: count(kept.min(length)),
+            reply_tokens: writing.count,
             prompt_ms: millis(prompt_time),
             reply_ms: millis(started.elapsed().saturating_sub(waited_in_reply)),
             waited_ms: millis(waited + waited_in_reply),
@@ -847,6 +926,55 @@ mod tests {
             };
             let (r, _) = counted(&mut e, &short);
             assert_eq!((r.text.as_str(), r.stop), ("ye", Stop::MaxTokens));
+        }
+    }
+
+    /// What the grammar leaves no choice about is not asked for, token by token: it goes in
+    /// with the token before it. The reply is the same.
+    #[test]
+    fn what_the_grammar_forces_goes_in_with_the_token_before_it() {
+        const WORDS: &str = "[tap 1]|[tap 2]|[type]|[tap 21]";
+        let read: Vec<String> = WORDS.split('|').map(|w| format!("\"{w}\"")).collect();
+        let read = format!("root ::= {}", read.join(" | "));
+        for reuse in BOTH {
+            for user in ["[tap 1]", "[tap 2]", "[tap 21]", "[type]", "something else"] {
+                let asked = |grammar: &str, most: u32| Request {
+                    grammar: Some(grammar.to_owned()),
+                    max_reply_tokens: most,
+                    ..ask(user)
+                };
+                // A grammar in words only the fake reads: every token is asked for.
+                let (one_by_one, all) = counted(&mut engine(reuse), &asked(WORDS, 100));
+                let mut e = engine(reuse);
+                let (reply, fewer) = counted(&mut e, &asked(&read, 100));
+                assert_eq!(reply.text, one_by_one.text);
+                assert_eq!(reply.stop, one_by_one.stop);
+                assert_eq!(reply.reply_tokens, one_by_one.reply_tokens);
+                assert_eq!(reply.prompt_tokens, one_by_one.prompt_tokens);
+                assert!(fewer <= all);
+                if user == "[tap 1]" {
+                    // `[t` stands behind the prompt, `p ` behind `a`, and `]` ends the reply.
+                    assert_eq!(fewer as u32, reply.prompt_tokens + 2 + 3);
+                    assert_eq!(e.backend().pieces.last(), Some(&3));
+                }
+                // The next request goes on from all that was evaluated.
+                let next = Request {
+                    turns: vec![Turn {
+                        user: user.to_owned(),
+                        reply: reply.text.clone(),
+                    }],
+                    ..ask("and now?")
+                };
+                let (then, _) = counted(&mut e, &next);
+                assert_eq!(then.reused_tokens as usize, fewer);
+                assert_eq!(then.text, "and now?");
+                // Cut off by the limit, in the middle of what is forced too.
+                for most in 1..6 {
+                    let cut = |grammar| counted(&mut engine(reuse), &asked(grammar, most)).0;
+                    let (a, b) = (cut(WORDS), cut(&read));
+                    assert_eq!((a.text, a.stop), (b.text, b.stop), "{user} {most}");
+                }
+            }
         }
     }
 
