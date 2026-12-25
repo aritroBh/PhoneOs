@@ -7,22 +7,22 @@
 //! one piece with the token before it.
 //!
 //! What stands here decides nothing: the backend's own grammar still has to accept every token.
-//! A grammar with something in it that is not read here, or with too many ways to go on, has no
-//! such text, and the model is asked for all of it.
+//! A grammar with too many ways to go on has no such text, and the model is asked for all of it.
+//! One that is not read here to its end is refused (`gbnf::check`).
 
 use std::collections::HashMap;
 use std::iter::Peekable;
 use std::rc::Rc;
 use std::str::Chars;
 
-use crate::gbnf;
-use crate::types::LlmError;
-
 /// The most steps taken to find what can come next. The core's grammars need fewer than 200;
 /// one that refers to itself before any character would never end.
 const MOST_STEPS: usize = 5_000;
 /// The longest text handed out at once, in characters. The core's longest is under 20.
 const LONGEST: usize = 256;
+/// How deep parentheses may be nested. The core's grammar nests 6 deep. The reader and llama.cpp's
+/// parser call themselves for each level, until the stack is full.
+const DEEPEST: usize = 100;
 
 /// A part of a grammar, by its place in [`Forced::nodes`].
 type Id = usize;
@@ -98,30 +98,25 @@ pub(crate) struct Forced {
 }
 
 impl Forced {
-    /// Reads the grammar of a request, before llama.cpp does: an error for one that must not get
-    /// there, `None` when something in it is not read here.
-    pub fn of_request(grammar: &str) -> Result<Option<Self>, LlmError> {
-        let bad = |reason: String| LlmError::BadGrammar { reason };
-        gbnf::check(grammar).map_err(bad)?;
-        let ahead = Self::new(grammar);
-        if ahead.as_ref().is_some_and(Self::loops) {
-            return Err(bad("a rule comes back to itself at its start".to_owned()));
-        }
-        Ok(ahead)
-    }
-
-    /// Reads a grammar in llama.cpp's notation. `None` when something in it is not read here.
-    pub fn new(grammar: &str) -> Option<Self> {
+    /// Reads a grammar in llama.cpp's notation; the error says why it cannot be read.
+    pub fn new(grammar: &str) -> Result<Self, String> {
         let mut reader = Reader {
             rest: grammar.chars().peekable(),
+            depth: 0,
             nodes: Vec::new(),
             rules: Vec::new(),
             names: HashMap::new(),
         };
-        reader.read()?;
-        let root = *reader.names.get("root")?;
-        Some(Self {
-            ways: vec![way(First::Part((*reader.rules.get(root)?)?), None)],
+        if reader.read().is_none() {
+            let rest: String = reader.rest.take(20).collect();
+            return Err(format!("the engine cannot read it before {rest:?}"));
+        }
+        let root = reader.names.get("root").and_then(|r| reader.rules.get(*r));
+        let Some(Some(root)) = root else {
+            return Err("it has no rule \"root\"".to_owned());
+        };
+        Ok(Self {
+            ways: vec![way(First::Part(*root), None)],
             nodes: reader.nodes,
             rules: reader.rules,
             part: Vec::new(),
@@ -321,7 +316,7 @@ impl Forced {
 /// the engine writes itself. `None` for a reply the grammar does not allow, and for a grammar
 /// the engine does not read.
 pub fn asked_for(grammar: &str, reply: &str) -> Option<Vec<String>> {
-    let mut g = Forced::new(grammar)?;
+    let mut g = Forced::new(grammar).ok()?;
     let mut parts = vec![String::new()];
     let mut rest = reply;
     loop {
@@ -346,6 +341,8 @@ pub fn asked_for(grammar: &str, reply: &str) -> Option<Vec<String>> {
 /// Reads the notation: the rules, in any order.
 struct Reader<'a> {
     rest: Peekable<Chars<'a>>,
+    /// How many parentheses are open.
+    depth: usize,
     nodes: Vec<Node>,
     rules: Vec<Option<Id>>,
     names: HashMap<String, usize>,
@@ -468,11 +465,13 @@ impl Reader<'_> {
                     }
                     all.push(self.add(Node::One { ranges, not }));
                 }
-                '(' => {
+                '(' if self.depth < DEEPEST => {
                     self.rest.next();
+                    self.depth += 1;
                     self.space(true);
                     let group = self.alternatives(true)?;
                     self.expect(')')?;
+                    self.depth -= 1;
                     all.push(group);
                 }
                 '*' | '+' | '?' | '{' => {
@@ -481,7 +480,7 @@ impl Reader<'_> {
                         '*' => (0, None),
                         '+' => (1, None),
                         '?' => (0, Some(1)),
-                        _ => self.bounds()?,
+                        _ => self.bounds(inside)?,
                     };
                     let part = all.pop()?;
                     all.push(self.add(Node::Repeat { part, least, most }));
@@ -497,23 +496,24 @@ impl Reader<'_> {
         Some(self.add(Node::All(all)))
     }
 
-    /// What follows the `{` of a repetition.
-    fn bounds(&mut self) -> Option<(u32, Option<u32>)> {
-        self.space(false);
+    /// What follows the `{` of a repetition. `inside`: as for [`Reader::sequence`].
+    fn bounds(&mut self, inside: bool) -> Option<(u32, Option<u32>)> {
+        self.space(inside);
         let least = self.number()?;
-        self.space(false);
+        self.space(inside);
         if self.expect('}').is_some() {
             return Some((least, Some(least)));
         }
         self.expect(',')?;
-        self.space(false);
+        self.space(inside);
         if self.expect('}').is_some() {
             return Some((least, None));
         }
         let most = self.number()?;
-        self.space(false);
+        self.space(inside);
         self.expect('}')?;
-        Some((least, Some(most)))
+        // At most fewer than at least: llama.cpp counts the difference down past zero.
+        (least <= most).then_some((least, Some(most)))
     }
 
     fn number(&mut self) -> Option<u32> {
@@ -680,6 +680,9 @@ char ::= [^"\\\x7F\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
             "root ::= \"\\q\"",
             "root ::= \"a\"{1",
             "root ::= \"a\"{99999999999}",
+            "root ::= \"a\"{3,1}",
+            "root ::= # a comment ends here:\r\"a\"{3,1}",
+            "root ::= (\"a\"{3 # }\n, 1})",
             "root ::= *",
             "root ::= .",
             "root ::= <[12]>",
@@ -688,7 +691,8 @@ char ::= [^"\\\x7F\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
             "root = \"a\"",
             "root ::= \"a\" other ::= \"b\"",
         ] {
-            assert!(Forced::new(g).is_none(), "{g}");
+            let reason = Forced::new(g).err();
+            assert!(reason.is_some_and(|r| !r.is_empty()), "{g}");
         }
     }
 
@@ -827,7 +831,7 @@ char ::= [^"\\\x7F\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
                 .filter(|t| t.len() < 60)
                 .collect();
             'texts: for text in &texts {
-                let mut g = Forced::new(&notation).unwrap_or_else(|| panic!("{notation}"));
+                let mut g = Forced::new(&notation).unwrap_or_else(|e| panic!("{notation}: {e}"));
                 let mut at = 0;
                 loop {
                     let forced = g.take();
