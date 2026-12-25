@@ -8072,6 +8072,7 @@ fn before(pending: &Pending) -> Before {
     Before {
         screen: pending.bound.clone(),
         holds: pending.sends.as_ref().map(|(field, _)| *field),
+        becomes: None,
         goes_home: false,
     }
 }
@@ -8084,6 +8085,11 @@ fn before_it_ran(pending: &Pending) -> Before {
     Before {
         screen: pending.before.clone(),
         holds: field.map(|e| e.fingerprint),
+        becomes: match &pending.gate {
+            Action::Type { text, .. } if !text.is_empty() => Some(text.clone()),
+            Action::Clear { .. } => Some(String::new()),
+            _ => None,
+        },
         goes_home: matches!(pending.action, Action::PressHome),
     }
 }
