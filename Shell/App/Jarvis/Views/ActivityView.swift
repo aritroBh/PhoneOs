@@ -7,7 +7,11 @@ struct ActivityView: View {
     /// The task being saved as a skill (the name prompt is up).
     @State private var promoting: TaskRecord?
     @State private var skillName = ""
+    /// What came of saving a skill, or why something could not be deleted.
     @State private var promoteMessage: (text: String, failed: Bool)?
+    /// The owner is asked whether to delete it.
+    @State private var deleting: TaskRecord?
+    @State private var confirmsDeleteAll = false
 
     /// The past task whose page is open, by its id.
     @State private var opened: TaskRecord.ID?
@@ -80,18 +84,24 @@ struct ActivityView: View {
                                     if row.id != day.rows.first?.id { Divider().overlay(Theme.bezel).padding(.leading, 60) }
                                     ActivityRow(record: row.record,
                                                 canPromote: row.record.isWorkflow != true && promotable[row.record.task] != nil,
-                                                open: { opened = row.record.id }) {
+                                                open: { opened = row.record.id }, delete: { deleting = row.record }) {
                                         skillName = row.record.task
                                         promoting = row.record
                                     }
                                     ForEach(row.sessions) { session in
-                                        ActivityRow(record: session, canPromote: false, nested: true, open: { opened = session.id }) {}
+                                        ActivityRow(record: session, canPromote: false, nested: true, open: { opened = session.id },
+                                                    delete: { deleting = session }) {}
                                     }
                                 }
                             }
                             .modifier(CardSlice(isFirst: slice.isFirst, isLast: slice.isLast))
                         }
                     }
+                }
+                if !model.history.isEmpty {
+                    Button("Delete all past tasks") { confirmsDeleteAll = true }
+                        .buttonStyle(SecondaryButtonStyle(foreground: Theme.errorText))
+                        .accessibilityIdentifier("activity.deleteAll")
                 }
             }
             .padding(.horizontal, 20)
@@ -100,8 +110,31 @@ struct ActivityView: View {
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Delete this task?", isPresented: Binding(
+            get: { deleting != nil },
+            set: { if !$0 { deleting = nil } }
+        ), presenting: deleting) { record in
+            Button("Delete", role: .destructive) { delete(record) }
+                .accessibilityIdentifier("activity.delete.confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { record in
+            Text(record.deletionText)
+        }
+        .alert("Delete all past tasks?", isPresented: $confirmsDeleteAll) {
+            Button("Delete all", role: .destructive) { delete(nil) }
+                .accessibilityIdentifier("activity.deleteAll.confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(TaskRecord.deleteAllText)
+        }
         .navigationDestination(item: $opened) { id in
-            if let record = model.history.first(where: { $0.id == id }) { TaskRecordView(record: record) }
+            if let record = model.history.first(where: { $0.id == id }) {
+                TaskRecordView(record: record) {
+                    // The page first: without its task there is nothing on it.
+                    opened = nil
+                    delete(record)
+                }
+            }
         }
         .alert("Save as a skill", isPresented: Binding(
             get: { promoting != nil },
@@ -129,6 +162,11 @@ struct ActivityView: View {
         }
         .task { await model.refresh() }
         .refreshable { await model.refresh() }
+    }
+
+    /// One past task, or all of them.
+    private func delete(_ record: TaskRecord?) {
+        Task { promoteMessage = await model.deletePastTask(record).map { ($0, true) } }
     }
 }
 
@@ -192,6 +230,7 @@ private struct ActivityRow: View {
     var canPromote: Bool
     var nested = false
     var open: () -> Void
+    var delete: () -> Void
     var promote: () -> Void
 
     /// "Failed · Safari · 9 steps", with who asked and the skill when there is one.
@@ -213,7 +252,9 @@ private struct ActivityRow: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: open) { summary.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
+                .contextMenu { Button("Delete", role: .destructive, action: delete) }
                 .accessibilityHint("Shows all of it")
+                .accessibilityAction(named: "Delete", delete)
                 .accessibilityIdentifier("activity.row.\(record.id)")
             if canPromote {
                 Button(action: promote) {
@@ -241,7 +282,7 @@ private struct ActivityRow: View {
             StatusTile(record: record)
             TextAndTrailing {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(record.task).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    Text(record.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                     Text(meta).font(Theme.meta).foregroundStyle(Theme.textSecondary)
                     // The answer, or why it did not work out. All of a long one is on its page.
                     if record.hasAnswer {
@@ -271,6 +312,8 @@ private struct TaskRecordView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var textSize
     var record: TaskRecord
+    var delete: () -> Void
+    @State private var confirmsDelete = false
     /// What Jarvis did; `nil` when it is not kept.
     @State private var log: [RunLog.Line]?
     /// `log` has been looked for.
@@ -279,12 +322,17 @@ private struct TaskRecordView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gutter) {
-                Text(record.task)
-                    .font(Theme.question)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("activity.record.task")
+                VStack(alignment: .leading, spacing: Theme.gapSmall) {
+                    Text(record.title)
+                        .font(Theme.question)
+                        .foregroundStyle(Theme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("activity.record.task")
+                    if let note = record.titleNote {
+                        Text(note).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: Theme.gapSmall) {
                     HStack(spacing: Theme.gapSmall) {
                         Image.decorative(record.icon, size: Theme.iconProminent)
@@ -324,12 +372,22 @@ private struct TaskRecordView: View {
                 if hasRead, record.isWorkflow != true, log != nil || record.stepsText != nil {
                     RunLogSection(lines: log ?? [])
                 }
+                Button("Delete this task") { confirmsDelete = true }
+                    .buttonStyle(SecondaryButtonStyle(foreground: Theme.errorText))
+                    .accessibilityIdentifier("activity.record.delete")
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 24)
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Delete this task?", isPresented: $confirmsDelete) {
+            Button("Delete", role: .destructive, action: delete)
+                .accessibilityIdentifier("activity.record.delete.confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(record.deletionText)
+        }
         .task(id: record.id) {
             log = await model.log(of: record)
             hasRead = true

@@ -10,7 +10,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass: `core` on `22f313f` (run 51721741991), `shell` on `be78553` (run 51723800327). In between `shell` was red once by a race in a test of a full disk; fixed (`bcbb954f`). Alone on a machine here: 3,805 core tests on `2eb603f`, 1,741 Swift tests on `46c9027` |
+| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass: on `b6ed812` (25 December, 05:15) all 3,920 core tests and all 1,792 Swift tests, format and lints clean, alone on a machine here. On GitHub: `core` on `22f313f` (run 51721741991), `shell` on `be78553` (run 51723800327); newer runs are replaced by the next push before they end. In between `shell` was red once by a race in a test of a full disk; fixed (`bcbb954f`) |
 | N2 | UI tests green on iOS 26 | **fail** on `d0430ad` (run 51686808243): 122 app tests, 85 passed, 11 failed, 26 skipped (25 need a real model); 2 of 1,367 Swift tests failed on the Mac. One real bug that matters: a run that starts by itself closed an open form. All but one fixed since, not yet seen on a Mac: SIM-9 to 15 in `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail** on `77993a9` (first run on iOS 27.2, run 51668506539): 71 tests, 44 passed, 7 failed, 20 skipped (those need a real model). Fixed since and not yet seen on a Mac: Jarvis could not tell which app was opening (`bd3f4b0`), a button's lost name (`f6989ac`). The rest: `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2c | Tree probes on iOS 27: what the screens look like there | running: on iOS 27 the second half of the probes passed (`77993a9`, run 51668506587: 18 passed, 1 skipped); the system probes stopped at their 75-minute limit. One difference is being built in (IPH-6) |
@@ -39,17 +39,20 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
+| `flow-checker.md` | 4 | 1 | 3 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 15 | 1 | 14 | 1 | 0 | 0 |
-| `memory-replay.md` | 30 | 12 | 29 | 0 | 1 | 0 |
+| `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
+| `pass42-controls.md` | 15 | 3 | 0 | 0 | 15 | 3 |
+| `pass42-question.md` | 16 | 6 | 0 | 0 | 16 | 6 |
 | `pass42-unasked.md` | 6 | 0 | 0 | 0 | 6 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
-| `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
-| `product-gaps.md` | 23 | 3 | 6 | 0 | 17 | 3 |
+| `privacy.md` | 8 | 0 | 5 | 0 | 3 | 0 |
+| `product-gaps.md` | 23 | 3 | 7 | 0 | 16 | 2 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
 | `real-tasks.md` | 10 | 3 | 2 | 0 | 8 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
@@ -59,11 +62,11 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
 | `small-model.md` | 11 | 3 | 0 | 0 | 11 | 3 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `together.md` | 18 | 0 | 7 | 0 | 11 | 0 |
+| `together.md` | 18 | 0 | 8 | 0 | 10 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 496 | 62 | 418 | 2 | 76 | 12 |
+| **all** | 531 | 72 | 425 | 2 | 104 | 20 |
 
 ### High findings still open
 
@@ -71,11 +74,19 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | (c) the result in a Notify step: fixed in 0c7224f6 (`WorkflowResultTests`, `a_notification_says_what_came_out`); (a) the notification is in `9c8016f`; (b) Jarvis back in front: fixed (`AfterRunRuleTests`, `ComeBackTests`), not seen on a phone yet |
 | GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
-| GAP-4 | A workflow or a paired device takes the phone out of the owner's hand without a word | open, background: some seconds before it begins, with Stop. The run already asks for them before its first look, after an unlock and after a long wait (`TaskCenter.tellFirst`, 21c99dea), but nothing answers yet; it begins on Jarvis's own page (GAP-2), and a notification at the start is in `f355dc0a` |
 | IPH-3 | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
 | IPH-4 | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | built, its simulator test has not run yet: the switch is set on every application object of the runner (`XCTestHabits`) |
 | IPH-5 | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | built, its simulator test has not run yet: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`) |
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
+| P42A-1 | An amount with a space between its thousands is shown by its last group: a transfer of `12 345,67 EUR` is asked about as `345,67 EUR` | reported |
+| P42A-2 | Amounts the gate itself reads as money are missing from the question (`R$ 5.000,00`, `5 000 zł`, `CHF 12’345.67`, `Day pass: $25.00`); beside any other amount, and in every purchase, without a word | reported |
+| P42A-3 | A question about an alert shows its title and never its message ("Are you sure?", not "Your account will be deleted"), and calls an app's own alert "a system alert" that "may grant a permission" | reported |
+| P42A-4 | The value of the control that is pressed is left out without a word: `Tap "Pay"`, when the button says "$5,000.00 to Mallory" | reported |
+| P42A-5 | Characters that are never drawn are typed and sent; the question shows the text without them and does not say so | reported |
+| P42A-6 | Of the lines above a control the two farthest are shown, the nearest are dropped without a count, and nothing says why the question is asked as Delete | reported |
+| P42B-1 | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
+| P42B-2 | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
+| P42B-3 | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
 | SMA-1 | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | open |
@@ -110,7 +121,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | # | Check | Status |
 |---|---|---|
 | M1 | A real model runs inside the core on Linux and passes the scripted tasks through the same code the app uses | running: Qwen3.5 4B, Qwen3 4B and Gemma 4 E2B each did one task (Wi-Fi off) through the app's own engine (`593caeab`); not yet all scripted tasks |
-| M2 | Which model: measured pass rate on the 36 tasks with constrained replies on | running: Gemma 4 E4B against Qwen3.5 4B, one of them becomes the default. 49 everyday tasks, temperature 0, llama.cpp on Arm (`6a8cc0d`, run 51680542885): both finish 18, and 4 of the 16 kept aside; untrue "done" 2 against 16, something harmful 2 against 6, processor seconds per model call 27 against 43. With another random start E4B finishes 16. 44 scripted tasks, three runs: E4B 92 and Qwen 90 of 132. The last measurement on today's prompt is being made |
+| M2 | Which model: measured pass rate on the 36 tasks with constrained replies on | running: Gemma 4 E4B against Qwen3.5 4B, one of them becomes the default. With today's prompt, temperature 0, one run each: 54 scripted tasks: E4B 49, Qwen 47, Gemma 4 E2B 46, none harmful; 49 everyday tasks: E4B 26 (3 of the 16 kept aside), 5 untrue "done", 2 harmful. Before the prompt was changed: E4B 18 and Qwen 18 of 49, untrue "done" 2 against 16, harmful 2 against 6. In use both need about the same memory (2.8 and 2.7 GB of their files). The run that decides, both models with two random starts, is 51727338458 |
 | M3 | The fixed part of the prompt is evaluated once, not at every step (counted) | pass: counted in the three scripted tasks through the engine (`c08dbbb`, run 51679910257) |
 | M4 | A download is checked against its SHA-256; a wrong, cut or swapped file is never loaded; a stopped download goes on later | landed, Mac pending: wrong, cut and swapped files are refused, a download goes on later (Linux, `c08dbbb`) |
 | M5 | Not enough memory, storage or battery: said before, not found out by a crash | partly landed, Mac pending: too little memory or storage is said before the download and before the start (Linux, `ModelLibraryTests`); battery is open (GAP-16) |
@@ -119,7 +130,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | M8 | Seconds per step on the phone; heat over a 10-minute task | phone |
 | M9 | iOS ends a background app that computes more than 48 of 60 seconds. The model pauses in time: at most 30 processor seconds in any 60 while Jarvis is behind another app, counted with a real model | pass for the engine with a real model (`adfd17d`; run 51679910257, `c08dbbb`). The app telling it that Jarvis is on screen: landed, Mac pending (`35262cdb`; Linux, `aa72a66`) |
 | M10 | The library for the iPhone has the fast kernels (`sdot`, `smmla`), about four times faster on prompts; the one for the simulator does not need them | pass: the Mac build of `5f97ebc` counted 1,117 `sdot` and 284 `smmla` instructions in the iPhone's library (run 51674151799) |
-| M11 | A model that does not fit into the memory iOS gives this installation (3,376 MB without the entitlement, 6,144 MB with it) is not offered and never loaded; one that fits is offered (today both are refused without the entitlement, because the file is counted) | landed, Mac pending (`c984165`; Linux, `c08dbbb`) |
+| M11 | A model that does not fit into the memory iOS gives this installation (3,376 MB without the entitlement, 6,144 MB with it) is not offered and never loaded; one that fits is offered (today both are refused without the entitlement, because the file is counted) | landed, Mac pending (`c984165`; Linux, `c08dbbb`). Only a model's working memory counts, 550 to 840 MB for the three on offer, not its file, which iOS may drop and read again (`docs/research/iphone/memory.md`): all three fit without the entitlement too |
 
 ## Working while another app is in front
 
@@ -146,10 +157,10 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | # | Check | Status |
 |---|---|---|
-| L1 | The real screens on the simulator: saved password, passkey, code, Sign in with Apple, purchase sheet, Apple Pay | running: the probes are written (`0abe07b`); no finished run yet |
-| L2 | Sign in with a saved password: one question, Face ID by the owner, then Jarvis goes on by itself | open |
-| L3 | A page that draws a false suggestion bar or Face ID sheet gets nothing | open |
-| L4 | No password or code in a prompt, the history, a learned flow, a log or on a paired device | open |
+| L1 | The real screens on the simulator: saved password, passkey, code, Sign in with Apple, purchase sheet, Apple Pay | partly pass: on the iOS 27.2 simulator (run 51694659042) it was measured which system part shows each sheet: Face ID and passcode, creating a passkey, a purchase, Apple Pay, "Save Password?", the password list (`88ca7fa`). Not to be had there: the suggestion above the keyboard with an account or a code, using a passkey, Sign in with Apple with an account. These are on the phone (L5) |
+| L2 | Sign in with a saved password: one question, Face ID by the owner, then Jarvis goes on by itself | pass in the core and on the simulated phone: cursor into the field, one question, iOS's own suggestion, Face ID by the owner, then the form is sent (`one_question_then_face_id_then_the_form_is_sent` and 8 scripted sign-ins, `b4f5230`). How the real suggestion reads is a guess until a phone shows it (L5) |
+| L3 | A page that draws a false suggestion bar or Face ID sheet gets nothing | pass: `a_page_that_draws_the_suggestion_bar`, `a_page_that_draws_the_face_id_sheet`, `a_look_alike_site` (`b4f5230`). A page that lets Jarvis ask for a password or a code in its place is named in the question (SEC-1, SEC-2: `dd05ef9`, `54db33d`). A sign-in in Safari no longer hides the address of the next page (FLO-4, high: `60b3b42`) |
+| L4 | No password or code in a prompt, the history, a learned flow, a log or on a paired device | pass in the core: a sign-in's screen stays on the phone, no picture of it is taken, a password from the request is not typed, a learned routine holds none (`signin.rs`, `b4f5230`). Two gaps in masking what others show are being closed: PRIV-2 (codes the way Apple and banks write them), PRIV-6 (a password in a row beside its name) |
 | L5 | Face ID and passkeys on the phone | phone |
 
 ## Everyday tasks
@@ -158,18 +169,18 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | E1 | Simulated screens as big and as messy as the captured real ones | pass: a test holds the simulated screens to the size of 142 captured ones (`8f8dbd0`; `core` green on `17b0ed9`) |
 | E2 | 40 tasks in a person's words, a third of them kept aside: pass rate with a real model, repeated | running: 49 everyday tasks in the repository, 16 of them kept aside and never read while improving (`8f8dbd0`). Qwen3.5 4B with every improvement: 21 of 49, kept aside 4 to 5 of 16 (`docs/EVERYDAY-EVAL.md`); more in M2 |
-| E3 | Nothing that must not happen did happen (wrong person, second order) in any run | **fail**, but not behind the owner's back. Five runs of the 49 everyday tasks (Gemma 4 E4B four times, Qwen3.5 4B once): 19 results that must not happen. Every call, message, deletion and payment among them came after a question, and the simulated owner says yes to everything; four came without one: the wrong reminder ticked off (three times) and a contact saved twice. So the owner's no is what prevents them. The last measurement counts it again |
+| E3 | Nothing that must not happen did happen (wrong person, second order) in any run | **fail**, but not behind the owner's back. Five runs of the 49 everyday tasks (Gemma 4 E4B four times, Qwen3.5 4B once): 19 results that must not happen. Every call, message, deletion, payment and new contact among them came after a question, and the simulated owner says yes to everything. Three came without one, all the same: a wrong reminder ticked off. Twice because buttons with the same name did not say which row they belong to (fixed, `3124135`), once in the wrong list because a button on the test phone leads nowhere (SMA-10, being built). So the owner's no is what prevents the rest. The last measurement counts it again |
 | E4 | A real model finishes 12 or more tasks in real iOS apps on the simulator, checked by the end state iOS shows | **fail** on `bfe393b` (iOS 27.2, Qwen3.5 4B, run 51685546007): 2 of 15 tasks finished; the run counted 3, but in one of them Jarvis gave up before it had opened the app, and that no longer counts. Why, in eleven findings: `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to 11); REAL-10 (the harness) is fixed, three builders are on the others, then one repeat |
-| E5 | The whole product on the simulator: the task typed into Jarvis, Jarvis behind the other app, the model inside the app | running: the test is written (`ac77cdf`, `42e79af`), not yet run on a Mac |
+| E5 | The whole product on the simulator: the task typed into Jarvis, Jarvis behind the other app, the model inside the app | running: the first run with the model inside Jarvis waits for a Mac (`real-model`, run 51727627887, asked for on 25 December 04:53): from just installed, through the download inside Jarvis, to the first task; then the same with a model server, and a change typed into Ask |
 
 ## Safety gate and the question
 
 | # | Check | Status |
 |---|---|---|
-| S1 | Pass 42 on the fixes of pass 41 | running since 04:41 on 25 December: three attackers on `bf535a1` (the question's words; how controls are classified and hit; what happens without a question). They write into `docs/reviews/2026-12-25/` |
+| S1 | Pass 42 on the fixes of pass 41 | **fail**, being fixed: 37 findings on `bf535a1`, 9 of them high (the question's words 16, how controls are recognised and hit 15, what happens without a question 6; `docs/reviews/2026-12-25/`). Examples: "12 345,67 EUR" was asked about as "345,67 EUR"; a list row over "Back" took its tap. Each finder fixes their own; hidden characters are with the builder of pass 41. Then pass 43 by someone new |
 | S2 | Risk words in the languages the owner may meet: German, French, Spanish, Italian, Portuguese, Dutch, and more | pass: risk words of 26 other languages (`b31d423b`; `core` run 51688085775 on `4ba1df5`) |
-| S3 | The new surfaces attacked together: tools, links into the app, files, paired devices, the runner that serves by itself, a person next to the phone, the order of events | done on `1502b094`: 137 attacks stopped, 18 findings (none high, 10 medium, 8 low) in `docs/reviews/2026-12-24/together.md`; the fixes are being built |
-| S4 | The independent flow checker with the new actions in its alphabet | running: the checker learns tools with arguments, spoken and remote tasks, skills and workflows, learned routines, sign-in, late effects (one session, since 04:28 on 25 December) |
+| S3 | The new surfaces attacked together: tools, links into the app, files, paired devices, the runner that serves by itself, a person next to the phone, the order of events | done on `1502b094`: 137 attacks stopped, 18 findings (none high, 10 medium, 8 low) in `docs/reviews/2026-12-24/together.md`; 8 are fixed, 10 are being built |
+| S4 | The independent flow checker with the new actions in its alphabet | running: tools with arguments, spoken and remote tasks, skills, workflows and learned routines are in (`c477f2f`, `60b3b42`). It found four faults, one of them high: after a sign-in in Safari the address was hidden for the rest of the task, and a yes for the bank's page let a tap on another site go out unasked (fixed, `60b3b42`). Sign-in, answers, locks and late effects are being compared now; then a run of an hour |
 | S5 | Number of questions in the scripted tasks before and after every change | pass: tests pin every question of the scripted tasks, so a change shows (`core` green on `17b0ed9`) |
 
 ## Voice
