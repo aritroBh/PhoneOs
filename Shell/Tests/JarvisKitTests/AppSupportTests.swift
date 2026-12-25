@@ -136,7 +136,7 @@ struct SettingsTests {
         let found = AppDirectory(settings: JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "net.whatsapp.whatsapp", name: "Chat", level: .denied)]),
                                  knownApps: KnownApps.common, tools: [], coreDeniedApps: [])
         #expect(found.lists("net.whatsapp.WhatsApp") && !found.lists("ph.telegra.Telegraph"))
-        #expect(found.name(of: "net.whatsapp.WhatsApp") == "Chat")
+        #expect(found.name(of: "net.whatsapp.WhatsApp") == "Chat" && found.names["net.whatsapp.WhatsApp"] == "Chat")
         #expect(found.apps.first?.bundleId == "net.whatsapp.WhatsApp" && found.apps.first?.trust == .denied)
         // An id only a tool names is spelled as the tool has it, and the tool is found.
         let shop = ToolSpecs.spec(name: "shop_order", description: "order", tier: .shortcut, app: "com.example.Shop")
