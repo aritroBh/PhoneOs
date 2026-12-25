@@ -715,6 +715,9 @@ pub struct Session {
     /// (`jarvis_safety::signin::elsewhere`): `current` is then still the screen from before, while the shell
     /// holds the one they opened.
     owners_turn: bool,
+    /// The task ended because it kept going for an app the owner denies. The sentence it ends
+    /// with names that app, so it is for no paired device either.
+    denied_end: bool,
     /// Sixteenth review: the approved flow question when a first-use question follows it
     /// (the look after the last approval checks the flow question's record).
     prior_approval: Option<ConfirmRequest>,
@@ -990,6 +993,7 @@ impl Session {
             places: ScreenPlaces::default(),
             own_hidden: false,
             owners_turn: false,
+            denied_end: false,
             screen_locked: false,
             prior_approval: None,
             action_allowed: Vec::new(),
@@ -1344,6 +1348,7 @@ impl Session {
             // The session has ended at a denied app (`on_observation`), but it was looked at.
             screen_hidden: self.own_hidden
                 || self.owners_turn
+                || self.denied_end
                 || self.current.secret_field
                 || check_app(&self.config.policy, &self.current.screen.app_bundle_id).is_denied(),
             owner_need: self.state.owner_wait().map(|w| w.need),
@@ -4422,6 +4427,7 @@ impl Session {
             Err(Reject::AppDenied(msg)) => {
                 self.app_denials = self.app_denials.saturating_add(1);
                 if self.app_denials >= MAX_APP_DENIALS {
+                    self.denied_end = true;
                     let summary = format!("Blocked: {msg}.");
                     return self.finish(now, OutcomeStatus::Blocked, &summary);
                 }

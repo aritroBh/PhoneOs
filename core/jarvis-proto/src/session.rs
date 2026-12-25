@@ -642,8 +642,10 @@ pub struct Progress {
     /// session ends at it), or of a screen with a field for a password or a code, or one filled
     /// in during a sign-in. Or it is the owner's turn: a wait for them has begun (whatever app
     /// they have open meanwhile), and the session has not looked for itself since, also when
-    /// the wait has ended the task. No screen text of such an observation may go to a remote
-    /// device: the hub drops it whatever the shell passes.
+    /// the wait has ended the task. Or the task has ended because it kept going for an app
+    /// they deny. No screen text of such an observation may go to a remote device, nor the
+    /// app, the action and the words of a stop there, which say as much: the hub drops them
+    /// whatever the shell passes.
     #[serde(default)]
     pub screen_hidden: bool,
 }

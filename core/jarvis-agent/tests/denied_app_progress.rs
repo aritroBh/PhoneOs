@@ -11,8 +11,8 @@
 use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::{
-    AppRule, Effect, Event, Observation, Orientation, OutcomeStatus, Rect, Role, Screen,
-    SessionConfig, Size, TaskSpec, TimedEvent, TrustLevel, UiNode,
+    AppRule, Effect, Event, ModelOutput, Observation, Orientation, OutcomeStatus, Rect, Role,
+    Screen, SessionConfig, Size, TaskSpec, TimedEvent, TrustLevel, UiNode,
 };
 
 fn look(app: &str) -> Event {
@@ -58,4 +58,33 @@ fn the_look_at_a_denied_app_is_withheld() {
         assert_eq!(ended, denied, "{app}: {effect:?}");
         assert_eq!(s.progress().screen_hidden, denied, "{app}");
     }
+}
+
+/// A task that wants a denied app opened ends when it does not leave it. No screen of that app
+/// was seen, but the last sentence names it, so this end is withheld like a look at it.
+/// Failed before: nothing was said to be hidden.
+#[test]
+fn an_end_that_names_a_denied_app_is_withheld() {
+    let task = TaskSpec::new("t", "Open Passwords");
+    let mut s = Session::new(SessionConfig::default(), task, MemoryStore::new());
+    let _ = s.step(TimedEvent::new(1, Event::Start));
+    let mut effect = s.step(TimedEvent::new(2, look("com.example.shop")));
+    for now in 3..20 {
+        if let Effect::Finished(o) = &effect {
+            assert_eq!(o.status, OutcomeStatus::Blocked, "{o:?}");
+            assert!(o.summary.contains("com.apple.Passwords"), "{o:?}");
+            assert!(s.progress().screen_hidden);
+            return;
+        }
+        assert!(!s.progress().screen_hidden, "{effect:?}");
+        let event = match effect {
+            Effect::Infer(_) => Event::ModelOutput(ModelOutput {
+                text: r#"{"action":"open_app","app":"com.apple.Passwords"}"#.into(),
+            }),
+            Effect::Observe { .. } => look("com.example.shop"),
+            other => panic!("{other:?}"),
+        };
+        effect = s.step(TimedEvent::new(now, event));
+    }
+    panic!("did not end: {effect:?}");
 }

@@ -670,8 +670,19 @@ struct Conn {
 struct OwnEnd {
     /// The summary redacted, for a device that may see it.
     outcome: Outcome,
+    /// What every device is told instead ([`Seen::fixed_end`]).
+    fixed: Option<&'static str>,
     /// The connection it was sent on last, and when (`None`: the device had none).
     sent: Option<(ConnId, u64)>,
+}
+
+/// What the hub keeps of the running task's progress.
+#[derive(Debug, Clone, Copy, Default)]
+struct Seen {
+    /// The task waited for its owner at the last progress before its end.
+    owner_awaited: bool,
+    /// The last progress, its end's included, was about a screen no device may see.
+    hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -729,6 +740,8 @@ pub struct RemoteHub {
     /// Seventeenth review: the coarse state last sent to devices without the screen-text
     /// permission (`Some(waiting_for_unlock)`), so they hear only when it changes.
     coarse_sent: Option<bool>,
+    /// The running task as its last progress left it, for how its end is told.
+    seen: Seen,
     next_request_id: u64,
     /// Request ids below this may have been used before a restart (persisted).
     request_lease: u64,
@@ -804,6 +817,7 @@ impl RemoteHub {
             pending: None,
             own_ends: BTreeMap::new(),
             coarse_sent: None,
+            seen: Seen::default(),
             // Everything below the lease may have been used before the restart.
             next_request_id: request_lease.max(1),
             request_lease,
@@ -1406,13 +1420,19 @@ impl RemoteHub {
                 // Seventeenth review: nor Jarvis's own app while the run does not drive it
                 // (the model saw a stub of it; a remote device sees no more).
                 // Nor a screen with a field for a password or a code (the same flag), nor
-                // anything while the task waits for its owner.
-                let screen_text = screen_text.filter(|_| {
-                    !progress.screen_locked
-                        && !progress.waiting_for_unlock
-                        && !progress.screen_hidden
-                        && progress.owner_need.is_none()
-                });
+                // anything while the task waits for its owner, up to the look that wait ends
+                // with. The app is not named then either, nor the action before it: a sheet's
+                // process says what for (Apple Pay), a denied app is nobody's business.
+                let after_wait = self.seen.owner_awaited;
+                let hidden = progress.screen_hidden || progress.owner_need.is_some() || after_wait;
+                if progress.phase != jarvis_proto::Phase::Finished {
+                    self.seen.owner_awaited = progress.owner_need.is_some();
+                }
+                self.seen.hidden = hidden;
+                let screen_text = screen_text
+                    .filter(|_| !progress.screen_locked && !progress.waiting_for_unlock && !hidden);
+                let app = progress.app.as_deref().filter(|_| !hidden);
+                let last_action = progress.last_action.as_ref().filter(|_| !hidden);
                 // Seventeenth review: a device without the screen-text permission gets no
                 // detail the model chooses — no app, no action kind, no step counter, not
                 // one message per step (their count and timing would be a step counter):
@@ -1436,8 +1456,8 @@ impl RemoteHub {
                             }
                             phase => phase,
                         },
-                        app: progress.app.as_deref().map(|a| clean_text(a, 256, false)),
-                        last_action: progress.last_action.as_ref().map(|a| a.name().to_owned()),
+                        app: app.map(|a| clean_text(a, 256, false)),
+                        last_action: last_action.map(|a| a.name().to_owned()),
                         screen_text: if p.see_screen_text {
                             screen_text
                                 .as_deref()
@@ -1523,6 +1543,7 @@ impl RemoteHub {
         };
         self.running = Some(Running { task_id, origin });
         self.coarse_sent = None;
+        self.seen = Seen::default();
         self.broadcast(fx, |hub, c| {
             hub.permissions(c.device_id)?;
             (c.subscribed || (origin.is_some() && c.device_id == origin))
@@ -1549,6 +1570,7 @@ impl RemoteHub {
         fx: &mut Vec<HubEffect>,
     ) {
         let ran = self.running.is_some_and(|r| r.task_id == task_id);
+        let fixed = self.seen.fixed_end(outcome.status).filter(|_| ran);
         let origin = if ran {
             let origin = self.running.take().and_then(|r| r.origin);
             self.pending = None;
@@ -1569,7 +1591,7 @@ impl RemoteHub {
             ((ran && c.subscribed)
                 || (c.told_busy && p.see_progress)
                 || (origin.is_some() && c.device_id == origin))
-                .then(|| finished_message(p, outcome))
+                .then(|| finished_message(p, outcome, fixed))
         });
         for conn in self.conns.values_mut() {
             conn.told_busy = false;
@@ -1588,7 +1610,14 @@ impl RemoteHub {
                 summary: redact_text(&outcome.summary, MAX_SUMMARY_CHARS),
                 ..outcome.clone()
             };
-            self.own_ends.insert(d, OwnEnd { outcome, sent });
+            self.own_ends.insert(
+                d,
+                OwnEnd {
+                    outcome,
+                    fixed,
+                    sent,
+                },
+            );
         }
     }
 
@@ -1609,7 +1638,7 @@ impl RemoteHub {
             return;
         }
         end.sent = Some((conn_id, now));
-        let msg = finished_message(perms, &end.outcome);
+        let msg = finished_message(perms, &end.outcome, end.fixed);
         self.send(conn_id, &msg, fx);
     }
 
@@ -3332,17 +3361,38 @@ fn category_name(c: RiskCategory) -> String {
         .unwrap_or_else(|| "unknown".to_owned())
 }
 
-/// How a task ended, in the words `perms` allow.
-fn finished_message(perms: RemotePermissions, outcome: &Outcome) -> ServerMessage {
+/// How a task ended, in the words `perms` allow; `fixed` instead, whatever they allow, when its
+/// own words are the owner's alone.
+fn finished_message(
+    perms: RemotePermissions,
+    outcome: &Outcome,
+    fixed: Option<&'static str>,
+) -> ServerMessage {
     ServerMessage::Finished {
         status: outcome.status,
-        summary: if perms.see_screen_text {
-            redact_text(&outcome.summary, MAX_SUMMARY_CHARS)
-        } else {
-            generic_finish(outcome.status).to_owned()
+        summary: match fixed {
+            Some(words) => words.to_owned(),
+            None if perms.see_screen_text => redact_text(&outcome.summary, MAX_SUMMARY_CHARS),
+            None => generic_finish(outcome.status).to_owned(),
         },
     }
 }
+
+impl Seen {
+    /// What every device is told of an end whose own words say what is the owner's alone: what
+    /// Jarvis waited for and where when nobody came, and which app they deny when it stopped
+    /// at one. A stop at any other screen no device may see is told the same way.
+    fn fixed_end(self, status: OutcomeStatus) -> Option<&'static str> {
+        match status {
+            OutcomeStatus::Interrupted if self.owner_awaited => Some(NOBODY_CAME),
+            OutcomeStatus::Blocked if self.hidden => Some(generic_finish(status)),
+            _ => None,
+        }
+    }
+}
+
+/// The end of a task that waited too long for its owner, for every device.
+const NOBODY_CAME: &str = "Task stopped: it waited too long for a step only you can do";
 
 fn generic_finish(status: OutcomeStatus) -> &'static str {
     match status {

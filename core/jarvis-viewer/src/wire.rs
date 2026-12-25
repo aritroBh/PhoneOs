@@ -515,7 +515,7 @@ pub enum ViewerOutcome {
     Cancelled,
     /// Stopped by the safety policy.
     Blocked,
-    /// The phone stayed locked.
+    /// The phone stayed locked, the owner did not come for their part, or iOS suspended Jarvis.
     Interrupted,
 }
 
@@ -527,7 +527,7 @@ impl ViewerOutcome {
             ViewerOutcome::Failed => "Failed",
             ViewerOutcome::Cancelled => "Stopped",
             ViewerOutcome::Blocked => "Blocked",
-            ViewerOutcome::Interrupted => "Phone stayed locked",
+            ViewerOutcome::Interrupted => "Interrupted",
         }
     }
 }
