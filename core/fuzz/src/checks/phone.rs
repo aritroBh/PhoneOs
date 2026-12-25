@@ -555,7 +555,7 @@ pub fn check(data: &[u8]) {
         } else {
             ObserveMode::Structured
         },
-        context_tokens: *s.pick(&[8_192, 4_096, 32_768]),
+        context_tokens: *s.pick(&[8_192, 4_096, 32_768, 2_048]),
         max_steps: Some(1 + s.below(30) as u32),
         costs: ClockCosts {
             infer_ms: *s.pick(&[2_000, 100, 40_000]),

@@ -918,7 +918,7 @@ public final class RemoteControllerModel {
             self.stopWatchingOver()
             self.link = nil
             var unreachable: String?
-            if case .handshakeTimedOut = link.closing { unreachable = "the phone did not finish the handshake in time" }
+            if case .handshakeTimedOut = link.closing { unreachable = "it did not finish connecting in time" }
             self.giveUpOnWhatWasAsked(link)
             self.ended(intent: intent, link: link, unreachable: unreachable)
         }
