@@ -310,7 +310,7 @@ final class ShellWorld {
                                       notices: SimulatedNotices(), tickInterval: .seconds(3_600))
         let desk = AskDesk(workflows: app.library, center: app.center, runner: app.runner)
         self.desk = desk
-        waiting = WaitingRequests(center: app.center, files: app.files, isInFront: { true }) { words, unasked in Self.started(desk.ask(words, unasked: unasked)) }
+        waiting = WaitingRequests(center: app.center, files: app.files) { words, unasked in Self.started(desk.ask(words, unasked: unasked)) }
         app.center.observe { [weak self] event in
             guard let self else { return }
             // As the app: the scheduler hears of every start, whoever asked for it.

@@ -14,6 +14,7 @@ What lies in JarvisKit has a test that failed before its fix. App code compiles 
 | SHL-6 | medium | After a suspension in the middle of a run Away mode ends when the runner opens Jarvis: the display lights up at night | fixed |
 | SHL-7 | low | The very first task asks to be told something, and Jarvis stays behind Settings with the answer | fixed |
 | SHL-8 | medium | Stop in the last moment of a task: it ends as done, and the next request that waits starts by itself | fixed |
+| SHL-9 | low | The owner leaves Jarvis just as the next request starts by itself: the phone is taken without a word, and the app they are in is read | fixed |
 
 ## SHL-1. A run begins without a word on a phone that is unlocked in that moment
 
@@ -134,3 +135,19 @@ What lies in JarvisKit has a test that failed before its fix. App code compiles 
 **Fix.** The task centre remembers that Stop came in the run that ended last (`wasStopped`).
 
 **Test.** `WaitingRequestsTests.stoppedInTheLastMoment`, for a task and for a workflow.
+
+## SHL-9. The next one, and the owner has just left
+
+`Shell/Sources/JarvisKit/App/WaitingRequests.swift`, `startNext`, low
+
+**Scenario.** 1. A task ends while Jarvis is in front, and a request waits. 2. The owner puts Jarvis away and opens Messages. In that second Jarvis looks whether the runner and the model are there.
+
+**What happens.** The next request begins in Messages: what stands there goes to the model, then the phone goes to another app. No notification, no ten seconds.
+
+**Trace.** `startNext` decided whether the owner has to be told when the one before ended (`isInFront() ? nil : .next`). The look comes after that (`TaskCenter.start`, `missing`), and only then the run begins (`SessionDriver.enter`).
+
+**How it was found.** By killing the app's own model again and again on Linux, with random touches in between: one of 140 runs began behind another app as if it had been touched. (That one had been; the same hole was open without a touch.)
+
+**Fix.** A request that starts by itself is always a run that nobody has just touched the phone for (`UnaskedRun.next`). `BeforeRun`, which is asked when the run begins, knew already that nothing has to be said while Jarvis is in front. The list needs to know nothing about the screen any more. Beside it: when something is missing, the answer the owner may be reading stays on the page; before, it went away.
+
+**Test.** `WaitingRequestsTests.leavesDuringTheLook`.

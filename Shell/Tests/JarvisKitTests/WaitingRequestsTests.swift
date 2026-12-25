@@ -10,23 +10,19 @@ import Testing
 private final class Waiting {
     let h: AppHarness
     let list: WaitingRequests
-    /// Whether Jarvis is what the owner sees.
-    var isInFront = true
     /// What every run was started with, in order: its words, and what began it.
     private(set) var started: [String] = []
     private(set) var unasked: [UnaskedRun?] = []
 
     init(_ h: AppHarness) {
         self.h = h
-        let box = Box()
         let desk = AskDesk(workflows: h.library, center: h.center, runner: h.runner)
-        list = WaitingRequests(center: h.center, files: h.files, isInFront: { box.waiting?.isInFront ?? true }) { words, unasked in
+        list = WaitingRequests(center: h.center, files: h.files) { words, unasked in
             switch desk.ask(words, unasked: unasked) {
             case .startedTask, .startedWorkflow: true
             case .choose, .askArguments, .refused, .missing: false
             }
         }
-        box.waiting = self
         h.center.observe { [weak self] event in
             switch event {
             case .sessionStarted(let session) where session.origin.workflow == nil: self?.note(session.text, session.unasked)
@@ -35,8 +31,6 @@ private final class Waiting {
             }
         }
     }
-
-    @MainActor private final class Box { weak var waiting: Waiting? }
 
     private func note(_ words: String, _ why: UnaskedRun?) {
         started.append(words)
@@ -102,7 +96,8 @@ struct WaitingRequestsTests {
         try await eventually("the last one to end") { h.history.count == 3 }
         try await w.settle()
         #expect(w.started == ["Turn off Wi-Fi", "Delete my account", "turn OFF wi-fi"])
-        #expect(w.unasked == [nil, nil, nil], "with Jarvis in front nobody is told")
+        // With Jarvis in front nobody is told (`BeforeRunTests.nextInFront`).
+        #expect(w.unasked == [nil, .next, .next])
         #expect(h.history.map(\.status) == [.success, .success, .success])
         // Nothing about them is less strict: the delete was asked about.
         #expect(h.owner.confirmCategories.contains(.delete))
@@ -310,7 +305,6 @@ struct WaitingRequestsTests {
                            configuration: DriverConfiguration(unlockPollInterval: .milliseconds(5), lockWatchInterval: .milliseconds(5)))
         defer { h.cleanUp() }
         let w = Waiting(h)
-        w.isInFront = false
         _ = try h.center.start("Check the weather").get()
         try w.list.add("Start my playlist")
         try await eventually("both to end") { h.history.count == 2 }
@@ -322,6 +316,30 @@ struct WaitingRequestsTests {
         #expect(log.all.filter { $0.contains(App.weather.words) }.count == 1)
     }
 
+    /// Jarvis was in front when the one before it ended.
+    @Test("the owner leaves Jarvis while it looks whether anything is missing: they are told, and the app they are in is not read")
+    func leavesDuringTheLook() async throws {
+        typealias App = PhoneWithApps
+        let phone = PhoneWithApps(front: App.jarvis)
+        let (told, log, gate, look) = (ToldFirst(), PromptLog(), StartGate(), Latch())
+        gate.onLook = { [unowned gate] in if gate.asked.count == 2 { gate.hang = look } }
+        let h = AppHarness("next-left", rules: .init(approve: [.firstUse, .none]), gate: gate, told: told, demoRunner: { _, _ in phone },
+                           demoModel: { text in OpeningModel(opens: text.contains("playlist") ? App.music : App.weather, log: log) },
+                           configuration: DriverConfiguration(unlockPollInterval: .milliseconds(5), lockWatchInterval: .milliseconds(5)))
+        defer { look.release(); h.cleanUp() }
+        let w = Waiting(h)
+        _ = try h.center.start("Check the weather").get()
+        try w.list.add("Start my playlist")
+        try await eventually("the look before the next one") { look.entered == 1 }
+        phone.open(App.messages)
+        look.release()
+        try await eventually("both to end") { h.history.count == 2 }
+        try await w.settle()
+        #expect(told.asked == [.next], "the phone was taken without a word")
+        #expect(!log.all.contains { $0.contains(App.messages.words) }, "the model read what the owner is at")
+        #expect(phone.launches == [App.weather.id, App.jarvis.id, App.music.id])
+    }
+
     @Test("Stop while the owner is told: that one is over, and the others wait")
     func stoppedWhileTold() async throws {
         let told = ToldFirst(hang: Latch())
@@ -329,7 +347,6 @@ struct WaitingRequestsTests {
         let h = AppHarness("next-stop-told", rules: Self.approves, told: told)
         defer { h.cleanUp() }
         let w = Waiting(h)
-        w.isInFront = false
         _ = try h.center.start("Turn off Wi-Fi").get()
         try w.list.add("Delete my account")
         try w.list.add("Turn off Wi-Fi")
