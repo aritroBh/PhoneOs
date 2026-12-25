@@ -103,10 +103,13 @@ jobs:
           save-if: ${{ inputs.shard == 'app' }}
           cache-on-failure: true
 
-      # About 4 minutes on Apple silicon; 19 on an Intel Mac that had nothing in its cache.
+      # About 4 minutes on Apple silicon; 19 on an Intel Mac that had nothing in its cache. The small
+      # iPhone's pictures need the core for the simulator only, not for an iPhone and the Mac.
       - name: Bootstrap (Rust core, bindings, xcframework)
         id: bootstrap
         timeout-minutes: 45
+        env:
+          JARVIS_SIMULATOR_ONLY: ${{ inputs.shard == 'small' && '1' || '0' }}
         run: Shell/scripts/bootstrap.sh
 
       - name: Swift package tests (Mac host)

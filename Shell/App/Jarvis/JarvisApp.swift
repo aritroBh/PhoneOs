@@ -74,7 +74,10 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             model.sceneBecameActive(phase == .active)
         }
-        .onAppear { if model.launch.gallery.isPictured { GalleryRemote.listen() } }
+        .onAppear {
+            if model.launch.gallery.isPictured { GalleryRemote.listen() }
+            if model.launch.gallery.asksLongQuestion { model.askLongQuestion() }
+        }
         // Voice's scene, from the first phase on: active, covered (inactive) or background.
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)
@@ -103,40 +106,56 @@ struct RunCover: ViewModifier {
     var active: Bool
     /// How many covers there are below it.
     var above = 0
-    /// iOS is asked for it. Only while nothing else is up: for the cover of an outer view iOS takes
-    /// an open sheet away, with everything that was typed into it, and its own questions
-    /// ("Delete?") as well (iOS 26.5, run 51686808243).
-    @State private var asked = false
 
-    private var wanted: Bool { active && model.covers.shown != nil }
+    func body(content: Content) -> some View {
+        content.modifier(LastingCover(isWanted: { active && model.covers.shown != nil }, above: above,
+                                      wentAway: { model.dismissCover() }) {
+            switch model.covers.last {
+            case .task: RunView()
+            case .workflow: WorkflowRunView()
+            case .away: AwayModeView()
+            }
+        })
+    }
+}
+
+/// A full-screen cover that comes up whatever is on the screen when it is wanted: the run view, the
+/// first run. It is asked for only while nothing else is up: for the cover of an outer view iOS
+/// takes an open sheet away, with everything that was typed into it, and its own questions
+/// ("Delete?") as well (iOS 26.5, run 51686808243).
+struct LastingCover<Cover: View>: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    /// Asked each time and not kept: that a cover is gone iOS also reports after it was taken away.
+    var isWanted: @MainActor () -> Bool
+    /// How many covers there are below it.
+    var above = 0
+    /// It is gone although it is wanted.
+    var wentAway: @MainActor () -> Void
+    @ViewBuilder var cover: @MainActor () -> Cover
+    /// iOS is asked for it.
+    @State private var asked = false
 
     func body(content: Content) -> some View {
         content
             .fullScreenCover(isPresented: Binding(
-                get: { wanted && asked },
-                set: { presented in if !presented, wanted, asked { model.dismissCover() } }
+                get: { isWanted() && asked },
+                set: { presented in if !presented, isWanted(), asked { wentAway() } }
             )) {
-                Group {
-                    switch model.covers.last {
-                    case .task: RunView()
-                    case .workflow: WorkflowRunView()
-                    case .away: AwayModeView()
-                    }
-                }
-                .environmentObject(model)
-                .preferredColorScheme(.dark)
+                Group { cover() }
+                    .environmentObject(model)
+                    .preferredColorScheme(.dark)
             }
-            .onChange(of: wanted, initial: true) { _, wanted in asked = wanted && Presented.count == above }
+            .onChange(of: isWanted(), initial: true) { _, wanted in asked = wanted && Presented.count == above }
             // What was up goes, or iOS dropped the cover (it does when it is asked for while
-            // something is on its way out, and does not come back to it: the run would go on with
+            // something is on its way out, and does not come back to it: a run would go on with
             // no view, no question and no Stop). Then it is asked for, or asked for anew.
-            .task(id: wanted && model.appIsActive) {
-                while wanted, model.appIsActive, !Task.isCancelled {
+            .task(id: isWanted() && model.appIsActive) {
+                while isWanted(), model.appIsActive, !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(asked ? 1000 : 250))
-                    guard !Task.isCancelled, wanted, Presented.count == above else { continue }
+                    guard !Task.isCancelled, isWanted(), Presented.count == above else { continue }
                     asked = false
                     try? await Task.sleep(for: .milliseconds(50))
-                    asked = wanted
+                    asked = isWanted()
                 }
             }
     }

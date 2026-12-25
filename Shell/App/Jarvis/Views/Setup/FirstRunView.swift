@@ -269,14 +269,9 @@ private struct SetupScreens: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fullScreenCover(isPresented: Binding(
-                get: { model.setup.isFirstRunOpen },
-                set: { open in if !open { model.setup.leave() } }
-            )) {
+            .modifier(LastingCover(isWanted: { model.setup.isFirstRunOpen }, wentAway: { model.setup.leave() }) {
                 FirstRunView()
-                    .environmentObject(model)
-                    .preferredColorScheme(.dark)
-            }
+            })
             .setupPages(active: !model.setup.isFirstRunOpen && model.covers.shown == nil)
             // A control or the Lock Screen widget opened Ask: nothing of the setup stays over it.
             // `initial`: it may have started Jarvis, before this view was there.

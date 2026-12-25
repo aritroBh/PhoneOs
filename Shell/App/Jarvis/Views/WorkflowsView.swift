@@ -551,6 +551,9 @@ struct WorkflowEditorView: View {
     /// What the form opened with: as long as nothing was changed, a swipe closes it.
     @State private var initial: WorkflowDraft
     @State private var error: WorkflowLibraryError?
+    /// What Save refused. The message goes with the first change: "The name is still empty" stood
+    /// beside a name that had just been typed.
+    @State private var refused: WorkflowDraft?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
     /// Saved, and on its way out: a second tap on Save would make a second workflow.
@@ -561,14 +564,13 @@ struct WorkflowEditorView: View {
         _initial = State(initialValue: initial)
     }
 
-    private func message(for field: WorkflowField) -> String? {
-        guard let error, error.field == field else { return nil }
-        return error.ownerText
-    }
+    private var problem: String? { draft == refused ? error?.ownerText : nil }
+
+    private func message(for field: WorkflowField) -> String? { error?.field == field ? problem : nil }
 
     var body: some View {
         NavigationStack {
-            EditorPage(refusals: refusals, problem: error?.ownerText) {
+            EditorPage(refusals: refusals, problem: problem) {
                 if let general = message(for: .general) {
                     InlineError(text: general, identifier: "workflow.edit.error.general")
                 }
@@ -689,7 +691,10 @@ struct WorkflowEditorView: View {
             error = nil
             dismiss()
         case .failure(let failure):
-            withMotion(Theme.fast) { error = failure }
+            withMotion(Theme.fast) {
+                error = failure
+                refused = draft
+            }
             refusals += 1
         }
     }
@@ -928,6 +933,7 @@ struct WorkflowRunView: View {
     }
 
     @ViewBuilder private func content(_ progress: WorkflowRunner.Progress) -> some View {
+        let now = WorkflowNow(progress, live: model.live)
         AdaptiveStack {
             Chip(text: progress.isRunning ? "Running workflow" : "Workflow", icon: .workflows,
                  foreground: progress.isRunning ? Theme.tally : Theme.textSoft, fill: Theme.raised)
@@ -948,14 +954,16 @@ struct WorkflowRunView: View {
                     .accessibilityIdentifier("workflow.run.title")
                 if let outcome = progress.outcome {
                     outcomeCard(outcome)
+                } else if model.live.waitsForOwner {
+                    OwnerWait(live: model.live)
                 } else {
-                    activityLine(progress.activity)
+                    activityLine(now)
                 }
                 WorkflowChain(workflow: progress.workflow, states: progress.states, prefix: "workflow.run")
                 if case .session = progress.activity, progress.isRunning {
                     VStack(alignment: .leading, spacing: Theme.gapSmall) {
                         TextAndTrailing {
-                            StatusPill(status: model.live.status, isStarting: model.live.isStarting)
+                            StatusPill(status: now.status, isStarting: model.live.isStarting)
                         } trailing: {
                             Text(model.live.caption(appName: model.name(ofApp:))).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
                         }
@@ -1007,18 +1015,10 @@ struct WorkflowRunView: View {
         }
     }
 
-    private func activityLine(_ activity: WorkflowRunner.Activity) -> some View {
-        let text: String = switch activity {
-        case .starting: "Starting…"
-        case .session(let task): "Doing: \(task)"
-        case .asking(let question): "Asking you: \(question)"
-        case .notifying(let text): "Notifying: \(text)"
-        case .waiting: "Waiting…"
-        case .finished: "Finished"
-        }
-        return HStack(spacing: Theme.gapSmall) {
-            StatusDot(color: Theme.tally, pulsing: true)
-            Text(text)
+    private func activityLine(_ now: WorkflowNow) -> some View {
+        HStack(spacing: Theme.gapSmall) {
+            StatusDot(color: now.status.color, pulsing: now.status.pulses)
+            Text(now.text)
                 .font(Theme.body)
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)

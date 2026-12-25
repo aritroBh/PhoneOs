@@ -14,9 +14,10 @@ use common::*;
 use jarvis_proto::TaskOrigin;
 use jarvis_voice::phrases::{BUSY, COULD_NOT, NOT_CAUGHT, REST_ON_PHONE, STOPPED, TOO_LONG};
 use jarvis_voice::{
-    answer_line, contains_wake_word, parse_utterance, wake_then_stop, SpeakAnswers, TaskEvent,
-    VoiceEffect, VoiceEvent, VoicePhase, VoiceSession, VoiceSettings, ECHO_WINDOW_MS,
-    ENDPOINT_SILENCE_MS, MAX_REQUEST_CHARS, MAX_SPOKEN_ANSWER_CHARS, START_TIMEOUT_MS,
+    answer_line, contains_wake_word, parse_after_report, parse_utterance, wake_then_stop,
+    SpeakAnswers, TaskEvent, VoiceEffect, VoiceEvent, VoicePhase, VoiceSession, VoiceSettings,
+    ECHO_WINDOW_MS, ENDPOINT_SILENCE_MS, MAX_PARSE_CHARS, MAX_REQUEST_CHARS,
+    MAX_SPOKEN_ANSWER_CHARS, START_TIMEOUT_MS,
 };
 
 fn texts(words: &[&str]) -> Vec<String> {
@@ -67,6 +68,49 @@ fn what_follows_a_stop_in_the_same_recording_starts_nothing() {
         v.starts(),
         vec![("order a pizza for me".to_owned(), TaskOrigin::Voice)]
     );
+}
+
+/// A radio talks for longer than Jarvis reads of one text: the recording is replaced, so that
+/// "Hey Jarvis" is heard again after it. Not in the middle of a request, though the text it
+/// stands in is that long by then, and not when nothing was heard at all.
+#[test]
+fn an_endless_text_is_dropped_but_never_during_a_request() {
+    let sentence = "somebody talks about everything ";
+    let nearly = sentence.repeat(MAX_PARSE_CHARS / sentence.len());
+    let dropped = |out: &[VoiceEffect]| {
+        has(out, &VoiceEffect::DisarmWakeWord) || has(out, &VoiceEffect::StopRecognizer)
+    };
+    let mut v = Voice::new(wake_on());
+    assert!(!dropped(&v.partial(&nearly)));
+    let out = v.partial(&format!("{nearly}{sentence}"));
+    assert!(dropped(&out) && has(&out, &VoiceEffect::ArmWakeWord));
+
+    let mut v = Voice::new(wake_on());
+    v.partial(&nearly);
+    v.wait(2 * ENDPOINT_SILENCE_MS);
+    let request = format!("{nearly}Hey Jarvis turn on the lights");
+    assert!(request.len() > MAX_PARSE_CHARS);
+    let out = v.partial(&request);
+    assert!(!dropped(&out), "{out:?}");
+    v.wait(2 * ENDPOINT_SILENCE_MS);
+    assert_eq!(v.starts()[0].0, "turn on the lights");
+
+    // Another task ran, and the room was silent: nothing to be dropped at its end.
+    let mut v = Voice::new(wake_on());
+    v.other(TaskEvent::Started);
+    v.partial("");
+    let out = v.other(TaskEvent::Stopped);
+    assert!(!dropped(&out), "{out:?}");
+}
+
+/// The wake-word engine heard "Hey Jarvis". In the recogniser's text the name may come after
+/// five words that were said before it; a sixth is too many for the sound it was given.
+#[test]
+fn the_name_is_looked_for_among_the_first_words() {
+    let request = |text: &str| parse_after_report(text).request;
+    let before = "and then we went hey";
+    assert_eq!(request(&format!("{before} jervis open maps")), "open maps");
+    assert!(!parse_after_report(&format!("so {before} jervis open maps")).wake);
 }
 
 /// While Jarvis speaks, a television that says "Hey Jarvis, …" opens nothing, also not
