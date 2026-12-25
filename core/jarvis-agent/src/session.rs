@@ -147,6 +147,7 @@ use jarvis_proto::{
     ToolCall, ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
+use jarvis_safety::{address_in, is_address_input, typed_address, SYSTEM_BROWSER};
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
     copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
@@ -173,7 +174,7 @@ use crate::commands::{
 };
 use crate::conversation::Conversation;
 use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
-use crate::history::{clean, describe, Entry, History, MAX_SHOWN};
+use crate::history::{clean, describe, Entry, History, MAX_SHOWN, OPEN_URL};
 use crate::owner::OwnerWords;
 use crate::parser::{open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS};
 use crate::profile::{
@@ -628,6 +629,9 @@ pub struct Session {
     last_action: Option<Action>,
     /// The number the model named the row of `last_action` by, when it chose that action.
     named: Option<u32>,
+    /// The model's last reply typed a web address into Safari's address field, and is carried
+    /// out as `open_url` ([`Self::typed_as_link`]): its result says so.
+    typed_link: bool,
     log_steps: Vec<LogStep>,
     /// The owner's guidance block when the session runs a skill (built once).
     guidance: Option<String>,
@@ -730,6 +734,18 @@ pub struct Session {
     own_hidden: bool,
     /// Sixteenth review (F9): the latest observation was of the lock screen.
     screen_locked: bool,
+    /// The owner's turn: from the start of a wait for them until the next look the session takes
+    /// for itself, so also when the wait runs out or the task is stopped in it. What the phone
+    /// shows then is for no paired device. The owner may be in any app, which is not read
+    /// (`jarvis_safety::signin::elsewhere`): `current` is then still the screen from before,
+    /// while the shell holds the one they opened.
+    owners_turn: bool,
+    /// Something in this task was between the owner and the phone: a wait for them, a sign-in
+    /// they declined, a step into an app they deny. A sentence in which the session itself says
+    /// why nothing was done may name it from here on.
+    guarded: bool,
+    /// The task ended with such a sentence (`Progress::private_end`).
+    private_end: bool,
     /// Sixteenth review: the approved flow question when a first-use question follows it
     /// (the look after the last approval checks the flow question's record).
     prior_approval: Option<ConfirmRequest>,
@@ -972,6 +988,7 @@ impl Session {
             declined_uses: BTreeSet::new(),
             last_action: None,
             named: None,
+            typed_link: false,
             log_steps: Vec::new(),
             guidance,
             answers: Vec::new(),
@@ -1008,6 +1025,9 @@ impl Session {
             here: FlowContext::App(String::new()),
             places: ScreenPlaces::default(),
             own_hidden: false,
+            owners_turn: false,
+            guarded: false,
+            private_end: false,
             screen_locked: false,
             prior_approval: None,
             action_allowed: Vec::new(),
@@ -1363,8 +1383,10 @@ impl Session {
             screen_locked: self.screen_locked || matches!(self.state, State::AwaitingUnlock { .. }),
             // The session has ended at a denied app (`on_observation`), but it was looked at.
             screen_hidden: self.own_hidden
+                || self.owners_turn
                 || self.current.secret_field
                 || check_app(&self.config.policy, &self.current.screen.app_bundle_id).is_denied(),
+            private_end: self.private_end,
             owner_need: self.state.owner_wait().map(|w| w.need),
             owner_wait_ms: if self.state.owner_wait().is_some() {
                 self.owner_wait_ms
@@ -1435,9 +1457,11 @@ impl Session {
             return self.interrupt(now, state, LockSignal::Reply, false);
         }
         self.observe_failures = 0;
+        self.owners_turn = matches!(purpose, ObservePurpose::Owner(_));
         if let ObservePurpose::Owner(wait) = purpose {
-            // The owner is in another app meanwhile: what is there is not read.
-            if Self::owner_elsewhere(&wait, &obs.screen) {
+            // The owner is in another app meanwhile: what is there is not read, and a denied app
+            // there ends nothing.
+            if jarvis_safety::signin::elsewhere(&wait.app, &obs.screen) {
                 return self.await_owner(now, wait);
             }
             purpose = ObservePurpose::Owner(wait);
@@ -1450,6 +1474,7 @@ impl Session {
                 "Stopped: {} is on the deny list, so Jarvis will not operate it.",
                 clean(&app, 100)
             );
+            self.private_end = true;
             return self.finish(now, OutcomeStatus::Blocked, &summary);
         }
         if let Some(need) = self.sheet {
@@ -1519,6 +1544,7 @@ impl Session {
                         None => parsed.action,
                     };
                     let action = self.in_owners_words(action);
+                    let action = self.typed_as_link(action);
                     self.act_on_reply(now, action, Source::Model)
                 }
                 Err(e) => self.unusable_reply(now, kind, &out.text, &e),
@@ -1616,6 +1642,78 @@ impl Session {
             _ => {}
         }
         action
+    }
+
+    /// `action`, or `open_url` when it types a web address into Safari's own address field
+    /// (REAL-4). A real model did every task with an address in it by typing, and got lost on
+    /// the way: the field's old text, its edit menu, the "go" key that is no row of the list.
+    /// Opening the address needs none of them, and it has checks and a question of its own:
+    /// from here on the step is that action, and its result says so
+    /// ([`prompt::TYPED_LINK_OPENED`]).
+    ///
+    /// Words stay typed, and so does an address with a password in it or of another scheme
+    /// (`jarvis_safety::typed_address`). So does everything typed into a page, into another
+    /// browser (a link is opened in Safari, so it would leave the browser the owner may have
+    /// asked for), on a screen that could not be read for certain, and under a skill that keeps
+    /// to its apps, which may not open links.
+    fn typed_as_link(&mut self, action: Action) -> Action {
+        self.typed_link = false;
+        let Action::Type { element, text, .. } = &action else {
+            return action;
+        };
+        let skill = self.config.skill.as_ref();
+        if skill.is_some_and(|s| s.confine_to_apps) || !self.is_safaris_address(*element) {
+            return action;
+        }
+        let owner: Vec<&str> = self.texts_of_owner().collect();
+        let Some(url) = typed_address(text, &owner) else {
+            return action;
+        };
+        self.typed_link = true;
+        Action::OpenUrl { url }
+    }
+
+    /// Whether the input `element` (without one: the one with the focus) is the address field of
+    /// Safari itself, outside every page it shows.
+    fn is_safaris_address(&self, element: Option<u32>) -> bool {
+        let cur = &self.current;
+        let front = cur.screen.app_bundle_id.trim();
+        if cur.source != ScreenSource::Typed || !front.eq_ignore_ascii_case(SYSTEM_BROWSER) {
+            return false;
+        }
+        let field = match element {
+            Some(i) => cur.screen.get(i),
+            None => focused_input(&cur.screen),
+        };
+        let Some(field) = field.filter(|e| e.role.is_text_input()) else {
+            return false;
+        };
+        let raw = (cur.inputs.iter()).find(|i| i.fingerprint == Some(field.fingerprint));
+        let there = Action::Clear {
+            element: field.index,
+        };
+        raw.is_some_and(|i| is_address_input(i.identifier.as_deref()))
+            && self
+                .places
+                .destinations(&there, &cur.screen, Some(&self.tree()))
+                == [FlowContext::app(SYSTEM_BROWSER)]
+    }
+
+    /// The web address in the request, for the line that says how it is opened
+    /// ([`prompt::PromptParts::address`]): only from the owner's request, never from a screen or
+    /// a tool, and only until a link was opened in this task. Not where a skill keeps to its
+    /// apps (no link is opened there), and not when an app is called like it: "Open Booking.com"
+    /// means that app.
+    fn address_to_open(&self) -> Option<String> {
+        let skill = self.config.skill.as_ref();
+        let opened = |e: &Entry| e.action.starts_with(OPEN_URL);
+        if skill.is_some_and(|s| s.confine_to_apps) || self.history.all().iter().any(opened) {
+            return None;
+        }
+        let url = address_in(&self.task.text)?;
+        let name = url.split_once("://").map_or("", |(_, rest)| rest);
+        let is_app = self.apps.iter().any(|a| a.name.eq_ignore_ascii_case(name));
+        (!is_app).then_some(url)
     }
 
     /// Every text of the owner that the prompt shows, whole: the request, the skill's
@@ -2940,6 +3038,11 @@ impl Session {
     fn put_off(&mut self, pending: &Pending, msg: &str) {
         if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
             tries.times = tries.times.saturating_sub(1);
+        }
+        // A model said "Wi-Fi is off" after the tap that was to switch it off had been refused.
+        if self.shows(pending, true) == Weight::Did {
+            let what = clean(&pending.described, 120);
+            self.evidence.not_done(&what, msg, before_it_ran(pending));
         }
         if pending.source == Source::Model {
             self.tell(pending, msg);
@@ -4343,8 +4446,10 @@ impl Session {
             notes.push(prompt::back_note(did));
         }
         let vision = screenshot.is_some();
+        let address = self.address_to_open();
         let parts = PromptParts {
             task: &self.task.text,
+            address: address.as_deref(),
             answers: &self.answers,
             tools,
             tools_note: date_note(&offered).map(|n| clean(&n, prompt::MAX_NOTE_CHARS)),
@@ -4489,6 +4594,7 @@ impl Session {
                         return self.decide(now);
                     }
                 }
+                self.private_end = self.guarded && doubt.is_some();
                 return match doubt {
                     None => self.finish(now, OutcomeStatus::Success, s),
                     Some(Doubt::Declined(what)) => self.finish(
@@ -4666,6 +4772,7 @@ impl Session {
             Ok(Prepared::Secret { element }) => self.enter_secret(now, element, action, source),
             Ok(Prepared::Owner(step)) => self.leave_to_owner(now, &step),
             Err(Reject::AppDenied(msg)) => {
+                self.guarded = true;
                 self.refuse_app(now, action, source, &msg, prompt::DENIED_APP)
             }
             // Other apps are still open: nothing to give up for.
@@ -4680,6 +4787,7 @@ impl Session {
                 if source == Source::Replay {
                     self.diverge("a saved step needs an app the owner declined");
                 }
+                self.private_end = self.guarded;
                 let summary = format!("Blocked: {msg}.");
                 self.finish(now, OutcomeStatus::Blocked, &summary)
             }
@@ -4698,6 +4806,7 @@ impl Session {
     ) -> Out {
         self.app_denials = self.app_denials.saturating_add(1);
         if self.app_denials >= MAX_APP_DENIALS {
+            self.private_end = self.guarded;
             return self.finish(now, OutcomeStatus::Blocked, &format!("Blocked: {msg}."));
         }
         let result = format!("failed: {}", clean(&format!("not allowed: {msg}"), 200));
@@ -5362,7 +5471,13 @@ impl Session {
             check,
             clear,
             only_return: alone.is_some(),
-            note: (alone.is_some() && already_typed).then_some(prompt::ALREADY_TYPED),
+            note: match &normalized {
+                _ if alone.is_some() && already_typed => Some(prompt::ALREADY_TYPED),
+                Action::OpenUrl { .. } if self.typed_link && source == Source::Model => {
+                    Some(prompt::TYPED_LINK_OPENED)
+                }
+                _ => None,
+            },
             unseen: false,
             sends: alone
                 .filter(|_| stage == Stage::Return)
@@ -7694,6 +7809,16 @@ fn before(pending: &Pending) -> Before {
     Before {
         screen: pending.bound.clone(),
         holds: pending.sends.as_ref().map(|(field, _)| *field),
+    }
+}
+
+/// The same for a step that was given back. Of a typing or a deletion the focusing tap may
+/// have run: that the field has the keyboard now does not say that its text is another one.
+fn before_it_ran(pending: &Pending) -> Before {
+    let field = focus_target(pending).and_then(|i| pending.before.get(i));
+    Before {
+        screen: pending.before.clone(),
+        holds: field.map(|e| e.fingerprint),
     }
 }
 

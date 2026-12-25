@@ -4,7 +4,7 @@
 //! another number. A real model's `clear` was refused there four times in a row.
 //!
 //! The recorded trees of that run are in `jarvis-agent/tests/safari_address.rs`; here the phone
-//! itself is the judge: what the field holds at the end.
+//! itself is the judge: what the field holds at the end, and which page is open (REAL-4).
 
 #![allow(
     clippy::unwrap_used,
@@ -48,6 +48,7 @@ fn safari() -> AppDef {
     let next = "{menu == '' ? 'marked' : (menu == 'marked' ? 'caret' : '')}";
     serde_json::from_value(json!({
         "id": "browser", "bundle_id": SAFARI, "name": "Safari", "look": "ios26",
+        "url_prefixes": ["http://", "https://"],
         "start": "entry", "state": {"address": HELD, "menu": "", "went_to": ""},
         "screens": {
             "entry": {
@@ -68,6 +69,9 @@ fn safari() -> AppDef {
                     }
                 ]
             },
+            "open_url": {"title": "Page", "elements": [
+                {"role": "static_text", "label": "This is {address}", "h": 30}
+            ]},
             "results": {"title": "Results", "elements": [
                 {"role": "static_text", "label": "Results for {went_to}", "h": 30}
             ]}
@@ -76,9 +80,13 @@ fn safari() -> AppDef {
     .unwrap()
 }
 
-/// Runs `script` in that Safari, the menu in the state `menu` and the field focused or not. The
-/// owner says yes to every question.
-fn go(menu: &str, focused: bool, script: &[String]) -> RunReport {
+/// Every state the address field can be in when a step in it is chosen: the edit menu's, and
+/// whether the field has the focus.
+const STATES: [(&str, bool); 4] = [("", false), ("", true), ("marked", true), ("caret", true)];
+
+/// Runs `script` for `task` in that Safari, the menu in the state `menu` and the field focused or
+/// not. The owner says yes to every question.
+fn go(menu: &str, focused: bool, task: &str, script: &[String]) -> RunReport {
     let mut setup = setup(ObserveMode::Structured);
     setup.approved_apps.push(SAFARI.to_owned());
     let mut apps = builtin_apps().unwrap();
@@ -100,7 +108,7 @@ fn go(menu: &str, focused: bool, script: &[String]) -> RunReport {
     run_phone(
         &setup,
         &mut phone,
-        "Search for blue kettles",
+        task,
         &mut ScriptedModel::new(script.iter().cloned()),
         &mut Human::approve_all(),
         MemoryStore::new(),
@@ -115,12 +123,17 @@ fn field(r: &RunReport) -> &str {
     state(r, "browser")["address"].as_str().unwrap()
 }
 
-/// Every state the field can be in when `clear` is chosen: one step empties it, and the model
-/// is asked twice, to clear and to end.
+/// Whatever the field's state is when `clear` is chosen: one step empties it, and the model is
+/// asked twice, to clear and to end.
 #[test]
 fn clear_works_in_every_state_of_the_edit_menu() {
-    for (menu, focused) in [("", false), ("", true), ("marked", true), ("caret", true)] {
-        let r = go(menu, focused, &[clear(), done("cleared")]);
+    for (menu, focused) in STATES {
+        let r = go(
+            menu,
+            focused,
+            "Empty the address field",
+            &[clear(), done("cleared")],
+        );
         let told = &r.requests.last().unwrap().user;
         assert_eq!(field(&r), "", "{menu:?}, focused {focused}: {told}");
         assert_eq!(r.requests.len(), 2, "{menu:?}, focused {focused}: {told}");
@@ -132,7 +145,31 @@ fn clear_works_in_every_state_of_the_edit_menu() {
 #[test]
 fn an_old_address_is_cleared_and_words_are_searched_for() {
     let words = r#"{"thought":"t","action":"type","element":"@Address","text":"blue kettles","submit":true}"#;
-    let r = go("", false, &[clear(), words.to_owned(), done("searched")]);
+    let r = go(
+        "",
+        false,
+        "Search for blue kettles",
+        &[clear(), words.to_owned(), done("searched")],
+    );
     assert_eq!(state(&r, "browser")["went_to"], "blue kettles");
     assert_eq!(r.requests.len(), 3, "{}", r.requests.last().unwrap().user);
+}
+
+/// An address typed into that field is opened as a link, in one step (REAL-4): what the field
+/// held, the menu and the keyboard do not matter. Before, the new address was typed behind the
+/// old one.
+#[test]
+fn an_address_typed_into_the_field_opens_its_page() {
+    let typed = r#"{"thought":"t","action":"type","element":"@Address","text":"news.example/today","submit":true}"#;
+    for (menu, focused) in STATES {
+        let task = "What is new on news.example/today?";
+        let r = go(menu, focused, task, &[typed.to_owned(), done("read")]);
+        let opened = RunnerCommand::OpenUrl {
+            url: "https://news.example/today".to_owned(),
+        };
+        assert_eq!(r.commands, [opened], "{menu:?}, focused {focused}");
+        let shown = &r.requests.last().unwrap().user;
+        assert!(shown.contains("This is news.example/today"), "{shown}");
+        assert_eq!(r.outcome.status, OutcomeStatus::Success);
+    }
 }

@@ -191,7 +191,7 @@ public final class Transcript: Sendable {
         case .askUser(let q): "ask_user(\"\(q)\")"
         case .finished(let o): "finished(\(o.status), \"\(o.summary)\", steps: \(o.steps), \(o.durationMs) ms)"
         case .awaitUnlock(let reason, let waited): "await_unlock(\"\(reason)\", waited: \(waited) ms)"
-        case .awaitOwner(let need, let place, _, let waited): "await_owner(\(need) in \(place), waited: \(waited) ms)"
+        case .awaitOwner(let need, _, let place, _, let waited): "await_owner(\(need) in \(place), waited: \(waited) ms)"
         }
     }
 

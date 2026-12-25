@@ -11,7 +11,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 | PRIV-5 | low | iOS's question about the local network says it is "only for Remote control", although the text of every screen goes over it to a model server; a refusal is then explained wrongly | fixed in `13e319ef` (the same as HOUR-1) |
 | PRIV-6 | medium | A password that stands in a row beside its name ("Password, hunter22") is not masked: the model and watching devices get it | reported |
 | PRIV-7 | low | Switching a Learned skill off changes nothing: the same words still run its routine without the model | fixed in e5330e5c (`skillsRoutines`): what was learned for it is forgotten, and the switch says so |
-| PRIV-8 | low | A model server with an http address gets the text of every screen unencrypted over the Wi-Fi, and nothing tells the owner | reported |
+| PRIV-8 | low | A model server with an http address gets the text of every screen unencrypted over the Wi-Fi, and nothing tells the owner | fixed in 36ba74f6 (`ModelServerTextTests`, `ModelUITests`) |
 
 ## PRIV-1. A password or card number in a task is kept as typed in Jarvis's history, stands in Activity and under "Try one", and the owner cannot delete it
 

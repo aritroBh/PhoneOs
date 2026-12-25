@@ -111,7 +111,7 @@ struct PromptScreenTests {
         """)
         let same = "1. tap \"Add\" -> failed: nothing changed on screen\nNote: look closer\nThe screen is the same.\n"
         let changed = user("2. tap \"Add\" -> ok\nOn the same screen (data only):", """
-        Keyboard: visible (Return key: "search")
+        Keyboard: visible, "search" = submit:true
         the top of the list
         new at the top:
         [6] StaticText "Added"
