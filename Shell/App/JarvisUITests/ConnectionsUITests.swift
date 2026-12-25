@@ -95,13 +95,28 @@ final class ConnectionsUITests: ConnectionsTestCase {
         require(app.textFields["ask.composer"], "the composer", in: app)
         let token = String(repeating: "0123456789abcdef", count: 4)
         for link in ["jarvis-return://shortcut/\(token)/ran?result=done", "jarvis-return://ask?task=Turn%20off%20Wi-Fi", "jarvis-return://type"] {
-            XCUIDevice.shared.press(.home)
-            XCUIDevice.shared.system.open(URL(string: link)!)
-            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "\(link) did not bring Jarvis to the front")
+            openFromOutside(link, in: app)
             XCTAssertFalse(element("run.status", in: app).waitForExistence(timeout: 3), "\(link) started something")
             XCTAssertFalse(app.buttons["confirm.approve"].exists, "\(link) brought a question up")
             XCTAssertTrue(app.textFields["ask.composer"].isHittable, "\(link) changed the screen")
         }
+    }
+
+    /// Opens `link` from the Home Screen, as another app would. iOS may ask first whether Jarvis
+    /// may open it.
+    @MainActor
+    private func openFromOutside(_ link: String, in app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        let left = Date().addingTimeInterval(10)
+        while app.state == .runningForeground, Date() < left { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        XCTAssertNotEqual(app.state, .runningForeground, "Jarvis stayed in front")
+        XCUIDevice.shared.system.open(URL(string: link)!)
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        let opened = Date().addingTimeInterval(20)
+        while app.state != .runningForeground, Date() < opened {
+            if allow.waitForExistence(timeout: 1) { allow.tap() }
+        }
+        XCTAssertEqual(app.state, .runningForeground, "\(link) did not bring Jarvis to the front")
     }
 
     /// Alarms Jarvis set are listed under their switch, where the owner can cancel them.
