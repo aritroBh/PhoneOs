@@ -228,7 +228,7 @@ private struct ActivityRow: View {
 
     private var summary: some View {
         HStack(alignment: textSize.isAccessibilitySize ? .top : .center, spacing: Theme.gap) {
-            StatusTile(status: record.status)
+            StatusTile(record: record)
             TextAndTrailing {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(record.task).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
@@ -241,9 +241,11 @@ private struct ActivityRow: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             } trailing: {
-                Text(OwnerText.duration(ms: record.durationMs))
-                    .font(Theme.meta)
-                    .foregroundStyle(Theme.textTertiary)
+                if let took = record.tookText {
+                    Text(took)
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textTertiary)
+                }
             }
         }
         .padding(.leading, nested ? Theme.gutter + 28 : Theme.gutter)
@@ -275,7 +277,7 @@ private struct TaskRecordView: View {
                     .accessibilityIdentifier("activity.record.task")
                 VStack(alignment: .leading, spacing: Theme.gapSmall) {
                     HStack(spacing: Theme.gapSmall) {
-                        Image.decorative(record.status.icon, size: Theme.iconProminent)
+                        Image.decorative(record.icon, size: Theme.iconProminent)
                             .foregroundStyle(record.status == .cancelled ? Theme.textSoft : record.status.color)
                         Text(record.closedText ?? record.status.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                     }

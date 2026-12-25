@@ -140,6 +140,8 @@ struct AlarmTools {
         if let same = try await current().known.first(where: { isSame($0, record) }) {
             throw ToolError.failed("Nothing was set: it is there already, \(entry(same)).")
         }
+        // Not between the two steps: the list would hold an alarm that iOS does not have.
+        try Task.checkCancellation()
         try book.change { $0.append(record) }
         do {
             try await port.schedule(id: record.id, title: record.title, when: when)
@@ -197,7 +199,10 @@ struct AlarmTools {
             throw ToolError.failed("Nothing was cancelled: “\(PlainText.line(record.title, max: 60))” rings \(days(weekdays)) at \(time.clock(next(record) ?? record.at)), and one ring cannot be left out. Ask the owner whether to end all of them; if so, call again with repeats=\(AlarmDays(weekdays).rawValue).")
         }
         // Several that nobody can tell apart ring together: they go together.
-        for one in meant { try await cancel(id: one.id) }
+        for one in meant {
+            try Task.checkCancellation()
+            try await cancel(id: one.id)
+        }
         return "Cancelled: \(entry(record)).\(record.weekdays == nil ? "" : " It rings on no day any more.")\(meant.count > 1 ? " It was set \(meant.count) times; all are gone." : "")"
     }
 
