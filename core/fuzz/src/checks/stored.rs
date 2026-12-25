@@ -5,7 +5,7 @@ use jarvis_memory::{
     MemoryError, MemoryStore, Next, RecordedStep, Recorder, Replayer, MAX_FLOW_TEXT,
 };
 use jarvis_observe::compact;
-use jarvis_proto::{Action, CompactScreen, Policy, SessionConfig, TaskSpec, TimedEvent};
+use jarvis_proto::{Action, CompactScreen, Policy, Role, SessionConfig, TaskSpec, TimedEvent};
 use jarvis_remote::DeviceStore;
 use jarvis_skills::{
     match_skills, resolve_utterance, Awaiting, RunLimits, SkillError, SkillStore, Weekday,
@@ -494,6 +494,30 @@ fn recorded(s: &mut Src<'_>) {
         Some(kept),
         "what was learned from {task:?} changes with a second restart"
     );
+    // The way back from the page the app was left on is no part of a routine: "Back" pressed
+    // before anything else is left out, if more follows.
+    let brings_up = |a: &Action| {
+        matches!(
+            a,
+            Action::Wait { .. }
+                | Action::OpenApp { .. }
+                | Action::OpenUrl { .. }
+                | Action::PressHome
+        )
+    };
+    let goes_back = |a: &Action, screen: &CompactScreen| match a {
+        Action::Wait { .. } => true,
+        Action::Tap { element } => screen.get(*element).is_some_and(|e| {
+            e.role == Role::Button && jarvis_memory::intent_key(&e.label) == "back"
+        }),
+        _ => false,
+    };
+    let first = done.iter().take_while(|(a, _)| brings_up(a)).count();
+    let rest = done.iter().skip(first);
+    let end = first + rest.take_while(|(a, screen)| goes_back(a, screen)).count();
+    if end < done.len() {
+        done.drain(first..end);
+    }
     let mut replay = Replayer::new(flow, bindings);
     for (was, screen) in done {
         let Next::Action(is) = replay.next(screen) else {
