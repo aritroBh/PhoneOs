@@ -70,6 +70,9 @@ final class ShellRun {
     private var wall = Date(timeIntervalSince1970: 1_794_986_400)
     private var prompts: Set<Int> = []
     private var fired: Set<String> = []
+    /// Workflow id → when this life of the app last started it for its schedule (real time), and
+    /// when it had been saved last by then.
+    private var began: [String: (atMs: UInt64, savedMs: UInt64)] = [:]
     private var credentials: Redacted<String>?
     private var calendar = Calendar(identifier: .gregorian)
     private var workflows: [String] = []
@@ -209,14 +212,22 @@ final class ShellRun {
 
     private func schedule(_ minutes: Int) {
         wall += Double(minutes) * 60
-        // A clock that ran a day or more ahead was wrong: minutes from before may come again.
-        if minutes < -1_440 { fired.removeAll() }
+        // Forwards time passes; backwards only the clock is moved.
+        world.scheduleClock.advance(by: .seconds(max(0, minutes) * 60))
+        // A clock that ran more than an hour ahead was wrong: minutes from before may come again.
+        // (A day before WF-22: then the next run was lost when the date had been a day ahead.)
+        if minutes < -60 { fired.removeAll() }
         let time = LocalTime(date: wall, calendar: calendar)
         world.time = time
         let due = world.scheduler.due(at: time)
         guard let id = world.scheduler.tick(at: time, runner: world.app.runner) else { return }
         guard let fire = due.first(where: { $0.workflow.id == id }) else { return problem("a workflow started that was not due") }
         if !fired.insert("\(id) \(fire.scheduledMinute)").inserted { problem("the scheduled minute \(fire.scheduledMinute) of \(id) ran twice") }
+        let real = world.scheduleClock.nowMs()
+        if let last = began[id], last.savedMs == fire.workflow.updatedMs, real - last.atMs < 3_600_000 {
+            problem("\(id) was started by its schedule twice within an hour")
+        }
+        began[id] = (real, fire.workflow.updatedMs)
     }
 
     private func pair() async {
@@ -248,6 +259,7 @@ final class ShellRun {
 
     /// Jarvis is opened again over what the dead process left.
     private func relaunch() async {
+        began = [:]
         ShellTally.shared.add("kills")
         if !world.isIdle { ShellTally.shared.add("kills in the middle") }
         world.die()

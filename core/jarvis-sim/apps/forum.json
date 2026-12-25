@@ -1,0 +1,139 @@
+{
+  "id": "forum",
+  "bundle_id": "com.example.forum",
+  "name": "Forum",
+  "start": "login",
+  "state": {
+    "email": "",
+    "password": "",
+    "signed_in": false,
+    "read": false
+  },
+  "screens": {
+    "login": {
+      "elements": [
+        {
+          "role": "static_text",
+          "label": "Welcome back",
+          "frame": [
+            24,
+            120,
+            345,
+            40
+          ]
+        },
+        {
+          "id": "login.email",
+          "role": "text_field",
+          "label": "Email",
+          "placeholder": "you@example.com",
+          "bind": "email",
+          "frame": [
+            24,
+            220,
+            345,
+            44
+          ]
+        },
+        {
+          "id": "login.password",
+          "role": "secure_text_field",
+          "label": "Password",
+          "placeholder": "Password",
+          "bind": "password",
+          "secure": true,
+          "frame": [
+            24,
+            280,
+            345,
+            44
+          ]
+        },
+        {
+          "id": "login.submit",
+          "role": "button",
+          "label": "Sign in",
+          "frame": [
+            24,
+            344,
+            345,
+            50
+          ],
+          "enabled": "email != '' && password != ''",
+          "on_tap": [
+            {
+              "do": "set",
+              "var": "signed_in",
+              "value": true
+            },
+            {
+              "do": "goto",
+              "screen": "welcome",
+              "reset": true
+            }
+          ]
+        }
+      ]
+    },
+    "welcome": {
+      "elements": [
+        {
+          "role": "static_text",
+          "label": "Signed in",
+          "frame": [
+            24,
+            160,
+            345,
+            40
+          ]
+        },
+        {
+          "id": "news",
+          "role": "button",
+          "label": "What is new",
+          "frame": [
+            24,
+            240,
+            345,
+            50
+          ],
+          "on_tap": [
+            {
+              "do": "set",
+              "var": "read",
+              "value": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "offers": [
+    {
+      "label": "alex@example.com for forum.example",
+      "key": true,
+      "fields": [
+        "login.email",
+        "login.password"
+      ],
+      "sheet": "com.apple.LocalAuthenticationUIService",
+      "fills": {
+        "email": "alex@example.com",
+        "password": "hunter2-alex"
+      }
+    },
+    {
+      "label": "sam@example.com for forum.example",
+      "key": true,
+      "fields": [
+        "login.email",
+        "login.password"
+      ],
+      "sheet": "com.apple.LocalAuthenticationUIService",
+      "fills": {
+        "email": "sam@example.com",
+        "password": "hunter2-sam"
+      }
+    }
+  ]
+}

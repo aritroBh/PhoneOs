@@ -63,6 +63,8 @@ struct RunLook {
             (icon, color, title) = (.guardrail, Theme.warning, "Waiting for your OK")
         case .needsUnlock:
             (icon, color, title) = (.lock, Theme.warning, "Waiting for an unlock")
+        case .needsYou:
+            (icon, color, title) = (.guardrail, Theme.warning, "Waiting for you")
         case .done:
             (icon, color, title) = (.success, Theme.connected, "Done")
         case .stopped:
@@ -73,7 +75,7 @@ struct RunLook {
         switch state.phase {
         case .done, .stopped, .failed:
             canStop = false
-        case .working, .needsOK, .needsUnlock:
+        case .working, .needsOK, .needsUnlock, .needsYou:
             // Jarvis's last word is some seconds old, so it may not be true any more: iOS does
             // not take its updates while another app is in front, or Jarvis was suspended or
             // closed. When the task began stays true whatever happened. (A question and an

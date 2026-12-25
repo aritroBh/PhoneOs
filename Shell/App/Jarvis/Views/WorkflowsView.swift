@@ -229,11 +229,15 @@ extension StepDraft.Kind {
 extension Step {
     /// The node's second line. `skillName` gives the name of the skill with an id.
     func detail(skillName: (String) -> String?) -> String {
+        func from(_ text: String, _ onScreen: Bool) -> String {
+            onScreen ? "\(text) (starts with the app that is open)" : text
+        }
         switch self {
-        case .runSkill(let id, let args):
+        case .runSkill(let id, let args, let onScreen):
             let name = skillName(id) ?? (id.isEmpty ? "No skill chosen" : "A skill that is not there any more")
-            return args.isEmpty ? name : "\(name) (" + args.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ") + ")"
-        case .runTask(let text): return text
+            let values = args.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ")
+            return from(args.isEmpty ? name : "\(name) (\(values))", onScreen)
+        case .runTask(let text, let onScreen): return from(text, onScreen)
         case .askOwner(let question): return question
         case .notify(let text): return text
         case .wait(let ms):
@@ -258,7 +262,7 @@ extension WorkflowStatus {
         case .stopped: "Stopped by a condition"
         case .cancelled: "Stopped"
         case .blocked: "Blocked"
-        case .interrupted: "Phone stayed locked"
+        case .interrupted: "Interrupted"
         }
     }
 
@@ -814,7 +818,9 @@ private struct StepEditor: View {
             EditorField(label: placeholder, placeholder: placeholder, text: step.text, identifier: id(index, "text"))
         }
         switch step.wrappedValue.kind {
-        case .runTask, .askOwner, .notify:
+        case .runTask:
+            startsOnScreen
+        case .askOwner, .notify:
             EmptyView()
         case .wait:
             Stepper(value: step.waitSeconds, in: 1...1_800, step: step.wrappedValue.waitSeconds >= 60 ? 30 : 5) {
@@ -861,7 +867,24 @@ private struct StepEditor: View {
                                 identifier: id(index, "arg.\(param.name)"))
                 }
             }
+            startsOnScreen
         }
+    }
+
+    /// Whether a task or a skill means what is on the screen.
+    private var startsOnScreen: some View {
+        Toggle(isOn: step.onScreen) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Start with the app that is open").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                Text("For a step like \u{201C}save this page\u{201D}. Otherwise Jarvis begins on its own page and reads nothing of that app.")
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Theme.connected)
+        .frame(minHeight: Theme.minTarget)
+        .accessibilityIdentifier(id(index, "onScreen"))
     }
 
     private func iconButton(_ icon: JarvisIcon, _ label: String, _ identifier: String, enabled: Bool,

@@ -180,6 +180,15 @@ pub fn cover_marker(by: CoverKind) -> &'static str {
 /// (`jarvis_safety::unplaced_target`, the same cue). Fixed text.
 pub const UNPLACED_MARKER: &str = " (position not known: cannot be tapped)";
 
+/// The marker after the line of a secure field that holds something (`cues.filled`): that it
+/// does, never what. Fixed text.
+pub const FILLED_MARKER: &str = " (filled)";
+
+/// The marker after the line of iOS's own suggestion for a sign-in (`cues.offers`): the one
+/// way Jarvis fills in a password, a passkey or a code. Fixed text: a page that writes these
+/// words writes them inside the quotes of its own label.
+pub const OFFER_MARKER: &str = " (offered by iOS)";
+
 /// Longest name of a row after a control that reads like another one, in characters.
 const ROW_NAME_CHARS: usize = 40;
 
@@ -196,6 +205,12 @@ fn line_of(screen: &CompactScreen, e: &Element, cap: Option<usize>) -> String {
             " for \"{}\"",
             escape(&truncate(&row.label, Some(cap)))
         ));
+    }
+    if screen.cues.is_filled(e.index) {
+        line.push_str(FILLED_MARKER);
+    }
+    if screen.cues.offer_of(e.index).is_some() {
+        line.push_str(OFFER_MARKER);
     }
     if screen.cues.is_unplaced(e.index) {
         line.push_str(UNPLACED_MARKER);

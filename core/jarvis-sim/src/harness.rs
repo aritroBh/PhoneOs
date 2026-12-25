@@ -72,6 +72,8 @@ pub struct RunSetup {
     pub approved_apps: Vec<String>,
     /// Overrides the policy's limit on waiting for an unlock (simulated milliseconds).
     pub max_locked_wait_ms: Option<u64>,
+    /// Overrides the policy's limit on waiting for the owner (simulated milliseconds).
+    pub max_owner_wait_ms: Option<u64>,
     /// Faults injected into the phone (locks, failing observations, dropped characters).
     pub faults: Faults,
     /// Tool groups that are on (`calendar`); none by default, as in the app.
@@ -97,6 +99,7 @@ impl Default for RunSetup {
             app_rules: Vec::new(),
             approved_apps: Vec::new(),
             max_locked_wait_ms: None,
+            max_owner_wait_ms: None,
             faults: Faults::default(),
             tools: Vec::new(),
             deny_categories: Vec::new(),
@@ -132,6 +135,9 @@ impl RunSetup {
         }
         if let Some(ms) = self.max_locked_wait_ms {
             policy.max_locked_wait_ms = ms;
+        }
+        if let Some(ms) = self.max_owner_wait_ms {
+            policy.max_owner_wait_ms = ms;
         }
         SessionConfig {
             policy,

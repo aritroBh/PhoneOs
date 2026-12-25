@@ -75,11 +75,17 @@ for line in end.get("reasons", []) + end.get("details", []) + [str(report.get("a
 PY
 }
 
-# failed WHAT: the end, with everything known.
+# failed WHAT: the end, with everything known. The system's own lines about the runner say what
+# it does not live to say itself: a library that is missing, or who ended it.
 failed() {
   said > "$out/runner-log.txt" || true
+  xcrun simctl spawn "$udid" log show --start "$started" --info --style compact --predicate \
+    'process == "JarvisRunner-Runner" OR (process IN {"SpringBoard", "runningboardd", "launchd_sim", "testmanagerd"} AND (eventMessage CONTAINS "JarvisRunner" OR eventMessage CONTAINS "xctrunner"))' \
+    > "$out/system-log.txt" 2>/dev/null || true
   xcrun simctl io "$udid" screenshot "$out/failed.png" >/dev/null 2>&1 || true
   tail -n 40 "$out/runner-log.txt" >&2
+  echo "-- the system about the runner, the last lines:" >&2
+  cut -c 1-300 "$out/system-log.txt" | tail -n 60 >&2 || true
   [ -n "$(runner_pid)" ] || crash
   die "$1 (Jarvis: $(jarvis_pid), runner: $(runner_pid)); pictures and log in $out"
 }
@@ -107,6 +113,7 @@ wait_for() {
   log "ok: $what"
 }
 
+log "libraries inside the runner: $(find "$products/JarvisRunner-Runner.app/Frameworks" -mindepth 1 -maxdepth 1 -exec basename {} \; 2>/dev/null | sort | tr '\n' ' ')"
 xcrun simctl terminate "$udid" "$jarvis" >/dev/null 2>&1 || true
 xcrun simctl terminate "$udid" "$runner" >/dev/null 2>&1 || true
 xcrun simctl install "$udid" "$products/Jarvis.app"

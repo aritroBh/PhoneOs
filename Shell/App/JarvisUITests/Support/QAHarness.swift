@@ -25,25 +25,44 @@ enum QAError: Error, CustomStringConvertible {
     }
 }
 
-/// The owner in QA runs: decides confirmations by rule, answers questions with an action
-/// (e.g. typing a password itself, as a person would), and logs both to the transcript.
-final class QAOwner: HumanGate {
+/// The owner in QA runs: decides confirmations by rule, answers questions, does what only they
+/// can do when the run waits for it (types a password on the phone, as a person would), and logs
+/// it all to the transcript.
+final class QAOwner: HumanGate, OwnerAttention {
     typealias Decide = @Sendable (ConfirmRequest) -> Bool
     typealias Answer = @MainActor @Sendable (String) async -> String?
+    typealias OwnStep = @MainActor @Sendable (OwnerNeed) -> Void
 
     private let decide: Decide
     private let onQuestion: Answer?
+    private let onOwnStep: OwnStep?
     private let transcript: Transcript
-    private let log = Mutex<(confirms: [ConfirmRequest], questions: [String])>(([], []))
+    private let log = Mutex<(confirms: [ConfirmRequest], questions: [String], ownSteps: [OwnerNeed])>(([], [], []))
 
-    init(transcript: Transcript, decide: @escaping Decide = { _ in true }, onQuestion: Answer? = nil) {
+    init(transcript: Transcript, decide: @escaping Decide = { _ in true }, onQuestion: Answer? = nil, onOwnStep: OwnStep? = nil) {
         self.transcript = transcript
         self.decide = decide
         self.onQuestion = onQuestion
+        self.onOwnStep = onOwnStep
     }
 
     var confirms: [ConfirmRequest] { log.withLock { $0.confirms } }
     var questions: [String] { log.withLock { $0.questions } }
+    /// What the run waited for that only the owner can do, once per wait.
+    var ownSteps: [OwnerNeed] { log.withLock { $0.ownSteps } }
+
+    func awaitUnlock(reason: String, waitedMs: UInt64) async {}
+    func unlockWaitEnded() async {}
+
+    /// The driver goes on looking while the owner types, so this returns at once.
+    func awaitOwner(need: OwnerNeed, waitedMs: UInt64) async {
+        log.withLock { $0.ownSteps.append(need) }
+        transcript.record("owner", "does their own step: \(need)")
+        guard let onOwnStep else { return }
+        Task { @MainActor in onOwnStep(need) }
+    }
+
+    func ownerWaitEnded() async {}
 
     func confirm(_ request: ConfirmRequest) async throws -> Bool {
         log.withLock { $0.confirms.append(request) }
@@ -186,11 +205,13 @@ final class QARun {
                 policy.maxSteps = maxSteps
                 policy.maxDurationMs = maxDurationMs
                 policy.maxLockedWaitMs = maxLockedWaitMs
+                // Nobody but the test is there: a wait nothing ends must end the run.
+                policy.maxOwnerWaitMs = 30_000
             }
         )
         let deps = DriverDependencies(
             runner: runner, model: model, tools: ToolRegistry(), human: owner, memory: memory,
-            screenshots: ScreenshotStore()
+            screenshots: ScreenshotStore(), attention: owner
         )
         // Every wait is bounded at 30 s or less (a real model's reply excepted); lock polls and
         // the lock watch run every second or faster so a lock (or a wrong lock reading) shows
@@ -198,7 +219,8 @@ final class QARun {
         let configuration = DriverConfiguration(
             observeTimeout: .seconds(30), observeAttempts: 2, actTimeout: .seconds(30),
             inferTimeout: inferTimeout, humanTimeout: .seconds(30),
-            unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1)
+            unlockPollInterval: .milliseconds(500), ownerPollInterval: .milliseconds(500), ownerNoticeAfter: .zero,
+            lockWatchInterval: .seconds(1)
         )
         transcript.record("task", "run \(name)", task)
         let driver = try SessionDriver(

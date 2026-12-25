@@ -125,6 +125,7 @@ fn an_item_that_holds_a_password_or_a_code_is_left_out_and_named() {
         name: "Log in".to_owned(),
         steps: vec![Step::RunTask {
             text: "log in with password: Tr0ub4dor&3".to_owned(),
+            on_screen: false,
         }],
         ..Workflow::default()
     };
@@ -239,7 +240,13 @@ fn a_secret_is_found_wherever_a_text_can_be() {
             "an automation's key",
             started_by(Trigger::External { key: secret() }),
         ),
-        ("a task", with_step(Step::RunTask { text: secret() })),
+        (
+            "a task",
+            with_step(Step::RunTask {
+                text: secret(),
+                on_screen: false,
+            }),
+        ),
         ("a notice", with_step(Step::Notify { text: secret() })),
         (
             "a question",
@@ -256,6 +263,7 @@ fn a_secret_is_found_wherever_a_text_can_be() {
             with_step(Step::RunSkill {
                 skill_id: "a".to_owned(),
                 args: [("who".to_owned(), secret())].into(),
+                on_screen: false,
             }),
         ),
         ("a routine's words", with_routine(&secret(), &|_| {})),
@@ -895,6 +903,7 @@ fn the_fullest_stores_fit_into_a_file() {
         let step = Step::RunSkill {
             skill_id: "skill-1".to_owned(),
             args: args.collect(),
+            on_screen: false,
         };
         let full = Workflow {
             id: format!("workflow-{i}"),

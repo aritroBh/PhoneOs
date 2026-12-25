@@ -20,13 +20,22 @@ public struct DriverConfiguration: Sendable, Equatable {
     /// Deadline for `MemoryPersisting.save`.
     public var memorySaveTimeout: Duration
     /// Effects after which the driver cancels the session (a backstop under the core's own
-    /// step and time budgets). The polls of an unlock wait do not count.
+    /// step and time budgets). The polls of an unlock wait and the looks of a wait for the
+    /// owner do not count.
     public var maxEffects: Int
     /// Updates buffered for a slow `updates` consumer (newest kept).
     public var updateBufferSize: Int
     /// Pause between lock-state polls while the session waits for an unlock (each poll
     /// answers `Effect.awaitUnlock` with `tick`, `deviceUnlocked` or an observation).
     public var unlockPollInterval: Duration
+    /// Pause between the looks of the core while the session waits for something only the owner
+    /// can do (`Effect.awaitOwner`: Face ID, a password, a purchase). Each is a whole snapshot
+    /// of the app in front, so not more often than an unlock poll.
+    public var ownerPollInterval: Duration
+    /// How long such a wait lasts before the owner is told (`OwnerAttention`): Face ID takes a
+    /// second or two when they look at the phone anyway, and needs no notice. An assumption,
+    /// not measured.
+    public var ownerNoticeAfter: Duration
     /// How often the runner's lock state is checked while the driver waits for the model,
     /// a tool or the owner; a lock interrupts the wait with `Event.deviceLocked`. `nil`
     /// turns the watch off.
@@ -76,6 +85,8 @@ public struct DriverConfiguration: Sendable, Equatable {
         maxEffects: Int = 2_000,
         updateBufferSize: Int = 1_024,
         unlockPollInterval: Duration = .seconds(2),
+        ownerPollInterval: Duration = .seconds(2),
+        ownerNoticeAfter: Duration = .seconds(5),
         lockWatchInterval: Duration? = .seconds(3),
         viewerScreenshots: Bool = false,
         viewerScreenshotTimeout: Duration = .seconds(1),
@@ -92,6 +103,8 @@ public struct DriverConfiguration: Sendable, Equatable {
         self.maxEffects = maxEffects
         self.updateBufferSize = updateBufferSize
         self.unlockPollInterval = unlockPollInterval
+        self.ownerPollInterval = ownerPollInterval
+        self.ownerNoticeAfter = ownerNoticeAfter
         self.lockWatchInterval = lockWatchInterval
         self.viewerScreenshots = viewerScreenshots
         self.viewerScreenshotTimeout = viewerScreenshotTimeout

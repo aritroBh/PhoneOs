@@ -52,6 +52,8 @@ fn no_screen_text_leaves_the_bridge_while_the_phone_is_locked() {
             stale_plans: 0,
             screen_locked: locked,
             screen_hidden: hidden,
+            owner_need: None,
+            owner_wait_ms: 0,
         };
         let event = LocalEvent::Progress {
             progress,

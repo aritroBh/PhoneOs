@@ -82,12 +82,20 @@
 //! | a tool | a result that still arrives while locked is recorded; otherwise its result is unknown |
 //! | a confirmation (or the look after an approval, its activation or settle wait) | kept: asked again after the unlock when the screen is unchanged, else dropped; a decline sent while locked is honoured, an approval is not (the owner approves a screen they can see) |
 //! | an answer | an answer sent while locked is recorded; otherwise the question is dropped and decided again |
+//! | what only the owner can do (Face ID, a password, a purchase), its looks included | kept: after the unlock the session looks again and goes on waiting; the locked time is not the owner's |
 //!
 //! A learned-flow step is never carried across a lock: it is derived again from the fresh
 //! screen, and a step whose result the lock made unknown ends the replay (the model takes
 //! over). A session in which a lock left any action's result unknown never saves a learned
 //! flow. Locked time does not count against `max_duration_ms`; waiting longer than
 //! `max_locked_wait_ms` finishes `Interrupted`.
+//!
+//! Signing in, and everything only the owner can do ([`signin`], `ARCHITECTURE.md`, "Signing
+//! in"): Jarvis never types a password or a code. It taps iOS's own suggestion after one
+//! question, and waits for the owner (`Effect::AwaitOwner`, re-emitted after every look the
+//! shell's `Tick` asks for) while a sheet is up that is theirs, or a field is theirs to fill in:
+//! no model call, no action, no step, and no time off the task's budget; `max_owner_wait_ms`
+//! ends it `Interrupted`.
 //!
 //! Typed text is checked: after a `type`, the next observation must show the text in the
 //! field (`crate::typing::check_typed`). On a mismatch the session deletes what arrived and
@@ -116,6 +124,8 @@
 //! before the tap is sent (`crate::commands::home_launch`); a tap Jarvis cannot name (no
 //! listed element, or the keyboard) is always asked, and no launch-by-Return happens while
 //! a denied app is among Spotlight's results (looked at twice, see `on_settle`).
+
+mod signin;
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
@@ -170,9 +180,9 @@ use crate::prompt::{self, PromptParts};
 use crate::rounds::{asked_times, step_key, Rounds, Step, Tries};
 use crate::schema::{action_gbnf_for, action_json_schema_for, Numbers, Offer, MIN_LONG_PRESS_MS};
 use crate::state::{
-    ApprovalLook, Came, Chosen, ClearCheck, Exec, FlowAsk, FlowGrant, FocusCheck, InField, Keep,
-    Late, ObservePurpose, Owed, Pending, PlanBasis, Resume, Settle, Source, Stage, State,
-    TypeCheck, Why,
+    ApprovalLook, Came, Chosen, ClearCheck, Exec, FlowAsk, FlowGrant, FocusCheck, FormField,
+    InField, Keep, Late, ObservePurpose, Owed, Pending, PlanBasis, Resume, SecretStep, Settle,
+    SignInKey, Source, Stage, State, TypeCheck, Why,
 };
 use crate::tools::{check_call, date_note, relevant, signature, MAX_TOOLS, MAX_TOOL_LINE_CHARS};
 use crate::typing::{
@@ -182,6 +192,7 @@ use crate::typing::{
 mod routine;
 
 use routine::Fit;
+pub use signin::{FILL_WAIT_MS, TYPING_REST_MS};
 
 /// How a task ends that met nothing but a notification nobody swiped away.
 pub const BANNER_IN_THE_WAY: &str =
@@ -322,6 +333,13 @@ pub(crate) struct Current {
     /// [`jarvis_observe::screen_digest`]): what an approval is checked against. Kept here,
     /// beside the screen, so no FFI-visible type carries it.
     digest: ScreenDigest,
+    /// The digest of the tree as the runner sent it: the same, but where a password or code
+    /// field's content was taken out. It names the screen to the shell (`ConfirmTarget`),
+    /// nothing is decided by it.
+    shown_digest: ScreenDigest,
+    /// The screen has a field whose content is a secret, or one iOS or the owner filled in
+    /// during a sign-in: no text of it goes to a paired device.
+    secret_field: bool,
     /// Screenshot handle, when this observation has one.
     screenshot: Option<ImageRef>,
     /// Whether anything has been observed yet.
@@ -329,6 +347,10 @@ pub(crate) struct Current {
     /// The session clock when it was taken (`TimedEvent::now_ms` of the observation): how
     /// old a plan made on it is (the stale-screen guard).
     at_ms: u64,
+    /// iOS's own suggestions for a sign-in on it, by element index
+    /// (`jarvis_observe::CompactView::suggestions`); none on runner text, whose structure
+    /// on-screen text can forge.
+    suggestions: Vec<(u32, jarvis_safety::Suggestion)>,
 }
 
 impl Current {
@@ -392,9 +414,12 @@ impl Default for Current {
             source: ScreenSource::Typed,
             hash: 0,
             digest: ScreenDigest::default(),
+            shown_digest: ScreenDigest::default(),
+            secret_field: false,
             screenshot: None,
             seen: false,
             at_ms: 0,
+            suggestions: Vec::new(),
         }
     }
 }
@@ -501,6 +526,14 @@ enum Prepared {
     },
     /// Take a screenshot step.
     Look,
+    /// Text for a field Jarvis does not type into (a password's, a code's, one iOS filled in):
+    /// a sign-in starts there.
+    Secret {
+        /// The field.
+        element: u32,
+    },
+    /// A step only the owner can do.
+    Owner(signin::Handover),
 }
 
 /// Why `prepare` refused a proposed action.
@@ -703,6 +736,35 @@ pub struct Session {
     /// `CollectionView` of `Cell > Button` rows (the menu expanded to its list), cleared by a
     /// look that shows neither.
     edit_menu_sticky: Option<String>,
+    /// What the screen in front asks of the owner alone, when it is a sheet of the system's
+    /// own (`signin::owner_sheet`).
+    sheet: Option<jarvis_proto::OwnerNeed>,
+    /// The app in front at the last look that was not a sheet, and its name: what a sheet is
+    /// over.
+    front: (String, String),
+    /// Sign-ins the owner allowed in this task, those iOS then filled in, and those they
+    /// declined or did not confirm. Never written to memory.
+    sign_ins: BTreeSet<SignInKey>,
+    signed_in: BTreeSet<SignInKey>,
+    sign_ins_refused: BTreeSet<SignInKey>,
+    /// Sign-ins whose suggestion was gone after the owner's yes and for which the cursor was
+    /// put back into the field (once each).
+    refocused: BTreeSet<SignInKey>,
+    /// Per app (lower-cased bundle id): the fields of the sign-in forms iOS or the owner filled
+    /// in during this task; what was put into them is never read ([`Session::hide_secrets`]).
+    forms: BTreeMap<String, Vec<FormField>>,
+    /// Filled fields the model was told are filled (by fingerprint).
+    told_filled: BTreeSet<u64>,
+    /// Steps whose sheet the owner closed (app, the control's fingerprint, whether the step
+    /// typed there): not done again.
+    closed_sheets: BTreeSet<(String, u64, bool)>,
+    /// The owner said yes to the last step, and nobody knows what came of it (a lock, a runner
+    /// that never answered): a sheet that shows next is what they were asked about.
+    sheet_expected: bool,
+    /// The current wait for the owner so far (forward time only), and the clock reading it was
+    /// last advanced to.
+    owner_wait_ms: u64,
+    owner_last_ms: u64,
 }
 
 impl std::fmt::Debug for Session {
@@ -923,6 +985,18 @@ impl Session {
             picker_sticky: None,
             edit_menu_sticky: None,
             share_here: false,
+            sheet: None,
+            front: (String::new(), String::new()),
+            sign_ins: BTreeSet::new(),
+            signed_in: BTreeSet::new(),
+            sign_ins_refused: BTreeSet::new(),
+            refocused: BTreeSet::new(),
+            forms: BTreeMap::new(),
+            told_filled: BTreeSet::new(),
+            closed_sheets: BTreeSet::new(),
+            sheet_expected: false,
+            owner_wait_ms: 0,
+            owner_last_ms: 0,
         }
     }
 
@@ -1030,7 +1104,7 @@ impl Session {
         decided: &Action,
         tool: Option<&ToolSpec>,
     ) -> Decision {
-        let decision = evaluate_sheeted(
+        let mut decision = evaluate_sheeted(
             &self.config.policy,
             executed,
             &self.current.screen,
@@ -1043,6 +1117,14 @@ impl Session {
             self.read_for(executed, tool),
             Some(self.share_here),
         );
+        // A sign-in is asked as one, whatever else the screen makes of a press there (an amount
+        // beside the form): its question, what a paired device sees of it and what the yes
+        // covers go by the category.
+        if let Decision::Confirm(request) = &mut decision {
+            if self.suggestion_at(decided).is_some() {
+                request.category = RiskCategory::Credential;
+            }
+        }
         match self.asked_as_tried(decided, tool) {
             Some(category) if decision == Decision::Allow => {
                 Decision::Confirm(ConfirmRequest::from_rows(
@@ -1133,6 +1215,14 @@ impl Session {
             self.locked_total_ms = self.locked_total_ms.saturating_add(delta);
             self.lock_last_ms = now;
         }
+        // Nor is waiting for something only the owner can do, its looks included.
+        let owner = state.owner_wait().is_some();
+        if self.started && owner {
+            self.budget.skip(now);
+            let delta = now.saturating_sub(self.owner_last_ms);
+            self.owner_wait_ms = self.owner_wait_ms.saturating_add(delta);
+            self.owner_last_ms = now;
+        }
         if matches!(event, Event::Cancel) {
             return self.finish(now, OutcomeStatus::Cancelled, "Cancelled by the owner.");
         }
@@ -1209,6 +1299,7 @@ impl Session {
             State::AwaitingUnlock { resume, late } => {
                 self.on_locked(now, resume, late, event, state_name)
             }
+            State::AwaitingOwner { wait } => self.on_owner(now, wait, event, state_name),
             State::Finished(outcome) => {
                 self.state = State::Finished(outcome.clone());
                 Out::finished(outcome)
@@ -1240,7 +1331,14 @@ impl Session {
             screen_locked: self.screen_locked || matches!(self.state, State::AwaitingUnlock { .. }),
             // The session has ended at a denied app (`on_observation`), but it was looked at.
             screen_hidden: self.own_hidden
+                || self.current.secret_field
                 || check_app(&self.config.policy, &self.current.screen.app_bundle_id).is_denied(),
+            owner_need: self.state.owner_wait().map(|w| w.need),
+            owner_wait_ms: if self.state.owner_wait().is_some() {
+                self.owner_wait_ms
+            } else {
+                0
+            },
         }
     }
 
@@ -1282,14 +1380,22 @@ impl Session {
     fn on_observation(
         &mut self,
         now: u64,
-        purpose: ObservePurpose,
+        mut purpose: ObservePurpose,
         event: Event,
         state: &str,
     ) -> Out {
-        let obs = match event {
-            Event::Observed(obs) => obs,
-            Event::ObserveFailed { reason } => return self.observe_failed(now, purpose, &reason),
-            other => return self.protocol_error(now, &other, state),
+        let obs = match (event, purpose) {
+            // A look that fails while the session waits for the owner is a tick that saw
+            // nothing.
+            (Event::ObserveFailed { .. }, ObservePurpose::Owner(wait)) => {
+                return self.await_owner(now, wait)
+            }
+            (Event::Observed(obs), p) => {
+                purpose = p;
+                obs
+            }
+            (Event::ObserveFailed { reason }, p) => return self.observe_failed(now, p, &reason),
+            (other, _) => return self.protocol_error(now, &other, state),
         };
         if obs.device_locked {
             self.screen_locked = true;
@@ -1297,6 +1403,13 @@ impl Session {
             return self.interrupt(now, state, LockSignal::Reply, false);
         }
         self.observe_failures = 0;
+        if let ObservePurpose::Owner(wait) = purpose {
+            // The owner is in another app meanwhile: what is there is not read.
+            if Self::owner_elsewhere(&wait, &obs.screen) {
+                return self.await_owner(now, wait);
+            }
+            purpose = ObservePurpose::Owner(wait);
+        }
         self.ingest(obs);
         self.current.at_ms = now;
         let app = self.current.screen.app_bundle_id.clone();
@@ -1307,7 +1420,11 @@ impl Session {
             );
             return self.finish(now, OutcomeStatus::Blocked, &summary);
         }
+        if let Some(need) = self.sheet {
+            return self.on_sheet(now, need, purpose);
+        }
         match purpose {
+            ObservePurpose::Owner(wait) => self.owner_look(now, wait),
             ObservePurpose::Decide => self.decide(now),
             ObservePurpose::Vision => self.infer(now, RequestKind::Vision),
             ObservePurpose::Verify(pending) => self.verify(now, *pending),
@@ -1717,6 +1834,9 @@ impl Session {
                     // Sixteenth review (Rule T): the flow this question named is allowed
                     // for the rest of the task.
                     None => {
+                        if request.category != RiskCategory::FirstUse && !request.flow_only {
+                            self.risk_approved(&pending);
+                        }
                         if let Some(f) = &pending.flow {
                             // Twentieth review (R20-A): a kept approval never covers a
                             // stronger kind of input than the one shown, and only the places
@@ -1803,6 +1923,9 @@ impl Session {
                 approved: false, ..
             } => {
                 self.prior_approval = None;
+                if approves.is_none() {
+                    self.sign_in_declined(pending.secret.as_ref());
+                }
                 let flow = pending
                     .flow
                     .clone()
@@ -1953,7 +2076,9 @@ impl Session {
     fn interrupt(&mut self, now: u64, state: State, signal: LockSignal, unlocked: bool) -> Out {
         let by_event = signal == LockSignal::Event;
         let (resume, late) = match state {
+            State::AwaitingOwner { wait } => (Resume::Owner(wait), None),
             State::AwaitingObservation { purpose } => match purpose {
+                ObservePurpose::Owner(wait) => (Resume::Owner(wait), None),
                 ObservePurpose::Decide | ObservePurpose::Vision => (Resume::Decide, None),
                 ObservePurpose::Reconsider(pending) => (Resume::Reconsider(pending), None),
                 ObservePurpose::Approved(look) => (self.approval_interrupted(look.pending), None),
@@ -2083,7 +2208,7 @@ impl Session {
         self.lock_last_ms = now;
         if unlocked {
             self.end_wait(late);
-            self.resume_observe(resume)
+            self.resume_observe(now, resume)
         } else {
             self.await_unlock(now, resume, late)
         }
@@ -2102,7 +2227,7 @@ impl Session {
         }
         let reason = match resume {
             Resume::Reconsider(_) => UNLOCK_REASON_CONFIRM,
-            Resume::Decide => UNLOCK_REASON,
+            Resume::Decide | Resume::Owner(_) => UNLOCK_REASON,
         };
         self.state = State::AwaitingUnlock { resume, late };
         Out::await_unlock(reason.to_owned(), self.lock_wait_ms)
@@ -2126,7 +2251,7 @@ impl Session {
             }
             Event::DeviceUnlocked => {
                 self.end_wait(late);
-                self.resume_observe(resume)
+                self.resume_observe(now, resume)
             }
             Event::Observed(obs) => {
                 // A fresh, unlocked observation: exactly what the resume waits for.
@@ -2134,6 +2259,10 @@ impl Session {
                 let purpose = match resume {
                     Resume::Decide => ObservePurpose::Decide,
                     Resume::Reconsider(pending) => ObservePurpose::Reconsider(pending),
+                    Resume::Owner(wait) => {
+                        self.owner_last_ms = now;
+                        ObservePurpose::Owner(wait)
+                    }
                 };
                 self.on_observation(now, purpose, Event::Observed(obs), state)
             }
@@ -2217,8 +2346,13 @@ impl Session {
     }
 
     /// After an unlock: observe before anything else.
-    fn resume_observe(&mut self, resume: Resume) -> Out {
+    fn resume_observe(&mut self, now: u64, resume: Resume) -> Out {
         match resume {
+            // Locked time is not part of the wait for the owner.
+            Resume::Owner(wait) => {
+                self.owner_last_ms = now;
+                self.observe(Owed::AfterUnlock, ObservePurpose::Owner(wait))
+            }
             Resume::Decide => self.observe(Owed::AfterUnlock, ObservePurpose::Decide),
             Resume::Reconsider(pending) => {
                 self.observe(Owed::AfterUnlock, ObservePurpose::Reconsider(pending))
@@ -2385,6 +2519,9 @@ impl Session {
     /// [`MAX_STALE_APPROVALS`] the session ends `Failed`. Otherwise decide again (through
     /// the full gate, which asks again if the action is proposed again).
     fn approval_stale(&mut self, now: u64, pending: &Pending) -> Out {
+        if let Some(out) = self.refocus(now, pending) {
+            return out;
+        }
         // What changed, in words (from the prompt-safe screens; cleaned and bounded).
         let change = approval_context(&pending.gate, &pending.bound_safe)
             .change_note(&pending.gate, &self.current.safe)
@@ -2485,10 +2622,17 @@ impl Session {
         // nothing else asks now and its summary is the same.
         let flow = pending.flow.as_ref();
         let flow_only = flow.is_some_and(|f| f.only);
-        match self.gate_decision(&executed, &gate, None) {
+        let mut decision = self.gate_decision(&executed, &gate, None);
+        // Asked for the flow alone because the owner's yes to a sign-in covers the rest.
+        if matches!(&decision, Decision::Confirm(r)
+            if flow_only && self.covered_by_sign_in(&gate, r.category))
+        {
+            decision = Decision::Allow;
+        }
+        match decision {
             Decision::Allow if flow_only => {
                 let same = approved.is_some_and(|a| {
-                    a.category == RiskCategory::SendMessage
+                    a.category == self.flow_category(&gate)
                         && a.summary == self.risk_summary(&gate, pending.stage, a.category, flow)
                 });
                 if !same {
@@ -2611,6 +2755,7 @@ impl Session {
         self.tell(pending, msg);
         self.log_step(&pending.action, false);
         self.result_unknown = true;
+        self.sheet_expected = pending.owner_knows();
         if pending.source == Source::Replay {
             self.hand_over(why.ends_replay(), Fit::Unknown);
         }
@@ -2697,6 +2842,7 @@ impl Session {
     /// (`answered_since_look`) is treated as old whatever its age: while the question was up
     /// the screen may have changed, however fast the answer came.
     fn act_on_reply(&mut self, now: u64, action: Action, source: Source) -> Out {
+        let action = self.without_secret(action);
         let young = now.saturating_sub(self.current.at_ms) <= self.config.policy.max_plan_age_ms
             && !self.answered_since_look;
         if young || !touches_screen(&action) {
@@ -2961,6 +3107,9 @@ impl Session {
                         .and_then(|i| self.current.screen.get(i))
                         .map(|e| e.fingerprint);
                     return self.gate_return(now, pending, field);
+                }
+                if let Some(out) = self.turned_secret(now, &pending) {
+                    return out;
                 }
                 // What changes from here on is the typing's doing, not the tap's.
                 if let Some(check) = &mut pending.check {
@@ -3257,6 +3406,7 @@ impl Session {
             obs.screen.keyboard_visible = false;
             obs.screenshot = None;
         }
+        self.sheet = Self::sheet_on(&obs.screen);
         // Front app: an app the runner cannot identify is named so wherever its name is
         // shown (the action line, the prompt), whatever name the observation carries.
         if is_unidentified_app(&obs.screen.app_bundle_id) {
@@ -3265,7 +3415,21 @@ impl Session {
         // The digest is taken from the raw tree before compaction cuts or drops anything (on
         // the Home Screen from `jarvis_safety::home_bound`: without what changes there by
         // itself).
-        let digest = screen_digest(&obs.screen);
+        // What a password or code field holds, or iOS filled in, is out of the tree before
+        // anything reads it, the session's digest included; the digest of the tree as it came
+        // only names the screen to the shell, which holds that tree (`ConfirmTarget::digest`).
+        let shown_digest = screen_digest(&obs.screen);
+        let hidden = self.hide_secrets(&mut obs.screen);
+        let digest = if hidden.changed {
+            screen_digest(&obs.screen)
+        } else {
+            shown_digest
+        };
+        // A picture would show what the tree does not say: what such a field holds, and the
+        // code iOS offers for it above the keyboard.
+        if hidden.any {
+            obs.screenshot = None;
+        }
         // Sixteenth review (home screen rule): what a widget shows never reaches the model,
         // a prompt, a history line, a note or the Live view. On a SpringBoard screen
         // everything below works on the tree without widget content (`home_view`), and no
@@ -3291,7 +3455,11 @@ impl Session {
         let home = home_view(seen);
         let raw = home.as_ref().unwrap_or(seen);
         let at_home = home.is_some();
-        let mut view = compact_view(raw);
+        let mut view = match self.incoming_source {
+            ScreenSource::Typed | ScreenSource::Incomplete => compact_view(raw),
+            // Runner text can be forged by what is on the screen: no suggestion there is iOS's.
+            ScreenSource::RunnerText => jarvis_observe::compact_view_unverified(raw),
+        };
         // Thirteenth review (H1): text that entered a field without `TypeText` sets the
         // app's "typed here" state (`TypedState::observed`).
         self.act.observed(
@@ -3349,7 +3517,8 @@ impl Session {
         }
         self.share_here = self.places.share_sheet()
             || (self.places.shows_sheet() && self.share_sticky.as_deref() == Some(&front));
-        if !self.own_hidden {
+        // A sheet that is the owner's is not read: nothing of it reaches a prompt.
+        if !self.own_hidden && self.sheet.is_none() {
             self.exposed.extend(self.places.read_places());
             // Eighteenth review (E5b): an embedded class that holds more than one document
             // here cannot be told apart into its parts for the rest of the task.
@@ -3367,6 +3536,11 @@ impl Session {
             view.position = 0;
             view.bars.clear();
             view.front = None;
+            view.suggestions.clear();
+        } else if self.sheet.is_none() && !is_unidentified_app(&obs.screen.app_bundle_id) {
+            let app = obs.screen.app_bundle_id.trim().to_owned();
+            let name = obs.screen.app_name.as_deref().map(|n| clean(n, 60));
+            self.front = (app, name.unwrap_or_default());
         }
         let around = Arc::new(routine::around(&mut view));
         let screen = view.screen;
@@ -3397,6 +3571,8 @@ impl Session {
         self.current = Current {
             hash,
             digest,
+            shown_digest,
+            secret_field: hidden.any,
             safe: Arc::new(prompt_safe(&self.with_long_field(&screen), &self.memory)),
             masked: profile_masked(&screen, &self.memory),
             sources: view.sources,
@@ -3413,7 +3589,9 @@ impl Session {
             screenshot: obs.screenshot.filter(|_| !at_home),
             seen: true,
             at_ms: 0,
+            suggestions: view.suggestions,
         };
+        self.remember_code_field();
     }
 
     /// The raw node (index in the digest's order) of `action`'s target on the current
@@ -3455,6 +3633,10 @@ impl Session {
         category: RiskCategory,
         flow: Option<&FlowAsk>,
     ) -> Vec<QuestionRow> {
+        // A sign-in with what iOS offers is asked in its own words.
+        if let Some((_, s)) = self.suggestion_at(gate) {
+            return self.sign_in_question(s, flow);
+        }
         let tree = self.tree();
         let screen = &self.current.masked;
         let source = self.current.source;
@@ -3582,7 +3764,7 @@ impl Session {
         };
         request.verb = verb_of(gate);
         let screen = &self.current.screen;
-        let digest = self.current.digest.to_hex();
+        let digest = self.current.shown_digest.to_hex();
         request.target = match gate {
             Action::TapPoint { .. } => planned_point(exec).map(|p| ConfirmTarget {
                 point: Some(p),
@@ -3918,6 +4100,7 @@ impl Session {
         if source == Source::Replay {
             self.named = None;
         }
+        let action = self.without_secret(action);
         // Twenty-second review (R22-A): a wait the model (or a learned flow, whose recorded
         // waits were the model's) asks for is carried at its level from here on — the
         // history, notes, log, recorded flow and runner command all show the duration sent.
@@ -4131,6 +4314,8 @@ impl Session {
                 Out::ask_user(question)
             }
             Ok(Prepared::Look) => self.look_now(now, action),
+            Ok(Prepared::Secret { element }) => self.enter_secret(now, element, action, source),
+            Ok(Prepared::Owner(step)) => self.leave_to_owner(now, &step),
             Err(Reject::AppDenied(msg)) => {
                 self.app_denials = self.app_denials.saturating_add(1);
                 if self.app_denials >= MAX_APP_DENIALS {
@@ -4612,30 +4797,10 @@ impl Session {
         {
             return Err(Reject::AppDenied(reason));
         }
-        // Jarvis never types into password fields (validate_action would reject it every
-        // time): hand that one field to the owner instead of counting failures.
-        if let Action::Type { element, .. } = &normalized {
-            let target = match element {
-                Some(i) => screen.get(*i),
-                None => screen
-                    .elements
-                    .iter()
-                    .find(|e| e.focused && e.role.is_text_input()),
-            };
-            if target.is_some_and(|e| e.secure) {
-                let app = self
-                    .current
-                    .safe
-                    .app_name
-                    .clone()
-                    .unwrap_or_else(|| self.current.safe.app_bundle_id.clone());
-                return Ok(Prepared::Ask {
-                    question: format!(
-                        "Please enter the password in {app} yourself (or use AutoFill), then tell me to continue."
-                    ),
-                    described: "type into a password field (handed to the owner)".to_owned(),
-                });
-            }
+        // 1c. Signing in (the `signin` module): text for a field Jarvis does not type into, a
+        //     choice that is the owner's, a control whose sheet they closed.
+        if let Some(step) = self.sign_in_step(&normalized)? {
+            return Ok(step);
         }
         // 2. Substitute profile placeholders into what will actually be typed.
         let executed = match &gate {
@@ -4672,9 +4837,15 @@ impl Session {
         // 3. Safety: validation, deny list, risk classification, confirmation gate. A screen
         //    read from runner text is unverified: every state-changing runner action on it
         //    is at least `Unverified` (asks), with a warning in its summary.
-        let decision = self.gate_decision(&executed, &gate, tool);
+        let mut decision = self.gate_decision(&executed, &gate, tool);
         if let Decision::Deny(reason) = &decision {
             return Err(Reject::Failed(format!("not allowed: {reason}")));
+        }
+        // The owner's yes to a sign-in covers the same suggestion in the same place for this
+        // task, and the button that sends the form iOS then filled in; nothing else, and
+        // nothing riskier.
+        if matches!(&decision, Decision::Confirm(r) if self.covered_by_sign_in(&gate, r.category)) {
+            decision = Decision::Allow;
         }
         let described = describe(&normalized, &self.current.safe);
         // 4. How to carry it out.
@@ -4754,6 +4925,10 @@ impl Session {
                 Decision::Allow | Decision::Deny(_) => None,
             },
             unanswered: false,
+            secret: self
+                .sign_in_of(&gate)
+                .map(|s| SecretStep::Fill(Box::new(s))),
+            sheet: None,
         };
         // Sixteenth review (Rule T): an input into this context while something read
         // elsewhere in this task is not allowed into it asks (merged into the action's own
@@ -5153,6 +5328,11 @@ impl Session {
             // screen (each observation is a snapshot served by the app in front and its web
             // content), of the observe kind, like leaving.
             Action::PressHome | Action::Wait { .. } | Action::Look => (self.places.every(), false),
+            // iOS's suggestion lies in the keyboard; what it fills in goes to the field with the
+            // cursor.
+            _ if self.suggestion_places(gate).is_some() => {
+                (self.suggestion_places(gate).unwrap_or_default(), false)
+            }
             _ => match home {
                 Some(HomeLaunch::App { bundle_id, .. }) => {
                     (vec![FlowContext::app(bundle_id)], false)
@@ -5251,6 +5431,15 @@ impl Session {
             .map(|a| a.name.clone())
     }
 
+    /// The category of a question asked for the flow alone: what was read could be sent on. A
+    /// sign-in's stays one of a password: its words name the account.
+    fn flow_category(&self, gate: &Action) -> RiskCategory {
+        match self.suggestion_at(gate) {
+            Some(_) => RiskCategory::Credential,
+            None => RiskCategory::SendMessage,
+        }
+    }
+
     /// Sixteenth review (Rule T): the question asked for the flow alone (the action would
     /// run unasked): `SendMessage` (what was read could be sent on), phone only, the action
     /// line composed as an action of no risk, then the flow's note.
@@ -5265,8 +5454,9 @@ impl Session {
             (Action::CallTool { .. }, Some(app)) => app,
             _ => self.current.screen.app_bundle_id.clone(),
         };
-        let rows = self.risk_question(gate, stage, RiskCategory::SendMessage, Some(flow));
-        let mut request = ConfirmRequest::from_rows(RiskCategory::SendMessage, rows, app);
+        let category = self.flow_category(gate);
+        let rows = self.risk_question(gate, stage, category, Some(flow));
+        let mut request = ConfirmRequest::from_rows(category, rows, app);
         request.verb = verb_of(gate);
         request.phone_only = true;
         request.flow_only = true;
@@ -5311,6 +5501,17 @@ impl Session {
             for c in self.places.every() {
                 self.confine.copied(c);
             }
+        }
+        // What iOS is about to fill in is not read again in this task, by a suggestion of its
+        // own or by anything else that enters a saved password (AutoFill, a button that may be
+        // a suggestion): what that enters is not known.
+        if matches!(pending.secret, Some(SecretStep::Fill(_))) {
+            self.remember_form();
+        } else if insert_control(&pending.gate, &self.current.screen, Some(&self.tree()))
+            == Some(RiskCategory::Credential)
+        {
+            self.remember_form();
+            self.hand_back();
         }
         match &mut pending.exec {
             Exec::Tool(call) => {
@@ -6264,6 +6465,16 @@ impl Session {
         if let Some(check) = pending.clear.take() {
             return self.verify_clear(now, pending, check);
         }
+        match pending.secret.take() {
+            Some(SecretStep::Focus { field }) => {
+                return self.after_secret_focus(now, pending, field)
+            }
+            Some(SecretStep::Fill(sign_in)) => return self.after_fill(now, pending, sign_in),
+            None => {}
+        }
+        if let Some(what) = pending.sheet {
+            return self.after_sheet(now, pending, what);
+        }
         self.conclude(now, pending, false)
     }
 
@@ -6567,6 +6778,7 @@ impl Session {
         // or a failure nor ends a row of failures (`crate::evidence`).
         let weight = self.shows(pending, pending.expect_change);
         self.evidence.worked(weight);
+        self.sheet_expected = false;
         self.history.add(Entry {
             action: pending.described.clone(),
             result: result.to_owned(),
@@ -6591,6 +6803,7 @@ impl Session {
     fn record_failure(&mut self, pending: &Pending, result: &str) {
         self.replans = 0;
         self.not_submitted(pending);
+        self.sheet_expected = false;
         // Reaching the end of a list is information, not a failed attempt.
         if result != prompt::RESULT_SCROLL_END {
             self.recorder.step_failed();

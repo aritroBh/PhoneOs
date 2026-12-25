@@ -43,6 +43,15 @@
 //! `dropped_chars_twice` is `dropped_chars_reported` now (a text that lost characters twice is
 //! mended without the model): the name changed in its eight lines, the questions did not.
 //!
+//! Signing in: 242 lines, 45 more. Ten scenarios were added (`signin_*`, `purchase_*`) with 18
+//! lines structured and 25 runner-text. The other two are `login_hands_over` and
+//! `login_wrong_password` on runner text: Jarvis puts the cursor into the password field itself
+//! (a tap on a screen it cannot verify, which asks) and waits for the owner; before, it asked
+//! the owner to type it and to say when they had, one `ask_user` more, which this list does not
+//! show. In the same two scenarios the question before "Sign in" now ends with `Fields:
+//! Password (hidden)`: that the password field is filled in is known since then, and that it
+//! goes out with the form is the owner's to know. The other 195 lines are unchanged.
+//!
 //! `JARVIS_BLESS_QUESTIONS=1` rewrites the snapshot; never do that to make this pass: a
 //! changed question is a behaviour change to review.
 

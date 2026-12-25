@@ -34,7 +34,9 @@
 //!    outside the root's frame is ordinary content (ninth review) and contests by (1) or (3).
 //!    Audit of real trees (C4): the `Keyboard` node's drawn frame is the keyboard's whole
 //!    area (`jarvis_proto::RawNode::frame`: the input host and the strip to the screen's
-//!    bottom, where the Emoji and Dictate buttons sit), so every point there is the keyboard;
+//!    bottom, where the Emoji and Dictate buttons sit), so every point there is the keyboard.
+//!    One target lies in it: iOS's own suggestion for a sign-in (`ScreenCues::offers`), which
+//!    only the bar's other buttons and the keys contest;
 //! 3. it is **labelled content drawn later**: not a control, with a non-empty label or
 //!    value, after the target's subtree in document order, not inside the target, and not
 //!    a container role (window, application, scroll, table, collection and web views, bars,
@@ -667,12 +669,17 @@ fn out_of_view(target: &Element, screen: &CompactScreen) -> bool {
 
 /// Whether raw node `n` contests a point for `target` (compact element, raw node `own`)
 /// under `rule` (see the module docs).
+///
+/// `offer`: the target is one of iOS's own suggestions in the bar above the keyboard
+/// (`ScreenCues::offers`). It is part of the keyboard, so the keyboard's surface under it does
+/// not contest it; another button of the bar, or a key, at the point still does.
 fn contests(
     n: &RawNode,
     target: &Element,
     own: Option<u32>,
     tree: &ScreenTree<'_>,
     rule: OccluderRule,
+    offer: bool,
 ) -> bool {
     // 1. A control, enabled or not, either order (an unlabelled cell is a container).
     let control = takes_taps(&n.role) && !(n.role == Role::Cell && !n.text);
@@ -697,7 +704,7 @@ fn contests(
         }
     }
     // 2. The keyboard: its subtree and the prediction bar's, either order.
-    if control || n.keyboard {
+    if control || (n.keyboard && !offer) {
         return true;
     }
     if matches!(rule, OccluderRule::V0 | OccluderRule::Controls) {
@@ -859,9 +866,10 @@ fn blocker_among<'n>(
         drawn,
     ) {
         let own = t.source(target);
+        let offer = screen.cues.offer_of(target.index).is_some();
         let mut found = drawn
             .filter(|n| n.frame.contains(p))
-            .filter(|n| ask == Ask::Whether || contests(n, target, own, t, rule))
+            .filter(|n| ask == Ask::Whether || contests(n, target, own, t, rule, offer))
             .filter(|n| n.keyboard || yields(n.node, t));
         return match ask {
             Ask::Whether => found.next(),
@@ -1010,8 +1018,9 @@ fn spot_among<'n>(
     let rest: Vec<Point> = candidates.collect();
     let reach = drawn.zip(tree).map(|(d, t)| {
         let own = t.source(target);
+        let offer = screen.cues.offer_of(target.index).is_some();
         let mut reach = near(d, &rest);
-        reach.retain(|n| contests(n, target, own, t, rule));
+        reach.retain(|n| contests(n, target, own, t, rule, offer));
         reach
     });
     for p in rest {
@@ -1113,10 +1122,11 @@ pub mod reference {
         };
         if let Some(t) = tree.filter(|t| !t.nodes.is_empty() && rule != OccluderRule::V0) {
             let own = t.source(target);
+            let offer = screen.cues.offer_of(target.index).is_some();
             return t
                 .nodes
                 .iter()
-                .filter(|n| n.frame.contains(p) && contests(n, target, own, t, rule))
+                .filter(|n| n.frame.contains(p) && contests(n, target, own, t, rule, offer))
                 .filter(|n| n.keyboard || yields(n.node, t))
                 .min_by(|a, b| {
                     b.keyboard

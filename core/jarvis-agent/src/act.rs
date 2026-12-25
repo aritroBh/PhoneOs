@@ -32,7 +32,8 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use jarvis_proto::{
-    Action, ConfirmRequest, Effect, Expect, Key, ModelRequest, Outcome, RunnerCommand, ToolCall,
+    Action, ConfirmRequest, Effect, Expect, Key, ModelRequest, Outcome, OwnerNeed, RunnerCommand,
+    ToolCall,
 };
 use jarvis_safety::TypedText;
 
@@ -77,6 +78,21 @@ impl Out {
     /// `Effect::AwaitUnlock`.
     pub(crate) fn await_unlock(reason: String, waited_ms: u64) -> Out {
         Out(Effect::AwaitUnlock { reason, waited_ms })
+    }
+
+    /// `Effect::AwaitOwner`: the sentence is the need's own, with what `Session` adds to it.
+    pub(crate) fn await_owner(
+        need: OwnerNeed,
+        place: String,
+        reason: String,
+        waited_ms: u64,
+    ) -> Out {
+        Out(Effect::AwaitOwner {
+            need,
+            place,
+            reason,
+            waited_ms,
+        })
     }
 
     /// The effect, for `Session::step` alone.

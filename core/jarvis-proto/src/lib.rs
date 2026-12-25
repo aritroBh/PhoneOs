@@ -20,6 +20,7 @@ pub mod action;
 pub mod compact;
 pub mod geometry;
 pub mod model;
+pub mod owner;
 pub mod policy;
 pub mod runner;
 pub mod session;
@@ -33,15 +34,17 @@ pub mod fixtures;
 
 pub use action::{Action, Direction};
 pub use compact::{
-    BarNode, CompactScreen, CoverKind, CoveredControl, CutElement, Element, NamedBy, RawInput,
-    RawNode, ScreenCues,
+    BarNode, CompactScreen, CoverKind, CoveredControl, CutElement, Element, NamedBy, Offer,
+    OfferKind, RawInput, RawNode, ScreenCues,
 };
 pub use geometry::{Point, Rect, Size};
 pub use model::{ChatTurn, Mark, ModelOutput, ModelProfile, ModelRequest, RequestKind};
+pub use owner::OwnerNeed;
 pub use policy::{
     AppRule, Policy, PolicyMode, RiskCategory, TrustLevel, DEFAULT_MAX_LOCKED_WAIT_MS,
-    DEFAULT_MAX_PLAN_AGE_MS, MAX_TREE_DEPTH, PASSWORDS_BUNDLE_ID, SETTINGS_BUNDLE_ID,
-    SPOTLIGHT_BUNDLE_ID, SPRINGBOARD_BUNDLE_ID, UNIDENTIFIED_APP_BUNDLE_ID, WALLET_BUNDLE_ID,
+    DEFAULT_MAX_OWNER_WAIT_MS, DEFAULT_MAX_PLAN_AGE_MS, MAX_TREE_DEPTH, PASSWORDS_BUNDLE_ID,
+    SETTINGS_BUNDLE_ID, SPOTLIGHT_BUNDLE_ID, SPRINGBOARD_BUNDLE_ID, UNIDENTIFIED_APP_BUNDLE_ID,
+    WALLET_BUNDLE_ID,
 };
 pub use runner::{Expect, Key, RunnerCommand, RunnerFailure, RunnerResult};
 pub use session::{
