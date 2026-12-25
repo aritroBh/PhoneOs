@@ -281,6 +281,22 @@ impl JarvisWorkflows {
 // One run.
 // ---------------------------------------------------------------------------------------
 
+/// An effect for the shell. A notification that passes on what a task answered is masked as a
+/// whole: the session masked the answer alone, and only the owner's words beside it tell what a
+/// number is ("Code from the bank" and "482913").
+fn masked(effect: sk::WorkflowEffect) -> WorkflowEffect {
+    match effect {
+        sk::WorkflowEffect::Notify {
+            text,
+            locked_text: Some(locked),
+        } => WorkflowEffect::Notify {
+            text: jarvis_safety::redact(&text),
+            locked_text: Some(locked),
+        },
+        other => other.into(),
+    }
+}
+
 /// One run of one workflow. Swift: `JarvisWorkflowRun`. Driven like a session: feed one
 /// `WorkflowEvent` at a time, carry out the one `WorkflowEffect` returned.
 #[derive(uniffi::Object)]
@@ -360,7 +376,7 @@ impl JarvisWorkflowRun {
     ) -> Result<WorkflowEffect, JarvisError> {
         guarded("step", || {
             self.step_with(now_ms, event.into(), Some(&skills))
-                .map(Into::into)
+                .map(masked)
         })
     }
 
@@ -389,7 +405,7 @@ impl JarvisWorkflowRun {
 
     /// The outstanding effect (the last one returned), e.g. to restore the UI.
     pub fn pending(&self) -> Result<Option<WorkflowEffect>, JarvisError> {
-        self.with("pending", |r| Ok(r.pending().cloned().map(Into::into)))
+        self.with("pending", |r| Ok(r.pending().cloned().map(masked)))
     }
 
     /// The outcome once finished.

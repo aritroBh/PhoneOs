@@ -82,6 +82,17 @@ pub fn redact_screen_text(text: String) -> Result<String, JarvisError> {
     guarded("redact_screen_text", || Ok(jarvis_safety::redact(&text)))
 }
 
+/// How a line of Jarvis's own names the app `bundle_id` that calls itself `name`, as the
+/// core's questions do: the name as it is when it is a few plain words (`Shop`), else in
+/// quotes, cut, with the bundle id beside it. For a line the shell writes around an app's
+/// name (the confirmation sheet's title), so that no name can pass for Jarvis's words.
+#[uniffi::export]
+pub fn shown_app_name(name: String, bundle_id: String) -> Result<String, JarvisError> {
+    guarded("shown_app_name", || {
+        Ok(jarvis_safety::shown_app_name(&name, &bundle_id))
+    })
+}
+
 /// Whether the core hides the value of a field with this role, label, placeholder,
 /// identifier and secure flag: a secure field (flag or `SecureTextField` role), or an entry
 /// field named as a credential or a bank or card detail ("Password", "Verification code",

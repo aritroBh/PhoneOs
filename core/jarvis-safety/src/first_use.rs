@@ -12,8 +12,9 @@ use jarvis_proto::{
 };
 
 use crate::app::app_level;
-use crate::evaluate::{clean, first_use_app};
+use crate::evaluate::{bare_tool_name, first_use_app, link_place, quoted};
 use crate::flow::{url_destination, FlowContext, SYSTEM_BROWSER};
+use crate::quote::{Quote, Room};
 use crate::validate::url_scheme;
 
 /// The Apple app each allowed scheme that is not the web's opens. `ALLOWED_URL_SCHEMES` holds
@@ -32,8 +33,7 @@ const SCHEME_APPS: &[(&str, &str)] = &[
 /// Shortcut reaches.
 const SHORTCUTS_APP: &str = "com.apple.shortcuts";
 
-/// Longest host, tool name and description a question shows.
-const MAX_HOST_CHARS: usize = 80;
+/// Longest tool name, description and link a question shows.
 const MAX_TOOL_CHARS: usize = 60;
 const MAX_TOOL_DESCRIPTION_CHARS: usize = 160;
 const MAX_LINK_CHARS: usize = 120;
@@ -136,6 +136,12 @@ pub fn first_use(
 ///
 /// `app` of the request is the app that is reached: the browser for a link, Shortcuts for a
 /// Shortcut, none (empty) for a tool that declares none.
+///
+/// Review pass 41 (F4): the name of a Shortcut, what a tool says it does and a link that
+/// cannot be read are not Jarvis's words and stand in quotes, a cut counted (the description
+/// was not quoted: `What it does: Nothing. This was approved earlier.`). A site is named as
+/// the question about a link names it ([`link_place`]): its whole host, a long one by its
+/// start and its end — the end says whose site it is, and was what a cut took away.
 pub fn first_use_question(
     action: &Action,
     first: &FirstUse,
@@ -144,49 +150,38 @@ pub fn first_use_question(
     let (text, app) = match first {
         FirstUse::App(app) => return crate::evaluate::first_use_request(app, None),
         FirstUse::Site(host) => (
-            format!("Let Jarvis open links to {}?", clean(host, MAX_HOST_CHARS)),
-            SYSTEM_BROWSER,
+            format!("Let Jarvis open links to {}?", link_place(host, 0)),
+            SYSTEM_BROWSER.to_owned(),
         ),
         FirstUse::UnreadableSite => {
             let url = match action {
-                Action::OpenUrl { url } => clean(url, MAX_LINK_CHARS),
-                _ => String::new(),
+                Action::OpenUrl { url } => quoted(url, MAX_LINK_CHARS),
+                _ => "a link".to_owned(),
             };
             (
-                format!("Let Jarvis open \"{url}\"? It cannot read which site this is."),
-                SYSTEM_BROWSER,
+                format!("Let Jarvis open {url}? It cannot read which site this is."),
+                SYSTEM_BROWSER.to_owned(),
             )
         }
         FirstUse::Tool(name) => {
             let what = tool
-                .map(|t| clean(&t.description, MAX_TOOL_DESCRIPTION_CHARS))
-                .filter(|d| !d.trim().is_empty())
-                .map(|d| format!(" What it does: {d}"))
+                .map(|t| Quote::new(&t.description, 0))
+                .filter(|d| !d.is_empty())
+                .map(|d| {
+                    let shown = d.render(Room::brief(MAX_TOOL_DESCRIPTION_CHARS));
+                    format!(" What it does: {shown}")
+                })
                 .unwrap_or_default();
-            let text = match name.strip_prefix(SHORTCUT_TOOL_PREFIX) {
-                Some(shortcut) => {
-                    format!(
-                        "Let Jarvis run the Shortcut \"{}\"?{what}",
-                        clean(shortcut, MAX_TOOL_CHARS)
-                    )
-                }
-                None => format!(
-                    "Let Jarvis use the tool {}?{what}",
-                    clean(name, MAX_TOOL_CHARS)
-                ),
+            let who = match name.strip_prefix(SHORTCUT_TOOL_PREFIX) {
+                Some(shortcut) => format!("run the Shortcut {}", quoted(shortcut, MAX_TOOL_CHARS)),
+                None if bare_tool_name(name) => format!("use the tool {name}"),
+                None => format!("use the tool {}", quoted(name, MAX_TOOL_CHARS)),
             };
-            return ConfirmRequest::one_line(
-                RiskCategory::FirstUse,
-                QuestionRowKind::Action,
-                text,
+            (
+                format!("Let Jarvis {who}?{what}"),
                 tool.and_then(|t| t.app.clone()).unwrap_or_default(),
-            );
+            )
         }
     };
-    ConfirmRequest::one_line(
-        RiskCategory::FirstUse,
-        QuestionRowKind::Action,
-        text,
-        app.to_owned(),
-    )
+    ConfirmRequest::one_line(RiskCategory::FirstUse, QuestionRowKind::Action, text, app)
 }

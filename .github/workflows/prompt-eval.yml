@@ -50,11 +50,11 @@ jobs:
     needs: build
     strategy:
       fail-fast: false
-      # Leaves places for the other workflows.
-      max-parallel: 8
+      # GitHub runs 20 jobs of an account at once: the checks of every push need most of them.
+      max-parallel: 6
       matrix:
-        model: ${{ fromJSON(needs.build.outputs.plan).models }}
         way: ${{ fromJSON(needs.build.outputs.plan).ways }}
+        model: ${{ fromJSON(needs.build.outputs.plan).models }}
         run: ${{ fromJSON(needs.build.outputs.plan).runs }}
     name: ${{ matrix.model.model }}, ${{ matrix.way.way }}, ${{ matrix.run.run }}
     runs-on: ubuntu-24.04-arm
@@ -91,4 +91,9 @@ jobs:
         with:
           pattern: prompt-eval-*-*
           path: all
-      - run: python3 tools/prompt-eval/report.py all | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: python3 tools/prompt-eval/report.py all | tee all/report.md | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: prompt-eval-results
+          path: all
+          retention-days: 30
