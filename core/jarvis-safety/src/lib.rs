@@ -141,7 +141,7 @@ pub use evaluate::{
 };
 pub use evaluate::{
     incomplete, planned_drag, planned_path, refuses_system_alert, round3_question_notes,
-    source_rule, EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE, ROW_SWIPE_NOTE,
+    source_rule, switch_is_on, EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE, ROW_SWIPE_NOTE,
 };
 pub use first_use::{first_use, first_use_question, link_app, FirstUse};
 pub use flow::{address_like, picker_node, tool_place, PickerKind, SYSTEM_PICKER_IDS};

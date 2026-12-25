@@ -27,12 +27,25 @@ iPhone 17 Pro Max simulator, Xcode 26.5. 122 app tests: 85 passed, 11 failed, 26
 | SIM-14 | low | Three faults of the tests: a touch on a row that ends under the tab bar goes to the bar (`testOnlyAListedShortcutRuns`), a test starts on another tab than it thinks (`testALinkFromOutsideDoesNothing`), a label is read before it is there (`testASpokenTaskWithSomethingMissingStartsNothing`) | fixed; to be seen on the Mac |
 | SIM-15 | low | Two tests that depend on what comes first: `LocalModelRuntimeTests` (another choice) and `testTypedTreeAndTapOverAuthenticatedLoopback` | fixed (the second in `b145e75`); to be seen on the Mac |
 
+## iOS 26.5, `5b18e88` (run 51719784390)
+
+iPhone 17 Pro Max simulator, Xcode 26.6. 142 app tests: 106 passed, 10 failed, 26 skipped (they need a real model). The commit is of 25 December, 03:49 UTC.
+
+- **Seen now:** the tests of SIM-1, 2, 4, 5, 6, 8, 9, 10, 11, 13, 15 and 17 pass, and two of the three of SIM-14; the third (`testASpokenTaskWithSomethingMissingStartsNothing`) failed once more and was fixed after this commit.
+- Seven failures are the runner's ([runner.md](runner.md)): its two direct questions are refused on iOS 26.5 as on 27.2 (three `DirectTreeTests`, `testWhoseElementLiesUnderTheFinger`), opening an app that is not installed takes more than three minutes (`testLaunchingAnAppThatIsNotInstalledSaysSo`), a list runs on after the finger has left (`testADragMovesAListAsFarAsTheFinger`), and a switch was touched in the middle of its row (`testTenTapsTurnASwitchTenTimes`).
+- The other two:
+
+| Id | Severity | What | State |
+|---|---|---|---|
+| SIM-18 | low | The phone test reports "what it needs was not on the screen" for its page in Safari (`testTheHarmlessPartOnce`, on 26.5 and 27.2). The film shows why: Safari's very first start stands on its start page for more than 20 seconds, which is how long the step waited; the second time the page is there in two | fixed: the step waits up to a minute, and the report says how long it took and whether Safari asked for the page at all; to be seen on the Mac |
+| SIM-19 | low | `testRunViewSaysWhatIsNeededOfTheOwner` waits for a second question. The run rightly asks none: after the owner's sheet it goes on to the switch it was asked for, and is done | fixed: the test expects "Done"; to be seen on the Mac |
+
 ## iOS 27.2, `dab8239` (run 51694700935)
 
 iPhone 18 Pro Max simulator, Xcode 27. 138 app tests: 95 passed, 17 failed, 26 skipped (they need a real model). The commit is of 25 December, 00:33 UTC; most of the causes had been fixed in the hours after it.
 
 - Eight failures are SIM-9, 10, 13, 14 and 15 again, all fixed after this commit.
-- Four have one cause: on iOS 27.2 the runner's direct request for a tree is never used (RUN-24 in [runner.md](runner.md), high). It falls back to XCUITest's `snapshot()`, which cannot read a screen of 90 levels and has no time limit: the three `DirectTreeTests`, and `testTheHarmlessPartOnce`, where one look at a Safari that had just started took 20 seconds.
+- Four have one cause: on iOS 27.2 the runner's direct request for a tree is never used (RUN-24 in [runner.md](runner.md), high). It falls back to XCUITest's `snapshot()`, which cannot read a screen of 90 levels and has no time limit: the three `DirectTreeTests`, and `testTheHarmlessPartOnce`, where one look at a Safari that had just started took 20 seconds (Safari's slow first start is SIM-18).
 - The other five:
 
 | Id | Severity | What | State |
