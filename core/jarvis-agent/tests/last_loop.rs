@@ -785,3 +785,69 @@ fn last_9_a_light_blinks_as_often_as_was_asked() {
         assert_eq!(r.outcome.status, OutcomeStatus::Success, "{often}");
     }
 }
+
+// -------------------------------------------------------------------------------------------
+// A list of alarms.
+// -------------------------------------------------------------------------------------------
+
+/// Alarms with a button each that deletes them.
+struct Alarms {
+    left: Vec<&'static str>,
+    /// Questions so far.
+    asked: u32,
+    /// The line under the title.
+    next: String,
+}
+
+impl World for Alarms {
+    fn screen(&mut self, _now: u64) -> Screen {
+        let mut kids = vec![
+            text("Alarms", rect(150.0, 70.0, 93.0, 30.0)),
+            text(&self.next, rect(16.0, 110.0, 361.0, 30.0)),
+        ];
+        for (i, name) in self.left.iter().enumerate() {
+            let y = 160.0 + 60.0 * i as f64;
+            kids.push(text(name, rect(16.0, y, 200.0, 44.0)));
+            let delete = format!("Delete {name}");
+            kids.push(node(Role::Button, &delete, rect(230.0, y, 147.0, 44.0)));
+        }
+        page("com.example.alarms", "Alarms", kids, false)
+    }
+
+    fn act(&mut self, cmd: &RunnerCommand, now: u64) -> RunnerResult {
+        let s = self.screen(now);
+        self.left
+            .retain(|name| !presses(cmd, &s, &format!("Delete {name}")));
+        RunnerResult::ok()
+    }
+}
+
+/// LAST-10: six alarms, each with a question. Three times in the whole task the line about the
+/// next alarm changes while the owner reads. In between everything goes well.
+#[test]
+fn last_10_late_answers_far_apart_do_not_end_a_task_that_goes_well() {
+    let names = ["Six", "Seven", "Eight", "Nine", "Ten", "Noon"];
+    let alarms = Alarms {
+        left: names.to_vec(),
+        asked: 0,
+        next: "Rings in 7 hours".into(),
+    };
+    // The second, the fourth and the sixth are asked twice.
+    let mut script = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let times = 1 + i % 2;
+        script.extend(vec![tap(&format!("Delete {name}")); times]);
+    }
+    script.push(r#"{"action":"done","summary":"All alarms are deleted"}"#.into());
+    let (r, w) = Rig::new(alarms, &script)
+        .owner(|_, w, _| {
+            w.asked += 1;
+            if w.asked % 3 == 2 {
+                w.next = format!("Rings in {} minutes", 60 - w.asked);
+            }
+            true
+        })
+        .run(config(), "Delete all my alarms");
+    assert!(w.left.is_empty(), "{}", r.transcript());
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
+}

@@ -239,7 +239,7 @@ const MAX_REFUSED_ANSWERS: u32 = 2;
 /// The way out when none of them fitted, after the reason.
 const ANSWERS_DO_NOT_FIT: &str =
     "Start again with a shorter request, or choose a model with a larger window.";
-/// Approved actions not carried out because the screen changed after the approval, after
+/// Approved actions in a row not carried out because the screen changed after the approval, after
 /// which the session ends `Failed`: a screen that keeps changing must not keep the owner
 /// answering prompts until the step budget runs out (a harmless step between prompts
 /// resets the failure count, so the failure budget alone does not bound it).
@@ -684,8 +684,8 @@ pub struct Session {
     /// A lock, or a runner that never answered, left some action's result unknown: the
     /// recording is not trustworthy, so no learned flow is saved from this session.
     result_unknown: bool,
-    /// Approved actions not carried out because the screen changed after the approval
-    /// (see [`MAX_STALE_APPROVALS`]).
+    /// Approved actions not carried out because the screen changed after the approval, since the
+    /// last one that was (see [`MAX_STALE_APPROVALS`]).
     stale_approvals: u32,
     /// Where the observation being handled came from (`Observed` or `ObservedRunnerText`).
     incoming_source: ScreenSource,
@@ -2740,6 +2740,8 @@ impl Session {
             if matches!(fresh.action, Action::Look) {
                 return self.look_now(now, &fresh.action);
             }
+            // An answer that comes in time shows that this screen can be asked about.
+            self.stale_approvals = 0;
             return self.execute(now, fresh);
         }
         self.look_again(now, look)
