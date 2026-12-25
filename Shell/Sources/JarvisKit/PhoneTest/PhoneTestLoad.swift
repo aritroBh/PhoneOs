@@ -227,8 +227,9 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
 
     public func work(threads: Int, for duration: Duration) async throws -> PhoneTestWork {
         try await prepare(threads: threads)
-        var tokens = 0.0, seconds = 0.0, rested = 0.0, replies = 0.0, pages = 0.0
+        var tokens = 0.0, seconds = 0.0, rested = 0.0
         var prompt = (tokens: 0.0, ms: 0.0), reply = (tokens: 0.0, ms: 0.0)
+        var costs: [ModelCost] = []
         repeat {
             guard let (model, call, rate) = state.withLock({ s -> (any LoadedModel, Int, Double?)? in
                 guard var open = s.open else { return nil }
@@ -255,7 +256,7 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
             tokens += fresh + Double(answer.replyTokens)
             seconds += Double(answer.promptMs + answer.replyMs) / 1_000
             rested += Double(answer.waitedMs) / 1_000
-            (replies, pages) = (replies + 1, pages + Double(answer.pageReads))
+            costs.append(answer.cost)
             if answer.promptMs > 0 { state.withLock { $0.open?.promptRate = fresh * 1_000 / Double(answer.promptMs) } }
             try Task.checkCancellation()
             // An engine that says it took no time would be asked for ever.
@@ -264,7 +265,8 @@ public final class PhoneTestModelLoad: PhoneTestLoad {
         return PhoneTestWork(
             units: tokens, seconds: seconds, rested: rested,
             promptRate: prompt.ms > 0 ? prompt.tokens * 1_000 / prompt.ms : nil,
-            replyRate: reply.ms > 0 ? reply.tokens * 1_000 / reply.ms : nil, pageReads: pages / replies
+            replyRate: reply.ms > 0 ? reply.tokens * 1_000 / reply.ms : nil,
+            pageReads: Double(costs.reduce(0) { $0 + $1.pageReads }) / Double(costs.count), costs: costs
         )
     }
 

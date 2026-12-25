@@ -1043,6 +1043,13 @@ public final class ModelLibrary {
         return items.first { $0.entry.url != nil && $0.obstacle == nil }?.id
     }
 
+    /// Under the models, when one of them needs more memory than iOS leaves for it: the limit of
+    /// this installation and what helps, in one sentence.
+    public var memoryNote: String? {
+        guard let need = items.filter({ $0.obstacle != nil }).map(\.entry.memoryBytes).min(), let limit = memory.limitBytes() else { return nil }
+        return ModelMemory.whatHelps(under: limit, need: need)
+    }
+
     // MARK: - Using and deleting
 
     /// What a task needs to open `id`; nil when it is not installed.

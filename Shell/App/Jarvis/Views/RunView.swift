@@ -14,7 +14,7 @@ struct RunView: View {
         VStack(spacing: Theme.gutter) {
             HStack {
                 StatusPill(status: live.status, ended: live.result.map { TaskRecord.Status($0.outcome.status) },
-                           isStarting: live.isStarting)
+                           isStarting: live.isStarting || model.startsAt != nil)
                 Spacer(minLength: 0)
             }
             // The task's words scroll with the rest: a long task must not push everything else
@@ -22,9 +22,10 @@ struct RunView: View {
             ScrollView {
                 VStack(spacing: Theme.gutter) {
                     heading
+                    if let at = model.startsAt { StartsSoon(at: at) }
                     OwnerWait(live: live)
                     if let result = live.result {
-                        ResultCard(result: result, canChangeWords: live.canChangeWords)
+                        ResultCard(result: result, canChangeWords: live.canChangeWords, offer: model.modelOffer(after: live))
                     }
                     // A task that never got to a step has nothing to look at or to play again.
                     if live.result == nil || !live.steps.isEmpty {
@@ -79,8 +80,8 @@ struct RunView: View {
             if let device = live.requestedBy {
                 note("From \(device)", icon: .remote, identifier: "run.requestedBy")
             }
-            // Not while it waits for the owner's touch, or for the unlock.
-            if model.isRunning, live.status != .needsYou, live.status != .locked {
+            // Not before it begins, or while it waits for the owner's touch or for the unlock.
+            if model.isRunning, model.startsAt == nil, live.status != .needsYou, live.status != .locked {
                 note("Leave the screen alone while Jarvis works", icon: .info, identifier: "run.handsOff")
             }
         }
@@ -199,6 +200,37 @@ private struct SightSwitch: View {
     }
 }
 
+/// A run nobody touched the phone for is about to take it: how long the owner has to press Stop,
+/// which is at the foot of the page. On a task's page and on a workflow's.
+struct StartsSoon: View {
+    /// iOS counts down by itself.
+    var at: Date
+    private static let words = "Nobody touched it for this. Tap Stop if you need it now."
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.gapSmall) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.gapSmall) {
+                Image.decorative(.clock, size: Theme.iconProminent)
+                    .foregroundStyle(Theme.tally)
+                Text("Jarvis uses the iPhone in \(Text(timerInterval: at.addingTimeInterval(-60)...at, countsDown: true))")
+                    .font(Theme.rowTitle)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("run.startsSoon")
+            }
+            Text(Self.words)
+                .font(Theme.body)
+                .foregroundStyle(Theme.textSoft)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Theme.gutter)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+        .accessibilityElement(children: .contain)
+        .onAppear { announce("Jarvis is about to use the iPhone. \(Self.words)") }
+    }
+}
+
 /// What the run waits for that only the owner can do ("Unlock to continue", Face ID in an app), if
 /// anything. On a task's page and on a workflow's.
 struct OwnerWait: View {
@@ -264,6 +296,8 @@ private struct ResultCard: View {
     @EnvironmentObject private var model: AppModel
     var result: RunResult
     var canChangeWords: Bool
+    /// Another model to go on with.
+    var offer: ModelOffer?
 
     private var status: TaskRecord.Status { TaskRecord.Status(result.outcome.status) }
 
@@ -288,17 +322,19 @@ private struct ResultCard: View {
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityIdentifier("run.stepsAndTime")
             }
-            if let offer = model.modelOffer(after: result.outcome.summary) {
+            if let offer {
                 Text(offer.text)
                     .font(Theme.body)
                     .foregroundStyle(Theme.textSoft)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("run.offer.text")
-                Button(offer.button) { model.setupPage = .model }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .strayTapGuard()
-                    .accessibilityHint("Opens the models on this iPhone.")
-                    .accessibilityIdentifier("run.offer")
+                if let button = offer.button {
+                    Button(button) { model.setupPage = .model }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .strayTapGuard()
+                        .accessibilityHint("Opens the models on this iPhone.")
+                        .accessibilityIdentifier("run.offer")
+                }
             }
             if canChangeWords {
                 Button("Change the words") { model.changeWords() }

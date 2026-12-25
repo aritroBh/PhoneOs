@@ -226,8 +226,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   refuses `start` and `beginWorkflow` with `Refusal.settingsUnavailable(text)` while it
   returns a text (`WorkflowRunner.StartRefusal.settingsUnavailable`; the scheduler retries
   inside its window; a remote start is answered as a failed task).
-- **`TaskHistoryStore`**: `read()`; `append` throws while unreadable; a damaged file is set
-  aside and the list starts again.
+- **`TaskHistoryStore`**: `read()`; `append` and `remove` throw while unreadable; a damaged file
+  is set aside and the list starts again. Nothing private goes in or comes out
+  (`TaskRecord.safeToKeep`); a file an older version wrote is masked when it is read.
 - **`RunLogStore`** (`run-log.json`): what Jarvis did in the last 50 tasks (`RunLog`: the steps by
   the names of their controls, what it asked, and how the owner answered; typed words and answers
   in words as a length only, no pictures), for a task's page in Activity. An entry goes with its
@@ -289,8 +290,10 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   double exits never write 0. `AwayModeCopy` holds the owner-facing costs (PLAN §3.1).
 - **Voice** (`Voice/`): `VoiceService` runs the core's `JarvisVoice`; `KeywordWakeWord` gives the
   microphone's sound to the core's keyword engine and the speech recogniser what follows a
-  detection; `MicrophoneRoute` decides who gets which piece of sound (one tap, one owner). All
-  three run on Linux with recorded sound (`WakeWordRecordingTests`); the rules are in
+  detection; `MicrophoneKeeper` decides when the microphone runs and `MicrophoneRoute` who gets
+  which piece of its sound (one microphone, one owner); `ListeningNotice` tells once that it was
+  lost behind another app. All run on Linux, with recorded sound (`WakeWordRecordingTests`) and
+  over a microphone with iOS's rules (`OneMicrophoneTests`); the rules are in
   `docs/ARCHITECTURE.md`, "Voice".
 - **`AppAccessCatalog.make`** (`App/AppAccess.swift`): one row per app from the trust list, the
   known apps and the tools that declare an app. Screen = not denied (by the owner or the core's

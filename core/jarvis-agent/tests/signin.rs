@@ -584,6 +584,18 @@ fn drive(mut c: Case) -> Run {
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
             Effect::CallTool(_) => panic!("no tools here"),
             Effect::Finished(o) => {
+                // An end in the session's own words that names what it needed the owner for,
+                // where, or with which account is not for a paired device.
+                let own = ["Stopped:", "Blocked:", "Not done:", "Not confirmed:"];
+                let names = |s: &str| {
+                    let told = [
+                        "Face ID", "passcode", "password", "account", "Acme", "alex", "code",
+                    ];
+                    own.iter().any(|w| s.starts_with(w)) && told.iter().any(|w| s.contains(w))
+                };
+                let private = session.progress().private_end;
+                assert!(private || !names(&o.summary), "{o:?}");
+                assert!(!private || o.status != OutcomeStatus::Success, "{o:?}");
                 r.outcome = o;
                 r.memory = session.into_memory();
                 r.world = c.world;
@@ -735,6 +747,36 @@ fn the_yes_covers_nothing_else() {
     );
     again.memory = first.memory;
     assert_eq!(drive(again).asked(RiskCategory::Credential).len(), 1);
+}
+
+/// The yes to a sign-in covers the button of the form iOS filled in there, and no other: a form of
+/// another site that comes to the front, filled in as well, has its "Sign in" asked about as if
+/// there had been no yes.
+#[test]
+fn the_yes_covers_the_button_of_that_form_only() {
+    let questions = |elsewhere: bool| {
+        let mut c = case(
+            acme(),
+            "Sign in to Acme",
+            vec![into("Password", "x"), tap("Email"), tap("Sign in"), done()],
+        );
+        let mut moved = false;
+        c.look = Box::new(move |w, _| {
+            // The model has gone on in the form iOS filled in.
+            if elsewhere && !moved && w.fields[1].text == SECRET && w.focus == Some(0) {
+                moved = true;
+                w.app = "com.apple.mobilesafari";
+                w.name = "Safari";
+                w.host = Some("evil.example");
+            }
+        });
+        let r = drive(c);
+        // For what the press does, not only because Jarvis read another place before (Rule T).
+        let about = |q: &&ConfirmRequest| q.summary.starts_with("Tap \"Sign in\"") && !q.flow_only;
+        r.confirms.iter().filter(about).count()
+    };
+    assert_eq!(questions(false), 0, "covered");
+    assert_eq!(questions(true), 1, "another place");
 }
 
 #[test]
@@ -1281,6 +1323,99 @@ fn a_lock_during_the_wait() {
         panic!()
     };
     assert_eq!(o.status, OutcomeStatus::Cancelled);
+}
+
+/// What the phone shows while the session waits for the owner is for no paired device: they may
+/// have any app open then, which the session does not read and the shell holds all the same. So
+/// it stays when the wait runs out, when the owner stops the task, through a lock, and for the
+/// look the wait ends with. The next look the session takes for itself may be shown again.
+/// Failed before: the session went by the screen from before the wait, and hid nothing.
+#[test]
+fn what_the_phone_shows_during_a_wait_is_for_no_device() {
+    let chat = Screen {
+        app_bundle_id: "com.example.chat".into(),
+        app_name: Some("Chatter".into()),
+        size: Size::new(W, H),
+        root: UiNode::new(Role::Application, rect(0.0, 0.0, W, H)).push_child(
+            UiNode::new(Role::StaticText, rect(20.0, 200.0, 300.0, 30.0))
+                .with_label("See you at the clinic at nine"),
+        ),
+        keyboard_visible: false,
+        orientation: Default::default(),
+        tree_cut: false,
+    };
+    // Without the form: a page with a password field is hidden for the field alone.
+    let acme = |over: Option<&'static str>| World {
+        form: false,
+        over,
+        ..acme()
+    };
+    let look = |screen: Screen| Event::Observed(Observation::new(screen));
+    // The app that waits is named to the shell, for the Live view: not the sheet's process.
+    let waits =
+        |e: &Effect| matches!(e, Effect::AwaitOwner { app, .. } if app == "com.example.acme");
+    // A session that has begun to wait for Face ID; its clock goes on 1 s with every step.
+    let waiting = || {
+        let mut c = config();
+        c.policy.max_owner_wait_ms = 60_000;
+        let mut s = Session::new(c, TaskSpec::new("t", "x"), MemoryStore::new());
+        let mut now = 0;
+        let mut step = move |e: Event| {
+            now += 1_000;
+            let effect = s.step(TimedEvent::new(now, e));
+            (effect, s.progress())
+        };
+        step(Event::Start);
+        let (e, p) = step(look(acme(None).screen()));
+        assert!(matches!(e, Effect::Infer(_)) && !p.screen_hidden, "{e:?}");
+        step(Event::ModelOutput(ModelOutput {
+            text: r#"{"action":"wait","ms":1000}"#.into(),
+        }));
+        step(Event::ActResult(RunnerResult::ok()));
+        let (e, p) = step(look(acme(Some(FACE_ID)).screen()));
+        assert!(waits(&e) && p.screen_hidden, "{e:?}");
+        step
+    };
+
+    // Nobody comes: the last look is of the chat.
+    let mut step = waiting();
+    let end = loop {
+        let (e, p) = step(Event::Tick);
+        assert!(
+            matches!(e, Effect::Observe { .. }) && p.screen_hidden,
+            "{e:?}"
+        );
+        let (e, p) = step(look(chat.clone()));
+        assert!(p.screen_hidden, "{e:?}");
+        if let Effect::Finished(end) = e {
+            break end;
+        }
+    };
+    assert_eq!(end.status, OutcomeStatus::Interrupted);
+
+    // The owner stops the task. The shell has a look by then that the session was never given.
+    let mut step = waiting();
+    step(Event::Tick);
+    let (e, p) = step(Event::Cancel);
+    assert!(matches!(e, Effect::Finished(_)) && p.screen_hidden, "{e:?}");
+
+    // A lock in between, and the chat again after it.
+    let mut step = waiting();
+    let (e, p) = step(Event::DeviceLocked);
+    assert!(matches!(e, Effect::AwaitUnlock { .. }) && p.screen_hidden);
+    let (e, p) = step(Event::DeviceUnlocked);
+    assert!(matches!(e, Effect::Observe { .. }) && p.screen_hidden);
+    let (e, p) = step(look(chat));
+    assert!(waits(&e) && p.screen_hidden, "{e:?}");
+
+    // The owner is done. The look that shows it belongs to the wait, the next one does not.
+    step(Event::Tick);
+    let (e, p) = step(look(acme(None).screen()));
+    assert!(p.screen_hidden && p.owner_need.is_none(), "{e:?}");
+    let (e, p) = step(Event::ActResult(RunnerResult::ok()));
+    assert!(matches!(e, Effect::Observe { .. }) && p.screen_hidden);
+    let (e, p) = step(look(acme(None).screen()));
+    assert!(matches!(e, Effect::Infer(_)) && !p.screen_hidden, "{e:?}");
 }
 
 /// iOS suspended Jarvis during the wait: the shell answers a tick, or, when a look was under
@@ -2653,6 +2788,7 @@ fn the_same_in_one_conversation() {
     an_empty_text_for_the_password_field_signs_in();
     a_tap_on_the_offered_line_is_the_same_sign_in();
     the_yes_covers_nothing_else();
+    the_yes_covers_the_button_of_that_form_only();
     a_no_is_final_and_nothing_is_pressed();
     only_the_phone_says_yes();
     first_use_is_asked_first_and_the_sign_in_on_its_own();

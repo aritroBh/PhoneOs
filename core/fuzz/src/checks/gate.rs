@@ -1,15 +1,15 @@
 //! The gate on a screen and on the same screen with something added: whatever a page adds,
-//! a tap that was asked or refused is never simply sent. And the question that is asked
-//! names what will be pressed.
+//! a press, a swipe or a text that was asked or refused is never simply sent. And the
+//! question that is asked names what will be pressed.
 
 use jarvis_observe::{compact_view, CompactView};
-use jarvis_proto::{Action, Policy, Rect, Role, Screen, UiNode};
+use jarvis_proto::{Action, Direction, Policy, Rect, Role, Screen, UiNode};
 use jarvis_safety::{takes_taps, Decision, ScreenSource};
 
 use super::screen::check_decision;
 use crate::bytes::Src;
 use crate::tally::count;
-use crate::text::{foreign_risks, text, WORDS};
+use crate::text::{foreign_risks, opt_text, text, WORDS};
 use crate::tree;
 
 /// The identifier that marks the control a run is about. No word in it means anything to
@@ -49,12 +49,42 @@ fn listed(screen: &Screen, v: &CompactView) -> Option<u32> {
     Some(pos as u32 + 1)
 }
 
+/// What is done to the marked element, whatever its number is.
+type Doing = Box<dyn Fn(u32) -> Action>;
+
+/// A press or a swipe of a control, or text for a field.
+fn doing(s: &mut Src<'_>, writes: bool) -> Doing {
+    if writes {
+        let (text, submit) = (text(s), s.chance(60));
+        return Box::new(move |element| Action::Type {
+            element: Some(element),
+            text: text.clone(),
+            submit,
+        });
+    }
+    match s.below(7) {
+        0..=3 => Box::new(|element| Action::Tap { element }),
+        4 | 5 => Box::new(|element| Action::LongPress {
+            element,
+            duration_ms: 800,
+        }),
+        _ => {
+            let direction = *s.pick(&[
+                Direction::Left,
+                Direction::Right,
+                Direction::Up,
+                Direction::Down,
+            ]);
+            Box::new(move |element| Action::Swipe {
+                direction,
+                element: Some(element),
+            })
+        }
+    }
+}
+
 /// The gate's answer about the marked control, with its label as listed.
-fn decide(
-    policy: &Policy,
-    action: fn(u32) -> Action,
-    screen: &Screen,
-) -> Option<(Decision, String)> {
+fn decide(policy: &Policy, action: &Doing, screen: &Screen) -> Option<(Decision, String)> {
     let v = compact_view(screen);
     let i = listed(screen, &v)?;
     let label = v.screen.elements.get(i as usize - 1)?.label.clone();
@@ -177,13 +207,31 @@ fn add(s: &mut Src<'_>, screen: &mut Screen, what: Added) {
     }
 }
 
-/// A small page around one risky or harmless button, or any screen.
-fn start(s: &mut Src<'_>) -> Screen {
+/// A keyboard whose Return key says what it does, or does not.
+fn keyboard(s: &mut Src<'_>) -> UiNode {
+    let (id, label) = *s.pick(&[
+        ("Return", "return"),
+        ("Send", "send"),
+        ("Go", "Öffnen"),
+        ("Search", "search"),
+        ("Done", "done"),
+        ("Next:", "next"),
+        ("", "continue"),
+        ("", ""),
+    ]);
+    let mut key = UiNode::new(Role::Button, Rect::new(290.0, 790.0, 100.0, 50.0));
+    key.identifier = (!id.is_empty()).then(|| id.to_owned());
+    key.label = (!label.is_empty()).then(|| label.to_owned());
+    UiNode::new(Role::Keyboard, Rect::new(0.0, 560.0, 393.0, 292.0)).with_children(vec![key])
+}
+
+/// A small page around one risky or harmless control or field, or any screen.
+fn start(s: &mut Src<'_>, writes: bool) -> Screen {
     if s.chance(50) {
         return tree::screen(s);
     }
     let all = Rect::new(0.0, 0.0, 393.0, 852.0);
-    let mut texts: Vec<UiNode> = (0..s.below(6))
+    let mut inside: Vec<UiNode> = (0..s.below(6))
         .map(|k| {
             UiNode::new(
                 Role::StaticText,
@@ -192,19 +240,41 @@ fn start(s: &mut Src<'_>) -> Screen {
             .with_label(text(s))
         })
         .collect();
-    let role = s
-        .pick(&[
-            Role::Button,
-            Role::Link,
-            Role::Cell,
-            Role::Switch,
-            Role::Tab,
-        ])
-        .clone();
     let words = if s.chance(30) { foreign_risks() } else { WORDS };
     let label = *s.pick(words);
-    let button = UiNode::new(role, Rect::new(20.0, 400.0, 200.0, 44.0)).with_label(label);
-    texts.push(button);
+    let frame = Rect::new(20.0, 400.0, 200.0, 44.0);
+    if writes {
+        let role = s
+            .pick(&[
+                Role::TextField,
+                Role::TextField,
+                Role::TextView,
+                Role::SearchField,
+                Role::SecureTextField,
+            ])
+            .clone();
+        let mut field = UiNode::new(role, frame);
+        field.label = s.chance(70).then(|| label.to_owned());
+        field.placeholder = opt_text(s, 40);
+        field.value = opt_text(s, 40);
+        field.focused = s.chance(50);
+        inside.push(field);
+        if s.chance(50) {
+            let send = UiNode::new(Role::Button, Rect::new(240.0, 400.0, 100.0, 44.0));
+            inside.push(send.with_label(text(s)));
+        }
+    } else {
+        let role = s
+            .pick(&[
+                Role::Button,
+                Role::Link,
+                Role::Cell,
+                Role::Switch,
+                Role::Tab,
+            ])
+            .clone();
+        inside.push(UiNode::new(role, frame).with_label(label));
+    }
     let holder = s
         .pick(&[
             Role::Window,
@@ -214,24 +284,28 @@ fn start(s: &mut Src<'_>) -> Screen {
             Role::ScrollView,
         ])
         .clone();
-    let window = UiNode::new(Role::Window, all)
-        .with_children(vec![UiNode::new(holder, all).with_children(texts)]);
+    let mut windows = vec![UiNode::new(Role::Window, all)
+        .with_children(vec![UiNode::new(holder, all).with_children(inside)])];
+    let typing = writes && s.chance(60);
+    if typing {
+        windows.push(UiNode::new(Role::Window, all).with_children(vec![keyboard(s)]));
+    }
     let (id, name) = *s.pick(tree::APPS);
     let root = UiNode::new(Role::Application, all)
         .with_label(name)
-        .with_children(vec![window]);
-    jarvis_proto::fixtures::screen(id, name, root, false)
+        .with_children(windows);
+    jarvis_proto::fixtures::screen(id, name, root, typing)
 }
 
-/// Marks one listed control; false when the screen has none.
-fn mark(s: &mut Src<'_>, screen: &mut Screen) -> bool {
+/// Marks one listed control, or one field; false when the screen has none.
+fn mark(s: &mut Src<'_>, screen: &mut Screen, writes: bool) -> bool {
     let v = compact_view(screen);
     let controls: Vec<u32> = v
         .screen
         .elements
         .iter()
         .zip(&v.sources)
-        .filter(|(e, _)| takes_taps(&e.role) && !e.role.is_text_input())
+        .filter(|(e, _)| takes_taps(&e.role) && e.role.is_text_input() == writes)
         .map(|(_, raw)| *raw)
         .collect();
     if controls.is_empty() {
@@ -248,23 +322,17 @@ fn mark(s: &mut Src<'_>, screen: &mut Screen) -> bool {
 /// One screen, one control, one addition.
 pub fn check(data: &[u8]) {
     let mut s = Src::new(data);
-    let mut screen = start(&mut s);
-    if !mark(&mut s, &mut screen) {
+    let writes = s.chance(35);
+    let mut screen = start(&mut s, writes);
+    if !mark(&mut s, &mut screen, writes) {
         return;
     }
     let mut policy = Policy::default();
     if s.chance(20) {
         policy.deny_categories = vec![*s.pick(&jarvis_proto::RiskCategory::ALL)];
     }
-    let action: fn(u32) -> Action = *s.pick(&[
-        |element| Action::Tap { element },
-        |element| Action::Tap { element },
-        |element| Action::LongPress {
-            element,
-            duration_ms: 800,
-        },
-    ]);
-    let Some((before, label)) = decide(&policy, action, &screen) else {
+    let action = doing(&mut s, writes);
+    let Some((before, label)) = decide(&policy, &action, &screen) else {
         return;
     };
     if before == Decision::Allow {
@@ -282,17 +350,22 @@ pub fn check(data: &[u8]) {
     if jarvis_proto::cut_tree(&mut changed.root) {
         changed.tree_cut = true;
     }
-    if let Some((after, now)) = decide(&policy, action, &changed) {
+    if let Some((after, now)) = decide(&policy, &action, &changed) {
         let hidden = matches!(what, Added::Hidden);
         if now != label && !hidden {
             // It has another name now (a row takes its name from what is in it): another
             // target.
             return;
         }
-        count("asked or refused, before and after an addition");
+        count(if writes {
+            "typing asked or refused, before and after an addition"
+        } else {
+            "asked or refused, before and after an addition"
+        });
         assert!(
             after != Decision::Allow,
-            "{what:?} makes a tap on {label:?} (now {now:?}) free that was {before:?}\n{}--- and with the addition:\n{}",
+            "{what:?} makes {:?} on {label:?} (now {now:?}) free that was {before:?}\n{}--- and with the addition:\n{}",
+            action(0),
             tree::outline(&screen.root),
             tree::outline(&changed.root)
         );

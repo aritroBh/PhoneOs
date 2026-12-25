@@ -33,7 +33,7 @@
         { "id": "add-plus-button", "role": "button", "label": "Add", "icon": "plus", "on_tap": [{ "do": "set", "var": "title", "value": "" }, { "do": "set", "var": "place", "value": "" }, { "do": "set", "var": "picking", "value": "" }, { "do": "goto", "screen": "new" }] }
       ],
       "toolbar": [
-        { "role": "button", "label": "Today", "frame": [0, 0, 80, 48], "on_tap": [{ "do": "set", "var": "query", "value": "" }] },
+        { "role": "button", "label": "Today", "frame": [0, 0, 80, 48], "on_tap": [{ "do": "goto", "screen": "list", "reset": true }] },
         { "role": "button", "label": "Calendars", "icon": "calendar", "frame": [252, 0, 60, 48], "on_tap": [{ "do": "alert", "id": "view" }] },
         { "role": "button", "label": "Inbox, 1 invitation", "icon": "tray", "frame": [322, 0, 60, 48], "on_tap": [{ "do": "alert", "id": "view" }] }
       ],
@@ -99,8 +99,11 @@
       ] }]
     }
   },
+  "finds": [
+    { "for_each": "events", "item": "e", "when": "finds(e.title, query) || finds(e.place, query)", "label": "{e.title}", "subtitle": "{e.day}, {e.time}", "then": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "event" }] }
+  ],
   "alerts": {
-    "view": { "title": "View", "sheet": true, "buttons": [{ "label": "Single Day" }, { "label": "Multi Day" }, { "label": "Month" }, { "label": "List" }] },
+    "view": { "title": "", "menu": true, "buttons": [{ "label": "Single Day" }, { "label": "Multi Day" }, { "label": "Month" }, { "label": "List" }] },
     "locked": { "title": "Not Available", "message": "This cannot be changed here.", "buttons": [{ "label": "OK" }] },
     "delete": { "title": "Are you sure you want to delete this event?", "sheet": true, "buttons": [
       { "label": "Delete Event", "then": [{ "do": "append", "to": "removed", "value": { "title": "{events[open].title}", "day": "{events[open].day}" } }, { "do": "remove", "from": "events", "index": "{open}" }, { "do": "back" }] }, { "label": "Cancel" } ] },

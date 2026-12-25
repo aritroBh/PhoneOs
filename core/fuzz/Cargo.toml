@@ -114,6 +114,14 @@ bench = false
 required-features = ["libfuzzer"]
 
 [[bin]]
+name = "bridge"
+path = "fuzz_targets/bridge.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
 name = "remote"
 path = "fuzz_targets/remote.rs"
 test = false

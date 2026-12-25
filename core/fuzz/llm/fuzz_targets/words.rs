@@ -1,10 +1,11 @@
-//! Any text through the tokenisers of the models the app offers: the prompt holds the
-//! template's own control tokens and no other, and spells exactly the two texts.
+//! Any text through the tokenisers of the models the app offers, as the parts of a
+//! conversation: the prompt holds the template's own control tokens and no other, and spells
+//! exactly the texts.
 #![no_main]
 
 use jarvis_fuzz_llm::{model, VOCABULARIES};
 use jarvis_llm::fuzz::Words;
-use jarvis_llm::Template;
+use jarvis_llm::{Template, Turn};
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     OPEN.with(|open| one(open, data));
@@ -35,10 +36,16 @@ fn one(open: &[(Words, &'static [Template])], data: &[u8]) {
         .char_indices()
         .nth(usize::from(*cut))
         .map_or(text.len(), |(i, _)| i);
-    let (system, user) = text.split_at(at);
-    let honest = words.prompt(template, "", "").expect("the bare template");
+    let (system, rest) = text.split_at(at);
+    // The questions and replies before it, and the question.
+    let parts = pieces(rest, 1 + 2 * (usize::from(times >> 3) % 3));
+    let (turns, user) = conversation(&parts);
+    let (no_turns, nothing) = conversation(&vec![""; parts.len()]);
+    let honest = words
+        .prompt(template, "", &no_turns, &nothing)
+        .expect("the bare template");
     let built = words
-        .prompt(template, system, user)
+        .prompt(template, system, &turns, &user)
         .expect("any text is split into tokens");
     assert_eq!(
         built.markers, honest.markers,
@@ -54,16 +61,45 @@ fn one(open: &[(Words, &'static [Template])], data: &[u8]) {
             t.to_owned()
         }
     };
-    let (system, user) = (spelled(system), spelled(user));
-    assert!(
-        user.is_empty() || built.text.windows(user.len()).any(|w| w == user.as_bytes()),
-        "the text is not what the model reads: {user:?} in {:?}",
-        String::from_utf8_lossy(&built.text)
-    );
+    let parts: Vec<String> = parts.into_iter().chain([system]).map(spelled).collect();
+    for part in &parts {
+        assert!(
+            part.is_empty() || built.text.windows(part.len()).any(|w| w == part.as_bytes()),
+            "the text is not what the model reads: {part:?} in {:?}",
+            String::from_utf8_lossy(&built.text)
+        );
+    }
     assert_eq!(
         built.text.len(),
-        honest.text.len() + system.len() + user.len(),
+        honest.text.len() + parts.iter().map(String::len).sum::<usize>(),
         "something is added or lost: {:?}",
         String::from_utf8_lossy(&built.text)
     );
+}
+
+/// `text` in `n` pieces of about the same length.
+fn pieces(text: &str, n: usize) -> Vec<&str> {
+    let each = text.chars().count() / n;
+    let mut rest = text;
+    let mut out = Vec::new();
+    for _ in 1..n {
+        let at = rest.char_indices().nth(each).map_or(rest.len(), |(i, _)| i);
+        let (piece, behind) = rest.split_at(at);
+        out.push(piece);
+        rest = behind;
+    }
+    out.push(rest);
+    out
+}
+
+/// Question, reply, question, …: the exchanges so far, and the last question.
+fn conversation(parts: &[&str]) -> (Vec<Turn>, String) {
+    let turns = parts
+        .chunks_exact(2)
+        .map(|two| Turn {
+            user: two[0].to_owned(),
+            reply: two[1].to_owned(),
+        })
+        .collect();
+    (turns, parts.last().copied().unwrap_or_default().to_owned())
 }

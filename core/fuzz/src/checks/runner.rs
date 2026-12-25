@@ -29,7 +29,7 @@ fn messages(data: &[u8]) {
     }
 }
 
-fn command(s: &mut Src<'_>) -> RunnerCommand {
+pub(super) fn command(s: &mut Src<'_>) -> RunnerCommand {
     let expect = s.chance(60).then(|| Expect { bundle_id: text(s) });
     let n = |s: &mut Src<'_>| f64::from(s.u16()) / 8.0;
     match s.below(8) {
@@ -71,7 +71,7 @@ fn command(s: &mut Src<'_>) -> RunnerCommand {
     }
 }
 
-fn request(s: &mut Src<'_>) -> Request {
+pub(super) fn request(s: &mut Src<'_>) -> Request {
     match s.below(7) {
         0 => Request::Hello {
             protocol_version: s.u8(),
@@ -119,7 +119,7 @@ fn finite(root: &mut jarvis_proto::UiNode) {
     }
 }
 
-fn reply(s: &mut Src<'_>, to: &Request) -> Reply {
+pub(super) fn reply(s: &mut Src<'_>, to: &Request) -> Reply {
     if s.chance(8) {
         return Reply::Error { message: text(s) };
     }

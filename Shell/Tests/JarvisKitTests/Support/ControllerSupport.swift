@@ -11,6 +11,8 @@ extension RemoteHarness {
 
     /// A driver that notices a lock and its end within milliseconds.
     static let quickLockChecks = DriverConfiguration(unlockPollInterval: .milliseconds(10), lockWatchInterval: .milliseconds(10))
+    /// While the run waits for the owner it looks this often.
+    static let quickOwnerLooks = DriverConfiguration(ownerPollInterval: .milliseconds(10), lockWatchInterval: nil)
 
     func controller(secrets: any SecretStore = InMemorySecretStore(), dialer: (any RemoteDialer)? = nil,
                     policy: ControllerReconnectPolicy = quickReconnects, heartbeat: RemoteHeartbeat = .never,
