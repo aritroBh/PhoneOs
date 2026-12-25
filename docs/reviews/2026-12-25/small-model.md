@@ -19,7 +19,7 @@ The core is held to a grammar already, so a model cannot name an element that is
 | Id | Severity | What | State |
 |---|---|---|---|
 | SMA-1 | high | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | fixed in `032c6f09` |
-| SMA-2 | high | A step that changed nothing stays on offer, is chosen again and ends the run as "Stuck" | open |
+| SMA-2 | high | A step that changed nothing stays on offer, is chosen again and ends the run as "Stuck" | fixed in `f3bc3a77` |
 | SMA-3 | high | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | open |
 | SMA-4 | medium | The owner is asked again and again in other words, right after an answer | open |
 | SMA-5 | medium | A switch this run has set is set back by the same run, with a question to the owner each time | open |
