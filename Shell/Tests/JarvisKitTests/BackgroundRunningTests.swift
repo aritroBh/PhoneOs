@@ -13,7 +13,7 @@ final class BackgroundHarness {
     let time = SimulatedBackgroundTime()
     let notices: SimulatedNotices
     let screen: SimulatedRunActivity
-    let clock = ManualClock()
+    let clock: ManualClock
     let running: BackgroundRunning
     var settings = JarvisSettings()
     /// As iOS does: no Live Activity starts from behind another app.
@@ -34,8 +34,9 @@ final class BackgroundHarness {
          settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          demoModel: (@Sendable (String) -> any ModelProvider)? = nil, away: AwayModeController? = nil,
-         configuration: DriverConfiguration = DriverConfiguration()) {
+         clock: ManualClock = ManualClock(), configuration: DriverConfiguration = DriverConfiguration()) {
         self.phone = phone
+        self.clock = clock
         self.away = away
         app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner, demoModel: demoModel,
                          configuration: configuration)

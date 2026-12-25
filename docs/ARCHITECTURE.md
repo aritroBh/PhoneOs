@@ -963,7 +963,7 @@ Silence plays whenever staying awake is claimed. A claim iOS refuses is not held
 
 | Began by, or goes on after | Jarvis behind another app | Jarvis in front |
 |---|---|---|
-| a schedule, an automation, a paired device | "Jarvis starts a task in 10 seconds. Open it to stop it." | 5 s on the run's page, counted down over Stop |
+| a schedule, an automation, a paired device | "Jarvis starts a task in 10 seconds. Open it to stop it." | 5 s on the run's page, counted down over Stop; the notification, when the owner leaves the page meanwhile |
 | an unlock, a suspension, a long Wait step | "Jarvis goes on with its task in 10 seconds. Open it to stop it." | goes on |
 | a voice (Jarvis answers it aloud), Siri (which opens Jarvis), a touch | begins | begins |
 
