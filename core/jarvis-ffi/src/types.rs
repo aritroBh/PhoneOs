@@ -959,6 +959,11 @@ pub struct SessionConfig {
     /// simulator UI tests turn it on for the Playground.
     #[uniffi(default = false)]
     pub drive_own_app: bool,
+    /// The app in front when the task begins need not be what the task means (it was spoken
+    /// behind some app): unless its words are about what is on the screen, one on the deny list
+    /// is left for the Home Screen instead of ending the task. Off by default.
+    #[uniffi(default = false)]
+    pub front_app_by_chance: bool,
     /// The skill this session runs under (owner's guidance in the prompt; with
     /// `confineToApps`, actions outside the skill's apps are refused). Defaults to `nil`,
     /// so existing Swift initializers keep compiling.

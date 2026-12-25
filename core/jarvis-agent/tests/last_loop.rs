@@ -274,6 +274,7 @@ fn config() -> SessionConfig {
         ],
         agent_bundle_ids: Vec::new(),
         drive_own_app: false,
+        front_app_by_chance: false,
         skill: None,
     }
 }
@@ -868,7 +869,6 @@ fn locks_once<'a>(
 /// itself. Nobody knows whether the message left; here it did not.
 #[test]
 fn last_11_a_lock_after_a_command_without_an_answer_does_not_say_done() {
-    let silent = || Chat::with(SAY).answer(0, RunnerResult::unanswered("no answer"), false);
     let looks = |e: &Effect, c: &Chat| matches!(e, Effect::Observe { .. }) && c.commands == 1;
     let (r, w) = Rig::new(silent(), &[tap("Send"), DONE.into()])
         .fault(locks_once(looks))
@@ -916,5 +916,181 @@ fn last_11_control_an_answered_command_is_told_as_done() {
         r.told().contains("-> done, but the phone locked"),
         "{}",
         r.told()
+    );
+}
+
+/// LAST-12: Jarvis pressed Send, the runner said so, and the phone locked before the next look.
+/// The question before a second try says why nobody knows, and it was not a missing answer.
+#[test]
+fn last_12_a_question_after_a_lock_does_not_say_that_the_phone_did_not_answer() {
+    // The message is on its way and does not show yet.
+    let mut chat = Chat::with(SAY);
+    chat.server = 900_000;
+    let looks = |e: &Effect, c: &Chat| matches!(e, Effect::Observe { .. }) && c.commands == 1;
+    let (r, w) = Rig::new(chat, &[tap("Send"), tap("Send"), DONE.into()])
+        .fault(locks_once(looks))
+        .owner(|q, _, _| !q.summary.contains(MAY_HAVE_HAPPENED))
+        .run(config(), TELL_MOM);
+    assert_eq!(w.sent.len(), 1, "{}", r.transcript());
+    let asked = r.asked();
+    let second = asked.last().unwrap();
+    assert!(second.contains(MAY_HAVE_HAPPENED), "{asked:#?}");
+    assert!(!second.contains("did not answer"), "{second}");
+    assert!(second.contains("the phone locked"), "{second}");
+}
+
+const HOME: &str = "com.apple.springboard";
+
+/// A chat that is not always in front: the app crashed, or the owner pressed Home.
+struct Leaves {
+    chat: Chat,
+    /// The Home Screen is in front, or an alert of the system.
+    home: bool,
+    alert: bool,
+}
+
+impl Leaves {
+    fn of(chat: Chat) -> Self {
+        Leaves {
+            chat,
+            home: false,
+            alert: false,
+        }
+    }
+}
+
+impl World for Leaves {
+    fn screen(&mut self, now: u64) -> Screen {
+        if self.alert {
+            let ok = node(Role::Button, "Allow", rect(60.0, 460.0, 280.0, 44.0));
+            let alert = node(Role::Alert, "Allow?", rect(60.0, 300.0, 280.0, 220.0));
+            return page(
+                HOME,
+                "SpringBoard",
+                vec![alert.with_children(vec![ok])],
+                false,
+            );
+        }
+        if self.home {
+            let icon = node(Role::Button, "Messages", rect(30.0, 90.0, 64.0, 64.0));
+            return page(HOME, "SpringBoard", vec![icon], false);
+        }
+        self.chat.screen(now)
+    }
+
+    fn act(&mut self, cmd: &RunnerCommand, now: u64) -> RunnerResult {
+        match cmd {
+            RunnerCommand::LaunchApp { .. } => {
+                self.home = false;
+                RunnerResult::ok()
+            }
+            RunnerCommand::PressKey { key: Key::Home, .. } => {
+                self.home = true;
+                RunnerResult::unanswered("no answer")
+            }
+            _ if self.home => RunnerResult::ok(),
+            _ => self.chat.act(cmd, now),
+        }
+    }
+}
+
+/// The app leaves the front before the first look after the model's reply `n` (from 1).
+fn leaves_after<'a>(n: usize) -> impl FnMut(&Effect, &mut Leaves, u64) -> Option<Event> + 'a {
+    let (mut replies, mut left) = (0, false);
+    move |effect, phone, _| {
+        replies += usize::from(matches!(effect, Effect::Infer(_)));
+        if replies == n && !left && matches!(effect, Effect::Observe { .. }) {
+            left = true;
+            phone.home = true;
+        }
+        None
+    }
+}
+
+/// The tap on Send gets no answer and never happens.
+fn silent() -> Chat {
+    Chat::with(SAY).answer(0, RunnerResult::unanswered("no answer"), false)
+}
+
+/// LAST-13: the tap on Send gets no answer and never happens. While the model thinks, the app
+/// goes to the background. That is no sign that the message left.
+#[test]
+fn last_13_the_home_screen_is_no_sign_that_a_step_in_an_app_worked() {
+    let silent = || Chat::with(SAY).answer(0, RunnerResult::unanswered("no answer"), false);
+    let (r, w) = Rig::new(
+        Leaves::of(silent()),
+        &[tap("Send"), tap("Send"), DONE.into()],
+    )
+    .fault(leaves_after(2))
+    .run(config(), TELL_MOM);
+    assert!(w.chat.sent.is_empty());
+    let told = r.told();
+    assert!(!told.contains("seems to have worked"), "{told}");
+    assert!(told.contains("another app is in front"), "{told}");
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Failed,
+        "{}",
+        r.transcript()
+    );
+}
+
+/// The same when the look right after the command finds the Home Screen.
+#[test]
+fn last_13_nor_right_after_the_command() {
+    let phone = Leaves::of(silent());
+    let gone = |e: &Effect, w: &mut Leaves, _: u64| {
+        w.home |= matches!(e, Effect::Observe { .. }) && w.chat.commands == 1;
+        None
+    };
+    let (r, w) = Rig::new(phone, &[tap("Send"), DONE.into()])
+        .fault(gone)
+        .run(config(), TELL_MOM);
+    assert!(w.chat.sent.is_empty());
+    let told = r.told();
+    assert!(!told.contains("seems done"), "{told}");
+    assert!(told.contains("may or may not have happened"), "{told}");
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Failed,
+        "{}",
+        r.transcript()
+    );
+}
+
+/// And after a step that was carried out and showed nothing.
+#[test]
+fn last_13_nor_after_a_step_that_showed_nothing() {
+    let mut chat = Chat::with(SAY);
+    chat.server = 900_000;
+    let wait = r#"{"action":"wait","ms":1000}"#.to_owned();
+    let (r, _) = Rig::new(Leaves::of(chat), &[tap("Send"), wait, DONE.into()])
+        .fault(leaves_after(2))
+        .run(config(), TELL_MOM);
+    let told = r.told();
+    assert!(!told.contains("seems to have worked"), "{told}");
+}
+
+/// The controls: an alert of the system may well be what the step brought up, and Home leads to
+/// the Home Screen.
+#[test]
+fn last_13_control_an_alert_and_home_itself_are_signs() {
+    let alert = |e: &Effect, w: &mut Leaves, _: u64| {
+        w.alert |= matches!(e, Effect::Observe { .. }) && w.chat.commands == 1;
+        None
+    };
+    let (r, _) = Rig::new(Leaves::of(silent()), &[tap("Send"), DONE.into()])
+        .fault(alert)
+        .run(config(), TELL_MOM);
+    assert!(r.told().contains("seems done"), "{}", r.told());
+    let home = r#"{"action":"press_home"}"#.to_owned();
+    let done = r#"{"action":"done","summary":"Home"}"#.to_owned();
+    let (r, _) = Rig::new(Leaves::of(Chat::with("")), &[home, done]).run(config(), "Go home");
+    assert!(r.told().contains("seems done"), "{}", r.told());
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Success,
+        "{}",
+        r.transcript()
     );
 }

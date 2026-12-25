@@ -125,6 +125,7 @@
 //! listed element, or the keyboard) is always asked, and no launch-by-Return happens while
 //! a denied app is among Spotlight's results (looked at twice, see `on_settle`).
 
+mod front;
 mod signin;
 
 use std::borrow::Cow;
@@ -150,19 +151,18 @@ use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{address_in, is_address_input, typed_address, SYSTEM_BROWSER};
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
-    copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
-    first_use_request, flow_checked, flow_note_in, fold_char, handoff_control, handoff_note,
-    home_view, in_alert, insert_control, is_invisible, is_launcher, is_spotlight, is_springboard,
-    is_unidentified_app, label_names_denied_app, leaves_out, link_app, names_the_flow,
-    not_owner_note, observed_places, paste_note, plain_app_name, point_is_clear,
-    question_noted_unreadable, quoted_text, redact, redact_screen,
-    return_question_noted_unreadable, sanitize_screen_text, sanitize_screen_text_with_limit,
-    search_names_denied_app, sensitive_note, tool_place, touches_screen, url_destination, verb_of,
-    wait_level, widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
-    Decision, FirstUse, FlowContext, FlowRoom, InputKind, PointError, ScreenPlaces, ScreenSource,
-    ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ,
-    MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT,
-    UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
+    copy_control, evaluate_sheeted, first_use, first_use_question, first_use_request, flow_checked,
+    flow_note_in, fold_char, handoff_control, handoff_note, home_view, in_alert, insert_control,
+    is_invisible, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
+    label_names_denied_app, leaves_out, link_app, names_the_flow, observed_places, paste_note,
+    plain_app_name, point_is_clear, question_beside, quoted_text, redact, redact_screen,
+    return_question_beside, sanitize_screen_text, sanitize_screen_text_with_limit,
+    search_names_denied_app, sensitive_note, tool_place, touches_screen, unreadable_cause,
+    url_destination, verb_of, wait_level, widget_names_denied_app, Beside, Budget, BudgetVerdict,
+    Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, FlowRoom, Foreign, InputKind,
+    PointError, ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL,
+    COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS,
+    SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
 };
 
 use crate::act::{Out, TypedState};
@@ -202,6 +202,7 @@ mod offers;
 mod routine;
 mod told_once;
 
+use front::{OpenBefore, Withheld};
 use offers::DeadEnds;
 use routine::Fit;
 pub use signin::{FILL_WAIT_MS, TYPING_REST_MS};
@@ -750,9 +751,12 @@ pub struct Session {
     /// Seventeenth review: every place of the current observation, and the place of an
     /// action on it ([`ScreenPlaces::destinations`]).
     places: ScreenPlaces,
-    /// Jarvis's own app is in front and this run does not drive it: the model gets a stub
-    /// and nothing there can be acted on.
-    own_hidden: bool,
+    /// Why nothing of the last look is shown to the model or a paired device, and nothing can be
+    /// done there: Jarvis's own app, or an app on the deny list that happened to be open.
+    withheld: Option<Withheld>,
+    /// The app that was open when the task began, when the task need not mean it
+    /// ([`front`]).
+    open_before: OpenBefore,
     /// Sixteenth review (F9): the latest observation was of the lock screen.
     screen_locked: bool,
     /// The owner's turn: from the start of a wait for them until the next look the session takes
@@ -1049,7 +1053,8 @@ impl Session {
             exposed: BTreeSet::new(),
             here: FlowContext::App(String::new()),
             places: ScreenPlaces::default(),
-            own_hidden: false,
+            withheld: None,
+            open_before: OpenBefore::default(),
             owners_turn: false,
             guarded: false,
             private_end: false,
@@ -1120,12 +1125,9 @@ impl Session {
         }
     }
 
-    /// Whether the model text of `decided` (placeholders kept) is the owner's (R1): no
-    /// sensitive profile value, and the text as typed is the owner's words.
-    fn egress_is_owners(&self, decided: &Action) -> bool {
-        if !self.sensitive_keys(decided).is_empty() {
-            return false;
-        }
+    /// What of `decided` (placeholders kept) is not from the request (R1, P42A-27), as it is
+    /// carried out: its text with the profile's values in it.
+    fn foreign(&self, decided: &Action) -> Foreign {
         let executed = match decided {
             Action::Type {
                 element,
@@ -1137,7 +1139,12 @@ impl Session {
                     text,
                     submit: *submit,
                 },
-                Err(_) => return false,
+                Err(_) => {
+                    return Foreign {
+                        text: true,
+                        ..Foreign::default()
+                    }
+                }
             },
             other => other.clone(),
         };
@@ -1145,12 +1152,19 @@ impl Session {
             Action::CallTool { name, .. } => self.config.tools.iter().find(|t| t.name == *name),
             _ => None,
         };
-        egress_owned_by(
+        Foreign::of(
             &executed,
+            &self.current.screen,
             &self.owner_texts(),
             tool,
             self.read_for(&executed, tool),
         )
+    }
+
+    /// Whether the model text of `decided` (placeholders kept) is the owner's (R1): no
+    /// sensitive profile value, and the text as typed is the owner's words.
+    fn egress_is_owners(&self, decided: &Action) -> bool {
+        self.sensitive_keys(decided).is_empty() && !self.foreign(decided).sends()
     }
 
     /// Whether anything was read in this task that `action` could take somewhere else: for a
@@ -1165,18 +1179,14 @@ impl Session {
     }
 
     /// The notes a question about `decided` carries (R1): which sensitive profile values it
-    /// types (by key), else that its text is not from the request.
-    fn egress_notes(&self, decided: &Action) -> Vec<QuestionRow> {
+    /// types (by key), else which part of it is not from the request (`foreign`).
+    fn egress_notes(&self, decided: &Action, foreign: &Foreign) -> Vec<QuestionRow> {
         let keys = self.sensitive_keys(decided);
         if !keys.is_empty() {
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             return vec![sensitive_note(&keys)];
         }
-        if self.egress_is_owners(decided) {
-            Vec::new()
-        } else {
-            vec![not_owner_note()]
-        }
+        foreign.note().into_iter().collect()
     }
 
     /// The gate's decision on `executed` (profile values substituted) for `decided`
@@ -1369,6 +1379,7 @@ impl Session {
                 self.on_verify_wait(now, pending, event, state_name)
             }
             State::AwaitingRoutineWait => self.on_routine_wait(now, event, state_name),
+            State::AwaitingHome => self.on_home(now, event, state_name),
             State::AwaitingFocusRetry { check } => {
                 self.on_focus_retry(now, check, event, state_name)
             }
@@ -1427,7 +1438,7 @@ impl Session {
             stale_plans: self.stale_plans,
             screen_locked: self.screen_locked || matches!(self.state, State::AwaitingUnlock { .. }),
             // The session has ended at a denied app (`on_observation`), but it was looked at.
-            screen_hidden: self.own_hidden
+            screen_hidden: self.withheld.is_some()
                 || self.owners_turn
                 || self.current.secret_field
                 || check_app(&self.config.policy, &self.current.screen.app_bundle_id).is_denied(),
@@ -1510,6 +1521,9 @@ impl Session {
                 return self.await_owner(now, wait);
             }
             purpose = ObservePurpose::Owner(wait);
+        }
+        if let Some(out) = self.leave_unread(&purpose, &obs.screen) {
+            return out;
         }
         self.ingest(obs);
         self.current.at_ms = now;
@@ -2404,6 +2418,11 @@ impl Session {
             // The settle wait before one more look for a learned routine's next step: as a
             // lock during that look (nothing was done).
             State::AwaitingRoutineWait => (Resume::Decide, by_event.then_some(Late::Act)),
+            // Home, to leave an app that happened to be open: nothing was read or done.
+            State::AwaitingHome => {
+                self.home_interrupted();
+                (Resume::Decide, by_event.then_some(Late::Act))
+            }
             // Bringing back the app the owner was asked in: as a lock during the look after it.
             State::AwaitingReturn => (Resume::Decide, by_event.then_some(Late::Act)),
             State::AwaitingTool { pending } => (Resume::Decide, Some(Late::Tool(pending))),
@@ -2953,7 +2972,7 @@ impl Session {
         let result = prompt::approval_stale(&change, pending.stage == Stage::Return);
         self.not_tried();
         let step = self.tried_step(pending);
-        if self.evidence.came_late(&step, &self.current.screen) {
+        if self.came_late(&step) {
             // Nothing was sent, and nothing was missed: what changed is most likely what the
             // first time did. No failure, but one of the stale approvals that are allowed.
             self.did_not_work(pending, &result);
@@ -3227,6 +3246,18 @@ impl Session {
         weight(&pending.action, &pending.before, expect_change, tool_risk)
     }
 
+    /// Whether the Home Screen is in front, and not an alert over an app, which is SpringBoard's
+    /// as well.
+    fn at_home(&self) -> bool {
+        is_springboard(&self.current.screen.app_bundle_id) && self.here != FlowContext::SystemAlert
+    }
+
+    /// Whether the screen in front shows what an earlier step like `step` did.
+    fn came_late(&self, step: &Tried) -> bool {
+        self.evidence
+            .came_late(step, &self.current.screen, self.at_home())
+    }
+
     /// How `pending` is recognised when it is tried again (`crate::evidence`).
     fn tried_step(&self, pending: &Pending) -> Tried {
         let risk = pending.asked.unwrap_or_else(|| {
@@ -3247,8 +3278,11 @@ impl Session {
         // Either way it counts towards the failures in a row: a runner that answers every
         // look and no command must end the task.
         self.budget.record_failure();
-        if !changed {
-            let msg = if pending.stage == Stage::Return {
+        let left = self.at_home() && before(pending).app_was_left();
+        if left || !changed {
+            let msg = if left {
+                prompt::RESULT_UNANSWERED_LEFT
+            } else if pending.stage == Stage::Return {
                 prompt::RESULT_RETURN_UNANSWERED
             } else {
                 prompt::RESULT_UNANSWERED
@@ -3420,9 +3454,9 @@ impl Session {
         let (was, action) = (&basis.seen, &basis.action);
         let risk = classify_from(action, &was.screen, None, was.source);
         let step = tried(action, Stage::Whole, risk, &was.screen);
-        if self.evidence.came_late(&step, &self.current.screen) {
+        if self.came_late(&step) {
             // Said once: the note about the late effect would say the same again.
-            self.evidence.seen(&self.current.screen);
+            self.evidence.seen(&self.current.screen, false);
             return self.screen_changed(now, basis, prompt::CAME_LATE);
         }
         match self.plan_holds(&basis) {
@@ -3996,8 +4030,6 @@ impl Session {
         // run does not drive it, is neither read nor shown: the model gets a stub, and none
         // of its labels can reach a history line.
         self.screen_locked = false;
-        self.own_hidden =
-            self.is_agent_app(&obs.screen.app_bundle_id) && !self.config.drive_own_app;
         // Seventeenth review: every place on the screen (embedded web content is a place of
         // its own) is read; an action's input goes to the place of what it targets.
         self.places = observed_places(
@@ -4006,12 +4038,6 @@ impl Session {
             self.incoming_source,
             Some((&view.webviews, &view.ends, &view.sources)),
         );
-        // Probe run 134 (fix 3): Jarvis's own app while it is not driven is shown to the
-        // model as a stub and nothing is acted on there (the stub is "thin" by
-        // construction); it stays no party (twenty-sixth review, L2).
-        if self.own_hidden {
-            self.places.clear_unreadable();
-        }
         // Probe round 3 (F2): a system picker is decided by its identifiers, and stays one
         // while later looks in the same app still hold a sheet's backdrop.
         let picker_front = obs.screen.app_bundle_id.trim().to_lowercase();
@@ -4031,6 +4057,13 @@ impl Session {
             }
         }
         self.here = self.places.base().clone();
+        self.withheld = self.withhold(&obs.screen);
+        // Probe run 134 (fix 3): Jarvis's own app while it is not driven is shown to the
+        // model as a stub and nothing is acted on there (the stub is "thin" by
+        // construction); it stays no party (twenty-sixth review, L2).
+        if self.withheld == Some(Withheld::OwnPage) {
+            self.places.clear_unreadable();
+        }
         // Twentieth review (R20-B): a share sheet is decided from the raw tree, and stays one
         // while a `Sheet` is up in the same app (cell reuse can drop its AirDrop row from the
         // tree), until a look shows no `Sheet` at all.
@@ -4043,7 +4076,7 @@ impl Session {
         self.share_here = self.places.share_sheet()
             || (self.places.shows_sheet() && self.share_sticky.as_deref() == Some(&front));
         // A sheet that is the owner's is not read: nothing of it reaches a prompt.
-        if !self.own_hidden && self.sheet.is_none() {
+        if self.withheld.is_none() && self.sheet.is_none() {
             self.exposed.extend(self.places.read_places());
             // Eighteenth review (E5b): an embedded class that holds more than one document
             // here cannot be told apart into its parts for the rest of the task.
@@ -4051,7 +4084,7 @@ impl Session {
                 self.confine.mark_ambiguous(c.clone());
             }
         }
-        if self.own_hidden {
+        if self.withheld.is_some() {
             view.screen.elements.clear();
             view.screen.cues = Default::default();
             view.sources.clear();
@@ -4062,7 +4095,11 @@ impl Session {
             view.bars.clear();
             view.front = None;
             view.suggestions.clear();
-        } else if self.sheet.is_none() && !is_unidentified_app(&obs.screen.app_bundle_id) {
+        }
+        if self.withheld != Some(Withheld::OwnPage)
+            && self.sheet.is_none()
+            && !is_unidentified_app(&obs.screen.app_bundle_id)
+        {
             let app = obs.screen.app_bundle_id.trim().to_owned();
             let name = obs.screen.app_name.as_deref().map(signin::place_text);
             self.front = (app, name.unwrap_or_default());
@@ -4183,7 +4220,8 @@ impl Session {
             }
             other => other,
         };
-        let mut notes = self.egress_notes(gate);
+        let foreign = self.foreign(gate);
+        let mut notes = self.egress_notes(gate, &foreign);
         // Sixteenth review: Rule P's note (what the clipboard may hold), then Rule T's.
         if insert_control(gate, &self.current.screen, Some(&tree)).is_some() {
             let place = self.target_place_name(gate);
@@ -4232,8 +4270,7 @@ impl Session {
                     text: text.clone(),
                     submit: true,
                 };
-                let why = jarvis_safety::unreadable_cause(&returned, &self.current.screen);
-                return_question_noted_unreadable(
+                return_question_beside(
                     *field,
                     text,
                     screen,
@@ -4241,19 +4278,25 @@ impl Session {
                     source,
                     Some(&tree),
                     &self.typed_here(),
-                    &notes,
-                    why,
+                    &Beside {
+                        notes: &notes,
+                        unreadable: unreadable_cause(&returned, &self.current.screen),
+                        foreign: &foreign,
+                    },
                 )
             }
-            _ => question_noted_unreadable(
+            _ => question_beside(
                 gate,
                 screen,
                 category,
                 source,
                 Some(&tree),
                 &self.typed_here(),
-                &notes,
-                jarvis_safety::unreadable_cause(gate, &self.current.screen),
+                &Beside {
+                    notes: &notes,
+                    unreadable: unreadable_cause(gate, &self.current.screen),
+                    foreign: &foreign,
+                },
             ),
         }
     }
@@ -4371,7 +4414,8 @@ impl Session {
     /// taken (twenty-fourth review, F3: after a decline — the owner's answer is no reason to
     /// look).
     fn decide_with(&mut self, now: u64, vision: bool) -> Out {
-        if let Some(step) = self.evidence.seen(&self.current.screen) {
+        let home = self.at_home();
+        if let Some(step) = self.evidence.seen(&self.current.screen, home) {
             self.notes.push(prompt::came_late_note(&step));
         }
         if let Some(stop) = self.budget_stop(now) {
@@ -4399,7 +4443,7 @@ impl Session {
     /// content is `jarvis_safety::thin_tree`, whose inputs go to a screen Jarvis cannot read.)
     fn wants_vision(&self) -> bool {
         self.config.model.supports_vision
-            && !self.own_hidden
+            && self.withheld.is_none()
             && jarvis_safety::few_actionable(&self.current.screen)
             && self.vision_hash != Some(self.current.hash)
     }
@@ -4425,7 +4469,7 @@ impl Session {
             self.confine.read(context);
         }
         let screenshot = match kind {
-            RequestKind::Vision if !self.own_hidden => self.current.screenshot.clone(),
+            RequestKind::Vision if self.withheld.is_none() => self.current.screenshot.clone(),
             RequestKind::Vision | RequestKind::Text => None,
         };
         let vision = screenshot.is_some();
@@ -4434,7 +4478,7 @@ impl Session {
         // text request; the model is told no picture came.
         if matches!(kind, RequestKind::Vision)
             && !vision
-            && !self.own_hidden
+            && self.withheld.is_none()
             && !self.notes.iter().any(|n| n == prompt::NO_SCREENSHOT_NOTE)
         {
             self.notes.push(prompt::NO_SCREENSHOT_NOTE.to_owned());
@@ -4572,7 +4616,7 @@ impl Session {
         if let Some(c) = &self.correction {
             notes.push(c.clone());
         }
-        if self.own_hidden {
+        if self.withheld.is_some() {
             notes.push(prompt::OWN_APP_STUB.to_owned());
         } else if jarvis_safety::is_unidentified_app(&cur.safe.app_bundle_id) {
             notes.push(prompt::UNREADABLE_APP_NOTE.to_owned());
@@ -4641,7 +4685,7 @@ impl Session {
                 .chain([&user])
                 .any(|u| prompt::lists_tools(u)),
             vision: self.config.model.supports_vision
-                && !self.own_hidden
+                && self.withheld.is_none()
                 && !self.is_repeated(&Action::Look),
             picture: vision,
             thought: self.thought,
@@ -5220,7 +5264,7 @@ impl Session {
         }
         // Sixteenth review: Jarvis's own app, when this run does not drive it, is shown to
         // the model as a stub; nothing there is acted on (or looked at).
-        if uses_foreground_app(action) && self.own_hidden {
+        if uses_foreground_app(action) && self.withheld.is_some() {
             return Err(Reject::NotDone(prompt::RESULT_OWN_APP.to_owned()));
         }
         // Probe run 134 (fix 2): an element whose position on screen is not known (inside
@@ -5793,7 +5837,7 @@ impl Session {
                         };
                         first_use_request(app, name.as_deref())
                     }
-                    other => first_use_question(&executed, other, tool),
+                    other => first_use_question(&executed, other, tool, &self.foreign(&gate)),
                 };
                 let request = self.stamped(request, &gate, stage, &pending.exec);
                 return Ok(Prepared::FirstUse {
@@ -6150,7 +6194,7 @@ impl Session {
     /// back to it by taps, about which nothing asks. The page in front, else the app; `None` on
     /// the Home Screen and in Jarvis itself.
     fn question_place(&self) -> Option<String> {
-        if self.own_hidden || self.is_agent_app(&self.current.screen.app_bundle_id) {
+        if self.withheld.is_some() || self.is_agent_app(&self.current.screen.app_bundle_id) {
             return None;
         }
         match self.places.embedded().unwrap_or(&self.here) {
@@ -8028,6 +8072,7 @@ fn before(pending: &Pending) -> Before {
     Before {
         screen: pending.bound.clone(),
         holds: pending.sends.as_ref().map(|(field, _)| *field),
+        goes_home: false,
     }
 }
 
@@ -8039,6 +8084,7 @@ fn before_it_ran(pending: &Pending) -> Before {
     Before {
         screen: pending.before.clone(),
         holds: field.map(|e| e.fingerprint),
+        goes_home: matches!(pending.action, Action::PressHome),
     }
 }
 

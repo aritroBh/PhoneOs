@@ -540,6 +540,9 @@ pub(crate) fn typing_failed(
 /// became of it (`crate::evidence`).
 pub(crate) const RESULT_UNANSWERED: &str =
     "interrupted: no answer from the phone's runner, and the screen shows no change; it may or may not have happened, check the screen (wait, or look elsewhere) before you do it again";
+/// The same when the Home Screen is in front now, where no step in an app leads.
+pub(crate) const RESULT_UNANSWERED_LEFT: &str =
+    "interrupted: no answer from the phone's runner, and the app is not in front any more; it may or may not have happened, open the app again and check before you do it again";
 /// The same for Return after the typing.
 pub(crate) const RESULT_RETURN_UNANSWERED: &str =
     "interrupted: the text is typed in the field, but no answer from the phone's runner when Return was pressed, and the screen shows no change; it may or may not have happened, check the screen. Do not type the text again";
@@ -598,8 +601,11 @@ pub(crate) fn tried_note(typing: bool, why: Silence) -> QuestionRow {
             Silence::Unseen => {
                 ". This may already have happened: Jarvis did it once, and the screen did not change"
             }
-            Silence::Runner | Silence::Tool | Silence::Lock => {
+            Silence::Runner | Silence::Tool => {
                 ". This may already have happened: the phone did not answer the first try"
+            }
+            Silence::Lock => {
+                ". This may already have happened: the phone locked before the result of the first try could be seen"
             }
         }
         .to_owned(),
@@ -666,6 +672,10 @@ const TOOL_DATA: &str = "data from";
 /// run does not drive it (its screen is not shown).
 pub(crate) const OWN_APP_STUB: &str =
     "Jarvis's own app is in front; its screen is not shown. Open the app the task needs (open_app or open_url) or press_home.";
+/// The note when the app that was open is on the owner's deny list: it was left for the Home
+/// Screen. Without it a model guesses what "it" in the task is.
+pub(crate) const LEFT_UNREAD_NOTE: &str =
+    "An app the owner keeps from you was open before the task came; it was left without reading it. If the task is about that app, use fail.";
 /// The note on an app the runner cannot identify: its screen is empty, and a model asked the
 /// owner five times what the app is called.
 pub(crate) const UNREADABLE_APP_NOTE: &str =
