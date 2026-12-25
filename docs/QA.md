@@ -14,7 +14,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N2 | UI tests green on iOS 26 | **fail** on `d0430ad` (run 51686808243): 122 app tests, 85 passed, 11 failed, 26 skipped (25 need a real model); 2 of 1,367 Swift tests failed on the Mac. One real bug that matters: a run that starts by itself closed an open form. All but one fixed since, not yet seen on a Mac: SIM-9 to 15 in `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail** on `77993a9` (first run on iOS 27.2, run 51668506539): 71 tests, 44 passed, 7 failed, 20 skipped (those need a real model). Fixed since and not yet seen on a Mac: Jarvis could not tell which app was opening (`bd3f4b0`), a button's lost name (`f6989ac`). The rest: `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2c | Tree probes on iOS 27: what the screens look like there | running: on iOS 27 the second half of the probes passed (`77993a9`, run 51668506587: 18 passed, 1 skipped); the system probes stopped at their 75-minute limit. One difference is being built in (IPH-6) |
-| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | pass, one build each. Xcode 27: `77993a9` (run 51668506539, before the model engine was in). Xcode 26: `57dd1b9`, with the engine, Jarvis 12.6 MB and runner 10.1 MB, both checked (run 51682116656; that job then failed on a script test, see I1) |
+| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | Xcode 26.6: pass, the first whole green run, with the model engine, all package checks and all script tests (`bfe393b`, run 51695452381: Jarvis 13.2 MB, runner 10.5 MB). Xcode 27: built once on `77993a9` (run 51668506539), before the engine was in; the next run waits for a Mac |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: more tests no longer depend on the machine's speed (`2a1ed0f`, `29ee870`, `e6acc46`, `1e2f464`) |
@@ -44,7 +44,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `memory-replay.md` | 30 | 12 | 16 | 0 | 14 | 4 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 21 | 0 | 1 | 0 |
-| `observe.md` | 22 | 3 | 9 | 0 | 13 | 0 |
+| `observe.md` | 22 | 3 | 18 | 0 | 4 | 0 |
 | `phone-model.md` | 7 | 0 | 0 | 0 | 7 | 0 |
 | `privacy.md` | 8 | 0 | 2 | 0 | 6 | 0 |
 | `product-gaps.md` | 23 | 3 | 2 | 0 | 21 | 3 |
@@ -53,12 +53,12 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `restart.md` | 12 | 0 | 7 | 0 | 5 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
 | `session.md` | 29 | 8 | 26 | 0 | 3 | 0 |
-| `skills-workflows.md` | 24 | 4 | 20 | 0 | 4 | 1 |
+| `skills-workflows.md` | 24 | 4 | 21 | 0 | 3 | 1 |
 | `time-limits.md` | 12 | 0 | 8 | 0 | 4 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 419 | 53 | 312 | 2 | 105 | 12 |
+| **all** | 419 | 53 | 322 | 2 | 95 | 12 |
 
 ### High findings still open
 
@@ -69,7 +69,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | FLOW-20 | Swipes on a wheel or slider are replayed from wherever it stands: the alarm is set for the wrong hour, without a question | reported |
 | FLOW-21 | The website a routine was learned on is never compared: the booking for one site is typed into another | reported |
 | GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open: (b) Jarvis back in front, (c) the result in a Notify step; (a) the notification is in `9c8016f` |
-| GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | open, workflows (small half), core (medium half) |
+| GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
 | GAP-4 | A workflow or a paired device takes the phone out of the owner's hand without a word | open, workflows: Jarvis's own page first and some seconds before it begins; a notification at the start is in `f355dc0a` |
 | IPH-3 | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
 | IPH-4 | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | built, its simulator test has not run yet: the switch is set on every application object of the runner (`XCTestHabits`) |
@@ -82,7 +82,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | # | Check | Status |
 |---|---|---|
-| I1 | One command on a Mac builds, signs with a free Apple ID, installs both apps and starts the runner | running: the script landed (`083da23`, `d4c74fb`); on a Mac one of its tests failed on `57dd1b9` (`test_folder_names`, run 51682116656), not seen green there since. Never run with a real Apple ID and iPhone |
+| I1 | One command on a Mac builds, signs with a free Apple ID, installs both apps and starts the runner | landed: the script's tests pass on a Mac (`bfe393b`, run 51695452381). Phone: never run with a real Apple ID and iPhone |
 | I2 | The unsigned `.ipa` files install through a sideloading tool | phone |
 | I3 | The runner starts by tapping its icon, without a Mac | running: in a simulator it closed at once (iOS 27.2: Apple's test libraries were not found; iOS 26.5, run 51686808243: no reason said). Both get the path to them since `0ef7e99`; a check of its own, `runner-alone`, looks at it from now on. On the iPhone: phone |
 | I4 | Another bundle id than `dev.jarvis.app` works everywhere (free accounts need their own) | landed, Mac pending: one setting for the id (`d015f05`) |
