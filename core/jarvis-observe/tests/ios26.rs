@@ -393,6 +393,9 @@ fn alert_scopes_to_its_own_content() {
 /// held those numbers: 101 for the home screen, 185 for Settings > General; the real counts
 /// are 141 and 248.)
 ///
+/// Without the arrows at the end of Settings' rows (`Button "chevron" (disabled)`, REAL-9)
+/// General takes 147 tokens instead of 251, and About 199 instead of 226.
+///
 /// What the numbers contain: the home screen's icons (listed since the hidden-parent bug was
 /// fixed), the Settings search field, one line per scroll and page cue, the cover markers, the
 /// flag of a back button (3 tokens). Nothing else may grow.
@@ -405,8 +408,8 @@ fn token_estimates_stay_close_to_the_known_numbers() {
         ("toggles_off", 98, 98),
         ("safari_start_page", 208, 220),
         ("settings_root", 186, 195),
-        ("settings_general", 251, 260),
-        ("settings_about", 226, 230),
+        ("settings_general", 147, 160),
+        ("settings_about", 199, 200),
         ("login_keyboard", 78, 83),
         ("long_list_scrolled", 320, 300),
         ("alert_dialog", 50, 55),

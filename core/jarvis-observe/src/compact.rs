@@ -333,6 +333,34 @@ fn is_named_group(node: &UiNode) -> bool {
         && indicator(node).is_none()
 }
 
+/// What the small arrow at the end of a row is called where iOS reports it as a button:
+/// "chevron" in Settings; the others are names of the same symbol, and UIKit's own.
+const ROW_ARROWS: [&str; 4] = [
+    "chevron",
+    "chevron.right",
+    "chevron.forward",
+    "disclosure indicator",
+];
+
+fn is_arrow(words: &str) -> bool {
+    ROW_ARROWS.contains(&words.to_lowercase().as_str())
+}
+
+/// Whether the button `node` is only drawn (REAL-9): it is disabled, and it says nothing, or
+/// nothing but the name of an arrow. There is nothing to tap and nothing to read there, and its
+/// row is one without a button. `inside`: the words of what it holds. An identifier is no word on
+/// the screen, but it tells the model what a button without words is: "send" is disabled until
+/// something is written.
+fn is_ornament<'w>(node: &UiNode, mut inside: impl Iterator<Item = &'w str>) -> bool {
+    if node.role != Role::Button || node.enabled || shown_value(node).is_some() {
+        return false;
+    }
+    match non_empty(&node.label).or_else(|| inside.next().map(str::to_owned)) {
+        Some(words) => is_arrow(&words) && inside.all(is_arrow),
+        None => non_empty(&node.identifier).is_none(),
+    }
+}
+
 /// What iOS puts between the labels of elements it combines into one.
 const PART: &str = ", ";
 
@@ -428,6 +456,8 @@ struct Summaries<'a> {
     spans: BTreeMap<usize, Span>,
     /// By [`addr`]: the groups and rows whose own words nothing inside says.
     words: BTreeMap<usize, Words>,
+    /// By [`addr`]: the buttons that are only drawn ([`is_ornament`]).
+    ornaments: BTreeSet<usize>,
 }
 
 impl<'a> Summaries<'a> {
@@ -439,6 +469,7 @@ impl<'a> Summaries<'a> {
             states: Vec::new(),
             spans: BTreeMap::new(),
             words: BTreeMap::new(),
+            ornaments: BTreeSet::new(),
         };
         // What stands inside named groups so far: the words listed from there ([`say`]).
         let mut said: Vec<u64> = Vec::new();
@@ -452,6 +483,20 @@ impl<'a> Summaries<'a> {
                 let k = kind(node);
                 if is_content_role(&node.role) && rows > start.r0 {
                     lists += 1;
+                }
+                if k == Kind::Control && controls == start.c0 && !above.text {
+                    let texts = s.texts.get(start.t0..).unwrap_or_default().iter();
+                    let inside = texts.chain(s.images.get(start.g0..).unwrap_or_default());
+                    if is_ornament(node, inside.map(|(_, words)| words.as_str())) {
+                        // Neither a control nor a word of the row or the group it is in.
+                        s.ornaments.insert(addr(node));
+                        s.texts.truncate(start.t0);
+                        s.images.truncate(start.g0);
+                        controls -= 1;
+                        if !above.interactive {
+                            s.interactive.pop();
+                        }
+                    }
                 }
                 let listed = !above.interactive && !above.text;
                 if listed && is_named_group(node) && layout.shown_frame(node.frame).is_some() {
@@ -921,6 +966,7 @@ impl<'a> Walker<'a> {
         match kind(node) {
             Kind::Skip => {}
             Kind::Input if st.inside == Inside::Text => self.descend(node, id, &st),
+            Kind::Control if self.sums.ornaments.contains(&addr(node)) => {}
             Kind::Input | Kind::Control if st.inside != Inside::No => {
                 self.control_inside(node, id, &st);
             }

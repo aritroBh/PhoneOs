@@ -2053,3 +2053,101 @@ fn real2_a_page_that_is_a_text_lies_under_its_bars() {
     let small = with(r(0.0, 60.0, 440.0, 90.0));
     assert!(tap(&small, "Edit").is_err());
 }
+
+// ---- REAL-9: what is only drawn --------------------------------------------------------------
+
+/// The arrow at the end of a row is a disabled `Button "chevron"` in Settings, and the widgets
+/// of the home screen are disabled buttons without a word to the model. Neither is listed, and
+/// nothing else changes: not another line, not the place of a tap.
+#[test]
+fn real9_rows_without_meaning_are_not_listed() {
+    let home = |name: &str| jarvis_safety::home_view(&fixture(name)).unwrap();
+    for (s, drawn) in [
+        (capture("ios27_tasks/settings-language-region"), 7),
+        (fixture("settings_general"), 8),
+        (fixture("settings_about"), 2),
+        (home("springboard_home"), 2),
+    ] {
+        let bare = |n: &UiNode| {
+            let arrow = n.label.as_deref() == Some("chevron");
+            n.role == Role::Button && !n.enabled && (n.label.is_none() || arrow)
+        };
+        // Enabled, each is listed: there may be something to tap.
+        let enabled = changed(&s, bare, |n| n.enabled = true);
+        let line = |(e, spot): (Element, Result<Point, String>)| (e.role, e.label, spot);
+        let mut with: Vec<_> = taps(&enabled).into_iter().map(line).collect();
+        let all = with.len();
+        with.retain(|(_, words, _)| !words.is_empty() && words != "chevron");
+        assert_eq!(all - with.len(), drawn);
+        assert_eq!(taps(&s).into_iter().map(line).collect::<Vec<_>>(), with);
+    }
+}
+
+/// What such a button lies over stays covered: an icon under a widget cannot be tapped.
+#[test]
+fn real9_what_is_only_drawn_still_covers() {
+    let home = fixture("springboard_home");
+    let mut widget = Rect::default();
+    edit(&mut home.root.clone(), &mut |n| {
+        if n.value.as_deref() == Some("Widget") {
+            widget = n.frame;
+        }
+    });
+    assert!(tap(&jarvis_safety::home_view(&home).unwrap(), "Safari").is_ok());
+    let under = changed(
+        &home,
+        |n| n.role != Role::Application && n.label.as_deref() == Some("Safari"),
+        |n| n.frame = widget,
+    );
+    let under = jarvis_safety::home_view(&under).unwrap();
+    assert!(tap(&under, "Safari").is_err());
+}
+
+/// Only what is disabled, a button, and says nothing or an arrow's name. Its row is one
+/// without a button, and is not called after the arrow.
+#[test]
+fn real9_a_button_that_says_something_is_listed() {
+    let at = r(330.0, 118.0, 44.0, 44.0);
+    let button = |words: &str, inside: Vec<UiNode>| {
+        let mut b = node(Role::Button, words, at).with_children(inside);
+        b.enabled = false;
+        b
+    };
+    let image = |words: &str| node(Role::Image, words, at);
+    let shown = |b: UiNode| listed(&app_screen(vec![b]));
+    for arrow in [
+        button("", vec![]),
+        button("chevron", vec![]),
+        button("Chevron.Right", vec![]),
+        button("chevron.forward", vec![]),
+        button("disclosure indicator", vec![]),
+        button("", vec![image("chevron")]),
+        button("chevron", vec![image("chevron.right")]),
+    ] {
+        assert!(shown(arrow.clone()).is_empty(), "{arrow:?}");
+        let mut enabled = arrow.clone();
+        enabled.enabled = true;
+        assert_eq!(shown(enabled).len(), 1, "{arrow:?}");
+        let words = label("Keyboards", 16.0, 120.0);
+        let row = app_screen(vec![row(100.0, vec![words, arrow])]);
+        assert_eq!(listed(&row), ["Cell Keyboards"]);
+    }
+    // "send" is what an app calls its button for itself: grey until something is written.
+    let mut send = button("", vec![]);
+    send.identifier = Some("send".into());
+    let mut count = button("", vec![]);
+    count.value = Some("3".into());
+    let mut tab = button("", vec![]);
+    tab.role = Role::Tab;
+    for says in [
+        button("Send", vec![]),
+        button("", vec![image("Trash")]),
+        button("chevron", vec![label("Next", 330.0, 120.0)]),
+        button("chevron.down", vec![]),
+        send,
+        count,
+        tab,
+    ] {
+        assert_eq!(shown(says.clone()).len(), 1, "{says:?}");
+    }
+}

@@ -328,23 +328,16 @@ App: Settings (com.apple.Preferences)
 [6] Button "Add Language…" @ 40,250 124x20
 [7] Other "Apps and websites will use the first language in this list that they support." @ 20,286 400x46
 [8] Button "Region, United States" @ 40,366 342x20
-[9] Button "chevron" (disabled) @ 390,369 10x14
-[10] Button "Calendar, Gregorian" @ 40,419 342x20
-[11] Button "chevron" (disabled) @ 390,422 10x14
-[12] Button "Temperature, °F" @ 40,472 342x20
-[13] Button "chevron" (disabled) @ 390,475 10x14
-[14] Button "Measurement System, US" @ 40,525 342x20
-[15] Button "chevron" (disabled) @ 390,528 10x14
-[16] Button "First Day of Week, Sunday" @ 40,578 342x20
-[17] Button "chevron" (disabled) @ 390,581 10x14
-[18] Button "Date Format, 8/19/26" @ 40,631 342x20
-[19] Button "chevron" (disabled) @ 390,634 10x14
-[20] Button "Number Format, 1,234,567.89" @ 40,684 342x20
-[21] Button "chevron" (disabled) @ 390,687 10x14
-[22] StaticText "Region Format Example" @ 130,756 180x20
-[23] StaticText "9:41 AM" @ 190,786 60x20
-[24] StaticText "Wednesday, August 19, 2026" @ 109,808 221x20
-[25] StaticText "$12,345.67 4,567.89" @ 136,831 169x20
+[9] Button "Calendar, Gregorian" @ 40,419 342x20
+[10] Button "Temperature, °F" @ 40,472 342x20
+[11] Button "Measurement System, US" @ 40,525 342x20
+[12] Button "First Day of Week, Sunday" @ 40,578 342x20
+[13] Button "Date Format, 8/19/26" @ 40,631 342x20
+[14] Button "Number Format, 1,234,567.89" @ 40,684 342x20
+[15] StaticText "Region Format Example" @ 130,756 180x20
+[16] StaticText "9:41 AM" @ 190,786 60x20
+[17] StaticText "Wednesday, August 19, 2026" @ 109,808 221x20
+[18] StaticText "$12,345.67 4,567.89" @ 136,831 169x20
 
 == settings-optimizing-row
 App: Settings (com.apple.Preferences)

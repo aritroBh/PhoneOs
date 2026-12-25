@@ -877,19 +877,17 @@ App: Jarvis (dev.jarvis.app)
 == p15-springboard-01-home-tree
 App: com.apple.springboard
 Page 1 of 2 (scroll right for the next page)
-[1] Button (disabled) @ 29,92 181x203
-[2] Button (disabled) @ 230,92 181x203
-[3] Button "Calendar" value="Thursday, November 26" @ 33,309 72x95
-[4] Button "Photos" @ 134,309 72x95
-[5] Button "Reminders" @ 229,309 82x95
-[6] Button "News" @ 335,309 72x95
-[7] Button "Maps" @ 33,418 72x95
-[8] Button "Health" @ 134,418 72x95
-[9] Button "Wallet" @ 234,418 72x95
-[10] Button "Settings" @ 335,418 72x95
-[11] Image "Search" @ 193,773 11x11
-[12] Button "Safari" @ 136,844 72x72
-[13] Button "Messages" @ 232,844 72x72
+[1] Button "Calendar" value="Thursday, November 26" @ 33,309 72x95
+[2] Button "Photos" @ 134,309 72x95
+[3] Button "Reminders" @ 229,309 82x95
+[4] Button "News" @ 335,309 72x95
+[5] Button "Maps" @ 33,418 72x95
+[6] Button "Health" @ 134,418 72x95
+[7] Button "Wallet" @ 234,418 72x95
+[8] Button "Settings" @ 335,418 72x95
+[9] Image "Search" @ 193,773 11x11
+[10] Button "Safari" @ 136,844 72x72
+[11] Button "Messages" @ 232,844 72x72
 
 == p15-springboard-02-home-runner-tree
 as p15-springboard-01-home-tree
