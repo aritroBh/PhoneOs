@@ -385,10 +385,11 @@ final class WorkflowRemoteUITests: QATestCase {
         let note = app.staticTexts["remote.device.0.watchScreenNote"]
         if !note.isHittable { app.swipeUp() }
         require(note, "the Watch the screen layout footnote", in: app)
-        // Was "outlines of the screen, where it taps, and step captions. Never pictures of the
-        // screen, passwords or the lock screen": the device gets the words as well (PRIV-3), and a
-        // password that stands beside its name is not always masked (PRIV-6), so none is promised.
-        XCTAssertTrue(note.label.contains("a drawing, with the words on it (shortened), where Jarvis taps and what it types"), "footnote: \(note.label)")
+        // Was "a drawing, with the words on it (shortened), where Jarvis taps and what it types":
+        // the words come only with "See what Jarvis sees" now (PRIV-3). A password that stands
+        // beside its name is not always masked (PRIV-6), so none is promised.
+        XCTAssertTrue(note.label.contains("a drawing without its words, and where Jarvis taps"), "footnote: \(note.label)")
+        XCTAssertTrue(note.label.contains("See what Jarvis sees\u{201D} also the words on it (shortened) and what it types"), "footnote: \(note.label)")
         XCTAssertTrue(note.label.contains("Never pictures, and never the lock screen"), "footnote: \(note.label)")
         watch.tap()
         if (watch.value as? String) == "0" {
