@@ -19,11 +19,13 @@ Type it on **Ask**, or tap the microphone, speak, check the words, tap **Start**
 
 It works better when you name the app and the person, put exact words in quotation marks, and ask for one thing. For several things in a row make a workflow.
 
-Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. Others can say it too, so a task started that way asks before it types anything.
+Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. Others can say it too, and nobody can tell from a voice whose it is: a task started that way asks before it types anything, before every Shortcut, and also where you have switched a question off.
 
 ## While it works
 
 Jarvis opens the apps and taps in them like you. **Leave the screen alone meanwhile.** Open Jarvis to see what it sees, where it taps and every step. The lock screen and the Dynamic Island show that a task runs, never what it is about.
+
+After a question, and after what you said aloud, Jarvis comes back to the front with the result. After "Play my playlist" the other app stays, and a notification says that Jarvis is done.
 
 **To stop it:** Stop in Jarvis, or on the lock screen. If nothing else works, hold both volume buttons: that ends the runner.
 
@@ -47,7 +49,7 @@ It never enters a password, a passcode, a code from a message or card details, a
 
 ## When the iPhone is locked
 
-iOS lets no app work on a locked iPhone. A task waits up to 30 minutes for you to unlock and then goes on. For work while you are away from it there is **Away mode**: the screen is black, but **the iPhone stays unlocked, and whoever picks it up has everything on it**. At home or at your desk only, on the charger.
+iOS lets no app work on a locked iPhone. A task waits up to 30 minutes for you to unlock and then goes on. For work while you are away from it there is **Away mode**: the screen is black, but **the iPhone stays unlocked, and whoever picks it up has everything on it**. At home or at your desk only, on the charger. Tasks and workflows run in it, and the screen is black again after them; opening Jarvis in the middle of one ends it.
 
 ## Skills, learned tasks, workflows
 
@@ -61,7 +63,7 @@ Control > **Connections**: Calendar, Reminders, Contacts, alarms, and Shortcuts 
 
 ## From another device
 
-Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone.
+Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
 
 ## What is kept
 

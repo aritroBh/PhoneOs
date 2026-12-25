@@ -231,7 +231,7 @@ fn fuzz_the_flow_rule_with_pickers_cut_trees_system_layers_alerts_focus_and_plac
         }
     }
     eprintln!(
-        "oracle-ext: {} tasks, {} model steps, {} sent, {} flow questions ({} checked, {} declined), {} must-ask steps, {} sends checked, {} looks in the restricted state, statuses {:?}, {:.1}s",
+        "oracle-ext: {} tasks, {} model steps, {} sent, {} flow questions ({} checked, {} declined), {} must-ask steps, {} sends checked, {} looks in the restricted state, {} looks before a question, statuses {:?}, {:.1}s",
         rep.tasks,
         rep.steps,
         rep.sent,
@@ -241,6 +241,7 @@ fn fuzz_the_flow_rule_with_pickers_cut_trees_system_layers_alerts_focus_and_plac
         rep.must_ask,
         rep.sends_checked,
         rep.restricted_looks,
+        rep.looks_before_question,
         rep.statuses,
         started.elapsed().as_secs_f64()
     );

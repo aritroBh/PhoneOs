@@ -148,9 +148,11 @@ fn sound_unverified_and_ask_counts_on_real_trees() {
         println!("  {l}");
     }
     assert!(trees >= 142, "{trees}");
+    // Review pass 41 (b), a rule change: 40 more (tabs and a static text in another
+    // language, see `pass41_fixes.rs`).
     assert!(
-        unverified <= 123,
-        "{unverified} Unverified taps (123 measured)"
+        unverified <= 123 + 40,
+        "{unverified} Unverified taps (163 measured)"
     );
-    assert!(asked <= 1625, "{asked} asked taps (1,625 measured)");
+    assert!(asked <= 1625 + 40, "{asked} asked taps (1,665 measured)");
 }
