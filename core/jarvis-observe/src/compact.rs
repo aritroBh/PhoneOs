@@ -55,7 +55,7 @@ use jarvis_safety::{floating_bar, system_bar, takes_taps, tallest_bottom_bar};
 use crate::digest::is_scroll_indicator;
 use crate::fingerprint::{identity_key, FingerprintAssigner, Fnv64};
 use crate::layout::{addr, Layout, Quiet, RawIndex};
-use crate::yields::Yields;
+use crate::yields::{is_title_of, Yields};
 
 /// Levels below the root read (`jarvis_proto::MAX_TREE_DEPTH`, the one bound; review pass
 /// 30: the intakes allowed 200 and 256 while the walks stopped at 160, silently). A deeper node is
@@ -442,6 +442,8 @@ struct Target {
     enabled: bool,
     focused: bool,
     selected: bool,
+    /// The nodes the target was refined to ([`addr`]): the same control, seen from within.
+    same: Vec<usize>,
 }
 
 /// Two labels/values/identifiers describe the same control unless both are set and differ.
@@ -460,7 +462,7 @@ fn same_control(outer: &UiNode, inner: &UiNode) -> bool {
         && compatible(&outer.placeholder, &inner.placeholder)
 }
 
-fn contains_rect(outer: &Rect, inner: &Rect) -> bool {
+pub(crate) fn contains_rect(outer: &Rect, inner: &Rect) -> bool {
     inner.x >= outer.x - NEST_TOLERANCE
         && inner.y >= outer.y - NEST_TOLERANCE
         && inner.max_x() <= outer.max_x() + NEST_TOLERANCE
@@ -524,6 +526,7 @@ impl Target {
             enabled: node.enabled,
             focused: node.focused,
             selected: node.selected,
+            same: Vec::new(),
         };
         // Roles that are rows or containers of other things keep the wrapper's frame: a Cell
         // nested in a Cell is a sub-row, and the outer one is the row the user sees.
@@ -550,6 +553,7 @@ impl Target {
             t.enabled &= inner.enabled;
             t.focused |= inner.focused;
             t.selected |= inner.selected;
+            t.same.push(addr(inner));
             current = inner;
         }
         if !std::ptr::eq(current, node) {
@@ -594,6 +598,29 @@ struct State {
     inherit: Option<String>,
     /// Nearest enclosing row/container label, folded into fingerprints.
     context: Arc<str>,
+    inside: Inside,
+}
+
+/// Whether the walk is inside a listed element ([`Walker::inside`]): its texts and pictures
+/// are part of that element's words, and only the controls there are listed.
+#[derive(Clone, Copy, PartialEq)]
+enum Inside {
+    No,
+    Element,
+    /// Inside a sentence: what takes text there is the sentence (the message of a page's
+    /// dialog in Safari is a text around the text view that shows it).
+    Text,
+}
+
+/// A listed element that holds other nodes, for the controls inside it ([`Walker::inside`]).
+struct Holder<'a> {
+    node: &'a UiNode,
+    /// What the element says and its value in lower case, when it is a control itself: one
+    /// inside that says just the same is no second one. `None`: a sentence, a picture or a
+    /// row, where the control inside is the one to tap.
+    says: Option<(String, Option<String>)>,
+    /// The nodes it was refined to ([`Target::same`]).
+    same: Vec<usize>,
 }
 
 struct Walker<'a> {
@@ -605,6 +632,8 @@ struct Walker<'a> {
     ordinals: FingerprintAssigner,
     path: Vec<&'a Role>,
     next_id: usize,
+    /// The listed elements the walk is inside of, the innermost last.
+    holders: Vec<Holder<'a>>,
 }
 
 impl<'a> Walker<'a> {
@@ -630,6 +659,15 @@ impl<'a> Walker<'a> {
         let st = State { emit, ..st.clone() };
         match kind(node) {
             Kind::Skip => {}
+            Kind::Input if st.inside == Inside::Text => self.descend(node, id, &st),
+            Kind::Input | Kind::Control if st.inside != Inside::No => {
+                self.control_inside(node, id, &st);
+            }
+            Kind::Text if st.inside != Inside::No => {
+                let inside = Inside::Text;
+                self.descend(node, id, &State { inside, ..st });
+            }
+            _ if st.inside != Inside::No => self.descend(node, id, &st),
             Kind::Container => {
                 let mut inner = st.clone();
                 if !matches!(node.role, Role::Application | Role::Window) {
@@ -648,7 +686,7 @@ impl<'a> Walker<'a> {
                     .or_else(|| st.inherit.clone())
                     .or_else(|| non_empty(&node.identifier))
                     .unwrap_or_default();
-                self.push(node, label, &st, Some(target));
+                self.push_control(node, id, label, &st, target);
             }
             Kind::Control => {
                 let target = Target::of(node, self.layout, &self.sums);
@@ -667,21 +705,126 @@ impl<'a> Walker<'a> {
                 if label.is_empty() && !node.enabled && !node.hittable && node.children.is_empty() {
                     return;
                 }
-                self.push(node, label, &st, Some(target));
+                self.push_control(node, id, label, &st, target);
             }
-            Kind::Text if st.skip_text => {}
             Kind::Text => {
-                if let Some(label) = text_words(node, st.depth, self.layout) {
+                let words = text_words(node, st.depth, self.layout);
+                if let Some(label) = words.filter(|_| !st.skip_text) {
                     self.push(node, label, &st, None);
                 }
+                self.inside(node, id, &st, None);
             }
             Kind::Image | Kind::Leaf => {
                 if let Some(label) = non_empty(&node.label) {
                     self.push(node, label, &st, None);
                 }
+                self.inside(node, id, &st, None);
             }
             Kind::Mergeable => self.mergeable(node, id, &st),
         }
+    }
+
+    /// Lists the control `node`, and then the controls inside it.
+    fn push_control(
+        &mut self,
+        node: &'a UiNode,
+        id: usize,
+        label: String,
+        st: &State,
+        mut target: Target,
+    ) {
+        let holder = (!node.children.is_empty()).then(|| Holder {
+            node,
+            says: Some((
+                label.to_lowercase(),
+                shown_value(node).or_else(|| target.value.clone()),
+            )),
+            same: std::mem::take(&mut target.same),
+        });
+        self.push(node, label, st, Some(target));
+        self.inside(node, id, st, holder);
+    }
+
+    /// Lists the controls inside the listed element `node`: a month's "Next Month", a
+    /// stepper's "Increment", the "Buy now" on a card, a link in a sentence. The element's
+    /// words are read as a whole, and until the review of 2026-12-24 (OBS-1, OBS-21) nothing
+    /// said that there is anything else to tap in it. `holder`: `None` for an element that
+    /// is no control.
+    fn inside(&mut self, node: &'a UiNode, id: usize, st: &State, holder: Option<Holder<'a>>) {
+        if node.children.is_empty() {
+            return;
+        }
+        let holder = holder.unwrap_or(Holder {
+            node,
+            says: None,
+            same: Vec::new(),
+        });
+        let context = match (&holder.says, non_empty(&node.label)) {
+            (_, Some(l)) => Arc::from(l.as_str()),
+            (Some((l, _)), None) if !l.is_empty() => Arc::from(l.as_str()),
+            _ => st.context.clone(),
+        };
+        self.holders.push(holder);
+        self.descend(
+            node,
+            id,
+            &State {
+                inside: if node.role == Role::StaticText {
+                    Inside::Text
+                } else {
+                    Inside::Element
+                },
+                sticky: false,
+                inherit: None,
+                context,
+                ..st.clone()
+            },
+        );
+        self.holders.pop();
+    }
+
+    /// A control inside a listed element ([`Walker::inside`]): listed when it shows words of
+    /// its own (a label, a value, a text or a picture in it) and is not the element itself
+    /// seen from within. One without any words stays out: a tap on the element avoids it, or
+    /// is refused because of it (`jarvis_safety::tap_spot`). An identifier is not enough:
+    /// it is on no screen, and iOS gives each app icon a hidden-away `DeleteButton`.
+    fn control_inside(&mut self, node: &'a UiNode, id: usize, st: &State) {
+        let same = |h: &Holder| h.same.contains(&addr(node));
+        if self.holders.last().is_some_and(same) {
+            return self.descend(node, id, st);
+        }
+        let target = Target::of(node, self.layout, &self.sums);
+        let value = shown_value(node).or_else(|| target.value.clone());
+        let placeholder = || non_empty(&node.placeholder).or_else(|| target.placeholder.clone());
+        let label = non_empty(&node.label)
+            .or_else(|| placeholder().filter(|_| node.role.is_text_input()))
+            .or_else(|| target.label.clone())
+            .or_else(|| {
+                // Read once for each control on the way down: a bound keeps a hostile tree
+                // from having all its texts read once per level.
+                let sp = self.sums.span(node);
+                let mut left = MAX_SEARCHED_TEXT;
+                let short = self.sums.labelled(sp).all(|(_, w)| {
+                    let fits = w.len() <= left;
+                    left = left.saturating_sub(w.len());
+                    fits
+                });
+                (short && !node.role.is_text_input())
+                    .then(|| self.sums.merged_text(sp))
+                    .filter(|t| !t.is_empty())
+            })
+            .unwrap_or_default();
+        let label = with_inner_words(label, &target.extra);
+        let again = self.holders.last().is_some_and(|h| {
+            let says = h.says.as_ref().is_some_and(|(l, v)| {
+                *l == label.to_lowercase() && (value.is_none() || value == *v)
+            });
+            says || (h.says.is_some() && is_title_of(node, h.node))
+        });
+        if again || (label.is_empty() && value.is_none()) {
+            return self.descend(node, id, st);
+        }
+        self.push_control(node, id, label, st, target);
     }
 
     fn mergeable(&mut self, node: &'a UiNode, id: usize, st: &State) {
@@ -699,6 +842,7 @@ impl<'a> Walker<'a> {
                 self.descend(node, id, st);
             } else if !label.is_empty() {
                 self.push(node, label, st, None);
+                self.inside(node, id, st, None);
             }
             return;
         }
@@ -1147,6 +1291,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         ordinals: FingerprintAssigner::default(),
         path: Vec::new(),
         next_id: 0,
+        holders: Vec::new(),
     };
     let start = State {
         depth: 0,
@@ -1156,6 +1301,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         skip_text: false,
         inherit: None,
         context: Arc::from(""),
+        inside: Inside::No,
     };
     walker.walk(&screen.root, &start);
     // Every reached node's fingerprint, listed or not (an input scrolled out of view keeps

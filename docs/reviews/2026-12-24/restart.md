@@ -4,18 +4,18 @@ One reviewer attacked what landed on 24 December in this area, across the border
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| START-1 | medium | A stricter rule that the owner sets while the storage is full is gone after the next start of Jarvis, and Control, where it was set, never says so | reported |
+| START-1 | medium | A stricter rule that the owner sets while the storage is full is gone after the next start of Jarvis, and Control, where it was set, never says so | in work (recovery) |
 | START-2 | medium | When Jarvis is ended just as a finished model gets its name, the whole model (up to about 2.7 GB, over mobile data if that was agreed once) is fetched again behind a row that says Installed, and no other model can be downloaded | reported |
-| START-3 | low | When iOS has ended Jarvis in the middle of a task, the notification says 'Open it to go on.', but nothing goes on, and the screen that opens does not say that the task was cut off | reported |
-| START-4 | low | After the rules file could not be read once, a single change on Control replaces all of the owner's rules with the defaults, and Jarvis goes on working under them without a word | reported |
-| START-5 | low | 'Scheduled workflows are on hold' stays on the screen for days although there is room again and nothing is on hold | reported |
-| START-6 | low | When the record of scheduled runs is found damaged and Jarvis is ended (or the storage is full) right then, a workflow that ran minutes ago runs a second time at the next start | reported |
+| START-3 | low | When iOS has ended Jarvis in the middle of a task, the notification says 'Open it to go on.', but nothing goes on, and the screen that opens does not say that the task was cut off | in work (recovery) |
+| START-4 | low | After the rules file could not be read once, a single change on Control replaces all of the owner's rules with the defaults, and Jarvis goes on working under them without a word | in work (recovery) |
+| START-5 | low | 'Scheduled workflows are on hold' stays on the screen for days although there is room again and nothing is on hold | in work (recovery) |
+| START-6 | low | When the record of scheduled runs is found damaged and Jarvis is ended (or the storage is full) right then, a workflow that ran minutes ago runs a second time at the next start | in work (recovery) |
 | START-7 | low | A model file whose record was lost is deleted without a word when it could not be read once, also a file the owner brought and Jarvis cannot download again | reported |
 | START-8 | low | When the list of models is found damaged, everything that had arrived of a running download (up to gigabytes) is thrown away and nobody tells the owner | reported |
-| START-9 | low | When the saved list of paired devices cannot be used (for example after going back to this build from a later one), remote control can never be switched on again and nothing in the app gets the owner out of it | reported |
+| START-9 | low | When the saved list of paired devices cannot be used (for example after going back to this build from a later one), remote control can never be switched on again and nothing in the app gets the owner out of it | fixed in `e5b4f579` (the page offers to start again without the devices; the old list is kept) |
 | START-10 | medium | Cancel or Pause of a model download is forgotten when the storage is full at that moment: at its next start Jarvis fetches the model again by itself, after a Cancel from the first byte, also over mobile data if that was agreed before, and nobody is told | reported |
-| START-11 | low | 'Jarvis keeps trying.' is not true: a finished task that could not be added to Activity is tried again only when Activity is opened or another task ends, and if iOS ends Jarvis before that, the finished task stands there as interrupted | reported |
-| START-12 | low | When Jarvis's list of alarms is damaged, nobody tells the owner, and a repeating alarm that Jarvis set can no longer be cancelled by Jarvis | reported |
+| START-11 | low | 'Jarvis keeps trying.' is not true: a finished task that could not be added to Activity is tried again only when Activity is opened or another task ends, and if iOS ends Jarvis before that, the finished task stands there as interrupted | in work (recovery) |
+| START-12 | low | When Jarvis's list of alarms is damaged, nobody tells the owner, and a repeating alarm that Jarvis set can no longer be cancelled by Jarvis | in work (recovery) |
 
 ## START-1. A stricter rule that the owner sets while the storage is full is gone after the next start of Jarvis, and Control, where it was set, never says so
 

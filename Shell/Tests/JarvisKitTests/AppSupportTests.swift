@@ -302,7 +302,7 @@ struct CoordinatorTests {
         let atPrompts = askedFor.withLock { $0.atPrompts }
         #expect(atPrompts.count == 6, "three prompts and three replies")
         #expect(atPrompts.allSatisfy { if case .infer? = $0 { true } else { false } }, "a prompt overtook the effect that asked for it")
-        #expect(live.withLock { $0.steps.map(\.label) } == [#"Tap "Wi-Fi""#, #"Tap "Wi-Fi""#])
+        #expect(live.withLock { $0.steps.map(\.label) } == ["Tap \u{201C}Wi-Fi\u{201D}", "Tap \u{201C}Wi-Fi\u{201D}"])
     }
 
     /// The disk of a busy phone: every file takes a moment to be put in place.
@@ -338,15 +338,21 @@ struct CoordinatorTests {
         #expect(result.modelCalls == 3)
 
         var live = LiveRun(maxSteps: 40)
-        for e in events.withLock({ $0 }) { live.apply(e) }
+        var captions: [String] = []
+        for e in events.withLock({ $0 }) {
+            live.apply(e)
+            captions.append(live.caption)
+        }
         #expect(live.status == .done)
         #expect(live.task == "Turn off Wi-Fi")
         #expect(live.steps.count == 2)
         #expect(live.steps.allSatisfy { $0.source == .model && $0.state == .done })
-        #expect(live.steps.map(\.label) == [#"Tap "Wi-Fi""#, #"Tap "Wi-Fi""#])
+        #expect(live.steps.map(\.label) == ["Tap \u{201C}Wi-Fi\u{201D}", "Tap \u{201C}Wi-Fi\u{201D}"])
         #expect(live.sight.contains { $0.role == "Switch" })
         #expect(live.chosenVerb == "done")
-        #expect(live.caption.hasPrefix("DEMO SETTINGS · STEP"))
+        // The step's number while the task runs, and no longer when it is over (it stayed before).
+        #expect(captions.contains("DEMO SETTINGS · STEP 1") && captions.contains("DEMO SETTINGS · STEP 2"), "\(captions)")
+        #expect(live.caption == "DEMO SETTINGS")
         #expect(live.maxSteps == 40)
 
         let history = TaskHistoryStore(fileURL: coordinator.paths.history).load()
