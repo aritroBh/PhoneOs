@@ -825,10 +825,13 @@ public actor SessionDriver {
         if kind.isOldAfterSuspension { abandonInFlightIO = { race.fail(Suspended()) } }
         defer { (cancelInFlightIO, abandonInFlightIO) = (nil, nil) }
         let runner = deps.runner
+        // Only for Jarvis's own work: while the owner is waited for, the phone may lock itself.
+        let isWork = kind == .infer || kind == .tool
         let watcher = Task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: interval) } catch { return }
-                if (try? await runner.lockState()) == .locked {
+                let state = isWork ? try? await runner.stayAwake() : try? await runner.lockState()
+                if state == .locked {
                     race.resolve(.locked)
                     return
                 }

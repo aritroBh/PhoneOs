@@ -98,6 +98,28 @@ final class LockablePhone: PhoneRunner {
     }
 }
 
+/// Counts how often the driver asks to stay awake, and how often only for the lock.
+private final class AwakePhone: PhoneRunner {
+    let inner = LockablePhone()
+    let asked = Mutex<(awake: Int, lock: Int)>((0, 0))
+
+    func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+        try await inner.snapshot(includeScreenshot: includeScreenshot)
+    }
+
+    func perform(_ command: RunnerCommand) async throws -> RunnerResult { try await inner.perform(command) }
+
+    func lockState() async throws -> DeviceLockState {
+        asked.withLock { $0.lock += 1 }
+        return try await inner.lockState()
+    }
+
+    func stayAwake() async throws -> DeviceLockState {
+        asked.withLock { $0.awake += 1 }
+        return try await inner.lockState()
+    }
+}
+
 /// Records `OwnerAttention` calls.
 final class RecordingAttention: OwnerAttention {
     let calls = Mutex<[String]>([])
@@ -116,6 +138,7 @@ final class RecordingAttention: OwnerAttention {
 /// Runs the Wi-Fi task on `phone`.
 private func runLocked(
     _ phone: any PhoneRunner,
+    model: FakeModel = FakeModel(),
     gate: FakeGate = FakeGate(),
     attention: RecordingAttention = RecordingAttention(),
     maxLockedWaitMs: UInt64? = nil,
@@ -123,7 +146,6 @@ private func runLocked(
     maxEffects: Int = 2_000,
     whileRunning: (@Sendable (SessionDriver) async -> Void)? = nil
 ) async throws -> (RunResult, [DriverUpdate]) {
-    let model = FakeModel()
     let config = try SessionConfigBuilder.make(
         capabilities: model.capabilities,
         knownApps: [AppInfo(bundleId: settingsBundle, name: "Settings")],
@@ -247,6 +269,25 @@ struct DriverLockTests {
         #expect(phone.inner.page == .wifiOff)
         #expect(phone.snapshotState.staleActs == 0)
         latch.release()
+    }
+
+    @Test("the phone is kept awake while the model thinks, and not while the owner is waited for")
+    func staysAwakeForTheModel() async throws {
+        let phone = AwakePhone()
+        let model = FakeModel { request, n in
+            let before = phone.asked.withLock { $0.awake }
+            try await waitUntil { phone.asked.withLock { $0.awake } >= before + 3 }
+            return try await wifiOffScript(request, n)
+        }
+        let gate = FakeGate()
+        gate.beforeConfirm = {
+            let before = phone.asked.withLock { $0 }
+            try? await waitUntil { phone.asked.withLock { $0.lock } >= before.lock + 3 }
+            #expect(phone.asked.withLock { $0.awake } == before.awake)
+        }
+        let (result, _) = try await runLocked(phone, model: model, gate: gate)
+        #expect(result.outcome.status == .success, "\(result.outcome.summary)")
+        #expect(!gate.confirms.isEmpty && model.callCount > 0)
     }
 
     @Test("stays locked past maxLockedWaitMs: Interrupted, not Failed")
