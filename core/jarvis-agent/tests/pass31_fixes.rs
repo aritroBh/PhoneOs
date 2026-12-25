@@ -394,6 +394,7 @@ fn m1_a_skill_session_on_an_incomplete_screen_asks() {
         confine_to_apps: true,
         args: std::collections::BTreeMap::new(),
         tools: Vec::new(),
+        not_owners_words: false,
     });
     let r = drive(
         deep_with(170, buy_now()),

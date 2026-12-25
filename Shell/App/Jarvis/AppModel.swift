@@ -78,9 +78,9 @@ struct LaunchOptions {
     var realConnections: Bool
     /// The screen gallery's states (playground mode only).
     var gallery: GalleryStates
-    /// The first run comes up as on a new phone. Always in a normal start; a start with
-    /// `-jarvis-playground` or `-jarvis-reset` goes past it (those are for the tests of the other
-    /// screens) unless `-jarvis-first-run` is given too.
+    /// The first run comes up as on a new phone, and Jarvis's own skills are there. Always in a
+    /// normal start; a start with `-jarvis-playground` or `-jarvis-reset` goes past both (those
+    /// are for the tests of the other screens) unless `-jarvis-first-run` is given too.
     var firstRun: Bool
     /// `-jarvis-setup <name>` (with `-jarvis-playground`): what the setup finds
     /// (`SetupFixture`). Without it nothing is missing.
@@ -640,8 +640,9 @@ final class AppModel: ObservableObject {
         var seeds: [WorkflowDraft] = []
         if launch.seedScheduledWorkflow { seeds.append(WorkflowSeeds.scheduled) }
         if launch.playground, launch.voiceScriptedPhrase { seeds.append(WorkflowSeeds.spoken) }
-        self.stores = Loaded { [seeds] in
+        self.stores = Loaded { [seeds, asOnANewPhone = launch.firstRun] in
             let skills = SkillLibrary(fileURL: paths.skills)
+            if asOnANewPhone { skills.addBuiltInIfNew() }
             let workflows = WorkflowLibrary(fileURL: paths.workflows, skills: skills)
             for seed in seeds { _ = try? workflows.save(seed) }
             return Stores(skills: skills, workflows: workflows, audit: RemoteAuditLog(fileURL: paths.remoteAudit))
