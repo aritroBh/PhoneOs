@@ -1073,6 +1073,18 @@ final class AppModel: ObservableObject {
         await Task.detached(priority: .userInitiated) { [coordinator] in coordinator.log(of: record.id) }.value
     }
 
+    /// Jarvis asks again before it uses what the owner had allowed once. Why not, in the owner's
+    /// words; `nil` when it is done.
+    func askAgain(about allowed: OnceAllowed) async -> String? {
+        defer { Task { await refresh() } }
+        do {
+            try await coordinator.askAgain(about: allowed)
+            return nil
+        } catch {
+            return OwnerText.problem(error)
+        }
+    }
+
     /// Deletes a past task for good, or all of them (`nil`). Why not, in the owner's words; `nil`
     /// when it is gone.
     func deletePastTask(_ record: TaskRecord?) async -> String? {

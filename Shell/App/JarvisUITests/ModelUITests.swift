@@ -176,6 +176,14 @@ final class ModelUITests: QATestCase {
         let note = element("model.server.note", in: app)
         require(note, "what a server means", in: app)
         XCTAssertTrue(note.label.contains("leaves this iPhone"), note.label)
+        // The address that stands there is this iPhone's own; one in the network is not encrypted.
+        let warning = element("model.server.warning", in: app)
+        XCTAssertFalse(warning.exists, "a warning about this iPhone's own address")
+        let address = app.textFields["model.server.url"]
+        address.tap()
+        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40) + "http://192.168.1.20:8080")
+        require(warning, "the word about an address that is not encrypted", in: app)
+        XCTAssertTrue(warning.label.contains("not encrypted"), warning.label)
         tap("model.server.use", in: app)
         XCTAssertTrue(app.buttons["model.server.use"].waitForNonExistence(timeout: 5), "the server was not chosen")
         XCTAssertTrue(element("model.inUse", in: app).label.contains("Runs on a server"), element("model.inUse", in: app).label)

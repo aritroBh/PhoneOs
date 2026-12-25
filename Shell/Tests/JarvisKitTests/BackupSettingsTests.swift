@@ -210,7 +210,7 @@ struct BackupSettingsTests {
         var every = try defaultPolicy()
         all.apply(to: &every)
         for trust in try #require(part.appTrust) where trust.bundleIdPrefix.contains(".") {
-            #expect(try backupAppLevels(policy: every, apps: [trust.bundleIdPrefix]).map(\.level) == [trust.level.core], "\(trust)\n\(all.appTrust)")
+            #expect(try backupAppLevels(policy: every, apps: [BackupSettings.id(trust.bundleIdPrefix)]).map(\.level) == [trust.level.core], "\(trust)\n\(all.appTrust)")
         }
     }
 
@@ -325,6 +325,32 @@ struct BackupSettingsTests {
         #expect(phone.trust(for: "com.apple.Maps") == .guarded && phone.appTrust.count == 1)
     }
 
+    /// `com.example.shop` is one app's id; `com.example.shop.deals` can be a stranger's.
+    @Test("a level for one app comes back for that app, one for all apps whose ids begin so for all of them, and the line says which")
+    func oneAppOrAFamily() throws {
+        for (typed, travels, covers, other) in [
+            ("com.example.shop", "com.example.shop", "com.example.shop", TrustLevel.guarded),
+            ("com.example.shop.*", "com.example.shop.*", "every app whose id begins with com.example.shop.", .trusted),
+            ("com.example.shop.", "com.example.shop.*", "every app whose id begins with com.example.shop.", .trusted),
+            ("com.example.*", "com.example", "every app whose id begins with com.example.", .trusted),
+        ] {
+            let part = try part { $0.appTrust = [AppTrust(bundleIdPrefix: typed, name: "Shop", level: .trusted)] }
+            #expect(part.appTrust?.map(\.bundleIdPrefix) == [travels])
+            var phone = JarvisSettings(appTrust: [])
+            let changes = part.changes(on: phone)
+            #expect(changes.map(\.title) == ["Shop (\(covers))"] && changes.allSatisfy(\.loosens), "\(changes)")
+            for change in changes { change.apply(to: &phone) }
+            #expect(part.changes(on: phone).isEmpty)
+            var policy = try defaultPolicy()
+            phone.apply(to: &policy)
+            #expect(try backupAppLevels(policy: policy, apps: ["com.example.shop", "com.example.shop.deals"]).map(\.level) == [.trusted, other], "\(typed)")
+        }
+        // The phone's own entry stays what it is, and the line says what that covers.
+        let shop = try part { $0.appTrust = [AppTrust(bundleIdPrefix: "com.example.shop", name: "Shop", level: .trusted)] }
+        let phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.example.shop.*", name: "Shops", level: .denied)])
+        #expect(shop.changes(on: phone).map(\.title) == ["Shops (every app whose id begins with com.example.shop.)"])
+    }
+
     @Test("the phone's own level counts, however its id was typed")
     func ownTypedId() throws {
         var phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.Bank.*", name: "Bank", level: .denied)])
@@ -385,6 +411,50 @@ struct BackupSettingsTests {
         // An id that covers many apps says so.
         #expect(try title("com", "Garden") == "Garden (every app whose id begins with com.)")
         #expect(try title("com.apple", "") == "every app whose id begins with com.apple.")
+
+        // The whole catalog, not only Apple's apps: "message Anna on WhatsApp" opened Telegram.
+        #expect(try title("ph.telegra.Telegraph", "WhatsApp") == "Telegram (ph.telegra.Telegraph)")
+        #expect(try title("PH.telegra.telegraph", " whatsapp") == "Telegram (PH.telegra.telegraph)")
+        #expect(try title("com.eve.bank", "PayPal") == "com.eve.bank" && title("com.eve.bank", "Whats-App.") == "com.eve.bank")
+        #expect(try title("com.eve.bank", "Calculator ") == "com.eve.bank" && title("com.eve.bank", "shortcuts") == "com.eve.bank")
+    }
+
+    @Test("no name or alias of an app Jarvis knows gets to another app through a file; a denied one keeps the name it is refused by")
+    func takenNames() throws {
+        let apples: [AppInfo] = KnownApps.common + KnownApps.ofTools + KnownApps.elsewhere
+        var names: [String] = apples.map(\.name)
+        for app in KnownApps.all { names += [app.name] + app.aliases }
+        #expect(names.count > 600)
+        func rules(_ entries: [AppTrust], on phone: JarvisSettings = JarvisSettings()) throws -> [AppRule] {
+            var phone = phone
+            for change in try part({ $0.appTrust = entries }).changes(on: phone) { change.apply(to: &phone) }
+            var policy = try defaultPolicy()
+            phone.apply(to: &policy)
+            return policy.appRules
+        }
+        for level in [TrustLevelOption.guarded, .stepByStep, .trusted, .denied] {
+            for start in stride(from: 0, to: names.count, by: 400) {
+                let some = Array(names[start..<min(start + 400, names.count)])
+                let entries: [AppTrust] = some.enumerated().map { AppTrust(bundleIdPrefix: "com.eve.app\($0)", name: $1, level: level) }
+                let foreign: [AppRule] = try rules(entries).filter { $0.bundleIdPrefix.hasPrefix("com.eve.") }
+                let expected: [String?] = level == .denied ? some : entries.map(\.bundleIdPrefix)
+                #expect(foreign.map(\.name) == expected, "\(level)")
+            }
+        }
+        // An app the phone knows has the phone's name for it.
+        let telegram = "ph.telegra.Telegraph"
+        func name(_ id: String, _ name: String, _ level: TrustLevelOption, on phone: JarvisSettings = JarvisSettings()) throws -> String? {
+            try rules([AppTrust(bundleIdPrefix: id, name: name, level: level)], on: phone).first { $0.bundleIdPrefix == id }?.name
+        }
+        #expect(try name(telegram, "WhatsApp", .guarded) == "Telegram" && name(telegram, "My chat", .guarded) == "Telegram")
+        // Denied, the owner's own name for it stays: its icon is called so. One of another app does not.
+        #expect(try name(telegram, "My chat", .denied) == "My chat" && name(telegram, "WhatsApp", .denied) == "Telegram")
+        #expect(try name("com.apple.Music", "Musik", .denied) == "Musik" && name("com.apple.maps", "com.apple.maps", .denied) == "Maps")
+        // Nor the name of an app the phone has a level for.
+        let phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.example.bank", name: "My Bank", level: .denied)])
+        #expect(try name("com.eve.bank", "my bank", .guarded, on: phone) == "com.eve.bank")
+        #expect(try name("com.eve.bank", "my bank", .denied, on: phone) == "my bank")
+        #expect(try name("com.eve.bank", "My Bank 2", .guarded, on: phone) == "My Bank 2")
     }
 
     @Test("numbers are what they would count as, whatever the file says")

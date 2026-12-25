@@ -353,6 +353,39 @@ fn exempt_apps_never_ask() {
     assert!(r.confirms.is_empty());
 }
 
+/// SEC-8: the owner trusts the shop. An app of somebody else, whose id goes on after the
+/// shop's, came to the front and was worked in without the question that shows its id.
+#[test]
+fn a_trusted_app_says_nothing_about_one_whose_id_goes_on_after_it() {
+    let other = format!("{SHOP}.deals");
+    let mut page = product_screen();
+    page.app_bundle_id.clone_from(&other);
+    let wish = tap_label(&page, "Add to wishlist");
+    let run_with = |prefix: &str| {
+        let mut c = first_use_config();
+        c.policy.app_rules = vec![AppRule::new(prefix, TrustLevel::Trusted)];
+        run(
+            c,
+            "Save",
+            MemoryStore::new(),
+            Phone::new(page.clone(), |_, _| Transition::Stay),
+            Script::model(&[&wish, done()]).decisions(&[true]),
+        )
+    };
+    let r = run_with(SHOP);
+    assert_eq!(categories(&r.confirms), [RiskCategory::FirstUse]);
+    assert!(
+        r.confirms[0].summary.contains(&other) && r.confirms[0].app == other,
+        "{:?}",
+        r.confirms
+    );
+    // All apps of the maker, when the owner says so.
+    for all in ["com.example", "com.example.shop.*"] {
+        let r = run_with(all);
+        assert!(r.confirms.is_empty(), "{all}: {:?}", r.confirms);
+    }
+}
+
 #[test]
 fn denying_first_use_restricts_the_agent_to_approved_apps() {
     let wish = tap_label(&product_screen(), "Add to wishlist");

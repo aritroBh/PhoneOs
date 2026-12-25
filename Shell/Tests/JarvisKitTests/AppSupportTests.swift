@@ -145,6 +145,32 @@ struct SettingsTests {
         #expect(shops.map(\.bundleId) == ["com.example.Shop"] && shops.map(\.appActions) == [["shop_order"]] && shops[0].trust == .guarded)
     }
 
+    /// `com.example.shop.deals` can be a stranger's app: ids are unique, but nobody owns what goes
+    /// on after one. It was worked in as Trusted, without the question that shows its id.
+    @Test("Trusted is for one app: not for another whose id goes on after it, and Denied is for that one, too")
+    func oneApp() throws {
+        let (shop, deals) = ("com.example.shop", "com.example.shop.deals")
+        func level(_ own: TrustLevelOption, _ id: String = shop, _ app: String = deals, _ mode: PolicyModeOption = .guarded,
+                   beside: [AppTrust] = []) throws -> TrustLevelOption? {
+            let settings = JarvisSettings(policyMode: mode, appTrust: beside + [AppTrust(bundleIdPrefix: id, name: "Shop", level: own)])
+            let shown = settings.trust(for: app)
+            #expect(try core(settings, [app]) == [shown?.core ?? (mode == .guarded ? .guarded : .stepByStep)], "\(own) \(id) \(app) \(mode)")
+            return shown
+        }
+        #expect(try level(.trusted, shop, shop) == .trusted && level(.trusted) == nil)
+        #expect(try level(.stepByStep) == .stepByStep && level(.denied) == .denied)
+        // Where every step asks, Guarded lets Jarvis do more as well.
+        #expect(try level(.guarded, shop, shop, .stepByStep) == .guarded && level(.guarded, shop, deals, .stepByStep) == nil)
+        // One or two parts, or a star, stand for all apps whose ids begin so.
+        for all in ["com", "com.example", "com.example.shop.*"] { #expect(try level(.trusted, all) == .trusted, "\(all)") }
+        // A denied maker's other apps stay denied, whatever the shop is set to.
+        let maker = AppTrust(bundleIdPrefix: "com.example", name: "Example", level: .denied)
+        for own in TrustLevelOption.allCases { #expect(try level(own, beside: [maker]) == .denied && level(own, shop, shop, beside: [maker]) == own) }
+        // The one such pair of the catalog.
+        #expect(try level(.trusted, "com.apple.Music", "com.apple.music.classical") == nil)
+        #expect(try level(.denied, "com.apple.Music", "com.apple.music.classical") == .denied)
+    }
+
     /// A settings file written before the ids were compared without regard to capitals.
     @Test("a file that holds one app twice is read with one entry, the stricter")
     func readAsOne() throws {
