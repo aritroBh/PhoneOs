@@ -375,6 +375,15 @@ App: Jarvis (dev.jarvis.app)
 [8] Button "Apps" @ 250,877 90x54
 [9] Button "Control" @ 325,877 90x54
 
+== own-island-01-home
+as lock-probe-4a-home-once-observe-01
+
+== own-island-02-home
+as lock-probe-4a-home-once-observe-01
+
+== own-island-03-large
+as lock-probe-4a-home-once-observe-01
+
 == p12a-surfaces-01-badge-permission
 App: com.apple.springboard
 [1] StaticText "“Jarvis” Would Like to Send You Notifications" @ 90,407 260x42
