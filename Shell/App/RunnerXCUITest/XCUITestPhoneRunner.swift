@@ -341,6 +341,9 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// gesture, and can always read the app in front (`FrontAppGuard`).
     nonisolated var verifiesFrontApp: Bool { true }
 
+    /// `launchApp` activates (`XCUIApplication.activate()`).
+    nonisolated var opensAppsAsTheyAre: Bool { true }
+
     /// Every event goes through `send`, which asks.
     nonisolated var takesGesturePermit: Bool { true }
 

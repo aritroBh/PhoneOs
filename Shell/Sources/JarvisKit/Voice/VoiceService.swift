@@ -139,7 +139,7 @@ public final class VoiceService {
         self.clock = clock ?? SystemMonotonicClock()
         self.tickInterval = tickInterval
         self.startTask = startTask ?? { [center] text, origin, request in
-            switch center.start(text, origin: origin, voiceRequest: request) {
+            switch center.start(text, origin: origin, voiceRequest: request, unasked: origin.unasked) {
             case .success: nil
             case .failure(let refusal): refusal
             }

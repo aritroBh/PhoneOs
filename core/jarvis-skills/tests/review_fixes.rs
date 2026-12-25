@@ -420,10 +420,14 @@ fn w1_last_result_is_the_most_recent_task_or_failure() {
     // RunTask ok, then a missing skill fails (Continue), then the gate must not pass.
     let mut r = WorkflowRun::new(
         workflow_with(vec![
-            Step::RunTask { text: "a".into() },
+            Step::RunTask {
+                text: "a".into(),
+                on_screen: false,
+            },
             Step::RunSkill {
                 skill_id: "missing".into(),
                 args: BTreeMap::new(),
+                on_screen: false,
             },
             Step::StopUnless {
                 condition: Condition::LastSucceeded,
@@ -448,7 +452,10 @@ fn w1_last_result_is_the_most_recent_task_or_failure() {
     };
     let mut r = WorkflowRun::new(
         workflow_with(vec![
-            Step::RunTask { text: "a".into() },
+            Step::RunTask {
+                text: "a".into(),
+                on_screen: false,
+            },
             Step::Wait { ms: 60_000 },
             Step::StopUnless {
                 condition: Condition::LastSummaryContains {
@@ -475,7 +482,10 @@ fn w1_last_result_is_the_most_recent_task_or_failure() {
     // AskOwner, Notify and a completed Wait do not change the last result.
     let mut r = WorkflowRun::new(
         workflow_with(vec![
-            Step::RunTask { text: "a".into() },
+            Step::RunTask {
+                text: "a".into(),
+                on_screen: false,
+            },
             Step::AskOwner {
                 question: "go?".into(),
             },
@@ -530,9 +540,11 @@ fn w2_blocked_interrupted_and_cancelled_sessions_end_the_run() {
     let wf = workflow_with(vec![
         Step::RunTask {
             text: "open passwords".into(),
+            on_screen: false,
         },
         Step::RunTask {
             text: "next".into(),
+            on_screen: false,
         },
     ]);
     assert_eq!(wf.on_failure, OnFailure::Continue);
@@ -597,8 +609,14 @@ fn w4_backwards_clock_is_ignored() {
         ..RunLimits::default()
     };
     let wf = workflow_with(vec![
-        Step::RunTask { text: "a".into() },
-        Step::RunTask { text: "b".into() },
+        Step::RunTask {
+            text: "a".into(),
+            on_screen: false,
+        },
+        Step::RunTask {
+            text: "b".into(),
+            on_screen: false,
+        },
     ]);
     let mut r = WorkflowRun::new(wf, limits);
     r.step(1_000, WorkflowEvent::Start, &skills).unwrap();
@@ -643,10 +661,12 @@ fn w7_skill_changes_mid_run_take_effect() {
             Step::RunSkill {
                 skill_id: "text-someone".into(),
                 args: args.clone(),
+                on_screen: false,
             },
             Step::RunSkill {
                 skill_id: "text-someone".into(),
                 args,
+                on_screen: false,
             },
         ])
     };

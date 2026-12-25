@@ -547,6 +547,7 @@ fn no_drag_touches_the_keyboard() {
         symbol: None,
         in_cell: false,
         yields_to: None,
+        page_end: None,
         whole: None,
     };
     let drag = |s: &CompactScreen, direction, drawn: Option<RawNode>| {

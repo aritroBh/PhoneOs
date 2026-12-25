@@ -221,7 +221,11 @@ fn a_workflow_is_as_big_as_allowed_and_no_bigger() {
     let values = |n: usize| {
         let args = (0..n).map(|i| (format!("p{i}"), "x".to_owned())).collect();
         let skill_id = "text-someone".into();
-        let run = Step::RunSkill { skill_id, args };
+        let run = Step::RunSkill {
+            skill_id,
+            args,
+            on_screen: false,
+        };
         workflow("w", vec![run]).validate().is_ok()
     };
     assert!(values(j::MAX_STEP_ARGS) && !values(j::MAX_STEP_ARGS + 1));
@@ -291,6 +295,7 @@ fn a_run_without_a_last_word_is_simply_done() {
     let summary = |said: &str| {
         let task = Step::RunTask {
             text: "check the weather".into(),
+            on_screen: false,
         };
         let mut run = WorkflowRun::new(workflow("w", vec![task]), RunLimits::default());
         run.step(0, WorkflowEvent::Start, &skills).unwrap();

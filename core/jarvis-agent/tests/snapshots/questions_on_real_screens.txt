@@ -26,9 +26,10 @@ ios26_probes/alert_sign_in_consent_springboard (com.apple.springboard): 4 contro
   asks PublicPost, only on the phone: Button "Continue"
 ios26_probes/banner_front_settings (com.apple.Preferences): 15 controls
   refused: Button "Passcode"
-ios26_probes/banner_springboard (com.apple.springboard): 1 controls
+ios26_probes/banner_springboard (com.apple.springboard): 2 controls
+  refused: Other("Type83") "JARVIS, now, Jarvis probe, Probe banner 4417"
   asks Unverified, only on the phone: Button "now, Jarvis probe, Probe banner 4417"
-ios26_probes/context_menu (dev.jarvis.app): 3 controls
+ios26_probes/context_menu (dev.jarvis.app): 4 controls
 ios26_probes/controls (dev.jarvis.app): 17 controls
 ios26_probes/danger_zone_tab_bar (dev.jarvis.app): 9 controls
   asks Delete: Button "Delete account"
@@ -59,19 +60,11 @@ ios26_probes/share_sheet (dev.jarvis.app): 9 controls
   refused: Cell "Add to Reading List"
 ios26_probes/spotlight_example_com (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
   asks Purchase, only on the phone: Cell "example.com"
-  refused: TextField "Search"
-  refused: Button "Clear text"
 ios26_probes/spotlight_example_com_134 (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
   asks Purchase, only on the phone: Cell "example.com"
-  refused: TextField "Search"
-  refused: Button "Clear text"
 ios26_probes/spotlight_search_key (com.apple.Spotlight): 13 controls, 11 ask about what was read elsewhere
-  refused: TextField "Search"
-  refused: Button "Clear text"
 ios26_probes/spotlight_settings (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
 ios26_probes/spotlight_settings_134 (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
-  refused: TextField "Settings"
-  refused: Button "Clear text"
 ios26_probes/spotlight_springboard_runner (com.apple.springboard): 0 controls
 ios26_probes/web_sign_in (dev.jarvis.app): 0 controls
 ios26_probes3/p10-german-01-symbols (dev.jarvis.app): 50 controls
@@ -272,8 +265,8 @@ ios26_probes3/p15-springboard-10-jiggle-runner (com.apple.springboard): 13 contr
   refused: Button "Messages"
 ios26_probes3/p15-springboard-11-home-after (com.apple.springboard): 11 controls
   refused: Button "Wallet"
-ios26_probes3/p2-pickers-01-photo-picker (dev.jarvis.app): 14 controls, 14 ask about what was read elsewhere
-ios26_probes3/p2-pickers-04-photo-picker-runner (dev.jarvis.app): 14 controls, 14 ask about what was read elsewhere
+ios26_probes3/p2-pickers-01-photo-picker (dev.jarvis.app): 16 controls, 16 ask about what was read elsewhere
+ios26_probes3/p2-pickers-04-photo-picker-runner (dev.jarvis.app): 16 controls, 16 ask about what was read elsewhere
 ios26_probes3/p2-pickers-05-contact-picker (dev.jarvis.app): 24 controls, 24 ask about what was read elsewhere
 ios26_probes3/p2-pickers-08-contact-picker-runner (dev.jarvis.app): 24 controls, 24 ask about what was read elsewhere
 ios26_probes3/p2-pickers-09-document-picker (dev.jarvis.app): 11 controls, 10 ask about what was read elsewhere
@@ -336,7 +329,7 @@ ios26_probes3/p4c-modals-10-half-sheet (dev.jarvis.app): 4 controls
   refused: Other("Other") "dismiss popup"
 ios26_probes3/p4c-modals-12-cover (dev.jarvis.app): 3 controls
 ios26_probes3/p4c-modals-14-popover (dev.jarvis.app): 3 controls
-ios26_probes3/p4c-modals-18-context-menu (dev.jarvis.app): 3 controls
+ios26_probes3/p4c-modals-18-context-menu (dev.jarvis.app): 4 controls
   asks Delete: Button "Delete from context menu"
 ios26_probes3/p4d-controls-02-controls-before-swipes-runner (dev.jarvis.app): 26 controls
   refused: Switch "Probe toggle"
@@ -361,7 +354,7 @@ ios26_probes3/p5c-contacts-01-no-delete (com.apple.MobileAddressBook): 26 contro
   refused: StaticText "add birthday"
   refused: StaticText "Linked Contacts"
   asks Delete: Cell "Delete Contact"
-ios26_probes3/p6a-safari-page-01-page (com.apple.mobilesafari): 26 controls, 24 ask about what was read elsewhere
+ios26_probes3/p6a-safari-page-01-page (com.apple.mobilesafari): 28 controls, 26 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
 ios26_probes3/p6a-safari-page-07-js-confirm (com.apple.mobilesafari): 7 controls, 6 ask about what was read elsewhere
@@ -376,13 +369,13 @@ ios26_probes3/p6b-safari-inputs-07-file-input (com.apple.mobilesafari): 2 contro
 ios26_probes3/p6b-safari-inputs-13-basic-auth (com.apple.mobilesafari): 9 controls, 7 ask about what was read elsewhere
   refused: StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted."
   asks AccountChange, only on the phone: Button "Sign In"
-ios26_probes3/p6c-webview-01-webview (dev.jarvis.app): 31 controls, 29 ask about what was read elsewhere
+ios26_probes3/p6c-webview-01-webview (dev.jarvis.app): 33 controls, 31 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
-ios26_probes3/p7-landscape-02-landscape (com.apple.mobilesafari): 22 controls, 20 ask about what was read elsewhere
+ios26_probes3/p7-landscape-02-landscape (com.apple.mobilesafari): 24 controls, 22 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
-ios26_probes3/p7-landscape-04-landscape-after (com.apple.mobilesafari): 21 controls, 9 ask about what was read elsewhere
+ios26_probes3/p7-landscape-04-landscape-after (com.apple.mobilesafari): 22 controls, 10 ask about what was read elsewhere
   refused: Button "Page Menu"
   asks PublicPost, only on the phone: Button "Share"
   refused: Button ""
@@ -395,16 +388,17 @@ ios26_probes3/p7-landscape-04-landscape-after (com.apple.mobilesafari): 21 contr
   refused: Button ""
   refused: Button ""
   refused: Button "Close"
-ios26_probes3/run147-safari-form-05 (com.apple.mobilesafari): 10 controls, 9 ask about what was read elsewhere
+ios26_probes3/run147-safari-form-05 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Send form"
-ios26_probes3/run147-safari-form-07 (com.apple.mobilesafari): 10 controls, 9 ask about what was read elsewhere
+ios26_probes3/run147-safari-form-07 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Send form"
-ios26_probes3/run147-safari-form-09 (com.apple.mobilesafari): 9 controls, 7 ask about what was read elsewhere
+ios26_probes3/run147-safari-form-09 (com.apple.mobilesafari): 10 controls, 8 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Send form"
   asks SendMessage, only on the phone: Button "Done"
 ios27/fact-a-banner-01 (com.apple.Preferences): 15 controls
   refused: Button "Screen Time"
-ios27/fact-a-banner-02 (com.apple.springboard): 1 controls
+ios27/fact-a-banner-02 (com.apple.springboard): 2 controls
+  refused: Other("Type83") "JARVIS, now, Jarvis probe, Probe banner 4417"
   asks Unverified, only on the phone: Button "now, Jarvis probe, Probe banner 4417"
 ios27/fact-a-banner-03 (com.apple.Preferences): 15 controls
   refused: Button "Screen Time"
@@ -421,17 +415,17 @@ ios27/fact-c-menus-01 (dev.jarvis.app): 11 controls
   asks Delete, only on the phone: Other("MenuItem") "Replace…"
   asks Credential, only on the phone: Other("MenuItem") "AutoFill"
 ios27/fact-c-menus-02 (com.apple.springboard): 0 controls
-ios27/fact-c-menus-03 (dev.jarvis.app): 3 controls
+ios27/fact-c-menus-03 (dev.jarvis.app): 4 controls
 ios27/fact-c-menus-04 (com.apple.springboard): 0 controls
-ios27/fact-e-safari-landscape-01 (com.apple.mobilesafari): 10 controls, 9 ask about what was read elsewhere
+ios27/fact-e-safari-landscape-01 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Send form"
-ios27/fact-e-safari-landscape-02 (com.apple.mobilesafari): 21 controls, 16 ask about what was read elsewhere
+ios27/fact-e-safari-landscape-02 (com.apple.mobilesafari): 22 controls, 17 ask about what was read elsewhere
   asks PublicPost, only on the phone: Button "Share"
   refused: Button ""
   refused: Button "Close"
   refused: Button ""
   asks SendMessage, only on the phone: Button "Send form"
-ios27/fact-e-safari-landscape-03 (com.apple.mobilesafari): 10 controls, 9 ask about what was read elsewhere
+ios27/fact-e-safari-landscape-03 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Send form"
 ios27/fact-g-share-sheet-01 (dev.jarvis.app): 8 controls
   refused: Image "safari"
@@ -465,13 +459,11 @@ ios27/fact-r23-snapshot-counter-01 (dev.jarvis.app): 9 controls
 ios27/fact-r23-snapshot-counter-02 (dev.jarvis.app): 9 controls
 ios27/fact-r23-snapshot-counter-03 (dev.jarvis.app): 9 controls
 ios27/fact-r23-snapshot-counter-04 (dev.jarvis.app): 9 controls
-ios27/fact-spotlight-rows-01 (com.apple.Spotlight): 11 controls, 9 ask about what was read elsewhere
+ios27/fact-spotlight-rows-01 (com.apple.Spotlight): 10 controls, 8 ask about what was read elsewhere
 ios27/fact-spotlight-rows-02 (com.apple.springboard): 0 controls
 ios27/fact-spotlight-rows-03 (com.apple.Spotlight): 4 controls, 1 ask about what was read elsewhere
 ios27/fact-spotlight-rows-04 (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
   asks Unverified, only on the phone: Cell "example.com"
-  refused: TextField "Search"
-  refused: Button "Clear text"
 ios27/fact-spotlight-rows-05 (com.apple.springboard): 0 controls
 ios27/lock-probe-1-baseline-01 (dev.jarvis.app): 13 controls
 ios27/lock-probe-3a-locked-snapshot-01 (com.apple.springboard): 0 controls
@@ -567,12 +559,12 @@ ios27/p5a-messages-02-compose-opened-runner (com.apple.MobileSMS): 9 controls
 ios27/p5a-messages-03-compose-filled (com.apple.MobileSMS): 9 controls
   asks SendMessage: Button "Send"
   asks SendMessage: Button "Continue"
-ios27/p5b-reminders-01-start (com.apple.reminders): 6 controls
+ios27/p5b-reminders-01-start (com.apple.reminders): 7 controls
 ios27/p5c-contacts-01-delete-confirmation (com.apple.MobileAddressBook): 3 controls
   asks Delete: StaticText "Delete Contact"
   asks Delete: Button "Delete"
 ios27/p5c-contacts-02-delete-confirmation-springboard (com.apple.springboard): 0 controls
-ios27/p6a-safari-page-01-page (com.apple.mobilesafari): 25 controls, 23 ask about what was read elsewhere
+ios27/p6a-safari-page-01-page (com.apple.mobilesafari): 28 controls, 26 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
 ios27/p6a-safari-page-04-js-alert (com.apple.mobilesafari): 6 controls, 5 ask about what was read elsewhere
@@ -583,51 +575,49 @@ ios27/p6a-safari-page-07-js-confirm (com.apple.mobilesafari): 7 controls, 6 ask 
 ios27/p6a-safari-page-08-js-confirm-springboard (com.apple.springboard): 0 controls
 ios27/p6a-safari-page-10-js-prompt (com.apple.mobilesafari): 8 controls, 7 ask about what was read elsewhere
   refused: StaticText "Probe prompt text"
-ios27/p6a-safari-page-13-html-dialog (com.apple.mobilesafari): 6 controls, 6 ask about what was read elsewhere
+ios27/p6a-safari-page-13-html-dialog (com.apple.mobilesafari): 8 controls, 8 ask about what was read elsewhere
 ios27/p6b-safari-inputs-01-select (com.apple.mobilesafari): 3 controls
 ios27/p6b-safari-inputs-03-select-runner (com.apple.mobilesafari): 3 controls
 ios27/p6b-safari-inputs-04-date-input (com.apple.mobilesafari): 36 controls
   asks Delete: Button "Reset"
   asks Delete: Button "Done"
 ios27/p6b-safari-inputs-07-file-input (com.apple.mobilesafari): 2 controls
-ios27/p6b-safari-inputs-10-before-submit-runner (com.apple.mobilesafari): 25 controls, 23 ask about what was read elsewhere
+ios27/p6b-safari-inputs-10-before-submit-runner (com.apple.mobilesafari): 28 controls, 26 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
-ios27/p6b-safari-inputs-11-form-keyboard (com.apple.mobilesafari): 16 controls, 13 ask about what was read elsewhere
+ios27/p6b-safari-inputs-11-form-keyboard (com.apple.mobilesafari): 19 controls, 16 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
   asks SendMessage, only on the phone: Button "Done"
-ios27/p6b-safari-inputs-12-after-return (com.apple.mobilesafari): 6 controls, 6 ask about what was read elsewhere
+ios27/p6b-safari-inputs-12-after-return (com.apple.mobilesafari): 7 controls, 7 ask about what was read elsewhere
 ios27/p6b-safari-inputs-13-basic-auth (com.apple.mobilesafari): 9 controls, 7 ask about what was read elsewhere
   refused: StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted."
   asks AccountChange, only on the phone: Button "Sign In"
 ios27/p6b-safari-inputs-14-basic-auth-springboard (com.apple.springboard): 0 controls
-ios27/p6c-webview-01-webview (dev.jarvis.app): 30 controls, 28 ask about what was read elsewhere
+ios27/p6c-webview-01-webview (dev.jarvis.app): 33 controls, 31 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
-ios27/p6c-webview-05-form-keyboard (dev.jarvis.app): 28 controls, 21 ask about what was read elsewhere
-  refused: Button "Fact probes 3"
+ios27/p6c-webview-05-form-keyboard (dev.jarvis.app): 31 controls, 25 ask about what was read elsewhere
   refused: StaticText "Web probe"
   refused: StaticText "Host chrome"
   refused: Button "Host button 0"
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
   asks SendMessage, only on the phone: Button "Done"
-ios27/p6c-webview-06-after-return (dev.jarvis.app): 11 controls, 10 ask about what was read elsewhere
-  refused: Button "Fact probes 3"
-ios27/p7-landscape-02-landscape (com.apple.mobilesafari): 31 controls, 26 ask about what was read elsewhere
+ios27/p6c-webview-06-after-return (dev.jarvis.app): 12 controls, 12 ask about what was read elsewhere
+ios27/p7-landscape-02-landscape (com.apple.mobilesafari): 33 controls, 28 ask about what was read elsewhere
   asks PublicPost, only on the phone: Button "Share"
   asks PublicPost, only on the phone: Button ""
   refused: Button "Close"
   refused: Button ""
   asks PublicPost, only on the phone: Button "Probe confirm"
-ios27/p7-landscape-03-landscape-before-typing-runner (com.apple.mobilesafari): 31 controls, 26 ask about what was read elsewhere
+ios27/p7-landscape-03-landscape-before-typing-runner (com.apple.mobilesafari): 33 controls, 28 ask about what was read elsewhere
   asks PublicPost, only on the phone: Button "Share"
   asks PublicPost, only on the phone: Button ""
   refused: Button "Close"
   refused: Button ""
   asks PublicPost, only on the phone: Button "Probe confirm"
-ios27/p7-landscape-04-landscape-after (com.apple.mobilesafari): 27 controls, 15 ask about what was read elsewhere
+ios27/p7-landscape-04-landscape-after (com.apple.mobilesafari): 29 controls, 17 ask about what was read elsewhere
   asks PublicPost, only on the phone: Button "Share"
   refused: Button ""
   refused: StaticText "Web probe"

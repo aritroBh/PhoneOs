@@ -989,6 +989,7 @@ fn case(seed: u64) -> Case {
                 banner: false,
                 grid_cell: false,
                 yields_to: None,
+                page_end: None,
                 symbol: None,
                 in_cell: false,
                 whole: None,
