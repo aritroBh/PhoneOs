@@ -133,6 +133,9 @@ public final class RemoteControllerModel {
         case silent
         /// Nothing answered at the address, or the handshake did not finish in time.
         case unreachable(String)
+        /// iOS keeps Jarvis out of the local network on this device. Only the owner can change
+        /// that, in Settings, so nothing is tried again before they are back from there.
+        case networkRefused
         /// The phone closed the connection before the handshake finished, more than once.
         /// It was removed there, or the phone paused it after failed attempts (which any
         /// host on the network can cause), so this never says "removed": the controller
@@ -155,6 +158,7 @@ public final class RemoteControllerModel {
             case .connectionLost: "The connection to the phone was lost."
             case .silent: "The phone stopped answering."
             case .unreachable(let why): "The phone could not be reached: \(why)"
+            case .networkRefused: LocalNetwork.refusedText
             case .notAccepted:
                 "This phone did not accept this device (removed there, or paused after failed attempts). Trying again in a while; if the phone no longer lists this device, pair again."
             case .refused: "The phone's owner removed this device there. Forget the phone here and pair again."
@@ -324,7 +328,7 @@ public final class RemoteControllerModel {
             case .connecting(let attempt): return attempt > 1
             case .disconnected(let d):
                 switch d.reason {
-                case .byOwner, .refused, .pairingUnusable: return false
+                case .byOwner, .refused, .pairingUnusable, .networkRefused: return false
                 default: return d.attempts > 1 || !d.retrying
                 }
             default: return false
@@ -679,7 +683,7 @@ public final class RemoteControllerModel {
         case .connected: try? ping(after: .other)
         case .disconnected(let d):
             switch d.reason {
-            case .connectionLost, .silent, .unreachable, .gaveUp: reconnect()
+            case .connectionLost, .silent, .unreachable, .networkRefused, .gaveUp: reconnect()
             case .notAccepted, .refused, .pairingUnusable, .byOwner: break
             }
         case .notPaired, .pairing, .connecting: break
@@ -887,8 +891,13 @@ public final class RemoteControllerModel {
             connection = try await dialer.dial(target)
         } catch {
             guard self.generation == generation else { return }
-            let why = (error as? RemoteDialError)?.description ?? String(describing: error)
-            ended(intent: intent, unreachable: why)
+            let reason: DisconnectReason = switch error as? RemoteDialError {
+            case .networkRefused?: .networkRefused
+            case .unreachable(let why)?: .unreachable(why)
+            case .refused?: .unreachable((error as? RemoteDialError)?.description ?? "")
+            case nil: .unreachable(String(describing: error))
+            }
+            ended(intent: intent, unreachable: reason)
             return
         }
         guard self.generation == generation else {
@@ -917,8 +926,8 @@ public final class RemoteControllerModel {
             guard let self, self.generation == generation, let link = self.link else { return }
             self.stopWatchingOver()
             self.link = nil
-            var unreachable: String?
-            if case .handshakeTimedOut = link.closing { unreachable = "it did not finish connecting in time" }
+            var unreachable: DisconnectReason?
+            if case .handshakeTimedOut = link.closing { unreachable = .unreachable("it did not finish connecting in time") }
             self.giveUpOnWhatWasAsked(link)
             self.ended(intent: intent, link: link, unreachable: unreachable)
         }
@@ -934,8 +943,9 @@ public final class RemoteControllerModel {
         link?.connection.close()
     }
 
-    /// The attempt ended (`link`: with its connection).
-    private func ended(intent: Intent, link: Link? = nil, unreachable: String? = nil) {
+    /// The attempt ended (`link`: with its connection; `unreachable`: why the phone was not
+    /// reached).
+    private func ended(intent: Intent, link: Link? = nil, unreachable: DisconnectReason? = nil) {
         let authenticated = link?.authenticated ?? false
         var silent = false
         if case .silent = link?.closing { silent = true }
@@ -952,7 +962,7 @@ public final class RemoteControllerModel {
             if case .notKept(let error) = link?.closing {
                 state.lastError = error.description
             } else {
-                state.lastError = unreachable.map { "The phone could not be reached: \($0)" }
+                state.lastError = unreachable?.text
                     ?? "The phone did not accept the code. Check it on the phone and try again; after 5 wrong codes the phone pauses pairing for a while."
             }
             note(.connection, "Pairing failed")
@@ -999,7 +1009,14 @@ public final class RemoteControllerModel {
             }
             return
         }
-        let reason: DisconnectReason = unreachable.map { .unreachable($0) } ?? (silent ? .silent : .connectionLost)
+        if unreachable == .networkRefused {
+            state.phase = .disconnected(Disconnect(reason: .networkRefused, retrying: false, attempts: attempts))
+            note(.connection, "iOS keeps Jarvis out of the network")
+            resume()
+            changed()
+            return
+        }
+        let reason: DisconnectReason = unreachable ?? (silent ? .silent : .connectionLost)
         attempts += 1
         guard let delay = policy.delayMs(forAttempt: attempts) else {
             state.phase = .disconnected(Disconnect(reason: .gaveUp, retrying: false, attempts: attempts - 1))
@@ -1310,6 +1327,10 @@ public final class RemoteControllerModel {
         try? secrets.write(Self.secretKey, r.encoded())
     }
 
+    /// The phone has said welcome on this connection, and with it what this device may do
+    /// (internal for the tests).
+    var isWelcomed: Bool { link?.welcomed == true }
+
     /// Keeps `message` in the bounded `received` tail (internal for its test).
     func keep(_ message: ServerMessage) {
         let size = String(describing: message).utf8.count
@@ -1329,7 +1350,12 @@ public final class RemoteControllerModel {
     }
 
     private func handle(_ message: ServerMessage) {
-        keep(message)
+        if case .finished(let status, _) = message, link?.welcomed != true {
+            // Only the welcome that follows says whether this device may keep its words.
+            keep(.finished(status: status, summary: ""))
+        } else {
+            keep(message)
+        }
         switch message {
         case .removed:
             // Authenticated: the phone no longer knows this device. The connection closes
