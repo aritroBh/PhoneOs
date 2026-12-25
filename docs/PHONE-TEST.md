@@ -78,6 +78,7 @@ One line each; the spikes in brackets have the steps. None of it blocks the buil
 - **An automation in Shortcuts** that starts a workflow with a task while Jarvis is closed and another app is in front: does it still work after half a minute? (ENT-7; the sound then begins behind another app)
 - **Signing in:** a saved password, a passkey, Face ID, Apple Pay. What does Jarvis say while the sheet is up? (S5; S5 2, 3; L5)
 - **System surfaces:** a real permission question, Control Centre, the share sheet with AirDrop. (S5; S5 4, 5, 8)
+- **A Shortcuts automation at a set time** that runs "Run Jarvis workflow" with the name of a workflow that has a task, Jarvis closed before, "Ask Before Running" off: once while another app is used, once with the phone lying there unlocked, once locked. Does iOS ask whether it may open Jarvis, what happens when nobody answers, and does the workflow go to its end behind the other app? Until this is known the app does not say that this way always works. (audio, rule 2; continued, rule 14; Q18 measures a restart of the silence behind another app, not its first start)
 - **"Hey Jarvis"** from 1 m and 3 m, also locked, with other apps that use the microphone, over a day; false alarms in half an hour of talk. (S4; S8 10, V4, speech)
 - **Away mode face down:** does the runner still read and tap with the display off? (S7; S7 3, 4, 6, 9)
 - **Camera, Maps and a game** in front with the model loaded: is Jarvis still there? (S3; memory "Does the model stay", audio "Memory", runner "Memory", continued J)

@@ -21,6 +21,8 @@ public enum ScriptedVoice {
         + "and write milk, eggs, bread, two kinds of cheese, coffee beans, olive oil, tomatoes, "
         + "basil, rice and the batteries for the kitchen clock, then pin it to the top so I see "
         + "it first thing tomorrow morning"
+    /// `-jarvis-voice-scripted-phrase`: what is said is the phrase of `WorkflowSeeds.spoken`.
+    public static let uiTestPhrase = "Goodnight"
 
     public static func ports(wakeLines: [String], recognizerLines: [String],
                              delay: Duration = .milliseconds(500)) -> VoicePorts {
