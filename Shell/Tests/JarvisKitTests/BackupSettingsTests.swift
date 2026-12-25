@@ -177,7 +177,7 @@ struct BackupSettingsTests {
         var every = try defaultPolicy()
         all.apply(to: &every)
         for trust in try #require(part.appTrust) where trust.bundleIdPrefix.contains(".") {
-            #expect(try backupAppLevels(policy: every, apps: [trust.bundleIdPrefix]).map(\.level) == [trust.level.core], "\(trust)\n\(all.appTrust)")
+            #expect(try backupAppLevels(policy: every, apps: [BackupSettings.id(trust.bundleIdPrefix)]).map(\.level) == [trust.level.core], "\(trust)\n\(all.appTrust)")
         }
     }
 
@@ -290,6 +290,32 @@ struct BackupSettingsTests {
         #expect(looser.map(\.now) == ["Denied"] && looser.allSatisfy(\.loosens), "\(looser)")
         for change in looser { change.apply(to: &phone) }
         #expect(phone.trust(for: "com.apple.Maps") == .guarded && phone.appTrust.count == 1)
+    }
+
+    /// `com.example.shop` is one app's id; `com.example.shop.deals` can be a stranger's.
+    @Test("a level for one app comes back for that app, one for all apps whose ids begin so for all of them, and the line says which")
+    func oneAppOrAFamily() throws {
+        for (typed, travels, covers, other) in [
+            ("com.example.shop", "com.example.shop", "com.example.shop", TrustLevel.guarded),
+            ("com.example.shop.*", "com.example.shop.*", "every app whose id begins with com.example.shop.", .trusted),
+            ("com.example.shop.", "com.example.shop.*", "every app whose id begins with com.example.shop.", .trusted),
+            ("com.example.*", "com.example", "every app whose id begins with com.example.", .trusted),
+        ] {
+            let part = try part { $0.appTrust = [AppTrust(bundleIdPrefix: typed, name: "Shop", level: .trusted)] }
+            #expect(part.appTrust?.map(\.bundleIdPrefix) == [travels])
+            var phone = JarvisSettings(appTrust: [])
+            let changes = part.changes(on: phone)
+            #expect(changes.map(\.title) == ["Shop (\(covers))"] && changes.allSatisfy(\.loosens), "\(changes)")
+            for change in changes { change.apply(to: &phone) }
+            #expect(part.changes(on: phone).isEmpty)
+            var policy = try defaultPolicy()
+            phone.apply(to: &policy)
+            #expect(try backupAppLevels(policy: policy, apps: ["com.example.shop", "com.example.shop.deals"]).map(\.level) == [.trusted, other], "\(typed)")
+        }
+        // The phone's own entry stays what it is, and the line says what that covers.
+        let shop = try part { $0.appTrust = [AppTrust(bundleIdPrefix: "com.example.shop", name: "Shop", level: .trusted)] }
+        let phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.example.shop.*", name: "Shops", level: .denied)])
+        #expect(shop.changes(on: phone).map(\.title) == ["Shops (every app whose id begins with com.example.shop.)"])
     }
 
     @Test("the phone's own level counts, however its id was typed")

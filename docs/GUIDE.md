@@ -41,7 +41,7 @@ Before a step that sends, posts, calls, pays, buys, deletes, or changes a settin
 - No answer within 10 minutes counts as no.
 - It also asks the first time it works in an app.
 
-Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied.
+Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied. For all apps of one maker, add the beginning of their IDs with a star, like `com.example.*`.
 
 ## What it never does
 

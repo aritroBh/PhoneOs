@@ -105,16 +105,17 @@ struct BackupSettings: Codable, Equatable, Sendable {
     static let maxApps = 500
 
     /// The levels for apps, each under its id as the core reads it. The owner can type anything
-    /// for an id, and all of it counts: `com.bank.*` stands for `com.bank`, and what no app's
-    /// id can be still keeps Jarvis out of an app with that name. As in the core, the stricter
-    /// of two levels for one id counts, and one without an id does not.
+    /// for an id, and all of it counts: `com.bank.*` stands for `com.bank`, `com.bank.app.*` for
+    /// all apps whose ids begin so, and what no app's id can be still keeps Jarvis out of an app
+    /// with that name. As in the core, the stricter of two levels for one id counts, and one
+    /// without an id does not.
     static func levels(_ all: [AppTrust]) -> [AppTrust] {
         let counting = AppLevels(all)
         var seen: Set<String> = []
         return all.compactMap { entry in
             guard !id(entry.bundleIdPrefix).isEmpty, seen.insert(entry.key).inserted,
                   var level = counting.entry(for: entry.bundleIdPrefix) else { return nil }
-            level.bundleIdPrefix = id(level.bundleIdPrefix)
+            level.bundleIdPrefix = level.writtenId
             return level
         }
     }
@@ -255,20 +256,20 @@ extension BackupSettings {
 
         let levels = appTrust ?? []
         let own = AppLevels(settings.appTrust)
-        for (trust, counts) in zip(levels, Self.counting(levels.map(\.bundleIdPrefix), under: settings)) {
-            let id = trust.bundleIdPrefix
+        for (trust, counts) in zip(levels, Self.counting(levels.map { Self.id($0.bundleIdPrefix) }, under: settings)) {
+            let id = Self.id(trust.bundleIdPrefix)
             let mine = own.entry(for: id)
             // Only the phone's own level for this very id makes the file's one superfluous: one
             // that says the same for more apps, or by an app's name, may change with this file.
             if mine?.level == trust.level { continue }
-            let name = mine?.name ?? Self.name(of: trust, on: settings)
-            // What the level covers: the id itself and every id that goes on after a dot.
-            let covers = Self.isApp(id) && id.split(separator: ".").count < 3 ? "every app whose id begins with \(id)." : id
+            let entry = AppTrust(bundleIdPrefix: mine?.bundleIdPrefix ?? trust.bundleIdPrefix,
+                                 name: mine?.name ?? Self.name(of: trust, on: settings), level: trust.level)
+            // What the level covers: this app, or every one whose id goes on after a dot.
+            let covers = Self.isApp(id) && !entry.isForOneApp ? "every app whose id begins with \(id)." : id
             let now = mine != nil ? counts.level.title
                 : counts.byRule || counts.level != .guarded ? "Not set (\(counts.level.title))" : "Not set"
-            add("app_trust.\(id)", name == id ? covers : "\(name) (\(covers))",
-                now: now, then: trust.level.title, loosens: trust.level.freedom > counts.level.freedom,
-                .trust(AppTrust(bundleIdPrefix: mine?.bundleIdPrefix ?? id, name: name, level: trust.level)))
+            add("app_trust.\(id)", entry.name == id ? covers : "\(entry.name) (\(covers))",
+                now: now, then: trust.level.title, loosens: trust.level.freedom > counts.level.freedom, .trust(entry))
         }
 
         if let on = liveViewScreenshots {
@@ -340,7 +341,7 @@ extension BackupSettings {
     /// the core refuses every app that is called so. Only where the phone knows the app and the
     /// name is another's, its own name says what is denied.
     static func name(of trust: AppTrust, on settings: JarvisSettings) -> String {
-        let id = trust.bundleIdPrefix
+        let id = Self.id(trust.bundleIdPrefix)
         let name = BackupText.oneLine(trust.name, most: 60)
         let known = KnownApps.name(of: id)
         let taken = KnownApps.isCalled(name, besides: id)
