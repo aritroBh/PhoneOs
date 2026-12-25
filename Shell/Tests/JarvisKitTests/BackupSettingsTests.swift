@@ -319,6 +319,13 @@ struct BackupSettingsTests {
         // The phone's own name for an id it knows, and an id that calls itself like another app.
         #expect(try title("com.apple.mobilenotes", "Calculator") == "Notes (com.apple.mobilenotes)")
         #expect(try title("com.eve.bank", "messages") == "com.eve.bank")
+        // Denied, it does what it says: the core keeps Jarvis out of every app of that name.
+        let denied = try part { $0.appTrust = [AppTrust(bundleIdPrefix: "texts", name: "Messages", level: .denied)] }
+        let change = try #require(denied.changes(on: JarvisSettings()).first)
+        #expect(change.title == "Messages (every app whose id begins with texts.)" && !change.loosens)
+        var phone = JarvisSettings(appTrust: [])
+        change.apply(to: &phone)
+        #expect(phone.appTrust == [AppTrust(bundleIdPrefix: "texts", name: "Messages", level: .denied)])
         #expect(try title("com.eve.bank", "No\u{200B}tes\n") == "com.eve.bank")
         #expect(try title("com.eve.bank", "\u{202E}seton") == "seton (com.eve.bank)")
         #expect(try title("com.eve.bank", String(repeating: "x", count: 400)).count < 90)
