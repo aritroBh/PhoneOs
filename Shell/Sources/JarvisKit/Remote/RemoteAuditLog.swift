@@ -4,6 +4,25 @@ import Synchronization
 
 /// One line of remote control's audit log.
 public struct RemoteAuditRecord: Codable, Sendable, Equatable, Identifiable {
+    /// The part of the log a line belongs to (the core's `AuditShare`).
+    public enum Share: String, Codable, Sendable, CaseIterable {
+        /// Who connected, what was refused, who looked on.
+        case rest
+        /// What a device started.
+        case started
+        /// What a device decided, and what was decided about one: paired, confirmed, its
+        /// permissions, removed.
+        case decided
+
+        init(_ share: AuditShare) {
+            self = switch share {
+            case .rest: .rest
+            case .started: .started
+            case .decided: .decided
+            }
+        }
+    }
+
     public var id: UUID
     public var at: Date
     /// The device, by name when it is known.
@@ -11,19 +30,36 @@ public struct RemoteAuditRecord: Codable, Sendable, Equatable, Identifiable {
     public var text: String
     /// A refusal, a failed handshake or a lockout (shown with the warning treatment).
     public var isWarning: Bool
+    public var share: Share
 
-    public init(id: UUID = UUID(), at: Date, device: String?, text: String, isWarning: Bool) {
+    public init(id: UUID = UUID(), at: Date, device: String?, text: String, isWarning: Bool, share: Share = .rest) {
         self.id = id
         self.at = at
         self.device = device
         self.text = text
         self.isWarning = isWarning
+        self.share = share
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        at = try c.decode(Date.self, forKey: .at)
+        device = try c.decodeIfPresent(String.self, forKey: .device)
+        text = try c.decode(String.self, forKey: .text)
+        isWarning = try c.decode(Bool.self, forKey: .isWarning)
+        // A line from before the log had parts, or of a part this version does not know.
+        share = (try? c.decode(Share.self, forKey: .share)) ?? .rest
     }
 }
 
 /// The audit log: newest first, bounded, in a JSON file when `fileURL` is given. The core
 /// keeps secrets out of audit entries; the shell adds only its own fixed texts and device
 /// names.
+///
+/// Each part of it (`RemoteAuditRecord.Share`) has a third of the room for itself: a device that
+/// connects, asks and is refused as often as it can never pushes out what it started or decided,
+/// or that it was paired. Room that a part does not use is there for the others.
 ///
 /// The file follows the store rules (`StoredFileRead`): while it cannot be read (before the
 /// first unlock, an I/O error) new entries are kept in memory only and the file is not
@@ -74,7 +110,7 @@ public final class RemoteAuditLog: Sendable {
     public func append(_ record: RemoteAuditRecord) {
         state.withLock { s in
             s.records.insert(record, at: 0)
-            if s.records.count > capacity { s.records.removeLast(s.records.count - capacity) }
+            s.records = Self.fitting(s.records, capacity: capacity)
             _ = syncIfUnread(&s)
             if !s.unread { persist(s.records) }
         }
@@ -140,7 +176,23 @@ public final class RemoteAuditLog: Sendable {
             }
             .map(\.2)
             .filter { seen.insert($0.id).inserted }
-        return Array(all.prefix(max(1, capacity)))
+        return fitting(all, capacity: capacity)
+    }
+
+    /// `records` (newest first) without the oldest that are too many. Those of a part that
+    /// holds more than its room go, `rest` first; no part is cut below its room for another.
+    static func fitting(_ records: [RemoteAuditRecord], capacity: Int) -> [RemoteAuditRecord] {
+        let capacity = max(1, capacity)
+        let parts = RemoteAuditRecord.Share.allCases
+        var kept = records
+        while kept.count > capacity {
+            let part = parts.first { part in
+                kept.count { $0.share == part } > capacity / parts.count
+            }
+            guard let oldest = kept.lastIndex(where: { $0.share == part }) else { break }
+            kept.remove(at: oldest)
+        }
+        return kept
     }
 
     /// Writes `records` (called under the lock, only once the file has been read).
@@ -155,6 +207,14 @@ public final class RemoteAuditLog: Sendable {
 
 /// Owner-facing words for the hub's audit events and reasons.
 public enum RemoteAuditText {
+    /// An entry of the hub: its event, and how often the device did the same again in the minute
+    /// after it when it stands for that.
+    public static func describe(_ entry: AuditEntry, phoneTime: (UInt64) -> Date) -> (text: String, warning: Bool) {
+        let (text, warning) = describe(entry.event, phoneTime: phoneTime)
+        guard entry.more > 0 else { return (text, warning) }
+        return ("\(text), \(entry.more) more \(entry.more == 1 ? "time" : "times")", warning)
+    }
+
     /// `phoneTime`: a time of the hub as the phone's clock shows it.
     public static func describe(_ event: AuditEvent, phoneTime: (UInt64) -> Date = { Date(timeIntervalSince1970: Double($0) / 1_000) }) -> (text: String, warning: Bool) {
         switch event {

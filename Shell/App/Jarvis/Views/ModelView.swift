@@ -102,7 +102,7 @@ struct ModelView: View {
         if screen.isTooHot, let refusal = screen.refusal { return refusal }
         switch model.settings.modelBackend {
         case .openAICompatible:
-            return "Runs on a server. The text of your screen leaves this iPhone."
+            return ModelServerText.inUse(model.settings.modelBaseURL)
         case .onDevice:
             return screen.refusal == nil ? onThisPhone : "Jarvis runs no tasks until a model below is installed and in use."
         case .apple:
@@ -174,6 +174,14 @@ struct ModelView: View {
             ForEach(screen.items) { item in
                 ModelCard(item: item, isChosen: model.isChosenModel(item.id), isRecommended: item.id == screen.recommended,
                           mayDownload: screen.problem == nil, message: screen.messages[item.id]) { deleting = item }
+            }
+            if let note = screen.memoryNote {
+                Text(note)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("model.memory")
             }
             Text("Models come from huggingface.co. Its servers see your internet address and which file you download, and nothing about you or your tasks. Every file is checked before it is used.")
                 .font(Theme.meta)
@@ -264,12 +272,19 @@ struct ModelView: View {
             .accessibilityValue(showServer ? "open" : "closed")
             .accessibilityIdentifier("model.server.toggle")
             if showServer {
-                Text("With a server, the text of every screen Jarvis works on leaves this iPhone and goes there. Use only a server that is yours. Any that is compatible with OpenAI's works.")
+                Text(ModelServerText.note)
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("model.server.note")
                 LabeledField(label: "Address of the model", text: $model.settings.modelBaseURL, identifier: "model.server.url")
+                if let warning = ModelServerText.warning(for: model.settings.modelBaseURL) {
+                    Text(warning)
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("model.server.warning")
+                }
                 LabeledField(label: "Name of the model", text: $model.settings.modelName, identifier: "model.server.name")
                 if model.settings.modelBackend == .openAICompatible {
                     InUseChip().padding(.bottom, Theme.gapSmall)

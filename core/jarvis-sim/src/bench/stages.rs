@@ -133,7 +133,8 @@ pub fn session_config(context_tokens: u32, step_by_step: bool) -> SessionConfig 
         model: ModelProfile {
             context_tokens,
             supports_vision: false,
-            supports_grammar: false,
+            // As in the app: what the grammar offers is worked out for every request.
+            supports_grammar: true,
         },
         ..SessionConfig::default()
     }

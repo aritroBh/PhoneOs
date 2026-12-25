@@ -187,6 +187,14 @@ class Answers(unittest.TestCase):
         self.check(7, reader.KEEP, "12, 9 and 8 s", steps={"speed_front": fast, "speed_behind": gone})
         self.check(7, reader.CHANGE, "inferTimeout (180 s) to 370 s", steps={"speed_front": slow, "speed_behind": gone})
 
+    def test_what_the_replies_of_a_model_took_is_printed(self):
+        costs = {"replies_2": 4, "new_tokens_2": 2000, "kept_tokens_2": 2400, "reply_tokens_2": 96, "prompt_ms_2": 8000, "reply_ms_2": 12000,
+                 "waited_ms_2": 2000, "page_reads_2": 12}
+        line = "2 threads: a reply read 500 tokens in 2.0 s and wrote 24 in 3.0 s, rested 0.5 s, waited 3 times for storage."
+        self.check(7, reader.KEEP, "In front, " + line, "Behind another app, " + line, steps={"speed_front": costs, "speed_behind": costs})
+        # A phone without a model has none of these, and a report from before does not have them.
+        self.assertNotIn("a reply read", answers(TEXT)[7][1])
+
     def test_heat_and_the_chip(self):
         self.check(13, reader.KEEP, "100 % of the speed")
         self.check(13, reader.CHANGE, "60 % of the cool speed", "from 30,000 to 20,000",

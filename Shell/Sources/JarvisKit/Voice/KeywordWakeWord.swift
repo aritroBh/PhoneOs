@@ -59,7 +59,8 @@ extension JarvisWake: WakeEngine {
 ///   (`WakeMicrophone.stopWake`). When the core lets one pass (Jarvis is covered, an answer
 ///   still echoes) it goes on listening.
 /// - Where the engine cannot run (it caught an internal error), `fallback` listens instead:
-///   the recogniser as the wake word, as before the engine existed.
+///   the recogniser as the wake word, as before the engine existed. In front only: behind other
+///   apps it would write down for hours what is said in the room, and cost the battery for it.
 public final class KeywordWakeWord: WakeWordDetecting {
     private struct State {
         /// Made for the first arming (`make`).
@@ -75,7 +76,11 @@ public final class KeywordWakeWord: WakeWordDetecting {
         var engineWorks = true
         /// Pieces given to the queue and not heard yet.
         var behind = 0
+        /// Another app is in front.
+        var isBehindAnotherApp = false
     }
+
+    static let onlyInFront = "Behind other apps Jarvis cannot hear \u{201C}Hey Jarvis\u{201D} until you close it and open it again."
 
     /// When the engine is not sure, the recogniser hears from this long before the end of the
     /// phrase on: the core looks for the name in its text. People take half a second to a second
@@ -177,6 +182,16 @@ public final class KeywordWakeWord: WakeWordDetecting {
         }
     }
 
+    public func setBehindAnotherApp(_ yes: Bool) {
+        let id = state.withLock { s in
+            s.isBehindAnotherApp = yes
+            return yes && s.fellBack ? s.armed : nil
+        }
+        guard let id else { return }
+        fail(id, Self.onlyInFront)
+        Task { [fallback] in await fallback?.disarm(id: id) }
+    }
+
     /// On the queue: the engine has forgotten what it heard; false when there is none.
     private func restartEngine() -> Bool {
         if state.withLock({ $0.engine == nil }) {
@@ -238,12 +253,16 @@ public final class KeywordWakeWord: WakeWordDetecting {
             fail(id, "The wake-word engine is not available.")
             return
         }
-        let still = state.withLock { s in
-            guard s.armed == id else { return false }
-            s.fellBack = true
-            return true
+        let (still, isBehind) = state.withLock { s in
+            guard s.armed == id else { return (false, false) }
+            s.fellBack = !s.isBehindAnotherApp
+            return (true, s.isBehindAnotherApp)
         }
         guard still else { return }
+        guard !isBehind else {
+            fail(id, Self.onlyInFront)
+            return
+        }
         await fallback.arm(id: id)
         // Disarmed while it started.
         if !isArmed(id) { await fallback.disarm(id: id) }

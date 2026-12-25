@@ -831,6 +831,7 @@ dependencies = [
  "jarvis-proto",
  "jarvis-safety",
  "jarvis-skills",
+ "jarvis-testkit",
  "serde",
  "serde_json",
  "thiserror",

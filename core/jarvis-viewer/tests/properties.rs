@@ -98,6 +98,7 @@ fn cursor_continuity_and_monotone_progress_over_random_steps() {
                 elements_truncated: false,
                 frame_key: None,
                 focused_input_secure: None,
+                withheld: false,
             })
             .collect();
         // Steps on one screen per round, so the previous rest point is on the same screen.

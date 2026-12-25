@@ -347,6 +347,22 @@ def given_back(r):
     return change(said, fix) if after[-1] - before > 100 else keep(said)
 
 
+def reply_costs(step):
+    """What the model's replies took with each number of threads, one line each: the numbers Jarvis
+    also keeps with the steps of a task. Nothing when no model was measured."""
+    lines = []
+    for threads in (1, 2, 4):
+        names = ("replies", "new_tokens", "reply_tokens", "prompt_ms", "reply_ms", "waited_ms", "page_reads")
+        numbers = [step.number("%s_%d" % (name, threads)) for name in names]
+        if None in numbers or not numbers[0]:
+            continue
+        replies, read, written, prompt, reply, waited, pages = numbers
+        lines.append("%d thread%s: a reply read %.0f tokens in %.1f s and wrote %.0f in %.1f s, rested %.1f s, waited %.0f times for storage."
+                     % (threads, "" if threads == 1 else "s", read / replies, prompt / replies / 1000, written / replies, reply / replies / 1000,
+                        waited / replies / 1000, pages / replies))
+    return lines
+
+
 def step_seconds(step, threads):
     """What one step of a task costs without pauses, by the installed model's speed: about 1,000 new
     tokens are read and 60 written (docs/MODEL-EVAL.md). None when no model was measured."""
@@ -391,6 +407,9 @@ def speed(r):
         said += " One step after another it takes %.0f s with its rests." % rested
         if rested > 60:
             todo.append("DriverConfiguration.inferTimeout (180 s) to %d s, or a smaller model" % max(180, round(rested * 3 / 10) * 10))
+    for place, step in (("In front", front), ("Behind another app", behind)):
+        for line in reply_costs(step):
+            said += " %s, %s" % (place, line)
     return change(said, *todo) if todo else keep(said)
 
 

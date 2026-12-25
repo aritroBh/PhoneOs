@@ -1,0 +1,9 @@
+{
+  "id": "spotlight",
+  "bundle_id": "com.apple.Spotlight",
+  "name": "Spotlight",
+  "look": "ios26",
+  "start": "search",
+  "state": { "query": "", "whole": "" },
+  "screens": { "search": {} }
+}
