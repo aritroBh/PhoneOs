@@ -415,7 +415,7 @@ fn a_text_that_was_cut_off_is_known_by_its_key() {
 /// A name with dots is a bundle id only when each part is a word of one.
 #[test]
 fn a_bundle_id_is_known_by_its_shape() {
-    let bundle = |id: &str| resolve_app(id, &[]) == AppTarget::Bundle(id.into());
+    let bundle = |id: &str| resolve_app(id, &[], &[]) == AppTarget::Bundle(id.into());
     for id in ["com.example.app", "com.my-shop.app_2", "a.b"] {
         assert!(bundle(id), "{id}");
     }
@@ -427,7 +427,7 @@ fn a_bundle_id_is_known_by_its_shape() {
         "com.exa mple",
         "com.caf\u{e9}",
     ] {
-        assert_eq!(resolve_app(name, &[]), AppTarget::Unknown, "{name}");
+        assert_eq!(resolve_app(name, &[], &[]), AppTarget::Unknown, "{name}");
     }
 }
 

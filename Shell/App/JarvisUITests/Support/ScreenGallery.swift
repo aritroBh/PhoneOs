@@ -81,7 +81,7 @@ final class GalleryWalk {
 
     private let test: XCTestCase
     /// The first one is the one the screens are walked to in.
-    private let looks: [GalleryLook]
+    let looks: [GalleryLook]
     private var look: GalleryLook
     private let app = XCUIApplication()
     /// How long an element may take to appear: a demo run with 1.5 s a call needs about 15 s to

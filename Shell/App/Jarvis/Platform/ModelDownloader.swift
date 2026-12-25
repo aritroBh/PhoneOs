@@ -14,26 +14,19 @@ import JarvisKit
 /// iOS carries its downloads out in a process of its own: they go on while Jarvis is suspended
 /// and after iOS ended it. When all are done iOS wakes Jarvis (`JarvisAppDelegate`), which
 /// checks the file. Closing Jarvis in the app switcher ends them; the next launch asks again
-/// for what is missing (`ModelLibrary.start`).
+/// for what is missing (`ModelLibrary.start`). How many pieces run at a time is the library's
+/// to say (`ModelLibrary.piecesAtOnce`).
 enum ModelDownloader {
     /// iOS finds the downloads again by this name: it stays the same for ever.
     static let sessionName = (Bundle.main.bundleIdentifier ?? "jarvis") + ".models"
 
     static func session(files: ModelFiles) -> ModelDownloadSession {
         let configuration = URLSessionConfiguration.background(withIdentifier: sessionName)
-        // The owner waits for it: now, not when iOS finds a good moment.
+        // The owner waits for it: now, not when iOS finds a good moment. (Of what is asked for
+        // while Jarvis is in the background iOS decides that itself, whatever this says.)
         configuration.isDiscretionary = false
         configuration.sessionSendsLaunchEvents = true
-        // Pieces at a time. Chosen, not measured: more than one so that the next piece is on
-        // its way when one ends, few enough to leave room for whatever else the owner does.
-        configuration.httpMaximumConnectionsPerHost = 3
-        // The system's own text here names the iOS version.
-        configuration.httpAdditionalHeaders = ["User-Agent": "Jarvis"]
-        // Nothing about the owner goes along, and nothing stays behind.
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        configuration.urlCredentialStorage = nil
-        configuration.urlCache = nil
+        ModelDownloadSession.keepPrivate(configuration)
         return ModelDownloadSession(files: files, configuration: configuration)
     }
 }
@@ -61,9 +54,9 @@ final class PhoneNetwork: ModelNetworkReading {
     deinit { monitor.cancel() }
 
     private static func kind(of path: NWPath) -> ModelNetwork {
-        guard path.status == .satisfied else { return .offline }
-        // Expensive: mobile data or somebody's hotspot. Constrained: Low Data Mode.
-        return path.isExpensive || path.isConstrained ? .limited : .open
+        ModelNetwork(isSatisfied: path.status == .satisfied, isExpensive: path.isExpensive, isConstrained: path.isConstrained,
+                     usesCellular: path.usesInterfaceType(.cellular),
+                     usesWiFiOrCable: path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
     }
 
     private func changed(_ network: ModelNetwork) {

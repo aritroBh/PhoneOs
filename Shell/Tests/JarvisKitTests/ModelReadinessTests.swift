@@ -57,7 +57,7 @@ struct ModelReadinessTests {
         // (The library reports a download in steps of a thousandth: 999 of the 1,000 bytes.)
         let share = 999.0 / 3_500
         try await eventually("the first piece") { r.readiness() == .downloading(progress: share) }
-        r.library.network.become(.limited)
+        r.library.network.become(.limited(.mobileData))
         try await eventually("no Wi-Fi") { r.readiness() == .waitsForWiFi(progress: share) }
         r.library.network.become(.offline)
         try await eventually("no network") { r.readiness() == .waitsForNetwork(progress: share) }

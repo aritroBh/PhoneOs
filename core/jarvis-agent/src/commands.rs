@@ -24,7 +24,9 @@
 
 use std::collections::VecDeque;
 
-use jarvis_proto::{Action, AppInfo, CompactScreen, Element, Key, Point, Role, RunnerCommand};
+use jarvis_proto::{
+    Action, AppInfo, CatalogApp, CompactScreen, Element, Key, Point, Role, RunnerCommand,
+};
 
 use jarvis_safety::gestures::{denormalize, GestureError, GestureKind, KEYBOARD_SHARE};
 use jarvis_safety::{
@@ -124,9 +126,15 @@ fn text_end(e: &Element, screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) 
 pub(crate) enum AppTarget {
     /// A known or bundle-id-shaped app.
     Bundle(String),
-    /// Neither a known display name nor a bundle id.
+    /// The start of several apps' names: their (bundle id, name), in list order.
+    Ambiguous(Vec<(String, String)>),
+    /// Neither a known name nor a bundle id.
     Unknown,
 }
+
+/// The fewest characters that stand for an app as the start of its name: "Sig" for Signal,
+/// while one or two letters name nothing.
+const MIN_PREFIX_CHARS: usize = 3;
 
 /// Whether `s` looks like a reverse-DNS bundle id (`com.example.app`).
 fn looks_like_bundle_id(s: &str) -> bool {
@@ -139,34 +147,63 @@ fn looks_like_bundle_id(s: &str) -> bool {
         })
 }
 
-/// Resolves `app` (display name or bundle id) through `known_apps`, case-insensitively;
-/// an unknown name that is shaped like a bundle id is accepted as one.
-pub(crate) fn resolve_app(app: &str, known_apps: &[AppInfo]) -> AppTarget {
-    let want = app.trim();
+/// Resolves `app` (name or bundle id) through `known_apps` and then `catalog`, ignoring
+/// case: a bundle id, then a whole display name, then a whole alias, then the start of a
+/// name or alias that only one app has (several are [`AppTarget::Ambiguous`]). An unknown
+/// name that is shaped like a bundle id is accepted as one.
+pub(crate) fn resolve_app(app: &str, known_apps: &[AppInfo], catalog: &[CatalogApp]) -> AppTarget {
+    let want = app.trim().to_lowercase();
     if want.is_empty() {
         return AppTarget::Unknown;
     }
-    if let Some(a) = known_apps
-        .iter()
-        .find(|a| a.bundle_id.eq_ignore_ascii_case(want))
+    let is = |s: &str| s.trim().to_lowercase() == want;
+    let known = || {
+        known_apps
+            .iter()
+            .map(|a| (a.bundle_id.as_str(), a.name.as_str()))
+    };
+    let listed = || {
+        catalog
+            .iter()
+            .map(|a| (a.bundle_id.as_str(), a.name.as_str()))
+    };
+    let exact = known()
+        .chain(listed())
+        .find(|(id, _)| is(id))
+        .or_else(|| known().chain(listed()).find(|(_, name)| is(name)))
+        .map(|(id, _)| id)
         .or_else(|| {
-            known_apps
+            catalog
                 .iter()
-                .find(|a| a.name.trim().eq_ignore_ascii_case(want))
-        })
-        .or_else(|| {
-            known_apps
-                .iter()
-                .find(|a| a.name.trim().to_lowercase() == want.to_lowercase())
-        })
-    {
-        return AppTarget::Bundle(a.bundle_id.clone());
+                .find(|a| a.aliases.iter().any(|x| is(x)))
+                .map(|a| a.bundle_id.as_str())
+        });
+    if let Some(id) = exact {
+        return AppTarget::Bundle(id.to_owned());
     }
-    if looks_like_bundle_id(want) {
-        AppTarget::Bundle(want.to_owned())
-    } else {
-        AppTarget::Unknown
+    if looks_like_bundle_id(app.trim()) {
+        return AppTarget::Bundle(app.trim().to_owned());
     }
+    if want.chars().count() >= MIN_PREFIX_CHARS {
+        let begins = |s: &str| s.trim().to_lowercase().starts_with(&want);
+        let mut found: Vec<(String, String)> = Vec::new();
+        let by_name = known().chain(listed()).filter(|(_, name)| begins(name));
+        let by_alias = catalog
+            .iter()
+            .filter(|a| a.aliases.iter().any(|x| begins(x)))
+            .map(|a| (a.bundle_id.as_str(), a.name.as_str()));
+        for (id, name) in by_name.chain(by_alias) {
+            if !found.iter().any(|(f, _)| f.eq_ignore_ascii_case(id)) {
+                found.push((id.to_owned(), name.to_owned()));
+            }
+        }
+        match found.len() {
+            0 => {}
+            1 => return AppTarget::Bundle(found.remove(0).0),
+            _ => return AppTarget::Ambiguous(found),
+        }
+    }
+    AppTarget::Unknown
 }
 
 /// Longest text of one type command, in characters. A runner answers within 6 to 16 s or the
@@ -754,18 +791,18 @@ mod tests {
     fn resolves_apps() {
         let apps = vec![AppInfo::new("com.apple.Preferences", "Settings")];
         assert_eq!(
-            resolve_app(" settings ", &apps),
+            resolve_app(" settings ", &apps, &[]),
             AppTarget::Bundle("com.apple.Preferences".into())
         );
         assert_eq!(
-            resolve_app("COM.APPLE.PREFERENCES", &apps),
+            resolve_app("COM.APPLE.PREFERENCES", &apps, &[]),
             AppTarget::Bundle("com.apple.Preferences".into())
         );
         assert_eq!(
-            resolve_app("com.example.other", &apps),
+            resolve_app("com.example.other", &apps, &[]),
             AppTarget::Bundle("com.example.other".into())
         );
-        assert_eq!(resolve_app("Mail", &apps), AppTarget::Unknown);
-        assert_eq!(resolve_app("", &apps), AppTarget::Unknown);
+        assert_eq!(resolve_app("Mail", &apps, &[]), AppTarget::Unknown);
+        assert_eq!(resolve_app("", &apps, &[]), AppTarget::Unknown);
     }
 }

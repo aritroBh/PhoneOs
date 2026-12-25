@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 
 /// What the app holds after a few weeks of use, for the pictures of every screen
 /// (`-jarvis-seed-examples`, playground mode only): skills of every kind, workflows with every
@@ -50,6 +51,21 @@ public enum ExampleData {
             StepDraft(kind: .askOwner, text: question),
             StepDraft(kind: .notify, text: String(question.dropFirst("Before Jarvis goes on: ".count))),
         ])
+    }()
+
+    /// The longest question among those the core's tests keep (`thirteenth_questions.txt`): a
+    /// payment to somebody who is named in a field of the form only.
+    public static let longQuestion: ConfirmRequest = {
+        let action = "Tap \"Send money\" in Example"
+        let sends = "Account (shown above); Amount: \"$900.00\"; 'Who are you paying?': \"mallory@evil.example\""
+        let amount = "Amount: $900.00", recipient = "Account: \"Everyday Checking 4521\"", unverified = "Recipient not verified"
+        func row(_ kind: QuestionRowKind, _ text: String) -> QuestionRow { QuestionRow(kind: kind, text: text, display: text) }
+        return ConfirmRequest(
+            category: .payment, summary: "\(action). Sends: \(sends). Amounts on screen: \(amount). To/Account: \(recipient). \(unverified)",
+            app: "com.example.bank", phoneOnly: true,
+            rows: [row(.action, action), row(.sends, sends), row(.amount, amount), row(.recipient, recipient), row(.notVerified, unverified)],
+            stage: .whole, verb: .tap, target: nil
+        )
     }()
 
     /// Past tasks, newest first: every result, a workflow with its session, a task from a

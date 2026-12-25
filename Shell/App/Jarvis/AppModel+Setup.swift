@@ -106,7 +106,7 @@ extension AppModel {
     /// The fixture's, all of them; with `-jarvis-model-needed` the scripted models of the model
     /// screen decide about the model, so that getting one can be tried out.
     private func makePlaygroundChecks() -> [any ReadinessCheck] {
-        let fixture = SetupFixture.checks(launch.setupFixture)
+        let fixture = SetupFixture.checks(launch.setupFixture, column: setupColumn)
         return launch.modelNeeded ? fixture.map { $0.id == .model ? makeModelCheck() : $0 } : fixture
     }
 

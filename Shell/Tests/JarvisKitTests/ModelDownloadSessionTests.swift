@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Synchronization
 import Testing
 @testable import JarvisKit
@@ -18,11 +21,14 @@ struct ModelDownloadSessionTests {
         /// on Linux, where a debug build of Jarvis's own SHA-256 does it.
         static let small = modelBytes(330_000)
 
-        init(_ name: String, answer: @escaping StubHTTPServer.Handler = Setup.withRanges) throws {
+        /// `private`: with what the app sets up for the owner's privacy.
+        init(_ name: String, private: Bool = false, answer: @escaping StubHTTPServer.Handler = Setup.withRanges) throws {
             directory = scratchDirectory(name)
             files = ModelFiles(directory: directory.appendingPathComponent("Models", isDirectory: true))
             server = try StubHTTPServer(handler: answer)
-            session = ModelDownloadSession(files: files, configuration: .ephemeral)
+            let configuration = URLSessionConfiguration.ephemeral
+            if `private` { ModelDownloadSession.keepPrivate(configuration) }
+            session = ModelDownloadSession(files: files, configuration: configuration)
         }
 
         deinit {
@@ -155,7 +161,7 @@ struct ModelDownloadSessionTests {
         defer { for _ in 0..<2 { release.signal() } }
         let pieces = [s.request(0, 0..<1_000_000), s.request(1, 1_000_000..<2_000_000)]
         await s.session.start(pieces)
-        #expect(await s.session.running() == Set(pieces.map(\.id)))
+        #expect(await Set(s.session.running().keys) == Set(pieces.map(\.id)))
         // Asked for again while they run: left alone.
         await s.session.start(pieces)
         try await eventually("both requests") { s.server.requests.count == 2 }
@@ -170,6 +176,21 @@ struct ModelDownloadSessionTests {
         #expect(Set(ends.map(String.init(describing:))) == Set(pieces.map { String(describing: ModelTransferEvent.finished($0.id, status: 206)) }),
                 "a stopped piece was reported")
         #expect(s.server.requests.count == 4 && s.stored(0)?.count == 1_000_000 && s.stored(1)?.count == 1_000_000)
+    }
+
+    /// LLM-6. The screen says that the servers learn nothing about the owner. Before, a request also
+    /// carried the languages of the phone (here "en", from this computer).
+    @Test("a request says who asks and for what, and nothing about the owner")
+    func headers() async throws {
+        let s = try Setup("download-headers", private: true)
+        await s.session.start([s.request(0, 0..<1_000)])
+        _ = try await s.events(untilEnded: 1)
+        let headers = try #require(s.server.requests.first).headers
+        #expect(headers["user-agent"] == "Jarvis" && headers["accept-language"] == "en")
+        #expect(headers["range"] == "bytes=0-999" && headers["accept-encoding"] == "identity")
+        // What every request has beside these.
+        #expect(Set(headers.keys).subtracting(["user-agent", "accept-language", "range", "accept-encoding"])
+            .isSubset(of: ["host", "accept", "connection"]), "\(headers)")
     }
 
     @Test("what is written on a task is read back, and nothing else")

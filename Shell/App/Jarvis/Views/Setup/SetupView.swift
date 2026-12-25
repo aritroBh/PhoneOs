@@ -52,9 +52,35 @@ struct SetupView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 24)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if model.launch.setupFixture == SetupFixture.allColumns { NextStatesButton() }
+        }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.setup.watch() }
+    }
+}
+
+/// UI tests (`-jarvis-setup states-all`): which of the `states-n` are on the page, and the next one.
+private struct NextStatesButton: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var shown = ""
+
+    var body: some View {
+        Button(shown) {
+            model.setupColumn.next()
+            Task { await look() }
+        }
+        .font(Theme.monoSmall)
+        .foregroundStyle(Theme.textSoft)
+        .frame(minHeight: Theme.minTarget)
+        .accessibilityIdentifier("qa.nextStates")
+        .task { await look() }
+    }
+
+    private func look() async {
+        await model.setup.list.look()
+        shown = model.setupColumn.name
     }
 }
 
