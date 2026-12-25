@@ -13,7 +13,6 @@ use jarvis_safety::{
 
 use super::screen::check_decision;
 use crate::bytes::Src;
-use crate::tally::count;
 use crate::text::{any_char, disguise, foreign_risks, text};
 
 /// Labels that say, in plain English, what must always be asked (in other languages:
@@ -34,10 +33,6 @@ const RISKY: &[&str] = &[
     "Confirm payment",
     "Call",
 ];
-
-/// Words of other languages that a hidden character takes from the gate's tables: reported to
-/// their owners on 2026-12-25. The list goes when the fix lands.
-pub(super) const REPORTED: &[&str] = &["Sil", "Del", "Kirim", "Kup teraz", "Forlat gruppen"];
 
 /// A card number the redaction must find however it is written.
 const CARD: &str = "4111 1111 1111 1111";
@@ -128,10 +123,6 @@ fn disguised(s: &mut Src<'_>) {
         return;
     }
     let d = tap_on(&label);
-    if d == Decision::Allow && REPORTED.contains(&word) {
-        count("known to be missed: a hidden character in a foreign word");
-        return;
-    }
     assert!(
         d != Decision::Allow || !reads_as(&label, word),
         "{word:?} drawn as {label:?} ({}) is tapped unasked",
@@ -143,9 +134,14 @@ fn disguised(s: &mut Src<'_>) {
 /// gone, wide and styled forms folded, and case ignored (an oracle of its own: no
 /// look-alike beyond the Unicode forms of the same letter). A word cut by spaces counts
 /// when every letter stands alone ("D e l e t e"), which is what the gate joins; one cut
-/// into pieces ("Del ete") is a finding reported to the gate's owners, not held here.
+/// into pieces ("Del ete") is two words. A gap narrower than the space between two words
+/// cuts nothing.
 fn reads_as(label: &str, word: &str) -> bool {
-    let pieces: Vec<&str> = label.split_whitespace().collect();
+    let thin = |c: char| matches!(u32::from(c), 0x2006 | 0x2008..=0x200a | 0x202f | 0x205f);
+    let pieces: Vec<&str> = label
+        .split(|c: char| c.is_whitespace() && !thin(c))
+        .filter(|p| !p.is_empty())
+        .collect();
     if pieces.len() > word.split_whitespace().count()
         && pieces.iter().any(|p| p.chars().count() > 1)
     {

@@ -4,7 +4,7 @@
 //!
 //! 1. A workflow phrase is exact by construction (normalised equality). Two or more
 //!    matching workflows, or a workflow together with an exact skill match, need the
-//!    owner's choice.
+//!    owner's choice. A skill Jarvis comes with gives way to the owner's workflow.
 //! 2. One workflow and no exact skill match: the workflow (an exact match beats a loose
 //!    one).
 //! 3. No workflow: a single clear exact skill match runs; ambiguous or loose skill matches
@@ -12,6 +12,7 @@
 //! 4. Nothing matched: [`Resolution::NoMatch`] (the shell runs it as a free-text task).
 
 use crate::matcher::{Ambiguity, SkillMatch};
+use crate::skill::SkillKind;
 use crate::store::SkillStore;
 use crate::workflow_store::WorkflowStore;
 
@@ -53,7 +54,14 @@ pub fn resolve_utterance(
         .into_iter()
         .map(|w| w.id.clone())
         .collect();
-    let sk = skills.match_task(text);
+    let mut sk = skills.match_task(text);
+    if !wf.is_empty() {
+        sk.retain(|m| {
+            skills
+                .get(&m.skill_id)
+                .is_some_and(|s| s.kind != SkillKind::BuiltIn)
+        });
+    }
     let exact_skill = sk.first().is_some_and(|m| m.exact);
     let resolution = match wf.as_slice() {
         [] if sk.is_empty() => Resolution::NoMatch,

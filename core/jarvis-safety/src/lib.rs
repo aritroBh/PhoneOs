@@ -41,6 +41,7 @@
 #![deny(missing_docs)]
 
 mod actuation;
+mod address;
 mod app;
 mod approval;
 mod budget;
@@ -69,10 +70,12 @@ mod strength;
 #[cfg(test)]
 extern crate self as jarvis_safety;
 mod text;
+mod unseen;
 mod validate;
 mod words;
 
 pub use actuation::touches_screen;
+pub use address::{address_in, typed_address, web_address};
 pub use app::{
     app_level, check_app, check_app_name, denied_app_names, is_launcher, is_spotlight,
     is_springboard, is_unidentified_app, label_names_denied_app, matching_rule, mode_level,
@@ -144,12 +147,13 @@ pub use flow::{address_like, picker_node, tool_place, PickerKind, SYSTEM_PICKER_
 pub use flow::{
     copy_control, edit_menu_shape, edit_menu_view, few_actionable, flow_checked, grid_cell,
     handoff_control, home_bound, home_menu_row, home_screen_mode, home_view, insert_control,
-    inside_text_input, is_browser, notification_banner, observed_context, observed_places,
-    remote_container, share_sheet_control, spotlight_app_icon, thin_tree, unplaced_target,
-    url_destination, Confinement, EditMenuShape, FlowContext, HomeScreenMode, InputKind,
-    ScreenPlaces, BROWSERS, COVERS_ALL, COVERS_ALL_PREFIX, EDIT_MENU_OS_LABELS, HOME_SCREEN_READ,
-    LOCAL_MENU_ITEMS, MIN_ACTIONABLE, SCREEN_PICTURE, SHARE_SHEET_IDS, SPOTLIGHT, SYSTEM_ALERT,
-    SYSTEM_BROWSER, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX, UNREADABLE_SCREEN_SUFFIX,
+    inside_text_input, is_address_input, is_browser, notification_banner, observed_context,
+    observed_places, remote_container, share_sheet_control, spotlight_app_icon, thin_tree,
+    unplaced_target, url_destination, Confinement, EditMenuShape, FlowContext, HomeScreenMode,
+    InputKind, ScreenPlaces, BROWSERS, COVERS_ALL, COVERS_ALL_PREFIX, EDIT_MENU_OS_LABELS,
+    HOME_SCREEN_READ, LOCAL_MENU_ITEMS, MIN_ACTIONABLE, SCREEN_PICTURE, SHARE_SHEET_IDS, SPOTLIGHT,
+    SYSTEM_ALERT, SYSTEM_BROWSER, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
+    UNREADABLE_SCREEN_SUFFIX,
 };
 pub use gate::{
     changes_incomplete_screen, changes_state, gate, gate_in, gate_on, gate_owned, Gate,
@@ -275,10 +279,10 @@ pub mod reference {
 pub use lang::languages;
 pub use phrases::{
     identifier_symbol_risk, label_risk, max_risk, AppRule, Phrase, RuleTarget, ACTION_PHRASES,
-    APP_PHRASES, APP_RULES, APP_STORE_BUNDLE_ID, COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES,
-    CREDENTIAL_FIELD_PHRASES, HIDDEN_FIELD_PHRASES, NAVIGATION_PHRASES, PRICE_VERB_PHRASES,
-    SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID, SETTINGS_CONTEXT_PHRASES, SF_SYMBOLS,
-    SHARE_SAFE_PHRASES,
+    APP_PHRASES, APP_RULES, APP_STORE_BUNDLE_ID, CALLS_NOBODY_PHRASES, COMPOSE_FIELD_PHRASES,
+    CONTEXT_PHRASES, CREDENTIAL_FIELD_PHRASES, HIDDEN_FIELD_PHRASES, NAVIGATION_PHRASES,
+    PRICE_VERB_PHRASES, SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID, SETTINGS_CONTEXT_PHRASES,
+    SF_SYMBOLS, SHARE_SAFE_PHRASES,
 };
 pub use redact::{
     contains_secret, credential_like_field, redact, redact_element, redact_screen, ACCOUNT_MASK,

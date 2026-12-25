@@ -27,6 +27,12 @@ final class ControllerUITests: QATestCase {
         }
     }
 
+    /// The same upwards.
+    @MainActor
+    private func scrollUp(to element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<6 where !(element.exists && element.isHittable) { app.swipeDown() }
+    }
+
     /// Taps a row that pushes a screen; one more tap if the first was synthesized while the
     /// list was still laying out (as `openRemoteControl` in `WorkflowRemoteUITests`).
     @MainActor
@@ -65,6 +71,80 @@ final class ControllerUITests: QATestCase {
         require(status, "the controller's status line", in: app)
         expectation(for: NSPredicate(format: "label CONTAINS %@", text), evaluatedWith: status)
         waitForExpectations(timeout: timeout)
+    }
+
+    /// Pairing without typing: a touch on the phone in the list, the camera at its code. The
+    /// simulator has no camera, so the playground's two buttons hand the sheet the text that one
+    /// would have read; everything after that is the app's own way.
+    @MainActor
+    func testScanThePairingCodeOfAFoundPhone() {
+        let app = launchPlayground()
+        tab("Control", in: app).tap()
+        push(app.buttons["control.remote"], "the Remote control row", in: app)
+        push(app.buttons["remote.controlAnother"], "Control another phone", in: app)
+
+        // Nothing is typed yet: the phone says what it needs, and can be tapped.
+        let phone = app.buttons["controller.found.0"]
+        require(phone, "the phone on this Wi-Fi", in: app)
+        XCTAssertTrue(phone.isEnabled, "a phone without a code is grey")
+        XCTAssertTrue(phone.label.contains("Needs the code") && phone.label.contains("Scan code"), "row: \(phone.label)")
+        scrollTo(phone, in: app)
+        phone.tap()
+
+        let note = app.staticTexts["controller.scan.note"]
+        require(note, "the scanner's sheet", in: app)
+        XCTAssertTrue(note.label.contains("no camera") && note.label.contains("Type the code"), "note: \(note.label)")
+        // Typing stays possible: the sheet goes, the code field is there.
+        app.buttons["controller.scan.close"].tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 10), "the scanner did not close")
+        let code = app.textFields["controller.code"]
+        require(code, "the code field", in: app)
+
+        // Somebody else's QR code gets a sentence and nothing else: the sheet stays, no pairing.
+        scrollUp(to: phone, in: app)
+        phone.tap()
+        let other = app.buttons["controller.scan.qa.other"]
+        require(other, "another QR code (QA)", in: app)
+        other.tap()
+        let stranger = app.staticTexts["controller.scan.stranger"]
+        require(stranger, "the sentence about another QR code", in: app)
+        XCTAssertFalse(stranger.label.contains("example.org"), "the text of a QR code is shown: \(stranger.label)")
+        XCTAssertTrue(note.exists, "the scanner closed on somebody else's code")
+
+        // This phone's own code: the sheet closes by itself and the two pair.
+        app.buttons["controller.scan.qa.ours"].tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 10), "the scanner stayed up after the code")
+        waitForStatus("Waiting for confirmation", timeout: 30, in: app)
+        require(app.staticTexts["controller.confirmCheck"], "the numbers to compare", timeout: 10, in: app)
+    }
+
+    /// The other way, for a phone that is not listed: the code goes into the field. The white
+    /// button is still grey then and says what for; the phone in the list takes the code as well.
+    @MainActor
+    func testScanThePairingCodeIntoItsField() {
+        let app = launchPlayground()
+        tab("Control", in: app).tap()
+        push(app.buttons["control.remote"], "the Remote control row", in: app)
+        push(app.buttons["remote.controlAnother"], "Control another phone", in: app)
+
+        let scan = app.buttons["controller.scan"]
+        require(scan, "Scan the code", in: app)
+        scrollTo(scan, in: app)
+        scan.tap()
+        let ours = app.buttons["controller.scan.qa.ours"]
+        require(ours, "this phone's code (QA)", in: app)
+        ours.tap()
+        XCTAssertTrue(ours.waitForNonExistence(timeout: 10), "the scanner stayed up after the code")
+
+        let missing = app.staticTexts["controller.pair.note"]
+        require(missing, "what the Pair button waits for", in: app)
+        XCTAssertTrue(missing.label.contains("Tap the phone in the list"), "note: \(missing.label)")
+        XCTAssertFalse(app.buttons["controller.pair"].isEnabled, "nothing says which phone")
+        let phone = app.buttons["controller.found.0"]
+        XCTAssertTrue(phone.label.contains("Pairs with the code below"), "row: \(phone.label)")
+        scrollUp(to: phone, in: app)
+        phone.tap()
+        waitForStatus("Waiting for confirmation", timeout: 30, in: app)
     }
 
     @MainActor

@@ -319,6 +319,32 @@ struct LocalModelMemoryTests {
         #expect(h.runtime.loadedID == nil)
     }
 
+    enum Farewell: CaseIterable { case rest, anotherChoice, deletion }
+
+    /// The owner stops a task from the Live Activity while its model still loads. iOS suspends Jarvis
+    /// a moment later, and would find the model in its memory.
+    @Test("a model whose task was stopped while it loaded goes as soon as it is there", arguments: Farewell.allCases)
+    func goesWhileLoading(_ farewell: Farewell) async throws {
+        let h = try RuntimeHarness("goes-loading")
+        defer { h.cleanUp() }
+        let latch = DispatchSemaphore(value: 0)
+        defer { latch.signal() }
+        h.engine.state.withLock { $0.duringOpen = { latch.wait() } }
+        let loading = Task { try await h.runtime.lend(h.model) }
+        try await waitUntil { h.engine.opens == 1 }
+        loading.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await loading.value }
+        switch farewell {
+        case .rest: h.runtime.rest()
+        case .anotherChoice: h.runtime.chosen("other")
+        case .deletion: Task { await h.runtime.letGo("small") }
+        }
+        try await waitUntil { h.runtime.waitingJobs == 1 }
+        latch.signal()
+        try await waitUntil { h.engine.state.withLock { $0.mostAlive == 1 && $0.alive == 0 } }
+        #expect(h.runtime.loadedID == nil)
+    }
+
     @Test("another choice gives the old model back: at once, or when its task has ended")
     func anotherChoice() async throws {
         let h = try RuntimeHarness("another-choice")

@@ -557,16 +557,21 @@ struct ReviewViewerStopped {
         let store = ViewerFrameStore()
         let key = ViewerFrameKey(taskId: "t", observation: 1)
         store.put(viewerPixels, for: key)
-        store.isShown = true
-        #expect(!store.runEnded() && store.count == 1)
-        store.isShown = false
-        #expect(store.runEnded() && store.count == 0 && store.isEnabled)
+        // A task's page and a workflow's: the one that goes may report after the one that comes.
+        let (page, next) = (UUID(), UUID())
+        store.show(true, by: page)
+        #expect(store.isShown && !store.runEnded() && store.count == 1)
+        store.show(true, by: next)
+        store.show(false, by: page)
+        #expect(store.isShown && !store.runEnded() && store.count == 1, "the pictures of a run that is being watched went")
+        store.show(false, by: next)
+        #expect(!store.isShown && store.runEnded() && store.count == 0 && store.isEnabled)
 
         for shown in [false, true] {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("jarvis-review-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: dir) }
             let frames = ViewerFrameStore()
-            frames.isShown = shown
+            frames.show(shown, by: UUID())
             let coordinator = JarvisCoordinator(paths: JarvisPaths(directory: dir), selection: .demo, demoDelay: .zero, viewerFrames: frames)
             var settings = JarvisSettings()
             settings.liveViewScreenshots = true

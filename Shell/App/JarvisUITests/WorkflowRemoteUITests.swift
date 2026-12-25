@@ -175,6 +175,11 @@ final class WorkflowRemoteUITests: QATestCase {
                       "step 2: \(app.descendants(matching: .any)["workflow.run.step.1"].firstMatch.label)")
         XCTAssertTrue(app.staticTexts["workflow.run.note.0"].exists || app.descendants(matching: .any)["workflow.run.note.0"].exists,
                       "the notification text is not shown")
+        // The task's Live view stays as a replay of it, as on a task's own page.
+        let live = app.descendants(matching: .any)["workflow.run.live"].firstMatch
+        require(live, "the Live view of the workflow's task", in: app)
+        XCTAssertFalse((live.value as? String ?? "").isEmpty, "the Live view shows no caption")
+        XCTAssertTrue(app.buttons["workflow.run.live.back"].exists, "the replay has no controls")
         app.buttons["workflow.run.done"].tap()
         let last = app.descendants(matching: .any)["workflow.detail.lastOutcome"].firstMatch
         require(last, "the recorded last outcome on the workflow's page", in: app)

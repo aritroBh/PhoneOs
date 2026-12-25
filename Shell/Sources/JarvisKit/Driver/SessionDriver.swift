@@ -336,6 +336,7 @@ public actor SessionDriver {
                 ? next
                 : afterSuspension(ofMs: decidedAt.totalMs &- before.totalMs, during: effect, answered: next)
         }
+        jarvisRests()
         await endUnlockWait()
         await endOwnerWait()
         let (memory, learned) = await persistMemory()
@@ -733,6 +734,7 @@ public actor SessionDriver {
     /// Waits until the next look. What ends the wait is the core's to see: it asks for a look
     /// on every tick, and for the next wait while there is still something for the owner to do.
     private func awaitOwner(need: OwnerNeed, reason: String, waitedMs: UInt64) async -> Event {
+        if !waitingForOwner { jarvisRests() }
         waitingForOwner = true
         emit(.awaitingOwner(need: need, reason: reason, waitedMs: waitedMs))
         if !ownerWasTold, waitedMs >= configuration.ownerNoticeAfter.wholeMilliseconds {
@@ -746,6 +748,13 @@ public actor SessionDriver {
             if isOurCancellation(error) { return stop(.cancelled) }
         }
         return .tick
+    }
+
+    /// Tells the runner that Jarvis's silence means nothing from here on (`PhoneRunner`). Nobody
+    /// waits for its answer.
+    private func jarvisRests() {
+        let runner = deps.runner
+        Task { await runner.jarvisRests() }
     }
 
     private func endOwnerWait() async {

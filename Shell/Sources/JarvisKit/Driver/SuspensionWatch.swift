@@ -26,6 +26,8 @@ public final class SuspensionWatch: Sendable {
         var reading = Reading()
     }
 
+    /// A gap longer than this counts.
+    public static let threshold: Duration = .seconds(10)
     /// How often `check()` is called while it matters.
     public let beat: Duration
     private let thresholdMs: UInt64
@@ -42,7 +44,7 @@ public final class SuspensionWatch: Sendable {
     /// meets the same checks (the core's age limit for a plan, the runner's look at the app in
     /// front).
     public init(clock: any MonotonicClock = SystemMonotonicClock(), beat: Duration = .seconds(1),
-                threshold: Duration = .seconds(10)) {
+                threshold: Duration = SuspensionWatch.threshold) {
         self.clock = clock
         self.beat = beat
         self.thresholdMs = threshold.wholeMilliseconds

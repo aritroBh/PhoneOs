@@ -123,8 +123,12 @@ impl Session {
         }
     }
 
-    /// Looks for a routine learned for this request.
+    /// Looks for a routine learned for this request; not for one that points back at the request
+    /// before it, whose words meant something else the last time.
     pub(super) fn start_routine(&mut self) {
+        if self.before.is_some() {
+            return;
+        }
         let request = Self::request(&self.task, &self.config);
         if let Some((flow, values)) = self.memory.flows.find_for(&request) {
             self.replayed_flow = Some(flow.id.clone());
@@ -269,11 +273,11 @@ impl Session {
     /// device) teaches nothing: no learned flow (what it did would be replayed for the
     /// owner's own later task with the same words) and no result counted on a flow it
     /// replayed (failures retire the owner's flow, successes keep one alive and refresh its
-    /// last use, which decides eviction).
+    /// last use, which decides eviction). Nor does one that points back at the request before it.
     pub(super) fn learn_from_run(&mut self, status: OutcomeStatus, summary: &str) {
         let empty = Recorder::new(String::new());
         let mut recorder = std::mem::replace(&mut self.recorder, empty);
-        if !self.task.origin.is_owner_words() {
+        if !self.task.origin.is_owner_words() || self.before.is_some() {
             return;
         }
         let flows = &mut self.memory.flows;

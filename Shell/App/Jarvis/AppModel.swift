@@ -78,9 +78,9 @@ struct LaunchOptions {
     var realConnections: Bool
     /// The screen gallery's states (playground mode only).
     var gallery: GalleryStates
-    /// The first run comes up as on a new phone. Always in a normal start; a start with
-    /// `-jarvis-playground` or `-jarvis-reset` goes past it (those are for the tests of the other
-    /// screens) unless `-jarvis-first-run` is given too.
+    /// The first run comes up as on a new phone, and Jarvis's own skills are there. Always in a
+    /// normal start; a start with `-jarvis-playground` or `-jarvis-reset` goes past both (those
+    /// are for the tests of the other screens) unless `-jarvis-first-run` is given too.
     var firstRun: Bool
     /// `-jarvis-setup <name>` (with `-jarvis-playground`): what the setup finds
     /// (`SetupFixture`). Without it nothing is missing.
@@ -648,8 +648,9 @@ final class AppModel: ObservableObject {
         var seeds: [WorkflowDraft] = []
         if launch.seedScheduledWorkflow { seeds.append(WorkflowSeeds.scheduled) }
         if launch.playground, launch.voiceScriptedPhrase { seeds.append(WorkflowSeeds.spoken) }
-        self.stores = Loaded { [seeds] in
+        self.stores = Loaded { [seeds, asOnANewPhone = launch.firstRun] in
             let skills = SkillLibrary(fileURL: paths.skills)
+            if asOnANewPhone { skills.addBuiltInIfNew() }
             let workflows = WorkflowLibrary(fileURL: paths.workflows, skills: skills)
             for seed in seeds { _ = try? workflows.save(seed) }
             return Stores(skills: skills, workflows: workflows, audit: RemoteAuditLog(fileURL: paths.remoteAudit))
@@ -1051,10 +1052,14 @@ final class AppModel: ObservableObject {
 
     /// The run view starts over: `run`, and an empty Live view, here and for the devices that
     /// may watch. Nothing of the run before stays with remote control.
-    private func resetRun(to run: LiveRun = LiveRun(), framesEnabled: Bool = false) {
-        self.run.reset(to: run, viewer: coordinator.makeLiveView(settings: settings, framesEnabled: framesEnabled))
+    /// `workflowRun`: the workflow run the task is a step of.
+    private func resetRun(to run: LiveRun = LiveRun(), of workflowRun: String? = nil, framesEnabled: Bool = false) {
+        self.run.reset(to: run, of: workflowRun, viewer: coordinator.makeLiveView(settings: settings, framesEnabled: framesEnabled))
         remote.resetLiveView(to: self.run.viewer)
     }
+
+    /// Whether the workflow's page shows the task the Live view is about (`RunScreen.belongs`).
+    func showsTask(of workflow: WorkflowRunner.Progress) -> Bool { run.belongs(to: workflow) }
 
     /// One event of the run, for the run view and its Live view (one FFI call; while remote
     /// control is on the same call streams it to paired devices that may watch the screen
@@ -1170,7 +1175,7 @@ final class AppModel: ObservableObject {
             resetRun(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
                                  heardByVoice: session.origin.isVoice, requestedBy: session.origin.remoteDeviceName,
                                  model: settings.modelFile),
-                     framesEnabled: settings.liveViewScreenshots)
+                     of: session.origin.workflow?.runId, framesEnabled: settings.liveViewScreenshots)
         case .session(_, let runEvent):
             // A lock abandoned the pending question or confirmation: the broker withdrew that
             // prompt by its id when the driver gave up the wait (never a newer one).
@@ -1706,6 +1711,14 @@ final class AppModel: ObservableObject {
         let failure = await controllerPair(code: offer.code, address: .inProcess, name: name)
         mirrorRemote()
         return failure
+    }
+
+    /// QA (playground only): what a camera would read off this phone's pairing sheet.
+    func pairingPayloadForQA() -> String {
+        guard launch.playground else { return "" }
+        if !settings.remoteControlEnabled { setRemoteEnabled(true) }
+        defer { mirrorRemote() }
+        return (try? remote.openPairing())?.qrPayload.reveal() ?? ""
     }
 
     func controllerStart(_ text: String) -> String? { controllerAction { try controller.startTask(text) } }

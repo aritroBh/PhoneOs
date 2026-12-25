@@ -19,6 +19,8 @@ Type it on **Ask**, or tap the microphone, speak, check the words, tap **Start**
 
 It works better when you name the app and the person, put exact words in quotation marks, and ask for one thing. For several things in a row make a workflow.
 
+For ten minutes after a task you can go on from it in a few words: "No, the other Anna", "And tell Ben too", "Do it again for Friday".
+
 Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. The line under the first switch says whether Jarvis hears you now, and why not; "Try it" beside it shows how clearly it hears "Hey Jarvis", and starts nothing. Others can say it too, and nobody can tell from a voice whose it is: a task started that way asks before it types anything, before every Shortcut, and also where you have switched a question off.
 
 ## While it works
@@ -26,6 +28,8 @@ Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a b
 Jarvis opens the apps and taps in them like you. **Leave the screen alone meanwhile.** Open Jarvis to see what it sees, where it taps and every step. The lock screen and the Dynamic Island show that a task runs, never what it is about.
 
 After a question, and after what you said aloud, Jarvis comes back to the front with the result. After "Play my playlist" the other app stays, and a notification says that Jarvis is done.
+
+A call can stop Jarvis in the middle of a task. Some seconds after the call it comes back to the front and goes on *(phone test)*.
 
 **To stop it:** Stop in Jarvis, or on the lock screen. If nothing else works, hold both volume buttons: that ends the runner.
 
@@ -56,8 +60,8 @@ iOS lets no app work on a locked iPhone. A task waits up to 30 minutes for you t
 ## Skills, learned tasks, workflows
 
 - **Learned tasks.** When a task went well, Jarvis remembers the steps and is faster next time. It still asks at the same points.
-- **Skills** are tasks with a name and a phrase, for example "text {person} {message}". Make one with +, or save a finished task as a skill in Activity.
-- **Workflows** do several tasks in a row and start by hand, with a phrase, at a time or from Shortcuts. **Times only work while Jarvis is open.** One that passed without a run stands in Activity, and the workflow's card has Run now. With "Say what came out" on a Notify step the notification has the answer of the task before it ("Weather: 12 degrees, rain"), as long as iOS hides previews on the locked iPhone. For one that always works, make an automation in the Shortcuts app that runs "Run Jarvis workflow". Before a workflow that starts by itself (or a task from another device) takes the iPhone out of your hand, a notification says so, 10 seconds ahead, with a button Stop.
+- **Skills** are tasks with a name and a phrase, for example "text {person} {message}". Make one with +, or save a finished task as a skill in Activity. A few come with Jarvis, for example "set a timer"; switch off or delete what you do not want.
+- **Workflows** do several tasks in a row and start by hand, with a phrase, at a time or from Shortcuts. Two examples to start from are on the empty page. **Times only work while Jarvis is open.** One that passed without a run stands in Activity, and the workflow's card has Run now. With "Say what came out" on a Notify step the notification has the answer of the task before it ("Weather: 12 degrees, rain"), as long as iOS hides previews on the locked iPhone. For one that always works, make an automation in the Shortcuts app that runs "Run Jarvis workflow". Before a workflow that starts by itself (or a task from another device) takes the iPhone out of your hand, a notification says so, 10 seconds ahead, with a button Stop.
 
 ## Without the screen
 
@@ -65,7 +69,7 @@ Control > **Connections**: Calendar, Reminders, Contacts, alarms, and Shortcuts 
 
 ## From another device
 
-Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. Jarvis tells you of every device that was let in; one you do not know, remove there. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. A device that may start tasks also sees the names of your skills and workflows. What each device did is under **What devices did**. While Jarvis waits for you (Face ID, a password, a purchase) a device learns only that it waits, and it is shown nothing of an app you set to Denied. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
+Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Tap **Pair a device**: it shows a code, good for 5 minutes. On the other iPhone, in Jarvis: Control > Remote control > **Control another phone**, tap this iPhone in the list and scan the code, or type it. (iOS's own Camera app cannot use it.) Then compare the six digits on both. Jarvis tells you of every device that was let in; one you do not know, remove there. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. A device that may start tasks also sees the names of your skills and workflows. What each device did is under **What devices did**. While Jarvis waits for you (Face ID, a password, a purchase) a device learns only that it waits, and it is shown nothing of an app you set to Denied. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
 
 ## What is kept
 
