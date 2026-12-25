@@ -98,6 +98,7 @@ pub(crate) fn screen(s: &ViewerScreen) -> ViewerScreen {
         elements_truncated: s.elements_truncated,
         frame_key: None,
         focused_input_secure: s.focused_input_secure,
+        withheld: s.withheld,
     }
 }
 

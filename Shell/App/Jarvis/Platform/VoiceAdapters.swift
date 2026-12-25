@@ -2,7 +2,6 @@ import AudioToolbox
 import AVFoundation
 import Foundation
 import Speech
-import UIKit
 import JarvisCore
 import JarvisKit
 
@@ -22,14 +21,31 @@ import JarvisKit
 enum VoiceAdapters {
     /// The ports over the real microphone and synthesiser, and the shared audio session.
     static func ports(audio: AudioSessionCoordinator) -> VoicePorts {
-        let microphone = Microphone()
+        let microphone = makeMicrophone()
         return VoicePorts(
             recognizer: OnDeviceSpeechRecognizer(microphone: microphone),
             synthesizer: SystemSpeechSynthesizer(),
             wakeWord: KeywordWakeWord(engine: try? JarvisWake(), microphone: microphone,
                                       fallback: RecogniserWakeWord(microphone: microphone)),
-            audio: CoordinatedVoiceAudio(coordinator: audio, beforeGivingUp: { microphone.sessionEnds() })
+            audio: CoordinatedVoiceAudio(coordinator: audio),
+            microphone: microphone
         )
+    }
+
+    /// The one microphone. It lives as long as Jarvis, and so do the two observers.
+    private static func makeMicrophone() -> Microphone {
+        let microphone = Microphone(hardware: PhoneMicrophone(), authorize: { await VoiceAdapters.authorize() }, converter: {
+            let sound = WakeSound()
+            return { sound.convert($0.buffer) }
+        })
+        let center = NotificationCenter.default
+        _ = center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { [weak microphone] _ in
+            microphone?.hardwareChanged()
+        }
+        _ = center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak microphone] _ in
+            microphone?.servicesWereReset()
+        }
+        return microphone
     }
 
     /// The recogniser for the wake phrases and the stop words (English).
@@ -59,8 +75,17 @@ enum MicrophoneError: LocalizedError {
 
 /// One buffer of the microphone's sound. The system makes a new one for every callback and
 /// hands it over; from then on it is only read.
-struct MicrophoneSound: @unchecked Sendable {
+struct MicrophoneSound: SoundPiece, @unchecked Sendable {
     let buffer: AVAudioPCMBuffer
+
+    var seconds: Double { Double(buffer.frameLength) / buffer.format.sampleRate }
+
+    var isDead: Bool {
+        guard let samples = buffer.floatChannelData else { return false }
+        return (0..<Int(buffer.format.channelCount)).allSatisfy { channel in
+            UnsafeBufferPointer(start: samples[channel], count: Int(buffer.frameLength)).allSatisfy { $0 == 0 }
+        }
+    }
 
     /// The sound without its first `seconds`; whole when it cannot be cut (the hardware's format
     /// is one row of 32-bit numbers a channel, never anything else so far).
@@ -78,282 +103,45 @@ struct MicrophoneSound: @unchecked Sendable {
     }
 }
 
-/// The one microphone tap, for the wake-word engine and the recogniser. They never listen at
-/// once (the core never asks for both); whoever started last owns it. `MicrophoneRoute` says
-/// who is given the sound, and keeps what was said between the wake phrase and the
-/// recogniser's start.
-///
-/// The hardware runs while somebody listens. With another app in front it also runs between
-/// two listeners, until the audio session is given up (`sessionEnds`): iOS lets an app go on
-/// recording there, but not begin.
-///
-/// M3, no deadlock with the audio thread: `removeTap` and `engine.stop()` wait for a tap
-/// callback in flight to return, so the callback must never wait for a lock that a thread
-/// calling them holds. It takes none: it puts the buffer on `sound`, a serial queue, and
-/// returns. `engineLock` serializes the engine calls themselves.
-///
-/// M2, no silent dead microphone: when the engine's configuration changes (a route or format
-/// change, another app taking the input) the engine stops and the tap feeds nothing. The wake
-/// word goes on with the new input at once; a recognition ends with a failure, which the core
-/// retries (its request has one format). The same when a check every second finds the engine
-/// not running.
-final class Microphone: WakeMicrophone, @unchecked Sendable {
-    private enum Listener: Equatable {
-        case wake(UInt64)
-        case recognition(ObjectIdentifier)
-    }
+/// The one microphone, for the wake-word engine and the recogniser.
+typealias Microphone = MicrophoneKeeper<PhoneMicrophone>
 
-    private let route = MicrophoneRoute<MicrophoneSound>(cut: { $0.without(first: $1) })
-    /// Every buffer goes through here, one at a time and in order.
-    private let sound = DispatchQueue(label: "dev.jarvis.microphone.sound", qos: .userInitiated)
-    /// Puts the hardware right after it stopped by itself.
-    private let repair = DispatchQueue(label: "dev.jarvis.microphone.repair", qos: .userInitiated)
-    /// Serializes the engine calls and guards the three below. Never taken by the tap callback.
-    private let engineLock = NSLock()
+/// The phone's microphone: an audio engine with a tap on its input. It decides nothing. The keeper
+/// says when it runs, and calls it from one thread at a time.
+final class PhoneMicrophone: MicrophoneHardware, @unchecked Sendable {
     /// Made for the first listener, not with Jarvis's launch: Ask is drawn without the phone's
     /// audio.
     private var made: AVAudioEngine?
-    /// The tap is installed.
-    private var tapped = false
-    /// While the hardware runs: checks every second that it still does (M2).
-    private var watchdog: DispatchSourceTimer?
-    /// Guards the three below. Held for a few instructions only.
-    private let lock = NSLock()
-    private var listener: Listener?
-    /// Called (once) when the hardware stops under the listener.
-    private var onFailure: (@Sendable (String) -> Void)?
-    private var inBackground = false
-    private var observers: [NSObjectProtocol] = []
 
-    init() {
-        let center = NotificationCenter.default
-        observers = [
-            center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { [weak self] _ in
-                self?.hardwareStopped("The audio input changed.")
-            },
-            center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
-                self?.renewEngine()
-            },
-            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
-                self?.setInBackground(true)
-            },
-            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
-                self?.setInBackground(false)
-            },
-        ]
-    }
-
-    deinit {
-        for observer in observers { NotificationCenter.default.removeObserver(observer) }
-    }
-
-    // MARK: - The recogniser
-
-    /// Feeds `request` from the microphone, first with what was said right after a wake phrase
-    /// that was just heard; `onFailure` is called (once, from any thread) if the hardware
-    /// stops while it is being fed.
-    func start(feeding request: SFSpeechAudioBufferRecognitionRequest,
-               onFailure: @escaping @Sendable (String) -> Void) throws {
-        // Fed on the sound queue, and before that once from here, under the route's lock.
-        nonisolated(unsafe) let fed = request
-        try listen(.recognition(ObjectIdentifier(request)), onFailure) {
-            route.startRecogniser { fed.append($0.buffer) }
-        }
-    }
-
-    /// Stops feeding `request` if it is the one being fed.
-    func stop(_ request: SFSpeechAudioBufferRecognitionRequest) {
-        end(.recognition(ObjectIdentifier(request))) {
-            route.stop()
-            return false
-        }
-    }
-
-    // MARK: - The wake word
-
-    func authorize() async -> Bool { await VoiceAdapters.authorize() }
-
-    func startWake(id: UInt64, sound: @escaping @Sendable (Data) -> Void,
-                   failed: @escaping @Sendable (String) -> Void) throws {
-        let converter = WakeSound()
-        try listen(.wake(id), { [weak self] reason in
-            self?.stopWake(id: id, hearFrom: nil)
-            failed(reason)
-        }, { [route] in
-            route.startEngine(id: id) { piece in
-                if let data = converter.convert(piece.buffer) { sound(data) }
-            }
-        })
-    }
-
-    func stopWake(id: UInt64, hearFrom: Double?) {
-        end(.wake(id)) { route.stopEngine(id: id, hearFrom: hearFrom) }
-    }
-
-    // MARK: - The hardware
-
-    /// The audio session is about to be given up: nobody listening, the hardware stops.
-    func sessionEnds() {
-        engineLock.lock()
-        defer { engineLock.unlock() }
-        guard lock.withLock({ listener == nil }) else { return }
-        route.stop()
-        takeDown()
-    }
-
-    /// `who` listens from now on, through `begin`.
-    private func listen(_ who: Listener, _ onFailure: @escaping @Sendable (String) -> Void,
-                        _ begin: () -> Void) throws {
-        engineLock.lock()
-        defer { engineLock.unlock() }
-        lock.withLock {
-            listener = who
-            self.onFailure = onFailure
-        }
-        begin()
-        do {
-            try run()
-        } catch {
-            lock.withLock {
-                listener = nil
-                self.onFailure = nil
-            }
-            route.stop()
-            takeDown()
-            throw error
-        }
-    }
-
-    /// `who` stops listening, through `finish`, which returns whether the sound is wanted all
-    /// the same (a wake phrase was heard and the recogniser is about to start). Nothing
-    /// happens when somebody else listens by now.
-    private func end(_ who: Listener, _ finish: () -> Bool) {
-        engineLock.lock()
-        defer { engineLock.unlock() }
-        let mine: Bool = lock.withLock {
-            guard listener == who else { return false }
-            listener = nil
-            onFailure = nil
-            return true
-        }
-        guard mine else { return }
-        if !finish() { rest() }
-    }
-
-    /// The engine; with `engineLock` held.
-    private func engine() -> AVAudioEngine {
-        if let made { return made }
-        let engine = AVAudioEngine()
+    func listen(_ receive: @escaping @Sendable (MicrophoneSound) -> Void) throws {
+        let engine = made ?? AVAudioEngine()
         made = engine
-        return engine
-    }
-
-    /// The hardware runs and the tap is in. With `engineLock` held.
-    private func run() throws {
-        let engine = engine()
-        if tapped && engine.isRunning { return }
         let input = engine.inputNode
         // With no usable input (a simulator host without a microphone, a route that just
         // went away) the format has no rate or channels, and installing a tap with it
         // raises an Objective-C exception that ends the app. Fail instead.
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw MicrophoneError.noInput
-        }
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw MicrophoneError.noInput }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak self] buffer, _ in
-            self?.heard(MicrophoneSound(buffer: buffer))
+        input.installTap(onBus: 0, bufferSize: 1_024, format: format) { buffer, _ in
+            receive(MicrophoneSound(buffer: buffer))
         }
-        tapped = true
-        if !engine.isRunning {
-            engine.prepare()
-            try engine.start()
-        }
-        if watchdog == nil {
-            let timer = DispatchSource.makeTimerSource(queue: repair)
-            timer.schedule(deadline: .now() + 1, repeating: 1)
-            timer.setEventHandler { [weak self] in self?.checkRunning() }
-            timer.resume()
-            watchdog = timer
-        }
+        guard !engine.isRunning else { return }
+        engine.prepare()
+        try engine.start()
     }
 
-    /// Nobody listens: the hardware stops, unless another app is in front (see above). With
-    /// `engineLock` held.
-    private func rest() {
-        if !lock.withLock({ inBackground }) { takeDown() }
-    }
+    /// (Taking the tap off waits for a callback in flight; what it calls waits for nothing.)
+    func rest() { made?.inputNode.removeTap(onBus: 0) }
 
-    /// With `engineLock` held; waits for a tap callback in flight (see M3 above).
-    private func takeDown() {
-        watchdog?.cancel()
-        watchdog = nil
-        made?.inputNode.removeTap(onBus: 0)
-        tapped = false
+    func stop() {
+        rest()
         made?.stop()
     }
 
-    /// The system's audio service restarted: an engine made before never runs again. Who
-    /// listened is told by the audio session (an interruption that is over at once).
-    private func renewEngine() {
-        engineLock.lock()
-        defer { engineLock.unlock() }
-        watchdog?.cancel()
-        watchdog = nil
-        tapped = false
-        made = nil
-    }
+    var isRunning: Bool { made?.isRunning == true }
 
-    /// The tap's callback. It waits for nothing (M3).
-    private func heard(_ piece: MicrophoneSound) {
-        sound.async { [weak self] in self?.deliver(piece) }
-    }
-
-    private func deliver(_ piece: MicrophoneSound) {
-        let waited = route.isWanted
-        route.deliver(piece, seconds: Double(piece.buffer.frameLength) / piece.buffer.format.sampleRate)
-        // A wake phrase was heard and the recogniser never came.
-        if waited && !route.isWanted { restIfNobodyListens() }
-    }
-
-    private func restIfNobodyListens() {
-        engineLock.lock()
-        defer { engineLock.unlock() }
-        if lock.withLock({ listener == nil }) && !route.isWanted { rest() }
-    }
-
-    private func setInBackground(_ yes: Bool) {
-        lock.withLock { inBackground = yes }
-        // Back in front: the hardware does not run for nobody.
-        if !yes { repair.async { [weak self] in self?.restIfNobodyListens() } }
-    }
-
-    /// The hardware stopped by itself.
-    private func hardwareStopped(_ reason: String) {
-        repair.async { [weak self] in
-            guard let self else { return }
-            let goesOn: Bool = self.engineLock.withLock {
-                switch self.lock.withLock({ self.listener }) {
-                case .wake: (try? self.run()) != nil
-                case .recognition: self.made?.isRunning == true
-                case nil: true
-                }
-            }
-            if goesOn { return }
-            let failure: (@Sendable (String) -> Void)? = self.lock.withLock {
-                let failure = self.onFailure
-                self.onFailure = nil
-                return failure
-            }
-            failure?(reason)
-        }
-    }
-
-    /// Somebody listens but the engine is not running.
-    private func checkRunning() {
-        let stopped = lock.withLock { listener != nil } && !engineLock.withLock { made?.isRunning == true }
-        if stopped { hardwareStopped("The microphone stopped.") }
-    }
+    func renew() { made = nil }
 }
 
 /// The hardware's sound as the wake-word engine hears it: 16 kHz, one channel, 16-bit. Used by
@@ -450,14 +238,16 @@ final class Recognition: @unchecked Sendable {
         self.recognizer = recognizer
         self.task = task
         var failure: (any Error)?
+        // Fed on the microphone's sound queue, and before that once from here.
+        nonisolated(unsafe) let fed = request
         do {
-            // M2: the engine stopping under this recognition (a configuration change, or
-            // found not running) ends it with a failure the core retries.
-            try microphone.start(feeding: request) { [weak self] reason in
+            // M2: the microphone stopping under this recognition (another input, or found not
+            // running) ends it with a failure the core retries.
+            try microphone.startRecogniser(ObjectIdentifier(request), { fed.append($0.buffer) }, failed: { [weak self] reason in
                 guard let self else { return }
                 if self.end() { report(.failed(reason)) }
                 self.cancelTask()
-            }
+            })
         } catch {
             failure = error
         }
@@ -467,7 +257,7 @@ final class Recognition: @unchecked Sendable {
             cancelTask()
         } else if isEnded {
             // Cancelled right after the tap went in: take it down again.
-            microphone.stop(request)
+            microphone.stopRecogniser(ObjectIdentifier(request))
             cancelTask()
         }
     }
@@ -475,14 +265,14 @@ final class Recognition: @unchecked Sendable {
     /// Ends the audio; the final result follows.
     func finish() {
         request.endAudio()
-        microphone.stop(request)
+        microphone.stopRecogniser(ObjectIdentifier(request))
     }
 
     /// Cancels: nothing more is reported.
     func cancel() {
         _ = end()
         cancelTask()
-        microphone.stop(request)
+        microphone.stopRecogniser(ObjectIdentifier(request))
     }
 
     /// Cancels the task and releases it and the recogniser (nothing more is wanted of them).
@@ -515,7 +305,7 @@ final class Recognition: @unchecked Sendable {
         defer { lock.unlock() }
         if ended { return false }
         ended = true
-        microphone.stop(request)
+        microphone.stopRecogniser(ObjectIdentifier(request))
         return true
     }
 }

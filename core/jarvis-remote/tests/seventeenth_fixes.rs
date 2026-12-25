@@ -166,7 +166,10 @@ fn per_permission_matrix() {
             }
             _ => {
                 // The owner granted the detail: every progress, with step, app and action;
-                // the screen text redacted; none for the wait or Jarvis's own app.
+                // the screen text redacted; none for the wait or Jarvis's own app. A screen no
+                // device may see is not named either (SEC-14): before, the app and the action
+                // came with it, which for a denied app or a sheet of the system's says all
+                // there is to say.
                 assert_eq!(progresses.len(), 6, "{progresses:?}");
                 for (k, m) in progresses.iter().enumerate() {
                     let ServerMessage::Progress {
@@ -180,8 +183,13 @@ fn per_permission_matrix() {
                         unreachable!()
                     };
                     assert_eq!(*step, k as u32 + 1);
-                    assert_eq!(app.as_deref(), Some("com.example.bank"));
-                    assert_eq!(last_action.as_deref(), Some("open_app"));
+                    let hidden = k == 5;
+                    assert_eq!(app.is_none(), hidden, "{k}: {app:?}");
+                    assert_eq!(last_action.is_none(), hidden, "{k}: {last_action:?}");
+                    if !hidden {
+                        assert_eq!(app.as_deref(), Some("com.example.bank"));
+                        assert_eq!(last_action.as_deref(), Some("open_app"));
+                    }
                     match k {
                         3 | 5 => assert!(screen_text.is_none(), "{k}: {screen_text:?}"),
                         _ => {
