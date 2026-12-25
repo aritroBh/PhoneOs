@@ -6,7 +6,6 @@ import JarvisKit
 /// stays as a replay of it.
 struct RunView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var sightMode: SightMode = .screen
 
     private var live: LiveRun { model.live }
 
@@ -28,17 +27,7 @@ struct RunView: View {
                         ResultCard(result: result, canChangeWords: live.canChangeWords)
                     }
                     // A task that never got to a step has nothing to look at or to play again.
-                    if live.result == nil || !live.steps.isEmpty {
-                        SightSwitch(mode: $sightMode)
-                        switch sightMode {
-                        case .screen:
-                            LiveScreenView(viewer: model.viewer, timeline: model.viewerTimeline, frames: model.viewerFrames,
-                                           holdStill: model.prompt != nil, isOver: live.result != nil)
-                        case .elements:
-                            SightCard(live: live)
-                        }
-                        StepTimeline(steps: live.shownSteps(captions: model.viewerTimeline.steps.map(\.caption)))
-                    }
+                    if live.result == nil || !live.steps.isEmpty { TaskSight() }
                 }
                 .padding(.bottom, Theme.edgeFade)
             }
@@ -143,6 +132,31 @@ struct RunView: View {
     }
 }
 
+/// What a task sees and what it did: the Live view (after the task its replay) or the list of what
+/// is on the screen, then the steps. On a task's page and on a workflow's, for the step that is a
+/// task.
+struct TaskSight: View {
+    @EnvironmentObject private var model: AppModel
+    /// Prefix of the accessibility identifiers: both pages can be in the tree at once.
+    var prefix = "run"
+    @State private var mode: SightMode = .screen
+
+    var body: some View {
+        let live = model.live
+        VStack(spacing: Theme.gutter) {
+            SightSwitch(mode: $mode, prefix: prefix)
+            switch mode {
+            case .screen:
+                LiveScreenView(viewer: model.viewer, timeline: model.viewerTimeline, frames: model.viewerFrames,
+                               holdStill: model.prompt != nil, isOver: live.result != nil, identifierPrefix: "\(prefix).live")
+            case .elements:
+                SightCard(live: live)
+            }
+            StepTimeline(steps: live.shownSteps(captions: model.viewerTimeline.steps.map(\.caption)))
+        }
+    }
+}
+
 /// What the sight area shows: the Live view or the list of what is on the screen.
 enum SightMode: String, CaseIterable, Identifiable {
     case screen
@@ -168,6 +182,7 @@ enum SightMode: String, CaseIterable, Identifiable {
 /// "Screen / List": a two-way switch, white when selected (like "How careful").
 private struct SightSwitch: View {
     @Binding var mode: SightMode
+    var prefix: String
 
     var body: some View {
         AdaptiveStack(spacing: 2) {
@@ -192,7 +207,7 @@ private struct SightSwitch: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("run.view.\(option.rawValue)")
+                .accessibilityIdentifier("\(prefix).view.\(option.rawValue)")
             }
         }
         .padding(3)

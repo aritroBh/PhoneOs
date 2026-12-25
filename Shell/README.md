@@ -405,7 +405,9 @@ is the shell's thin adapter: it maps each `RunEvent` (the same stream `LiveRun` 
 `CoreViewerUpdate` and feeds it (one FFI call per update), republishes the light timeline only
 when the core says something changed, caches a few wireframes by screen id (bounded, dropped when
 the timeline no longer refers to them), and passes on the per-frame `scene(query:)` and the replay
-controls; FFI errors leave it usable (the view draws nothing rather than crash). The SwiftUI view
+controls; FFI errors leave it usable (the view draws nothing rather than crash). There is one for
+the task that runs or ran last (`RunScreen`); its own page shows it, or that of the workflow it is a
+step of (`RunScreen.belongs`). The SwiftUI view
 (`App/Jarvis/Views/LiveScreenView.swift`) draws the scene's view-point values only. The backdrop is a
 wireframe of the typed tree, or, with "Show real screen in Live view" on
 (`DriverConfiguration.viewerScreenshots`, off by default), screenshots kept in a
@@ -531,7 +533,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   pictures, see *Approval preview*). Workflows: list (trigger, steps, on/off, next run,
   load-issue banner, schedule note), detail as a node chain, editor (trigger kinds, ordered
   steps with add/remove/reorder, on-failure, the core's messages inline, skill warnings), Run
-  now with the workflow run view (step states, the session inside, Stop, outcome). Ask runs a
+  now with the workflow run view (step states, the task inside with its Live view, list and steps
+  (`TaskSight`, as on a task's own page; after the task its replay), Stop, outcome). Ask runs a
   workflow by its phrase (`resolveUtterance`); the chooser offers workflows too. Remote
   control: master switch, status, Pair a device (code, QR from `CIQRCodeGenerator`, countdown,
   Cancel; the code is read from the model each second and gone when the offer ends), devices
