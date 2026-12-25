@@ -55,7 +55,7 @@ public enum ReadinessGroup: Int, Sendable, CaseIterable, Identifiable {
     public var title: SetupText {
         switch self {
         case .task: "Needed for every task"
-        case .better: "Makes tasks better"
+        case .better: "Good to have"
         case .onlyWhenUsed: "Only when you use it"
         }
     }

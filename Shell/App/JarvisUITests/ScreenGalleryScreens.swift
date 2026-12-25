@@ -210,7 +210,8 @@ enum GalleryScreens {
         .start("setup-runner", with: setup("states-1"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
         .then("setup-room", pages: true, .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.room"), .wait("setup.guide.title")),
         .then("setup-model", .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.model"), .wait("model.title")),
-        .then("setup-away", pages: true, .tap("setup.page.done"), .gone("model.title"), .tap("setup.fix.away"), .wait("setup.away.title")),
+        .then("setup-calls", .tap("setup.page.done"), .gone("model.title"), .tap("setup.fix.calls"), .wait("setup.guide.title")),
+        .then("setup-away", pages: true, .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.away"), .wait("setup.away.title")),
         .start("setup-runner-again", with: setup("states-3"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
     ]
 
