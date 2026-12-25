@@ -175,6 +175,14 @@ struct ModelView: View {
                 ModelCard(item: item, isChosen: model.isChosenModel(item.id), isRecommended: item.id == screen.recommended,
                           mayDownload: screen.problem == nil, message: screen.messages[item.id]) { deleting = item }
             }
+            if let note = screen.memoryNote {
+                Text(note)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("model.memory")
+            }
             Text("Models come from huggingface.co. Its servers see your internet address and which file you download, and nothing about you or your tasks. Every file is checked before it is used.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)

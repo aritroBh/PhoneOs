@@ -1081,7 +1081,8 @@ final class AppModel: ObservableObject {
             lastTask = session.text
             lastSkill = session.skill
             resetRun(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
-                                 heardByVoice: session.origin.isVoice, requestedBy: session.origin.remoteDeviceName),
+                                 heardByVoice: session.origin.isVoice, requestedBy: session.origin.remoteDeviceName,
+                                 model: settings.modelFile),
                      framesEnabled: settings.liveViewScreenshots)
         case .session(_, let runEvent):
             // A lock abandoned the pending question or confirmation: the broker withdrew that

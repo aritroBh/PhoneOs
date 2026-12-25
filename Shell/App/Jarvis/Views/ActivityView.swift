@@ -345,6 +345,7 @@ private struct RunLogSection: View {
 
     private static let kept = "The steps of the last \(RunLogStore.capacity) tasks stay on this phone. "
         + "What was typed or answered is not kept, only how long it was."
+    private static let costs = " Under a step: how long the model took for it, and what it read and wrote in tokens, its pieces of words."
     private static let notKept = "The steps of this task are not there: Jarvis keeps those of the last \(RunLogStore.capacity) tasks, "
         + "on the phone that did them."
 
@@ -362,7 +363,7 @@ private struct RunLogSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .card()
             }
-            Text(lines.isEmpty ? Self.notKept : Self.kept)
+            Text(lines.isEmpty ? Self.notKept : Self.kept + (lines.contains { $0.cost != nil } ? Self.costs : ""))
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.horizontal, 4)

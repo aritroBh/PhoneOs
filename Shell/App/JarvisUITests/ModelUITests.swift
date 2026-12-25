@@ -129,6 +129,9 @@ final class ModelUITests: QATestCase {
         require(why, "why it cannot run", in: app)
         XCTAssertTrue(why.label.contains("It needs 700 MB of memory, and iOS leaves Jarvis 650 MB for a model."), why.label)
         XCTAssertFalse(app.buttons["model.download.\(first)"].exists, "a model that cannot run is offered")
+        let note = element("model.memory", in: app)
+        require(note, "how much memory this installation gets", in: app)
+        XCTAssertTrue(note.label.contains("at most 1.0 GB of memory as it is installed now"), note.label)
     }
 
     /// Without a model a task is refused before anything happens, with one sentence and the
