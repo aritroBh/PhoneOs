@@ -104,10 +104,9 @@ public struct AskDesk {
     /// The start that voice asks for (`VoiceService.StartTask`), confirmed with a touch or only
     /// heard. A workflow's phrase starts the workflow and a skill's phrase the skill, with
     /// everything it holds Jarvis to: what they do is what the owner has written down. Anybody in
-    /// the room may have said a phrase that was only heard. So it starts nothing that asks less
-    /// than the owner would be asked anew (`TaskOrigin.isOwnersRequest`), and words for which the
-    /// owner would have to choose, or to fill in a value, run as plain words: nobody is there to
-    /// touch a sheet.
+    /// the room may have said a phrase that was only heard, so nothing the owner allowed in advance
+    /// counts in what it starts (`TaskOrigin.isOwnersRequest`). Words for which the owner would
+    /// have to choose, or to fill in a value, run as plain words: nobody is there to touch a sheet.
     public func startSpoken(_ text: String, origin: TaskOrigin, request: UInt64) -> TaskCenter.Refusal? {
         var skill: SkillContext?
         switch try? workflows.resolve(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
