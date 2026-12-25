@@ -199,10 +199,12 @@ use crate::typing::{
 
 mod offers;
 mod routine;
+mod told_once;
 
 use offers::DeadEnds;
 use routine::Fit;
 pub use signin::{FILL_WAIT_MS, TYPING_REST_MS};
+use told_once::ToldOnce;
 
 /// How a task ends that met nothing but a notification nobody swiped away.
 pub const BANNER_IN_THE_WAY: &str =
@@ -612,6 +614,8 @@ pub struct Session {
     tries: BTreeMap<(u64, String), Tries>,
     /// What came to nothing on the screen in front, and is not offered there again.
     dead_ends: DeadEnds,
+    /// What the model was told in place of a step it chose, and will not be told again.
+    told_once: ToldOnce,
     /// What the model did on each screen it has left since (by [`screen_hash`]), told when it
     /// is back on one ([`prompt::back_note`]).
     left: BTreeMap<u64, Vec<String>>,
@@ -988,6 +992,7 @@ impl Session {
             app_denials: 0,
             tries: BTreeMap::new(),
             dead_ends: DeadEnds::default(),
+            told_once: ToldOnce::default(),
             left: BTreeMap::new(),
             read: BTreeMap::new(),
             echo_told: false,
@@ -4810,6 +4815,11 @@ impl Session {
         match prepared {
             Ok(Prepared::Execute(pending)) => self.execute(now, pending),
             Ok(Prepared::Confirm(pending, request)) => {
+                if source == Source::Model {
+                    if let Some(told) = self.undoes_own_work(action) {
+                        return self.tell_once(now, action, &told);
+                    }
+                }
                 self.ask_confirm(now, pending, request, None, None)
             }
             Ok(Prepared::FirstUse {
@@ -7350,6 +7360,7 @@ impl Session {
         self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
         self.history.mark_own_change(own_change);
         self.history.mark_unsent(unsent);
+        self.note_set_switch(&pending);
         if pending.unseen && !(is_return && changed) {
             let what = clean(&pending.described, 120);
             self.evidence.unchecked(&what, self.current.screen.clone());

@@ -227,6 +227,8 @@ pub struct Phone {
     answer_ended: Option<u64>,
     /// When the last line ended.
     line_ended: Option<u64>,
+    /// When the owner's last trial of the wake word ended (while it goes on: now).
+    tried: Option<u64>,
     inbox: VecDeque<VoiceEvent>,
     next_id: u64,
     wake: Option<Ear>,
@@ -273,6 +275,7 @@ impl Phone {
             exchange: None,
             answer_ended: None,
             line_ended: None,
+            tried: None,
             inbox: VecDeque::new(),
             next_id: 1,
             wake: None,
@@ -340,6 +343,11 @@ impl Phone {
         self.send(VoiceEvent::TranscriptDiscarded);
     }
 
+    /// "Try it" in Control, or Done.
+    pub fn tries(&mut self, on: bool) {
+        self.send(VoiceEvent::TryWakeWord { on });
+    }
+
     pub fn scene(&mut self, scene: AppScene) {
         self.scene = scene;
         self.send(VoiceEvent::SceneChanged { scene });
@@ -402,8 +410,8 @@ impl Phone {
         self.send(VoiceEvent::SettingsChanged(settings));
     }
 
-    /// Words said now may start nothing later: Jarvis is shut or speaks, or a task runs (and
-    /// no request was being listened for when it began).
+    /// Words said now may start nothing later: Jarvis is shut or speaks, the owner tries the wake
+    /// word, or a task runs (and no request was being listened for when it began).
     pub fn requests_are_barred(&self) -> bool {
         let phase = self.phase();
         let task = self.task.is_some() && phase != VoicePhase::Listening;
@@ -411,7 +419,10 @@ impl Phone {
             || self
                 .line_ended
                 .is_some_and(|at| self.now - at < SPEAKING_TAIL_MS);
-        self.is_shut() || task || speaks || phase == VoicePhase::Starting
+        let tries = self
+            .tried
+            .is_some_and(|at| self.now - at < SPEAKING_TAIL_MS);
+        self.is_shut() || task || speaks || tries || phase == VoicePhase::Starting
     }
 
     /// Jarvis is locked, covered or away, a call is on, or an answer is read or still echoes.
@@ -482,6 +493,17 @@ impl Phone {
 
     pub fn count(&self, wanted: &VoiceEffect) -> usize {
         self.log.iter().filter(|(_, e)| e == wanted).count()
+    }
+
+    /// How the wake phrase was heard while the owner tried it: clearly or not, in order.
+    pub fn heard_in_trials(&self) -> Vec<bool> {
+        self.log
+            .iter()
+            .filter_map(|(_, e)| match e {
+                VoiceEffect::WakeWordHeard { sure } => Some(*sure),
+                _ => None,
+            })
+            .collect()
     }
 
     /// How often voice asked for the task to be stopped.
@@ -563,6 +585,9 @@ impl Phone {
                 && (phase == VoicePhase::Idle || self.row.as_ref().is_some_and(|r| r.waits))
             {
                 self.row = None;
+            }
+            if self.session.status().trying {
+                self.tried = Some(self.now);
             }
             if let Some(watch) = self.watch {
                 watch(self, &event, before);
@@ -683,6 +708,7 @@ impl Phone {
             }
             VoiceEffect::ListeningFailed { reason } => self.problem = Some(reason.clone()),
             VoiceEffect::ListeningWorks => self.problem = None,
+            VoiceEffect::WakeWordHeard { .. } => {}
         }
     }
 

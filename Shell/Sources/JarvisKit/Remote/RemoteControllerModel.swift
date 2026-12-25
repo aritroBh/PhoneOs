@@ -67,6 +67,10 @@ public enum RemoteControllerError: Error, Sendable, Equatable, CustomStringConve
 ///   as asked, then as confirmed or as not confirmed; a task the phone refused or did not
 ///   confirm comes back to the owner (`State.returnedTask`). Neither is sent again by itself:
 ///   the phone may have done it already, and the task could run twice.
+/// - **What the phone offers to run** (its skills and workflows, `State.catalog`) comes with the
+///   permission to start tasks. A skill that asks for values has a form (`State.form`), which
+///   stays until the phone has begun it: when it does not, the values are still there, with
+///   the reason.
 /// - **How its own task ended** reaches this device also when it was away: the phone tells it
 ///   on the next connection, before the welcome, and again until it knows that it was heard.
 ///   Shown once.
@@ -252,6 +256,22 @@ public final class RemoteControllerModel {
         public var why: String
     }
 
+    /// The skills and workflows the phone offers this device to run.
+    public struct Catalog: Sendable, Equatable {
+        public var skills: [CatalogEntry]
+        public var workflows: [CatalogEntry]
+        public var isEmpty: Bool { skills.isEmpty && workflows.isEmpty }
+    }
+
+    /// The values a skill of the phone asks for, while the owner fills them in. It is open until
+    /// the phone has begun the skill, so what was typed is still there when that fails.
+    public struct SkillForm: Sendable, Equatable, Identifiable {
+        public var skill: CatalogEntry
+        /// Why the skill has not started.
+        public var problem: String?
+        public var id: String { skill.id }
+    }
+
     /// Everything the controller screen shows, as one value.
     public struct State: Sendable, Equatable {
         public var phase: Phase = .notPaired
@@ -278,6 +298,11 @@ public final class RemoteControllerModel {
         /// A task typed here that the phone refused or did not confirm, until the owner has it
         /// back (`takeReturnedTask()`).
         public var returnedTask: ReturnedTask?
+        /// What the phone offers to run, as it last said (`nil` until then, and for a device that
+        /// may not start tasks).
+        public var catalog: Catalog?
+        /// Open while the owner fills in what a skill of the phone asks for.
+        public var form: SkillForm?
 
         /// The state before anything happened (not paired). Public: the app keeps a copy
         /// (`AppModel.controllerState`) and starts from this one.
@@ -412,9 +437,13 @@ public final class RemoteControllerModel {
             isPaired ? [phoneName, statusTitle].compactMap { $0 }.joined(separator: " \u{00B7} ") : nil
         }
 
-        /// Leaves out what "See what Jarvis sees" and "Approve for you" show, where this device
-        /// does not (any more) have them. (The picture is not in the state: `apply` drops it.)
+        /// Leaves out what a permission shows, where this device does not (any more) have it.
+        /// (The picture is not in the state: `apply` drops it.)
         mutating func keepOnlyWhatIsAllowed(_ allowed: RemotePermissions) {
+            if !allowed.startTasks {
+                catalog = nil
+                form = nil
+            }
             question = question.flatMap { q in
                 var q = q
                 if !allowed.approve { q.canApprove = false }
@@ -480,9 +509,33 @@ public final class RemoteControllerModel {
 
     private enum Intent { case pair, connect }
 
+    /// What this device asks the phone to begin.
+    private enum Start: Sendable {
+        case task(String)
+        case skill(String, [String: String])
+        case workflow(String)
+
+        var message: ClientMessage {
+            switch self {
+            case .task(let text): .startTask(text: text)
+            case .skill(let id, let values): .runSkill(id: id, args: values)
+            case .workflow(let id): .runWorkflow(id: id)
+            }
+        }
+
+        /// Without the name: names go with the permission to start, and the lines stay.
+        var line: String {
+            switch self {
+            case .task: "Asked the phone to start a task"
+            case .skill: "Asked the phone to run a skill"
+            case .workflow: "Asked the phone to run a workflow"
+            }
+        }
+    }
+
     /// What this device asked the phone for, until the phone has read it.
     private enum Asked: Sendable {
-        case task(String)
+        case start(Start)
         case stop
         case answer(requestId: UInt64, approved: Bool)
         /// Anything whose refusal would change nothing here.
@@ -520,10 +573,25 @@ public final class RemoteControllerModel {
         var heard = 0
         /// Pings of the heartbeat since the last sign of life.
         var unanswered = 0
-        /// The text of a task the phone has read and not said to have started.
-        var taken: String?
+        /// What the phone has read and not said to have started.
+        var taken: Start?
 
         var isWaitingForAnswer: Bool { pings.contains { $0 != nil } }
+
+        /// The start this device still waits for, whether the phone has said that it read it or
+        /// not. It is waited for no longer.
+        mutating func takeStart() -> Start? {
+            if let taken {
+                self.taken = nil
+                return taken
+            }
+            for i in pings.indices {
+                guard case .start(let start)? = pings[i] else { continue }
+                pings[i] = nil
+                return start
+            }
+            return nil
+        }
     }
 
     private var link: Link?
@@ -606,7 +674,7 @@ public final class RemoteControllerModel {
         // owner's disconnect, only Reconnect tries again. A screen that appears again
         // allows the slow retries again.
         slowRetries = 0
-        if state.phase == .notPaired { connectNow() }
+        if state.phase == .notPaired { connectNow() } else { askForCatalog() }
     }
 
     /// The name this device gives the phone when it pairs (the owner may type another on
@@ -693,7 +761,7 @@ public final class RemoteControllerModel {
     /// this device (`notAcceptedRetryDelayMs`) or removed it.
     public func cameToFront() {
         switch state.phase {
-        case .connected: try? ping(after: .other)
+        case .connected: if !askForCatalog() { try? ping(after: .other) }
         case .disconnected(let d):
             switch d.reason {
             case .connectionLost, .silent, .unreachable, .networkRefused, .gaveUp: reconnect()
@@ -744,13 +812,7 @@ public final class RemoteControllerModel {
     /// text comes back (`State.returnedTask`).
     public func startTask(_ text: String) throws {
         let task = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard state.isConnected else { throw RemoteControllerError.notConnected }
-        guard state.permissions?.startTasks == true else {
-            throw RemoteControllerError.notAllowed("The phone does not allow this device to start tasks.")
-        }
-        guard !state.isBusy, !state.isSendingTask else {
-            throw RemoteControllerError.notAllowed("A task is already running on the phone.")
-        }
+        try mayStart()
         // The phone's own rule, applied before anything leaves the composer.
         switch try? remoteTaskProblem(text: task) {
         case .empty?: throw RemoteControllerError.notAllowed("Say what to do.")
@@ -758,12 +820,76 @@ public final class RemoteControllerModel {
             throw RemoteControllerError.notAllowed("That is too long to send: \(characters) characters, and the phone takes at most \(limit).")
         case nil: break
         }
-        try ask(.startTask(text: task), .task(task))
+        try start(.task(task))
+    }
+
+    /// Runs a skill the phone offers (`State.catalog`). When it asks for values, its form opens
+    /// first (`State.form`) and nothing is sent before `runForm`.
+    public func runSkill(_ id: String) throws {
+        try mayStart()
+        if let skill = state.catalog?.skills.first(where: { $0.id == id }), !skill.params.isEmpty {
+            state.form = SkillForm(skill: skill)
+            changed()
+        } else {
+            try start(.skill(id, [:]))
+        }
+    }
+
+    /// Runs the skill of the open form with these values. What keeps it from starting, here or
+    /// on the phone, stands in the form (`SkillForm.problem`).
+    public func runForm(_ values: [String: String]) {
+        guard let skill = state.form?.skill else { return }
+        // The skill may have changed on the phone while the form was open.
+        let values = values.filter { value in skill.params.contains { $0.name == value.key } }
+        do {
+            try mayStart()
+            if let problem = FormProblem.values(values, for: skill.params) { throw RemoteControllerError.notAllowed(problem) }
+            try start(.skill(skill.id, values))
+        } catch {
+            state.form?.problem = String(describing: error)
+            changed()
+        }
+    }
+
+    /// The owner closes the form. What was already sent from it goes on (`stop()` ends it).
+    public func closeForm() {
+        guard state.form != nil else { return }
+        state.form = nil
+        changed()
+    }
+
+    /// Runs a workflow the phone offers (`State.catalog`).
+    public func runWorkflow(_ id: String) throws {
+        try mayStart()
+        try start(.workflow(id))
+    }
+
+    private func mayStart() throws {
+        guard state.isConnected else { throw RemoteControllerError.notConnected }
+        guard state.permissions?.startTasks == true else {
+            throw RemoteControllerError.notAllowed("The phone does not allow this device to start tasks.")
+        }
+        guard !state.isBusy, !state.isSendingTask else {
+            throw RemoteControllerError.notAllowed("A task is already running on the phone.")
+        }
+    }
+
+    private func start(_ start: Start) throws {
+        try ask(start.message, .start(start))
         state.isSendingTask = true
         state.lastRefusal = nil
         state.returnedTask = nil
-        note(.task, "Asked the phone to start a task")
+        state.form?.problem = nil
+        note(.task, start.line)
         changed()
+    }
+
+    /// Asks what the phone offers to run. It does not say by itself when that changes, so it is
+    /// asked whenever the owner may be about to look at the list. Whether something was sent.
+    @discardableResult
+    private func askForCatalog() -> Bool {
+        guard state.isConnected, state.permissions?.startTasks == true else { return false }
+        return (try? ask(.listSkills, .other)) != nil
     }
 
     /// Stops the task running on the phone (every paired device may). `State.stop` says
@@ -1178,9 +1304,11 @@ public final class RemoteControllerModel {
     private func answeredPing() {
         guard link?.pings.isEmpty == false, let asked = link?.pings.removeFirst() else { return }
         switch asked {
-        case .task(let text):
-            link?.taken = text
+        case .start(let start):
             expectsAnEnd = true
+            // The word that it started is here already when the network parted the request from
+            // the ping behind it.
+            if state.isSendingTask { link?.taken = start } else { state.form = nil }
         case .stop:
             guard state.stop == .asked else { break }
             // Without a task it knows of, this device is told of no end that would clear it: the
@@ -1203,8 +1331,8 @@ public final class RemoteControllerModel {
         // The ping behind it is still to be answered.
         link?.pings[i] = nil
         switch asked {
-        case .task(let task):
-            giveBack(task, text)
+        case .start(let start):
+            giveBack(start, text)
         case .stop:
             state.stop = nil
             // Its end did not reach this device, or is on its way.
@@ -1222,8 +1350,8 @@ public final class RemoteControllerModel {
         let unread = link.pings.compactMap { $0 }
         for asked in unread {
             switch asked {
-            case .task(let text):
-                giveBackUnconfirmed(text)
+            case .start(let start):
+                giveBackUnconfirmed(start)
             case .stop:
                 guard state.stop == .asked else { break }
                 state.stop = .notConfirmed
@@ -1234,19 +1362,27 @@ public final class RemoteControllerModel {
                 break
             }
         }
-        if let text = link.taken { giveBackUnconfirmed(text) }
+        if let start = link.taken { giveBackUnconfirmed(start) }
     }
 
-    private func giveBackUnconfirmed(_ task: String) {
+    private func giveBackUnconfirmed(_ start: Start) {
         expectsAnEnd = true
         let why = "The connection went before the phone said that the task started. It may be running there: look before you send it again."
-        giveBack(task, why)
+        giveBack(start, why)
         note(.refusal, why)
     }
 
-    private func giveBack(_ task: String, _ why: String) {
+    /// What the phone did not begin is the owner's again: a typed task goes back to the composer,
+    /// the values of a skill are still in its form.
+    private func giveBack(_ start: Start, _ why: String) {
         state.isSendingTask = false
-        state.returnedTask = ReturnedTask(text: task, why: why)
+        if case .task(let text) = start {
+            state.returnedTask = ReturnedTask(text: text, why: why)
+            return
+        }
+        if state.form != nil { state.form?.problem = why } else { state.lastRefusal = why }
+        // It may be gone there, or ask for something else now.
+        askForCatalog()
     }
 
     // MARK: - Bytes in
@@ -1366,10 +1502,14 @@ public final class RemoteControllerModel {
     }
 
     private func handle(_ message: ServerMessage) {
-        if case .finished(let status, _) = message, link?.welcomed != true {
+        switch message {
+        case .finished(let status, _) where link?.welcomed != true:
             // Only the welcome that follows says whether this device may keep its words.
             keep(.finished(status: status, summary: ""))
-        } else {
+        case .skills:
+            // The names are in the state and go with the permission.
+            keep(.skills(skills: [], workflows: []))
+        default:
             keep(message)
         }
         switch message {
@@ -1435,7 +1575,10 @@ public final class RemoteControllerModel {
                 link.connection.write(bytes)
                 state.live = live.state
             }
+            askForCatalog()
         case .taskStarted:
+            // Another task can start on the phone while the form is open: that one stays.
+            if link?.taken != nil { state.form = nil }
             link?.taken = nil
             state.isSendingTask = false
             state.activity = .running
@@ -1488,13 +1631,20 @@ public final class RemoteControllerModel {
             state.progress = nil
             state.stop = nil
             note(.outcome, "\(State.title(status)): \(summary)", general: detail ? State.title(status) : nil)
-            if let task = link?.taken {
-                // Read, never said to have started, and over: the phone could not start it.
-                link?.taken = nil
-                giveBack(task, "The phone could not start it." + (detail ? " \(summary)" : ""))
+            if state.isSendingTask, let start = link?.takeStart() {
+                // Never said to have started, and over: the phone could not start it.
+                giveBack(start, "The phone could not start it." + (detail ? " \(summary)" : ""))
             }
-        case .skills:
-            break
+        case .skills(let skills, let workflows):
+            guard state.permissions?.startTasks == true else { break }
+            state.catalog = Catalog(skills: skills, workflows: workflows)
+            guard let form = state.form else { break }
+            if let skill = skills.first(where: { $0.id == form.id }) {
+                state.form?.skill = skill
+            } else {
+                state.form = nil
+                state.lastRefusal = Self.refusal(.unknownSkill)
+            }
         case .permissionsChanged(let permissions):
             apply(permissions)
             note(.connection, "The phone changed what this device may do")
@@ -1609,7 +1759,7 @@ public final class RemoteControllerModel {
         case .notRunning: "The phone refused: no task is running."
         case .staleRequest: "The phone refused: that question is no longer open."
         case .notRemotelyApprovable: "The phone refused: that can only be approved on the phone."
-        case .unknownSkill: "The phone refused: it does not offer that skill."
+        case .unknownSkill: "The phone refused: it does not offer that any more."
         }
     }
 

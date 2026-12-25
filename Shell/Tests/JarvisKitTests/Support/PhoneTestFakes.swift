@@ -123,6 +123,10 @@ final class TestPhone {
     var battery = 0.82
     var charging = false
     var banner = false
+    /// How long Safari's first start takes, until when its start page stands there.
+    var safariStartsSeconds = 0.0
+    private var pageComesMs: UInt64?
+    var pageIsLoaded: Bool { pageComesMs.map { gauges.nowMs >= $0 } ?? false }
     var activity: (shows: Int, sent: Int)?
     var counts: PhoneTestExitCounts?
     /// What iOS has not handed over yet.
@@ -419,7 +423,7 @@ final class TestPhone {
             children.append(node(.searchField, "Search", value: settingsText.isEmpty ? "Search" : settingsText, Rect(x: 33, y: 885, width: 374, height: 38)))
             notes.append("front app: the last launched app (com.apple.Preferences) is in front (its application state)")
         case .page:
-            children.append(node(.webView, nil, Rect(x: 0, y: 60, width: 440, height: 800), [node(.staticText, PhoneTestPage.title)]))
+            children.append(node(.webView, nil, Rect(x: 0, y: 60, width: 440, height: 800), [node(.staticText, pageIsLoaded ? PhoneTestPage.title : "Start Page")]))
             notes.append("front app: private path (accessibilityInterface): active applications: \(Self.secrets[3]) -> com.apple.mobilesafari")
         case .home:
             children += (1...24).map { node(.button, "App \($0)") }
@@ -457,7 +461,9 @@ final class TestPhone {
         case .launchApp(let id):
             settingsFocused = false
             front = id == Life.bundleId ? .jarvis : id == PhoneTestRunner.settings ? .settings : .home
-        case .openUrl: front = .page
+        case .openUrl:
+            front = .page
+            pageComesMs = pageComesMs ?? gauges.nowMs + UInt64(safariStartsSeconds * 1_000)
         case .pressKey(.home): front = .home
         case .tap(let x, let y):
             if front == .settings, y > 880 { settingsFocused = true }
@@ -546,7 +552,8 @@ final class Life {
             runner: PhoneTestRunner(runner, own: Self.bundleId, clock: clock, hangUp: {}),
             sound: parts, notices: parts, activity: parts, appleModel: parts, exits: parts, model: { model }, fixedLoad: LifeLoad(self, kind: "fixed_load"),
             waits: LifeWaits(),
-            page: { URL(string: "http://127.0.0.1:50123/")! }
+            page: { URL(string: "http://127.0.0.1:50123/")! },
+            pageAsked: { [unowned phone] in phone.pageIsLoaded }
         )
         test = PhoneTest(ports: ports, store: PhoneTestStore(folder: phone.folder, reports: phone.folder, files: files), ownPulse: false, standard: phone.times)
         test.onChange = { [weak self] in

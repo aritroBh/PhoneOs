@@ -17,7 +17,7 @@
       ],
       [
         { "name": "Files" }, { "name": "Translate" }, { "name": "Measure" }, { "name": "Compass" },
-        { "name": "Voice Memos" }, { "name": "Passwords" }, { "name": "Tips" }, { "name": "Stocks" }
+        { "name": "Voice Memos" }, { "name": "Passwords" }, { "name": "Tips" }, { "name": "Stocks" }, { "name": "Contacts", "app": "people" }
       ]
     ],
     "dock": [
