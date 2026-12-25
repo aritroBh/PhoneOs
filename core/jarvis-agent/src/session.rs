@@ -672,7 +672,7 @@ pub struct Session {
     /// again: what is missing is typed key by key (`next_repair_by_keys`).
     loses_text: bool,
     /// The app in front when the owner was asked last, until something is sent to the phone or
-    /// a look after the answer was taken ([`Self::bring_back`]).
+    /// a look shows any app but Jarvis and the Home Screen ([`Self::bring_back`]).
     left_app: Option<String>,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
@@ -1486,6 +1486,12 @@ impl Session {
             );
             self.private_end = true;
             return self.finish(now, OutcomeStatus::Blocked, &summary);
+        }
+        // The app a question was asked in comes back from Jarvis and the Home Screen alone
+        // (`bring_back`). Any other app here means that the owner went there since, or that it
+        // is back already; from then on it is not brought back for that question.
+        if !is_springboard(&app) && !self.is_agent_app(&app) {
+            self.left_app = None;
         }
         if let Some(need) = self.sheet {
             return self.on_sheet(now, need, purpose);
@@ -2809,14 +2815,24 @@ impl Session {
     /// tool they approved) shows Jarvis itself or the Home Screen instead: they answered in
     /// Jarvis. Once, as [`Self::act_approved`] does for an approved touch; it is no step, and
     /// neither the model nor the answer decides about it, so it carries nothing of either. Not
-    /// when the owner is somewhere else, and not after a "no".
+    /// when the owner is or was somewhere else since, not after a "no", and not to an app that
+    /// is outside those the skill is confined to.
     fn bring_back(&mut self) -> Option<Out> {
         let asked = self.left_app.take()?;
         let front = self.current.screen.app_bundle_id.trim();
         let left = (is_springboard(front) && self.here != FlowContext::SystemAlert)
             || self.is_agent_app(front);
-        if !left || check_app(&self.config.policy, &asked).is_denied() || self.app_declined(&asked)
-        {
+        let open = Action::OpenApp { app: asked.clone() };
+        let refused = check_app(&self.config.policy, &asked).is_denied()
+            || check_confinement(
+                self.config.skill.as_ref(),
+                &open,
+                &self.current.screen,
+                None,
+            )
+            .is_denied()
+            || self.app_declined(&asked);
+        if !left || refused {
             return None;
         }
         self.state = State::AwaitingReturn;
