@@ -27,7 +27,10 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [~] Fuzzing of every parser, random sessions with faults, sanitizers
 - [x] Mutation testing of the core: does a test fail when a line is broken (`docs/TEST-STRENGTH.md`)
 - [x] Every assumption about a real iPhone researched and attacked; twelve areas outside the gate reviewed
-- [~] The reviews' findings fixed: 414 of 479 (`python3 docs/reviews/status.py --open` lists the rest)
+- [~] The reviews' findings fixed: `python3 docs/reviews/status.py` counts them, `--open` lists the rest
+- [~] What stops a small model: about four of ten steps went where nothing could come of them; what cannot work is no longer offered, and the test phone behaves like an iPhone (`docs/reviews/2026-12-25/small-model.md`)
+- [~] Follow-up requests ("no, the other Anna"), questions put aside, tasks waiting in line
+- [~] Apps whose screen has no readable elements: the text is read from the picture on the phone
 - [~] The model paces itself behind another app: iOS ends an app that computes more than 48 of 60 seconds in the background
 - [x] LiteRT-LM measured against llama.cpp on Arm machines: 1.4 times as cheap per task, the bar was 2, so llama.cpp stays (`docs/ENGINE-CHOICE.md`)
 - [~] Fewer new tokens per step: only what changed on the screen, shorter rows, fewer calls
@@ -37,7 +40,7 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [x] Tests that do not depend on the machine's speed (`jarvis-testkit`; Swift tests in groups)
 - [~] Each landed part attacked by someone who did not build it (installer and runner, all surfaces together, twelve areas; the last parts follow)
 - [~] The new surfaces attacked together: 137 attacks stopped, 18 findings, none high (`docs/reviews/2026-12-24/together.md`); their fixes are being built
-- [ ] The whole product on the simulator: task typed into Jarvis, Jarvis behind the other app, the model inside the app
+- [~] The whole product on the simulator: task typed into Jarvis, Jarvis behind the other app, the model inside the app. Its first run was started on 25 December at 04:53 (`real-model`, run 51727627887)
 
 ## Planning
 
