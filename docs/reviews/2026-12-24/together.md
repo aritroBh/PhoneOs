@@ -12,7 +12,7 @@ What forty passes on the safety gate and twelve reviews of single areas had not 
 | SEC-4 | medium | A restored file can give one app the name of another: "message Anna on WhatsApp" then opens Telegram, and Jarvis's own screens and its question call it WhatsApp | reported |
 | SEC-5 | medium | The words of a skill or workflow from somebody else's file count as your own words once it is switched on, and the switch does not show those words | reported |
 | SEC-6 | low | The restore page says a skill works "Only in Weather" and does not say that it may also read where you are | fixed in `98994fe6` |
-| SEC-7 | medium | An app the owner sets to Denied is read and operated all the same, when its ID was once typed in other capitals | reported |
+| SEC-7 | medium | An app the owner sets to Denied is read and operated all the same, when its ID was once typed in other capitals | fixed in 953ba062 |
 | SEC-8 | low | Setting one app to Trusted also trusts every app whose ID goes on after it, and the first-use question never comes | reported |
 | SEC-9 | medium | While Jarvis waits for you to sign in, a watching device can read whatever other app you open meanwhile, although the core itself does not read that app | fixed in `90a0d0d7` |
 | SEC-10 | medium | When Jarvis gives up waiting for you, the text of the private app you have open at that moment is sent to your paired devices, even that of a denied app | fixed in `ac66d90d` |

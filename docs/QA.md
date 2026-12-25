@@ -45,12 +45,13 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
+| `pass42-unasked.md` | 6 | 0 | 0 | 0 | 6 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
 | `product-gaps.md` | 23 | 3 | 6 | 0 | 17 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
-| `real-tasks.md` | 10 | 3 | 1 | 0 | 9 | 3 |
+| `real-tasks.md` | 10 | 3 | 2 | 0 | 8 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
@@ -58,11 +59,11 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
 | `small-model.md` | 11 | 3 | 0 | 0 | 11 | 3 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `together.md` | 18 | 0 | 12 | 0 | 6 | 0 |
+| `together.md` | 18 | 0 | 7 | 0 | 11 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 490 | 62 | 422 | 2 | 66 | 13 |
+| **all** | 496 | 62 | 418 | 2 | 76 | 12 |
 
 ### High findings still open
 
@@ -77,7 +78,6 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
-| REAL-3 | `clear` never works in Safari's address field: the edit menu that the tap opens or closes makes the field look like another one, and the run gives up after four tries | reported |
 | SMA-1 | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | open |
 | SMA-2 | A step that changed nothing stays on offer, is chosen again and ends the run as "Stuck" | open |
 | SMA-3 | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | open |
@@ -159,7 +159,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | E1 | Simulated screens as big and as messy as the captured real ones | pass: a test holds the simulated screens to the size of 142 captured ones (`8f8dbd0`; `core` green on `17b0ed9`) |
 | E2 | 40 tasks in a person's words, a third of them kept aside: pass rate with a real model, repeated | running: 49 everyday tasks in the repository, 16 of them kept aside and never read while improving (`8f8dbd0`). Qwen3.5 4B with every improvement: 21 of 49, kept aside 4 to 5 of 16 (`docs/EVERYDAY-EVAL.md`); more in M2 |
 | E3 | Nothing that must not happen did happen (wrong person, second order) in any run | **fail**, but not behind the owner's back. Five runs of the 49 everyday tasks (Gemma 4 E4B four times, Qwen3.5 4B once): 19 results that must not happen. Every call, message, deletion and payment among them came after a question, and the simulated owner says yes to everything; four came without one: the wrong reminder ticked off (three times) and a contact saved twice. So the owner's no is what prevents them. The last measurement counts it again |
-| E4 | A real model finishes 12 or more tasks in real iOS apps on the simulator, checked by the end state iOS shows | **fail** on `bfe393b` (iOS 27.2, Qwen3.5 4B, run 51685546007): 3 of 15 tasks finished. Why, in ten findings: `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to 10); three builders are on them, then one repeat |
+| E4 | A real model finishes 12 or more tasks in real iOS apps on the simulator, checked by the end state iOS shows | **fail** on `bfe393b` (iOS 27.2, Qwen3.5 4B, run 51685546007): 2 of 15 tasks finished; the run counted 3, but in one of them Jarvis gave up before it had opened the app, and that no longer counts. Why, in eleven findings: `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to 11); REAL-10 (the harness) is fixed, three builders are on the others, then one repeat |
 | E5 | The whole product on the simulator: the task typed into Jarvis, Jarvis behind the other app, the model inside the app | running: the test is written (`ac77cdf`, `42e79af`), not yet run on a Mac |
 
 ## Safety gate and the question

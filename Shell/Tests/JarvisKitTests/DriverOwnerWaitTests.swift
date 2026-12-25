@@ -162,7 +162,7 @@ struct DriverOwnerWaitTests {
         #expect(ran.waits.allSatisfy { $0.need == .password })
         #expect(ran.waits.map(\.waitedMs) == ran.waits.map(\.waitedMs).sorted(), "waited time only grows")
         #expect(ran.waits.first?.reason
-            == "Please enter the password in Login. iOS offers nothing saved for it: check that this is the right place.")
+            == "Please enter the password in Login. iOS shows nothing to fill in above the keyboard: check that this is the right place.")
         #expect(ran.ended == 1)
         #expect(attention.log == ["owner", "owner ended"], "the owner is told once per wait")
         #expect(ran.result.modelCalls == 3, "no model call for the wait")
