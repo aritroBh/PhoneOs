@@ -42,14 +42,14 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `flow-checker.md` | 2 | 0 | 1 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 15 | 1 | 14 | 1 | 0 | 0 |
-| `memory-replay.md` | 30 | 12 | 29 | 0 | 1 | 0 |
+| `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
 | `pass42-unasked.md` | 6 | 0 | 0 | 0 | 6 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
-| `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
+| `privacy.md` | 8 | 0 | 5 | 0 | 3 | 0 |
 | `product-gaps.md` | 23 | 3 | 6 | 0 | 17 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
 | `real-tasks.md` | 10 | 3 | 2 | 0 | 8 | 2 |
@@ -64,7 +64,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 498 | 62 | 421 | 2 | 75 | 12 |
+| **all** | 498 | 62 | 423 | 2 | 73 | 12 |
 
 ### High findings still open
 
