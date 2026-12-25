@@ -174,11 +174,6 @@ const DIGEST_VERSION: &[u8] = b"jarvis-screen-digest-v8";
 pub struct ScreenDigest([u8; 32]);
 
 impl ScreenDigest {
-    /// The 32 digest bytes.
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-
     /// The digest as 64 lower-case hex digits (how a confirmation names the screen it was
     /// asked on, `jarvis_proto::ConfirmTarget::digest`).
     pub fn to_hex(&self) -> String {

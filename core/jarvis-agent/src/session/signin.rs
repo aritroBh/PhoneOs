@@ -506,6 +506,38 @@ impl Session {
         Ok(None)
     }
 
+    /// What the owner has to know before a password or a code goes into the place in front: that
+    /// nobody can tell whose page it is, and that the request does not ask for it (nor names one
+    /// of `accounts`). Said in the question about iOS's suggestion and in the wait for what they
+    /// type themselves: where iOS has nothing saved, the page may be the wrong one.
+    fn place_and_request_warnings(
+        &self,
+        kind: OfferKind,
+        accounts: &[&str],
+    ) -> [Option<&'static str>; 2] {
+        let unknown = matches!(
+            self.sign_in_places().first(),
+            Some(
+                FlowContext::SiteUnreadable(_)
+                    | FlowContext::Embedded { .. }
+                    | FlowContext::NestedWeb(_)
+                    | FlowContext::UnreadableScreen(_)
+            )
+        );
+        let owner = self.owner_texts();
+        let asked = signin::asks_for(&owner, kind, None)
+            || accounts
+                .iter()
+                .any(|a| signin::asks_for(&owner, kind, Some(a)));
+        [
+            unknown.then_some(" Careful: Jarvis cannot tell whose page this is."),
+            (!asked).then_some(match kind {
+                OfferKind::Code => " Your request does not mention a code.",
+                _ => " Your request does not ask to sign in.",
+            }),
+        ]
+    }
+
     /// The question about the sign-in a tap on suggestion `s` starts. The place is named as the
     /// phone names it (the app, or the site in the browser's address field), the account as
     /// iOS's own bar does.
@@ -526,20 +558,9 @@ impl Session {
                 OfferKind::Code => format!("Fill in {what} iOS offers for {place}?"),
             },
         )];
-        if matches!(
-            self.sign_in_places().first(),
-            Some(
-                FlowContext::SiteUnreadable(_)
-                    | FlowContext::Embedded { .. }
-                    | FlowContext::NestedWeb(_)
-                    | FlowContext::UnreadableScreen(_)
-            )
-        ) {
-            rows.push(row(
-                QuestionRowKind::Warning,
-                " Careful: Jarvis cannot tell whose page this is.".to_owned(),
-            ));
-        }
+        let account = s.account.as_deref();
+        let [whose, not_asked] = self.place_and_request_warnings(s.kind, account.as_slice());
+        rows.extend(whose.map(|w| row(QuestionRowKind::Warning, w.to_owned())));
         // A password goes into every password field of the form, drawn or not.
         if s.kind == OfferKind::Password && !self.current.screen.elements.iter().any(|e| e.secure) {
             rows.push(row(
@@ -548,16 +569,7 @@ impl Session {
                     .to_owned(),
             ));
         }
-        if !signin::asks_for(&self.owner_texts(), s) {
-            rows.push(row(
-                QuestionRowKind::Warning,
-                match s.kind {
-                    OfferKind::Code => " Your request does not mention a code.",
-                    _ => " Your request does not ask to sign in.",
-                }
-                .to_owned(),
-            ));
-        }
+        rows.extend(not_asked.map(|w| row(QuestionRowKind::Warning, w.to_owned())));
         if let Some(site) = s
             .site
             .as_deref()
@@ -759,6 +771,8 @@ impl Session {
                 place,
                 unexpected: false,
                 no_offer: false,
+                // Said in the question they have just answered.
+                warnings: String::new(),
                 until: Until::Filled,
                 sheet: false,
                 then: Box::new(ObservePurpose::Verify(Box::new(pending))),
@@ -874,6 +888,18 @@ impl Session {
         });
         self.hand_back();
         let place = self.sign_in_place_name();
+        let kind = if need == OwnerNeed::Code {
+            OfferKind::Code
+        } else {
+            OfferKind::Password
+        };
+        let accounts: Vec<&str> = self
+            .current
+            .suggestions
+            .iter()
+            .filter_map(|(_, s)| s.account.as_deref())
+            .collect();
+        let warnings = self.place_and_request_warnings(kind, &accounts);
         self.start_wait(
             now,
             OwnerWait {
@@ -883,6 +909,7 @@ impl Session {
                 place: clean(&place, MAX_WHAT_CHARS),
                 unexpected: false,
                 no_offer,
+                warnings: warnings.into_iter().flatten().collect(),
                 until: Until::Typed {
                     field: Box::new(field),
                     seen: None,
@@ -914,6 +941,7 @@ impl Session {
                 place: clean(&place, MAX_WHAT_CHARS),
                 unexpected: false,
                 no_offer: false,
+                warnings: String::new(),
                 until: Until::Changed {
                     fingerprint: el.fingerprint,
                     was: (el.value.clone(), el.selected, el.enabled),
@@ -970,6 +998,7 @@ impl Session {
                 place,
                 unexpected,
                 no_offer: false,
+                warnings: String::new(),
                 until: if filling {
                     Until::Filled
                 } else {
@@ -1002,9 +1031,14 @@ impl Session {
             return self.finish(now, OutcomeStatus::Interrupted, &summary);
         }
         let mut reason = wait.need.sentence(some(Some(wait.place.as_str())));
-        if wait.no_offer && !wait.sheet {
-            reason
-                .push_str(" iOS offers nothing saved for it: check that this is the right place.");
+        if !wait.sheet {
+            if wait.no_offer {
+                reason.push_str(
+                    " iOS offers nothing saved for it: check that this is the right place.",
+                );
+            }
+            // Of the page, not of a sheet of the system's over it.
+            reason.push_str(&wait.warnings);
         }
         if wait.unexpected {
             reason.push_str(
