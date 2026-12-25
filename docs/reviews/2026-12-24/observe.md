@@ -9,7 +9,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | OBS-3 | high | The message of Safari's page dialogs is never listed: OK on "Delete your account?" is tapped without a question | fixed in `32ea579` |
 | OBS-4 | medium | Small controls at the right edge of a scrolling page are always refused, because iOS's invisible scroll indicator counts as content drawn over them | fixed in `a2a1f80e` |
 | OBS-5 | medium | A text that equals a neighbouring button's label is dropped: a keypad's display or the chosen option is invisible, and the tap reads "nothing changed" | fixed in `6ed77bad` |
-| OBS-6 | medium | A control that floats over a list is refused because rows scroll under it: Spotlight's field cannot be cleared, a floating Compose button never works | reported |
+| OBS-6 | medium | A control that floats over a list is refused because rows scroll under it: Spotlight's field cannot be cleared, a floating Compose button never works | fixed in `710352f4` |
 | OBS-7 | medium | Rows outside their own list's visible area are listed as shown and tapped outside the list | reported |
 | OBS-8 | medium | A list row that shows no StaticText, image or control of its own disappears with everything in it | fixed in `6ed77bad` |
 | OBS-9 | low | The on/off state of Spotlight's settings rows is lost, and a tap that switched one reads as "nothing changed" | fixed in `6ed77bad` |
