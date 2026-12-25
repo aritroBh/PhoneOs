@@ -636,6 +636,35 @@ fn a_task_that_ends_before_the_device_has_subscribed_is_told_to_have_ended() {
     assert!(msgs.is_empty(), "{msgs:?}");
 }
 
+/// A start that came to nothing (Jarvis was still looking at another one, something was
+/// missing) is told to the device that asked. The others never heard of it. Found by random
+/// runs: they showed "Failed" for a task that never ran.
+#[test]
+fn a_start_that_came_to_nothing_is_told_to_nobody_else() {
+    let mut rig = Rig::new();
+    let (mut mac, _) = rig.pair("Mac");
+    let (mut pad, creds) = rig.pair("iPad");
+    rig.request(&mut mac, ClientMessage::Subscribe);
+    rig.request(&mut pad, ClientMessage::Subscribe);
+    let start = ClientMessage::StartTask {
+        text: "Turn off Wi-Fi".into(),
+    };
+    let (fx, _) = rig.request(&mut mac, start.clone());
+    let failed = rig.local(finished(task_id(&fx), OutcomeStatus::Failed, "Busy"));
+    assert_eq!(ends(&deliver(&mut mac, &failed)).len(), 1);
+    assert_eq!(deliver(&mut pad, &failed), vec![]);
+
+    // Who was told in between that the phone is busy is told that it is no longer.
+    rig.hub.connection_closed(pad.conn);
+    let (fx, _) = rig.request(&mut mac, start);
+    let mut pad = rig.connect(&creds);
+    let (_, msgs) = rig.request(&mut pad, ClientMessage::Hello);
+    assert_eq!(busy(&msgs), Some(true), "the scenario");
+    let failed = rig.local(finished(task_id(&fx), OutcomeStatus::Failed, "Busy"));
+    assert_eq!(ends(&deliver(&mut mac, &failed)).len(), 1);
+    assert_eq!(ends(&deliver(&mut pad, &failed)).len(), 1);
+}
+
 #[test]
 fn an_end_is_not_told_to_a_device_that_may_no_longer_hear_it() {
     let mut rig = Rig::new();

@@ -4,85 +4,161 @@ import Synchronization
 import Testing
 @testable import JarvisKit
 
-// Random runs of remote control: the real service, hub, client and controller's model with a
-// line that is cut, locks, questions, permissions that come and go, a hub that fails, a device
-// that is removed. Again and again everything comes to rest, and then what the device shows
-// must be what is true on the phone, as far as this device may see it.
+// Random runs of remote control: the real service, hub, clients and controllers' models of one
+// phone and two devices, with lines that are cut, locks, questions, a workflow, starts that lack
+// something, permissions that come and go, a hub that fails, devices that are removed or whose
+// Jarvis is opened again. Again and again everything comes to rest, and then what each device
+// shows must be what is true on the phone, as far as this device may see it.
 //
 //   JARVIS_REMOTE_RUNS=5000 JARVIS_REMOTE_SEED=1 swift test --filter RemoteRandom
+//   JARVIS_REMOTE_SHRINK=1  also looks for a shorter list of steps that still fails
 
 enum RemoteStep: Equatable, Sendable {
     case ownerStarts(String), ownerStops
-    case deviceStarts(String), deviceStops
-    /// The question that is open, answered on the phone or on the device.
-    case phoneAnswers(Bool), deviceAnswers(Bool)
-    case lock(Bool)
-    /// Everything gets through, or nothing.
-    case line(Bool)
-    case remote(Bool)
-    case allow(start: Bool, progress: Bool, text: Bool, approve: Bool)
-    case mayWatch(Bool), watches(Bool)
+    /// The owner's workflow: a task, a question, another task.
+    case workflow
+    /// The question that is open, answered on the phone.
+    case phoneAnswers(Bool)
+    case lock(Bool), remote(Bool)
+    /// Something a task needs is missing (or no longer); no look for it ends in the next so many
+    /// milliseconds.
+    case missing(Bool), look(Int)
     /// An internal error: the hub is built again.
     case hubFails
-    case disconnect, reconnect, front
-    /// The owner removes the device and pairs it again.
-    case remove
     /// The owner leaves the run view.
     case dismiss
+    case device(Int, RemoteDeviceStep)
     /// So many milliseconds pass.
     case breathe(Int)
-    /// Everything works again and comes to rest; the device must show the truth.
+    /// Everything works again and comes to rest; every device must show the truth.
     case rest
 }
 
-/// One phone and one device, and what went wrong between them.
+enum RemoteDeviceStep: Equatable, Sendable {
+    case starts(String), stops, answers(Bool)
+    /// Everything gets through, or nothing.
+    case line(Bool)
+    case allow(start: Bool, progress: Bool, text: Bool, approve: Bool)
+    case mayWatch(Bool), watches(Bool)
+    case disconnect, reconnect, front
+    /// Jarvis is closed there and opened again.
+    case opensAgain
+    /// The owner removes the device, perhaps while nothing reaches it, and pairs it again.
+    case removed(away: Bool)
+}
+
+/// One device: its line, its controller's model, what it asked for and got back.
+@MainActor
+private final class RemoteDevice {
+    let line: CuttableDialer
+    private let r: RemoteHarness
+    private let secrets = InMemorySecretStore()
+    private(set) var c: RemoteControllerModel
+    private(set) var id = ""
+
+    // Since it was paired or its Jarvis opened:
+    var sent: Set<String> = []
+    private(set) var returned: Set<String> = []
+    /// Tasks that ended.
+    var ended = 0
+    /// Ends it may be told once more: opened again, it does not know which it has shown.
+    private(set) var again = 0
+
+    init(_ r: RemoteHarness) {
+        self.r = r
+        line = CuttableDialer(r.transport)
+        c = Self.model(r, line, secrets)
+        listen()
+    }
+
+    private static func model(_ r: RemoteHarness, _ line: CuttableDialer, _ secrets: InMemorySecretStore) -> RemoteControllerModel {
+        r.controller(secrets: secrets, dialer: line,
+                     policy: ControllerReconnectPolicy(initialDelayMs: 5, maxDelayMs: 20, maxAttempts: 6, maxRefusals: 3),
+                     heartbeat: RemoteHeartbeat(pingIntervalMs: 40, maxUnansweredPings: 2, answerTimeoutMs: 200, phoneIdleTimeoutMs: 60_000))
+    }
+
+    /// Takes back what did not reach the phone, as the composer does.
+    private func listen() {
+        c.onChange = { [weak self] in
+            guard let self, let text = self.c.takeReturnedTask() else { return }
+            self.returned.insert(text)
+        }
+    }
+
+    func pair() async throws {
+        c.forget()
+        (sent, returned, ended, again) = ([], [], 0, 0)
+        id = try await r.pair(c)
+    }
+
+    func openAgain() {
+        c.onChange = nil
+        c.disconnect()
+        c = Self.model(r, line, secrets)
+        listen()
+        (sent, returned, ended, again) = ([], [], 0, 1)
+        c.activate()
+    }
+
+    /// The phone has told it that it was removed, or does not accept it any more.
+    var isShutOut: Bool {
+        guard case .disconnected(let d) = c.state.phase else { return false }
+        return d.reason == .refused || d.reason == .notAccepted
+    }
+
+    /// Everything it holds, in words.
+    var held: [String] {
+        Mirror(reflecting: c.state).children.map { "\($0.label ?? ""): \($0.value)" } + c.received.map { "received \($0)" }
+            + ["the picture: " + String(decoding: c.live.model.encode() ?? Data(), as: UTF8.self)]
+    }
+}
+
+/// One phone and two devices, and what went wrong between them.
 @MainActor
 private final class RemoteWorld {
     /// On the page the phone reads, on its lock screen, and in the model's own words at the end.
     private static let page = "PAGE-SECRET", notice = "LOCK-SECRET", result = "Wi-Fi is off"
 
     private let phone = StagedPhone(words: page, notice: notice)
+    private let gate = StartGate()
     private let r: RemoteHarness
-    private let line: CuttableDialer
-    private let c: RemoteControllerModel
+    private let devices: [RemoteDevice]
     private let view: FedPhoneViewer
-    private var id = ""
+    private let workflow: String?
+    /// How long it waits for something to become so.
+    private let patience: Duration
     private(set) var problems: [String] = []
     /// What the runs reached: one that never gets anywhere finds nothing.
     private(set) var reached: [String: Int] = [:]
 
     // What is true on the phone.
     private var waitsForUnlock = false
-    private var ended = 0
     private var started: Set<String> = []
     /// The last session, while nothing has happened since that would hide its end from a device.
-    private var last: (origin: TaskOrigin, status: OutcomeStatus, hub: Int)?
+    private var last: (device: String, status: OutcomeStatus, hub: Int)?
 
-    // What the device asked for and got back.
-    private var sent: Set<String> = []
-    private var returned: Set<String> = []
-
-    init(_ name: String) {
+    init(_ name: String, patience: Duration) {
         // Ten times as fast as the wall clock: the hub's limits per second do not stand in the
         // way of a run that asks for a day's worth in a second.
         let began = ContinuousClock.now
         let phone = phone
-        r = RemoteHarness(name, rules: ScriptedOwner.Rules(approve: [], decline: [], yes: nil), demoRunner: { _, _ in phone },
+        r = RemoteHarness(name, rules: ScriptedOwner.Rules(approve: [], decline: [], yes: nil), gate: gate, demoRunner: { _, _ in phone },
                           configuration: RemoteHarness.quickLockChecks,
                           clock: { 1_000_000 + UInt64((ContinuousClock.now - began) / .microseconds(100)) })
-        line = CuttableDialer(r.transport)
-        c = r.controller(dialer: line, policy: ControllerReconnectPolicy(initialDelayMs: 5, maxDelayMs: 20, maxAttempts: 6, maxRefusals: 3),
-                         heartbeat: RemoteHeartbeat(pingIntervalMs: 40, maxUnansweredPings: 2, answerTimeoutMs: 200, phoneIdleTimeoutMs: 60_000))
+        self.patience = patience
+        devices = [RemoteDevice(r), RemoteDevice(r)]
         view = FedPhoneViewer(r)
+        workflow = try? r.base.library.save(WorkflowDraft(name: "Evening", steps: [
+            StepDraft(kind: .runTask, text: "Turn off Wi-Fi"), StepDraft(kind: .askOwner, text: "Go on?"),
+            StepDraft(kind: .runTask, text: "Ask me which network"),
+        ])).id
         r.base.center.observe { [weak self] event in self?.saw(event) }
-        c.onChange = { [weak self] in
-            // As the composer does.
-            guard let self, let text = self.c.takeReturnedTask() else { return }
-            self.returned.insert(text)
-        }
     }
 
-    func end() { r.cleanUp() }
+    func end() {
+        gate.hang?.release()
+        r.cleanUp()
+    }
 
     private func saw(_ event: TaskCenter.Event) {
         switch event {
@@ -93,24 +169,37 @@ private final class RemoteWorld {
             waitsForUnlock = progress.waitingForUnlock
         case .sessionFinished(let session, let outcome):
             waitsForUnlock = false
-            ended += 1
-            last = (session.origin, outcome.outcome.status, r.hubsMade)
+            if session.origin.workflow == nil { ended(session.origin, outcome.outcome.status) }
+        case .sessionRefused(let session, _):
+            // The owner's own start that came to nothing is told to nobody.
+            if session.origin.remoteDeviceId != nil { ended(session.origin, .failed) }
+        case .workflowFinished(let slot, let outcome):
+            ended(slot.origin, RemoteControlService.outcome(outcome).status)
         default:
             break
         }
     }
 
+    private func ended(_ origin: TaskOrigin, _ status: OutcomeStatus) {
+        for d in devices { d.ended += 1 }
+        last = origin.remoteDeviceId.map { ($0, status, r.hubsMade) }
+    }
+
+    private func reach(_ what: String) { reached[what, default: 0] += 1 }
+
     // MARK: - Steps
 
     func play(_ steps: [RemoteStep]) async {
         do {
-            id = try await r.pair(c)
+            for d in devices { try await d.pair() }
         } catch {
             return problems.append("could not pair: \(error)")
         }
         for (n, step) in steps.enumerated() where problems.isEmpty {
             await play(step)
-            if let what = heldWithoutPermission() { problems.append(what) }
+            for (i, d) in devices.enumerated() {
+                if let what = heldWithoutPermission(d) { problems.append("device \(i): \(what)") }
+            }
             if !problems.isEmpty { problems[problems.count - 1] += " (step \(n + 1), \(step))" }
         }
     }
@@ -119,30 +208,43 @@ private final class RemoteWorld {
         let center = r.base.center
         switch step {
         case .ownerStarts(let text): _ = center.start(text)
-        case .ownerStops: center.cancelSession()
-        case .deviceStarts(let text): if (try? c.startTask(text)) != nil { sent.insert(text) }
-        case .deviceStops: try? c.stop()
+        case .ownerStops: r.base.runner.isRunning ? r.base.runner.cancel() : center.cancelSession()
+        case .workflow: if let workflow { _ = r.base.runner.start(id: workflow) }
         case .phoneAnswers(let yes): phoneAnswers(yes)
-        case .deviceAnswers(let yes):
-            if (try? c.answer(approved: yes, to: c.state.question?.requestId)) != nil { reached["answered on the device", default: 0] += 1 }
         case .lock(let locked): phone.setLocked(locked)
-        case .line(let works): line.cut(!works)
         case .remote(let on): r.service.setEnabled(on)
-        case .allow(let start, let progress, let text, let approve):
-            last = nil
-            try? r.service.setPermissions(deviceId: id, .device(start: start, progress: progress, text: text, approve: approve))
-        case .mayWatch(let may): try? r.service.setWatchScreen(deviceId: id, may)
-        case .watches(let watches): try? watches ? c.startWatching() : c.stopWatching()
+        case .missing(let missing): gate.block = missing ? StartGateTests.runnerMissing : nil
+        case .look(let ms): look(ms)
         case .hubFails:
             r.probe?.poisonNext.withLock { $0 = true }
             r.service.tick()
-        case .disconnect: c.disconnect()
-        case .reconnect: c.reconnect()
-        case .front: c.cameToFront()
-        case .remove: await removeAndPairAgain()
-        case .dismiss: if center.session == nil { view.dismiss() }
+        case .dismiss: if !center.isBusy { view.dismiss() }
+        case .device(let i, let step): await play(step, devices[i])
         case .breathe(let ms): try? await Task.sleep(for: .milliseconds(ms))
         case .rest: await rest()
+        }
+    }
+
+    private func play(_ step: RemoteDeviceStep, _ d: RemoteDevice) async {
+        switch step {
+        case .starts(let text): if (try? d.c.startTask(text)) != nil { d.sent.insert(text) }
+        case .stops: try? d.c.stop()
+        case .answers(let yes):
+            if (try? d.c.answer(approved: yes, to: d.c.state.question?.requestId)) != nil { reach("answered on a device") }
+        case .line(let works): d.line.cut(!works)
+        case .allow(let start, let progress, let text, let approve):
+            last = nil
+            try? r.service.setPermissions(deviceId: d.id, .device(start: start, progress: progress, text: text, approve: approve))
+        case .mayWatch(let may): try? r.service.setWatchScreen(deviceId: d.id, may)
+        case .watches(let watches): try? watches ? d.c.startWatching() : d.c.stopWatching()
+        case .disconnect: d.c.disconnect()
+        case .reconnect: d.c.reconnect()
+        case .front: d.c.cameToFront()
+        case .opensAgain:
+            last = nil
+            d.openAgain()
+            reach("opened again")
+        case .removed(let away): await remove(d, away: away)
         }
     }
 
@@ -156,26 +258,46 @@ private final class RemoteWorld {
         }
     }
 
-    private func removeAndPairAgain() async {
+    private func look(_ ms: Int) {
+        let latch = Latch()
+        gate.hang?.release()
+        gate.hang = latch
+        Task {
+            try? await Task.sleep(for: .milliseconds(ms))
+            latch.release()
+        }
+    }
+
+    private func remove(_ d: RemoteDevice, away: Bool) async {
         guard r.service.isOn else { return }
-        let old = id
+        let center = r.base.center, old = d.id
         do {
+            if away { d.line.cut() }
+            let other = center.session.flatMap { $0.origin.remoteDeviceId == old || center.isStopping ? nil : $0.id }
             try r.service.revoke(deviceId: old)
-            if !(await soon { self.r.base.center.session?.origin.remoteDeviceId != old }) {
-                return problems.append("the task of a removed device goes on")
+            if let other, center.session?.id != other || center.isStopping { return problems.append("removing a device stopped the task of another") }
+            guard await soon({ center.session?.origin.remoteDeviceId != old }) else { return problems.append("the task of a removed device goes on") }
+            d.line.cut(false)
+            if away {
+                d.c.reconnect()
+                guard await soon({ d.isShutOut }) else { return problems.append("a removed device is not shut out: \(d.c.state.phase)") }
+                let s = d.c.state
+                if s.permissions != nil || s.question != nil || s.progress != nil || s.isBusy || d.c.live.model.timeline != .empty
+                    || d.held.contains(where: { $0.contains(Self.page) || $0.contains(Self.result) }) {
+                    return problems.append("a removed device still holds \(d.held)")
+                }
+                reach("shut out")
             }
-            line.cut(false)
-            c.forget()
-            (sent, returned, last, ended) = ([], [], nil, 0)
-            id = try await r.pair(c)
-            reached["paired again", default: 0] += 1
+            last = nil
+            try await d.pair()
+            reach("paired again")
         } catch {
-            problems.append("could not pair again: \(error); the device is \(c.state.phase); the phone noted \(r.service.audit.entries.prefix(8).map(\.text)); known \(r.service.devices.map(\.id)), waiting \(r.service.pendingDevices.map(\.device.id)), confirmed \(r.confirmedByOwner)")
+            problems.append("could not pair again: \(error); the device is \(d.c.state.phase); the phone noted \(r.service.audit.entries.prefix(8).map(\.text))")
         }
     }
 
     private func soon(_ condition: () -> Bool) async -> Bool {
-        let limit = ContinuousClock.now + .seconds(20)
+        let limit = ContinuousClock.now + patience
         while !condition() {
             guard ContinuousClock.now < limit else { return false }
             try? await Task.sleep(for: .milliseconds(5))
@@ -186,86 +308,100 @@ private final class RemoteWorld {
     // MARK: - What must be true
 
     private func rest() async {
-        line.cut(false)
+        for d in devices { d.line.cut(false) }
         if !r.service.isOn { r.service.setEnabled(true) }
         var difference: String?
         var calm = 0
         let atRest = await soon {
-            if case .disconnected(let d) = c.state.phase, !d.retrying { c.reconnect() }
+            for d in devices { if case .disconnected(let why) = d.c.state.phase, !why.retrying { d.c.reconnect() } }
             r.service.tick()
             difference = self.difference()
             calm = difference == nil ? calm + 1 : 0
             return calm == 3
         }
         guard atRest else { return problems.append("at rest, \(difference ?? "nothing stays as it is")") }
-        reached["at rest", default: 0] += 1
-        if c.state.isBusy { reached["running on the device", default: 0] += 1 }
-        if c.state.question != nil { reached["question on the device", default: 0] += 1 }
-        if c.state.canAnswer { reached["answerable on the device", default: 0] += 1 }
-        if waitsForUnlock, c.state.progress?.waitingForUnlock == true { reached["waiting on the device", default: 0] += 1 }
-        if c.state.live == .watching, !c.live.model.timeline.steps.isEmpty { reached["watched steps", default: 0] += 1 }
-        if case .ended = c.state.activity { reached["end on the device", default: 0] += 1 }
+        reach("at rest")
+        for d in devices {
+            let s = d.c.state
+            if s.isBusy { reach(r.base.runner.isRunning ? "workflow on a device" : "running on a device") }
+            if s.question != nil { reach("question on a device") }
+            if s.canAnswer { reach("answerable on a device") }
+            if waitsForUnlock, s.progress?.waitingForUnlock == true { reach("waiting on a device") }
+            if s.live == .watching, !d.c.live.model.timeline.steps.isEmpty { reach("watched steps") }
+            if case .ended = s.activity { reach("end on a device") }
+        }
     }
 
-    /// The first thing the device shows that is not so.
+    /// The first thing a device shows that is not so.
     private func difference() -> String? {
-        let s = c.state, center = r.base.center
-        guard s.isConnected else { return "the device is not connected: \(s.phase)" }
-        guard let known = r.service.devices.first(where: { $0.id == id }) else { return "the phone does not know the device" }
+        if r.base.center.isBusy, r.base.center.runningOrigin == nil { return "a start is still looked at" }
+        for (i, d) in devices.enumerated() {
+            if let what = difference(d) { return "device \(i): \(what)" }
+        }
+        return nil
+    }
+
+    private func difference(_ d: RemoteDevice) -> String? {
+        let s = d.c.state, center = r.base.center
+        guard s.isConnected else { return "not connected: \(s.phase)" }
+        guard let known = r.service.devices.first(where: { $0.id == d.id }) else { return "the phone does not know it" }
         guard let may = s.permissions, may == known.permissions else {
-            return "the device may \(String(describing: s.permissions)), says the device; the phone says \(known.permissions)"
+            return "it may \(String(describing: s.permissions)), it says; the phone says \(known.permissions)"
         }
         let running = center.runningOrigin
         // A device that would not hear of a task's end is not told that it runs, and one that may
         // do nothing at all learns nothing.
-        let hears = may != .device(start: false, progress: false) && (may.seeProgress || running?.remoteDeviceId == id)
-        if s.isBusy != (running != nil && hears) { return "the device shows \(s.activity); on the phone runs \(String(describing: running))" }
+        let hears = may != .device(start: false, progress: false) && (may.seeProgress || running?.remoteDeviceId == d.id)
+        if s.isBusy != (running != nil && hears) { return "it shows \(s.activity); on the phone runs \(String(describing: running))" }
         if s.isSendingTask { return "a task is still on its way" }
         if s.stop == .asked || (s.stop != nil && !s.isBusy) { return "a Stop of nothing: \(String(describing: s.stop))" }
 
         let asked = center.broker.pendingConfirmation?.request
         let mayAnswer = asked.map { !$0.phoneOnly && may.approve && (try? remotelyApprovable(category: $0.category)) == true } ?? false
         if (s.question != nil) != (asked != nil && (may.seeProgress || mayAnswer)) || s.question.map(\.canApprove) ?? false != mayAnswer {
-            return "the device shows the question \(String(describing: s.question)); open is \(String(describing: asked?.summary)), answerable \(mayAnswer)"
+            return "it shows the question \(String(describing: s.question)); open is \(String(describing: asked?.summary)), answerable \(mayAnswer)"
         }
         if may.seeProgress, running != nil, s.progress?.waitingForUnlock ?? false != waitsForUnlock {
-            return "the device shows \(String(describing: s.progress)); the run waits for an unlock: \(waitsForUnlock)"
+            return "it shows \(String(describing: s.progress)); the run waits for an unlock: \(waitsForUnlock)"
         }
 
-        let pictures = c.live.model.timeline
+        let pictures = d.c.live.model.timeline
         if known.watchScreen {
-            if s.watchWanted, s.live != .watching { return "the device wants to watch and may: \(s.live)" }
-            if s.live == .watching, pictures.steps.map(\.caption) != view.viewer.timeline.steps.map(\.caption) || pictures.currentScreenId != view.viewer.timeline.currentScreenId {
-                return "the device watches \(pictures.steps.map(\.caption)); on the phone \(view.viewer.timeline.steps.map(\.caption))"
-            }
-        } else if s.live == .watching || pictures != .empty {
-            return "a picture without its permission: \(s.live)"
+            if s.watchWanted, s.live != .watching { return "it wants to watch and may: \(s.live)" }
+            let there = view.viewer.timeline
+            let same = pictures.steps.map(\.number) == there.steps.map(\.number) && pictures.currentScreenId == there.currentScreenId
+                && (!may.seeScreenText || pictures.steps.map(\.caption) == there.steps.map(\.caption))
+            if s.live == .watching, !same { return "it watches \(pictures.steps.map(\.caption)); on the phone \(there.steps.map(\.caption))" }
+        } else if s.live == .watching {
+            return "it watches without the permission"
         }
+        // Nobody would tell it when the permission goes.
+        if s.live != .watching, pictures != .empty { return "a picture stayed: \(s.live)" }
 
-        if let lost = sent.first(where: { !started.contains($0) && !returned.contains($0) }) { return "\u{201C}\(lost)\u{201D} is lost" }
-        if let last, last.origin.remoteDeviceId == id, running == nil, last.hub == r.hubsMade, may.seeProgress {
+        if let lost = d.sent.first(where: { !started.contains($0) && !d.returned.contains($0) }) { return "\u{201C}\(lost)\u{201D} is lost" }
+        if let last, last.device == d.id, running == nil, last.hub == r.hubsMade, may.seeProgress {
             guard case .ended(let end) = s.activity, end.status == last.status else {
-                return "its own task ended \(last.status); the device shows \(s.activity)"
+                return "its own task ended \(last.status); it shows \(s.activity)"
             }
         }
         // A device that does not know whether the phone took its task cannot tell an end it has
         // shown from that task's (the phone repeats one for 15 s).
-        let unsure = returned.subtracting(started).count
+        let unsure = d.returned.subtracting(started).count + d.again
         let ends = s.entries.filter { $0.kind == .outcome }.count
-        if ends > ended + unsure { return "\(ends) ends of \(ended) tasks: \(s.entries.map(\.text))" }
+        if ends > d.ended + unsure { return "\(ends) ends of \(d.ended) tasks: \(s.entries.map(\.text))" }
         return nil
     }
 
     /// What a device may never hold, and what this one may not hold as far as it knows.
-    private func heldWithoutPermission() -> String? {
-        let state = Mirror(reflecting: c.state).children.map { "\($0.label ?? ""): \($0.value)" }
-        let held = state + c.received.map { "received \($0)" }
-        let pictures = String(decoding: c.live.model.encode() ?? Data(), as: UTF8.self)
-        if pictures.contains(Self.notice) || held.contains(where: { $0.contains(Self.notice) }) { return "the lock screen reached the device" }
-        guard let may = c.state.permissions, !may.seeScreenText else { return nil }
-        for secret in [Self.page, Self.result] {
-            guard let place = held.first(where: { $0.contains(secret) }) else { continue }
-            return "\(secret) on a device that may not see screen text, in \(place)"
+    private func heldWithoutPermission(_ d: RemoteDevice) -> String? {
+        let held = d.held
+        if held.contains(where: { $0.contains(Self.notice) }) { return "the lock screen reached it" }
+        guard let may = d.c.state.permissions, !may.seeScreenText else { return nil }
+        // A question it may answer names the app; the picture never does without that permission.
+        for secret in [Self.page, Self.result, DemoPhone.bundleId] {
+            let places = secret == DemoPhone.bundleId ? held.suffix(1) : held[...]
+            guard let place = places.first(where: { $0.contains(secret) }) else { continue }
+            return "\(secret) without \u{201C}See what Jarvis sees\u{201D}, in \(place)"
         }
         return nil
     }
@@ -278,76 +414,105 @@ struct RemoteRandomTests {
     }
 
     /// Steps that belong together, so that a run gets somewhere.
-    private static func story(_ d: inout ShellDice, _ n: inout Int) -> [RemoteStep] {
+    private static func story(_ r: inout ShellDice, _ n: inout Int) -> [RemoteStep] {
         n += 1
-        let text = d.pick(["Turn off Wi-Fi", "Turn off Wi-Fi", "Delete my account", "Ask me which network"]) + " \(n)"
-        let start: RemoteStep = d.chance(60) ? .deviceStarts(text) : .ownerStarts(text)
-        let answer: RemoteStep = d.chance(50) ? .deviceAnswers(d.chance(80)) : .phoneAnswers(d.chance(80))
-        let wait = RemoteStep.breathe(d.below(40))
-        switch d.below(13) {
-        case 0, 1: return [start, .breathe(10 + d.below(30)), answer, wait, .phoneAnswers(true), wait]
-        case 2: return [start, wait, .line(false), .breathe(d.below(30)), .phoneAnswers(true), .breathe(20 + d.below(150)), .phoneAnswers(true), .line(true)]
-        case 3: return [.line(false), start, wait, .line(true)]
-        case 4: return [start, d.chance(50) ? wait : .breathe(0), .deviceStops, wait]
-        case 5: return [start, wait, .lock(true), d.chance(50) ? .rest : .breathe(30 + d.below(60)), .lock(false), answer]
-        case 6: return [.mayWatch(true), .watches(true), start, .breathe(20), .phoneAnswers(true), wait, .phoneAnswers(true), .mayWatch(d.chance(60))]
+        let d = r.below(2)
+        let text = r.pick(["Turn off Wi-Fi", "Turn off Wi-Fi", "Delete my account", "Ask me which network"]) + " \(n)"
+        let start: RemoteStep = switch r.below(10) {
+        case 0..<6: .device(d, .starts(text))
+        case 6..<9: .ownerStarts(text)
+        default: .workflow
+        }
+        let answer: RemoteStep = r.chance(50) ? .device(r.chance(70) ? d : 1 - d, .answers(r.chance(80))) : .phoneAnswers(r.chance(80))
+        let wait = RemoteStep.breathe(r.below(40))
+        switch r.below(16) {
+        case 0, 1: return [start, .breathe(10 + r.below(30)), answer, wait, .phoneAnswers(true), wait]
+        case 2: return [start, wait, .device(d, .line(false)), .breathe(r.below(30)), .phoneAnswers(true), .breathe(20 + r.below(150)), .phoneAnswers(true), .device(d, .line(true))]
+        case 3: return [.device(d, .line(false)), start, wait, .device(d, .line(true))]
+        case 4: return [start, r.chance(50) ? wait : .breathe(0), .device(r.chance(70) ? d : 1 - d, .stops), wait]
+        case 5: return [start, wait, .lock(true), r.chance(50) ? .rest : .breathe(30 + r.below(60)), .lock(false), answer]
+        case 6: return [.device(d, .mayWatch(true)), .device(d, .watches(true)), start, .breathe(20), .phoneAnswers(true), wait, .phoneAnswers(true), .device(d, .mayWatch(r.chance(60)))]
         case 7: return [start, wait, .remote(false), answer, .remote(true)]
-        case 8: return [start, wait, .remove]
-        case 9: return [.disconnect, start, d.pick([.front, .reconnect])]
+        case 8: return [start, wait, .device(r.chance(70) ? d : 1 - d, .removed(away: r.chance(50)))]
+        case 9: return [.device(d, .disconnect), start, .device(d, r.pick([.front, .reconnect]))]
         case 10: return [start, wait, .hubFails, answer]
-        case 11: return [start, wait, permissions(&d), answer, permissions(&d)]
-        default: return [.dismiss, .watches(d.chance(70)), permissions(&d)]
+        case 11: return [start, wait, .device(d, permissions(&r)), answer, .device(d, permissions(&r))]
+        case 12: return [start, wait, .device(d, .opensAgain), answer]
+        case 13: return [.look(r.below(40)), .missing(r.chance(60)), start, wait, r.pick([.device(d, .stops), .hubFails, answer]), .missing(false)]
+        case 14: return [.workflow, .breathe(20), .phoneAnswers(true), .breathe(20), .phoneAnswers(true), .breathe(20), .phoneAnswers(r.chance(80)), wait, .phoneAnswers(true)]
+        default: return [.dismiss, .device(d, .watches(r.chance(70))), .device(d, permissions(&r))]
         }
     }
 
-    private static func permissions(_ d: inout ShellDice) -> RemoteStep {
-        .allow(start: d.chance(75), progress: d.chance(75), text: d.chance(40), approve: d.chance(50))
+    private static func permissions(_ r: inout ShellDice) -> RemoteDeviceStep {
+        .allow(start: r.chance(75), progress: r.chance(75), text: r.chance(40), approve: r.chance(50))
     }
 
-    private static func noise(_ d: inout ShellDice) -> RemoteStep {
-        switch d.below(14) {
+    private static func noise(_ r: inout ShellDice) -> RemoteStep {
+        let d = r.below(2)
+        return switch r.below(17) {
         case 0: .ownerStops
-        case 1: .deviceStops
-        case 2, 3: .phoneAnswers(d.chance(70))
-        case 4: .deviceAnswers(d.chance(70))
-        case 5: .lock(d.chance(40))
-        case 6: .line(d.chance(50))
-        case 7: .remote(d.chance(60))
-        case 8: permissions(&d)
-        case 9: .mayWatch(d.chance(60))
-        case 10: .watches(d.chance(70))
-        case 11: d.pick([.hubFails, .disconnect, .reconnect, .front, .dismiss])
-        default: .breathe(d.below(60))
+        case 1: .device(d, .stops)
+        case 2, 3: .phoneAnswers(r.chance(70))
+        case 4: .device(d, .answers(r.chance(70)))
+        case 5: .lock(r.chance(40))
+        case 6: .device(d, .line(r.chance(50)))
+        case 7: .remote(r.chance(60))
+        case 8: .device(d, permissions(&r))
+        case 9: .device(d, .mayWatch(r.chance(60)))
+        case 10: .device(d, .watches(r.chance(70)))
+        case 11: r.pick([.hubFails, .dismiss, .missing(false), .look(10)])
+        case 12: .device(d, r.pick([.disconnect, .reconnect, .front, .opensAgain]))
+        default: .breathe(r.below(60))
         }
     }
 
-    /// The steps of a seed. In the end the phone is locked for a while in every fourth run, the
+    /// The steps of a seed. In the end the phone is locked for a while in every fourth run, a
     /// device answers in every other fourth, and the owner stops what runs.
     static func steps(_ seed: UInt64) -> [RemoteStep] {
-        var d = ShellDice(seed), n = 0
-        var steps: [RemoteStep] = [permissions(&d)]
-        for _ in 0..<(2 + d.below(5)) {
-            for step in story(&d, &n) {
+        var r = ShellDice(seed), n = 0
+        var steps: [RemoteStep] = [.device(0, permissions(&r)), .device(1, permissions(&r))]
+        for _ in 0..<(2 + r.below(5)) {
+            for step in story(&r, &n) {
                 steps.append(step)
-                if d.chance(20) { steps.append(noise(&d)) }
+                if r.chance(20) { steps.append(noise(&r)) }
             }
-            if d.chance(70) { steps.append(.rest) }
+            if r.chance(70) { steps.append(.rest) }
         }
         let last = "Turn off Wi-Fi at last"
         switch seed % 4 {
-        case 0: steps += [.ownerStarts(last), .lock(true), .rest]
-        case 1: steps += [.allow(start: true, progress: true, text: false, approve: true), .lock(false), .rest, .deviceStarts(last), .rest, .deviceAnswers(true), .rest]
+        case 0: steps += [.missing(false), .ownerStarts(last), .lock(true), .rest]
+        case 1: steps += [.device(0, .allow(start: true, progress: true, text: false, approve: true)), .missing(false), .lock(false), .rest,
+                          .device(0, .starts(last)), .rest, .device(0, .answers(true)), .rest]
         default: break
         }
         return steps + [.lock(false), .rest, .ownerStops, .rest]
     }
 
     @MainActor
-    private static func play(_ steps: [RemoteStep], _ name: String) async -> ([String], [String: Int]) {
-        let world = RemoteWorld(name)
+    private static func play(_ steps: [RemoteStep], _ name: String, patience: Duration = .seconds(20)) async -> ([String], [String: Int]) {
+        let world = RemoteWorld(name, patience: patience)
         await world.play(steps)
         world.end()
         return (world.problems, world.reached)
+    }
+
+    /// A shorter list that still fails: steps are taken out while one of a few tries fails.
+    private static func shrink(_ steps: [RemoteStep], _ name: String) async -> [RemoteStep] {
+        var best = steps
+        var size = max(1, best.count / 2)
+        while true {
+            var at = 0
+            while at < best.count {
+                var fewer = best
+                fewer.removeSubrange(at..<min(best.count, at + size))
+                var fails = false
+                for _ in 0..<3 where !fails { fails = await !play(fewer, name, patience: .seconds(1)).0.isEmpty }
+                if fails { best = fewer } else { at += size }
+            }
+            if size == 1 { return best }
+            size /= 2
+        }
     }
 
     /// Seeds handed out and what came of them, for the runs that go on side by side.
@@ -385,10 +550,12 @@ struct RemoteRandomTests {
             for _ in 0..<Self.number("JARVIS_REMOTE_WIDTH", 8) {
                 group.addTask {
                     while let seed = tally.seed() {
-                        let steps = Self.steps(UInt64(seed))
-                        let (problems, reached) = await Self.play(steps, "remote-random-\(seed)")
+                        var steps = Self.steps(UInt64(seed))
+                        let name = "remote-random-\(seed)"
+                        let (problems, reached) = await Self.play(steps, name)
                         tally.add(reached, failed: !problems.isEmpty)
                         guard let problem = problems.first else { continue }
+                        if Self.number("JARVIS_REMOTE_SHRINK", 0) != 0 { steps = await Self.shrink(steps, name) }
                         Issue.record("seed \(seed): \(problem)\n  \(steps.map { "\($0)" }.joined(separator: "\n  "))")
                     }
                 }
@@ -396,8 +563,10 @@ struct RemoteRandomTests {
         }
         let all = tally.all
         print("remote random runs:", all.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
-        for what in ["at rest", "running on the device", "question on the device", "answerable on the device", "answered on the device",
-                     "waiting on the device", "watched steps", "end on the device", "paired again"] {
+        // A few runs of one seed, to look at a failure, need not get everywhere.
+        guard Self.number("JARVIS_REMOTE_RUNS", 60) >= 60 else { return }
+        for what in ["at rest", "running on a device", "workflow on a device", "question on a device", "answerable on a device", "answered on a device",
+                     "waiting on a device", "watched steps", "end on a device", "paired again", "shut out", "opened again"] {
             #expect(all[what, default: 0] > 0, "no run got to: \(what)")
         }
     }
