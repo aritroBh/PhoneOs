@@ -445,7 +445,7 @@ struct ControllerView: View {
                 .padding(Theme.gutter)
                 .card()
             }
-            Text("You see a drawing of the screen, where Jarvis taps, and each step in words. Never pictures, passwords or the lock screen.")
+            Text("You see that phone\u{2019}s screen as a drawing, with the words on it (shortened), where Jarvis taps and what it types. Never pictures, and never the lock screen.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -342,6 +342,8 @@ final class AppModel: ObservableObject {
     /// iOS kept Jarvis out of the local network at the last look at a model there.
     @ObservationIgnored var modelNetworkIsRefused = false
     var unstartedText: String?
+    /// The words of a task that did not work out, for Ask's field: the owner wants to change them.
+    var wordsToChange: String?
 
     // Away mode
     private(set) var awayPhase: AwayModeController.Phase = .off {
@@ -799,6 +801,15 @@ final class AppModel: ObservableObject {
     /// goes: the reason is on Ask, behind it (`startSetup` does the same after the look).
     func runAgain(_ text: String, skill: SkillContext?) {
         if startRun(text, skill: skill) == nil { dismissRun() }
+    }
+
+    /// "Change the words" under a task that did not work out: they stand in Ask's field, ready to
+    /// be changed. Nothing starts before the owner sends them.
+    func changeWords() {
+        let words = live.task
+        showAsk()
+        wordsToChange = words
+        askWantsKeyboard = true
     }
 
     // MARK: - Siri and Shortcuts

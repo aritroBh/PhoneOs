@@ -1,3 +1,5 @@
+import JarvisKit
+import UIKit
 import XCTest
 
 /// What is checked on every picture of the gallery: Xcode's accessibility audit, and the rules
@@ -133,8 +135,12 @@ enum ScreenChecks {
     /// SourceRulesTests finds a font that does not grow.
     private static let audited: XCUIAccessibilityAuditType = [.contrast, .elementDetection, .hitRegion, .sufficientElementDescription, .trait]
 
-    /// Xcode's audit of the page in front, of which `root` is the snapshot.
-    static func audit(_ app: XCUIApplication, seen root: any XCUIElementSnapshot) -> [Finding] {
+    /// What text needs (WCAG 2.2, 1.4.3).
+    private static let minContrast = 4.5
+
+    /// Xcode's audit of the page in front, of which `root` is the snapshot and `picture` the
+    /// picture (PNG).
+    static func audit(_ app: XCUIApplication, seen root: any XCUIElementSnapshot, in picture: Data) -> [Finding] {
         let area = open(root)
         // By place: an issue names its element, and that is asked for its frame.
         let uncovered = Set(nodes(of: root).filter { node in
@@ -143,22 +149,45 @@ enum ScreenChecks {
         var found: [Finding] = []
         do {
             try app.performAccessibilityAudit(for: audited) { issue in
-                let line = "audit, \(name(of: issue.auditType)): \(issue.compactDescription)"
+                var line = "audit, \(name(of: issue.auditType)): \(issue.compactDescription)"
                 guard let element = issue.element, element.exists else {
                     found.append(Finding(text: line, counts: false))
                     return true
                 }
                 let frame = element.frame
-                // What is half under a bar has the bar's glass on it, and no contrast of its own.
-                let counts = issue.auditType != .contrast || uncovered.contains(place(frame))
-                found.append(Finding(text: line + " | \(typeName(element.elementType)) \"\(element.label)\" id=\(element.identifier) \(place(frame))",
-                                     counts: counts && element.isEnabled))
+                line += " | \(typeName(element.elementType)) \"\(element.label)\" id=\(element.identifier) \(place(frame))"
+                var counts = element.isEnabled
+                if issue.auditType == .contrast {
+                    // The audit estimates; the picture shows what there is (`PictureContrast`).
+                    let measured = contrast(at: frame, of: root.frame, in: picture)
+                    if let measured { line += String(format: ", %.1f:1 in the picture", measured) }
+                    // What is half under a bar has the bar's glass on it, and no contrast of its own.
+                    counts = counts && uncovered.contains(place(frame)) && (measured ?? 0) < minContrast
+                }
+                found.append(Finding(text: line, counts: counts))
                 return true
             }
         } catch {
             found.append(Finding(text: "audit: could not run (\(error))"))
         }
         return found
+    }
+
+    /// The contrast of what a picture of the `screen` shows at `frame`.
+    private static func contrast(at frame: CGRect, of screen: CGRect, in picture: Data) -> Double? {
+        guard let whole = UIImage(data: picture)?.cgImage, screen.width > 0 else { return nil }
+        let scale = CGFloat(whole.width) / screen.width
+        let place = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale)
+        guard let part = whole.cropping(to: place.integral), let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: part.width * part.height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                                          bytesPerRow: part.width * 4, space: sRGB, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            else { return false }
+            context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+            return true
+        }
+        return drawn ? PictureContrast.ratio(rgba: pixels) : nil
     }
 
     private static func name(of type: XCUIAccessibilityAuditType) -> String {

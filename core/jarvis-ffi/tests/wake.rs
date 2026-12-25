@@ -42,10 +42,15 @@ fn it_hears_the_phrase_in_the_microphones_bytes_however_they_are_cut() {
     }
 }
 
+/// "Hey Travis" at the beginning may be reported, for the recogniser to look for the name.
 #[test]
-fn it_does_not_hear_what_only_sounds_like_it() {
+fn it_is_never_sure_of_what_only_sounds_like_it() {
     let wake = JarvisWake::new().unwrap();
-    assert_eq!(hear(&wake, &NOT_SAID[44..], 3_200), []);
+    let found = hear(&wake, &NOT_SAID[44..], 3_200);
+    assert!(
+        found.iter().all(|d| !d.sure && d.at_seconds < 2.8),
+        "{found:?}"
+    );
 }
 
 #[test]
