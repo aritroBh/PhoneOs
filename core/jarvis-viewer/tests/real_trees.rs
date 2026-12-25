@@ -1,5 +1,5 @@
-//! The Live view on real iOS 26 trees (the captures of the probe runs, as the runner sends
-//! them): it names and outlines the control the core taps, and it draws no more of a screen
+//! The Live view on real iOS 26 and 27 trees (the captures of the probe runs, as the runner
+//! sends them): it names and outlines what the core taps, and it draws no more of a screen
 //! than the model is shown (review of 2026-12-24: VIEW-1, VIEW-2, VIEW-3, VIEW-6, VIEW-8,
 //! VIEW-12).
 
@@ -17,7 +17,7 @@ mod ios;
 use common::*;
 use jarvis_observe::{compact_view, screen_digest, CompactView};
 use jarvis_proto as p;
-use jarvis_safety::{home_view, tap_spot, ScreenTree};
+use jarvis_safety::{home_view, takes_taps, tap_spot, ScreenTree};
 use jarvis_viewer::privacy::LabelCache;
 use jarvis_viewer::{ApprovalMark, Reducer, ReducerConfig, Update, ViewerRect, ViewerTimeline};
 
@@ -33,6 +33,8 @@ fn captures() -> Vec<(String, p::Screen)> {
     for dir in [
         "jarvis-agent/tests/fixtures/ios26_probes",
         "jarvis-agent/tests/fixtures/ios26_probes3",
+        "jarvis-agent/tests/fixtures/ios27",
+        "jarvis-agent/tests/fixtures/ios27_probes",
         "jarvis-observe/tests/fixtures/ios26",
         "jarvis-observe/tests/fixtures/ios26_extra",
     ] {
@@ -50,7 +52,7 @@ fn captures() -> Vec<(String, p::Screen)> {
             out.push((name, ios::parse_screen(typed).unwrap()));
         }
     }
-    assert!(out.len() > 100, "only {} captures found", out.len());
+    assert!(out.len() > 200, "only {} captures found", out.len());
     out
 }
 
@@ -130,6 +132,22 @@ fn named_by_identifier(e: &p::Element, root: &p::UiNode) -> bool {
     false
 }
 
+/// Whether `e` lies in a text field and says what the field holds: a recipient in the "To:"
+/// field of a new message is a button there. What a field holds is not shown wherever the
+/// tree repeats it.
+fn says_what_a_field_holds(e: &p::Element, root: &p::UiNode) -> bool {
+    let mut stack = vec![(root, "")];
+    while let Some((n, held)) = stack.pop() {
+        let here = n.role == e.role && same(n.frame.into(), e.frame.into());
+        if here && !held.is_empty() && held.contains(e.label.trim()) {
+            return true;
+        }
+        let holds = n.value.as_deref().filter(|_| n.role.is_text_input());
+        stack.extend(n.children.iter().map(|c| (c, holds.unwrap_or(held))));
+    }
+    false
+}
+
 /// The words a caption may have for `e`. iOS 26 labels Spotlight's field with what is typed
 /// into it (`spotlight_settings`), and what a field holds is not shown wherever the tree
 /// repeats it: such a field goes by its placeholder ("Search"; before, by "Settings", the
@@ -142,11 +160,24 @@ fn words_for(e: &p::Element) -> Option<&str> {
     Some(&e.label)
 }
 
-/// Every control the model could tap on every real screen, tapped where the core taps it:
-/// the step names that control, outlines that control and says so in its caption.
+/// What the finger lands on that the core sends to `e` at `at`: `e` itself, or the last thing
+/// listed from inside `e` that lies there. Until the review of 2026-12-24 (OBS-22) nothing
+/// was: the list stopped at the first element. It names a group beside what the group holds
+/// now ("Photos" and the photos, a web page and its fields), and a tap on the group goes to
+/// its middle, which opens the photo there. A control keeps clear of the controls inside it.
+fn lands_on<'a>(view: &'a CompactView, e: &'a p::Element, at: p::Point) -> &'a p::Element {
+    let node = |e: &p::Element| view.sources[usize::try_from(e.index).unwrap() - 1];
+    let within = node(e)..view.ends[usize::try_from(node(e)).unwrap()];
+    let there = |o: &&p::Element| within.contains(&node(o)) && o.frame.contains(at);
+    view.screen.elements.iter().rfind(there).unwrap()
+}
+
+/// Every element the model could tap on every real screen, tapped where the core taps it:
+/// the step names what the finger lands on, outlines it and says so in its caption. That is
+/// the element itself, for every control and for all but a few groups.
 #[test]
 fn every_tap_on_a_real_screen_names_the_control_the_core_tapped() {
-    let (mut taps, mut unnamed) = (0, 0);
+    let (mut taps, mut unnamed, mut inner) = (0, 0, 0);
     let mut wrong: Vec<String> = Vec::new();
     for (name, raw) in captures() {
         if jarvis_safety::home_screen_mode(&raw.root).is_some() {
@@ -159,14 +190,22 @@ fn every_tap_on_a_real_screen_names_the_control_the_core_tapped() {
             .screen
             .elements
             .iter()
+            // Their place is not known (the rows of the share sheet): the core refuses the tap.
+            .filter(|e| !view.screen.cues.is_unplaced(e.index))
             .filter_map(|e| Some((e, tap_spot(e, &view.screen, Some(&tree(&view)), None).ok()?)))
             .collect();
         let commands: Vec<_> = spots.iter().map(|(_, at)| tap(at.x, at.y)).collect();
         let reducer = run_on(config(200, false), &raw, &commands);
         let mut cache = LabelCache::new();
-        for ((e, at), step) in spots.iter().zip(reducer.steps()) {
+        for ((tapped, at), step) in spots.iter().zip(reducer.steps()) {
             taps += 1;
-            let nameless = named_by_identifier(e, &seen.root);
+            let e = lands_on(&view, tapped, *at);
+            if e.index != tapped.index {
+                inner += 1;
+                assert!(!takes_taps(&tapped.role), "{name}: {tapped:?} {e:?}");
+            }
+            let nameless =
+                named_by_identifier(e, &seen.root) || says_what_a_field_holds(e, &seen.root);
             unnamed += usize::from(nameless);
             let want = cache.label(words_for(e)).filter(|_| !nameless);
             let frame = ViewerRect::from(e.frame).intersection(&bounds).unwrap();
@@ -188,12 +227,12 @@ fn every_tap_on_a_real_screen_names_the_control_the_core_tapped() {
         }
     }
     println!(
-        "{taps} taps, {} wrong, {unnamed} without words",
+        "{taps} taps, {} wrong, {unnamed} without words, {inner} on something in a group",
         wrong.len()
     );
     assert!(
-        taps > 1_500 && unnamed < 20,
-        "{taps} taps, {unnamed} without words"
+        taps > 3_000 && unnamed < 20 && (1..30).contains(&inner),
+        "{taps} taps, {unnamed} without words, {inner} on something in a group"
     );
     assert!(
         wrong.is_empty(),
@@ -354,6 +393,35 @@ fn a_tab_bar_button_over_a_list_is_named_not_the_row_under_it() {
         let target = step.target.as_ref().unwrap();
         assert_eq!(target.role, "Button");
         assert!(same(target.frame, ViewerRect::from(button)));
+    }
+}
+
+/// What floats over a list is what the finger meets: a field as Spotlight has it over its
+/// results, and a text ("3 new posts"), which is no control while the row behind it is one.
+#[test]
+fn what_floats_over_a_list_is_named_not_the_row_behind_it() {
+    let full = rect(0.0, 0.0, PHONE.width, PHONE.height);
+    let row = rect(20.0, 610.0, 353.0, 30.0);
+    let over = rect(8.0, 600.0, 377.0, 50.0);
+    for (role, label) in [
+        (p::Role::TextField, "Search"),
+        (p::Role::StaticText, "3 new posts"),
+    ] {
+        let page = node(p::Role::CollectionView, None, full).children(vec![node(
+            p::Role::Cell,
+            Some("Row 14"),
+            row,
+        )]);
+        let floats = node(role.clone(), Some(label), over);
+        let window = node(p::Role::Window, None, full).children(vec![page, floats]);
+        let root = node(p::Role::Application, Some("App"), full).children(vec![window]);
+        let mut run = Run::new("t");
+        run.observe(observed(root.build()));
+        run.act(tap(196.0, 625.0));
+        let t = run.timeline();
+        assert_eq!(t.steps[0].caption, format!("Tap \u{201C}{label}\u{201D}"));
+        let target = t.steps[0].target.as_ref().unwrap();
+        assert!(same(target.frame, ViewerRect::from(over)), "{role:?}");
     }
 }
 

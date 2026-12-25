@@ -7,9 +7,9 @@ Somebody who did not write `skills-workflows.md` ran or traced each of its findi
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | WF-17 | medium | "Only continue if" below "Ask you" is preset to the last task, not to the answer: the owner says No and the task runs | fixed in a862136d (`ConditionPresetTests`, `a_question_whose_answer_nothing_looks_at_is_warned_about`) |
-| WF-18 | high | A single character is never part of a learned routine's key: "offset to -5" replays "offset to 5", "Search for C++" replays "Search for C" | reported |
-| WF-19 | medium | Symbols at the edge of a value are lost without a question: 5% becomes 5, @sam becomes sam, €15 becomes 15 | reported |
-| WF-20 | medium | An emoji is not in the key: the request with another emoji replays the first one | reported |
+| WF-18 | high | A single character is never part of a learned routine's key: "offset to -5" replays "offset to 5", "Search for C++" replays "Search for C" | fixed in 4d0dfbd8 (`flow_13_and_wf_3_numbers_keep_their_sign_and_their_point`, `flow_13_symbols_tell_two_lists_apart`) |
+| WF-19 | medium | Symbols at the edge of a value are lost without a question: 5% becomes 5, @sam becomes sam, €15 becomes 15 | fixed in 4d0dfbd8 for routines (`wf_19_signs_at_the_edge_of_a_value_are_kept`) |
+| WF-20 | medium | An emoji is not in the key: the request with another emoji replays the first one | fixed in 4d0dfbd8 (`wf_20_an_emoji_tells_two_requests_apart`) |
 | WF-21 | medium | Phrases that differ only in a sign are the same phrase: "volume +" also runs for "volume -" | fixed in 3f910326 (`phrases_that_differ_in_a_sign_are_not_the_same`, `punctuation_and_other_spellings_of_a_sign_do_not_keep_phrases_apart`, `a_slotted_phrase_keeps_its_own_signs`, `a_workflow_phrase_is_not_matched_with_another_sign`) |
 | WF-22 | low | With the proposed fix alone a clock that was ahead by exactly the time to the next run still loses that run | fixed in 83967fbc (`aheadByOneRun`, `firstCheckInTheMinute`, `damagedOneDayAhead`); 0ced3d69 keeps a clock that is set back for a moment from starting a workflow twice (`setBackForAMoment`, `putRightInTheMinute`) |
 | WF-23 | low | A workflow saved while the clock was ahead never runs until that date, while the list says "Next run tomorrow" | fixed in 1be5a9d (`savedAhead`) |

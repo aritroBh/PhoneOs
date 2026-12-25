@@ -55,6 +55,9 @@ pub struct RunSetup {
     /// Every prompt is a whole one, as before the conversation (`Session::conversing`), to
     /// compare with. The app has no such choice.
     pub whole_prompts: bool,
+    /// The model gives a short thought before its action (`Session::thinking`). The app asks
+    /// for one.
+    pub thought: bool,
     /// Overrides the policy's step budget.
     pub max_steps: Option<u32>,
     /// Overrides the policy's time budget (simulated milliseconds).
@@ -93,6 +96,7 @@ impl Default for RunSetup {
             context_tokens: ModelProfile::default().context_tokens,
             grammar: false,
             whole_prompts: false,
+            thought: true,
             max_steps: None,
             max_duration_ms: None,
             costs: ClockCosts::default(),
@@ -175,6 +179,7 @@ impl RunSetup {
 
     /// `session` with the prompts this setup asks for: the app's, unless told otherwise.
     pub fn talk(&self, session: Session) -> Session {
+        let session = session.thinking(self.thought);
         if self.whole_prompts {
             session
         } else {
