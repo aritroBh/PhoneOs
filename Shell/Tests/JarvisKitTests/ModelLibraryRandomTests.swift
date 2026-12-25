@@ -17,6 +17,9 @@ private final class RandomWorld {
     private var library: ModelLibrary
     private var luck: SeededLuck
     private var networkNow = ModelNetwork.open
+    private var isInFront = false
+    /// Pieces at a time in front.
+    private static let atOnce = 2
     /// Models whose download may use mobile data: the owner said so since it was begun.
     private var agreed: Set<String> = []
     /// Downloads (by their run) that were seen to use mobile data rightly.
@@ -46,7 +49,7 @@ private final class RandomWorld {
                                 _ sleep: ManualSleep) -> ModelLibrary {
         let catalog = contents.sorted { $0.key < $1.key }.map { modelEntry($0.key, content: $0.value, name: "Model \($0.key)") }
         return ModelLibrary(files: files, catalog: catalog, transfer: transfer, storage: FakeStorage(), network: network, pieceBytes: 1_000,
-                            sleep: { try await sleep.sleep($0) })
+                            piecesAtOnce: atOnce, sleep: { try await sleep.sleep($0) })
     }
 
     private func pick<T>(_ list: [T]) -> T { list[Int.random(in: 0..<list.count, using: &luck)] }
@@ -97,7 +100,7 @@ private final class RandomWorld {
             log.append("delete \(id)")
             _ = await library.delete(id)
         case 18..<24:
-            networkNow = pick([.open, .open, .limited, .offline])
+            networkNow = pick([.open, .open, .limited(.mobileData), .offline])
             log.append("network \(networkNow)")
             network.become(networkNow)
         case 24..<31:
@@ -105,6 +108,12 @@ private final class RandomWorld {
             sleep.wake()
         case 31..<35:
             try await relaunch()
+        case 38..<44:
+            isInFront.toggle()
+            log.append(isInFront ? "in front" : "away")
+            if isInFront { library.cameToFront() } else { await library.leaveFront(within: .seconds(20)) }
+        case 44..<47:
+            try await wokenByTheSystem()
         case 35..<38:
             log.append("reports about a download that is over")
             let old = ModelPieceID(model: id, run: "0ld", index: 0)
@@ -120,7 +129,31 @@ private final class RandomWorld {
         log.append("download \(id)\(mobile ? " also on mobile data" : "")")
         if mobile { agreed.insert(id) }
         let answer = await library.download(id, useMobileData: mobile)
-        if case .asksForMobileData = answer { #expect(!mobile && networkNow == .limited, "\(log)") }
+        if case .asksForMobileData = answer { #expect(!mobile && networkNow == .limited(.mobileData), "\(log)") }
+    }
+
+    /// iOS wakes Jarvis because its downloads have ended, and suspends it when it says that it is
+    /// done: whatever is still missing has to be with the system then.
+    private func wokenByTheSystem() async throws {
+        if isInFront { await library.leaveFront(within: .seconds(20)) }
+        isInFront = false
+        log.append("woken by the system")
+        let isDone = Mutex(false)
+        let wake = Task { [library] in
+            await library.settle(within: .seconds(20))
+            isDone.withLock { $0 = true }
+        }
+        try await eventually("the wake-up to end") {
+            transfer.report(.caughtUp)
+            return isDone.withLock { $0 }
+        }
+        await wake.value
+        for item in library.items {
+            guard case .downloading = item.state else { continue }
+            let requests = transfer.state.withLock { Array($0.running.values) }
+            #expect(item.arrivedBytes + requests.reduce(0) { $0 + Int64($1.range.count) } == item.entry.bytes,
+                    "suspended while \(item.id) has \(item.arrivedBytes) and \(running) run, after \(log)")
+        }
     }
 
     /// The server or the network has its say about one running piece.
@@ -158,6 +191,9 @@ private final class RandomWorld {
         if damaged { try? Data("{".utf8).write(to: files.index) }
         library = Self.library(files, contents, transfer, network, sleep)
         oldSleep.wake()
+        // Opened by the owner, or started by the system in the background.
+        isInFront = Bool.random(using: &luck)
+        if isInFront { library.cameToFront() }
         await library.start()
     }
 
@@ -180,7 +216,8 @@ private final class RandomWorld {
     }
 
     /// Nothing runs but the missing pieces of the one download that is going on, and those all
-    /// do, unless it waits for a network or for its next attempt.
+    /// do (in front at least as many as are to run at a time), unless it waits for a network or
+    /// for its next attempt.
     private var runsWhatItShould: Bool {
         let going = library.items.filter { if case .downloading = $0.state { true } else { false } }
         let requests = transfer.state.withLock { Array($0.running.values) }
@@ -188,6 +225,7 @@ private final class RandomWorld {
         guard going.count == 1, requests.allSatisfy({ $0.id.model == item.id }), Set(requests.map(\.id.run)).count <= 1 else { return false }
         if item.waitsFor != nil || sleep.waiting > 0 { return true }
         return item.arrivedBytes + requests.reduce(0) { $0 + Int64($1.range.count) } == item.entry.bytes
+            || isInFront && requests.count >= Self.atOnce
     }
 
     /// At any moment, also in the middle of something.

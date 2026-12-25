@@ -59,6 +59,25 @@ struct HeavyUseTests {
         #expect(SkillLibrary.learnedFlowIDs(forTasks: [HeavyUse.task(3)], memoryJSON: await coordinator.memoryJSON(), flowIDs: [id]) == [HeavyUse.task(3): id])
     }
 
+    /// The count of the drawings at a launch (`tools/app-on-linux`) failed on Fridays between 01:01
+    /// and 01:16: a workflow of these files was due and started.
+    @Test("no workflow of these files is due while they are used, at whatever time that is")
+    func nothingIsDue() throws {
+        let friday = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 25))!
+        for hour in 0..<24 {
+            let paths = JarvisPaths(directory: scratchDirectory("heavy-due"))
+            defer { try? FileManager.default.removeItem(at: paths.directory) }
+            let now = friday.addingTimeInterval(TimeInterval(hour * 3_600 + 300))
+            try HeavyUse.write(to: paths, size: HeavyUse.Size(history: 1, routines: 1, audit: 1), now: now)
+            let library = WorkflowLibrary(fileURL: paths.workflows, skills: SkillLibrary(fileURL: paths.skills))
+            let scheduler = WorkflowScheduler(library: library, catchUpMinutes: 15)
+            for minutes in stride(from: 0, through: 30, by: 5) {
+                let due = scheduler.due(at: LocalTime(date: now.addingTimeInterval(TimeInterval(minutes * 60))))
+                #expect(due.isEmpty, "\(due.count) at \(hour):\(5 + minutes)")
+            }
+        }
+    }
+
     @Test("a launch reads the history once, and not before the first screen; a finished task does not read it again to show it")
     @MainActor
     func historyIsReadOnce() async throws {

@@ -22,14 +22,7 @@ struct RunView: View {
             ScrollView {
                 VStack(spacing: Theme.gutter) {
                     heading
-                    if live.status == .locked {
-                        WaitCard(id: "run.lock", icon: .lock, title: "Unlock to continue",
-                                 reason: live.lockReason
-                                     ?? "The phone is locked. Jarvis never enters a passcode; unlock it and the task goes on.",
-                                 waitedMs: live.lockedWaitMs)
-                    } else if let reason = live.ownerReason {
-                        WaitCard(id: "run.owner", icon: .guardrail, title: "Needs you", reason: reason, waitedMs: live.ownerWaitMs)
-                    }
+                    OwnerWait(live: live)
                     if let result = live.result {
                         ResultCard(result: result, canChangeWords: live.canChangeWords)
                     }
@@ -84,7 +77,8 @@ struct RunView: View {
             if let device = live.requestedBy {
                 note("From \(device)", icon: .remote, identifier: "run.requestedBy")
             }
-            if model.isRunning {
+            // Not while it waits for the owner's touch, or for the unlock.
+            if model.isRunning, live.status != .needsYou, live.status != .locked {
                 note("Leave the screen alone while Jarvis works", icon: .info, identifier: "run.handsOff")
             }
         }
@@ -203,8 +197,24 @@ private struct SightSwitch: View {
     }
 }
 
-/// What the run waits for that only the owner can do ("Unlock to continue", Face ID in an app):
-/// the needs-you treatment, a symbol, the time waited.
+/// What the run waits for that only the owner can do ("Unlock to continue", Face ID in an app), if
+/// anything. On a task's page and on a workflow's.
+struct OwnerWait: View {
+    var live: LiveRun
+
+    var body: some View {
+        if live.status == .locked {
+            WaitCard(id: "run.lock", icon: .lock, title: "Unlock to continue",
+                     reason: live.lockReason
+                         ?? "The phone is locked. Jarvis never enters a passcode; unlock it and the task goes on.",
+                     waitedMs: live.lockedWaitMs)
+        } else if let reason = live.ownerReason {
+            WaitCard(id: "run.owner", icon: .guardrail, title: "Needs you", reason: reason, waitedMs: live.ownerWaitMs)
+        }
+    }
+}
+
+/// One such wait: the needs-you treatment, a symbol, the time waited.
 private struct WaitCard: View {
     /// Prefix of the accessibility identifiers.
     var id: String

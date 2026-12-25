@@ -1998,6 +1998,7 @@ pub fn cfg(vision: bool, confirm_nothing: bool) -> SessionConfig {
         policy.confirm = Vec::new();
     }
     SessionConfig {
+        catalog: Vec::new(),
         policy,
         tools: vec![
             ToolSpec {
