@@ -35,7 +35,7 @@
         { "id": "pickup", "role": "text_field", "label": "Pickup", "value": "Current location", "frame": [60, 10, 340, 44] },
         { "id": "destination", "role": "text_field", "label": "Destination", "placeholder": "Where to?", "bind": "query", "return_key": "search", "frame": [60, 62, 340, 44] },
         { "role": "other", "layout": "column", "frame": [0, 124, 440, 420], "children": [
-          { "kind": "cell", "h": 66, "for_each": "places", "item": "p", "when": "query == '' || finds(p.name, query) || finds(p.address, query)", "icon": "mappin", "label": "{p.name}", "subtitle": "{p.address}", "on_tap": [{ "do": "set", "var": "to", "value": "{p.name}" }, { "do": "goto", "screen": "choose" }] }
+          { "kind": "cell", "h": 66, "for_each": "places", "item": "p", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(p.name, query) || finds(p.address, query)", "icon": "mappin", "label": "{p.name}", "subtitle": "{p.address}", "on_tap": [{ "do": "set", "var": "to", "value": "{p.name}" }, { "do": "goto", "screen": "choose" }] }
         ] }
       ]
     },

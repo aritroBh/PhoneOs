@@ -140,13 +140,17 @@ public struct PhoneTestWork: Sendable, Equatable {
     /// Tokens of the prompt and of the reply per second, when a model did it.
     public var promptRate: Double?
     public var replyRate: Double?
+    /// How often a reply had to wait for storage, because a page of the model was not in memory.
+    public var pageReads: Double?
 
-    public init(units: Double, seconds: Double, rested: Double = 0, promptRate: Double? = nil, replyRate: Double? = nil) {
+    public init(units: Double, seconds: Double, rested: Double = 0, promptRate: Double? = nil, replyRate: Double? = nil,
+                pageReads: Double? = nil) {
         self.units = units
         self.seconds = seconds
         self.rested = rested
         self.promptRate = promptRate
         self.replyRate = replyRate
+        self.pageReads = pageReads
     }
 
     var rate: Double { seconds > 0 ? units / seconds : 0 }
@@ -170,6 +174,7 @@ public struct PhoneTestPorts {
     public var model: @MainActor () async -> (any PhoneTestLoad)?
     /// Work of a known length, for the limit steps and where there is no model.
     public var fixedLoad: any PhoneTestLoad
+    public var waits: any PhoneTestWaits
     /// Serves the empty page for Safari on this iPhone and returns its address.
     public var page: @MainActor () throws -> URL
 
@@ -178,7 +183,7 @@ public struct PhoneTestPorts {
         screen: any PhoneTestScreen, runner: PhoneTestRunner, sound: any PhoneTestSound, notices: any PhoneTestNotices,
         activity: any PhoneTestActivity, appleModel: any PhoneTestAppleModel, exits: any PhoneTestExits,
         model: @escaping @MainActor () async -> (any PhoneTestLoad)?, fixedLoad: any PhoneTestLoad = PhoneTestFixedLoad(),
-        page: @escaping @MainActor () throws -> URL
+        waits: any PhoneTestWaits = PhoneTestSystemWaits(), page: @escaping @MainActor () throws -> URL
     ) {
         self.clock = clock
         self.meters = meters
@@ -192,6 +197,7 @@ public struct PhoneTestPorts {
         self.exits = exits
         self.model = model
         self.fixedLoad = fixedLoad
+        self.waits = waits
         self.page = page
     }
 }

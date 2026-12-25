@@ -1,6 +1,6 @@
 == 01
 App: com.apple.springboard
-Page 2 of 2 (swipe right for the previous page)
+Page 2 of 2 (scroll left for the previous page)
 [1] Button "Fitness" @ 33,92 72x95
 [2] Button "Watch" @ 134,92 72x95
 [3] Button "Contacts" @ 234,92 72x95

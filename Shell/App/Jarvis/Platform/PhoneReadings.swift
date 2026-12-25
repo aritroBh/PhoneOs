@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Network
 import Speech
 import UserNotifications
 import JarvisKit
@@ -15,6 +16,33 @@ enum PhoneReadings {
     static func background() -> BackgroundReadiness {
         let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
         return modes.contains("audio") ? .possible : .notBuiltIn
+    }
+
+    /// Whether iOS keeps Jarvis out of the local network. iOS says it only about a connection that
+    /// was tried, so this tries one to `address`: only after a look there that the owner asked
+    /// for went wrong, so it brings up no question of its own. `false` for an address elsewhere,
+    /// and when iOS says nothing.
+    static func isLocalNetworkRefused(at address: String) async -> Bool {
+        guard LocalNetwork.has(address), let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)), let host = url.host,
+              let port = NWEndpoint.Port(rawValue: UInt16(clamping: url.port ?? (url.scheme == "https" ? 443 : 80))) else { return false }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+        defer { connection.cancel() }
+        let states = AsyncStream<NWConnection.State> { stream in
+            connection.stateUpdateHandler = { stream.yield($0) }
+            connection.start(queue: .global(qos: .userInitiated))
+        }
+        let refused = Task {
+            for await state in states {
+                switch state {
+                case .waiting where connection.currentPath?.unsatisfiedReason == .localNetworkDenied: return true
+                case .ready, .failed, .cancelled: return false
+                default: continue
+                }
+            }
+            return false
+        }
+        // iOS refuses at once. (The look before may have taken three of the check's four seconds.)
+        return await value(of: refused, within: .milliseconds(500)) ?? false
     }
 }
 

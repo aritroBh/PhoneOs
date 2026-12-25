@@ -32,10 +32,26 @@ public struct SetupProgress: Codable, Sendable, Equatable {
 
     public var phase: Phase
     public var step: Step
+    /// The owner has refused notifications and wants no card about it on Ask.
+    public var leavesNotificationsOff: Bool
 
-    public init(phase: Phase = .notStarted, step: Step = .welcome) {
+    public init(phase: Phase = .notStarted, step: Step = .welcome, leavesNotificationsOff: Bool = false) {
         self.phase = phase
         self.step = step
+        self.leavesNotificationsOff = leavesNotificationsOff
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case phase, step
+        case leavesNotificationsOff = "leaves_notifications_off"
+    }
+
+    /// The last one is newer than the others: without it the place in the first run still counts.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        phase = try c.decode(Phase.self, forKey: .phase)
+        step = try c.decode(Step.self, forKey: .step)
+        leavesNotificationsOff = (try? c.decodeIfPresent(Bool.self, forKey: .leavesNotificationsOff)) ?? false
     }
 
     /// Whether the flow comes up by itself when Jarvis starts.
