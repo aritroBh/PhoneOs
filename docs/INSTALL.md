@@ -27,7 +27,7 @@ When it stops, do what it says, then paste the last line again. The first time, 
 - **Rust is missing.** Paste the command it shows.
 - **Developer Mode.** On the iPhone: Settings > Privacy & Security > Developer Mode (at the very end): switch it on, restart, unlock, tap **Enable**, enter your passcode. Then Settings > Developer: switch on **Enable UI Automation**.
 - **It is not known who signs.** Xcode opens; pick your name there, as the script says.
-- **Trust** ("Untrusted Developer"), after building for 10 to 20 minutes. On the iPhone: Settings > General > VPN & Device Management > the Apple ID > **Trust**.
+- **Trust** ("Untrusted Developer"), after building for 10 to 30 minutes. On the iPhone: Settings > General > VPN & Device Management > the Apple ID > **Trust**.
 
 ## Way B: the `.ipa` files and iloader
 

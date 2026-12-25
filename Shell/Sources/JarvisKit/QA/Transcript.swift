@@ -100,6 +100,10 @@ public final class Transcript: Sendable {
             record("lock", "lock detected while waiting for \(kind.rawValue)")
         case .unlockWaitEnded:
             record("lock", "unlock wait ended")
+        case .awaitingOwner(let need, let reason, let waited):
+            record("owner_wait", "waiting for the owner: \(need) (waited \(waited) ms)", reason)
+        case .ownerWaitEnded:
+            record("owner_wait", "wait for the owner ended")
         case .effectCompleted(let effect, let event):
             record("event", "\(Self.describe(event)) (for \(Self.effectName(effect)))")
         case .finished(let result):
@@ -121,6 +125,7 @@ public final class Transcript: Sendable {
             case "io_failed": lines.append("io failed: \(Self.oneLine(e.title + " " + (e.text ?? ""), 200))")
             case "interruption": lines.append("interruption: \(Self.oneLine(e.text ?? "", 160))")
             case "lock": lines.append("lock: \(Self.oneLine(e.title, 160))")
+            case "owner_wait": lines.append("owner: \(Self.oneLine(e.title, 160))")
             default: break
             }
         }
@@ -171,6 +176,7 @@ public final class Transcript: Sendable {
         case .askUser: "ask_user"
         case .finished: "finished"
         case .awaitUnlock: "await_unlock"
+        case .awaitOwner: "await_owner"
         }
     }
 
@@ -185,6 +191,7 @@ public final class Transcript: Sendable {
         case .askUser(let q): "ask_user(\"\(q)\")"
         case .finished(let o): "finished(\(o.status), \"\(o.summary)\", steps: \(o.steps), \(o.durationMs) ms)"
         case .awaitUnlock(let reason, let waited): "await_unlock(\"\(reason)\", waited: \(waited) ms)"
+        case .awaitOwner(let need, let place, _, let waited): "await_owner(\(need) in \(place), waited: \(waited) ms)"
         }
     }
 

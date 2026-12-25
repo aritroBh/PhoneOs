@@ -418,6 +418,8 @@ fn an_approval_whose_look_finds_an_alert_is_stale() {
                 text: String::new(),
             },
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            // The owner's part of a sign-in: the shell's timer, nothing done.
+            Effect::AwaitOwner { .. } => Event::Tick,
             Effect::Finished(_) => break,
         };
     }

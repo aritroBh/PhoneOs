@@ -54,6 +54,7 @@ fn morning() -> Workflow {
             Step::RunSkill {
                 skill_id: "wifi-off".into(),
                 args: HashMap::new(),
+                on_screen: false,
             },
             Step::AskOwner {
                 question: "Read the news?".into(),
@@ -67,6 +68,7 @@ fn morning() -> Workflow {
             Step::Wait { ms: 1_000 },
             Step::RunTask {
                 text: "Open the news app".into(),
+                on_screen: false,
             },
         ],
         on_failure: OnFailure::Stop,
@@ -190,6 +192,7 @@ fn warnings_read_the_live_skill_store() {
     w.steps.push(Step::RunSkill {
         skill_id: "missing".into(),
         args: HashMap::new(),
+        on_screen: false,
     });
     let warnings = ws.warnings(w, Arc::clone(&sk)).unwrap();
     assert_eq!(warnings.len(), 1);
@@ -215,7 +218,7 @@ fn a_run_end_to_end_with_a_protocol_error_that_changes_nothing() {
     assert_eq!(run.awaiting().unwrap(), Awaiting::Start);
     assert!(run.pending().unwrap().is_none());
 
-    let WorkflowEffect::StartSession { task, skill } = run
+    let WorkflowEffect::StartSession { task, skill, .. } = run
         .step(1_000, WorkflowEvent::Start, Arc::clone(&sk))
         .unwrap()
     else {
@@ -303,7 +306,8 @@ fn a_run_end_to_end_with_a_protocol_error_that_changes_nothing() {
         eff,
         WorkflowEffect::StartSession {
             task: "Open the news app".into(),
-            skill: None
+            skill: None,
+            on_screen: false,
         }
     );
     assert_eq!(run.current_step().unwrap(), Some(5));

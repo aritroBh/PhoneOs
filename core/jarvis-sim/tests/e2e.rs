@@ -411,13 +411,25 @@ fn login_script() -> Vec<String> {
 #[test]
 fn login_hands_the_password_field_back_to_the_owner() {
     for mode in MODES {
-        let mut human = Human::approve_all()
-            .types_on_ask(&["hunter2"])
-            .with_answers(&["done"]);
+        let mut human = Human::approve_all().types_on_ask(&["hunter2"]);
         let (r, _) = go(mode, "acme", "Sign in to Acme", &login_script(), &mut human);
         assert_success(&r, &format!("{mode:?}"));
-        assert_eq!(r.questions.len(), 1, "{mode:?}");
-        assert!(r.questions[0].contains("password"), "{}", r.questions[0]);
+        // Before: one `ask_user` question ("Please enter the password in Acme yourself …, then
+        // tell me to continue") the owner had to answer. Now: a wait that ends by itself when
+        // the field is filled in, and no question.
+        assert!(r.questions.is_empty(), "{mode:?}: {:?}", r.questions);
+        let waits: Vec<&str> = r
+            .steps
+            .iter()
+            .map(|s| s.effect.as_str())
+            .filter(|e| e.starts_with("await_owner"))
+            .collect();
+        assert!(waits.len() >= 2, "{mode:?}: {waits:?}");
+        assert!(
+            waits[0].contains("Please enter the password in Acme."),
+            "{}",
+            waits[0]
+        );
         assert!(r.final_state.check("acme.signed_in").unwrap());
         // The agent never typed the password; only the email went through the runner.
         let typed: Vec<&str> = r

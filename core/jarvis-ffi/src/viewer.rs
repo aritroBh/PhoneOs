@@ -305,12 +305,24 @@ pub enum CoreViewerActivity {
     Looking,
     Thinking,
     Acting,
-    UsingTool { name: String },
-    WaitingForApproval { what: String },
+    UsingTool {
+        name: String,
+    },
+    WaitingForApproval {
+        what: String,
+    },
     WaitingForAnswer,
     Locked,
-    Finished { outcome: CoreViewerOutcome },
-    Unknown { tag: String },
+    /// Something only the owner can do is on the phone (`what`, in fixed words).
+    NeedsOwner {
+        what: String,
+    },
+    Finished {
+        outcome: CoreViewerOutcome,
+    },
+    Unknown {
+        tag: String,
+    },
 }
 
 /// The light timeline: steps and screen summaries, no wireframes.
@@ -559,6 +571,8 @@ fn progress_for_viewer(p_: SessionProgress) -> p::Progress {
         stale_plans,
         screen_locked,
         screen_hidden,
+        owner_need,
+        owner_wait_ms,
     } = p_;
     p::Progress {
         step,
@@ -574,6 +588,8 @@ fn progress_for_viewer(p_: SessionProgress) -> p::Progress {
         stale_plans,
         screen_locked,
         screen_hidden,
+        owner_need: owner_need.map(Into::into),
+        owner_wait_ms,
     }
 }
 
@@ -766,6 +782,7 @@ fn activity(a: &v::Activity) -> CoreViewerActivity {
         }
         v::Activity::WaitingForAnswer => CoreViewerActivity::WaitingForAnswer,
         v::Activity::Locked => CoreViewerActivity::Locked,
+        v::Activity::NeedsOwner(what) => CoreViewerActivity::NeedsOwner { what: what.clone() },
         v::Activity::Finished(o) => CoreViewerActivity::Finished {
             outcome: outcome(*o),
         },
