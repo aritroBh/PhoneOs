@@ -65,6 +65,7 @@ struct CalendarTools {
                 && (calendar == nil || $0.calendar == calendar)
         }
         if let same { throw ToolError.failed("Nothing was added: this event is there already, \(entry(same, notes: false)).") }
+        try Task.checkCancellation()
         let saved = try await port.add(new)
         if saved.end <= time.now() { remarks.append("This is in the past.") }
         return (["Added to the calendar “\(PlainText.line(saved.calendar, max: 60))”: \(entry(saved, notes: false))."] + remarks)
@@ -103,6 +104,7 @@ struct CalendarTools {
         guard !concernsOthers || mayTell else {
             throw ToolError.failed("Nothing was deleted: \(told). Ask the owner whether to do that; if so, call again with notify=true.")
         }
+        try Task.checkCancellation()
         try await port.delete(event)
         let one = event.repeats ? " Only this one was deleted; the others of the series stay." : ""
         let others = concernsOthers ? " \(told.prefix(1).uppercased())\(told.dropFirst())." : ""

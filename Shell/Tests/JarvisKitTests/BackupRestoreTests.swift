@@ -170,6 +170,23 @@ struct BackupItemTests {
         #expect(preview.skillName("garden") { _ in "The phone's" } == "The phone's")
     }
 
+    /// "Only in Weather" must not stand alone when the skill may also read where the owner is (SEC-6).
+    @Test("what a skill may use beside its apps is named, in the words of its own page")
+    func tools() async throws {
+        let old = BackupPhone(), new = BackupPhone()
+        defer { old.cleanUp(); new.cleanUp() }
+        let weather = ["com.apple.weather"]
+        try old.skills.save(SkillDraft(name: "A", instructions: "x", apps: weather, confineToApps: true, tools: ["location_now", "clock_now"]))
+        try old.skills.save(SkillDraft(name: "B", instructions: "x", apps: weather, tools: ["location_now"]))
+        try old.skills.save(SkillDraft(name: "C", instructions: "x", apps: weather, confineToApps: true))
+        try old.skills.save(SkillDraft(name: "D", instructions: "x", tools: ["location_now"]))
+        let preview = try new.service.preview(try await new.service.open(try await old.backup(), passphrase: nil))
+        let lines = preview.skillItems(appName: { _ in "Weather" }).map { $0.lines[1] }
+        #expect(lines == ["Only in Weather, and may use: location_now, clock_now", "In Weather, and may use: location_now",
+                          "Only in Weather", "May use: location_now"])
+        #expect(preview.skills.map(\.skill.toolsLine) == ["location_now, clock_now", "location_now", "Only those of these apps", "location_now"])
+    }
+
     @Test("a file's texts are cleaned, a line stays a line, and nothing is endless")
     func cleaned() {
         let item = BackupItem(id: 0, name: "Pay\u{202E}\nnow " + String(repeating: "x", count: 500), lines: ["a\u{200B}b\r\n\n\u{2066}c\u{2069}", "", String(repeating: "y ", count: 9_000)], fate: .here)

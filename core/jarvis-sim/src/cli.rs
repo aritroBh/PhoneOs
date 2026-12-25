@@ -30,7 +30,7 @@ jarvis-sim: run the Jarvis agent against a simulated phone
 USAGE
   jarvis-sim run --task \"...\" [--start-app home|settings|...] [--mode structured|runner-text]
                  [--model-url URL --model NAME [--api-key KEY] [--timeout SECS]]
-                 [--model-file FILE.gguf [--template NAME] [--threads N]]
+                 [--model-file FILE.gguf [--template NAME] [--threads N] [--repack]]
                  [--script FILE.jsonl] [--approve | --decline] [--context-tokens N]
                  [--max-steps N] [--grammar] [--memory FILE.json]
                  [--step-by-step] [--no-first-use] [--approve-app APP]... [--tools GROUP,..]
@@ -54,7 +54,8 @@ MODELS
                         with --release --features jarvis-llm/llama); replies follow the core's
                         grammar, and `eval` prints tokens and times of every step
                         [--template from-file|chatml|chatml-no-think|gemma|llama3|gemma4]
-                        [--threads N]
+                        [--threads N] [--repack: a second copy of the weights in memory,
+                        with which a computer reads prompts many times faster; the app has none]
   --script FILE         one model output per line; `\"element\":\"@Label\"` resolves by label
   (neither)             a built-in task's bundled script, matched by its task text
   --grammar             ask for constrained replies (response_format: json_schema)
@@ -98,8 +99,9 @@ struct Args {
     flags: BTreeSet<String>,
 }
 
-const BOOL_FLAGS: [&str; 15] = [
+const BOOL_FLAGS: [&str; 16] = [
     "probe",
+    "repack",
     "whole-prompts",
     "no-thought",
     "approve",
@@ -295,8 +297,8 @@ fn http_model(args: &Args) -> Result<Option<Box<dyn Model>>, String> {
 /// The model that `--model-file` or `--model-url` names, if either does.
 fn real_model(args: &Args, setup: &RunSetup) -> Result<Option<Box<dyn Model>>, String> {
     let Some(path) = args.get("model-file") else {
-        for option in ["template", "threads"] {
-            if args.get(option).is_some() {
+        for option in ["template", "threads", "repack"] {
+            if args.get(option).is_some() || args.flag(option) {
                 return Err(format!("--{option} belongs to --model-file"));
             }
         }
@@ -321,7 +323,7 @@ fn real_model(args: &Args, setup: &RunSetup) -> Result<Option<Box<dyn Model>>, S
         context_tokens: setup.context_tokens,
         threads: args.number("threads")?.unwrap_or(0),
         template,
-        repack_weights: false,
+        repack_weights: args.flag("repack"),
         accelerate_spreads: false,
     };
     let model = InProcessModel::open(Path::new(path), &options)?.with_sampling(
@@ -427,6 +429,7 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             "model-file",
             "template",
             "threads",
+            "repack",
             "script",
             "approve",
             "decline",
@@ -546,6 +549,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             "model-file",
             "template",
             "threads",
+            "repack",
             "approve",
             "decline",
             "context-tokens",

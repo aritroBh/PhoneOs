@@ -6,7 +6,7 @@ Somebody who did not write `runner.md` ran or traced each of its findings and lo
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| TAP-10 | high | A tap whose effect is the lock itself ("Lock Screen" in Shortcuts) is repeated after every unlock: 113 times in a test run, no limit counts it | fixed in `c2e3c3a` (an answered tap is not told as refused); a runner that answers "locked" each time is believed once |
+| TAP-10 | high | A tap whose effect is the lock itself ("Lock Screen" in Shortcuts) is repeated after every unlock: 113 times in a test run, no limit counts it | fixed in `c2e3c3a` (an answered tap is not told as refused) and `c465f48` (a runner that answers "locked" each time is believed once) |
 | TAP-11 | medium | A command whose answer comes late or never is told to the model as failed, although it may have been carried out: one glass became two | fixed in `f5f5572`, as RUN-2 |
 | TAP-12 | medium | A text that does not fit into one reply (about 1,000 characters) ends the whole task | fixed in `21febef` and `9c4b2ca` |
 
