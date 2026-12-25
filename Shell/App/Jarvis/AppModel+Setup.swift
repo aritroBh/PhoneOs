@@ -118,10 +118,10 @@ extension AppModel {
         }
     }
 
-    private func makeCallsCheck(otherwise: @escaping @Sendable () async -> Bool = { false }) -> CallsCheck {
+    private func makeCallsCheck(otherwise: (@Sendable () async -> Bool)? = nil) -> CallsCheck {
         CallsCheck(areBanners: { [weak self] in
             if await self?.setup.progress.callsAreBanners == true { return true }
-            return await otherwise()
+            return await otherwise?() ?? false
         })
     }
 
