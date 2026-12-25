@@ -27,7 +27,7 @@ The core is held to a grammar already, so a model cannot name an element that is
 | SMA-7 | medium | A value typed into a picker wheel is refused; both models do it, and nothing tells them how else | open |
 | SMA-8 | medium | "Done" is taken although the text the run typed still stands unsent in front of it | open |
 | SMA-9 | low | A statement as a question to the owner: `ask_user "The iOS version on this phone is 26.5."` | open |
-| SMA-10 | medium | The everyday phone lacks what a real iPhone does: "Today" in Reminders opens a menu, the Home Screen's search does nothing, a search in Messages without a hit shows nothing, holding a row opens no menu | open |
+| SMA-10 | medium | The everyday phone lacks what a real iPhone does: "Today" in Reminders opens a menu, the Home Screen's search does nothing, a search in Messages without a hit shows nothing, holding a row opens no menu | fixed in `ef669a5a`; what still differs is listed in core/jarvis-sim/README.md |
 | SMA-11 | medium | Nobody has measured the everyday tasks with the native tools (calendar, reminders, contacts, alarms), which an owner can switch on | open |
 
 ## SMA-1: what cannot work is still offered
