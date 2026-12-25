@@ -75,11 +75,14 @@ for line in end.get("reasons", []) + end.get("details", []) + [str(report.get("a
 PY
 }
 
-# failed WHAT: the end, with everything known.
+# failed WHAT: the end, with everything known: a picture, what the system noted about the runner
+# from its start on (its own lines, Apple's test library, who ended it), and its crash.
 failed() {
-  said > "$out/runner-log.txt" || true
   xcrun simctl io "$udid" screenshot "$out/failed.png" >/dev/null 2>&1 || true
-  tail -n 40 "$out/runner-log.txt" >&2
+  xcrun simctl spawn "$udid" log show --start "$started" --info --style compact --predicate \
+    'process == "JarvisRunner-Runner" OR (process IN {"launchd_sim", "SpringBoard", "runningboardd", "testmanagerd"} AND eventMessage CONTAINS "xctrunner")' \
+    > "$out/runner-log.txt" 2>/dev/null || true
+  cut -c 1-400 "$out/runner-log.txt" | tail -n 80 >&2
   [ -n "$(runner_pid)" ] || crash
   die "$1 (Jarvis: $(jarvis_pid), runner: $(runner_pid)); pictures and log in $out"
 }

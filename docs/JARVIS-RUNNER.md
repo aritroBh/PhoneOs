@@ -236,12 +236,12 @@ Proven here:
 Not proven:
 
 - **Not run on a phone.** Nothing.
-- Simulator, the two apps apart: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh`. Their first run (iOS 27, 2026-12-24) failed: Jarvis called a runner it had no key for "Not running" instead of "Not started yet", and the runner ended at once because Xcode 27 no longer puts Apple's test libraries into it, which a simulator, unlike an iPhone, does not have either. Both are changed; the newest `ios` and `ios27` runs say whether that was all.
+- Simulator, the two apps apart: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh`. Their first run (iOS 27, 2026-12-24) failed: Jarvis called a runner it had no key for "Not running" instead of "Not started yet", and the runner ended at once because Xcode 27 no longer puts Apple's test libraries into it, which a simulator, unlike an iPhone, does not have either. On iOS 26.5 (Xcode 26.6) it ended too, without a line in its log; perhaps `lib_TestingInterop.dylib`, which that Xcode does not copy. The start now names the folders of all of them; the newest `ios` and `ios27` runs say whether that was all.
 
 Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8. The phone test (`docs/PHONE-TEST.md`) measures R1 but for the restart, R2 (a) and (d), and R3 by itself:
 
 - **R1: starting and keeping the runner alive without a Mac.** A UI-test bundle is normally started by Xcode (`xcodebuild test`) and lives while that test runs. What is known from others (sources in `docs/spikes/S1-runner.md` and `docs/research/iphone/runner-alone.md`): a runner app without its own copy of Apple's test libraries can be started on its own while the developer disk image is mounted, also with a free Apple ID. It is then in front and has to get out of the way; the runner now does that by itself (section 4b). The open questions:
-  - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, and does it get to the background? Its log says when: "leaving the front", then "the test has begun".
+  - Does `JarvisRunner-Runner.app` start from its icon and by `devicectl` on this iPhone, and does it get to the background? Its log says when: "its first code runs", "leaving the front", "the test has begun" (Console on a Mac, the iPhone on the left, search for `JarvisRunner:`). It is written with `Logger`: since iOS 26 the log shows `<private>` for whatever `NSLog` writes.
   - How long does it live?
   - What survives a restart (the disk image may have to be mounted again)?
   - Measure each, and how many of a free Apple ID's three app slots are used.
