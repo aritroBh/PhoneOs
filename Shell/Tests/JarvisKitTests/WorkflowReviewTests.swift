@@ -217,8 +217,8 @@ struct OneRunPerMinuteTests {
         var value: LocalTime { time.withLock { $0 } }
     }
 
-    private func scheduler(_ h: AppHarness, _ now: Now, file: Bool = true) -> WorkflowScheduler {
-        let scheduler = WorkflowScheduler(library: h.library, stateURL: file ? h.coordinator.paths.workflowSchedule : nil, files: h.files)
+    private func scheduler(_ h: AppHarness, _ now: Now, file: Bool = true, clock: any MonotonicClock = SystemMonotonicClock()) -> WorkflowScheduler {
+        let scheduler = WorkflowScheduler(library: h.library, stateURL: file ? h.coordinator.paths.workflowSchedule : nil, files: h.files, clock: clock)
         h.center.observe { scheduler.heard($0, at: now.value) }
         return scheduler
     }
@@ -396,9 +396,12 @@ struct OneRunPerMinuteTests {
         let w = try h.library.save(daily("Morning", 8, 0))
         // 08:00 in Berlin is 07:00 UTC; 08:00 in New York is 13:00 UTC.
         let now = Now(local(7, 0, "Europe/Berlin"))
-        let s = scheduler(h, now)
+        let clock = ManualClock()
+        let s = scheduler(h, now, clock: clock)
         try await run(h, w.id)
+        clock.advance(by: .seconds(6 * 3_600))
         #expect(s.tick(at: local(13, 0, "America/New_York"), runner: h.runner) == nil, "08:00 of the same day ran twice")
+        clock.advance(by: .seconds(86_400))
         #expect(s.tick(at: local(13, 0, day: 1, "America/New_York"), runner: h.runner) == w.id)
     }
 
