@@ -8,6 +8,7 @@ use jarvis_proto::{AppRule, ModelProfile, Policy, Rect, Role, TrustLevel};
 
 mod steps;
 mod turns;
+mod writing;
 
 /// A change made to a screen, and its name.
 type Change<'a, T> = (&'a str, &'a dyn Fn(&mut T));
