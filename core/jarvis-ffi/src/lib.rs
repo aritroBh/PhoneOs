@@ -111,7 +111,7 @@ pub use error::JarvisError;
 pub use live_remote::{CoreDeltaApplied, CoreResyncReason, CoreViewerFed};
 pub use llm::{
     local_model_memory, local_model_strict_limit, local_models_built_in, LocalCpuLimit,
-    LocalCpuScope, LocalModel, LocalModelError, LocalModelInfo, LocalModelMemory,
+    LocalCpuScope, LocalModel, LocalModelBeat, LocalModelError, LocalModelInfo, LocalModelMemory,
     LocalModelOptions, LocalModelTemplate, LocalPhase, LocalProgress, LocalReply, LocalRequest,
     LocalStop, PrefixReuse,
 };

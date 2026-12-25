@@ -246,6 +246,30 @@ struct StartGateTests {
         #expect(h.screen.now.starts == 1)
     }
 
+    @Test("a Shortcut gets the sentence as its answer; on the lock screen it names nothing")
+    func shortcut() async throws {
+        let app = AppHarness("gate-shortcut", rules: ScriptedOwner.Rules(approve: [.firstUse, .systemSetting]), gate: StartGate(Self.runnerMissing))
+        defer { app.cleanUp() }
+        let seen = Seen(app.center)
+        try app.library.save(WorkflowDraft(name: "Evening", trigger: TriggerDraft(kind: .external, key: "evening"), steps: [
+            StepDraft(kind: .notify, text: "Starting"), StepDraft(kind: .runTask, text: "Turn off Wi-Fi"),
+        ]))
+        let desk = ExternalDesk(workflows: app.library, center: app.center, runner: app.runner,
+                                scheduler: WorkflowScheduler(library: app.library, catchUpMinutes: 15))
+        let task = await desk.ask("Turn off Wi-Fi", limit: .seconds(30))
+        let workflow = await desk.runWorkflow("evening", limit: .seconds(30))
+        #expect(task.text(phoneLocked: false) == Self.sentence)
+        #expect(workflow.text(phoneLocked: false) == "Evening: \(Self.sentence)")
+        #expect(task.reply(phoneLocked: false, mayReadAnswers: false).dialog == Self.sentence, "Siri may say what is missing: it is no answer")
+        for answer in [task, workflow] {
+            let words = answer.text(phoneLocked: true)
+            #expect(words.contains("Unlock the phone and open Jarvis to see why."), "\(words)")
+            #expect(!words.contains("runner") && !words.contains("Evening"), "\(words)")
+        }
+        #expect(seen.names == ["refused: \(Self.sentence)", "workflow refused: \(Self.sentence)"])
+        #expect(app.history.isEmpty && app.notifier.posted.withLock { $0.isEmpty })
+    }
+
     /// The words of a result go to a device that may see what Jarvis sees; any other one
     /// learns that the task failed, as for every result.
     @Test("a paired device is told the sentence; a start by the owner that came to nothing is not reported to it")

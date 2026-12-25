@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | **sent** | it left ([`crate::act::TypedState::emit`]), no answer yet | one of the other three; a lock, `Cancel` or the end of the time budget; nothing else is sent meanwhile |
 //! | **carried out** | the runner answered `ok` | the look after it decides: a visible change is a success, none (after one settle wait) a failed step; typed or deleted text is read back from the field |
-//! | **refused** | the runner says it did nothing: the phone is locked, another app is in front, there is no keyboard, it could not be reached | the step is given back (locked, other app) or failed with the reason; it may be chosen again |
+//! | **refused** | the runner says it did nothing: the phone is locked, another app is in front, a notification stays over it, there is no keyboard, it could not be reached | the step is given back (locked, other app) or failed with the reason; it may be chosen again |
 //! | **unknown** | `RunnerFailure::Unanswered`: no answer in time, a connection lost after sending (a tool: `ToolResult::unanswered`); or the phone locked while it ran | nothing more of the step is sent; the look after it decides (below) |
 //!
 //! After an **unknown** result the session looks first, exactly as after a command that was

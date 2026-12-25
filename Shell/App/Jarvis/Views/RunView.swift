@@ -283,6 +283,8 @@ private struct ResultCard: View {
         .card()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run.resultCard")
+        // Who does not see the card come up hears it.
+        .onAppear { announce("\(status.title). \(model.outcomeText(result.outcome.summary))") }
     }
 }
 
