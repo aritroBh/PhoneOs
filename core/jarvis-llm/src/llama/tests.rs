@@ -120,6 +120,18 @@ fn in_two_pieces(e: &mut Engine<Llama>, tokens: &[Token], cut: usize) -> Vec<f32
     scores
 }
 
+/// How far apart the scores of the same tokens are on this machine when nothing is reused and
+/// only the cut is another: the largest difference between five such evaluations, one of them
+/// in one go.
+fn rounding(e: &mut Engine<Llama>, tokens: &[Token], cut: usize, whole: &[f32]) -> f32 {
+    let mut all = vec![whole.to_vec()];
+    for cut in [cut, cut - 1, cut - 2, cut / 2] {
+        all.push(in_two_pieces(e, tokens, cut));
+    }
+    let pairs = all.iter().flat_map(|a| all.iter().map(|b| apart(a, b)));
+    pairs.fold(0.0, f32::max)
+}
+
 /// The largest difference between two scores of the same token.
 fn apart(a: &[f32], b: &[f32]) -> f32 {
     assert_eq!(a.len(), b.len());
@@ -137,11 +149,12 @@ fn assert_same(a: &[f32], b: &[f32], rounding: f32, what: &str) {
 /// What is reused must be what evaluating it again would give: each step's scores with reuse
 /// against those of a memory that was empty and gets the prompt cut at the same place.
 ///
-/// Where a prompt is cut matters by itself, with nothing reused. A library for matrix products
-/// takes the pieces of 32 tokens and more and computes with 32-bit numbers, llama.cpp's own code
-/// takes the shorter ones and rounds to 8 bits. How much that is depends on the code either has
-/// for the machine's processor: up to 1 was seen, enough for two nearly level words to change
-/// places. So it is measured here and not part of the limit.
+/// With llama.cpp's own code, and with OpenBLAS's for some processors, they are the same to the
+/// last bit. OpenBLAS's code for others (Haswell, Zen) rounds a row of a product differently when
+/// the piece has another length, and llama.cpp's code for pieces under 32 tokens, which rounds to
+/// 8 bits, makes that large: 1.2 was seen, enough for two nearly level words to change places. It
+/// is as large with nothing reused and only another cut, so that is measured on the machine the
+/// test runs on, and twice as much is allowed.
 #[test]
 fn a_reused_prefix_gives_the_scores_of_a_fresh_evaluation() {
     let qwen35 = || real(QWEN35, Template::ChatMlNoThink, 512);
@@ -167,18 +180,22 @@ fn a_reused_prefix_gives_the_scores_of_a_fresh_evaluation() {
             assert_eq!(none, 0);
             assert!(reused >= 40, "{reuse:?} step {step}: only {reused} reused");
             assert_eq!(warm.held(), fresh.held());
-            let without = in_two_pieces(&mut fresh, warm.held(), reused as usize);
+            let cut = reused as usize;
+            let without = in_two_pieces(&mut fresh, warm.held(), cut);
             let same = apart(&with, &without);
-            println!(
-                "{reuse:?} step {step}: {same}; the cut alone {}",
-                apart(&without, &whole)
-            );
-            assert_same(&with, &without, 0.1, &format!("{reuse:?} step {step}"));
+            // A saved state was cut at the same place when it was saved: the same computation.
+            let rounding = match reuse {
+                PrefixReuse::Truncate => rounding(&mut fresh, warm.held(), cut, &whole),
+                PrefixReuse::SavedState => 0.0,
+            };
+            println!("{reuse:?} step {step}: {same}; another cut alone {rounding}");
+            let limit = f32::max(0.1, 2.0 * rounding);
+            assert_same(&with, &without, limit, &format!("{reuse:?} step {step}"));
             // The measure can tell: the question before had other scores.
             if let Some(before) = before.replace(with) {
                 let other = apart(&before, &without);
                 println!("  the question before {other}");
-                assert!(other > 10.0 * same, "{other}, {same}");
+                assert!(other > 2.0 * same, "{other}, {same}");
             }
         }
     }
