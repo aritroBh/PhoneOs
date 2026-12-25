@@ -15,6 +15,9 @@ use std::iter::Peekable;
 use std::rc::Rc;
 use std::str::Chars;
 
+use crate::gbnf;
+use crate::types::LlmError;
+
 /// The most steps taken to find what can come next. The core's grammars need fewer than 200;
 /// one that refers to itself before any character would never end.
 const MOST_STEPS: usize = 5_000;
@@ -95,6 +98,18 @@ pub(crate) struct Forced {
 }
 
 impl Forced {
+    /// Reads the grammar of a request, before llama.cpp does: an error for one that must not get
+    /// there, `None` when something in it is not read here.
+    pub fn of_request(grammar: &str) -> Result<Option<Self>, LlmError> {
+        let bad = |reason: String| LlmError::BadGrammar { reason };
+        gbnf::check(grammar).map_err(bad)?;
+        let ahead = Self::new(grammar);
+        if ahead.as_ref().is_some_and(Self::loops) {
+            return Err(bad("a rule comes back to itself at its start".to_owned()));
+        }
+        Ok(ahead)
+    }
+
     /// Reads a grammar in llama.cpp's notation. `None` when something in it is not read here.
     pub fn new(grammar: &str) -> Option<Self> {
         let mut reader = Reader {

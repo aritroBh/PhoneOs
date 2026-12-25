@@ -333,7 +333,9 @@ public final class LoopCtrlRunner: PhoneRunner {
     // MARK: - Commands
 
     public func perform(_ command: RunnerCommand) async throws -> RunnerResult {
-        let (method, params, extra) = Self.request(for: command, launch: configuration.launchStrategy)
+        guard let (method, params, extra) = Self.request(for: command, launch: configuration.launchStrategy) else {
+            return RunnerResult(ok: false, error: "not carried out: this runner cannot look for a key of the keyboard before it touches it")
+        }
         let reply: RPCReply
         do {
             reply = try await client.call(method, params, extraTimeout: extra, isCommand: true)
@@ -371,7 +373,8 @@ public final class LoopCtrlRunner: PhoneRunner {
     }
 
     /// The JSON-RPC method and params for a command (RUNNER.md 3.1), and extra HTTP timeout.
-    static func request(for command: RunnerCommand, launch: LaunchStrategy) -> (String, [String: JSONValue], TimeInterval) {
+    /// `nil` for a key of the keyboard: this runner can only tap a point, whatever is there by now.
+    static func request(for command: RunnerCommand, launch: LaunchStrategy) -> (String, [String: JSONValue], TimeInterval)? {
         typealias M = LoopCtrlAPI.Method
         typealias P = LoopCtrlAPI.Param
         switch command {
@@ -398,6 +401,8 @@ public final class LoopCtrlRunner: PhoneRunner {
             return (M.openURL, [P.url: .string(url)], 0)
         case .wait(let ms):
             return (M.wait, [P.duration: LoopCtrlAPI.durationValue(milliseconds: ms)], Double(ms) / 1_000)
+        case .touchKey:
+            return nil
         }
     }
 

@@ -5,6 +5,7 @@
     python3 Shell/scripts/tests/test_install_on_iphone.py
 """
 import atexit
+import concurrent.futures
 import datetime
 import hashlib
 import json
@@ -133,7 +134,7 @@ class Mac(unittest.TestCase):
         done = subprocess.run(
             ["/bin/bash", os.path.join(self.shell, "scripts", "install-on-iphone.sh"), *arguments], cwd=self.root,
             env={"PATH": path, "HOME": home or self.home, "FAKE_MAC": self.fake, "LANG": "C.UTF-8", "TZ": "UTC", "TMPDIR": self.temporary},
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120, check=False)
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300, check=False)
         self.said = done.stdout.decode("utf-8")
         self.code = done.returncode
         return self.said
@@ -806,15 +807,20 @@ class Starting(Mac):
 
 
 def side_by_side(names, file):
-    """Every test class among `names` in a process of its own: a test mostly waits for the script
-    it runs."""
+    """Every test class among `names` in a process of its own, as many at once as there are
+    processors. With all of them at once a Mac with four took more than a script's time limit
+    for a start that takes six seconds alone."""
     classes = [n for n, c in sorted(names.items()) if isinstance(c, type) and unittest.defaultTestLoader.getTestCaseNames(c)]
-    running = [(n, subprocess.Popen([sys.executable, os.path.abspath(file), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n in classes]
+
+    def run(name):
+        return subprocess.run([sys.executable, os.path.abspath(file), name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+
     failed = False
-    for name, process in running:
-        said = process.communicate()[0].decode("utf-8", "replace")
-        failed = failed or process.returncode != 0
-        print("%s: %s" % (name, said if process.returncode else said.strip().splitlines()[-3]))
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        for name, done in zip(classes, pool.map(run, classes)):
+            said = done.stdout.decode("utf-8", "replace")
+            failed = failed or done.returncode != 0
+            print("%s: %s" % (name, said if done.returncode else said.strip().splitlines()[-3]), flush=True)
     return 1 if failed else 0
 
 

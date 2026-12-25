@@ -477,8 +477,10 @@ fn dest_of(cmd: &RunnerCommand, current: &Screen) -> Vec<Ctx> {
         }
         // Home goes to every place of the screen it leaves (nineteenth review).
         RunnerCommand::PressKey { key: Key::Home, .. } => every_of(current),
-        // The only field is "Note"; Return goes where the typing went.
-        RunnerCommand::TypeText { .. } | RunnerCommand::PressKey { .. } => {
+        // The only field is "Note"; Return goes where the typing went, and so does a key.
+        RunnerCommand::TypeText { .. }
+        | RunnerCommand::PressKey { .. }
+        | RunnerCommand::TouchKey { .. } => {
             vec![field_place(current)]
         }
         RunnerCommand::LaunchApp { bundle_id } => vec![Ctx::App(bundle_id.clone())],
