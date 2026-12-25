@@ -15,7 +15,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 | ENT-9 | low | The red line on Ask and Workflows stays after its reason is gone: "Jarvis is already running a task." when that task is long over, "No model is installed yet." when the model is there | reported |
 | ENT-10 | low | "Ask Jarvis" with a blank text answers "Jarvis is already running a task." although nothing runs | reported |
 | ENT-11 | low | "Run Jarvis workflow" with a name can start another workflow that was once called that | fixed in dea7dee |
-| ENT-12 | low | Started in the background by a Shortcut, voice believes that Jarvis is in front and tries to switch the microphone on | reported |
+| ENT-12 | low | Started in the background by a Shortcut, voice believes that Jarvis is in front and tries to switch the microphone on | fixed in `01cf3906` |
 
 ## ENT-1. A workflow set to start "By hand" can be started by anyone who says its name to Siri, also at the locked phone, and by any shortcut, although its form says only a tap on Run now or a paired device starts it
 

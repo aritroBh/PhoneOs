@@ -4,15 +4,15 @@ One reviewer attacked what landed on 24 December in this area, across the border
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| BG-1 | medium | A run that ends behind another app is told to nobody: no message appears, and the message that called for the owner is taken away | reported |
-| BG-2 | low | When Jarvis comes to the front just while the Live Activity of a new run is being started, that run has no Live Activity and no Stop outside Jarvis | reported |
-| BG-3 | low | Stop on the Live Activity of a run that ended behind another app does nothing, and the activity stays on the lock screen | reported |
-| BG-4 | low | After a broken-off opening of Jarvis the message "Jarvis was interrupted" is gone, and the next suspension is told to nobody | reported |
-| BG-5 | low | After a suspension Jarvis trusts a dead silent player, and iOS suspends it again | reported (plausible, not shown) |
-| BG-6 | low | The phone sounds twice for one interruption when Jarvis wakes just before the waiting message is due | reported |
-| BG-7 | low | After the first task a timer wakes the main thread every second for as long as Jarvis stays open | reported |
-| BG-8 | low | The message about a run that iOS ended is taken away when the next run in the background ends | reported |
-| BG-9 | low | The beat and the time limits behind another app use Task.sleep, against the project's own rule | reported; the phone test measures it (Q35) |
+| BG-1 | medium | A run that ends behind another app is told to nobody: no message appears, and the message that called for the owner is taken away | fixed in `9c8016f` |
+| BG-2 | low | When Jarvis comes to the front just while the Live Activity of a new run is being started, that run has no Live Activity and no Stop outside Jarvis | fixed in `01cf3906` |
+| BG-3 | low | Stop on the Live Activity of a run that ended behind another app does nothing, and the activity stays on the lock screen | fixed in `01cf3906` |
+| BG-4 | low | After a broken-off opening of Jarvis the message "Jarvis was interrupted" is gone, and the next suspension is told to nobody | fixed in `01cf3906` |
+| BG-5 | low | After a suspension Jarvis trusts a dead silent player, and iOS suspends it again | fixed in `b0a9167` (a player that does not move is replaced) and `01cf3906` (never trusted after a gap) |
+| BG-6 | low | The phone sounds twice for one interruption when Jarvis wakes just before the waiting message is due | fixed in `01cf3906` |
+| BG-7 | low | After the first task a timer wakes the main thread every second for as long as Jarvis stays open | fixed in `01cf3906` |
+| BG-8 | low | The message about a run that iOS ended is taken away when the next run in the background ends | fixed in `01cf3906` |
+| BG-9 | low | The beat and the time limits behind another app use Task.sleep, against the project's own rule | fixed: the beats in `ccc7192`, the driver's pauses and time limits in `01cf3906`; the phone test measures whether the other waits need it (Q35) |
 
 ## BG-1. A run that ends behind another app is told to nobody: no message appears, and the message that called for the owner is taken away
 
