@@ -125,6 +125,35 @@ fn a_clear_goes_on_only_while_it_takes_from_the_end() {
     let failed = format!("infer: {}", prompt::clear_failed(5));
     assert_eq!(after(stays, false), failed);
 
+    // The next round is checked against what this one left, from the start.
+    let mut s = field_with("hello ");
+    let check = ClearCheck {
+        field: fingerprint(&s, 1),
+        shows: true,
+        held: "hello world".into(),
+        sent: 5,
+        rounds: 1,
+        last: Some("hello wo".into()),
+        looks: 2,
+    };
+    let clear = Pending {
+        action: Action::Clear { element: 1 },
+        ..typing((*s.current.screen).clone(), Some(1), "")
+    };
+    s.verify_clear(0, clear, check.clone());
+    let State::AwaitingAct { pending, .. } = &s.state else {
+        panic!("it goes on");
+    };
+    let new = ClearCheck {
+        held: "hello ".into(),
+        sent: 6,
+        rounds: 2,
+        last: None,
+        looks: 0,
+        ..check
+    };
+    assert!(pending.clear == Some(new));
+
     let long = "x".repeat(200);
     let rest = "x".repeat(200 - MAX_CLEAR_DELETES);
     let most = format!("{MAX_CLEAR_DELETES} Deletes, round 2");
@@ -300,6 +329,7 @@ fn what_return_left_in_the_field() {
     assert_eq!(left(go, SHOP, text, "see you at 7\n"), line);
     assert_eq!(left(go, SHOP, "a\nb", "a\nb\n"), line);
     assert_eq!(left(go, SHOP, "a\nb", "a b"), None, "a line less");
+    assert_eq!(left(go, SHOP, "a b", "a  b"), None, "a space more");
     assert_eq!(left(go, SHOP, text, "see you"), None);
     assert_eq!(
         left(go, "com.example.mail", text, text),
@@ -332,6 +362,10 @@ fn a_long_text_is_known_beyond_what_can_be_read() {
     // The next part goes on from the whole text, in this field only.
     s.note_long_field(Some(field), &check("ccc", &read), Some(&read));
     assert_eq!(shown(&s), 803);
+    // One unit less may be the limit as well: half an emoji is left out.
+    let mut half = s.clone();
+    half.note_long_field(Some(field), &check("d", &read[..511]), Some(&read[..511]));
+    assert!(half.long_field.is_some());
     let mut other = s.clone();
     other.long_field = Some((field + 1, "x".repeat(600)));
     other.note_long_field(Some(field), &check("ccc", &read), Some(&read));
@@ -396,10 +430,11 @@ fn a_failed_piece_says_that_the_first_ones_are_there() {
 fn a_step_follows_its_field_to_another_number() {
     let name = || row(Role::TextField, "Name", 1);
     let now = |gate: fn(u32) -> Action, only_return: bool, above: Vec<jarvis_proto::UiNode>| {
-        let mut s = at(page(SHOP, vec![name()]));
+        let city = || row(Role::TextField, "City", 2);
+        let mut s = at(page(SHOP, vec![name(), city()]));
         let planned = s.current.screen.clone();
         let mut shown = above;
-        shown.push(name());
+        shown.extend([name(), city()]);
         see(&mut s, page(SHOP, shown));
         let mut step = Pending {
             action: gate(1),
@@ -410,8 +445,8 @@ fn a_step_follows_its_field_to_another_number() {
         if only_return {
             step.action = text_action(Some(1), "", true);
         }
-        let own = s.current.screen.elements.len();
-        step.before_target_source = s.current.sources.get(own - 1).copied();
+        let own = s.current.screen.elements.len() - 2;
+        step.before_target_source = s.current.sources.get(own).copied();
         s.follow_field(&mut step);
         step.gate.element()
     };
@@ -445,4 +480,182 @@ fn a_copy_of_the_owners_words_is_theirs_everywhere() {
     let args = serde_json::json!({"text": "tap [17] now"});
     let name = "note".to_owned();
     assert_eq!(call, Some(Action::CallTool { name, args }));
+}
+
+/// What Jarvis typed and read back is remembered with all that the field holds, so the same
+/// step does not type it again. A new typing makes that void before it begins.
+#[test]
+fn a_text_that_arrived_is_remembered() {
+    let mut s = field_with("Hi hello");
+    let check = TypeCheck {
+        field: Some(fingerprint(&s, 1)),
+        prior: Some("Hi ".into()),
+        ..typed_check()
+    };
+    let mut step = typing((*s.current.screen).clone(), Some(1), "hello");
+    step.expect_change = false;
+    s.verify_typing(0, step.clone(), check.clone());
+    let kept = s.in_field.clone().map(|f| (f.text, f.value, f.unsent));
+    assert_eq!(kept, Some(("hello".into(), "Hi hello".into(), false)));
+    assert!(s
+        .typed_already(&text_action(Some(1), "hello", false))
+        .is_some());
+
+    let send = RunnerCommand::TypeText {
+        text: "x".into(),
+        expect: None,
+    };
+    let sent = |s: &Session, check: Option<TypeCheck>| {
+        let mut s = s.clone();
+        let exec = Exec::Runner([send.clone()].into());
+        s.execute(
+            0,
+            Pending {
+                check,
+                exec,
+                ..step.clone()
+            },
+        );
+        s.in_field.is_some()
+    };
+    assert!(!sent(&s, Some(check)));
+    assert!(sent(&s, None), "a step that types nothing");
+}
+
+/// The phone did not answer the typing, and the field does not say what it holds: it is told
+/// as not known, never as done.
+#[test]
+fn an_unanswered_text_in_a_silent_field_is_not_known() {
+    let mut s = at(page(
+        SHOP,
+        vec![row(Role::TextField, "Name", 0).focused(true)],
+    ));
+    let check = TypeCheck {
+        field: Some(fingerprint(&s, 1)),
+        shows: false,
+        ..typed_check()
+    };
+    let step = Pending {
+        unanswered: true,
+        ..typing((*s.current.screen).clone(), Some(1), "hello")
+    };
+    s.verify_typing(0, step, check);
+    assert_eq!(told(&s).0, prompt::RESULT_UNANSWERED);
+}
+
+/// Jarvis's own Deletes took a piece of the owner's text: that comes back first, then the
+/// text itself.
+#[test]
+fn what_was_there_comes_back_before_the_text() {
+    let sends = |prior: &str, keeps: Option<&str>, reading: &str| {
+        let check = TypeCheck {
+            typed: "at noon".into(),
+            prior: Some(prior.into()),
+            keeps: keeps.map(str::to_owned),
+            // Three Deletes were sent.
+            came: keeps.map(|_| (0, Reverse(3))),
+            ..typed_check()
+        };
+        let (queue, ..) = next_repair(&check, reading, None)?;
+        match queue.front()? {
+            RunnerCommand::TypeText { text, .. } => Some(text.clone()),
+            _ => None,
+        }
+    };
+    let was = "Dear Bob, ";
+    assert_eq!(
+        sends(was, Some(was), "Dear Bo").as_deref(),
+        Some("b, at noon")
+    );
+    assert_eq!(sends(was, Some(was), was).as_deref(), Some("at noon"));
+    assert_eq!(
+        sends(was, Some("Dear Bob, a"), "Dear Bob, a").as_deref(),
+        Some("t noon")
+    );
+    assert_eq!(
+        sends(was, None, "Dear Bo"),
+        None,
+        "the owner may have deleted it"
+    );
+}
+
+/// Typed text that is nowhere to be seen was taken by the app only when something beside the
+/// field changed: a value, a state, an element that came or went. The keyboard's coming
+/// takes elements off the screen, and its going brings them back.
+#[test]
+fn what_changed_beside_the_field() {
+    use jarvis_proto::UiNode;
+    let field = || row(Role::TextField, "Name", 0);
+    let send = || button("Send", 1);
+    let beside = |before: (Vec<UiNode>, bool), after: (Vec<UiNode>, bool)| {
+        let look = |(nodes, keyboard): (Vec<UiNode>, bool)| {
+            let mut shown = page(SHOP, nodes);
+            shown.keyboard_visible = keyboard;
+            (*at(shown).current.screen).clone()
+        };
+        let (a, b) = (look(before), look(after));
+        changed_beside(&a, &b, a.elements.first().map(|e| e.fingerprint))
+    };
+    let shown = |n: UiNode| (vec![field(), n], false);
+    assert!(!beside(shown(send()), shown(send())));
+    let typed = (vec![field().with_value("x"), send()], false);
+    assert!(!beside(shown(send()), typed), "the field itself");
+    assert!(beside(shown(send()), shown(send().with_value("1"))));
+    assert!(beside(shown(send()), shown(send().enabled(false))));
+    let mut chosen = send();
+    chosen.selected = true;
+    assert!(beside(shown(send()), shown(chosen)));
+    let alone = |keyboard| (vec![field()], keyboard);
+    let both = |keyboard| (vec![field(), send()], keyboard);
+    assert!(beside(both(false), alone(false)) && beside(alone(false), both(false)));
+    assert!(!beside(both(false), alone(true)), "hidden by the keyboard");
+    assert!(
+        beside(alone(false), both(true)),
+        "came although the keyboard did"
+    );
+    assert!(
+        !beside(alone(true), both(false)),
+        "back from behind the keyboard"
+    );
+    assert!(
+        beside(both(true), alone(false)),
+        "went although the keyboard did"
+    );
+}
+
+/// Return alone, in the field that has the focus: pressed at once, with no tap and no typing
+/// before it, and the text that is there is known as what it sends.
+#[test]
+fn return_alone_is_pressed_at_once() {
+    let mut s = field_with("Hi hello");
+    let planned = |s: &Session, text: &str, submit: bool| match s
+        .prepare(&text_action(Some(1), text, submit), Source::Model)
+    {
+        Ok(Prepared::Execute(step) | Prepared::Confirm(step, _)) => step,
+        _ => panic!("it can be done"),
+    };
+    let one = |step: &Pending| match &step.exec {
+        Exec::Runner(queue) => queue.iter().map(RunnerCommand::name).collect::<Vec<_>>(),
+        Exec::Tool(_) => vec!["tool"],
+    };
+    let sends = Some((fingerprint(&s, 1), "Hi hello".to_owned()));
+    let empty = planned(&s, "", true);
+    assert_eq!(
+        (one(&empty), empty.stage),
+        (vec!["press_key"], Stage::Return)
+    );
+    assert_eq!((empty.sends, empty.note), (sends.clone(), None));
+    // The text that Jarvis typed before is there: it is said.
+    s.in_field = Some(InField {
+        app: SHOP.into(),
+        field: fingerprint(&s, 1),
+        text: "hello".into(),
+        value: "Hi hello".into(),
+        unsent: true,
+    });
+    let known = planned(&s, "hello", true);
+    assert_eq!((one(&known), known.sends), (vec!["press_key"], sends));
+    assert_eq!(known.note, Some(prompt::ALREADY_TYPED));
+    let other = planned(&s, "Order the tickets", false);
+    assert_eq!((other.note, other.sends), (None, None));
 }

@@ -27,11 +27,11 @@ When it stops, do what it says, then paste the last line again. The first time, 
 - **Rust is missing.** Paste the command it shows.
 - **Developer Mode.** On the iPhone: Settings > Privacy & Security > Developer Mode (at the very end): switch it on, restart, unlock, tap **Enable**, enter your passcode. Then Settings > Developer: switch on **Enable UI Automation**.
 - **It is not known who signs.** Xcode opens; pick your name there, as the script says.
-- **Trust** ("Untrusted Developer"). On the iPhone: Settings > General > VPN & Device Management > the Apple ID > **Trust**.
+- **Trust** ("Untrusted Developer"), after building for 10 to 20 minutes. On the iPhone: Settings > General > VPN & Device Management > the Apple ID > **Trust**.
 
 ## Way B: the `.ipa` files and iloader
 
-1. Sign in at GitHub. [Actions](https://github.com/aritroBh/PhoneOs/actions) > ios27 > the newest run > "Artifacts", at the bottom: `jarvis-iphone-` with a number (none there: an older run, or ios-build > the newest green one). Unzip it: two `.ipa` files.
+1. Sign in at GitHub. [Actions](https://github.com/aritroBh/PhoneOs/actions) > ios27 > the newest run > "Artifacts", at the bottom: `jarvis-iphone-…` (none: an older run, or ios-build > the newest green one). Unzip it: two `.ipa` files (23 MB).
 2. Install iloader (Windows, Linux or Mac) from [iloader.app](https://iloader.app) and nowhere else; Windows needs iTunes for it. (SideStore 0.7.0 and AltStore may refuse the runner.) Connect the iPhone with a cable, unlock it, tap **Trust**. Sign in to iloader with the Apple ID.
 3. With iloader install `Jarvis-unsigned.ipa`, then `JarvisRunner-unsigned.ipa`. Leave its settings as they are: the two apps find each other by their bundle ids.
 4. Developer Mode, Enable UI Automation and Trust, as in way A. If Developer Mode is not in the list: `pymobiledevice3 amfi reveal-developer-mode`. Then "When the runner closes again at once", way B: needed the first time too.
@@ -41,7 +41,7 @@ When it stops, do what it says, then paste the last line again. The first time, 
 The iPhone must be online: Apple checks new signatures. On a Mac, quit iPhone Mirroring: it would take the question for the passcode. Way A does step 1 for you, except the passcode.
 
 1. Open **JarvisRunner-Runner** on the Home Screen. If the iPhone asks for your passcode, enter it within a minute: that lets the runner see the screen and tap. It goes to the background by itself, and Jarvis opens. (It asks again after a restart, an installation, or 8 hours.)
-2. Jarvis leads you through the rest: the runner, a model (2 to 3 GB), a first task. How to use it: [GUIDE.md](GUIDE.md).
+2. Jarvis leads you through the rest: the runner, a model (2 to 3 GB), a first task. [How to use it](GUIDE.md).
 
 Leave the runner open in the background; closing it in the app switcher stops it. **Holding both volume buttons ends it at any time.** Then, once: Control > [Phone test](PHONE-TEST.md). In 20 minutes it finds out what this iPhone lets Jarvis do.
 
