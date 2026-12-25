@@ -75,6 +75,7 @@ fn in_the_background_the_model_keeps_to_the_limit() {
             threads: 2,
             template: Template::FromFile,
             repack_weights: false,
+            accelerate_spreads: false,
         },
     )
     .unwrap();
