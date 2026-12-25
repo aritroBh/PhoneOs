@@ -68,6 +68,7 @@ struct PhoneTestTests {
         #expect(readings(record, .work).numbers("speed")?.count == 10)
         #expect(readings(record, .work).flag("still_unlocked") == true)
         #expect(readings(record, .work).number("runner_step_ms") == 150)
+        #expect(readings(record, .work).number("sleep_1s_late_ms") == 4 && readings(record, .work).number("sleep_10s_late_ms") == 21)
         let highest = try #require(readings(record, .work).number("highest_60"))
         #expect(highest <= 31, "behind another app the test itself stays under 30 seconds in any 60: \(highest)")
     }

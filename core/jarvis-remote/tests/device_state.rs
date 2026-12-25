@@ -600,3 +600,60 @@ fn a_missed_end_is_nobody_elses_and_goes_with_the_next_task() {
     let (_, msgs) = rig.request(&mut again, ClientMessage::Hello);
     assert!(ends(&msgs).is_empty(), "{msgs:?}");
 }
+
+// ---- The end of a task between the welcome and the subscription ------------------------
+
+/// A device subscribes once it has read the welcome, and the task it was just told of can end
+/// before that. Found by random runs of phone and device: the device showed a running task for
+/// good.
+#[test]
+fn a_task_that_ends_before_the_device_has_subscribed_is_told_to_have_ended() {
+    let mut rig = Rig::new();
+    let (link, creds) = rig.pair("iPad");
+    rig.hub.connection_closed(link.conn);
+    rig.local(started(None));
+
+    let mut again = rig.connect(&creds);
+    let (_, msgs) = rig.request(&mut again, ClientMessage::Hello);
+    assert!(
+        matches!(
+            msgs[..],
+            [ServerMessage::Welcome {
+                busy: Some(true),
+                ..
+            }]
+        ),
+        "{msgs:?}"
+    );
+    let msgs = rig.local_to(&mut again, finished(None, OutcomeStatus::Success, "Done"));
+    assert_eq!(
+        ends(&msgs),
+        vec![(OutcomeStatus::Success, "Task completed".to_owned())]
+    );
+    // It was told of this one only: whoever has not subscribed hears nothing of the next.
+    rig.local(started(None));
+    let msgs = rig.local_to(&mut again, finished(None, OutcomeStatus::Success, "Done"));
+    assert!(msgs.is_empty(), "{msgs:?}");
+}
+
+#[test]
+fn an_end_is_not_told_to_a_device_that_may_no_longer_hear_it() {
+    let mut rig = Rig::new();
+    let (mut link, creds) = rig.pair("iPad");
+    rig.local(started(None));
+    let (_, msgs) = rig.request(&mut link, ClientMessage::Hello);
+    assert!(matches!(
+        msgs[..],
+        [ServerMessage::Welcome {
+            busy: Some(true),
+            ..
+        }]
+    ));
+    let blind = RemotePermissions {
+        start_tasks: true,
+        ..RemotePermissions::NONE
+    };
+    rig.set_permissions(&mut link, &creds, blind);
+    let msgs = rig.local_to(&mut link, finished(None, OutcomeStatus::Success, "Done"));
+    assert!(msgs.is_empty(), "{msgs:?}");
+}

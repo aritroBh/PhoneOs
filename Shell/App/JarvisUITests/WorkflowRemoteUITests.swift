@@ -385,7 +385,7 @@ final class WorkflowRemoteUITests: QATestCase {
         let note = app.staticTexts["remote.device.0.watchScreenNote"]
         if !note.isHittable { app.swipeUp() }
         require(note, "the Watch the screen layout footnote", in: app)
-        XCTAssertTrue(note.label.contains("outlines of the screen, where it taps, and step captions"), "footnote: \(note.label)")
+        XCTAssertTrue(note.label.contains("a drawing of the screen, where it taps, and each step in words"), "footnote: \(note.label)")
         XCTAssertTrue(note.label.contains("Never pictures of the screen, passwords or the lock screen"), "footnote: \(note.label)")
         watch.tap()
         if (watch.value as? String) == "0" {

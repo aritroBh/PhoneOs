@@ -135,6 +135,7 @@ final class NSFileCoordinator {
 @MainActor enum NativeToolAdapters { static func ports() -> NativePorts { InMemoryNativePhone().ports } }
 
 enum PhoneReadings {
+    static func isLocalNetworkRefused(at address: String) async -> Bool { false }
     static func room() -> PhoneRoom { PhoneRoom(freeStorage: nil, memoryLimit: nil) }
     static func background() -> BackgroundReadiness { .possible }
 }

@@ -136,7 +136,7 @@ struct ControlView: View {
                             set: { model.setLiveViewScreenshots($0) }
                         ), identifier: "control.liveView.realScreen")
                         .card()
-                        Text("The pictures are never saved. When this is off, you see an outline of the screen.")
+                        Text("The pictures are never saved. When this is off, you see a drawing of the screen.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -147,7 +147,7 @@ struct ControlView: View {
                             set: { model.setApprovalScreenshots($0) }
                         ), identifier: "control.approval.realScreen")
                         .card()
-                        Text("When Jarvis asks for your OK, it shows the screen it looked at and marks what it will tap. The picture is gone once you have answered. When this is off, you see an outline of the screen.")
+                        Text("When Jarvis asks for your OK, it shows the screen it looked at and marks what it will tap. The picture is gone once you have answered. When this is off, you see a drawing of the screen.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -173,15 +173,28 @@ struct ControlView: View {
                             TextAndTrailing {
                                 Text("Read answers aloud").font(Theme.body).foregroundStyle(Theme.textPrimary)
                             } trailing: {
-                                Picker("Read answers aloud", selection: Binding(
-                                    get: { model.settings.voiceSpeakAnswers },
-                                    set: { model.setVoiceSpeakAnswers($0) }
-                                )) {
-                                    ForEach(SpeakAnswersOption.allCases) { option in
-                                        Text(option.title).tag(option)
+                                // A menu with a face of its own: iOS's is 34 points high, too low for a
+                                // finger.
+                                Menu {
+                                    Picker("Read answers aloud", selection: Binding(
+                                        get: { model.settings.voiceSpeakAnswers },
+                                        set: { model.setVoiceSpeakAnswers($0) }
+                                    )) {
+                                        ForEach(SpeakAnswersOption.allCases) { option in
+                                            Text(option.title).tag(option)
+                                        }
                                     }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(model.settings.voiceSpeakAnswers.title).font(Theme.body)
+                                        Image.decorative(.choose, size: Theme.iconCompact)
+                                    }
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                                    .contentShape([.interaction, .accessibility], Rectangle())
                                 }
-                                .pickerStyle(.menu)
+                                .accessibilityLabel("Read answers aloud")
+                                .accessibilityValue(model.settings.voiceSpeakAnswers.title)
                                 .accessibilityIdentifier("voice.speakAnswers")
                             }
                             .padding(.horizontal, Theme.gutter)
@@ -322,6 +335,9 @@ struct NavRow: View {
     var body: some View {
         HStack(spacing: Theme.gap) {
             Image.decorative(icon, size: Theme.iconStandard)
+                // The tile keeps its size, and a wide symbol (a computer and a phone) would grow
+                // out of it.
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .foregroundStyle(Theme.textSoft)
                 .frame(width: Theme.rowTile, height: Theme.rowTile)
                 .modifier(Bezeled(fill: Theme.raisedHigh, radius: Theme.radiusElement))
@@ -392,10 +408,10 @@ private struct BackgroundSection: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(text: "While Jarvis works")
             VStack(spacing: 0) {
-                SwitchRow(title: "Live Activity", icon: .runner, isOn: $model.settings.liveActivity,
+                SwitchRow(title: "Show tasks on the lock screen", icon: .runner, isOn: $model.settings.liveActivity,
                           identifier: "background.liveActivity")
                 Divider().overlay(Theme.bezel)
-                SwitchRow(title: "Show the app\u{2019}s name in the Live Activity", icon: nil,
+                SwitchRow(title: "Show the app\u{2019}s name on the lock screen", icon: nil,
                           isOn: $model.settings.liveActivityAppName, identifier: "background.appName")
                     .disabled(!model.settings.liveActivity)
             }
@@ -427,7 +443,9 @@ private struct SwitchRow: View {
         Toggle(isOn: $isOn) {
             HStack(spacing: Theme.gap) {
                 if let icon {
-                    Image.decorative(icon, size: Theme.iconStandard).foregroundStyle(Theme.textSecondary)
+                    Image.decorative(icon, size: Theme.iconStandard)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(minWidth: Theme.iconColumn)
                 }
                 Text(title).font(Theme.body).foregroundStyle(Theme.textPrimary)
             }
