@@ -30,7 +30,7 @@ use jarvis_proto::{BarNode, RawNode, Rect, Role, Screen, UiNode};
 use jarvis_safety::{takes_taps, PAGE_MIN_BAR_HEIGHTS, PAGE_MIN_WIDTH};
 
 use crate::compact::{contains_rect, is_secure, round};
-use crate::digest::is_scroll_indicator;
+use crate::indicator::indicator;
 use crate::layout::{addr, is_content_role, RawIndex};
 
 /// The identifier UIKit gives the region around a popover that a tap closes it with.
@@ -138,7 +138,7 @@ impl<'a> Yields<'a> {
         if let Some((button, _)) = holder.filter(|(_, h)| is_title_of(node, h)) {
             return Some(button);
         }
-        if let Some(view) = scroller.filter(|_| is_scroll_indicator(node)) {
+        if let Some(view) = scroller.filter(|_| indicator(node).is_some()) {
             return Some(view);
         }
         self.first_copy(i, node, page?)

@@ -13,7 +13,7 @@ mod common;
 
 use common::ios::{capture, fixture};
 use common::*;
-use jarvis_observe::{compact, compact_view, diff, screen_digest};
+use jarvis_observe::{compact, compact_view, diff, role_name, screen_digest};
 use jarvis_proto::fixtures::{node, text};
 use jarvis_proto::{Element, Point, Rect, Role, Screen, UiNode};
 use jarvis_safety::{takes_taps, tap_spot, CoveredBy, ScreenTree};
@@ -463,6 +463,137 @@ fn obs4_the_indicator_of_a_list_over_the_page_covers_the_page() {
     );
 }
 
+/// The words of iOS's indicators are those of the phone's language. They are known by their
+/// shape: a strip with a bar 3 points thick along its edge, the number of pages in the label
+/// and the position as value.
+#[test]
+fn obs4_an_indicator_is_known_in_any_language() {
+    let german = |s: &Screen| {
+        let up = reworded(
+            s,
+            "Vertical scroll bar, 1 page",
+            "Vertikaler Balken, 1 Seite",
+        );
+        reworded(
+            &up,
+            "Horizontal scroll bar, 1 page",
+            "Horizontaler Balken, 1 Seite",
+        )
+    };
+    let f = r(404.0, 560.0, 24.0, 24.0);
+    let s = changed(
+        &german(&capture(PAGE)),
+        |n| n.label.as_deref() == Some("Probe3 web"),
+        |n| n.children.push(node(Role::Button, "Mehr", f)),
+    );
+    assert_eq!(tap(&s, "Mehr"), Ok(f.center()));
+    // "More below" and "more above" come from it too.
+    let long = fixture("long_list_scrolled");
+    let there = reworded(
+        &long,
+        "Vertical scroll bar, 6 pages",
+        "Vertikaler Balken, 6 Seiten",
+    );
+    assert_ne!(screen_digest(&long), screen_digest(&there));
+    assert_eq!(compact(&long).cues, compact(&there).cues);
+    assert!(compact(&there).cues.more_below && compact(&there).cues.more_above);
+}
+
+/// Sets the value and the bar's frame of each indicator with `label`.
+fn at(s: &Screen, label: &str, value: &str, bar: Option<Rect>) -> Screen {
+    let found = std::cell::Cell::new(0);
+    let is = |n: &UiNode| n.label.as_deref() == Some(label);
+    let s = changed(s, is, |n| {
+        found.set(found.get() + 1);
+        n.value = Some(value.to_owned());
+        if let Some(f) = bar {
+            n.children[0].frame = f;
+        }
+    });
+    assert!(found.get() > 0, "{label}");
+    s
+}
+
+/// An approval holds as long as nothing the owner sees changes. The position of a list is
+/// left out of what it is checked against, in the number format of any region.
+#[test]
+fn obs13_the_position_of_a_list_voids_no_approval_in_any_region() {
+    let label = "Vertical scroll bar, 1 page";
+    let s = capture("ios26_probes3/p10-german-01-symbols-tree");
+    let digest = screen_digest(&s);
+    for value in [
+        "0\u{a0}%",
+        "1\u{a0}%",
+        "2 %",
+        "%3",
+        "4\u{202f}%",
+        "\u{665}\u{66a}",
+        "100%",
+    ] {
+        let moved = at(&s, label, value, None);
+        assert_eq!(screen_digest(&moved), digest, "{value:?}");
+    }
+    for value in ["$1", "1", "%", "1000%", "1% off", "-1%", "1%2%"] {
+        let other = at(&s, label, value, None);
+        assert_ne!(screen_digest(&other), digest, "{value:?}");
+    }
+}
+
+/// Nor does the bar in the indicator, which iOS moves about while nothing scrolls: captured
+/// at `0%` of Spotlight's results, once 712 points long at the top (`spotlight_search_key`),
+/// once 178 at the bottom (`spotlight_settings`).
+#[test]
+fn obs13_the_bar_of_an_indicator_voids_no_approval() {
+    let label = "Vertical scroll bar, 2 pages";
+    let s = capture("ios26_probes/spotlight_settings");
+    let bar = |f: Rect| at(&s, label, "0%", Some(f));
+    let there = bar(r(434.0, 58.7, 3.0, 712.3));
+    assert_eq!(screen_digest(&s), screen_digest(&there));
+    assert_eq!(compact(&s), compact(&there));
+    // Anything else in there is looked at: another node, words, a thicker one.
+    let one = changed(
+        &s,
+        |n| n.label.as_deref() == Some(label),
+        |n| {
+            n.children[0].label = Some("Pay $5".into());
+        },
+    );
+    let two = changed(
+        &one,
+        |n| n.label.as_deref() == Some("Pay $5"),
+        |n| {
+            n.label = Some("Pay $500".into());
+        },
+    );
+    assert_ne!(screen_digest(&s), screen_digest(&one));
+    assert_ne!(screen_digest(&one), screen_digest(&two));
+    let thick = bar(r(407.0, 58.7, 30.0, 712.3));
+    let moved = bar(r(407.0, 68.7, 30.0, 702.3));
+    assert_ne!(screen_digest(&thick), screen_digest(&moved));
+}
+
+/// What shows a percentage of its own is content: a download, a charge.
+#[test]
+fn obs13_a_progress_bar_is_no_indicator() {
+    let progress = |value: &str, role: &str, label: &str| {
+        let fill = UiNode::new(Role::Other("Other".into()), r(20.0, 221.0, 90.0, 3.0));
+        let mut n = node(Role::Other(role.into()), label, r(20.0, 200.0, 300.0, 24.0))
+            .with_children(vec![fill]);
+        n.value = Some(value.to_owned());
+        app_screen(vec![n])
+    };
+    for (role, label) in [
+        ("Other", "Downloading"),
+        ("Other", "File 3 of 10"),
+        ("ProgressIndicator", "File 3"),
+    ] {
+        let (a, b) = (progress("50%", role, label), progress("51%", role, label));
+        assert_ne!(screen_digest(&a), screen_digest(&b), "{role} {label}");
+        assert!(diff(&compact(&a), &compact(&b)).changed, "{role} {label}");
+        assert_eq!(listed(&a), [format!("Other {label} = 50%")]);
+    }
+}
+
 // ---- Controls inside a listed element (rest of OBS-1, OBS-20, OBS-21) ------------------------
 
 /// What the listing says of each control: its label and its value.
@@ -682,4 +813,391 @@ fn a_control_without_words_inside_a_card_is_not_listed() {
     assert_eq!(labels(&silent), ["Wool socks"]);
     let beside = tap(&silent, "Wool socks").expect("room beside it");
     assert!(area.contains(beside) && !middle.contains(beside));
+}
+
+// ---- OBS-8, OBS-18, OBS-22: the words of rows and groups -------------------------------------
+
+/// Everything `s` lists: the role, the words, and the value after an equals sign.
+fn listed(s: &Screen) -> Vec<String> {
+    let c = compact(s);
+    let line = |e: Element| {
+        let value = e.value.map(|v| format!(" = {v}")).unwrap_or_default();
+        format!("{} {}{value}", role_name(&e.role), e.label)
+    };
+    c.elements.into_iter().map(line).collect()
+}
+
+fn group(words: &str, frame: Rect, inside: Vec<UiNode>) -> UiNode {
+    node(Role::Other("Other".into()), words, frame).with_children(inside)
+}
+
+fn row(y: f64, inside: Vec<UiNode>) -> UiNode {
+    UiNode::new(Role::Cell, r(0.0, y, 393.0, 80.0)).with_children(inside)
+}
+
+/// A row without a label, a text or a picture disappeared with everything in it.
+#[test]
+fn obs8_a_row_is_listed_with_what_is_in_it() {
+    // iOS combines a row's content into one element (`.accessibilityElement(children:
+    // .ignore)` with a label).
+    let steps = || group("Steps, 8,432", r(16.0, 110.0, 300.0, 40.0), Vec::new());
+    assert_eq!(
+        listed(&app_screen(vec![row(100.0, vec![steps()])])),
+        ["Cell Steps, 8,432"]
+    );
+    let mut named = row(100.0, vec![steps()]);
+    named.identifier = Some("row.steps".into());
+    assert_eq!(listed(&app_screen(vec![named])), ["Cell Steps, 8,432"]);
+    // Beside a text, it says more.
+    let sleep = label("Sleep", 16.0, 110.0);
+    let night = group("7 hr 12 min", r(200.0, 110.0, 100.0, 20.0), Vec::new());
+    assert_eq!(
+        listed(&app_screen(vec![row(100.0, vec![sleep, night])])),
+        ["Cell Sleep, 7 hr 12 min"]
+    );
+    // The identifier names a row that shows nothing to read, and only that.
+    let mut empty = row(100.0, Vec::new());
+    empty.identifier = Some("row.sleep".into());
+    assert_eq!(listed(&app_screen(vec![empty])), ["Cell row.sleep"]);
+    let mut outer = row(
+        100.0,
+        vec![node(Role::Cell, "Rain", r(0.0, 100.0, 200.0, 80.0))],
+    );
+    outer.identifier = Some("row.weather".into());
+    assert_eq!(listed(&app_screen(vec![outer])), ["Cell Rain"]);
+}
+
+/// Two orders, each a labelled row with the same button: the button's line names its order.
+#[test]
+fn obs19_the_words_of_a_labelled_row_name_its_button() {
+    let order = |words: &str, y: f64| {
+        let mut n = row(y, vec![button("Buy again", 270.0, y + 18.0, 100.0, 44.0)]);
+        n.label = Some(words.to_owned());
+        n
+    };
+    let c = compact(&app_screen(vec![
+        order("Desk lamp, delivered", 100.0),
+        order("Two kettles, on the way", 180.0),
+    ]));
+    let named: Vec<&str> = (c.elements.iter())
+        .filter(|e| e.label == "Buy again")
+        .filter_map(|e| c.get(c.cues.row_name_of(e.index)?))
+        .map(|e| e.label.as_str())
+        .collect();
+    assert_eq!(named, ["Desk lamp, delivered", "Two kettles, on the way"]);
+}
+
+/// The cards of a shelf (a table row that holds a horizontal list): each is listed, and a
+/// tap on one lands on it. They were not listed at all, or as one element whose middle is
+/// whichever card stands there.
+#[test]
+fn obs18_a_shelf_of_cards_is_a_card_each() {
+    let titles = ["Blue", "Kind of Blue", "Thriller"];
+    let at = |i: usize| r(16.0 + 120.0 * i as f64, 120.0, 110.0, 50.0);
+    let shelf = |card: &dyn Fn(&str, Rect) -> UiNode| {
+        let cards = titles.iter().enumerate().map(|(i, t)| card(t, at(i)));
+        UiNode::new(Role::CollectionView, r(0.0, 115.0, 393.0, 60.0)).with_children(cards.collect())
+    };
+    let labelled = shelf(&|t, f| node(Role::Cell, t, f));
+    let shown = shelf(&|t, f| {
+        UiNode::new(Role::Cell, f).with_children(vec![text(t, r(f.x + 5.0, 130.0, 90.0, 20.0))])
+    });
+    let cards = titles.map(|t| format!("Cell {t}"));
+    for shelf in [labelled, shown] {
+        assert_eq!(
+            listed(&app_screen(vec![row(100.0, vec![shelf.clone()])])),
+            cards
+        );
+        let heading = label("Recently played", 16.0, 95.0);
+        let s = app_screen(vec![row(90.0, vec![heading, shelf])]);
+        let all = listed(&s);
+        assert_eq!(all[0], "StaticText Recently played");
+        assert_eq!(all[1..], cards);
+        for (i, t) in titles.iter().enumerate() {
+            assert_eq!(tap(&s, t), Ok(at(i).center()), "{t}");
+        }
+    }
+}
+
+/// A group's own words are listed when nothing in it says them: an amount beside a picture, a
+/// question around its buttons.
+#[test]
+fn obs22_the_words_of_a_group_are_listed() {
+    let area = r(20.0, 200.0, 353.0, 100.0);
+    let picture = || UiNode::new(Role::Image, r(30.0, 210.0, 40.0, 40.0));
+    let total = group("Total $49.99, 3 items", area, vec![picture()]);
+    assert_eq!(
+        listed(&app_screen(vec![total])),
+        ["Other Total $49.99, 3 items"]
+    );
+    let ok = || button("OK", 300.0, 250.0, 60.0, 40.0);
+    let asks = group("Delete your account?", area, vec![ok()]);
+    assert_eq!(
+        listed(&app_screen(vec![asks])),
+        ["Other Delete your account?", "Button OK"]
+    );
+    // An alert whose title is in no text: a text on it.
+    let alert = node(Role::Alert, "Delete your account?", area).with_children(vec![ok()]);
+    assert_eq!(
+        listed(&app_screen(vec![alert])),
+        ["StaticText Delete your account?", "Button OK"]
+    );
+    // What is in it says it, whole or in the parts iOS joined: nothing twice.
+    let parts = || vec![label("Total", 30.0, 210.0), label("$49.99", 200.0, 210.0)];
+    for words in ["Total, $49.99", "total,  $49.99", "Total"] {
+        let said = group(words, area, parts());
+        assert_eq!(
+            listed(&app_screen(vec![said])),
+            ["StaticText Total", "StaticText $49.99"],
+            "{words}"
+        );
+    }
+    // The group says more than all in it: it is one thing.
+    let more = "Total, $49.99, due today";
+    let more = group(more, area, parts());
+    assert_eq!(
+        listed(&app_screen(vec![more])),
+        ["Other Total, $49.99, due today"]
+    );
+    // Two around each other say it once.
+    let twice = group(
+        "Total $49.99",
+        area,
+        vec![group("Total $49.99", area, vec![picture()])],
+    );
+    assert_eq!(listed(&app_screen(vec![twice])), ["Other Total $49.99"]);
+}
+
+/// The photo picker's notice has its text on the group around its two buttons.
+#[test]
+fn obs22_the_photo_pickers_notice_is_listed() {
+    let s = capture("ios26_probes3/p2-pickers-01-photo-picker-tree");
+    let all = listed(&s);
+    let notice = "Other Private Access to Photos, Your photo library is shown here, but ";
+    let found: Vec<_> = all.iter().filter(|l| l.starts_with(notice)).collect();
+    assert_eq!(found.len(), 1, "{all:#?}");
+}
+
+/// A web page's drop-down holds an empty hidden node on iOS 27, and its date input a text
+/// with the date: the first one disappeared, the second one lost its name.
+#[test]
+fn a_pages_drop_down_and_date_input_are_listed_alike_on_both_systems() {
+    for system in BOTH_SYSTEMS {
+        let s = capture(&format!("{system}/p6a-safari-page-01-page-tree"));
+        let all = listed(&s);
+        for line in [
+            "Other Probe select = Beta",
+            "Other Probe date = Nov 25, 2026",
+        ] {
+            let n = all.iter().filter(|l| *l == line).count();
+            assert_eq!(n, 1, "{system}: {line} in {all:#?}");
+        }
+        assert!(!all.iter().any(|l| l == "StaticText Nov 25, 2026"));
+    }
+}
+
+/// A group that holds a control, shown or not, is never folded into its words: the control
+/// is listed as soon as it is shown, and keeps its identity.
+#[test]
+fn obs22_a_group_never_hides_what_it_holds() {
+    let area = r(20.0, 200.0, 353.0, 100.0);
+    let field = |y: f64| node(Role::TextField, "Name", r(30.0, y, 200.0, 40.0));
+    let form = |y: f64| app_screen(vec![group("Contact form", area, vec![field(y)])]);
+    assert_eq!(
+        listed(&form(230.0)),
+        ["Other Contact form", "TextField Name"]
+    );
+    assert_eq!(listed(&form(2000.0)), ["Other Contact form"]);
+    let print = |s: &Screen| compact_view(s).inputs[0].fingerprint;
+    assert!(print(&form(230.0)).is_some());
+    assert_eq!(print(&form(230.0)), print(&form(2000.0)));
+}
+
+// ---- OBS-9, OBS-11, OBS-12: pickers and states -----------------------------------------------
+
+/// The captured screens with a wheel picker for a time.
+const WHEELS: [&str; 2] = [
+    "ios26_probes3/p4d-controls-09-controls-values-tree",
+    "ios26_probes3/p4d-controls-12-controls-selection-tree",
+];
+
+/// iOS reports the wheels taller than their picker: they stood before the label over it, and
+/// with two pickers on a form each label read as the next one's heading.
+#[test]
+fn obs11_a_pickers_label_comes_before_its_wheels() {
+    for name in WHEELS {
+        let s = capture(name);
+        let c = compact(&s);
+        let label = by_label(&c, "Probe wheel time").index;
+        let wheels: Vec<_> = c
+            .elements
+            .iter()
+            .filter(|e| e.role == Role::Picker)
+            .collect();
+        assert_eq!(wheels.len(), 3, "{name}");
+        for (i, w) in wheels.iter().enumerate() {
+            assert_eq!(w.index, label + 1 + i as u32, "{name}");
+            assert_eq!(w.frame.height.round(), 216.0, "{name}");
+        }
+    }
+}
+
+/// Nor do the wheels cover what stands right under the picker.
+#[test]
+fn obs11_a_button_right_under_a_picker_can_be_tapped() {
+    let s = capture(WHEELS[0]);
+    let f = r(110.0, 660.0, 180.0, 26.0);
+    let is_row = |n: &UiNode| {
+        n.role == Role::Cell && (n.children.iter()).any(|c| contains(c, "Probe wheel time"))
+    };
+    let with = changed(&s, is_row, |n| {
+        n.children.push(node(Role::Button, "Set time", f))
+    });
+    assert_eq!(tap(&with, "Set time"), Ok(f.center()));
+    // On the picker itself they do.
+    let on = r(110.0, 560.0, 180.0, 26.0);
+    let with = changed(&s, is_row, |n| {
+        n.children.push(node(Role::Button, "Now", on))
+    });
+    assert_eq!(
+        tap(&with, "Now"),
+        Err(String::new()),
+        "by a wheel without a name"
+    );
+}
+
+fn contains(n: &UiNode, label: &str) -> bool {
+    n.label.as_deref() == Some(label) || n.children.iter().any(|c| contains(c, label))
+}
+
+/// A wheel has no name of its own: two pickers at "Two" looked the same.
+#[test]
+fn obs12_a_wheel_has_its_pickers_name() {
+    let s = capture("ios26_probes/controls");
+    let wheels = |s: &Screen| -> Vec<String> {
+        let all = listed(s).into_iter();
+        all.filter(|l| l.contains("robe choice") || l.starts_with("Picker"))
+            .collect()
+    };
+    // The three wheels of the date keep their silence: which is which, their values say.
+    assert_eq!(
+        wheels(&s),
+        [
+            "Picker Probe choice = Two",
+            "Picker  = January",
+            "Picker  = 15",
+            "Picker  = 2027"
+        ]
+    );
+    // Without a label, what the app calls it.
+    let bare = changed(
+        &s,
+        |n| n.label.as_deref() == Some("Probe choice"),
+        |n| n.label = None,
+    );
+    assert_eq!(wheels(&bare)[0], "Picker probe.controls.picker = Two");
+}
+
+/// Spotlight's rows that switch a setting have their state on a node inside.
+#[test]
+fn obs9_a_row_has_the_state_that_is_shown_in_it() {
+    let s = capture("ios26_probes/spotlight_settings_134");
+    let all = listed(&s);
+    for row in ["Cell Silent Mode = 0", "Cell Always On Display = 1"] {
+        assert!(all.iter().any(|l| l == row), "{row} in {all:#?}");
+    }
+    let on = changed(
+        &s,
+        |n| n.label.as_deref() == Some("Silent Mode") && n.value.is_some(),
+        |n| n.value = Some("1".into()),
+    );
+    assert_ne!(screen_digest(&s), screen_digest(&on));
+    assert!(diff(&compact(&s), &compact(&on)).changed);
+}
+
+/// A text's value is part of it where it says something else than its label.
+#[test]
+fn obs9_a_text_is_listed_with_its_value() {
+    let balance = |value: &str| {
+        let mut t = label("Balance", 16.0, 110.0);
+        t.value = Some(value.to_owned());
+        t
+    };
+    let alone = |value: &str| app_screen(vec![balance(value)]);
+    assert_eq!(listed(&alone("$42.00")), ["StaticText Balance $42.00"]);
+    assert_eq!(listed(&alone("balance")), ["StaticText Balance"]);
+    assert!(diff(&compact(&alone("$42.00")), &compact(&alone("$41.00"))).changed);
+    let in_row = app_screen(vec![row(100.0, vec![balance("$42.00")])]);
+    assert_eq!(listed(&in_row), ["Cell Balance $42.00"]);
+    // Not a secret one.
+    let mut secret = balance("4417");
+    secret.secure = true;
+    assert_eq!(listed(&app_screen(vec![secret])), ["StaticText Balance"]);
+}
+
+// ---- OBS-5: a text that says what a control beside it says -----------------------------------
+
+/// SwiftUI's shape of a stack, in the app's web view screen: a text and buttons in one node.
+const STACK: &str = "ios26_probes3/p6c-webview-01-webview-tree";
+
+/// The display over a calculator's keys, and the choice above the languages to choose from,
+/// were not listed, and a key that worked read as "nothing changed on screen".
+#[test]
+fn obs5_a_text_beside_a_button_with_the_same_words_is_listed() {
+    let stack = |shown: &str, keys: &[&str]| {
+        let s = capture(STACK);
+        let is = |n: &UiNode| {
+            n.children
+                .iter()
+                .any(|c| c.label.as_deref() == Some("Host chrome"))
+        };
+        changed(&s, is, |n| {
+            n.children = vec![text(shown, r(20.0, 70.0, 400.0, 30.0))];
+            for (i, k) in keys.iter().enumerate() {
+                n.children
+                    .push(button(k, 20.0 + 60.0 * i as f64, 110.0, 50.0, 40.0));
+            }
+        })
+    };
+    for (keys, before, after) in [
+        (["0", "5", "7"], "0", "5"),
+        (["English", "German", "French"], "English", "German"),
+    ] {
+        let (a, b) = (stack(before, &keys), stack(after, &keys));
+        for (s, shown) in [(&a, before), (&b, after)] {
+            let text = format!("StaticText {shown}");
+            assert_eq!(
+                listed(s).iter().filter(|l| **l == text).count(),
+                1,
+                "{shown}"
+            );
+        }
+        assert!(
+            diff(&compact(&a), &compact(&b)).changed,
+            "{before} -> {after}"
+        );
+    }
+}
+
+/// The title of a button, reported beside it at the same place, is said once; so is that of
+/// a switch, wherever it stands.
+#[test]
+fn obs5_a_title_is_said_once() {
+    let title = |role: Role, f: Rect| {
+        listed(&app_screen(vec![UiNode::new(
+            Role::Other("Other".into()),
+            r(16.0, 100.0, 361.0, 44.0),
+        )
+        .with_children(vec![
+            text("Wi-Fi", r(20.0, 110.0, 60.0, 20.0)),
+            node(role, "Wi-Fi", f),
+        ])]))
+        .len()
+    };
+    let (row, aside) = (r(16.0, 100.0, 361.0, 44.0), r(300.0, 108.0, 63.0, 28.0));
+    assert_eq!(title(Role::Button, row), 1);
+    assert_eq!(title(Role::Button, aside), 2);
+    assert_eq!(title(Role::Switch, row), 1);
+    assert_eq!(title(Role::Switch, aside), 1);
+    assert_eq!(title(Role::TextField, aside), 1);
 }

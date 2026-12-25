@@ -300,6 +300,9 @@ fn safari_form_with_keyboard_lists_the_minimized_address_bar() {
     assert_eq!(
         labels(&c),
         vec![
+            // The page's title, which nothing else on the screen says (review of 2026-12-24,
+            // OBS-22: until then the words of a group were dropped).
+            "Jarvis QA form",
             "Contact form",
             "Full name",
             "Full name",
@@ -320,13 +323,13 @@ fn safari_form_with_keyboard_lists_the_minimized_address_bar() {
     for gone in ["Page Menu", "refresh", "Back", "More"] {
         assert_eq!(count_label(&c, gone), 0, "{gone}");
     }
-    // Token ceiling, measured when the fixture was added (96), as in
-    // `token_estimates_stay_close_to_the_known_numbers`.
+    // Token ceiling, as in `token_estimates_stay_close_to_the_known_numbers`: 96 when the
+    // fixture was added, 103 with the line of the page's title.
     let t = tokens(&c);
     println!("safari_form_keyboard: {t} tokens");
-    assert!(t <= 96, "safari_form_keyboard: {t} tokens (ceiling 96)");
+    assert!(t <= 103, "safari_form_keyboard: {t} tokens (ceiling 103)");
     assert!(
-        t >= 96 * 9 / 10,
+        t >= 103 * 9 / 10,
         "safari_form_keyboard: {t} tokens, suspiciously few"
     );
 }
