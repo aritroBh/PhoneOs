@@ -53,31 +53,28 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 6 | 0 | 2 | 0 |
-| `product-gaps.md` | 23 | 3 | 9 | 0 | 14 | 2 |
-| `real-iphone.md` | 20 | 7 | 11 | 0 | 9 | 4 |
+| `product-gaps.md` | 23 | 3 | 11 | 0 | 12 | 1 |
+| `real-iphone.md` | 20 | 7 | 13 | 0 | 7 | 2 |
 | `real-tasks.md` | 10 | 3 | 7 | 0 | 3 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
 | `session.md` | 29 | 8 | 28 | 0 | 1 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
-| `small-model.md` | 11 | 3 | 3 | 0 | 8 | 1 |
+| `small-model.md` | 11 | 3 | 4 | 0 | 7 | 0 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `together.md` | 18 | 0 | 16 | 0 | 2 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 555 | 75 | 451 | 2 | 102 | 21 |
+| **all** | 555 | 75 | 456 | 2 | 97 | 17 |
 
 ### High findings still open
 
 | Id | What | State |
 |---|---|---|
-| GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | (c) the result in a Notify step: fixed in 0c7224f6 (`WorkflowResultTests`, `a_notification_says_what_came_out`); (a) the notification is in `9c8016f`; (b) Jarvis back in front: fixed (`AfterRunRuleTests`, `ComeBackTests`), not seen on a phone yet |
 | GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
 | IPH-3 | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
-| IPH-4 | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | built, its simulator test has not run yet: the switch is set on every application object of the runner (`XCTestHabits`) |
-| IPH-5 | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | built, its simulator test has not run yet: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`) |
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
 | P42A-1 | An amount with a space between its thousands is shown by its last group: a transfer of `12 345,67 EUR` is asked about as `345,67 EUR` | reported |
 | P42A-2 | Amounts the gate itself reads as money are missing from the question (`Total 5,000.00`, `R$ 5.000,00`, `5 000 zł`, `CHF 12’345.67`, `Day pass: $25.00`); beside any other amount, and in every purchase, without a word | reported |
@@ -93,7 +90,6 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P42C-15 | One run in which the model wrote to the wrong person teaches a routine that does it again: "Tell Mom: …", asked for while Bob's chat is open, goes to Bob from then on, whatever the text, without the model and, when that question is off, without any question; the same for a call, sharing the location, blocking | reported |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
-| SMA-3 | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | open |
 <!-- findings: end -->
 
 ## Installing on the phone

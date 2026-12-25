@@ -1515,6 +1515,7 @@ mod differential {
                     action: random_text(&mut r),
                     result: random_text(&mut r),
                     change: r.chance(30).then(|| random_text(&mut r)),
+                    own_change: r.chance(10).then(|| random_text(&mut r)),
                     remark: if r.chance(10) {
                         random_text(&mut r)
                     } else {

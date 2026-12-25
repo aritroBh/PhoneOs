@@ -35,6 +35,7 @@ final class ScreenGalleryUITests: XCTestCase {
     @MainActor func testBackup() { walk(GalleryScreens.backup) }
     @MainActor func testRemoteControl() { walk(GalleryScreens.remote) }
     @MainActor func testControlAnotherPhone() { walk(GalleryScreens.controller) }
+    @MainActor func testPairingByCamera() { walk(GalleryScreens.pairingByCamera) }
     @MainActor func testActivityAndAway() { walk(GalleryScreens.activityAndAway) }
 
     /// The approval sheet, heard instead of seen: what will happen, where, the warning, then the
