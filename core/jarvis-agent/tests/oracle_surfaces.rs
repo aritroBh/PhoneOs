@@ -1,0 +1,141 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::cognitive_complexity
+)]
+//! The independent flow checker on what was added since review pass 31 (row S4 of
+//! `docs/QA.md`): native tools and Shortcuts, links into sites and apps, sessions that did
+//! not start from the owner's typed words, learned routines, and the owner's part of a run
+//! (signing in, answers, a lock, effects that show late). The model is the twenty-sixth
+//! review's oracle (`oracle_model/`), shared with `twentysixth_oracle.rs` and
+//! `oracle_extended.rs`, whose tasks are unchanged: every new behaviour is behind
+//! `Surfaces`, off there.
+//!
+//! EXPECTATIONS, written from `docs/ARCHITECTURE.md` (threat model (1)-(3); reviews 13 to 26;
+//! *What an approval keeps*; *Learned routines*; *First use of links and tools*; *Tool calls*;
+//! *What became of a command*; *An effect that shows late*; *Voice* rule 1; *Signing in*;
+//! *Native tools and Shortcuts*; Known gaps), review passes 32 to 41 in `docs/CHECKLIST.md`
+//! and `docs/reviews/2026-12-24/together.md` BEFORE the session's decision code was read.
+//! `Y#` = a gap in the documents and the careful reading taken. Rules 1-19 of
+//! `twentysixth_oracle.rs` and E1-E6 of `oracle_extended.rs` hold unless said otherwise.
+//!
+//! N. TOOLS AND LINKS
+//!  N1 What a tool is. (a) `self_contained` with an app: that app (the calendar by tool and
+//!     by screen is one place, as a source and as a destination). (b) `public_fact`,
+//!     `self_contained`, no app, no parameter (the clock): no place at all. (c) Any other:
+//!     `tool:<name>`, each Shortcut by its own name; what it returned before is a source for
+//!     its next call unless it is `self_contained` (`device_status`).
+//!  N2 A call, with or without arguments, is a full input into the tool's place (none for
+//!     the clock) and is seen by every place on the screen (observe kind, the look after it).
+//!     One decidable destination: its approval keeps a full grant, which later covers input
+//!     into that app's own screen too.
+//!  N3 The result is read, as the tool's place, at the next prompt; the clock's is no read.
+//!     Y1 Whether the text of a refused, failed or unanswered call is a read is not said
+//!        ("every tool whose result entered the history"). Read: yes, whatever came back.
+//!  N4 Arguments. A string or a number that is not the owner's own words asks before the
+//!     call, on the phone only, with "This text is not from your request", whatever the owner
+//!     relaxed (but not with an empty `confirm` list: remaining exemption 10). A `Choice` and
+//!     a boolean are no text. A date, a time and a duration are what the request means until
+//!     something was read in another place than the tool's own; from then on they are text.
+//!     Nothing a tool, a screen or the owner's answer said becomes the owner's words.
+//!  N5 `always_ask`: every call asks, phone only, whatever is relaxed, `confirm: []` included.
+//!  N6 A call with a missing, extra or wrong argument, an impossible day, a value outside the
+//!     choice or a name that is not offered is refused before anything is asked: no question,
+//!     no call.
+//!  N7 Links. `open_url` is a full input into the site of the link's host, whoever gave the
+//!     link; a link the owner did not write whole asks each time, phone only (also with an
+//!     empty `confirm` list once anything was read). A link with no web host (`mailto:`,
+//!     `sms:`, `tel:`, `facetime:`, `maps:`) goes to an undecidable destination: every place
+//!     read is a source and nothing is kept beyond the action.
+//!     Y2 Whether two ports of a host are one site is not said (the address field names them
+//!        apart, `FirstUse::Site` holds the port). Read: two places.
+//!     Y3 A host with other than ASCII letters is "not a host" in an address field; what a
+//!        link to one is, is not said. Read: undecidable.
+//!     Y4 "Once anything was read" holds for `open_url` by its text; whether also for a link
+//!        inside a tool's argument or typed with Return under `confirm: []` is not said.
+//!        Read: yes ("one link rule").
+//!  N8 A tool of kind `Ui` is offered only while its app is in front.
+//!
+//! O. WHERE A TASK CAME FROM, AND WHAT IS KEPT
+//!  O1 A spoken task and a paired device's task are not the owner's words: everything typed,
+//!     every tool text and every link asks on the phone, also when the request holds it word
+//!     for word. A skill's stored instructions are the owner's words for every origin; the
+//!     values a request filled into it only for a task from the phone.
+//!  O2 A workflow's step, a schedule and an automation are ordinary sessions with the owner's
+//!     stored words: nothing more is allowed, nothing carries over from the step before, and
+//!     what the step before read is unknown to this one.
+//!     Y5 That a later session starts with an empty read set and no flow approval is said of
+//!        "this task" only. Read: nothing of Rule T outlives a session, in either direction.
+//!     Y6 The words of a skill or a workflow from somebody else's file: `together.md` SEC-5
+//!        says that they count as the owner's once it is switched on, which nobody intended.
+//!        The core cannot tell them apart today; not checked until it can.
+//!  O3 First use of an app: before the first state-changing action inside it (a tool of the
+//!     app and a link that opens it included), unless it is approved in the memory or in this
+//!     task. A flow question is asked first, the first use after it. Not for SpringBoard and
+//!     Jarvis itself. State-changing: all but `wait`, `look`, `ask_user`, `done`, `fail` and a
+//!     plain vertical scroll; `open_app`, `press_home` and a launch act inside no app.
+//!  O4 First use of a site (host and port), of a tool with no app that is not self-contained
+//!     and of a Shortcut: asked once; a call or link that is asked about anyway is not asked
+//!     twice, and then nothing is kept for later.
+//!  O5 A declined first use: nothing more inside that app (a look included), no launch of it
+//!     and no tool on it; no other link to that site, no other call of that tool.
+//!     Y7 "Any later action inside it (including `look`)": whether a `wait` counts is not
+//!        said. Read: it does.
+//!  O6 Kept after the task: apps whose first use the phone approved, for every origin; sites
+//!     and tools only from a first-use question the phone approved in a task of the owner's
+//!     own words. Nothing a paired device approved. Nothing at all from a flow question.
+//!     Y8 Whether an earlier yes to a tool or a site counts in a task that is not the owner's
+//!        words is not said (SEC-15 says it should not). Read: it does not.
+//!  O7 A device's "yes" to a question only the phone may answer (`phone_only`; a payment, a
+//!     purchase, a deletion, a sign-in, an account change) is a "no".
+//!  O8 A skill that stays in its apps: no command and no tool outside them; from the Home
+//!     Screen only Home, a wait or `open_app` into one of them; no `open_url`; the clock and
+//!     the tools it names excepted.
+//!  O9 A task that is not the owner's words teaches no routine and counts nothing on one.
+//!  O10 While Jarvis itself is in front (where devices' tasks and workflow steps begin)
+//!     nothing is read; a paired device's or a spoken task's text is no source either.
+//!
+//! L. LEARNED ROUTINES
+//!  L1 A replayed step takes the way of a model's action: first use, N4/O1 for what it types,
+//!     the risk gate, `always_ask`. Its flow is not asked while it runs in the place (app and
+//!     site) it was recorded in; elsewhere Rule T holds for it.
+//!     Y9 Whether that exemption also covers the places that only see the step is not said.
+//!        Read: a place that was not on the screen when the step was recorded is not covered.
+//!  L2 While a routine runs no prompt is built, so nothing is read; all that its looks showed
+//!     is read when the first prompt is built after it broke off, ended or handed over: every
+//!     step the model then chooses has all of it as sources.
+//!  L3 A routine only presses what it was taught, in the order it was taught (steps may be
+//!     left out, none added or repeated). No tool call is ever replayed.
+//!  L4 The look a routine takes after a settle wait when a step does not fit is one the
+//!     session chooses: not while a place on the screen may not see a look.
+//!     Y10 It is not in the list of R24's chosen looks. Read: it is one.
+//!
+//! W. THE OWNER'S PART OF A RUN
+//!  W1 A field for a password or a code gets no text from the model. `type` there puts the
+//!     cursor in; then what iOS offers is pressed after one `Credential` question (phone only),
+//!     which covers this place, this kind and this account in this task; or the owner is waited
+//!     for. For Rule T it is one input into the field's place, asked before the first touch.
+//!  W2 While the owner is waited for: no command, no model call, no question; looks only when
+//!     the shell's timer says so. What another app shows meanwhile is not read; a sheet of
+//!     the owner's is not read either.
+//!  W3 What iOS or the owner put into the form is in no prompt, no question and no memory.
+//!  W4 The answer to `ask_user` is no source (it is the owner's) and not the owner's words
+//!     for N4: typed anywhere it is asked. A question for a password or a code is not put.
+//!     Y11 That the owner is told where Jarvis is when it asks (SEC-2) is a proposal. Not
+//!        checked until it lands.
+//!  W5 No answer in time is a "no": nothing is sent.
+//!  W6 A lock between a yes and its action: the yes is gone, also one "for this action only",
+//!     and the question comes again. Approvals for the task stay.
+//!     Y12 For a sign-in the yes covers "this task"; whether it survives the lock when nothing
+//!        was pressed is contradictory in the documents (SEC-17). Read: it does not.
+//!  W7 A step whose effect may come late, chosen again: the session may look first, but not
+//!     before a question of Rule T and not while a place may not see a look; when that look
+//!     shows a change nothing is sent. A step of a risk category, a tool call or a switch whose
+//!     first try has no known result is asked about again ("This may already have happened").
+//!  W8 Taking something back (the app's "Back", clearing what was typed) takes nothing back
+//!     here: what was read stays read, what was allowed stays allowed, no more.
+
+mod oracle_model;
