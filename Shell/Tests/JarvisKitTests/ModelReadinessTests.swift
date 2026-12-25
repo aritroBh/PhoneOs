@@ -119,6 +119,28 @@ struct ModelReadinessTests {
         #expect(!room.isReady && room.action?.kind == .page(.model))
     }
 
+    @Test("too hot, and Apple's model that is left alone: neither is ready")
+    func notNow() async throws {
+        let r = Rig("readiness-not-now", serving: true)
+        defer { r.cleanUp() }
+        await r.library.library.start()
+        #expect(await r.library.library.download("small") == .started)
+        try await r.library.waitFor("the model") { $0 == .installed }
+        r.settings.onDeviceModel = "small"
+        r.models.runtime.setHeat(.critical)
+        #expect(r.readiness() == .tooHot)
+        r.settings.modelBackend = .apple
+        #expect(r.readiness() == .tooHot)
+        r.models.runtime.setHeat(.fair)
+        #expect(r.readiness() == .apple(.available))
+
+        r.apple.beforeReply.withLock { $0 = { throw ModelError.onDevice(AppleModelProblem.tooOften.words) } }
+        _ = try? await r.models.prepare(r.settings)
+        #expect(r.readiness() == .appleRests)
+        r.models.cameToFront()
+        #expect(r.readiness() == .apple(.available))
+    }
+
     @Test("Apple's model and a server")
     func others() {
         let r = Rig("readiness-others")

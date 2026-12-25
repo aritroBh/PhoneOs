@@ -18,7 +18,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | FLOW-12 | medium | A step that worked without a visible change is missing from the learned flow | fixed in 4d0dfbd |
 | FLOW-13 | medium | Minus signs, decimal points and symbols are lost, so a replay types or opens something else | fixed in 4d0dfbd |
 | FLOW-14 | medium | A flow that no longer fits is never replaced, counted or retired | fixed in 4d0dfbd |
-| FLOW-15 | medium | The owner cannot remove a wrong routine, and stopping it counts nothing | counted and retired since 4d0dfbd; the owner's list in work (learned routines) |
+| FLOW-15 | medium | The owner cannot remove a wrong routine, and stopping it counts nothing | fixed in 4d0dfbd8 (counted and retired: `flow_15_a_routine_the_owner_keeps_stopping_is_retired`) and e5330e5c (the owner sees and forgets them: `RoutineListTests`) |
 | FLOW-16 | low | When 200 flows are stored, the most used one is forgotten first | fixed in 4d0dfbd |
 | FLOW-17 | low | The name of a row from an earlier task enters a later prompt, outside the screen data | fixed in 4d0dfbd |
 
