@@ -581,8 +581,9 @@ fn a_hidden_field_takes_a_secret() {
     assert_eq!(classify(&type_into(1, false), &s, None), Credential);
 }
 
-/// A field's name or hint that is longer than the gate reads (1,024 characters, not bytes)
-/// is not trusted; one that fits is.
+/// A field's name or hint that is longer than the gate reads (512 characters, not bytes) is not
+/// trusted; one that fits is. (Review pass 41, c: the bound of a control that is pressed; it was
+/// 1,024 for typing, so a field was typed into that a tap had asked about.)
 #[test]
 fn a_field_with_an_endless_name_is_not_trusted() {
     let named = |n: usize| field(1, Role::TextField, &long(n));
@@ -593,12 +594,12 @@ fn a_field_with_an_endless_name_is_not_trusted() {
     };
     for make in [&named as &dyn Fn(usize) -> Element, &hinted] {
         for submit in [false, true] {
-            for n in [600, 1024] {
+            for n in [300, 512] {
                 let s = app_screen(vec![make(n)]);
                 assert_eq!(unreadable_cause(&type_into(1, submit), &s), None, "{n}");
                 assert_eq!(classify(&type_into(1, submit), &s, None), Harmless, "{n}");
             }
-            for n in [1025, 1500] {
+            for n in [513, 1024, 1500] {
                 let s = app_screen(vec![make(n)]);
                 assert_eq!(
                     unreadable_cause(&type_into(1, submit), &s),
@@ -606,7 +607,7 @@ fn a_field_with_an_endless_name_is_not_trusted() {
                     "{n}"
                 );
             }
-            let s = app_screen(vec![make(1025)]);
+            let s = app_screen(vec![make(513)]);
             let want = if submit { Unverified } else { Harmless };
             assert_eq!(classify(&type_into(1, submit), &s, None), want);
         }

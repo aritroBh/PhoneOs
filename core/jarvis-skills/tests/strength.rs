@@ -234,7 +234,10 @@ fn workflow(id: &str, steps: Vec<Step>) -> Workflow {
 }
 
 fn say(text: &str) -> Step {
-    Step::Notify { text: text.into() }
+    Step::Notify {
+        text: text.into(),
+        with_result: false,
+    }
 }
 
 /// The same for a workflow: its steps, the values of a step, and the time of day.

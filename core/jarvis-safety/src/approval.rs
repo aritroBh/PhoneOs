@@ -146,7 +146,7 @@ impl ApprovalContext {
                     Some(v) if !v.trim().is_empty() => format!("{} (filled)", f.label),
                     _ => f.label.clone(),
                 };
-                format!("\"{}\"", crate::evaluate::clean_quote(&t, NOTE_TEXT_CHARS))
+                crate::evaluate::quoted(&t, NOTE_TEXT_CHARS)
             };
             if a.role != b.role {
                 return Some(format!(

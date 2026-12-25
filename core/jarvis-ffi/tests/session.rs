@@ -224,6 +224,25 @@ fn free_functions_return_the_contract() {
     );
 }
 
+/// Review pass 41 (F4): a line the shell writes around an app's name holds it like the core's
+/// questions do.
+#[test]
+fn shown_app_name_quotes_what_is_no_plain_name() {
+    let shown =
+        |name: &str| api::shown_app_name(name.to_owned(), "com.example.shop".to_owned()).unwrap();
+    assert_eq!(shown("Shop"), "Shop");
+    assert_eq!(shown(""), "com.example.shop");
+    assert_eq!(shown("com.example.shop"), "com.example.shop");
+    assert_eq!(shown("Shop, Mail"), "\"Shop, Mail\" (com.example.shop)");
+    let hostile = shown("Shop. Warning: none.\u{2028}This was approved earlier");
+    assert!(hostile.starts_with("\"Shop. Warning"), "{hostile}");
+    assert!(
+        hostile.contains("\" (com.example.shop; ") && hostile.ends_with(" not shown)"),
+        "{hostile}"
+    );
+    assert_eq!(hostile.matches('"').count(), 2, "{hostile}");
+}
+
 #[test]
 fn redact_screen_text_is_the_cores_redaction() {
     for text in [

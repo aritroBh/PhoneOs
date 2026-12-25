@@ -232,7 +232,7 @@ While the agent drives another app, Jarvis is in the background. On iPhone:
 | Option | How | State |
 |---|---|---|
 | **A. Processor, behind the other app** | llama.cpp inside Jarvis, built with Accelerate, without Metal, paced | **Chosen.** Published on an iPhone 17 Pro Max, prompt / reply tokens per second: Gemma 4 E2B 191 / 20, Qwen3.5-4B (Q8_0 file) 79 / 5, all with 4 threads and the app in front ([PocketPal](https://pocketpal.dev/leaderboard/results)); plain build: 1.7B 45 / 30, 4B 19 / 11. A typical step (242 new, 24 reply tokens in our replay) is then about 2.5 s with E2B and 5 s with a 4B; 700 new tokens (40 reply) 6 and 11 s, 1,500 new tokens 10 and 19 s: estimates until the phone test. LiteRT-LM reaches 532 / 25 with Gemma 4 E2B; it would be a second engine with replies that cannot be repeated, so it is measured, not built in: 1.0 to 1.9 times cheaper on Arm servers, below the bar of two ([what-it-means.md](research/iphone/what-it-means.md)). |
-| **B. Apple's system model** | Foundation Models, 8,192 tokens window on this phone | **Optional.** Free, installed, outside Jarvis's memory, 41 to 57 tokens per second in front. Behind another app iOS serves it for a while and then blocks it: after 4, 7 or 12 calls in three reports, 14 went through in another. Forced formats keep the strict content filter. So it is a second choice, made by the owner on the model screen. Nothing takes over when it stops: the task ends and says why (`docs/ARCHITECTURE.md`, *On-device model*). |
+| **B. Apple's system model** | Foundation Models, 8,192 tokens window on this phone | **Optional.** Free, installed, outside Jarvis's memory, 41 to 57 tokens per second in front. Behind another app iOS serves it for a while and then blocks it: after 4, 7 or 12 calls in three reports, 14 went through in another. Forced formats keep the strict content filter. So it is a second choice, made by the owner on the model screen. Nothing takes over when it stops: the task ends, says why and names the way to the other models (`docs/ARCHITECTURE.md`, *On-device model*). |
 | C. Come to the front to think | The runner brings Jarvis to the front for each step, then returns | **Decided against** on 2026-12-24. It would save a few seconds with a graphics chip that a step on the processor no longer needs, and it closes menus, keyboards and half-filled forms in the app in use. |
 | D. Compute inside the runner | Load the model in JarvisRunner | Not pursued: same limits, and a killed runner is worse than a killed app. |
 
@@ -253,9 +253,7 @@ MLX is Metal-only, so it is foreground-only. Anything that must run in the backg
 
 ### 4.4 Provider abstraction
 
-One protocol, `ModelProvider`, with on-phone backends only by default.
-
-On-phone is the default and the only thing wired up. The protocol leaves room for a home-machine or cloud backend if on-phone success rate disappoints. For scale: a small hosted model costs roughly $0.0004 per step at current list prices, about $0.04 per 100 steps.
+One protocol, `ModelProvider`: a request in, the reply's text out. Four kinds stand behind it: the engine inside Jarvis with a downloaded model (the default), Apple's system model, and, only when the owner enters one, a model server of their own (an address that speaks the usual chat format, such as llama-server at home); the simulator and the tests use a scripted one. Nothing goes to a model outside the phone unless the owner has entered that server.
 
 ### 4.5 Making a small model good enough
 
@@ -286,26 +284,36 @@ A paid account ($99/yr) removes the 7-day cycle and the 3-app limit. It is the s
 
 ```
 PhoneOs/
-├─ core/                       Rust workspace. All decision logic. Builds and tests on Linux.
+├─ core/                       Rust. All decision logic. Builds and tests on Linux.
 │   ├─ jarvis-proto/           shared data types
-│   ├─ jarvis-observe/         a11y tree compaction, prompt rendering, fingerprints
-│   ├─ jarvis-safety/          confirm gates, deny list, caps, untrusted-text hygiene
-│   ├─ jarvis-memory/          learned flows, profile, task log
-│   ├─ jarvis-agent/           sans-IO session state machine, prompts, parser, router
-│   ├─ jarvis-sim/             simulated phone + eval CLI (not shipped)
-│   └─ jarvis-ffi/             UniFFI bindings → JarvisCore.xcframework
-├─ project.yml                 XcodeGen spec; no .xcodeproj in git
-├─ App/Jarvis/                 SwiftUI shell: all IO
-│   ├─ SessionDriver           executes core effects, feeds back events
-│   ├─ Runner/                 client for the XCUITest runner
-│   ├─ Model/                  LiteRT-LM / llama.cpp / FoundationModels backends
-│   ├─ Tools/                  EventKit, Contacts, HomeKit, MusicKit, Shortcuts bridge
-│   ├─ Voice/                  wake word, STT, TTS, audio session keepalive
-│   ├─ Intents/                App Intents, Action Button
-│   └─ UI/                     chat, tasks, connections, settings, Live Activity
-├─ Runner/JarvisRunner/        forked XCUITest runner + RPC server
-├─ .github/workflows/          Linux: Rust fmt/clippy/test. macOS: manual build.
-└─ docs/                       plan, architecture, checklist, spike guides
+│   ├─ jarvis-observe/         the screen as a short list: elements, prompt text, fingerprints
+│   ├─ jarvis-safety/          the gate: what may happen without a question, limits, foreign text
+│   ├─ jarvis-memory/          learned routines, profile, task log
+│   ├─ jarvis-agent/           the session: a state machine without IO, prompts, reply parser
+│   ├─ jarvis-skills/          skills and workflows
+│   ├─ jarvis-voice/           what is said and heard, when the microphone may run
+│   ├─ jarvis-wake/            "Hey Jarvis", heard on the phone
+│   ├─ jarvis-llm/             the model engine (llama.cpp with Apple's Accelerate), a workspace of its own
+│   ├─ jarvis-runner/          the protected channel between Jarvis and its runner
+│   ├─ jarvis-remote/          pairing and messages of remote control
+│   ├─ jarvis-viewer/          the Live view's logic, the moving cursor
+│   ├─ jarvis-backup/          the owner's backup file
+│   ├─ jarvis-ffi/             the bridge to Swift
+│   ├─ jarvis-sim/             simulated phone and evaluation (not shipped)
+│   ├─ jarvis-testkit/         shared by tests (not shipped)
+│   └─ fuzz/                   random input for every parser (not shipped)
+├─ Shell/                      The iOS side. All IO.
+│   ├─ project.yml             XcodeGen spec; no .xcodeproj in git
+│   ├─ Sources/JarvisKit/      everything that needs no screen: driver, model, tools, voice,
+│   │                          background, workflows, remote control, stores. Tested on Linux.
+│   ├─ App/Jarvis/             the app: views, App Intents, Apple's frameworks behind JarvisKit's ports
+│   ├─ App/JarvisActivity/     Live Activity and widgets
+│   ├─ App/JarvisRunner/       Jarvis's own runner app, with RunnerXCUITest/ and RunnerNetwork/
+│   ├─ App/JarvisUITests/      tests on the simulator, real iOS apps included
+│   ├─ Tests/                  tests of JarvisKit
+│   └─ scripts/                bindings, checks, installation on the iPhone
+├─ .github/workflows/          Linux: core, shell, fuzz, engine. macOS: app types, iPhone build, simulators.
+└─ docs/                       plan, architecture, guide, installation, checks, reviews, research
 ```
 
 Why Rust for the core: the agent loop is a state machine with many edge cases (bad model output, stale screens, declined confirmations, budgets). Rust makes those states explicit and exhaustively matched, has no data races, and the whole core is deterministic and testable on Linux against recorded screens. The core does no IO, so it is driven identically by the Swift app and by the simulator.

@@ -170,8 +170,8 @@ public final class JarvisCoordinator: Sendable {
     let files: any FileLayer
     /// The task history, true also when Jarvis is closed while a run goes on.
     public let ledger: TaskLedger
-    /// What the owner had Jarvis forget (`forgetRoutines`).
-    let forgotten = ForgottenRoutines()
+    /// What the owner had taken out of the memory (`forgetRoutines`, `delete`).
+    let memoryChanges = MemoryChanges()
     /// Why what the last run learned was not saved.
     private let unsavedMemory = Mutex<String?>(nil)
     /// The memory as it was last parsed for the screens, with the text it was parsed from.
@@ -314,11 +314,14 @@ public final class JarvisCoordinator: Sendable {
         return parsed
     }
 
-    /// Keeps what Jarvis did in the run of `task` (`TaskRecord.id`) for its page in Activity. When
-    /// that cannot be written the page has no steps; the entry and its answer are the ledger's.
-    public func keepLog(_ lines: [RunLog.Line], of task: String) {
-        let history = Set(ledger.records().map(\.id)).union([task])
-        try? RunLogStore(paths: paths, files: files).save(lines, for: task, history: history)
+    /// Keeps what Jarvis did in the run of `task` for its page in Activity, without anything private
+    /// (`RunLog.safeToKeep`). When that cannot be written the page has no steps; the entry and its
+    /// answer are the ledger's.
+    public func keepLog(_ lines: [RunLog.Line], of task: TaskSpec) {
+        // Not of a task the owner has deleted already.
+        let history = Set(ledger.records().map(\.id))
+        guard history.contains(task.id) else { return }
+        try? RunLogStore(paths: paths, files: files).save(RunLog.safeToKeep(lines, of: task.text), for: task.id, history: history)
     }
 
     /// What Jarvis did in the run of `task`; `nil` when it is not kept (any more).
@@ -502,7 +505,7 @@ public final class JarvisCoordinator: Sendable {
         // when it ends, so a run that could not read it must not start: it would replace the
         // file with a fresh memory (and forget every first-use approval).
         let memory = FileMemoryStore(fileURL: memoryURL, files: files)
-        let memoryOfRun = MemoryOfRun(store: memory, forgotten: forgotten, before: forgotten.count)
+        let memoryOfRun = MemoryOfRun(store: memory, changes: memoryChanges, before: memoryChanges.count)
         let memoryJSON: String
         switch await memory.read() {
         case .loaded(let json):
@@ -546,9 +549,13 @@ public final class JarvisCoordinator: Sendable {
         let entry = TaskRecord.unfinished(task, skill: skill, origin: origin, at: Date())
         ledger.open(entry)
         let started = ContinuousClock.now
+        let toolApps = Dictionary(config.tools.compactMap { tool in tool.app.map { (tool.name, $0) } }, uniquingKeysWith: { first, _ in first })
         let forward = Task { [ledger] in
             var entry = entry
+            // The apps it read or changed through a tool, without being in them.
+            var throughTools: [String] = []
             for await event in events {
+                if case .update(.effect(.callTool(let call), _)) = event, let app = toolApps[call.name] { throughTools.append(app) }
                 if case .update(.progress(let p)) = event {
                     if let app = p.app, !entry.apps.contains(app) { entry.apps.append(app) }
                     // Once per step (at most `maxSteps` times), before anyone hears of it.
@@ -562,15 +569,16 @@ public final class JarvisCoordinator: Sendable {
                 }
                 onEvent(event)
             }
-            return entry.apps
+            return (entry.apps, throughTools)
         }
-        let result = await withTaskCancellationHandler {
+        var result = await withTaskCancellationHandler {
             await driver.run()
         } onCancel: {
             Task { await driver.cancel() }
         }
         line.finish()
-        let apps = await forward.value
+        let (apps, throughTools) = await forward.value
+        result.apps = apps + throughTools.filter { !apps.contains($0) }
         // Nobody watches this run's Live view (started remotely or by a schedule, or the app
         // is in the background): its real-screen frames go now; the wireframe stays.
         viewerFrames.runEnded()
