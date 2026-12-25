@@ -6,7 +6,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 |---|---|---|---|
 | PRIV-1 | medium | A password or card number in a task is kept as typed in Jarvis's history, stands in Activity and under "Try one", and the owner cannot delete it | reported |
 | PRIV-2 | medium | One-time codes in the form Apple and many banks send them are not masked: the model and watching devices get them | reported |
-| PRIV-3 | medium | A device that may only "Watch the screen layout" gets the words on the screen too: names, messages, amounts, and what Jarvis types | reported |
+| PRIV-3 | medium | A device that may only "Watch the screen layout" gets the words on the screen too: names, messages, amounts, and what Jarvis types | in progress: remote control |
 | PRIV-4 | medium | Deleting a Learned skill does not make Jarvis forget it: the same words still run the old routine, without the model | reported |
 | PRIV-5 | low | iOS's question about the local network says it is "only for Remote control", although the text of every screen goes over it to a model server; a refusal is then explained wrongly | reported |
 | PRIV-6 | medium | A password that stands in a row beside its name ("Password, hunter22") is not masked: the model and watching devices get it | reported |
