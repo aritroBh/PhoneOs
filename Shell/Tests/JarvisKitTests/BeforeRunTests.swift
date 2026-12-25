@@ -69,9 +69,11 @@ struct BeforeRunTests {
         let scenes = h.follow(phone)
         defer { scenes.cancel() }
         #expect(try await value(of: run, "the run"))
-        #expect(phone.launches == [App.jarvis.id, App.weather.id])
+        // What the owner typed themselves ends with its answer on Jarvis's page.
+        let answers = why == .next
+        #expect(phone.launches == [App.jarvis.id, App.weather.id] + (answers ? [App.jarvis.id] : []))
         #expect(posts(h, .startsSoon) == 1)
-        try await h.expectReleased("a run that was announced", told: .done)
+        try await h.expectReleased("a run that was announced", told: answers ? nil : .done)
     }
 
     @Test("the owner opens Jarvis to stop it: there is time for that, and nothing has happened on the phone")
@@ -259,14 +261,17 @@ struct BeforeRunTests {
     /// It went on the moment its page was there: that page had come by itself.
     @Test("no notification can be seen, and a run goes on after an unlock: its page tells for ten seconds, too")
     func goesOnWithoutNotifications() async throws {
-        let phone = PhoneWithApps(front: App.messages, locked: true)
-        let h = harness("goes-on-no-banners", phone, rules: .init(approve: [.firstUse, .none]))
+        let phone = PhoneWithApps(front: App.messages)
+        let h = harness("goes-on-no-banners", phone)
         defer { h.cleanUp() }
         h.notices.turnBannersOff()
         let scenes = h.follow(phone)
         defer { scenes.cancel() }
         let run = try h.app.center.start("Check the weather", unasked: nil).get()
-        try await eventually("the lock") { phone.read == ["the lock screen"] }
+        try await eventually("the question about leaving Messages") { h.app.owner.broker.pending != nil }
+        phone.setLocked(true)
+        try await eventually("the lock") { h.app.owner.broker.pending == nil }
+        h.app.owner.rules.withLock { $0.approve.insert(.none) }
         phone.setLocked(false)
         while h.running.startsAt == nil {
             try #require(!phone.launches.contains(App.weather.id), "the run went on without a word")

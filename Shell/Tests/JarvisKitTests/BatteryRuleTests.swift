@@ -58,17 +58,22 @@ struct BatteryRuleTests {
     @Test("a schedule: one notification, one line in Activity, the card's Run now works, and with the charger the next one runs")
     func schedule() async throws {
         let phone = Self.phone(Self.battery(8))
-        let h = BackgroundHarness("battery-schedule", device: phone)
+        // Saved long ago: a minute from before that is not caught up.
+        let h = BackgroundHarness("battery-schedule", libraryNow: { Date(timeIntervalSince1970: 0) }, device: phone)
         defer { h.cleanUp() }
         let daily = TriggerDraft(kind: .schedule, days: Set(WeekdayOption.allCases), hour: 7, minute: 30)
         let w = try h.app.library.save(WorkflowDraft(name: "Morning", trigger: daily, steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
-        let scheduler = WorkflowScheduler(library: h.app.library, stateURL: h.app.coordinator.paths.workflowSchedule, files: h.app.files, clock: ManualClock())
+        let clock = ManualClock()
+        let scheduler = WorkflowScheduler(library: h.app.library, stateURL: h.app.coordinator.paths.workflowSchedule, files: h.app.files, clock: clock)
         var now = time(-30)
         h.app.center.observe { scheduler.heard($0, at: now) }
         func look(_ minutes: Int) async throws -> String? {
-            now = time(minutes)
+            let next = time(minutes)
+            clock.advance(by: .seconds((next.epochMinute - now.epochMinute) * 60))
+            now = next
             let started = scheduler.tick(at: now, runner: h.app.runner)
-            try await eventually("the run is over") { !h.app.center.isBusy && !h.app.runner.isRunning && !scheduler.isTelling }
+            // (The owner has a few seconds to stop one that begins.)
+            while h.app.center.isBusy || h.app.runner.isRunning || scheduler.isTelling { try await h.beat() }
             return started
         }
         _ = try await look(-30)
