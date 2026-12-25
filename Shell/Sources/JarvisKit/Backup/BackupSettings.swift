@@ -261,7 +261,7 @@ extension BackupSettings {
             // Only the phone's own level for this very id makes the file's one superfluous: one
             // that says the same for more apps, or by an app's name, may change with this file.
             if mine?.level == trust.level { continue }
-            let name = mine?.name ?? Self.name(of: trust)
+            let name = mine?.name ?? Self.name(of: trust, on: settings)
             // What the level covers: the id itself and every id that goes on after a dot.
             let covers = Self.isApp(id) && id.split(separator: ".").count < 3 ? "every app whose id begins with \(id)." : id
             let now = mine != nil ? counts.level.title
@@ -334,13 +334,20 @@ extension BackupSettings {
     }
 
     /// What an app in the file is called: the phone's own name for an id it knows; else the
-    /// file's, unless that is the name of another app the phone knows; else the id. A denied
-    /// app keeps its name in any case: the core refuses every app that is called so.
-    static func name(of trust: AppTrust) -> String {
-        if let known = KnownApps.common.first(where: { $0.bundleId == trust.bundleIdPrefix }) { return known.name }
+    /// file's, unless another app has it (one Jarvis knows, by name or alias, or one the phone has
+    /// a level for); else the id. What an app is called is what Jarvis opens it by and what its
+    /// questions say, so no file may call Telegram "WhatsApp". A denied app keeps the file's name:
+    /// the core refuses every app that is called so. Only where the phone knows the app and the
+    /// name is another's, its own name says what is denied.
+    static func name(of trust: AppTrust, on settings: JarvisSettings) -> String {
+        let id = trust.bundleIdPrefix
         let name = BackupText.oneLine(trust.name, most: 60)
-        let taken = trust.level != .denied && KnownApps.common.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-        return name.isEmpty || taken ? trust.bundleIdPrefix : name
+        let known = KnownApps.name(of: id)
+        let taken = KnownApps.isCalled(name, besides: id)
+            || settings.appTrust.contains { $0.key != trust.key && KnownApps.spoken($0.name) == KnownApps.spoken(name) }
+        let hasName = !name.isEmpty && AppTrust.key(name) != trust.key
+        if trust.level == .denied, hasName, known == nil || !taken { return name }
+        return known ?? (name.isEmpty || taken ? id : name)
     }
 }
 
