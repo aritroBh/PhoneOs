@@ -122,15 +122,18 @@ final class RealToolsProbeTests: ConnectionsTestCase {
         let day = Self.day(Self.daysAhead(1))
         let once = run("Call alarm_set: time=\(day)T07:00; title=Gym", in: app)
         XCTAssertTrue(once.said.contains("Alarm set") && once.said.contains("\(day)T07:00"), once.said)
-        let often = run("Call alarm_set: time=\(day)T06:30; title=Work; repeats=weekdays", in: app)
-        XCTAssertTrue(often.said.contains("Monday to Friday"), often.said)
+        // (Weekdays would be refused on a Friday, for the Saturday that follows.)
+        let often = run("Call alarm_set: time=\(day)T06:30; title=Work; repeats=daily", in: app)
+        XCTAssertTrue(often.said.contains("every day at 06:30"), often.said)
         let timer = run("Call timer_set: length=00:50:00; title=Bread", in: app)
         XCTAssertTrue(timer.said.contains("Timer started"), timer.said)
         // iOS has all three, by its own list.
         let list = run("Call alarms_list", in: app)
         XCTAssertTrue(["Gym", "Work", "Bread"].allSatisfy(list.said.contains), list.said)
-        for title in ["Gym", "Work", "Bread"] {
-            let cancelled = run("Call alarm_cancel: title=\(title)", in: app)
+        let onlyOne = run("Call alarm_cancel: title=Work", in: app)
+        XCTAssertTrue(onlyOne.said.contains("one ring cannot be left out"), onlyOne.said)
+        for call in ["title=Gym", "title=Work; repeats=daily", "title=Bread"] {
+            let cancelled = run("Call alarm_cancel: \(call)", in: app)
             XCTAssertTrue(cancelled.said.contains("Cancelled"), cancelled.said)
         }
         let none = run("Call alarms_list", in: app)
