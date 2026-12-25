@@ -496,6 +496,7 @@ mod tests {
             own_change: None,
             remark: String::new(),
             unsent: false,
+            form_waits: None,
             replayed: false,
         }
     }

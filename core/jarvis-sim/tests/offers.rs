@@ -455,3 +455,47 @@ fn what_the_scripts_do_is_offered() {
     assert!(missing.is_empty(), "{}", missing.join("\n"));
     assert_eq!(kept_aside, 0, "replies of held-out tasks");
 }
+
+/// A name typed into "To:" is nobody yet, and Send stays grey (SMA-6: seven taps on it in one
+/// run). It is not offered, the typing before it says why, and with the person chosen it is there.
+#[test]
+fn a_grey_send_is_explained_and_comes_with_the_choice() {
+    let step = |action: &str, element: &str, more: &str| {
+        format!("{{\"action\":\"{action}\",\"element\":\"@{element}\"{more}}}")
+    };
+    let script = [
+        r#"{"action":"open_app","app":"Messages"}"#.to_owned(),
+        step("tap", "Button:Compose", ""),
+        step("type", "TextField:To:", ",\"text\":\"Sam\""),
+        step(
+            "type",
+            "TextView:Message",
+            ",\"text\":\"I'm 10 minutes late\"",
+        ),
+        step("tap", "Cell:Sam Carter", ""),
+        step("tap", "Button:Send", ""),
+        r#"{"action":"done","summary":"Told Sam"}"#.to_owned(),
+    ];
+    let setup = everyday(RunSetup::default());
+    let mut phone = setup.new_phone("home").unwrap();
+    let task = "tell sam i'm running 10 minutes late";
+    let session = setup.session(&phone, "t", task, MemoryStore::new());
+    let mut model = ScriptedModel::new(script.to_vec());
+    let mut owner = Human::approve_all();
+    let r = run_with(session, &mut phone, &mut model, &mut owner, &setup.options);
+    let told = |n: usize| steps(&r)[&n].1.clone();
+    let why = "\"Send\" is disabled; \"Sam\" in \"To:\" is only typed, \
+               choose the right one from the list";
+    assert!(told(4).ends_with(why), "{}", told(4));
+    let offered: Vec<bool> = r.requests[4..=5]
+        .iter()
+        .map(|request| {
+            let rows = parse_screen_lines(&request.user);
+            let send = rows.iter().find(|row| row.label == "Send").unwrap().index;
+            let tap = format!("{{\"thought\":\"\",\"action\":\"tap\",\"element\":{send}}}");
+            Grammar::read(request.grammar.as_deref().unwrap()).allows(&tap)
+        })
+        .collect();
+    assert_eq!(offered, [false, true]);
+    assert_eq!(told(6).split(';').next(), Some("ok"), "{}", r.transcript());
+}

@@ -175,6 +175,7 @@ use crate::commands::{
 };
 use crate::conversation::Conversation;
 use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
+use crate::greyed::Form;
 use crate::history::{clean, describe, Entry, History, ASK_USER, MAX_SHOWN, OPEN_URL};
 use crate::owner::OwnerWords;
 use crate::parser::{
@@ -1086,14 +1087,20 @@ impl Session {
     /// (the owner stored them to be typed; an exemption resting on the owner's own flag).
     /// Voice: a task the microphone started without a touch (`TaskOrigin::Voice`) takes the
     /// remote branch (`TaskOrigin::is_owner_words`).
+    ///
+    /// SEC-5: so does a step of a workflow from a file that the owner has not looked at
+    /// (`TaskOrigin::File`). Of a skill from such a file nothing counts but the values the
+    /// owner gave it: the text of its task may be its own phrase.
     fn owner_texts(&self) -> Vec<&str> {
         let phone = self.task.origin.is_owner_words();
+        let skill = self.config.skill.as_ref();
+        let foreign = skill.is_some_and(|s| s.from_file);
         let mut out = Vec::new();
-        if phone {
+        if phone && !foreign {
             out.push(self.task.text.as_str());
         }
-        if let Some(skill) = &self.config.skill {
-            if !skill.not_owners_words {
+        if let Some(skill) = skill {
+            if !foreign && !skill.not_owners_words {
                 out.push(skill.instructions.as_str());
             }
             if phone {
@@ -1248,6 +1255,17 @@ impl Session {
             }
             _ => None,
         }
+    }
+
+    /// `read` on the page in front as a form (`crate::greyed`).
+    fn with_form<T>(&self, read: impl Fn(&Form<'_>) -> T) -> T {
+        read(&Form {
+            screen: &self.current.screen,
+            shown: &self.current.safe,
+            tree: &self.tree(),
+            source: self.current.source,
+            typed: &self.typed_here(),
+        })
     }
 
     /// What the session typed in the app in front (see [`TypedState`]); non-empty is the
@@ -2282,6 +2300,7 @@ impl Session {
     /// owner. With `unlocked` the unlock is already known (an out-of-turn
     /// `DeviceUnlocked`), so the session observes at once.
     fn interrupt(&mut self, now: u64, state: State, signal: LockSignal, unlocked: bool) -> Out {
+        self.take_back_yes();
         let by_event = signal == LockSignal::Event;
         let (resume, late) = match state {
             State::AwaitingOwner { wait } => (Resume::Owner(wait), None),
@@ -2430,6 +2449,16 @@ impl Session {
         } else {
             self.await_unlock(now, resume, late)
         }
+    }
+
+    /// A lock takes back every yes whose step was not carried out (SEC-17). The owner said it
+    /// about a screen they saw, a moment ago; after the unlock, perhaps for something else, the
+    /// same screen would have been enough to act on it. Taken back is what the yes allowed for
+    /// one action only (`action_allowed`) and a sign-in that iOS has not filled in. What the
+    /// owner allowed for the rest of the task (a flow, the first use of an app) stays.
+    fn take_back_yes(&mut self) {
+        self.action_allowed.clear();
+        self.sign_ins.retain(|key| self.signed_in.contains(key));
     }
 
     /// Emits `AwaitUnlock`, or finishes `Interrupted` once the wait is too long.
@@ -2606,10 +2635,11 @@ impl Session {
         self.decide(now)
     }
 
-    /// A lock during the look after an approval (or the activation or wait before it). An
-    /// approval is never carried across a lock: asked again on the same screen, else
-    /// decided again (a flow step is derived again).
+    /// A lock during the look after an approval (or the activation or wait before it), or a
+    /// sheet of the system's at that look. An approval is never carried across either: asked
+    /// again on the same screen, else decided again (a flow step is derived again).
     fn approval_interrupted(&mut self, pending: Box<Pending>) -> Resume {
+        self.take_back_yes();
         if pending.source == Source::Replay && pending.stage != Stage::Return {
             self.set_aside(&pending, prompt::RESULT_LOCK_NOT_DONE);
             Resume::Decide
@@ -5514,7 +5544,14 @@ impl Session {
                 }
                 _ => "",
             };
-            return Err(Reject::Failed(format!("not allowed: {reason}{advice}")));
+            // A greyed-out button: what it waits for, if the page shows it.
+            let missing = executed
+                .element()
+                .and_then(|i| self.with_form(|form| form.button_waits_for(i)))
+                .map_or_else(String::new, |m| format!("; {m}"));
+            return Err(Reject::Failed(format!(
+                "not allowed: {reason}{advice}{missing}"
+            )));
         }
         // The owner's yes to a sign-in covers the same suggestion in the same place for this
         // task, and the button that sends the form iOS then filled in; nothing else, and
@@ -7374,7 +7411,9 @@ impl Session {
         remark.push_str(&self.went_round(&pending));
         self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
         self.history.mark_own_change(own_change);
-        self.history.mark_unsent(unsent);
+        let typed = matches!(&pending.action, Action::Type { text, .. } if !text.trim().is_empty());
+        let form_waits = typed.then(|| self.with_form(|form| form.waits_for()));
+        self.history.mark_unsent(unsent, form_waits.flatten());
         self.note_set_switch(&pending);
         if pending.unseen && !(is_return && changed) {
             let what = clean(&pending.described, 120);
@@ -7603,6 +7642,7 @@ impl Session {
             own_change: None,
             remark,
             unsent: false,
+            form_waits: None,
             replayed: pending.source == Source::Replay,
         });
         if weight != Weight::Nothing {

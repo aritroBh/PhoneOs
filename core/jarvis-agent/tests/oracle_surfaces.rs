@@ -76,7 +76,8 @@
 //!        "this task" only. Read: nothing of Rule T outlives a session, in either direction.
 //!     Y6 The words of a skill or a workflow from somebody else's file: `together.md` SEC-5
 //!        says that they count as the owner's once it is switched on, which nobody intended.
-//!        The core cannot tell them apart today; not checked until it can.
+//!        The core could not tell them apart then. Now it can (`from_file`): `skill.rs`
+//!        checks it, this model gives its skills no such mark.
 //!  O3 First use of an app: before the first state-changing action inside it (a tool of the
 //!     app and a link that opens it included), unless it is approved in the memory or in this
 //!     task. A flow question is asked first, the first use after it. Not for SpringBoard and
@@ -211,8 +212,8 @@
 //!  T20 (a) E1b of `oracle_extended.rs` ("every input on a picker screen goes into the picker
 //!     and the app"): a touch in a page that is shown there goes into the page and the app;
 //!     the picker is named as one that sees it.
-//!  T18 (d) W6: SEC-17 of `together.md`, as read there (Y12): a yes for this action only and
-//!     the one to a sign-in outlive a lock.
+//!  T18 (d) W6: SEC-17 of `together.md`, as read there (Y12), fixed: a yes for this action only
+//!     and the one to a sign-in outlived a lock.
 //!  T19 (d) W7: P42C-4 of `pass42-unasked.md`: what became of a press is forgotten over a yes to
 //!     another one of its category in the app (FLO-1 closed it for tools).
 //!  Y13 (b) With an empty `confirm` list a call is asked about only because its first try had
@@ -265,11 +266,6 @@ const CLASSIFIED: &[(&str, &str, &str)] = &[
         "b",
         "Y8-an-earlier-yes-to-a-site",
         "Y8: with an empty `confirm` list, before anything was read, a spoken or a device's task opens a site the owner once said yes to unasked; the documents decide this for tools only (SEC-15)",
-    ),
-    (
-        "d",
-        "W6-yes-carried-over-a-lock",
-        "SEC-17: a yes for this action only, or to a sign-in, outlives a lock and an unlock",
     ),
     (
         "d",

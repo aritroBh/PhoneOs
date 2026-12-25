@@ -485,10 +485,8 @@ struct SkillDetailView: View {
                 }
 
                 VStack(spacing: 0) {
-                    Toggle(isOn: Binding(
-                        get: { skill.enabled },
-                        set: { on in error = model.setSkillEnabled(on, id: skill.id) }
-                    )) {
+                    EntrySwitch(isOn: skill.enabled, words: model.fileWords(skill), problem: $error,
+                                set: { model.setSkillEnabled($0, id: skill.id) }) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Use this skill").font(Theme.body).foregroundStyle(Theme.textPrimary)
                             Text("When you switch it off, Jarvis forgets the way it learned for it.")

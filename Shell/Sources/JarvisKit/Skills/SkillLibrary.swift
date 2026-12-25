@@ -12,6 +12,8 @@ public enum SkillLibraryError: Error, Equatable, Sendable, CustomStringConvertib
     /// Reading or writing the file failed, or writing is blocked because an unreadable file
     /// could not be set aside.
     case io(String)
+    /// It came from a backup file, and the owner has not looked at its words yet (`adopt`).
+    case notLookedAt
 
     public init(core error: any Error) {
         let message = CoreErrorMessage(error)
@@ -22,6 +24,7 @@ public enum SkillLibraryError: Error, Equatable, Sendable, CustomStringConvertib
         switch self {
         case .invalidSkill(let m), .core(let m): m
         case .io(let m): "skills file: \(m)"
+        case .notLookedAt: "its words are from a file and were not looked at"
         }
     }
 
@@ -302,7 +305,8 @@ public final class SkillLibrary: Sendable {
 
     /// Creates (draft without id: a Written skill with an id made from the name) or updates
     /// a skill and saves the file. Returns the stored skill. Invalid drafts throw
-    /// `.invalidSkill` with the core's reason; nothing is saved then.
+    /// `.invalidSkill` with the core's reason; nothing is saved then. What the owner saves from
+    /// the form is theirs, also when a file brought it: the mark (`Skill.fromFile`) goes.
     @discardableResult
     public func save(_ draft: SkillDraft) throws -> Skill {
         let nowMs = self.nowMs
@@ -345,14 +349,31 @@ public final class SkillLibrary: Sendable {
         }
     }
 
-    /// Turns a skill on or off.
+    /// Turns a skill on or off. One from a file is not turned on before the owner has seen its
+    /// words: that is `adopt`.
     public func setEnabled(_ enabled: Bool, id: String) throws {
+        try change(id) { skill in
+            if enabled && skill.fromFile { throw SkillLibraryError.notLookedAt }
+            skill.enabled = enabled
+        }
+    }
+
+    /// The owner has looked at the words of a skill from a file (`FileWords`) and switches it on:
+    /// from now on they are the owner's own.
+    public func adopt(id: String) throws {
+        try change(id) { skill in
+            skill.fromFile = false
+            skill.enabled = true
+        }
+    }
+
+    private func change(_ id: String, _ edit: (inout Skill) throws -> Void) throws {
         let nowMs = self.nowMs
         try mutate { store in
             guard var skill = try store.get(id: id) else {
                 throw SkillLibraryError.invalidSkill("no item with id \"\(id)\"")
             }
-            skill.enabled = enabled
+            try edit(&skill)
             skill.updatedMs = nowMs
             _ = try store.upsert(skill: skill)
         }

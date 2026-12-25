@@ -89,7 +89,7 @@ Row S4 of `docs/QA.md`. A second implementation of the flow rule, written from t
 
 ## Found again by running it
 
-- **SEC-17** (`together.md`): on tasks with a lock, a yes "for this action only" and the yes to a sign-in outlive the lock, and the step is sent without a question. Shortest tasks: one swipe on the Home Screen after something was read; `type` on a password field.
+- **SEC-17** (`together.md`): on tasks with a lock, a yes "for this action only" and the yes to a sign-in outlive the lock, and the step is sent without a question. Shortest tasks: one swipe on the Home Screen after something was read; `type` on a password field. Fixed in `3383e977`; the checker finds it no more.
 - **P42C-4** (`../2026-12-25/pass42-unasked.md`): "Subscribe" got no answer; the owner says yes to "Next page"; "Subscribe" again is asked without a word that it may have happened. For tools this was FLO-1.
 
 ## Seen on the way, no finding

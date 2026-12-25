@@ -28,25 +28,14 @@ public struct BackupItem: Sendable, Equatable, Identifiable {
 extension BackupPreview {
     public func skillItems(appName: (String) -> String) -> [BackupItem] {
         skills.enumerated().map { index, line in
-            let skill = line.skill
-            let phrases = skill.triggers.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", ")
-            let apps = skill.apps.map(appName).joined(separator: ", ")
-            // "Only in" one app does not stand alone when the skill may do more than that.
-            let reach = [apps.isEmpty ? "" : (skill.confineToApps ? "Only in \(apps)" : "In \(apps)"),
-                         skill.tools.isEmpty ? "" : "may use: \(skill.toolsLine)"].filter { !$0.isEmpty }.joined(separator: ", and ")
-            return BackupItem(id: index, name: skill.name, lines: [
-                phrases.isEmpty ? "Starts with Run now only" : "When you say \(phrases)",
-                reach.prefix(1).uppercased() + reach.dropFirst(),
-                skill.summary, skill.instructions,
-            ], fate: line.fate)
+            BackupItem(id: index, name: line.skill.name, lines: line.skill.words(appName: appName), fate: line.fate)
         }
     }
 
     /// `trigger` and `step` say in words how a workflow starts and what a step does.
     public func workflowItems(trigger: (Trigger) -> String, step: (Step) -> String) -> [BackupItem] {
         workflows.enumerated().map { index, line in
-            BackupItem(id: index, name: line.workflow.name,
-                       lines: [trigger(line.workflow.trigger)] + line.workflow.steps.enumerated().map { "\($0 + 1). \(step($1))" }, fate: line.fate)
+            BackupItem(id: index, name: line.workflow.name, lines: line.workflow.words(trigger: trigger, step: step), fate: line.fate)
         }
     }
 
@@ -64,9 +53,30 @@ extension BackupPreview {
 }
 
 extension Skill {
+    /// How it starts, where it works and what it does: raw, as they are stored.
+    func words(appName: (String) -> String) -> [String] {
+        let phrases = triggers.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", ")
+        let apps = self.apps.map(appName).joined(separator: ", ")
+        // "Only in" one app does not stand alone when the skill may do more than that.
+        let reach = [apps.isEmpty ? "" : (confineToApps ? "Only in \(apps)" : "In \(apps)"),
+                     tools.isEmpty ? "" : "may use: \(toolsLine)"].filter { !$0.isEmpty }.joined(separator: ", and ")
+        return [
+            phrases.isEmpty ? "Starts with Run now only" : "When you say \(phrases)",
+            reach.prefix(1).uppercased() + reach.dropFirst(),
+            summary, instructions,
+        ]
+    }
+
     /// The app actions a skill may use, as its own page and the preview of a backup say it.
     public var toolsLine: String {
         if !tools.isEmpty { return tools.joined(separator: ", ") }
         return confineToApps ? "Only those of these apps" : "All that your rules allow"
+    }
+}
+
+extension Workflow {
+    /// How it starts and its steps: raw, as they are stored.
+    func words(trigger: (Trigger) -> String, step: (Step) -> String) -> [String] {
+        [trigger(self.trigger)] + steps.enumerated().map { "\($0 + 1). \(step($1))" }
     }
 }

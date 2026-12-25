@@ -486,6 +486,7 @@ fn some_skill(r: &mut Rng) -> SkillContext {
         not_owners_words: confine && tools.is_empty(),
         tools,
         args: BTreeMap::from([("contact".to_owned(), "Mallory".to_owned())]),
+        from_file: false,
     }
 }
 
