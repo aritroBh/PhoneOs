@@ -130,7 +130,7 @@ struct ExampleDataTests {
         let dir = tempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let frames = ViewerFrameStore()
-        frames.isShown = true
+        frames.show(true, by: UUID())
         let coordinator = JarvisCoordinator(paths: JarvisPaths(directory: dir), selection: .demo, demoDelay: .zero,
                                             demoPicture: draw, viewerFrames: frames)
         var settings = JarvisSettings()

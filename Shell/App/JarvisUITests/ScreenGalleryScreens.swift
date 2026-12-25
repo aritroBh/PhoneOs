@@ -178,6 +178,15 @@ enum GalleryScreens {
         .then("controller-not-found", pages: true, .back, .turnOff("remote.enabled"), .tap("remote.controlAnother"), .wait("controller.newAddress")),
     ]
 
+    /// No simulator has a camera: what it would show stays black.
+    static let pairingByCamera: [GalleryScreen] = [
+        .start("controller-scan", with: ["-jarvis-camera", "looking"], .tab("Control"), .tap("control.remote"), .tap("remote.controlAnother"),
+               .tap("controller.found.0"), .wait("controller.scan.note")),
+        .then("controller-scan-stranger", .tap("controller.scan.qa.other"), .wait("controller.scan.stranger")),
+        .start("controller-scan-refused", with: ["-jarvis-camera", "denied"], .tab("Control"), .tap("control.remote"), .tap("remote.controlAnother"),
+               .tap("controller.found.0"), .wait("controller.scan.settings")),
+    ]
+
     static let activityAndAway: [GalleryScreen] = [
         .start("activity-none", .tap("ask.history"), .wait("activity.empty")),
         .start("activity", with: [examples], pages: true, .tap("ask.history"), .wait("activity.title")),
@@ -231,5 +240,5 @@ enum GalleryScreens {
 
     /// Every list, in the order of the contact sheet.
     static let all: [GalleryScreen] = firstRun + setupNotices + setupPages + ask + run + questions + skills + workflows + workflowEditor + apps + control
-        + phoneTest + connections + models + backup + remote + controller + activityAndAway
+        + phoneTest + connections + models + backup + remote + controller + pairingByCamera + activityAndAway
 }

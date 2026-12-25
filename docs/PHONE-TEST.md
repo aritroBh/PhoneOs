@@ -87,7 +87,7 @@ One line each; the spikes in brackets have the steps. None of it blocks the buil
 - **Camera, Maps and a game** in front with the model loaded: is Jarvis still there? (S3; memory "Does the model stay", audio "Memory", runner "Memory", continued J)
 - **Heavy and guarded apps:** a video feed, a full-screen game, a bank app. Does the runner still answer, does the app start at all? (speed "TikTok", "bank apps"; others "Tree coverage")
 - **From a second device** on the same Wi-Fi: `nc -vz <the iPhone's address> 47831` is refused. After a start through Xcode: `find Shell/build/iphone -name '*.xcresult'` finds nothing. After a task: `sudo log collect --device --last 10m --output jarvis.logarchive`, then `log show jarvis.logarchive --info --debug | grep -c JARVIS_RUNNER_KEY` says 0, and so for a word Jarvis typed. (S1; R6, R7; install 1, 4)
-- **A second iPhone or Mac** as remote control: the question about the local network, finding each other. (live "local network")
+- **A second iPhone or Mac** as remote control: the question about the local network, finding each other. (live "local network") Scan the pairing code: from how far, does the green dot go when the sheet closes and when the iPhone is locked, and is "Hey Jarvis" still heard while the camera is open and after it?
 - **An alarm** set by Jarvis: does it ring while a Focus is on? (live "Free-build check")
 - **Day 7, airplane mode, mobile data only:** what still opens when the signature has run out, and without a network? (live "Expiry", "Offline"; runner "Expiry", "Mobile data")
 - **Both volume buttons held** during a task: does everything stop, and does Jarvis say "Stopped by iOS"? (S1; runner "Volume buttons")
