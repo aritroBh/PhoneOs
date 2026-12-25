@@ -594,6 +594,13 @@ fn promote_flow_builds_a_learned_skill_that_matches_its_task() {
         s.promote_flow(&retired, "Notes", 1),
         Err(SkillError::Flow(_))
     ));
+    // Learned under another skill's instructions: they are not in the flow.
+    let mut under_a_skill = flow("open notes", "com.apple.mobilenotes");
+    under_a_skill.context = Some(7);
+    assert!(matches!(
+        s.promote_flow(&under_a_skill, "Notes", 1),
+        Err(SkillError::Flow(_))
+    ));
     assert!(matches!(
         s.promote_flow(&flow("", SETTINGS), "x", 1),
         Err(SkillError::Flow(_))

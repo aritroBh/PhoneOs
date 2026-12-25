@@ -165,6 +165,7 @@ struct ControllerView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("controller.disconnectReason")
+                if d.reason == .networkRefused { openSettings }
             }
             if case .ended(let e) = state.activity, state.isConnected, state.question == nil {
                 Text(e.summary)
@@ -208,6 +209,12 @@ struct ControllerView: View {
         .card()
     }
 
+    private var openSettings: some View {
+        Button("Open Settings") { model.openPhoneSettings() }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("controller.openSettings")
+    }
+
     // MARK: Pairing
 
     private var pairingCard: some View {
@@ -216,6 +223,10 @@ struct ControllerView: View {
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if browser.isRefused {
+                InlineError(text: LocalNetwork.refusedText, identifier: "controller.networkRefused")
+                openSettings
+            }
             if !browser.names.isEmpty {
                 SectionLabel(text: "On this Wi-Fi")
                 VStack(spacing: 0) {

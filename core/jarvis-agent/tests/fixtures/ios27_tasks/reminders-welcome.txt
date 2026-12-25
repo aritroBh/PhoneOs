@@ -1,0 +1,62 @@
+observation 2: com.apple.reminders
+screen 440x956 pt, keyboard hidden
+nodes 54, XCUITest snapshot 4231 ms
+types without a core role: ActivityIndicator×1, Other×35
+note: front app: the last launched app (com.apple.reminders) is in front (its application state)
+note: lock signals: notify(com.apple.springboard.lockstate)=false, lock screen=not checked, front=com.apple.reminders -> unlocked
+
+== typed tree (what the core receives) ==
+Application "Reminders" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{-440, -956}, {1320, 2868}}
+      Other(Other) {{0, 62}, {440, 894}}
+        Other(Other) {{0, 62}, {440, 894}}
+          Other(Other) {{0, 62}, {440, 894}}
+            Other(Other) {{0, 62}, {440, 894}}
+              Other(Other) {{0, 62}, {440, 894}}
+                Other(Other) {{0, 62}, {440, 894}}
+                  ScrollView {{0, 62}, {440, 894}}
+                    Other(Other) {{0, 62}, {440, 500}}
+                      Other(Other) {{38, 142.3}, {364, 26.3}}
+                        StaticText "Welcome to Reminders" {{38, 142.3}, {364, 26.3}}
+                      Other(Other) {{38, 194.7}, {364, 367.3}}
+                        Other(Other) {{38, 194.7}, {364, 367.3}}
+                          Other(Other) {{38, 194.7}, {364, 64.3}}
+                            Other(Other) {{42, 196.7}, {40, 40}}
+                              Image id=ios_firstlaunch_welcome_1 {{42, 196.7}, {40, 40}}
+                            Other(Other) {{96, 194.7}, {302, 64.3}}
+                              StaticText "Quick Creation" {{96, 194.7}, {302, 20.3}}
+                              StaticText "Simply type in your list, ask Siri, or add a reminder from your Calendar app." {{96, 216.7}, {302, 42.3}}
+                          Other(Other) {{38, 281}, {364, 64.3}}
+                            Other(Other) {{42, 283}, {40, 40}}
+                              Image "Carrot, filled" id=carrot.fill {{42, 282}, {40, 42.3}}
+                            Other(Other) {{96, 281}, {302, 64.3}}
+                              StaticText "Grocery Shopping" {{96, 281}, {302, 20.3}}
+                              StaticText "Create a Grocery List that automatically sorts items you add by category." {{96, 303}, {302, 42.3}}
+                          Other(Other) {{38, 367.3}, {364, 64.3}}
+                            Other(Other) {{42, 369.3}, {40, 40}}
+                              Image "Two people, filled" id=person.2.fill {{42, 370.7}, {40, 38.7}}
+                            Other(Other) {{96, 367.3}, {302, 64.3}}
+                              StaticText "Easy Sharing" {{96, 367.3}, {302, 20.3}}
+                              StaticText "Collaborate on a list, and even assign individual tasks." {{96, 389.3}, {302, 42.3}}
+                          Other(Other) {{38, 453.7}, {364, 108.3}}
+                            Other(Other) {{42, 455.7}, {40, 40}}
+                              Image id=ios_firstlaunch_welcome_2 {{42, 455.7}, {40, 40}}
+                            Other(Other) {{96, 453.7}, {302, 108.3}}
+                              StaticText "Powerful Organization" {{96, 453.7}, {302, 20.3}}
+                              StaticText "Create new lists to match your needs, categorize reminders with tags, and manage reminders around your work flow with Smart Lists." {{96, 475.7}, {302, 86.3}}
+                          Other(ActivityIndicator) "In progress" value="1" {{210, 584}, {20, 20}}
+                    Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 100}, {30, 794}}
+                      Other(Other) {{434, 908}, {3, 7}}
+                    Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 885}, {316, 30}}
+                      Other(Other) {{430, 912}, {7, 3}}
+                    Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 100}, {30, 794}}
+                      Other(Other) {{434, 908}, {3, 7}}
+                    Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 885}, {316, 30}}
+                      Other(Other) {{430, 912}, {7, 3}}
+            Toolbar "Toolbar" id=Toolbar {{0, 62}, {440, 894}}
+              Other(Other) {{0, 62}, {440, 894}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}

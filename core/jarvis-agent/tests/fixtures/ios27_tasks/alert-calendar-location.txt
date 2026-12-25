@@ -1,0 +1,52 @@
+observation 3: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 43, XCUITest snapshot 131 ms
+types without a core role: Other×33
+note: a system alert (SpringBoard's) is up: this observation is SpringBoard's tree, the alert
+note: lock signals: notify(com.apple.springboard.lockstate)=false, lock screen=not checked, front=com.apple.springboard -> unlocked
+note: lock signals: notify(com.apple.springboard.lockstate)=false, lock screen=false, front=SpringBoard -> unlocked
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Alert "Allow “Calendar” to use your location?" {{60, 329}, {320, 326}}
+        Other(Other) {{60, 329}, {320, 326}}
+          Other(Other) {{60, 329}, {320, 326}}
+            Other(Other) {{60, 329}, {320, 326}}
+            Other(Other) {{60, 329}, {320, 326}}
+              ScrollView {{60, 329}, {320, 134}}
+                Other(Other) {{60, 329}, {320, 134}}
+                  StaticText "Allow “Calendar” to use your location?" {{90, 351}, {260, 42.3}}
+                  StaticText "Your location is used for time to leave alerts, to improve location searches, and to suggest event locations." {{90, 400.7}, {260, 58}}
+                Other(Other) {{60, 461}, {320, 2}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{347, 329}, {30, 134}}
+                  Other(Other) {{374, 290}, {3, 36}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{60, 430}, {320, 30}}
+                  Other(Other) {{21, 457}, {36, 3}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{347, 329}, {30, 134}}
+                  Other(Other) {{374, 290}, {3, 36}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{60, 430}, {320, 30}}
+                  Other(Other) {{21, 457}, {36, 3}}
+              ScrollView {{60, 463}, {320, 192}}
+                Other(Other) {{60, 463}, {320, 192}}
+                  Other(Other) {{76, 479}, {288, 160}}
+                    Button "Allow Once" {{76, 479}, {288, 48}}
+                    Button "Allow While Using App" {{76, 535}, {288, 48}}
+                    Button "Don’t Allow" {{76, 591}, {288, 48}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{347, 463}, {30, 192}}
+                  Other(Other) {{374, 553}, {3, 7}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{60, 622}, {320, 30}}
+                  Other(Other) {{150, 649}, {7, 3}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{347, 463}, {30, 192}}
+                  Other(Other) {{374, 553}, {3, 7}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{60, 622}, {320, 30}}
+                  Other(Other) {{150, 649}, {7, 3}}
+        Other(Other) {{60, 329}, {320, 326}}
+          Other(Other) {{60, 329}, {320, 326}}
+            Other(Other) {{60, 329}, {320, 326}}
+              Other(Other) {{60, 329}, {320, 326}}
+                Other(Other) {{60, 329}, {320, 326}}
+                  Other(Other) {{60, 329}, {320, 326}}
+              Other(Other) {{60, 329}, {320, 326}}
+                Other(Other) {{60, 329}, {320, 326}}

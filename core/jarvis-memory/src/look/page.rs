@@ -1,5 +1,6 @@
 //! A page of an app: which one it is, and what it shows of the request.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use jarvis_proto::{Element, Role};
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     hash_words, head_of, is_empty_field, is_false, is_state, name_of, short_hash, Look, Own, Said,
+    Site,
 };
 use crate::flow::fnv1a64;
 use crate::words::{has_number, holds, tokens};
@@ -16,11 +18,14 @@ use crate::words::{has_number, holds, tokens};
 pub struct Sight {
     /// Hash of the title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) title: Option<u64>,
+    title: Option<u64>,
     /// Hash of the first text at the top, of a page without a title and only where a wrong
     /// page would do harm (see `Strict`): a greeting or a date changes by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     heading: Option<u64>,
+    /// The website it was a page of.
+    #[serde(default, skip_serializing_if = "OfSite::is_unsaid")]
+    site: OfSite,
     /// An alert or a sheet was in front.
     #[serde(default, skip_serializing_if = "is_false")]
     front: bool,
@@ -37,8 +42,8 @@ pub struct Sight {
     #[serde(default, skip_serializing_if = "States::is_none")]
     states: States,
     /// The text fields that were filled, as short hashes: with which words of the request, or
-    /// with something else. "Add" was pressed because the item stood in the field already;
-    /// with another text there it would add that.
+    /// with something else; with exactly what, where the step may send it (see
+    /// [`Sight::keep_fields`]).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     fields: BTreeSet<u32>,
     /// Hash of everything it said, where a routine begins on it with a step that does
@@ -48,19 +53,63 @@ pub struct Sight {
     texts: Option<u64>,
 }
 
-/// The filled text fields of a page: for each the hash of its name with what stands in it, and
-/// that of its name with "something".
-fn filled_fields<'a>(look: &'a Look, own: &'a Own) -> impl Iterator<Item = (&'a str, u32, u32)> {
-    let filled = |e: &&Element| e.role.is_text_input() && !e.secure && !is_empty_field(e);
-    look.screen.elements.iter().filter(filled).map(|e| {
-        let value = e.value.as_deref().unwrap_or_default();
+/// What a page of a browser says about the website that is open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OfSite {
+    /// Nothing: there was none, or it was open when the run came there and only the browser's
+    /// own buttons were used on it.
+    #[default]
+    Unsaid,
+    /// Any will do, and what it shows was not read: the step writes in the browser's own
+    /// field.
+    Any,
+    /// Hash of the only one it can be.
+    This(u64),
+}
+
+impl OfSite {
+    fn is_unsaid(&self) -> bool {
+        *self == OfSite::Unsaid
+    }
+}
+
+/// A text field of a page that holds text.
+struct Filled<'a> {
+    name: String,
+    value: &'a str,
+}
+
+impl Filled<'_> {
+    /// Hash of its name with what stands in it.
+    fn text(&self, own: &Own) -> u32 {
+        short_hash(&self.name, &own.kept(self.value))
+    }
+
+    /// Hash of its name with "something".
+    fn any(&self) -> u32 {
+        short_hash(&self.name, &["\u{1}".to_owned()])
+    }
+
+    /// With what stands in it where that is all the owner's words, else with "something".
+    fn roughly(&self, own: &Own) -> u32 {
+        if own.is_all_of_it(self.value) {
+            self.text(own)
+        } else {
+            self.any()
+        }
+    }
+}
+
+/// The filled text fields of a page. Not the browser's own, which says what site is open.
+fn filled_fields<'a>(look: &'a Look, own: &'a Own) -> impl Iterator<Item = Filled<'a>> {
+    let filled = |e: &&Element| {
+        e.role.is_text_input() && !e.secure && !is_empty_field(e) && !look.is_the_browsers_field(e)
+    };
+    look.screen.elements.iter().filter(filled).map(|e| Filled {
         // Without its value: a field without a label is not called like what stands in it.
-        let name = own.button(name_of(e)).join(" ");
-        (
-            value,
-            short_hash(&name, &own.kept(value)),
-            short_hash(&name, &["\u{1}".to_owned()]),
-        )
+        name: own.button(name_of(e)).join(" "),
+        value: e.value.as_deref().unwrap_or_default(),
     })
 }
 
@@ -231,7 +280,7 @@ impl Sight {
     /// At least as many values as this holds when it is stored (`Flow::values`).
     pub(super) fn values(&self) -> usize {
         let lists = self.words.len() + self.numbers.len() + self.values.len() + self.fields.len();
-        12 + lists
+        13 + lists
     }
 
     /// The page of `look`, read for `reading`; with `strict` its heading counts when it has no
@@ -252,26 +301,85 @@ impl Sight {
         Self {
             title: title.as_deref().map(hash_words),
             heading: heading.as_deref().map(hash_words),
+            site: OfSite::Unsaid,
             front: look.around.front,
             words: shown.words.difference(&titled).copied().collect(),
             numbers: shown.numbers.into_iter().collect(),
             values: shown.values.into_iter().collect(),
             states: States::on(look, own, reading),
-            fields: filled_fields(look, own)
-                .map(|(value, text, any)| if own.is_all_of_it(value) { text } else { any })
-                .collect(),
+            fields: filled_fields(look, own).map(|f| f.roughly(own)).collect(),
             texts: None,
         }
     }
 
-    /// Whether the same fields of `look` are filled, and with the request's words where they
-    /// were.
-    pub(crate) fn is_filled_the_same(&self, look: &Look, own: &Own) -> bool {
-        let now: Vec<(&str, u32, u32)> = filled_fields(look, own).collect();
-        let is_known = |(_, text, any): &(&str, u32, u32)| {
-            self.fields.contains(text) || self.fields.contains(any)
+    /// The page of `look` for a step in a text field of the browser itself: whatever website
+    /// is open, nothing of it was read.
+    pub(crate) fn of_the_browser(look: &Look, own: &Own, strict: bool, reading: Reading) -> Self {
+        Self {
+            site: OfSite::Any,
+            ..Self::of(&look.without_the_web(), own, strict, reading)
+        }
+    }
+
+    /// `look` as this page is read.
+    pub(crate) fn as_read<'l>(&self, look: &'l Look) -> Cow<'l, Look> {
+        match self.site {
+            OfSite::Any => Cow::Owned(look.without_the_web()),
+            OfSite::Unsaid | OfSite::This(_) => Cow::Borrowed(look),
+        }
+    }
+
+    /// Keeps the website of `look`, this page. Not for every step: where the browser's own
+    /// buttons are used first, the website is the one that happened to be open. `false`: its
+    /// address cannot be read, so nothing would tell another site from it.
+    pub(crate) fn keep_site(&mut self, look: &Look) -> bool {
+        self.site = match &look.around.site {
+            Site::None => OfSite::Unsaid,
+            Site::Of(address) => OfSite::This(fnv1a64(address.as_bytes())),
+            Site::Unread => return false,
         };
-        now.len() == self.fields.len() && now.iter().all(is_known)
+        true
+    }
+
+    /// Whether `look` shows the website of the page, where that was kept.
+    fn is_site(&self, look: &Look) -> bool {
+        let OfSite::This(then) = self.site else {
+            return true;
+        };
+        match &look.around.site {
+            Site::Of(address) => then == fnv1a64(address.as_bytes()),
+            Site::None | Site::Unread => false,
+        }
+    }
+
+    /// Keeps exactly what stands in the fields of `look`, this page: the step may send it, and
+    /// a text that was left there ("half a thought") would go out in place of the one that
+    /// stood there then. Not of the fields in `written`: the run wrote in those itself, and a
+    /// replay does so before it comes here. `false`: one holds a long number that is not the
+    /// owner's, of which nothing is kept to compare.
+    pub(crate) fn keep_fields(&mut self, look: &Look, own: &Own, written: &[&str]) -> bool {
+        let written: Vec<String> = written.iter().map(|n| own.button(n).join(" ")).collect();
+        let mut told = true;
+        self.fields = filled_fields(look, own)
+            .map(|f| {
+                if written.contains(&f.name) {
+                    return f.roughly(own);
+                }
+                told &= !own.kept(f.value).iter().any(|w| w == "#");
+                f.text(own)
+            })
+            .collect();
+        told
+    }
+
+    /// Whether the same fields of `look` are filled, and with the same where that was kept.
+    pub(crate) fn is_filled_the_same(&self, look: &Look, own: &Own) -> bool {
+        let known = |f: Filled<'_>| {
+            let forms = [f.text(own), f.any()];
+            forms.into_iter().find(|h| self.fields.contains(h))
+        };
+        let now: Option<BTreeSet<u32>> = filled_fields(look, own).map(known).collect();
+        now.as_ref() == Some(&self.fields)
     }
 
     /// Keeps everything `look`, this page, says. `false`: that is too much.
@@ -337,11 +445,11 @@ impl Sight {
             Some(t) => clear(&t),
             None => self.heading.is_some() && look.heading().is_some_and(clear),
         };
-        named || !self.words.is_empty() || !self.values.is_empty()
+        named || self.site == OfSite::Any || !self.words.is_empty() || !self.values.is_empty()
     }
 
     /// Whether `look` is of this page: the same alert or none, the same title or none, the
-    /// same heading where it counted.
+    /// same heading and the same website where they counted.
     pub(crate) fn is_page(&self, look: &Look, own: &Own) -> bool {
         let same_title = match (self.title, look.title()) {
             (Some(h), Some(t)) => own.same(h, &t),
@@ -351,7 +459,18 @@ impl Sight {
         let same_heading = self
             .heading
             .is_none_or(|h| look.heading().is_some_and(|t| own.same(h, t)));
-        self.front == look.around.front && same_title && same_heading
+        self.front == look.around.front && same_title && same_heading && self.is_site(look)
+    }
+
+    /// What it is called: its title, or, where that was kept, its heading (a website has no
+    /// title).
+    pub(crate) fn name(&self) -> Option<u64> {
+        self.title.or(self.heading)
+    }
+
+    /// Whether this page and `other` have the same title (or none) and the same website.
+    pub(crate) fn is_called_like(&self, other: &Sight) -> bool {
+        self.title == other.title && self.site == other.site
     }
 
     /// Whether `look` shows of the request what the page showed then: every word, every value

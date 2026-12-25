@@ -72,6 +72,8 @@ final class StartGate {
     private(set) var asked: [TaskOrigin] = []
     /// When set, a look hangs on it.
     var hang: Latch?
+    /// A look begins.
+    var onLook: (() -> Void)?
 
     init(_ block: ReadinessBlock? = nil, hang: Latch? = nil) {
         self.block = block
@@ -80,6 +82,7 @@ final class StartGate {
 
     func look(_ origin: TaskOrigin) async -> ReadinessBlock? {
         asked.append(origin)
+        onLook?()
         if let hang { await hang.hang() }
         return block
     }

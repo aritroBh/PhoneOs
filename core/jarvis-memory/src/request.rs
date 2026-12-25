@@ -596,6 +596,8 @@ pub struct Request {
     /// The skill it runs under, when that decides more than the words do (see
     /// [`Request::under_skill`]): a hash of the skill, its instructions and its values.
     context: Option<u64>,
+    /// The id of that skill, also where it decides nothing more.
+    skill: Option<String>,
     /// The owner's other words for this run: the skill's instructions and values.
     guidance: Vec<String>,
     /// The words of the names of the known apps.
@@ -632,6 +634,7 @@ impl Request {
         Self {
             text: text.into(),
             context: None,
+            skill: None,
             guidance: Vec::new(),
             apps: Vec::new(),
             wants_answer: false,
@@ -656,6 +659,7 @@ impl Request {
     /// (a skill made from a learned routine), so it shares the routine of the plain request.
     #[must_use]
     pub fn under_skill(mut self, skill: &SkillContext) -> Self {
+        self.skill = Some(skill.id.clone());
         let own = tokens(&self.text);
         let in_text = skill.args.values().all(|v| {
             let v = tokens(v);
@@ -704,6 +708,11 @@ impl Request {
 
     pub(crate) fn context(&self) -> Option<u64> {
         self.context
+    }
+
+    /// The id of the skill it runs under.
+    pub(crate) fn skill(&self) -> Option<&str> {
+        self.skill.as_deref()
     }
 
     /// Every text of the owner that belongs to this run.
