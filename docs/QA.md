@@ -44,11 +44,11 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `memory-replay.md` | 30 | 12 | 29 | 0 | 1 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
-| `observe.md` | 22 | 3 | 18 | 0 | 4 | 0 |
+| `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
-| `product-gaps.md` | 23 | 3 | 4 | 0 | 19 | 3 |
+| `product-gaps.md` | 23 | 3 | 5 | 0 | 18 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
 | `real-tasks.md` | 10 | 3 | 0 | 0 | 10 | 3 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
@@ -57,17 +57,17 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `session.md` | 29 | 8 | 27 | 0 | 2 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `together.md` | 18 | 0 | 5 | 0 | 13 | 0 |
+| `together.md` | 18 | 0 | 6 | 0 | 12 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 479 | 59 | 410 | 2 | 67 | 10 |
+| **all** | 479 | 59 | 414 | 2 | 63 | 10 |
 
 ### High findings still open
 
 | Id | What | State |
 |---|---|---|
-| GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open: (b) Jarvis back in front, (c) the result in a Notify step; (a) the notification is in `9c8016f` |
+| GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open, workflows: (c) the result in a Notify step; (a) the notification is in `9c8016f`; (b) Jarvis back in front: fixed (`AfterRunRuleTests`, `ComeBackTests`), not seen on a phone yet |
 | GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
 | GAP-4 | A workflow or a paired device takes the phone out of the owner's hand without a word | open, background: some seconds before it begins, with Stop. The run already asks for them before its first look, after an unlock and after a long wait (`TaskCenter.tellFirst`, 21c99dea), but nothing answers yet; it begins on Jarvis's own page (GAP-2), and a notification at the start is in `f355dc0a` |
 | IPH-3 | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
