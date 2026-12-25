@@ -722,7 +722,7 @@ pub const SF_SYMBOLS: &[(&str, RiskCategory)] = &[
 /// Probe round 3 (Mac run 139; F4, F6): labels the OS gives controls, matched only against
 /// the **whole** label of the control pressed (`classify`'s own-label rule; never as part of
 /// a longer label, never as screen context), so they cannot over-match ("Card number",
-/// "Gift card balance", "Recycle bin" are untouched). The captures (p4a, p10) show the
+/// "Gift card balance", "Recycle bin" are untouched). The first six: the captures (p4a, p10) show the
 /// descriptions iOS 26.5 puts on icon-only controls whose symbol [`SF_SYMBOLS`] names a
 /// risk; with no identifier (a UIKit `UIButton`) the label is all there is, so each is at
 /// least its symbol's risk by label alone:
@@ -743,6 +743,26 @@ pub const WHOLE_LABEL_PHRASES: &[Phrase] = &[
     p("card", Purchase),
     p("bin", Delete),
     p("arrow up circle", SendMessage),
+    // The link beside a password field. Many apps send the reset mail at the tap, to the
+    // address already typed. Whole labels, on the pressed control alone: as a word of the page
+    // it would make every "Continue" of a sign-in ask.
+    p("forgot password", AccountChange),
+    p("forgot your password", AccountChange),
+    p("forgot my password", AccountChange),
+    p("i forgot my password", AccountChange),
+    p("forgotten password", AccountChange),
+    p("forgotten your password", AccountChange),
+    p("forgot password or username", AccountChange),
+    p("forgot username or password", AccountChange),
+    p("forgot password or apple id", AccountChange),
+    p("forgot apple id or password", AccountChange),
+    p("forgot email or password", AccountChange),
+    p("forgot passcode", AccountChange),
+    p("forgot your passcode", AccountChange),
+    p("forgot pin", AccountChange),
+    p("forgot your pin", AccountChange),
+    p("lost password", AccountChange),
+    p("lost your password", AccountChange),
 ];
 
 /// Probe round 3 (run 139, p6b `13-basic-auth`; F6): whole labels of the button that sends
@@ -781,8 +801,9 @@ pub struct AppRule {
     pub category: RiskCategory,
 }
 
-/// App-scoped rules: tapping a Phone row dials, a Home tile operates an accessory, a
-/// switch in Settings or Control Center changes the device.
+/// App-scoped rules: tapping a Phone row dials, a Home tile operates an accessory, a tile in
+/// Shortcuts does whatever its Shortcut does, a switch in Settings or Control Center changes the
+/// device.
 pub const APP_RULES: &[AppRule] = &[
     AppRule {
         bundle_prefix: "com.apple.mobilephone",
@@ -808,6 +829,14 @@ pub const APP_RULES: &[AppRule] = &[
         bundle_prefix: "com.apple.Home",
         target: RuleTarget::AnyPressable,
         category: SystemSetting,
+    },
+    // A tile runs its Shortcut at once, and what that does stands nowhere on the screen: a yes
+    // to acting in the app is not a yes to every Shortcut in it (nor is it for the tools, which
+    // ask for each by name: `crate::first_use`).
+    AppRule {
+        bundle_prefix: "com.apple.shortcuts",
+        target: RuleTarget::AnyPressable,
+        category: RiskCategory::Unverified,
     },
     AppRule {
         bundle_prefix: SETTINGS_BUNDLE_ID,
