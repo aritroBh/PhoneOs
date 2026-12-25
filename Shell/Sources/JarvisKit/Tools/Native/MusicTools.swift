@@ -23,6 +23,7 @@ struct MusicTools {
             let cut = list.count < meant.count ? ", the first \(list.count)" : ""
             throw ToolError.failed("Nothing was played: \(meant.count) match \(what)\(cut): \(list.text). Give the whole name with the artist, or kind.")
         }
+        try Task.checkCancellation()
         try await port.play(item, shuffled: shuffled)
         return "Playing in Music: \(entry(item))\(shuffled ? ", shuffled" : "")."
     }
@@ -36,6 +37,7 @@ struct MusicTools {
         guard before.playing || action == .play else {
             throw ToolError.failed("Nothing was changed: the Music app is not playing. If another app plays, do it there.")
         }
+        try Task.checkCancellation()
         try await port.control(action)
         let now = try await port.nowPlaying() ?? before
         let song = now.title.map { ": “\(PlainText.line($0, max: 60))”\(by(now.artist))" } ?? ""

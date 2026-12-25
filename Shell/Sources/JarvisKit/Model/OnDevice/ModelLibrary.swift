@@ -1036,6 +1036,13 @@ public final class ModelLibrary {
         return text.isEmpty ? "Model file" : text
     }
 
+    /// The model to get when there is none yet: the first of the offered ones that can run here.
+    /// `nil` once one is installed, and when none can.
+    public var recommended: String? {
+        guard !items.contains(where: { $0.state == .installed }) else { return nil }
+        return items.first { $0.entry.url != nil && $0.obstacle == nil }?.id
+    }
+
     // MARK: - Using and deleting
 
     /// What a task needs to open `id`; nil when it is not installed.

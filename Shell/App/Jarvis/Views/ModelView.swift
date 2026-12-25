@@ -99,6 +99,7 @@ struct ModelView: View {
     /// (What a refused task says, `screen.refusal`, sends the owner to this screen.)
     private var note: String {
         let onThisPhone = "Runs on this iPhone. Nothing leaves it."
+        if screen.isTooHot, let refusal = screen.refusal { return refusal }
         switch model.settings.modelBackend {
         case .openAICompatible:
             return "Runs on a server. The text of your screen leaves this iPhone."
@@ -171,8 +172,8 @@ struct ModelView: View {
             SectionLabel(text: "Models")
             if let problem = screen.problem { InlineError(text: problem, identifier: "model.problem") }
             ForEach(screen.items) { item in
-                ModelCard(item: item, isChosen: model.isChosenModel(item.id), mayDownload: screen.problem == nil,
-                          message: screen.messages[item.id]) { deleting = item }
+                ModelCard(item: item, isChosen: model.isChosenModel(item.id), isRecommended: item.id == screen.recommended,
+                          mayDownload: screen.problem == nil, message: screen.messages[item.id]) { deleting = item }
             }
             Text("Models come from huggingface.co. Its servers see your internet address and which file you download, and nothing about you or your tasks. Every file is checked before it is used.")
                 .font(Theme.meta)
@@ -297,6 +298,7 @@ private struct ModelCard: View {
     @EnvironmentObject private var model: AppModel
     var item: ModelItem
     var isChosen: Bool
+    var isRecommended: Bool
     var mayDownload: Bool
     /// Why the last touch here did nothing.
     var message: String?
@@ -348,7 +350,11 @@ private struct ModelCard: View {
                     Text(item.entry.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                         .accessibilityIdentifier("model.name.\(id)")
                 } trailing: {
-                    if isChosen, item.state == .installed { InUseChip().accessibilityIdentifier("model.chosen.\(id)") }
+                    if isChosen, item.state == .installed {
+                        InUseChip().accessibilityIdentifier("model.chosen.\(id)")
+                    } else if isRecommended {
+                        Chip(text: "Recommended").accessibilityIdentifier("model.recommended.\(id)")
+                    }
                 }
                 Text(item.entry.note)
                     .font(Theme.meta)

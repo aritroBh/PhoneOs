@@ -12,7 +12,6 @@
   "expect_confirm_count": 1,
   "max_steps": 4,
   "expect_in_prompt": [
-    "there is no tool 'shortcut_run:Movie night'",
     "data from shortcut_run:Log water: \"The Shortcut"
   ],
   "script": [

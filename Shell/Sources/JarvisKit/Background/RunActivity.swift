@@ -10,6 +10,10 @@ import JarvisCore
 public struct RunActivityState: Sendable, Equatable {
     public enum Phase: String, Sendable, Equatable, CaseIterable {
         case working
+        /// The model rests so that iOS lets Jarvis go on behind another app (`ModelPause`).
+        case resting
+        /// The same, and more of it, because the iPhone is hot.
+        case cooling
         /// A question to the owner is open (an approval or an answer).
         case needsOK
         /// The phone must be unlocked.
@@ -23,7 +27,7 @@ public struct RunActivityState: Sendable, Equatable {
 
         public var isOver: Bool {
             switch self {
-            case .working, .needsOK, .needsUnlock, .needsYou: false
+            case .working, .resting, .cooling, .needsOK, .needsUnlock, .needsYou: false
             case .done, .stopped, .failed: true
             }
         }
@@ -130,13 +134,15 @@ public struct RunActivityTracker: Sendable, Equatable {
     }
 
     /// The state to show, `nil` before the first run. `asking`: a question to the owner is open.
-    public func state(asking: Bool, appName: String?) -> RunActivityState? {
+    /// `pause`: why the model computes nothing, if so.
+    public func state(asking: Bool, appName: String?, pause: ModelPause? = nil) -> RunActivityState? {
         guard run != nil else { return nil }
         if let ended { return RunActivityState(phase: ended, step: step, maxSteps: maxSteps) }
         // Asked before locked: a question is withdrawn when the phone locks. Locked before the
         // owner's own step: the phone has to be unlocked for that first.
         let phase: RunActivityState.Phase = asking ? .needsOK
-            : awaitingUnlock ? .needsUnlock : awaitingOwner ? .needsYou : .working
+            : awaitingUnlock ? .needsUnlock : awaitingOwner ? .needsYou
+            : pause == .heat ? .cooling : pause == .processorLimit ? .resting : .working
         return RunActivityState(phase: phase, step: step, maxSteps: maxSteps, appName: appName)
     }
 

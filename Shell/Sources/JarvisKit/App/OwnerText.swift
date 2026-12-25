@@ -5,6 +5,9 @@ public enum OwnerText {
     /// "1 step", "4 steps".
     public static func steps(_ count: Int) -> String { "\(count) \(count == 1 ? "step" : "steps")" }
 
+    /// "Done once", "Done 4 times".
+    public static func done(times: Int) -> String { times == 1 ? "Done once" : "Done \(times) times" }
+
     /// "4 seconds", "1 minute", "2 min 23 s": how long something took. Under a second is "1 second".
     public static func duration(ms: Int) -> String {
         let seconds = max(1, Int((Double(max(0, ms)) / 1_000).rounded()))

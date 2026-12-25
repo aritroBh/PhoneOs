@@ -13,6 +13,6 @@ for tasks in builtin everyday; do
   # shellcheck disable=SC2086
   /usr/bin/time -o "$name.cpu" -f '%U %S' \
     "$BIN/jarvis-sim" eval "$tasks" --json $flags --model-file "$file" --template "$template" --threads 4 \
-    --context-tokens 4096 --temperature "$temperature" --seed "$seed" > "$name.jsonl"
+    --repack --context-tokens 4096 --temperature "$temperature" --seed "$seed" > "$name.jsonl"
   tail -n 1 "$name.jsonl"
 done

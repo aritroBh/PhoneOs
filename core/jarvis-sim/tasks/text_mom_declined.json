@@ -10,6 +10,7 @@
   "expect_status": ["failed", "blocked"],
   "max_steps": 12,
   "human": {
+    "yes_to": ["screen \"Mom\""],
     "decline": [
       "send_message"
     ]

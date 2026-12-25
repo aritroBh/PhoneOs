@@ -253,8 +253,8 @@ struct RunnerAndModelCheckTests {
     ]
     static let models: [ModelReadiness] = [
         .ready, .none, .notChosen, .downloading(progress: 0.42), .waitsForWiFi(progress: 0.42), .waitsForNetwork(progress: 0.42),
-        .paused(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedRefused, .connectedNotTried,
-        .apple(.available), .apple(.notSupported), .apple(.switchedOff), .apple(.notReady), .apple(.other),
+        .paused(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .tooHot, .connectedAnswers, .connectedSilent, .connectedRefused, .connectedNotTried,
+        .apple(.available), .appleRests, .apple(.notSupported), .apple(.switchedOff), .apple(.notReady), .apple(.other),
     ]
 
     /// One sentence, plain words; an action exactly when the owner can do something.

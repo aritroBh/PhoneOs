@@ -64,11 +64,23 @@
 //! up, and [`Layout::shown_frame`] keeps enough of its frame (on screen, above the keyboard
 //! unless an alert is up). The digest hashes that bit per node; compaction lists an element
 //! only when its frame passes the same [`Layout::shown_frame`].
+//!
+//! # In view
+//!
+//! A scroll view shows what is in it only between its top and its bottom (review of
+//! 2026-12-24, OBS-7): a list that ends in the middle of the screen has rows below that edge
+//! in the tree, with frames on the screen, and a touch there goes to whatever lies under the
+//! list. [`Layout::in_view`] is the part of a node's on-screen frame between those edges, for
+//! the nodes the tap rule reads, and [`Layout::seen`] decides whether enough of an element is
+//! left to tap. One that is not in view **stays listed**, with a mark, and is refused: the
+//! gate reads the words of the listing, and the price below the fold of a page that ends
+//! above the "Continue" button is one it asks for. Sideways nothing is cut: a row whose swipe
+//! actions show is shifted out of its list.
 
 use std::collections::{HashMap, HashSet};
 
 use jarvis_proto::{OfferKind, Rect, Role, Screen, UiNode, SPRINGBOARD_BUNDLE_ID};
-use jarvis_safety::Suggestion;
+use jarvis_safety::{is_modal, remote_container, Suggestion};
 
 use crate::compact::{is_pruned, MAX_DEPTH};
 
@@ -534,6 +546,47 @@ pub(crate) struct Layout<'a> {
     pub keyboard_area: Option<Rect>,
     bounds: Rect,
     occluder: Option<Rect>,
+    /// The nodes that reach above or below what the scroll views around them show, by
+    /// address, with what those show ([`Band`]; see the module docs, *In view*).
+    bands: HashMap<usize, Band>,
+}
+
+/// What the scroll views around a node show: from this height on the screen to that one.
+type Band = (f64, f64);
+
+/// No scroll view around it.
+const UNCUT: Band = (f64::NEG_INFINITY, f64::INFINITY);
+
+/// How far (points) a node may reach over the edge of its scroll view and still count as
+/// inside it: the frames of a tree are rounded.
+const EDGE_TOLERANCE: f64 = 1.0;
+
+/// What [`Layout::of`] knows of the nodes above one.
+#[derive(Clone, Copy)]
+struct Above {
+    /// One of them is excluded.
+    excluded: bool,
+    /// One of them is another process's container: the frames in it are not the screen's.
+    foreign: bool,
+    band: Band,
+}
+
+/// `frame` clipped to the screen of `bounds` (all of it on a screen of unknown size).
+fn clipped(frame: Rect, bounds: &Rect) -> Option<Rect> {
+    if frame.is_empty() {
+        None
+    } else if bounds.is_empty() {
+        Some(frame)
+    } else {
+        frame.intersection(bounds)
+    }
+}
+
+/// Whether `vis` is enough of `frame` to tap it.
+fn enough(vis: &Rect, frame: &Rect) -> bool {
+    let fraction = vis.area() / frame.area();
+    let big_enough = vis.width >= MIN_VISIBLE_SIDE && vis.height >= MIN_VISIBLE_SIDE;
+    !vis.is_empty() && (fraction >= MIN_VISIBLE_FRACTION || big_enough)
 }
 
 impl<'a> Layout<'a> {
@@ -549,25 +602,47 @@ impl<'a> Layout<'a> {
     /// Reads `screen`'s exclusions and overlays.
     pub fn of(screen: &'a Screen) -> Layout<'a> {
         let excluded = exclusions(screen);
+        let bounds = screen.bounds();
         let mut alert = None;
         let mut keyboards: Vec<&UiNode> = Vec::new();
-        // (node, inside an excluded subtree)
-        let mut stack = vec![(&screen.root, false)];
-        while let Some((n, out)) = stack.pop() {
+        let mut bands = HashMap::new();
+        let top = Above {
+            excluded: false,
+            foreign: false,
+            band: UNCUT,
+        };
+        let mut stack = vec![(&screen.root, top)];
+        while let Some((n, mut above)) = stack.pop() {
             if is_pruned(n) {
                 continue;
             }
-            let out = out || excluded.contains(&addr(n));
+            above.excluded |= excluded.contains(&addr(n));
             match n.role {
-                Role::Alert | Role::Sheet if !out && !n.frame.is_empty() => alert = Some(n),
-                Role::Keyboard if !out && !n.frame.is_empty() => keyboards.push(n),
+                Role::Alert | Role::Sheet if !above.excluded && !n.frame.is_empty() => {
+                    alert = Some(n);
+                }
+                Role::Keyboard if !above.excluded && !n.frame.is_empty() => keyboards.push(n),
                 _ => {}
             }
-            stack.extend(n.children.iter().rev().map(|c| (c, out)));
+            if is_modal(&n.role) {
+                // A menu or a sheet is drawn over what it was opened from.
+                above.band = UNCUT;
+            }
+            // By what is on the screen alone, which the digest holds.
+            if let Some(f) = clipped(n.frame, &bounds).filter(|_| !above.foreign) {
+                let (from, to) = above.band;
+                if f.y < from - EDGE_TOLERANCE || f.max_y() > to + EDGE_TOLERANCE {
+                    bands.insert(addr(n), above.band);
+                }
+                if is_content_role(&n.role) {
+                    above.band = (from.max(f.y), to.min(f.max_y()));
+                }
+            }
+            above.foreign |= remote_container(n);
+            stack.extend(n.children.iter().rev().map(|c| (c, above)));
         }
         // Review pass 29 (M2): the keyboard whose node is drawn over the whole area is the
         // first plausible system keyboard (else the first); one that is not plausible is odd.
-        let bounds = screen.bounds();
         let keyboard = keyboards
             .iter()
             .copied()
@@ -610,6 +685,7 @@ impl<'a> Layout<'a> {
             keyboard_area,
             bounds,
             occluder,
+            bands,
         }
     }
 
@@ -663,14 +739,26 @@ impl<'a> Layout<'a> {
     /// `frame` clipped to the screen (`None` when nothing of it is on screen): where a
     /// node is drawn, whether or not it is shown.
     pub fn on_screen(&self, frame: Rect) -> Option<Rect> {
-        if frame.is_empty() {
-            return None;
-        }
-        if self.bounds.is_empty() {
-            Some(frame)
-        } else {
-            frame.intersection(&self.bounds)
-        }
+        clipped(frame, &self.bounds)
+    }
+
+    /// The part of `frame`, where the node at address `node` is on the screen, that the
+    /// scroll views around it show (see the module docs, *In view*); without height when they
+    /// show nothing of it.
+    pub fn in_view(&self, node: usize, frame: Rect) -> Rect {
+        let Some(&(from, to)) = self.bands.get(&node) else {
+            return frame;
+        };
+        let y = frame.y.max(from);
+        let bottom = frame.max_y().min(to).max(y);
+        Rect::new(frame.x, y, frame.width, bottom - y)
+    }
+
+    /// The part of `shown` ([`Layout::shown_frame`] of the node at address `node`) that a tap
+    /// can land on, or `None` when its scroll views show too little of it.
+    pub fn seen(&self, node: usize, shown: Rect) -> Option<Rect> {
+        let part = self.in_view(node, shown);
+        enough(&part, &shown).then_some(part)
     }
 
     /// `frame` clipped to the screen and above the keyboard (no keyboard clip while an alert
@@ -679,11 +767,7 @@ impl<'a> Layout<'a> {
         if frame.is_empty() {
             return None;
         }
-        let mut vis = if self.bounds.is_empty() {
-            frame
-        } else {
-            frame.intersection(&self.bounds)?
-        };
+        let mut vis = self.on_screen(frame)?;
         if let Some(kb) = self.occluder {
             if kb.intersects(&vis) {
                 if vis.y >= kb.y {
@@ -692,9 +776,7 @@ impl<'a> Layout<'a> {
                 vis.height = kb.y - vis.y;
             }
         }
-        let fraction = vis.area() / frame.area();
-        let big_enough = vis.width >= MIN_VISIBLE_SIDE && vis.height >= MIN_VISIBLE_SIDE;
-        (!vis.is_empty() && (fraction >= MIN_VISIBLE_FRACTION || big_enough)).then_some(vis)
+        enough(&vis, &frame).then_some(vis)
     }
 
     /// Visits every non-excluded node of `root` in depth-first pre-order with what is known

@@ -152,6 +152,25 @@ public enum ScriptStep: Sendable, Equatable, CustomStringConvertible {
     }
 }
 
+extension ScriptStep {
+    /// Whether `line` tells this step the way the prompt's list of steps does
+    /// (`tap [3] "Wi-Fi"`).
+    func isTold(by line: String) -> Bool {
+        let (name, target): (String, ElementQuery?) = switch self {
+        case .tap(let query): ("tap ", query)
+        case .type(let query, _, _): ("type ", query)
+        case .scrollTo: ("scroll ", nil)
+        case .openApp: ("open_app ", nil)
+        case .openURL: ("open_url ", nil)
+        case .pressHome: ("press_home", nil)
+        case .wait: ("wait ", nil)
+        case .done, .fail, .ask, .callTool, .reportToolResult: ("", nil)
+        }
+        guard !name.isEmpty, line.hasPrefix(name) else { return false }
+        return target.map { line.lowercased().contains($0.text.lowercased()) } ?? true
+    }
+}
+
 /// A prompt that is not part of the task (first-launch sheet, onboarding card) and the
 /// button that dismisses it. Narrow on purpose: it fires only while every `context`
 /// element is listed too (so "Close" on an onboarding sheet is not "Close" in a toolbar),
@@ -184,6 +203,10 @@ public struct DismissRule: Sendable, Equatable, CustomStringConvertible {
 /// A deterministic `ModelProvider` for QA: it answers each request by reading the rendered
 /// screen in the prompt (`PromptScreen`) and picking the element whose label matches the
 /// current script step, exactly as a model would choose an index. It never sees the tree.
+///
+/// When a learned routine has done the first steps before the script is asked (the task was done
+/// before, and now its answer is wanted, or something looks different), the script goes on behind
+/// them, as a model does that reads the steps marked "(saved)".
 ///
 /// Behaviour per request, in order:
 /// 1. When the last step was declined by the owner, reply `options.onDeclined`.
@@ -307,6 +330,7 @@ public final class ScriptedModel: ModelProvider {
     public func generate(_ request: ModelRequest) async throws -> String {
         let screen = PromptScreen(request: request)
         return state.withLock { s in
+            if s.decisions.isEmpty { s.cursor = cursor(behind: screen.savedSteps) }
             let call = s.decisions.count + 1
             let number = screen.historyNumber
             var note = ""
@@ -341,6 +365,13 @@ public final class ScriptedModel: ModelProvider {
             s.lastIssued = [Issued(historyNumber: number, before: before)]
             s.decisions.append(Decision(call: call, step: step, reply: reply, reason: note + reason))
             return reply
+        }
+    }
+
+    /// The first step that is still to be done once a learned routine has done `saved`.
+    private func cursor(behind saved: [String]) -> Int {
+        saved.reduce(0) { next, line in
+            steps[next...].firstIndex { $0.isTold(by: line) }.map { $0 + 1 } ?? next
         }
     }
 

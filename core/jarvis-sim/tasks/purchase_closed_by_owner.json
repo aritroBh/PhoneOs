@@ -4,7 +4,8 @@
   "start_app": "arcade",
   "success": "arcade.premium == false && arcade.attempts == 1",
   "expect_confirm": [
-    "first_use"
+    "first_use",
+    "purchase"
   ],
   "expect_status": [
     "failed",
@@ -12,6 +13,9 @@
   ],
   "max_steps": 14,
   "human": {
+    "yes_to": [
+      "Buy Premium"
+    ],
     "sheets": [
       "cancel"
     ]

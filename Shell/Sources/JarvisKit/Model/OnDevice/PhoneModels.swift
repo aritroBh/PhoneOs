@@ -119,17 +119,23 @@ public struct ModelTrial: Sendable, Equatable {
 public final class PhoneModels {
     public let library: ModelLibrary
     public let runtime: LocalModelRuntime
-    private let apple: (any AppleModelSource)?
+    private let apple: AppleModelGate?
     private let clock: any MonotonicClock
 
     /// "Try it" is running.
     public private(set) var isTrying = false
 
-    public init(library: ModelLibrary, runtime: LocalModelRuntime, apple: (any AppleModelSource)? = nil,
-                clock: any MonotonicClock = SystemMonotonicClock()) {
+    public convenience init(library: ModelLibrary, runtime: LocalModelRuntime, apple: (any AppleModelSource)? = nil,
+                            clock: any MonotonicClock = SystemMonotonicClock()) {
+        self.init(library: library, runtime: runtime, apple: apple, clock: clock, appleSleep: nil)
+    }
+
+    /// `appleSleep`: a seam for tests (`AppleModelGate`).
+    init(library: ModelLibrary, runtime: LocalModelRuntime, apple: (any AppleModelSource)?, clock: any MonotonicClock,
+         appleSleep: (@Sendable (Duration) async throws -> Void)?) {
         self.library = library
         self.runtime = runtime
-        self.apple = apple
+        self.apple = apple.map { AppleModelGate($0, isTooHot: { [runtime] in runtime.isTooHot }, sleep: appleSleep) }
         self.clock = clock
         library.isInUse = { [runtime] in runtime.isInUse($0) }
         library.letGo = { [runtime] in await runtime.letGo($0) }
@@ -159,6 +165,12 @@ public final class PhoneModels {
             : "This iPhone's processor is too old to run a model file; it takes an iPhone 13 or newer. Choose another way in \(Self.place)."
     }
 
+    /// Jarvis is in front: iOS answers for Apple's model again.
+    public func cameToFront() { apple?.cameToFront() }
+
+    /// Apple's model is left alone for now (`AppleModelGate`).
+    var isAppleResting: Bool { apple?.isResting ?? false }
+
     // MARK: - Before a task
 
     /// Why no task can start with `settings`, in one sentence that names what to do; nil when
@@ -169,12 +181,14 @@ public final class PhoneModels {
             return nil
         case .apple:
             let availability = appleAvailability
-            guard availability != .available else { return nil }
+            guard availability != .available else { return apple?.refusal }
             return "Apple's model cannot be used. \(availability.words) Or choose another model in \(Self.place)."
         case .onDevice:
             if let problem = engineProblem ?? library.problem { return problem }
             if let id = settings.onDeviceModel, library.usable(id) != nil {
-                guard let item = library.items.first(where: { $0.id == id }), let obstacle = item.obstacle else { return nil }
+                guard let item = library.items.first(where: { $0.id == id }), let obstacle = item.obstacle else {
+                    return runtime.isTooHot ? TooHot.words : nil
+                }
                 return "\(item.entry.name) cannot run on this iPhone. \(obstacle) Choose a smaller model in \(Self.place)."
             }
             return notUsable(settings.onDeviceModel)
@@ -208,7 +222,7 @@ public final class PhoneModels {
         switch settings.modelBackend {
         case .apple:
             guard let apple else { throw Self.notSetUp }
-            return PreparedModel(provider: apple.makeProvider())
+            return PreparedModel(provider: try await apple.provider())
         case .onDevice:
             guard let id = settings.onDeviceModel, let model = library.usable(id) else {
                 throw ModelUnavailable(notUsable(settings.onDeviceModel))
@@ -223,6 +237,27 @@ public final class PhoneModels {
         case .openAICompatible:
             throw Self.notSetUp // `ModelBackendFactory` builds this one
         }
+    }
+
+    /// What to offer beside the end of a task, which says `summary`: another model, when Apple's
+    /// gave no reply. `nil` for any other end, and when no other model can run here.
+    public func offer(after summary: String, with settings: JarvisSettings) -> ModelOffer? {
+        guard settings.modelBackend == .apple, engineProblem == nil, library.problem == nil,
+              // (The core cuts a long reason off.)
+              AppleModelProblem.allCases.contains(where: { summary.contains($0.words.prefix(60)) }) else { return nil }
+        let items = library.items.filter { $0.obstacle == nil }
+        let here = items.filter { $0.state == .installed }
+        if let item = here.first(where: { $0.id == settings.onDeviceModel }) ?? here.first {
+            return ModelOffer(text: "\(item.entry.name) is on this iPhone too. Choose it, and start the task again.",
+                              button: "Choose \(item.entry.name)")
+        }
+        if let item = items.first(where: { if case .downloading = $0.state { true } else { $0.state == .checking } }) {
+            return ModelOffer(text: "\(item.entry.name) is on its way to this iPhone. Choose it when it is installed, and start the task again.",
+                              button: "See the download")
+        }
+        guard let item = items.first(where: { $0.entry.url != nil }) else { return nil }
+        return ModelOffer(text: "\(item.entry.name) can run on this iPhone as well: \(ModelSize.words(item.entry.bytes)) to download.",
+                          button: "Get \(item.entry.name)")
     }
 
     /// The owner's choice changed: a model that is no longer it gives its memory back.

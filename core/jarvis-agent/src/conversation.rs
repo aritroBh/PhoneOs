@@ -295,12 +295,14 @@ impl Conversation {
             // be another one.
             let moved = steps.iter().skip(self.told).any(Entry::moves_content);
             let stays = !moved && self.page.as_ref() == Some(&page);
+            let copy = prompt::copy_beyond_estimate(parts.task);
+            let turn = |user: &str| estimate_tokens(user) + copy + TURN_MARKS;
             let before: u32 = self
                 .turns
                 .iter()
-                .map(|t| estimate_tokens(&t.user) + estimate_tokens(&t.reply) + TURN_MARKS)
+                .map(|t| turn(&t.user) + estimate_tokens(&t.reply))
                 .sum();
-            let fits = |text: &str| before + estimate_tokens(text) + TURN_MARKS <= available;
+            let fits = |text: &str| before + turn(text) <= available;
             let kept = stays
                 .then(|| {
                     let new: Vec<&Element> = rows
@@ -366,8 +368,8 @@ impl Conversation {
         prompt::push_answers(&mut out, new);
         for (i, step) in steps.iter().enumerate().skip(self.told) {
             // What the last step changed is told by the rows below.
-            let changes = i + 1 < steps.len();
-            out.push_str(&prompt::step_line(i + 1, step, false, changes));
+            let newest = i + 1 == steps.len();
+            out.push_str(&prompt::step_line(i + 1, step, false, !newest, newest));
         }
         prompt::push_notes(&mut out, parts, false);
         out
@@ -378,6 +380,7 @@ impl Conversation {
         let first = self.last_number.saturating_add(1);
         out.push_str(prompt::NEW_SCREEN);
         out.push_str(&prompt::screen_block(rows, first));
+        out.push_str(&prompt::closing(parts.task, steps.last()));
         self.show_all(parts.screen, rows);
         out
     }
@@ -447,6 +450,7 @@ impl Conversation {
             out.push_str(prompt::SCREEN_CHANGES);
             out.push_str(&format!("{SCREEN_BLOCK_START}\n{body}{SCREEN_BLOCK_END}\n"));
         }
+        out.push_str(&prompt::closing(parts.task, steps.last()));
         out
     }
 }
@@ -489,6 +493,7 @@ mod tests {
             result: prompt::RESULT_OK.to_owned(),
             change: None,
             remark: String::new(),
+            unsent: false,
             replayed: false,
         }
     }
@@ -562,6 +567,7 @@ mod tests {
         }
         let steps = [step("wait 1000ms"), step("type \"scroll down\"")];
         let said = told_after(&steps, &screen);
-        assert!(said.ends_with(prompt::SAME_SCREEN), "{said}");
+        let end = format!("{}{}", prompt::SAME_SCREEN, prompt::closing("t", None));
+        assert!(said.ends_with(&end), "{said}");
     }
 }
