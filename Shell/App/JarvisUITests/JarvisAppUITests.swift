@@ -527,13 +527,12 @@ final class JarvisAppUITests: QATestCase {
                       app.staticTexts["run.owner.reason"].label)
         XCTAssertTrue(app.descendants(matching: .any)["status.pill"].firstMatch.label.contains("Needs you"))
 
-        // Nobody answers anything for it: the next question is the run's own (the switch).
-        require(approve, "the next question after the sheet", timeout: 30, in: app)
-        XCTAssertFalse(title.exists, "the card stayed after the sheet was gone")
-        approve.tap()
+        // Nobody answers anything for it: the run goes on by itself to the switch the owner asked
+        // for, which needs no question of its own.
         let status = app.staticTexts["run.status"]
         require(status, "the run result", timeout: 30, in: app)
         XCTAssertEqual(status.label, "Done")
+        XCTAssertFalse(title.exists, "the card stayed after the sheet was gone")
     }
 
     /// The demo phone starts locked: the run view shows "Unlock to continue" with the time

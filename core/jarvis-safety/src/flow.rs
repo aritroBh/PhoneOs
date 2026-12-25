@@ -77,6 +77,7 @@ use crate::classify::type_target;
 use crate::evaluate::{ScreenSource, ScreenTree};
 use crate::gestures::{drag_gesture, GestureKind};
 use crate::hit::takes_taps;
+use crate::unseen::as_drawn;
 
 /// The bundle id a web link opens in when nothing else says (the system browser): the app
 /// part of an `open_url` destination ([`url_destination`]). A link that opens elsewhere
@@ -2293,43 +2294,77 @@ fn menu_item(el: &Element, tree: Option<&ScreenTree<'_>>) -> bool {
 }
 
 /// Probe run 134 (iOS 26.5 simulator, the edit menu): whether `el` is one of the edit menu's
-/// paging buttons — by its place in the real tree, not by its label alone: a control that is
-/// not itself a menu item, whose raw parent also holds a menu item (in the capture, `Button
-/// "Back"` and `Button "Forward"` are siblings of the container whose collection view holds
-/// the `MenuItem`s, in the menu's own window), and whose whole label is "Forward" or "Back"
-/// (iOS 27: "Next Page" and "Previous Page", in the same place).
+/// paging buttons: its whole label is "Forward" or "Back" (iOS 27: "Next Page" and "Previous
+/// Page"), and the raw tree around it is that menu ([`pages_menu`]).
 /// It pages the menu: a local action, not the send phrase "forward" (the gate reads it like
 /// "Back", as a browser's "Forward" beside "Back"), and not one that means what the menu's
 /// other items mean ("next" beside "Replace…"). The same words anywhere else are unchanged.
 pub(crate) fn menu_pager(el: &Element, tree: Option<&ScreenTree<'_>>) -> bool {
     // iOS writes these labels in plain letters. One that only reads like them asks, and no
     // control of another script is normalised once more for this.
-    if !el.label.is_ascii() {
-        return false;
-    }
-    let words = label_words(&el.label);
+    el.label.is_ascii()
+        && pager_way(&el.label).is_some()
+        && tree
+            .filter(|t| !t.nodes.is_empty())
+            .is_some_and(|t| pages_menu(el, t) == Some(true))
+}
+
+/// Which way a paging button of the edit menu goes: `true` forward, `None` for another label.
+fn pager_way(label: &str) -> Option<bool> {
+    let words = label_words(label);
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let pages = matches!(
-        words.as_slice(),
-        ["forward" | "back"] | ["next" | "previous", "page"]
-    );
-    if !pages || menu_role(&el.role) {
-        return false;
+    match words.as_slice() {
+        ["forward"] | ["next", "page"] => Some(true),
+        ["back"] | ["previous", "page"] => Some(false),
+        _ => None,
     }
-    let Some(t) = tree.filter(|t| !t.nodes.is_empty()) else {
-        return false;
-    };
-    let (Some(own), Some(&parent)) = (t.source(el), t.ancestors(el).first()) else {
-        return false;
-    };
-    let own_end = usize::try_from(own)
-        .ok()
-        .and_then(|i| t.ends.get(i))
-        .copied()
-        .unwrap_or(own);
-    t.nodes.iter().any(|n| {
-        t.node_inside(n.node, parent) && !(n.node >= own && n.node < own_end) && menu_role(&n.role)
-    })
+}
+
+/// Whether the raw tree around `el` is iOS's edit menu with its two paging buttons, as all four
+/// recorded ones are built: a window of its own in which nothing else has a name, a collection
+/// view with nothing but menu items, and one button for each way, both children of the node that
+/// holds the collection view.
+///
+/// A menu item somewhere near the button is not enough (HID-3,
+/// `docs/reviews/2026-12-25/hidden-characters.md`): a page that calls one of its elements a menu
+/// item made the "Forward" of its mail bar a pager, and the message went on unasked.
+fn pages_menu(el: &Element, t: &ScreenTree<'_>) -> Option<bool> {
+    let ancestors = t.ancestors(el);
+    let (own, parent, window) = (t.source(el)?, *ancestors.first()?, *ancestors.last()?);
+    let list = t
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::CollectionView && t.node_inside(n.node, parent))?;
+    let mut items = 0usize;
+    // The buttons, by the way they go: forward first.
+    let mut pagers: [Option<u32>; 2] = [None, None];
+    // The last menu item or button found: its own texts belong to it.
+    let mut within: Option<u32> = None;
+    for n in t.nodes.iter().filter(|n| t.node_inside(n.node, window)) {
+        if within.is_some_and(|w| t.node_inside(n.node, w)) {
+            continue;
+        }
+        if menu_role(&n.role) && t.node_inside(n.node, list.node) {
+            items = items.saturating_add(1);
+            within = Some(n.node);
+            continue;
+        }
+        let way = (n.role == Role::Button && t.is_child(n.node, parent))
+            .then(|| n.label.as_deref().and_then(pager_way))
+            .flatten();
+        if let Some(forward) = way {
+            let slot = pagers.get_mut(usize::from(!forward))?;
+            if slot.replace(n.node).is_some() {
+                return Some(false);
+            }
+            within = Some(n.node);
+            continue;
+        }
+        if n.text || n.role == Role::WebView {
+            return Some(false);
+        }
+    }
+    Some(items > 0 && pagers.iter().all(Option::is_some) && pagers.contains(&Some(own)))
 }
 
 /// Probe run 134 (iOS 26.5 simulator, the Home Screen's icon menu): whether `action`
@@ -2519,6 +2554,7 @@ pub fn insert_control(
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
 ) -> Option<RiskCategory> {
+    as_drawn!(screen, tree);
     let (el, pressed) = match actuation(action, screen) {
         Actuation::Press(el) => (el, true),
         Actuation::Drag(el) => (el, false),
@@ -2562,6 +2598,7 @@ pub fn handoff_control(
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
 ) -> bool {
+    as_drawn!(screen, tree);
     let Actuation::Press(el) = actuation(action, screen) else {
         return false;
     };
@@ -2597,6 +2634,7 @@ pub fn share_sheet_control(
     tree: Option<&ScreenTree<'_>>,
     share: Option<bool>,
 ) -> bool {
+    as_drawn!(screen, tree);
     // Only a press can be one (typing, Return, drags: nothing to scan).
     let el = match actuation(action, screen) {
         Actuation::Press(el) => Some(el),
@@ -2635,6 +2673,7 @@ pub fn share_sheet_control(
 /// of the context in front ([`Confinement::copied`]). Copy itself is not asked: nothing
 /// leaves the context until something is pasted, and a Paste always asks (Rule P).
 pub fn copy_control(action: &Action, screen: &CompactScreen) -> bool {
+    as_drawn!(screen);
     let Actuation::Press(el) = actuation(action, screen) else {
         return false;
     };

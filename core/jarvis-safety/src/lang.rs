@@ -111,7 +111,8 @@ mod vi;
 mod zh_hans;
 mod zh_hant;
 
-use script::{each_form, fold_word, hindi_words, is_devanagari, is_unspaced, run_of, same_word};
+use script::{each_form, fold_word, hindi_words, is_devanagari, run_of, same_word};
+pub(crate) use script::{is_latin, is_unspaced};
 
 /// The apps with words of their own (as [`crate::phrases::APP_PHRASES`] has for English).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -529,13 +530,15 @@ struct Hit {
 
 /// Whether `text` holds `phrase` with its accents as written: the same words, one after the
 /// other, in small letters. A label that carries loose combining marks cannot be compared
-/// this way and counts as holding it.
-fn written_so(text: &str, phrase: &str) -> bool {
+/// this way: `unsure` is the answer for it, which is the one that asks. (What is not drawn
+/// separates no letters: `S<U+200B>il`.)
+fn written_so(text: &str, phrase: &str, unsure: bool) -> bool {
+    let text = &*crate::unseen::seen_text(text);
     if text
         .chars()
         .any(|c| matches!(u32::from(c), 0x0300..=0x036F))
     {
-        return true;
+        return unsure;
     }
     let words = |s: &str| -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
@@ -573,7 +576,7 @@ fn written_so(text: &str, phrase: &str) -> bool {
 /// hold the same few words hundreds of times.
 struct Written<'a> {
     text: &'a str,
-    known: Vec<(u16, bool)>,
+    known: Vec<((u16, bool), bool)>,
 }
 
 impl<'a> Written<'a> {
@@ -584,16 +587,19 @@ impl<'a> Written<'a> {
         }
     }
 
-    /// Whether the text holds the phrase `exact` of `ix` as it is written.
-    fn holds(&mut self, ix: &Index, exact: u16) -> bool {
-        if let Some((_, yes)) = self.known.iter().find(|(k, _)| *k == exact) {
+    /// Whether the text holds the phrase `exact` of `ix`, which says `says`, as it is written.
+    /// Where that cannot be told a word of a risk counts and a harmless one does not: that one
+    /// takes the risk from the same letters without accents (HID-4: `<U+0301>Sil`).
+    fn holds(&mut self, ix: &Index, exact: u16, says: Says) -> bool {
+        let key = (exact, says != Says::Harmless);
+        if let Some((_, yes)) = self.known.iter().find(|(k, _)| *k == key) {
             return *yes;
         }
         let yes = ix
             .exact
             .get(usize::from(exact))
-            .is_none_or(|p| written_so(self.text, p));
-        self.known.push((exact, yes));
+            .is_none_or(|p| written_so(self.text, p, key.1));
+        self.known.push((key, yes));
         yes
     }
 }
@@ -623,7 +629,7 @@ fn find_words(ix: &Index, text: &mut Written<'_>, words: &[String], out: &mut Ve
                     end += 1;
                     same
                 });
-                if !rest || e.exact.is_some_and(|k| !text.holds(ix, k)) {
+                if !rest || e.exact.is_some_and(|k| !text.holds(ix, k, e.says)) {
                     continue;
                 }
                 let before = words.get(..i).unwrap_or_default();
@@ -1012,6 +1018,26 @@ fn noted<T>(said: T, matters: bool) -> T {
 }
 
 fn own_of(el: &Element, text: &str, toks: &[String], content_row: bool, bundle: &str) -> Own {
+    let mut out = own_of_words(el, text, toks, content_row, bundle);
+    // A word with a gap in it that is easily overlooked is read as one word too.
+    if let Some(closed) = crate::unseen::closed_up(text) {
+        let el = Element {
+            label: closed.clone(),
+            value: None,
+            ..el.clone()
+        };
+        out.add(own_of_words(
+            &el,
+            &closed,
+            &tokens(&closed),
+            content_row,
+            bundle,
+        ));
+    }
+    out
+}
+
+fn own_of_words(el: &Element, text: &str, toks: &[String], content_row: bool, bundle: &str) -> Own {
     let free_text = matches!(el.role, Role::Cell | Role::StaticText | Role::Image);
     let long = free_text && long_run(text);
     if content_row || long {

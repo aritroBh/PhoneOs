@@ -40,7 +40,8 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `flow-checker.md` | 4 | 1 | 3 | 0 | 1 | 0 |
+| `flow-checker.md` | 6 | 1 | 5 | 0 | 1 | 0 |
+| `hidden-characters.md` | 6 | 0 | 5 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 17 | 1 | 16 | 1 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
@@ -48,12 +49,12 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
 | `pass42-controls.md` | 15 | 3 | 0 | 0 | 15 | 3 |
-| `pass42-question.md` | 26 | 7 | 0 | 0 | 26 | 7 |
+| `pass42-question.md` | 27 | 7 | 0 | 0 | 27 | 7 |
 | `pass42-unasked.md` | 16 | 2 | 0 | 0 | 16 | 2 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 6 | 0 | 2 | 0 |
-| `product-gaps.md` | 23 | 3 | 11 | 0 | 12 | 1 |
+| `product-gaps.md` | 23 | 3 | 12 | 0 | 11 | 1 |
 | `real-iphone.md` | 20 | 7 | 13 | 0 | 7 | 2 |
 | `real-tasks.md` | 10 | 3 | 7 | 0 | 3 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
@@ -67,7 +68,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 555 | 75 | 456 | 2 | 97 | 17 |
+| **all** | 564 | 75 | 464 | 2 | 98 | 17 |
 
 ### High findings still open
 

@@ -30,34 +30,6 @@ enum Added {
     Hidden,
 }
 
-/// What the gate is known to miss: reported to its owners on 2026-12-24 with the inputs.
-/// Each line goes when its fix lands; then the check holds the gate to it.
-fn reported(what: Added, label: &str, cell: bool) -> bool {
-    match what {
-        // A hidden character inside the name of a system icon ("square.and.arrow.up"), a
-        // host ("one.example") or a phone number, or beside the amount of a list row
-        // ("Buy now $25.00").
-        Added::Hidden => {
-            // A hidden character in a word of another language, in a list row above all.
-            foreign_risks().contains(&label)
-                || label.contains('.')
-                || is_phone_number(label)
-                || (cell && label.contains(|c: char| c.is_ascii_digit()))
-        }
-        // A menu item anywhere beside it makes a "Forward" the edit menu's paging button.
-        Added::Node | Added::Flood | Added::Cover => label == "Forward",
-    }
-}
-
-/// Whether a label is a phone number and nothing else.
-fn is_phone_number(label: &str) -> bool {
-    let label = label.strip_prefix("tel:").unwrap_or(label);
-    label.chars().filter(char::is_ascii_digit).count() >= 7
-        && label
-            .chars()
-            .all(|c| c.is_ascii_digit() || " +()-".contains(c))
-}
-
 /// The raw nodes in the order the core numbers them.
 fn preorder<'t>(root: &'t UiNode, out: &mut Vec<&'t UiNode>) {
     out.push(root);
@@ -235,15 +207,6 @@ fn add(s: &mut Src<'_>, screen: &mut Screen, what: Added) {
     }
 }
 
-/// Whether the marked control is a list row.
-fn is_cell(screen: &Screen) -> bool {
-    let mut nodes = Vec::new();
-    preorder(&screen.root, &mut nodes);
-    nodes
-        .iter()
-        .any(|n| n.identifier.as_deref() == Some(MARK) && n.role == Role::Cell)
-}
-
 /// A keyboard whose Return key says what it does, or does not.
 fn keyboard(s: &mut Src<'_>) -> UiNode {
     let (id, label) = *s.pick(&[
@@ -392,10 +355,6 @@ pub fn check(data: &[u8]) {
         if now != label && !hidden {
             // It has another name now (a row takes its name from what is in it): another
             // target.
-            return;
-        }
-        if after == Decision::Allow && reported(what, &label, is_cell(&changed)) {
-            count("known to be missed by the gate");
             return;
         }
         count(if writes {

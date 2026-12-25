@@ -63,9 +63,26 @@ fn notes_app() -> FlowContext {
     FlowContext::app("com.apple.mobilenotes")
 }
 
+/// The look after the owner's answer about `step`, asked where the places were those of the
+/// screen in front.
+pub(super) fn after(
+    s: &Session,
+    step: &Pending,
+    approved: Option<&ConfirmRequest>,
+) -> ApprovalLook {
+    ApprovalLook {
+        pending: Box::new(step.clone()),
+        approved: approved.cloned(),
+        on: s.places.every(),
+        asks_next: None,
+        activated: false,
+        settled: false,
+    }
+}
+
 /// Whether the approved step would run on the screen in front.
 fn goes(s: &Session, step: &Pending, request: &ConfirmRequest) -> bool {
-    s.recheck_approved(step, Some(request)).is_some()
+    s.recheck_approved(&after(s, step, Some(request))).is_some()
 }
 
 /// The owner said yes to one button on one screen. An unchanged screen is not enough: the
@@ -79,7 +96,16 @@ fn a_yes_is_for_the_button_that_was_asked_about() {
     let (step, request) = asked(&s, &TAP);
     assert_eq!(request.category, RiskCategory::Purchase);
     assert!(goes(&s, &step, &request));
-    assert!(s.recheck_approved(&step, None).is_none(), "no yes at all");
+    assert!(
+        s.recheck_approved(&after(&s, &step, None)).is_none(),
+        "no yes at all"
+    );
+    // FLO-5: the same screen, but its places are no longer the ones the question named.
+    let elsewhere = ApprovalLook {
+        on: vec![notes_app()],
+        ..after(&s, &step, Some(&request))
+    };
+    assert!(s.recheck_approved(&elsewhere).is_none(), "other places");
 
     let twin = Pending {
         before_target_source: step.before_target_source.map(|n| n + 1),
@@ -148,15 +174,9 @@ fn an_app_that_is_off_limits_is_not_brought_back() {
     let next = |change: &dyn Fn(&mut Session)| {
         let mut s = at(page(SHOP, vec![button("Place order", 0)]));
         let (step, request) = asked(&s, &TAP);
+        let look = after(&s, &step, Some(&request));
         see(&mut s, page(HOME, vec![]));
         change(&mut s);
-        let look = ApprovalLook {
-            pending: Box::new(step),
-            approved: Some(request),
-            asks_next: None,
-            activated: false,
-            settled: false,
-        };
         let effect = s.act_approved(0, look).into_effect();
         (effect.name(), s.stale_approvals)
     };

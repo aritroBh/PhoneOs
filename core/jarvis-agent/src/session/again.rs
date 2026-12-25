@@ -50,8 +50,9 @@ impl Session {
     /// - it is not on the Home Screen or in Spotlight, where a press launches what it hits
     ///   (their approvals have a reduced record of their own, `jarvis_safety::home_bound`);
     /// - what is new there is not the late effect of the same step done before;
-    /// - deciding it here refuses nothing, and its input goes to the same places. A place that
-    ///   cannot be told ([`FlowContext::undecidable`]) is never the same. In a task in which
+    /// - deciding it here refuses nothing, its input goes to the same places, and no place came
+    ///   on the screen or went (FLO-5). A place that cannot be told
+    ///   ([`FlowContext::undecidable`]) is never the same. In a task in which
     ///   the owner allowed a sign-in every step is held to its screen: that yes covers a
     ///   button too, and is not to be stretched along with this one.
     ///
@@ -69,6 +70,7 @@ impl Session {
             |tree: &Option<Arc<Screen>>| tree.as_ref().is_some_and(|t| !lies_over_the_page(t));
         if about_the_step
             || self.as_asked(asked)
+            || self.places.every() != look.on
             || asked.stage == Stage::Return
             || asked.secret.is_some()
             || !self.sign_ins.is_empty()
