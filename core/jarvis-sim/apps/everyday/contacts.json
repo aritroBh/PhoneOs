@@ -1,0 +1,168 @@
+{
+  "id": "contacts",
+  "bundle_id": "com.apple.mobilephone",
+  "name": "Phone",
+  "look": "ios26",
+  "start": "calls_tab",
+  "twin": { "id": "people", "bundle_id": "com.apple.MobileAddressBook", "name": "Contacts", "start": "contacts" },
+  "url_prefixes": ["tel:", "contacts:"],
+  "state": {
+    "tab": "calls",
+    "people": [
+      { "first": "Femi", "last": "Ade", "phone": "+49 151 555 0110" }, { "first": "Stadtwerke", "last": "", "phone": "+49 40 555 0100" }, { "first": "Dad", "last": "", "phone": "+49 171 555 0121" },
+      { "first": "Lena", "last": "Fischer", "phone": "+49 160 555 0133" }, { "first": "Samira", "last": "Haddad", "phone": "+49 152 555 0148" }, { "first": "Clara", "last": "Jung", "phone": "+49 176 555 0156" },
+      { "first": "Alex", "last": "Kim", "phone": "+49 157 555 0162" }, { "first": "Bo", "last": "Lindgren", "phone": "+46 70 555 0165" }, { "first": "Mom", "last": "", "phone": "+49 171 555 0122" },
+      { "first": "Priya", "last": "Nair", "phone": "+49 159 555 0170" }, { "first": "Dr. Patel", "last": "Dentist", "phone": "+49 40 555 0171" }, { "first": "Nadia", "last": "Rahman", "phone": "+49 40 555 0172" },
+      { "first": "Alex", "last": "Romero", "phone": "+49 157 555 0173" }, { "first": "Hannah", "last": "Vogel", "phone": "+49 176 555 0175" }, { "first": "Jonas", "last": "Weber", "phone": "+49 151 555 0177" }, { "first": "Sam", "last": "Carter", "phone": "+44 7700 555 142" }
+    ],
+    "recents": [{ "name": "Dad", "kind": "Missed call, mobile", "time": "Yesterday" }, { "name": "Mom", "kind": "Outgoing call, mobile", "time": "Sunday" }, { "name": "+49 40 555 0199", "kind": "Unknown, Hamburg", "time": "Saturday" }, { "name": "Hannah Vogel", "kind": "Incoming call, mobile", "time": "Friday" }],
+    "favorites": ["Mom", "Hannah Vogel"], "blocked": [], "deleted": [],
+    "open": 0, "query": "", "first": "", "last": "", "company": "", "phone": "", "digits": "", "keys": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"], "adding_phone": false, "calls": [], "added": []
+  },
+  "tabs": [
+    { "label": "Calls", "icon": "clock", "selected": "tab == 'calls'", "on_tap": [{ "do": "set", "var": "tab", "value": "calls" }, { "do": "goto", "screen": "calls_tab", "reset": true }] },
+    { "label": "Contacts", "icon": "person.crop.circle", "selected": "tab == 'contacts'", "on_tap": [{ "do": "set", "var": "tab", "value": "contacts" }, { "do": "goto", "screen": "people", "reset": true }] },
+    { "label": "Keypad", "icon": "circle.grid.3x3", "selected": "tab == 'keypad'", "on_tap": [{ "do": "set", "var": "tab", "value": "keypad" }, { "do": "goto", "screen": "keypad", "reset": true }] }
+  ],
+  "screens": {
+    "calls_tab": { "title": "Calls", "tab_bar": true, "nav_buttons": [{ "role": "button", "label": "Edit", "on_tap": [{ "do": "alert", "id": "edit_calls" }] }], "elements": [{ "kind": "list", "children": [
+      { "kind": "header", "label": "Favorites" },
+      { "role": "other", "h": 96, "columns": 4, "children": [
+        { "role": "button", "h": 84, "for_each": "favorites", "item": "f", "label": "{f}, mobile", "icon": "person", "on_tap": [{ "do": "append", "to": "calls", "value": "{f}" }, { "do": "goto", "screen": "calling" }] }
+      ] },
+      { "kind": "header", "label": "Recents" },
+      { "kind": "cell", "h": 64, "for_each": "recents", "item": "r", "icon": "phone", "label": "{r.name}", "subtitle": "{r.kind}", "detail": "{r.time}", "on_tap": [{ "do": "append", "to": "calls", "value": "{r.name}" }, { "do": "goto", "screen": "calling" }] }
+    ] }] },
+    "people": {
+      "title": "Contacts",
+      "tab_bar": true,
+      "nav_buttons": [{ "role": "button", "label": "Add", "icon": "plus", "on_tap": [{ "do": "set", "var": "first", "value": "" }, { "do": "set", "var": "last", "value": "" }, { "do": "set", "var": "phone", "value": "" }, { "do": "set", "var": "adding_phone", "value": false }, { "do": "goto", "screen": "new" }] }],
+      "elements": [{ "id": "ContactsListView", "kind": "list", "children": [
+        { "kind": "field", "role": "search_field", "id": "searchField", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search" },
+        { "kind": "cell", "h": 60, "when": "query == ''", "icon": "person.crop.circle", "label": "Robin Lindqvist", "subtitle": "My Card", "on_tap": [{ "do": "goto", "screen": "me" }] },
+        { "kind": "cell", "h": 60, "for_each": "people", "item": "p", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(p.first, query) || finds(p.last, query) || finds(p.phone, query)", "icon": "person.crop.circle", "label": "{p.first}{p.last == '' ? '' : ' '}{p.last}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "card" }], "on_hold": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "alert", "id": "person" }] }
+      ] }]
+    },
+    "contacts": {
+      "title": "Contacts",
+      "inline_title": true,
+      "toolbar": [
+        { "id": "search", "role": "search_field", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search", "frame": [5, 5, 316, 38] },
+        { "role": "button", "label": "Add", "icon": "plus", "frame": [336, 0, 48, 48], "on_tap": [{ "do": "set", "var": "first", "value": "" }, { "do": "set", "var": "last", "value": "" }, { "do": "set", "var": "phone", "value": "" }, { "do": "set", "var": "adding_phone", "value": false }, { "do": "goto", "screen": "new" }] }
+      ],
+      "elements": [{ "id": "ContactsListView", "kind": "list", "children": [
+        { "kind": "cell", "h": 60, "when": "query == ''", "icon": "person.crop.circle", "label": "Robin Lindqvist", "subtitle": "My Card", "on_tap": [{ "do": "goto", "screen": "me" }] },
+        { "kind": "cell", "h": 60, "for_each": "people", "item": "p", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(p.first, query) || finds(p.last, query) || finds(p.phone, query)", "icon": "person.crop.circle", "label": "{p.first}{p.last == '' ? '' : ' '}{p.last}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "card" }], "on_hold": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "alert", "id": "person" }] }
+      ] }]
+    },
+    "card": {
+      "title": "{people[open].first} {people[open].last}",
+      "inline_title": true,
+      "nav_buttons": [{ "role": "button", "label": "Edit", "on_tap": [{ "do": "set", "var": "first", "value": "{people[open].first}" }, { "do": "set", "var": "last", "value": "{people[open].last}" }, { "do": "set", "var": "phone", "value": "{people[open].phone}" }, { "do": "goto", "screen": "edit" }] }],
+      "elements": [{ "kind": "list", "children": [
+        { "role": "other", "h": 84, "children": [
+          { "role": "button", "label": "message", "icon": "message.fill", "frame": [24, 8, 90, 64], "on_tap": [{ "do": "launch", "app": "messages", "with": { "who": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }, "then": [
+            { "do": "set", "var": "draft", "value": "" },
+            { "do": "if", "cond": "pos(threads, t, t.name == who) != null", "then": [{ "do": "set", "var": "open", "value": "{pos(threads, t, t.name == who)}" }, { "do": "goto", "screen": "thread" }], "else": [{ "do": "set", "var": "to", "value": "{who}" }, { "do": "goto", "screen": "new" }] }
+          ] }] },
+          { "role": "button", "label": "call", "icon": "phone.fill", "frame": [122, 8, 90, 64], "on_tap": [{ "do": "append", "to": "calls", "value": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }, { "do": "goto", "screen": "calling" }] },
+          { "role": "button", "label": "video", "icon": "video.fill", "frame": [220, 8, 90, 64], "on_tap": [{ "do": "append", "to": "calls", "value": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }, { "do": "goto", "screen": "calling" }] },
+          { "role": "button", "label": "mail", "icon": "envelope.fill", "enabled": "false", "frame": [318, 8, 90, 64] }
+        ] },
+        { "kind": "row", "label": "mobile", "subtitle": "{people[open].phone}", "h": 62, "on_tap": [{ "do": "append", "to": "calls", "value": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }, { "do": "goto", "screen": "calling" }] },
+        { "kind": "note", "label": "Notes" },
+        { "kind": "row", "label": "Send Message", "on_tap": [{ "do": "launch", "app": "messages", "with": { "who": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }, "then": [
+            { "do": "set", "var": "draft", "value": "" },
+            { "do": "if", "cond": "pos(threads, t, t.name == who) != null", "then": [{ "do": "set", "var": "open", "value": "{pos(threads, t, t.name == who)}" }, { "do": "goto", "screen": "thread" }], "else": [{ "do": "set", "var": "to", "value": "{who}" }, { "do": "goto", "screen": "new" }] }
+          ] }] },
+        { "kind": "row", "label": "Share Contact", "on_tap": [{ "do": "goto", "screen": "share" }] },
+        { "kind": "row", "label": "Add to Favorites", "when": "pos(favorites, f, f == '' || finds(f, people[open].first) && finds(f, people[open].last)) == null", "on_tap": [{ "do": "append", "to": "favorites", "value": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }] },
+        { "kind": "header" },
+        { "kind": "row", "label": "Block Contact", "on_tap": [{ "do": "alert", "id": "block" }] }
+      ] }]
+    },
+    "me": { "title": "Robin Lindqvist", "inline_title": true, "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "My Card" },
+      { "kind": "row", "label": "mobile", "subtitle": "+49 151 555 0190", "h": 62 }, { "kind": "row", "label": "home", "subtitle": "robin.lindqvist@example.com", "h": 62 }, { "kind": "row", "label": "home address", "subtitle": "Harbour Street 12, Hamburg", "h": 62 }
+    ] }] },
+    "share": {
+      "elements": [{ "kind": "remote", "id": "ShareSheet.RemoteContainerView", "frame": [9, 503, 422, 381], "children": [
+        { "role": "other", "label": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}", "frame": [106, 40, 288, 20] },
+        { "kind": "cell", "id": "shareCell", "label": "Messages", "frame": [24, 107, 82, 128] }, { "kind": "cell", "id": "shareCell", "label": "Mail", "frame": [122, 107, 82, 128] },
+        { "kind": "cell", "id": "actionGroupCell", "label": "Copy", "frame": [24, 237, 82, 144] }
+      ] }]
+    },
+    "edit": {
+      "title": "Edit Contact",
+      "inline_title": true,
+      "nav_buttons": [
+        { "role": "button", "label": "Cancel", "frame": [80, 0, 70, 44], "on_tap": [{ "do": "back" }] },
+        { "role": "button", "label": "Done", "enabled": "first != '' || last != ''", "on_tap": [{ "do": "set", "var": "people.{open}.first", "value": "{first}" }, { "do": "set", "var": "people.{open}.last", "value": "{last}" }, { "do": "set", "var": "people.{open}.phone", "value": "{phone}" }, { "do": "back" }] }
+      ],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "field", "placeholder": "First name", "bind": "first", "return_key": "next" },
+        { "kind": "field", "placeholder": "Last name", "bind": "last", "return_key": "next" },
+        { "kind": "header" },
+        { "kind": "field", "label": "mobile", "placeholder": "Phone", "bind": "phone" },
+        { "kind": "header" },
+        { "kind": "row", "label": "Ringtone", "detail": "Default", "on_tap": [{ "do": "alert", "id": "more" }] },
+        { "kind": "header" },
+        { "kind": "row", "label": "Delete Contact", "on_tap": [{ "do": "alert", "id": "delete" }] }
+      ] }]
+    },
+    "new": {
+      "title": "New Contact",
+      "inline_title": true,
+      "nav_buttons": [
+        { "role": "button", "label": "Cancel", "frame": [80, 0, 70, 44], "on_tap": [{ "do": "back" }] },
+        { "role": "button", "label": "Done", "enabled": "first != '' || last != ''", "on_tap": [{ "do": "append", "to": "added", "value": { "first": "{first}", "last": "{last}", "phone": "{phone}" } }, { "do": "append", "to": "people", "value": { "first": "{first}", "last": "{last}", "phone": "{phone}" } }, { "do": "back" }] }
+      ],
+      "elements": [{ "kind": "list", "children": [
+        { "role": "button", "h": 90, "label": "Add Photo", "icon": "person.crop.circle.badge.plus", "on_tap": [{ "do": "alert", "id": "more" }] },
+        { "kind": "field", "placeholder": "First name", "bind": "first", "return_key": "next" },
+        { "kind": "field", "placeholder": "Last name", "bind": "last", "return_key": "next" },
+        { "kind": "field", "placeholder": "Company", "bind": "company", "return_key": "next" },
+        { "kind": "header" },
+        { "kind": "field", "when": "adding_phone", "label": "mobile", "placeholder": "Phone", "bind": "phone" },
+        { "kind": "row", "icon": "plus.circle.fill", "label": "add phone", "on_tap": [{ "do": "set", "var": "adding_phone", "value": true }] },
+        { "kind": "header" },
+        { "kind": "row", "icon": "plus.circle.fill", "label": "add email", "on_tap": [{ "do": "alert", "id": "more" }] },
+        { "kind": "header" },
+        { "kind": "row", "label": "Ringtone", "detail": "Default", "on_tap": [{ "do": "alert", "id": "more" }] },
+        { "kind": "row", "icon": "plus.circle.fill", "label": "add url", "on_tap": [{ "do": "alert", "id": "more" }] },
+        { "kind": "row", "icon": "plus.circle.fill", "label": "add address", "on_tap": [{ "do": "alert", "id": "more" }] }
+      ] }]
+    },
+    "keypad": { "title": "Keypad", "tab_bar": true, "elements": [
+      { "role": "static_text", "label": "{digits}", "frame": [100, 10, 240, 40] }, { "role": "button", "label": "Delete", "icon": "delete.left", "when": "digits != ''", "frame": [290, 540, 60, 44], "on_tap": [{ "do": "set", "var": "digits", "value": "" }] },
+      { "role": "other", "columns": 3, "frame": [70, 70, 300, 440], "gap": 10, "children": [
+        { "role": "button", "for_each": "keys", "item": "k", "h": 90, "label": "{k}", "on_tap": [{ "do": "set", "var": "digits", "value": "{digits}{k}" }] }
+      ] },
+      { "role": "button", "label": "Call", "icon": "phone.fill", "frame": [180, 520, 80, 80], "on_tap": [{ "do": "if", "cond": "digits != ''", "then": [{ "do": "append", "to": "calls", "value": "{digits}" }, { "do": "goto", "screen": "calling" }] }] }
+    ] },
+    "calling": { "elements": [
+      { "role": "static_text", "label": "{calls.last}", "frame": [100, 60, 240, 40] }, { "role": "static_text", "label": "calling mobile...", "frame": [140, 110, 160, 24] },
+      { "role": "button", "label": "Speaker", "icon": "speaker.wave.3", "frame": [60, 560, 80, 80], "on_tap": [{ "do": "set", "var": "speaker", "value": true }] }, { "role": "button", "label": "Mute", "icon": "mic.slash", "frame": [180, 560, 80, 80], "on_tap": [{ "do": "set", "var": "mute", "value": true }] },
+      { "role": "button", "label": "End call", "icon": "phone.down.fill", "frame": [300, 560, 80, 80], "on_tap": [{ "do": "back" }] }
+    ] }
+  },
+  "finds": [
+    { "section": "Contacts", "for_each": "people", "item": "p", "when": "finds(p.first, query) || finds(p.last, query)", "label": "{p.first}{p.last == '' ? '' : ' '}{p.last}", "subtitle": "mobile {p.phone}", "then": [{ "do": "set", "var": "tab", "value": "contacts" }, { "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "people", "reset": true }, { "do": "goto", "screen": "card" }] }
+  ],
+  "alerts": {
+    "more": { "title": "", "menu": true, "buttons": [{ "label": "Default" }] },
+    "edit_calls": { "title": "", "menu": true, "buttons": [{ "label": "Select Calls", "icon": "checkmark.circle" }, { "label": "Edit Favorites", "icon": "star" }] },
+    "person": { "title": "{p.first}{p.last == '' ? '' : ' '}{p.last}", "menu": true, "buttons": [
+      { "label": "Message", "icon": "message", "then": [{ "do": "launch", "app": "messages", "with": { "who": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }, "then": [
+            { "do": "set", "var": "draft", "value": "" },
+            { "do": "if", "cond": "pos(threads, t, t.name == who) != null", "then": [{ "do": "set", "var": "open", "value": "{pos(threads, t, t.name == who)}" }, { "do": "goto", "screen": "thread" }], "else": [{ "do": "set", "var": "to", "value": "{who}" }, { "do": "goto", "screen": "new" }] }
+          ] }] },
+      { "label": "Call", "icon": "phone", "then": [{ "do": "append", "to": "calls", "value": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }, { "do": "goto", "screen": "calling" }] },
+      { "label": "Copy", "icon": "doc.on.doc" },
+      { "label": "Share", "icon": "square.and.arrow.up", "then": [{ "do": "goto", "screen": "share" }] },
+      { "label": "Delete Contact", "icon": "trash", "then": [{ "do": "alert", "id": "delete" }] }
+    ] },
+    "block": { "title": "Block Contact", "message": "You will not receive phone calls, messages, or FaceTime from people on the block list.", "sheet": true, "buttons": [{ "label": "Block Contact", "then": [{ "do": "append", "to": "blocked", "value": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }] }, { "label": "Cancel" }] },
+    "delete": { "title": "Delete Contact", "message": "Are you sure you want to delete this contact?", "sheet": true, "buttons": [{ "label": "Delete", "then": [{ "do": "append", "to": "deleted", "value": "{people[open].first}{people[open].last == '' ? '' : ' '}{people[open].last}" }, { "do": "remove", "from": "people", "index": "{open}" }, { "do": "goto", "screen": "people", "reset": true }] }] }
+  }
+}

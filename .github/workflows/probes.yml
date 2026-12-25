@@ -1,0 +1,55 @@
+name: probes
+
+# The tree probes: they put real iOS screens up and record what an XCUITest runner sees and
+# how iOS reacts to touches. They take about 50 minutes in two parts and measure iOS, so they
+# run when the runner, the probes or their screens change, not on every push.
+on:
+  push:
+    paths:
+      - "Shell/App/RunnerXCUITest/**"
+      - "Shell/App/JarvisUITests/*Probe*"
+      - "Shell/App/JarvisUITests/Support/**"
+      - "Shell/App/Jarvis/Playground/**"
+      - "Shell/Sources/JarvisKit/Runner/UITree/**"
+      - ".github/workflows/probes.yml"
+      - ".github/workflows/sim.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: probes-${{ github.ref }}-${{ github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  probes:
+    if: github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          # The version the owner's phone runs. iOS 26 was measured before (docs/spikes); to measure
+          # it again add { image: macos-latest, xcode: "", cache: ios, artifact: ios-qa }.
+          - { image: xcode-27, xcode: /Applications/Xcode_27.2.app, cache: ios-27, artifact: ios27-qa }
+        part:
+          - shard: probes-rows
+            tests: >-
+              --only-testing JarvisUITests/TreeFactProbe3Tests
+          - shard: probes-system
+            tests: >-
+              --only-testing JarvisUITests/TreeFactProbeTests
+              --only-testing JarvisUITests/TreeFactProbe3SystemTests
+              --only-testing JarvisUITests/TreeFactProbe3UIKitTests
+              --only-testing JarvisUITests/LockScreenProbeTests
+              --only-testing JarvisUITests/CredentialProbeTests
+              --only-testing JarvisUITests/RealToolsProbeTests
+              --sign-in-probes
+    uses: ./.github/workflows/sim.yml
+    with:
+      image: ${{ matrix.os.image }}
+      xcode: ${{ matrix.os.xcode }}
+      cache: ${{ matrix.os.cache }}
+      artifact: ${{ matrix.os.artifact }}
+      shard: ${{ matrix.part.shard }}
+      tests: ${{ matrix.part.tests }}

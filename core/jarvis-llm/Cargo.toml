@@ -1,0 +1,58 @@
+[package]
+name = "jarvis-llm"
+description = "Runs a language model inside the Jarvis app: prompt template, prefix reuse, constrained replies."
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+publish = false
+
+# Its own workspace, with its own Cargo.lock: the core workspace excludes this crate, so
+# `cargo ... --workspace --all-features` in `core/` never compiles llama.cpp.
+[workspace]
+
+[features]
+# Compiles llama.cpp in (C and C++, needs CMake and libclang; minutes the first time). Off by
+# default: the interface is the same without it, and `LocalModel::open` says `NotBuiltIn`.
+llama = ["dep:llama-cpp-sys-2", "dep:cc", "dep:libc", "dep:rustix"]
+# The parts behind `LocalModel`, for the fuzz targets in `core/fuzz/llm`. Never in the app.
+fuzz = ["llama"]
+
+[dependencies]
+thiserror = "2"
+# llama.cpp and its raw bindings. The exact version, because the version is the inference
+# code: another one may give other replies. `default-features = false` leaves out OpenMP
+# (llama.cpp's own threads do, and iOS has no OpenMP) and llama.cpp's `common` library.
+#
+# The raw bindings and not the wrapper crate over them (`llama-cpp-2`): the wrapper keeps the
+# context pointer to itself and has no way to set the abort callback, without which a call
+# cannot be cancelled in the middle of a prompt.
+llama-cpp-sys-2 = { version = "=0.1.161", default-features = false, optional = true }
+# The processor clocks of the process and of a thread.
+rustix = { version = "1", default-features = false, features = ["std", "time"], optional = true }
+# How often the process waited for storage (`getrusage`, which rustix does not have).
+libc = { version = "0.2", optional = true }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+# Measures one model: speed, processor time, memory.
+[[example]]
+name = "measure"
+required-features = ["llama"]
+
+# Every token of a reply is chosen among up to 260 000 in Rust; without any optimisation that
+# is most of the time the tests with real models take.
+[profile.dev]
+opt-level = 1
+
+[lints.rust]
+# Allowed in `src/llama/`, where llama.cpp is called, and for one question each to the system
+# in `src/processor.rs` and `src/clock.rs`; each block says why it is sound.
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+undocumented_unsafe_blocks = "warn"

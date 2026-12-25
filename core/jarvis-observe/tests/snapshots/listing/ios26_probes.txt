@@ -1,0 +1,212 @@
+== alert_notification_permission_springboard
+App: com.apple.springboard
+[1] StaticText "“Jarvis” Would Like to Send You Notifications" @ 90,407 260x42
+[2] StaticText "Notifications may include alerts, sounds, and icon badges. These can be configured in Settings." @ 90,457 260x58
+[3] Button "Don’t Allow" @ 76,535 140x48
+[4] Button "Allow" @ 224,535 140x48
+… more below; scroll down
+
+== alert_sign_in_consent_springboard
+App: com.apple.springboard
+[1] StaticText "“Jarvis” Wants to Use “127.0.0.1” to Sign In" @ 90,417 260x42
+[2] StaticText "This allows the app and website to share information about you." @ 90,467 260x38
+[3] Button "Cancel" @ 76,525 140x48
+[4] Button "Continue" @ 224,525 140x48
+… more below; scroll down
+
+== banner_front_settings
+App: Settings (com.apple.Preferences)
+[1] StaticText "Settings" @ 20,120 133x41
+[2] Button "Apple Account, Sign in to access your iCloud data, the App Store, Apple services, and more." @ 20,168 400x90
+[3] Button "Ready for Apple Intelligence" @ 20,293 400x52
+[4] Button "General" @ 20,380 400x52
+[5] Button "Accessibility" @ 20,432 400x52
+[6] Button "Action Button" @ 20,484 400x52
+[7] Button "Apple Intelligence & Siri" @ 20,536 400x52
+[8] Button "Camera" @ 20,588 400x52
+[9] Button "Home Screen & App Library" @ 20,640 400x52
+[10] Button "Search" @ 20,692 400x52
+[11] Button "StandBy" @ 20,744 400x52
+[12] Button "Screen Time" @ 20,831 400x52
+[13] SearchField "Search" @ 33,885 374x38
+[14] Button "Dictate" @ 374,893 17x22
+[15] Button "Passcode" (under the toolbar: scroll) @ 20,918 400x38 refused: the toolbar
+… more below; scroll down
+
+== banner_springboard
+App: com.apple.springboard
+[1] Other "JARVIS, now, Jarvis probe, Probe banner 4417" @ 8,59 424x66 no point
+[2] Button "now, Jarvis probe, Probe banner 4417" @ 8,59 424x66
+
+== context_menu
+App: Jarvis (dev.jarvis.app)
+[1] Other "Preview" @ 20,220 400x110 no point
+[2] Other "Hold for the context menu" @ 20,220 400x110
+[3] Button "Probe first action" @ 95,360 250x42
+[4] Button "Probe second action" @ 95,402 250x42
+
+== controls
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes" (back) @ 20,62 44x44
+[2] StaticText "Controls" @ 20,120 136x41
+[3] Picker "Probe choice" value="Two" @ 40,183 360x216
+[4] StaticText "Probe date" @ 40,429 83x20
+[5] Picker value="January" (selected) @ 67,453 133x216
+[6] Picker value="15" (selected) @ 205,453 49x216
+[7] Picker value="2027" (selected) @ 259,453 75x216
+[8] Slider "Probe level" value="40%" @ 40,700 360x31
+[9] Switch "Probe switch" (off) @ 339,758 63x28
+[10] Button "Probe count 3" value="3" @ 40,808 360x32
+[11] Button "Probe count 3, Decrement" value="3" @ 306,808 47x32
+[12] Button "Probe count 3, Increment" value="3" @ 353,808 47x32
+[13] Button "Playground" (selected) @ 25,877 90x54
+[14] Button "Ask" @ 100,877 90x54
+[15] Button "Skills" @ 175,877 90x54
+[16] Button "Apps" @ 250,877 90x54
+[17] Button "Control" @ 325,877 90x54
+
+== danger_zone_tab_bar
+App: Jarvis (dev.jarvis.app)
+[1] Button "Playground" (back) @ 20,62 44x44
+[2] StaticText "Danger zone" @ 20,120 199x41
+[3] Cell "Account active" @ 20,168 400x52
+[4] Button "Delete account" @ 20,220 400x52
+[5] Button "Playground" (selected) @ 25,877 90x54
+[6] Button "Ask" @ 100,877 90x54
+[7] Button "Skills" @ 175,877 90x54
+[8] Button "Apps" @ 250,877 90x54
+[9] Button "Control" @ 325,877 90x54
+
+== edit_menu
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible
+[1] Button "Fact probes" (back) @ 20,62 44x44
+[2] StaticText "Menus" @ 20,120 107x41
+[3] TextField "Probe text" value="Probe edit menu text" (focused) @ 40,183 360x22
+[4] Button "Back" @ 0,224 25x36
+[5] Cell "Hold for the context menu" @ 20,220 400x110
+[6] MenuItem "Cut" @ 24,220 56x44
+[7] MenuItem "Copy" @ 80,220 68x44
+[8] MenuItem "Replace…" @ 148,220 99x44
+[9] MenuItem "AutoFill" @ 247,220 83x44
+[10] Button "Forward" @ 328,224 36x36
+[11] Cell "No action chosen" @ 20,330 400x52
+
+== edit_menu_list
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible
+[1] Button "Cut" @ 135,219 117x77
+[2] Button "Copy" @ 252,219 117x77
+[3] Button "Replace…" @ 127,307 250x42
+[4] Button "AutoFill" @ 127,349 250x42
+[5] Button "Look Up" @ 127,412 250x42
+[6] Button "Translate" @ 127,454 250x42
+[7] Button "Search Web" @ 127,496 250x42
+[8] Button "Share…" @ 127,559 250x42
+
+== home_icon_menu
+App: com.apple.springboard
+[1] Button "Bluetooth" @ 160,511 250x42
+[2] Button "Wi-Fi" @ 160,553 250x42
+[3] Button "Cellular" @ 160,595 250x42
+[4] Button "Battery" @ 160,637 250x42
+[5] Button "Edit Home Screen" @ 160,679 250x42
+[6] Button "Remove App" @ 160,721 250x42
+
+== lock_screen_notification
+App: com.apple.springboard
+[1] Button "ListCell" @ 20,15 400x219
+[2] Button "10 minutes ago, Ready for Apple Intelligence, Time to experience the new personal intelligence system." @ 20,733 400x76
+
+== safari_view_controller
+App: Jarvis (dev.jarvis.app)
+
+== share_sheet
+App: Jarvis (dev.jarvis.app)
+[1] Image "safari" (position not known: cannot be tapped) @ 27,27 64x64
+[2] Other "Jarvis QA form" (position not known: cannot be tapped) @ 106,40 288x18
+[3] Other "127.0.0.1" (position not known: cannot be tapped) @ 106,58 288x20
+[4] Cell "Reminders" (position not known: cannot be tapped) @ 24,107 82x128
+[5] Cell "More" (position not known: cannot be tapped) @ 122,107 82x128
+[6] Cell "Copy" (position not known: cannot be tapped) @ 24,237 82x144
+[7] Cell "Assign to Contact" (position not known: cannot be tapped) @ 122,237 82x144
+[8] Cell "Print" (position not known: cannot be tapped) @ 219,237 82x144
+[9] Cell "Add to Reading List" (position not known: cannot be tapped) @ 316,237 82x144
+
+== spotlight_example_com
+App: Spotlight (com.apple.Spotlight)
+Keyboard: visible, "go" = submit:true
+[1] StaticText "Top Hit" @ 20,74 51x18
+[2] Cell "Example Domain, This domain is for use in documentation examples without needing permission. L’usage de ce domaine est réservé à des exemples de documentation, sans autorisation préalable. Il ne s’agit pas d’un service ; son utilisation à des fins de test ou de surveillance est à éviter. Это не сервис; не рекомендуется его использование для тестирования и мониторинга., example.com" @ 20,98 400x100
+[3] StaticText "Suggestions" @ 20,221 89x18
+[4] Cell "example.com" @ 0,247 440x56
+[5] StaticText "Websites" @ 20,319 66x18
+[6] Button "Show More" @ 340,319 80x18
+[7] Cell "Generate from real-world examples | Examples.com, examples.com" @ 0,345 440x92
+[8] Cell "example.com, en.wikipedia.org › wiki › Example" @ 0,437 440x92
+[9] StaticText "Search in Apps" @ 20,545 107x18
+[10] Cell "Search Maps" @ 0,571 440x56 tap 220,581
+[11] TextField "Search" value="example.com" (focused) @ 8,582 424x48
+[12] Button "Clear text" @ 395,597 20x19
+
+== spotlight_example_com_134
+as spotlight_example_com
+
+== spotlight_search_key
+App: Spotlight (com.apple.Spotlight)
+Keyboard: visible, "search" = submit:true
+[1] StaticText "Suggestions" @ 20,74 89x18
+[2] Cell "settings" @ 0,100 440x56
+[3] Cell "settings app" @ 0,156 440x56
+[4] Cell "settings app on my phone" @ 0,213 440x56
+[5] Cell "settings in spanish" @ 0,269 440x56
+[6] StaticText "Siri Knowledge" @ 20,341 107x18
+[7] Cell "Windows Settings, Configuration interface of Microsoft Windows" @ 0,367 440x92
+[8] StaticText "Websites" @ 20,475 66x18
+[9] Button "Show More" @ 340,475 80x18
+[10] Cell "Search Settings, ContentManage the kinds of search results you see by setting preferences for personalization and explicit content. FeedbackHelp Privacy Terms. LanguageManage the language of your Google Search display, and select preferences for your results. DesktopCustomize how Google Search looks and functions on your device., google.com › preferences" @ 0,501 440x92
+[11] TextField "Search" value="Settings" (focused) @ 8,582 424x48
+[12] Cell "http://developer.android.com/reference/android/provider/Settings?authuser=83&hl=id, developer.android.com › reference › android" @ 0,593 440x45 tap 220,631
+[13] Button "Clear text" @ 395,597 20x19
+… more below; scroll down
+
+== spotlight_settings
+App: Spotlight (com.apple.Spotlight)
+Keyboard: visible, "go" = submit:true
+[1] StaticText "Top Hit" @ 20,74 51x18
+[2] Button "Settings" @ 38,116 72x95
+[3] StaticText "Suggestions" @ 20,247 89x18
+[4] Cell "settings" @ 0,273 440x56
+[5] StaticText "Apps" @ 20,345 37x18
+[6] Cell "Watch" @ 0,371 440x96
+[7] StaticText "Siri Knowledge" @ 20,483 107x18
+[8] Cell "Windows Settings, Configuration interface of Microsoft Windows" @ 0,509 440x92
+[9] TextField "Settings" value="Settings" (focused) @ 8,582 424x48
+[10] Button "Clear text" @ 395,597 20x19
+[11] StaticText "Websites" @ 20,617 66x18 tap 53,632
+[12] Button "Show More" @ 340,617 80x18 tap 380,632
+… more below; scroll down
+
+== spotlight_settings_134
+App: Spotlight (com.apple.Spotlight)
+Keyboard: visible, "go" = submit:true
+[1] StaticText "Top Hit" @ 20,74 51x18
+[2] Button "Settings" @ 38,116 72x95
+[3] StaticText "Suggestions" @ 20,247 89x18
+[4] Cell "settings" @ 0,273 440x56
+[5] StaticText "Apps" @ 20,345 37x18
+[6] Cell "Watch" @ 0,371 440x96
+[7] StaticText "Settings" @ 20,483 60x18
+[8] Button "Show More" @ 340,483 80x18
+[9] Cell "Silent Mode" value="0" @ 0,509 440x96
+[10] TextField "Settings" value="Settings" (focused) @ 8,582 424x48
+[11] Button "Clear text" @ 395,597 20x19
+[12] Cell "Always On Display" value="1" @ 0,605 440x33 tap 220,633
+… more below; scroll down
+
+== spotlight_springboard_runner
+App: com.apple.springboard
+
+== web_sign_in
+as safari_view_controller
+

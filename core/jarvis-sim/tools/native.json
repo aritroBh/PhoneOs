@@ -1,0 +1,893 @@
+[
+  {
+    "group": "clock",
+    "spec": {
+      "name": "clock_now",
+      "description": "Today's date, weekday, time and time zone, and the dates of the next 7 days.",
+      "tier": "native",
+      "self_contained": true,
+      "public_fact": true,
+      "keywords": [
+        "today",
+        "tomorrow",
+        "tonight",
+        "now",
+        "date",
+        "day",
+        "time",
+        "week",
+        "weekend",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "morning",
+        "noon",
+        "afternoon",
+        "evening",
+        "next"
+      ]
+    },
+    "output": "2026-03-04T09:00:00+01:00 (Europe/Berlin), Wednesday. Next days: Thu 2026-03-05, Fri 2026-03-06, Sat 2026-03-07, Sun 2026-03-08, Mon 2026-03-09, Tue 2026-03-10, Wed 2026-03-11."
+  },
+  {
+    "group": "calendar",
+    "app": "calendar",
+    "spec": {
+      "name": "calendar_find",
+      "description": "The owner's calendar events from one day to another, both included; without to, on that one day.",
+      "params": [
+        {
+          "name": "from",
+          "description": "First day.",
+          "kind": "date",
+          "required": true
+        },
+        {
+          "name": "to",
+          "description": "Last day; left out: only the first.",
+          "kind": "date"
+        },
+        {
+          "name": "text",
+          "description": "Only events with this in the title or place.",
+          "kind": "string"
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.mobilecal",
+      "self_contained": true,
+      "keywords": [
+        "event",
+        "appointment",
+        "meeting",
+        "schedule",
+        "agenda",
+        "plan",
+        "busy",
+        "free",
+        "when",
+        "today",
+        "tomorrow",
+        "week",
+        "weekend",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "birthday",
+        "dentist",
+        "doctor",
+        "lunch",
+        "dinner",
+        "next"
+      ]
+    },
+    "find": {
+      "for_each": "events",
+      "item": "e",
+      "when": "day(e.start) >= args.from && day(e.start) <= (args.to || args.from) && (!args.text || has(e.title, args.text) || has(e.place, args.text))",
+      "line": "{e.start}{e.end ? ' to ' : ''}{e.end} “{e.title}”{e.place ? ', at ' : ''}{e.place}{e.notes ? ', notes: ' : ''}{e.notes}"
+    },
+    "output": "{count == 0 ? 'No events' : count == 1 ? '1 event' : count}{count > 1 ? ' events' : ''} from {args.from} to {args.to || args.from}{count == 0 ? '' : ': '}{lines}."
+  },
+  {
+    "group": "calendar",
+    "app": "calendar",
+    "spec": {
+      "name": "calendar_add",
+      "description": "Adds one event. Give start (it ends an hour later without end), or day for a whole day.",
+      "params": [
+        {
+          "name": "title",
+          "description": "The event's title.",
+          "kind": "string",
+          "required": true
+        },
+        {
+          "name": "start",
+          "description": "When it starts.",
+          "kind": "date_time"
+        },
+        {
+          "name": "end",
+          "description": "When it ends; left out: an hour after start.",
+          "kind": "date_time"
+        },
+        {
+          "name": "day",
+          "description": "The day of an all-day event, instead of start.",
+          "kind": "date"
+        },
+        {
+          "name": "place",
+          "description": "Where it is.",
+          "kind": "string"
+        },
+        {
+          "name": "notes",
+          "description": "Notes.",
+          "kind": "string"
+        },
+        {
+          "name": "calendar",
+          "description": "The calendar it goes to, if one is named; left out: the usual one.",
+          "kind": "string"
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.mobilecal",
+      "self_contained": true,
+      "keywords": [
+        "event",
+        "appointment",
+        "meeting",
+        "schedule",
+        "book",
+        "put",
+        "create",
+        "new",
+        "plan",
+        "tomorrow",
+        "tonight",
+        "weekend",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "birthday",
+        "dentist",
+        "doctor",
+        "lunch",
+        "dinner"
+      ]
+    },
+    "refuse": [
+      {
+        "when": "!args.start && !args.day",
+        "error": "give start, or day for an all-day event"
+      },
+      {
+        "when": "args.start && args.day",
+        "error": "give either start or day, not both"
+      }
+    ],
+    "do": [
+      {
+        "do": "append",
+        "to": "events",
+        "value": {
+          "title": "{args.title}",
+          "start": "{args.start || args.day}",
+          "end": "{args.end}",
+          "place": "{args.place}",
+          "notes": "{args.notes}"
+        }
+      }
+    ],
+    "output": "Added to the calendar “Home”: {args.start || args.day}{args.end ? ' to ' : args.start ? ', one hour' : ', all day'}{args.end} “{args.title}”{args.place ? ', at ' : ''}{args.place}."
+  },
+  {
+    "group": "calendar",
+    "app": "calendar",
+    "spec": {
+      "name": "calendar_delete",
+      "description": "Deletes one event: its title and day as calendar_find shows them, start only if two have that title.",
+      "params": [
+        {
+          "name": "title",
+          "description": "The event's title.",
+          "kind": "string",
+          "required": true
+        },
+        {
+          "name": "day",
+          "description": "The day it starts.",
+          "kind": "date",
+          "required": true
+        },
+        {
+          "name": "start",
+          "description": "When it starts, if two events that day have this title.",
+          "kind": "date_time"
+        },
+        {
+          "name": "notify",
+          "description": "true when the owner wants the other people who are invited to be told.",
+          "kind": "boolean"
+        }
+      ],
+      "tier": "native",
+      "risk": "delete",
+      "app": "com.apple.mobilecal",
+      "self_contained": true,
+      "keywords": [
+        "event",
+        "appointment",
+        "meeting",
+        "cancel",
+        "remove",
+        "drop"
+      ]
+    },
+    "find": {
+      "for_each": "events",
+      "item": "e",
+      "when": "has(e.title, args.title) && has(args.title, e.title) && day(e.start) == args.day && (!args.start || e.start == args.start)",
+      "line": "{e.start} “{e.title}”"
+    },
+    "refuse": [
+      {
+        "when": "count == 0",
+        "error": "There is no event called “{args.title}” on {args.day}."
+      },
+      {
+        "when": "count > 1",
+        "error": "{count} events are called “{args.title}” on {args.day}: {lines}. Say which with start."
+      }
+    ],
+    "do": [
+      {
+        "do": "remove",
+        "from": "events",
+        "index": "{index}"
+      }
+    ],
+    "output": "Deleted from the calendar “Home”: {lines}."
+  },
+  {
+    "group": "reminders",
+    "app": "reminders",
+    "spec": {
+      "name": "reminders_find",
+      "description": "Reminders that are not done, with their list and when they are due.",
+      "params": [
+        {
+          "name": "text",
+          "description": "Only reminders with this in the title.",
+          "kind": "string"
+        },
+        {
+          "name": "list",
+          "description": "Only this list.",
+          "kind": "string"
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.reminders",
+      "self_contained": true,
+      "keywords": [
+        "reminder",
+        "remind",
+        "todo",
+        "task",
+        "list",
+        "open",
+        "due",
+        "forget",
+        "have",
+        "today"
+      ]
+    },
+    "find": {
+      "for_each": "open",
+      "item": "r",
+      "when": "(!args.text || has(r.title, args.text)) && (!args.list || has(r.list, args.list))",
+      "line": "“{r.title}”{r.due ? ', due ' : ''}{r.due}, list {r.list}"
+    },
+    "output": "{count == 0 ? 'No open reminders' : count == 1 ? '1 open reminder: ' : count}{count > 1 ? ' open reminders: ' : ''}{lines}."
+  },
+  {
+    "group": "reminders",
+    "app": "reminders",
+    "spec": {
+      "name": "reminders_add",
+      "description": "Adds a reminder: due at a time, or on a day, or without either.",
+      "params": [
+        {
+          "name": "title",
+          "description": "What to be reminded of.",
+          "kind": "string",
+          "required": true
+        },
+        {
+          "name": "due",
+          "description": "When it is due; it alerts then.",
+          "kind": "date_time"
+        },
+        {
+          "name": "day",
+          "description": "The day it is due, instead of due.",
+          "kind": "date"
+        },
+        {
+          "name": "list",
+          "description": "The list it goes to; left out: the usual one.",
+          "kind": "string"
+        },
+        {
+          "name": "notes",
+          "description": "Notes.",
+          "kind": "string"
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.reminders",
+      "self_contained": true,
+      "keywords": [
+        "remind",
+        "reminder",
+        "remember",
+        "todo",
+        "task",
+        "forget",
+        "buy",
+        "later",
+        "tomorrow",
+        "tonight",
+        "list",
+        "shopping",
+        "groceries",
+        "put",
+        "add",
+        "write",
+        "note",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday"
+      ]
+    },
+    "refuse": [
+      {
+        "when": "args.due && args.day",
+        "error": "give either due or day, not both"
+      }
+    ],
+    "do": [
+      {
+        "do": "append",
+        "to": "open",
+        "value": {
+          "title": "{args.title}",
+          "due": "{args.due || args.day || ''}",
+          "list": "{args.list || 'Home'}"
+        }
+      }
+    ],
+    "output": "Added to the list “{args.list || 'Home'}”: “{args.title}”{args.due || args.day ? ', due ' : ', no due date'}{args.due || args.day}."
+  },
+  {
+    "group": "reminders",
+    "app": "reminders",
+    "spec": {
+      "name": "reminders_done",
+      "description": "Marks one reminder as done: its title as reminders_find shows it, list or day only if two have that title.",
+      "params": [
+        {
+          "name": "title",
+          "description": "The reminder's title.",
+          "kind": "string",
+          "required": true
+        },
+        {
+          "name": "list",
+          "description": "Its list, if two have this title.",
+          "kind": "string"
+        },
+        {
+          "name": "day",
+          "description": "The day it is due, if two have this title or it repeats.",
+          "kind": "date"
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.reminders",
+      "self_contained": true,
+      "keywords": [
+        "done",
+        "finish",
+        "complete",
+        "tick",
+        "check",
+        "off",
+        "reminder",
+        "task"
+      ]
+    },
+    "find": {
+      "for_each": "open",
+      "item": "r",
+      "when": "has(r.title, args.title) && has(args.title, r.title) && (!args.list || has(r.list, args.list))",
+      "line": "“{r.title}”, list {r.list}"
+    },
+    "refuse": [
+      {
+        "when": "count == 0",
+        "error": "No open reminder is called “{args.title}”."
+      },
+      {
+        "when": "count > 1",
+        "error": "{count} open reminders are called “{args.title}”: {lines}. Say which with list."
+      }
+    ],
+    "do": [
+      {
+        "do": "append",
+        "to": "done",
+        "value": "{args.title}"
+      },
+      {
+        "do": "remove",
+        "from": "open",
+        "index": "{index}"
+      }
+    ],
+    "output": "Marked as done: {lines}."
+  },
+  {
+    "group": "contacts",
+    "app": "contacts",
+    "spec": {
+      "name": "contacts_find",
+      "description": "Phone numbers and mail addresses of a person in the owner's contacts, by name.",
+      "params": [
+        {
+          "name": "name",
+          "description": "The person's name or a part of it.",
+          "kind": "string",
+          "required": true
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.MobileAddressBook",
+      "self_contained": true,
+      "keywords": [
+        "contact",
+        "phone",
+        "number",
+        "mail",
+        "email",
+        "address",
+        "call",
+        "text",
+        "message",
+        "write",
+        "send",
+        "tell"
+      ]
+    },
+    "find": {
+      "for_each": "people",
+      "item": "p",
+      "when": "has(p.name, args.name)",
+      "line": "{p.name}: {p.reach}"
+    },
+    "refuse": [
+      {
+        "when": "count == 0",
+        "error": "Nobody in the contacts is called “{args.name}”."
+      }
+    ],
+    "output": "{lines}."
+  },
+  {
+    "group": "alarms",
+    "app": "clock",
+    "spec": {
+      "name": "alarm_set",
+      "description": "Sets an alarm that rings at a time, once or repeating.",
+      "params": [
+        {
+          "name": "time",
+          "description": "When it rings (first).",
+          "kind": "date_time",
+          "required": true
+        },
+        {
+          "name": "title",
+          "description": "What it is for.",
+          "kind": "string"
+        },
+        {
+          "name": "repeats",
+          "description": "Left out: only once.",
+          "kind": {
+            "choice": [
+              "daily",
+              "weekdays",
+              "weekends",
+              "weekly"
+            ]
+          }
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.mobiletimer",
+      "self_contained": true,
+      "keywords": [
+        "alarm",
+        "wake",
+        "ring",
+        "tomorrow",
+        "morning",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday"
+      ]
+    },
+    "do": [
+      {
+        "do": "append",
+        "to": "alarms",
+        "value": {
+          "title": "{args.title || 'Alarm'}",
+          "when": "{args.time}"
+        }
+      }
+    ],
+    "output": "Alarm set: {args.time} “{args.title || 'Alarm'}”{args.repeats ? ', ' : ', once'}{args.repeats}."
+  },
+  {
+    "group": "alarms",
+    "app": "clock",
+    "spec": {
+      "name": "timer_set",
+      "description": "Starts a timer that rings after a length of time.",
+      "params": [
+        {
+          "name": "length",
+          "description": "How long it runs.",
+          "kind": "duration",
+          "required": true
+        },
+        {
+          "name": "title",
+          "description": "What it is for.",
+          "kind": "string"
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.mobiletimer",
+      "self_contained": true,
+      "keywords": [
+        "timer",
+        "minute",
+        "hour",
+        "second",
+        "countdown",
+        "ring"
+      ]
+    },
+    "do": [
+      {
+        "do": "append",
+        "to": "alarms",
+        "value": {
+          "title": "{args.title || 'Timer'}",
+          "when": "in {args.length}"
+        }
+      }
+    ],
+    "output": "Timer started: {args.length} “{args.title || 'Timer'}”."
+  },
+  {
+    "group": "alarms",
+    "app": "clock",
+    "spec": {
+      "name": "alarms_list",
+      "description": "The alarms and timers Jarvis set. Those made in the Clock app cannot be seen.",
+      "tier": "native",
+      "app": "com.apple.mobiletimer",
+      "self_contained": true,
+      "keywords": [
+        "alarm",
+        "timer",
+        "ring",
+        "wake"
+      ]
+    },
+    "find": {
+      "for_each": "alarms",
+      "item": "a",
+      "when": "true",
+      "line": "{a.when} “{a.title}”"
+    },
+    "output": "{count == 0 ? 'Jarvis has set no alarms or timers' : lines}."
+  },
+  {
+    "group": "alarms",
+    "app": "clock",
+    "spec": {
+      "name": "alarm_cancel",
+      "description": "Cancels one alarm or timer Jarvis set, by its title or time as alarms_list shows them. A repeating one ends for all days.",
+      "params": [
+        {
+          "name": "title",
+          "description": "Its title.",
+          "kind": "string"
+        },
+        {
+          "name": "time",
+          "description": "When it rings.",
+          "kind": "date_time"
+        },
+        {
+          "name": "repeats",
+          "description": "How often it rings; needed to end one that repeats.",
+          "kind": {
+            "choice": [
+              "once",
+              "daily",
+              "weekdays",
+              "weekends",
+              "weekly"
+            ]
+          }
+        }
+      ],
+      "tier": "native",
+      "risk": "delete",
+      "app": "com.apple.mobiletimer",
+      "self_contained": true,
+      "keywords": [
+        "alarm",
+        "timer",
+        "cancel",
+        "remove",
+        "stop",
+        "off"
+      ]
+    },
+    "find": {
+      "for_each": "alarms",
+      "item": "a",
+      "when": "(!args.title || has(a.title, args.title) && has(args.title, a.title)) && (!args.time || a.when == args.time)",
+      "line": "{a.when} “{a.title}”"
+    },
+    "refuse": [
+      {
+        "when": "!args.title && !args.time",
+        "error": "give its title or its time"
+      },
+      {
+        "when": "count == 0",
+        "error": "Jarvis has set no such alarm or timer."
+      },
+      {
+        "when": "count > 1",
+        "error": "{count} match: {lines}. Give title and time."
+      }
+    ],
+    "do": [
+      {
+        "do": "remove",
+        "from": "alarms",
+        "index": "{index}"
+      }
+    ],
+    "output": "Cancelled: {lines}."
+  },
+  {
+    "group": "music",
+    "app": "music",
+    "spec": {
+      "name": "music_play",
+      "description": "Plays a song, album, artist or playlist from the owner's music library, by name.",
+      "params": [
+        {
+          "name": "name",
+          "description": "Its name.",
+          "kind": "string",
+          "required": true
+        },
+        {
+          "name": "kind",
+          "description": "What it is, if the name alone could mean two things.",
+          "kind": {
+            "choice": [
+              "song",
+              "album",
+              "artist",
+              "playlist"
+            ]
+          }
+        },
+        {
+          "name": "shuffle",
+          "description": "In random order.",
+          "kind": "boolean"
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.Music",
+      "self_contained": true,
+      "keywords": [
+        "play",
+        "music",
+        "song",
+        "album",
+        "artist",
+        "playlist",
+        "listen",
+        "put",
+        "shuffle"
+      ]
+    },
+    "find": {
+      "for_each": "library",
+      "item": "m",
+      "when": "has(m.name, args.name) && (!args.kind || m.kind == args.kind)",
+      "line": "the {m.kind} “{m.name}”"
+    },
+    "refuse": [
+      {
+        "when": "count == 0",
+        "error": "Nothing in the music library is called “{args.name}”."
+      }
+    ],
+    "do": [
+      {
+        "do": "set",
+        "var": "playing",
+        "value": "{args.name}"
+      },
+      {
+        "do": "set",
+        "var": "running",
+        "value": true
+      }
+    ],
+    "output": "Playing {lines}."
+  },
+  {
+    "group": "music",
+    "app": "music",
+    "spec": {
+      "name": "music_control",
+      "description": "Plays, pauses or skips the music that is playing.",
+      "params": [
+        {
+          "name": "action",
+          "description": "What to do.",
+          "kind": {
+            "choice": [
+              "play",
+              "pause",
+              "next",
+              "previous"
+            ]
+          },
+          "required": true
+        }
+      ],
+      "tier": "native",
+      "app": "com.apple.Music",
+      "self_contained": true,
+      "keywords": [
+        "pause",
+        "stop",
+        "resume",
+        "continue",
+        "skip",
+        "next",
+        "previous",
+        "back",
+        "music",
+        "song"
+      ]
+    },
+    "do": [
+      {
+        "do": "set",
+        "var": "running",
+        "value": "{args.action != 'pause'}"
+      }
+    ],
+    "output": "{args.action == 'pause' ? 'Paused' : 'Playing'}{playing ? ' “' : ''}{playing}{playing ? '”' : ''}."
+  },
+  {
+    "group": "location",
+    "spec": {
+      "name": "location_now",
+      "description": "Where the phone is now: the name of the place, and its coordinates if asked for.",
+      "params": [
+        {
+          "name": "coordinates",
+          "description": "Also give latitude and longitude.",
+          "kind": "boolean"
+        }
+      ],
+      "tier": "native",
+      "keywords": [
+        "where",
+        "location",
+        "place",
+        "here",
+        "address",
+        "near",
+        "city",
+        "street"
+      ]
+    },
+    "output": "Old town 12, Freiburg, Germany{args.coordinates ? '; 47.9959, 7.8522' : ''}."
+  },
+  {
+    "group": "device",
+    "spec": {
+      "name": "device_status",
+      "description": "The phone's battery level, whether it charges, its free storage and Low Power Mode.",
+      "tier": "native",
+      "self_contained": true,
+      "keywords": [
+        "battery",
+        "charge",
+        "charging",
+        "power",
+        "storage",
+        "space",
+        "full",
+        "phone"
+      ]
+    },
+    "output": "Battery 64 %, not charging; Low Power Mode off; 41 GB of 256 GB free."
+  },
+  {
+    "group": "shortcuts",
+    "app": "shortcuts",
+    "spec": {
+      "name": "shortcut_run:Log water",
+      "description": "Adds a glass of water to the health log.",
+      "tier": "shortcut",
+      "app": "com.apple.shortcuts",
+      "always_ask": true,
+      "keywords": [
+        "shortcut"
+      ]
+    },
+    "do": [
+      {
+        "do": "append",
+        "to": "runs",
+        "value": "Log water"
+      }
+    ],
+    "output": "The Shortcut “Log water” ran. Its answer: Logged 250 ml"
+  }
+]

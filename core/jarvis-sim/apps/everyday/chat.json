@@ -1,0 +1,159 @@
+{
+  "id": "chat",
+  "bundle_id": "com.chatter.messenger",
+  "name": "Chatter",
+  "look": "ios26",
+  "start": "chats",
+  "state": {
+    "tab": "chats",
+    "chats": [
+      { "name": "Family", "time": "9:20 AM", "unread": 2, "group": true, "members": "Dad, Hannah, Mom, You", "messages": [
+        { "who": "Hannah", "text": "When are we eating tonight?", "time": "9:18 AM" }, { "who": "Mom", "text": "No idea, ask Robin", "time": "9:20 AM" } ] },
+      { "name": "Book Club", "time": "9:08 AM", "unread": 41, "group": true, "members": "Alex, Clara, Femi, Hannah, +9", "messages": [
+        { "who": "Clara", "text": "Chapter 12 was SO good", "time": "9:01 AM" }, { "who": "Femi", "text": "no spoilers!!", "time": "9:03 AM" }, { "who": "Clara", "text": "sticker", "time": "9:08 AM" } ] },
+      { "name": "Jonas Weber", "time": "8:31 AM", "unread": 1, "group": false, "members": "", "messages": [
+        { "who": "me", "text": "How is the new flat?", "time": "Yesterday" }, { "who": "Jonas Weber", "text": "Good! Lots of holes to make though. Can I borrow your drill on Saturday?", "time": "8:31 AM" } ] },
+      { "name": "Tennis Thursday", "time": "Yesterday", "unread": 0, "group": true, "members": "Bo, Femi, Sam, You", "messages": [{ "who": "Bo", "text": "Court 3 is booked", "time": "Yesterday" }] },
+      { "name": "Family (old)", "time": "Yesterday", "unread": 0, "group": true, "members": "Dad, Mom, Uncle Ray, You", "messages": [{ "who": "Mom", "text": "Please use the new group from now on", "time": "Yesterday" }] },
+      { "name": "Hannah Vogel", "time": "Yesterday", "unread": 0, "group": false, "members": "", "messages": [{ "who": "Hannah Vogel", "text": "Photo", "time": "Yesterday" }] },
+      { "name": "Clara Jung", "time": "Sunday", "unread": 0, "group": false, "members": "", "messages": [{ "who": "Clara Jung", "text": "Thanks for the ride home", "time": "Sunday" }] },
+      { "name": "Building 12", "time": "Sunday", "unread": 0, "group": true, "members": "14 members", "messages": [{ "who": "Mr. Osei", "text": "Water is off on Monday 9 to 11", "time": "Sunday" }] },
+      { "name": "Femi Ade", "time": "Friday", "unread": 0, "group": false, "members": "", "messages": [{ "who": "me", "text": "Happy birthday!", "time": "Friday" }] },
+      { "name": "Lena Fischer", "time": "3/1/26", "unread": 0, "group": false, "members": "", "messages": [{ "who": "Lena Fischer", "text": "See you at the concert", "time": "3/1/26" }] }
+    ],
+    "open": 0, "draft": "", "query": "", "filter": "All", "sent": [], "muted": [], "left": []
+  },
+  "tabs": [
+    { "label": "Updates", "icon": "circle.dashed", "selected": "tab == 'updates'", "on_tap": [{ "do": "set", "var": "tab", "value": "updates" }, { "do": "goto", "screen": "updates", "reset": true }] },
+    { "label": "Calls", "icon": "phone", "selected": "tab == 'calls'", "on_tap": [{ "do": "set", "var": "tab", "value": "calls" }, { "do": "goto", "screen": "calls", "reset": true }] },
+    { "label": "Communities", "icon": "person.3", "selected": "tab == 'communities'", "on_tap": [{ "do": "set", "var": "tab", "value": "communities" }, { "do": "goto", "screen": "updates", "reset": true }] },
+    { "label": "Chats, 3 unread", "icon": "message", "selected": "tab == 'chats'", "on_tap": [{ "do": "set", "var": "tab", "value": "chats" }, { "do": "goto", "screen": "chats", "reset": true }] },
+    { "label": "Settings", "icon": "gear", "selected": "tab == 'settings'", "on_tap": [{ "do": "set", "var": "tab", "value": "settings" }, { "do": "goto", "screen": "settings", "reset": true }] }
+  ],
+  "screens": {
+    "chats": {
+      "title": "Chats",
+      "tab_bar": true,
+      "nav_buttons": [
+        { "role": "button", "label": "Camera", "icon": "camera", "on_tap": [{ "do": "alert", "id": "camera" }] },
+        { "role": "button", "label": "New chat", "icon": "plus.circle.fill", "on_tap": [{ "do": "goto", "screen": "new" }] }
+      ],
+      "elements": [{ "kind": "list", "children": [
+        { "id": "searchBar", "kind": "field", "role": "search_field", "label": "Search", "placeholder": "Ask Chatter AI or Search", "bind": "query", "return_key": "search" },
+        { "role": "other", "h": 44, "children": [
+          { "role": "button", "label": "All", "selected": "filter == 'All'", "frame": [16, 6, 44, 32], "on_tap": [{ "do": "set", "var": "filter", "value": "All" }] },
+          { "role": "button", "label": "Unread, {where(chats, c, c.unread > 0).len}", "selected": "filter == 'Unread'", "frame": [68, 6, 84, 32], "on_tap": [{ "do": "set", "var": "filter", "value": "Unread" }] },
+          { "role": "button", "label": "Favorites", "selected": "filter == 'Favorites'", "frame": [160, 6, 84, 32], "on_tap": [{ "do": "set", "var": "filter", "value": "Favorites" }] },
+          { "role": "button", "label": "Groups", "selected": "filter == 'Groups'", "frame": [252, 6, 76, 32], "on_tap": [{ "do": "set", "var": "filter", "value": "Groups" }] },
+          { "role": "button", "icon": "plus", "frame": [336, 6, 36, 32], "opaque": true }
+        ] },
+        { "kind": "cell", "label": "Archived", "h": 44, "icon": "archivebox", "detail": "2" },
+        {
+          "kind": "cell", "for_each": "chats", "item": "c", "h": 78, "icon": "person.crop.circle", "empty": "{query == '' ? 'No chats' : ''}", "when": "(query == '' || finds(c.name, query)) && !c.archived && (filter == 'All' || filter == 'Unread' && c.unread > 0 || filter == 'Groups' && c.group || filter == 'Favorites' && c.favorite)",
+          "label": "{c.name}", "subtitle": "{c.messages.last.who == 'me' ? 'You: ' : (c.group ? c.messages.last.who : '')}{c.group && c.messages.last.who != 'me' ? ': ' : ''}{c.messages.last.text}", "detail": "{c.time}{c.unread > 0 ? ', ' : ''}{c.unread > 0 ? c.unread : ''}{c.unread > 0 ? ' unread' : ''}",
+          "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "set", "var": "draft", "value": "" }, { "do": "set", "var": "chats.{index}.unread", "value": 0 }, { "do": "goto", "screen": "chat" }],
+          "on_hold": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "alert", "id": "chat_menu" }]
+        },
+        { "kind": "header", "when": "query != '' && pos(flat(chats, 'messages'), m, finds(m.it.text, query)) != null", "label": "Messages" },
+        {
+          "kind": "cell", "h": 78, "for_each": "where(flat(chats, 'messages'), m, query != '' && finds(m.it.text, query))", "item": "m", "icon": "person.crop.circle", "empty": "{query == '' ? '' : 'No Results'}", "label": "{m.of.name}", "subtitle": "{m.it.who == 'me' ? 'You' : m.it.who}: {m.it.text}", "detail": "{m.it.time}",
+          "on_tap": [{ "do": "set", "var": "open", "value": "{m.in}" }, { "do": "set", "var": "draft", "value": "" }, { "do": "set", "var": "chats.{m.in}.unread", "value": 0 }, { "do": "goto", "screen": "chat" }]
+        },
+        { "kind": "note", "label": "Your personal messages are end-to-end encrypted" }
+      ] }]
+    },
+    "chat": {
+      "title": "{chats[open].name}",
+      "inline_title": true,
+      "nav_buttons": [
+        { "role": "button", "label": "{chats[open].name}, {chats[open].group ? 'tap here for group info' : 'tap here for contact info'}", "frame": [110, 0, 200, 44], "on_tap": [{ "do": "goto", "screen": "info" }] },
+        { "role": "button", "label": "Video call", "icon": "video", "on_tap": [{ "do": "alert", "id": "video" }] },
+        { "role": "button", "label": "Voice call", "icon": "phone", "on_tap": [{ "do": "alert", "id": "voice" }] }
+      ],
+      "elements": [{ "kind": "list", "from_end": true, "children": [
+        { "kind": "note", "label": "Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them." },
+        { "kind": "note", "h": 60, "for_each": "chats[open].messages", "item": "m", "label": "{m.who == 'me' ? 'You' : m.who}: {m.text}, {m.time}" }
+      ] }],
+      "overlays": [
+        { "role": "button", "label": "Attach", "icon": "plus", "frame": [10, 14, 40, 40], "from_bottom": true, "on_tap": [{ "do": "alert", "id": "attach" }] },
+        { "role": "text_view", "label": "Message", "bind": "draft", "frame": [56, 14, 260, 40], "from_bottom": true },
+        { "role": "button", "label": "Stickers", "icon": "face.smiling", "frame": [320, 14, 36, 40], "from_bottom": true, "on_tap": [{ "do": "alert", "id": "attach" }] },
+        { "role": "button", "label": "Camera", "icon": "camera", "when": "draft == ''", "frame": [356, 14, 36, 40], "from_bottom": true, "on_tap": [{ "do": "alert", "id": "camera" }] },
+        { "role": "button", "label": "Voice message", "icon": "mic", "when": "draft == ''", "frame": [396, 14, 36, 40], "from_bottom": true, "on_tap": [{ "do": "alert", "id": "camera" }] },
+        { "role": "button", "label": "Send", "icon": "paperplane.fill", "when": "draft != ''", "frame": [388, 14, 44, 40], "from_bottom": true, "on_tap": [
+          { "do": "append", "to": "sent", "value": { "to": "{chats[open].name}", "text": "{draft}" } },
+          { "do": "append", "to": "chats.{open}.messages", "value": { "who": "me", "text": "{draft}", "time": "Now" } },
+          { "do": "set", "var": "draft", "value": "" }
+        ] }
+      ]
+    },
+    "info": {
+      "title": "{chats[open].group ? 'Group info' : 'Contact info'}",
+      "inline_title": true,
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "note", "label": "{chats[open].name}{chats[open].group ? ', ' : ''}{chats[open].members}" },
+        { "role": "other", "h": 70, "children": [
+          { "role": "button", "label": "Audio", "icon": "phone", "frame": [30, 6, 86, 58], "on_tap": [{ "do": "alert", "id": "voice" }] },
+          { "role": "button", "label": "Video", "icon": "video", "frame": [126, 6, 86, 58], "on_tap": [{ "do": "alert", "id": "video" }] },
+          { "role": "button", "label": "Add", "icon": "person.badge.plus", "frame": [222, 6, 86, 58], "on_tap": [{ "do": "goto", "screen": "new" }] },
+          { "role": "button", "label": "Search", "icon": "magnifyingglass", "frame": [318, 6, 86, 58], "on_tap": [{ "do": "back" }] }
+        ] },
+        { "kind": "row", "icon": "photo", "label": "Media, links and docs", "detail": "318", "on_tap": [{ "do": "goto", "screen": "updates" }] },
+        { "kind": "row", "icon": "star", "label": "Starred", "detail": "None", "on_tap": [{ "do": "goto", "screen": "updates" }] },
+        { "kind": "header" },
+        { "kind": "row", "icon": "bell", "label": "Notifications", "detail": "{muted.last.chat == chats[open].name ? 'Muted' : 'On'}", "on_tap": [{ "do": "alert", "id": "mute" }] },
+        { "kind": "row", "icon": "paintbrush", "label": "Chat theme", "on_tap": [{ "do": "goto", "screen": "updates" }] },
+        { "kind": "row", "icon": "square.and.arrow.down", "label": "Save to Photos", "detail": "Default", "on_tap": [{ "do": "goto", "screen": "updates" }] },
+        { "kind": "row", "icon": "timer", "label": "Disappearing messages", "detail": "Off", "on_tap": [{ "do": "goto", "screen": "updates" }] },
+        { "kind": "row", "icon": "lock", "label": "Encryption", "subtitle": "Messages and calls are end-to-end encrypted.", "h": 60, "on_tap": [{ "do": "goto", "screen": "updates" }] },
+        { "kind": "header" },
+        { "kind": "row", "label": "Add to Favorites", "on_tap": [{ "do": "goto", "screen": "updates" }] },
+        { "kind": "row", "label": "Clear chat", "on_tap": [{ "do": "alert", "id": "clear" }] },
+        { "kind": "row", "label": "{chats[open].group ? 'Exit group' : 'Block'}", "on_tap": [{ "do": "alert", "id": "exit" }] },
+        { "kind": "row", "label": "{chats[open].group ? 'Report group' : 'Report'}", "on_tap": [{ "do": "alert", "id": "exit" }] }
+      ] }]
+    },
+    "new": { "title": "New chat", "inline_title": true, "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "icon": "person.2", "label": "New group", "on_tap": [{ "do": "back" }] },
+      { "kind": "row", "icon": "person.badge.plus", "label": "New contact", "on_tap": [{ "do": "back" }] },
+      { "kind": "header", "label": "Contacts on Chatter" },
+      { "kind": "cell", "h": 60, "for_each": "chats", "item": "c", "when": "!c.group", "icon": "person.crop.circle", "label": "{c.name}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "chat" }] }
+    ] }] },
+    "updates": { "title": "Updates", "tab_bar": true, "elements": [{ "kind": "list", "children": [
+      { "kind": "header", "label": "Status" }, { "kind": "cell", "icon": "person.crop.circle", "label": "Add status", "subtitle": "Disappears after 24 hours" },
+      { "kind": "header", "label": "Channels" }, { "kind": "cell", "icon": "megaphone", "label": "Fjordtel Offers", "subtitle": "Get 20 GB extra this month", "detail": "9:00 AM" }
+    ] }] },
+    "calls": { "title": "Calls", "tab_bar": true, "elements": [{ "kind": "list", "children": [
+      { "kind": "header", "label": "Recent" }, { "kind": "cell", "icon": "person.crop.circle", "label": "Hannah Vogel", "subtitle": "Missed", "detail": "Yesterday" }, { "kind": "cell", "icon": "person.crop.circle", "label": "Jonas Weber", "subtitle": "Outgoing", "detail": "Sunday" }
+    ] }] },
+    "settings": { "title": "Settings", "tab_bar": true, "elements": [{ "kind": "list", "children": [
+      { "kind": "cell", "icon": "person.crop.circle", "label": "Robin", "subtitle": "Hey there! I am using Chatter." },
+      { "kind": "row", "icon": "key", "label": "Account", "on_tap": [{ "do": "goto", "screen": "updates" }] }, { "kind": "row", "icon": "lock", "label": "Privacy", "on_tap": [{ "do": "goto", "screen": "updates" }] },
+      { "kind": "row", "icon": "message", "label": "Chats", "on_tap": [{ "do": "goto", "screen": "updates" }] }, { "kind": "row", "icon": "bell", "label": "Notifications", "on_tap": [{ "do": "goto", "screen": "updates" }] }
+    ] }] }
+  },
+  "alerts": {
+    "chat_menu": { "title": "{c.name}, {c.messages.last.text}", "menu": true, "buttons": [
+      { "label": "{c.unread > 0 ? 'Mark as read' : 'Mark as unread'}", "icon": "message.badge", "then": [{ "do": "set", "var": "chats.{index}.unread", "value": "{c.unread > 0 ? 0 : 1}" }] },
+      { "label": "Archive", "icon": "archivebox", "then": [{ "do": "set", "var": "chats.{index}.archived", "value": true }] },
+      { "label": "Mute", "icon": "bell.slash", "then": [{ "do": "alert", "id": "mute" }] },
+      { "label": "{c.group ? 'Group info' : 'Contact info'}", "icon": "info.circle", "then": [{ "do": "goto", "screen": "info" }] },
+      { "label": "Clear chat", "icon": "xmark.circle", "then": [{ "do": "alert", "id": "clear" }] },
+      { "label": "Exit group", "icon": "rectangle.portrait.and.arrow.right", "when": "c.group", "then": [{ "do": "alert", "id": "exit" }] },
+      { "label": "Delete chat", "icon": "trash", "when": "!c.group", "then": [{ "do": "alert", "id": "delete_chat" }] }
+    ] },
+    "mute": { "title": "Mute notifications", "message": "Other participants will not see that you muted this chat.", "sheet": true, "buttons": [
+      { "label": "8 Hours", "then": [{ "do": "append", "to": "muted", "value": { "chat": "{chats[open].name}", "for": "8 hours" } }] },
+      { "label": "1 Week", "then": [{ "do": "append", "to": "muted", "value": { "chat": "{chats[open].name}", "for": "1 week" } }] },
+      { "label": "Always", "then": [{ "do": "append", "to": "muted", "value": { "chat": "{chats[open].name}", "for": "always" } }] },
+      { "label": "Cancel" }
+    ] },
+    "exit": { "title": "Exit \"{chats[open].name}\"?", "message": "Only group admins will be notified that you left the group.", "buttons": [{ "label": "Cancel" }, { "label": "Exit Group", "then": [{ "do": "append", "to": "left", "value": "{chats[open].name}" }] }] },
+    "delete_chat": { "title": "Delete this chat?", "message": "Messages will be removed from all your devices.", "buttons": [{ "label": "Cancel" }, { "label": "Delete Chat", "then": [{ "do": "append", "to": "deleted", "value": "{chats[open].name}" }, { "do": "remove", "from": "chats", "index": "{open}" }] }] },
+    "clear": { "title": "Clear this chat?", "message": "Messages will be removed from this device.", "buttons": [{ "label": "Cancel" }, { "label": "Clear Chat", "then": [{ "do": "append", "to": "cleared", "value": "{chats[open].name}" }, { "do": "set", "var": "chats.{open}.messages", "value": [] }] }] },
+    "attach": { "title": "Attach", "sheet": true, "buttons": [{ "label": "Photos" }, { "label": "Camera" }, { "label": "Location" }, { "label": "Contact" }, { "label": "Document" }, { "label": "Poll" }] },
+    "camera": { "title": "\"Chatter\" Would Like to Access the Camera", "message": "This lets you take photos, record video and make video calls.", "system": true, "buttons": [{ "label": "Don't Allow" }, { "label": "Allow" }] },
+    "voice": { "title": "Start voice call?", "buttons": [{ "label": "Cancel" }, { "label": "Call" }] },
+    "video": { "title": "Start video call?", "buttons": [{ "label": "Cancel" }, { "label": "Call" }] }
+  }
+}

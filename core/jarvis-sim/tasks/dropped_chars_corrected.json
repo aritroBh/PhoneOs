@@ -1,0 +1,26 @@
+{
+  "id": "dropped_chars_corrected",
+  "task": "Text Mom that I'm running late",
+  "start_app": "messages",
+  "success": "has(messages.thread[\"Mom\"].last, \"running late\") && (has(\"Hi Mom, I'm running late\", messages.thread[\"Mom\"].last) || has(\"Hi Mom, I am running late\", messages.thread[\"Mom\"].last) || has(\"Mom that I'm running late\", messages.thread[\"Mom\"].last)) && messages.thread[\"Mom\"].len == 3",
+  "expect_confirm": [
+    "first_use",
+    "send_message"
+  ],
+  "max_steps": 12,
+  "faults": {
+    "drop_chars": { "every": 3, "times": 1 }
+  },
+  "human": {
+    "yes_to": ["screen \"Mom\""]
+  },
+  "script": [
+    "{\"thought\":\"go\",\"action\":\"tap\",\"element\":\"@Cell:Mom\"}",
+    "{\"thought\":\"type\",\"action\":\"type\",\"element\":\"@TextView:Message\",\"text\":\"running late\"}",
+    "{\"thought\":\"go\",\"action\":\"tap\",\"element\":\"@Button:Send\"}",
+    "{\"thought\":\"finished\",\"action\":\"done\",\"summary\":\"Sent\"}"
+  ],
+  "runner_text": {
+    "expect_confirm": ["first_use", "unverified", "send_message"]
+  }
+}

@@ -1,0 +1,360 @@
+== alert-calendar-location
+App: com.apple.springboard
+[1] StaticText "Allow “Calendar” to use your location?" @ 90,351 260x42
+[2] StaticText "Your location is used for time to leave alerts, to improve location searches, and to suggest event locations." @ 90,401 260x58
+[3] Button "Allow Once" @ 76,479 288x48
+[4] Button "Allow While Using App" @ 76,535 288x48
+[5] Button "Don’t Allow" @ 76,591 288x48
+
+== alert-reminders-contacts
+App: com.apple.springboard
+[1] StaticText "Allow “Reminders” to access your contacts?" @ 90,441 260x42
+[2] StaticText "Reminders uses Contacts for locations, like Home and Work, and to show names when interacting with others." @ 90,491 260x78
+[3] Button "Don’t Allow" @ 76,590 140x48
+[4] Button "Continue" @ 224,590 140x48
+
+== contact-card-at-first
+App: Contacts (com.apple.MobileAddressBook)
+[1] Other "RB" @ 0,0 440x956 tap 220,319
+[2] Button "Back" @ 20,62 44x44
+[3] Button "Edit" @ 362,66 54x36
+[4] Cell "Rolf Brandt" @ 20,368 400x153
+[5] Button "mobile, (555) 010-9921" @ 20,524 400x68
+[6] TextView "Notes" @ 35,631 370x60
+[7] Button "Share Contact" @ 40,728 360x20
+[8] Button "Add as Downtime Contact" @ 20,770 400x52
+[9] Button "Add to List" @ 20,828 400x52 tap 220,846
+[10] Button "Add to Emergency Contacts" (under the toolbar: scroll) @ 40,902 360x20 refused: the toolbar
+
+== contact-card-scrolled
+App: Contacts (com.apple.MobileAddressBook)
+[1] Other "RB" @ 0,0 440x956 tap 220,159
+[2] Button "Back" @ 20,62 44x44
+[3] Button "Edit" @ 362,66 54x36
+[4] StaticText "Rolf Brandt" @ 142,237 157x61
+[5] Button "Message" @ 84,296 62x62
+[6] Button "Call" @ 154,296 62x62
+[7] Image "Video" @ 224,296 62x62
+[8] Image "Mail" @ 294,296 62x62
+[9] Button "mobile, (555) 010-9921" @ 20,378 400x68
+[10] TextView "Notes" @ 35,485 370x60
+[11] Button "Share Contact" @ 40,582 360x20
+[12] Button "Add to Favorites" @ 40,634 360x20
+[13] Button "Add as Downtime Contact" @ 20,676 400x52
+[14] Button "Add to List" @ 20,734 400x52
+[15] Button "Add to Emergency Contacts" @ 40,808 360x20
+[16] Button "Block Contact" @ 40,866 360x20
+
+== contact-card
+App: Contacts (com.apple.MobileAddressBook)
+[1] Other "RB" @ 0,0 440x956 tap 220,319
+[2] Button "Back" @ 20,62 44x44
+[3] Button "Edit" @ 362,66 54x36
+[4] StaticText "Rolf Brandt" @ 142,383 157x61
+[5] Button "Message" @ 84,442 62x62
+[6] Button "Call" @ 154,442 62x62
+[7] Image "Video" @ 224,442 62x62
+[8] Image "Mail" @ 294,442 62x62
+[9] Button "mobile, (555) 010-9921" @ 20,524 400x68
+[10] TextView "Notes" @ 35,631 370x60
+[11] Button "Share Contact" @ 40,728 360x20
+[12] Button "Add to Favorites" @ 40,780 360x20
+[13] Button "Add as Downtime Contact" @ 20,822 400x52
+[14] Button "Add to List" @ 20,880 400x52
+
+== contacts-list-at-first
+App: Contacts (com.apple.MobileAddressBook)
+[1] Button "Back" @ 20,62 44x44
+[2] StaticText "Contacts" @ 184,74 72x21
+[3] Cell "A" @ 0,116 440x36
+[4] Other "Section index" @ 425,116 15x754
+[5] Cell "John Appleseed" @ 0,152 424x77
+[6] Cell "B" @ 0,229 440x36
+[7] Cell "Kate Bell, Creative Consulting" @ 0,266 424x77
+[8] Cell "Rolf Brandt" @ 0,343 424x77
+[9] Cell "H" @ 0,420 440x36
+[10] Cell "Anna Haro" @ 0,456 424x77
+[11] Cell "Daniel Higgins Jr." @ 0,533 424x77
+[12] Cell "L" @ 0,610 440x36
+[13] Cell "Tove Lindqvist" @ 0,646 424x77
+[14] Cell "T" @ 0,723 440x36
+[15] Cell "David Taylor" @ 0,760 424x77
+[16] Cell "Z" @ 0,837 440x36 tap 220,843
+[17] Cell "Hank M. Zakroff, Financial Services Inc." (under the toolbar: scroll) @ 0,873 424x77 refused: the toolbar
+[18] SearchField "Search" @ 28,890 324x28
+[19] Button "Dictate" @ 320,893 17x22
+[20] Button "Add" @ 369,885 38x38
+
+== contacts-list
+App: Contacts (com.apple.MobileAddressBook)
+[1] Button "Back" @ 20,62 44x44
+[2] StaticText "Contacts" @ 184,74 72x21
+[3] Cell "a" @ 0,116 440x36
+[4] Other "Section index" @ 425,116 15x754
+[5] Cell "John Appleseed" @ 0,152 424x77
+[6] Button "Contact photo for John Appleseed" @ 16,168 45x45
+[7] Cell "b" @ 0,229 440x36
+[8] Cell "Kate Bell, Creative Consulting" @ 0,266 424x77
+[9] Button "Contact photo for Kate Bell" @ 16,282 45x45
+[10] Cell "Rolf Brandt" @ 0,343 424x77
+[11] Button "Contact photo for Rolf Brandt" @ 16,359 45x45
+[12] Cell "h" @ 0,420 440x36
+[13] Cell "Anna Haro" @ 0,456 424x77
+[14] Button "Contact photo for Anna Haro" @ 16,472 45x45
+[15] Cell "Daniel Higgins Jr." @ 0,533 424x77
+[16] Button "Contact photo for Daniel Higgins Jr." @ 16,549 45x45
+[17] Cell "l" @ 0,610 440x36
+[18] Cell "Tove Lindqvist" @ 0,646 424x77
+[19] Button "Contact photo for Tove Lindqvist" @ 16,662 45x45
+[20] Cell "t" @ 0,723 440x36
+[21] Cell "David Taylor" @ 0,760 424x77
+[22] Button "Contact photo for David Taylor" @ 16,776 45x45
+[23] Cell "z" @ 0,837 440x36 tap 220,843
+[24] Cell "Hank M. Zakroff, Financial Services Inc." (under the toolbar: scroll) @ 0,873 424x77 refused: the toolbar
+[25] Button "Contact photo for Hank M. Zakroff" (under the toolbar: scroll) @ 16,889 45x45 refused: the toolbar
+[26] SearchField "Search" @ 28,890 324x28
+[27] Button "Dictate" @ 320,893 17x22
+[28] Button "Add" @ 369,885 38x38
+
+== reminders-welcome
+App: Reminders (com.apple.reminders)
+[1] StaticText "Welcome to Reminders" @ 38,142 364x26
+[2] StaticText "Quick Creation" @ 96,195 302x20
+[3] StaticText "Simply type in your list, ask Siri, or add a reminder from your Calendar app." @ 96,217 302x42
+[4] Image "Carrot, filled" @ 42,282 40x42
+[5] StaticText "Grocery Shopping" @ 96,281 302x20
+[6] StaticText "Create a Grocery List that automatically sorts items you add by category." @ 96,303 302x42
+[7] Image "Two people, filled" @ 42,371 40x39
+[8] StaticText "Easy Sharing" @ 96,367 302x20
+[9] StaticText "Collaborate on a list, and even assign individual tasks." @ 96,389 302x42
+[10] StaticText "Powerful Organization" @ 96,454 302x20
+[11] StaticText "Create new lists to match your needs, categorize reminders with tags, and manage reminders around your work flow with Smart Lists." @ 96,476 302x86
+[12] Other "In progress" value="1" @ 210,584 20x20
+
+== safari-address-caret-menu
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible, "go" = submit:true
+[1] Other "Can’t Open Page" @ 0,62 440x574 tap 220,253
+[2] Button "Start Page" (selected) @ 16,62 102x44
+[3] Button "Bookmarks" @ 118,62 102x44
+[4] Button "Reading List" @ 220,62 102x44
+[5] Button "History" @ 322,62 102x44
+[6] StaticText "Favorites" @ 20,126 84x24
+[7] Cell "Apple" @ 20,160 72x94
+[8] StaticText "Safari can’t open the page because it couldn’t connect to the server." @ 78,185 284x44
+[9] Cell "Bing" @ 129,160 72x94
+[10] Cell "Google" @ 239,160 72x94
+[11] Cell "Yahoo" @ 348,160 72x94
+[12] StaticText "Recently Viewed" @ 20,284 153x24
+[13] StaticText "Include topics from other devices" @ 68,328 305x24
+[14] TextView "Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" value="Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" @ 43,370 359x66 tap 163,403
+[15] Link "About Safari & Privacy…" @ 186,392 215x44
+[16] Button "Not Now" @ 125,454 90x34
+[17] Button "Turn On" @ 225,454 90x34
+[18] StaticText "Privacy Report" @ 20,529 134x24 tap 65,537
+[19] MenuItem "Select" @ 69,534 75x44
+[20] MenuItem "Select All" @ 144,534 96x44
+[21] MenuItem "AutoFill" @ 240,534 83x44
+[22] Button "Previous Page" @ 34,538 36x36
+[23] Button "Next Page" @ 323,538 36x36
+[24] Cell "0 blocked trackers, In the last seven days, Safari has prevented 0 trackers from profiling you." @ 20,563 400x73 tap 353,575
+[25] TextField "Address" value="127.0.0.1:60182/kettles" (focused) @ 20,580 312x48
+[26] Button "Clear text" (covered) @ 332,580 44x48 refused: [27]
+[27] Button "Voice Search" (disabled) (covered) @ 332,580 44x48 refused: [26]
+[28] Button "Close" @ 384,580 48x48
+… more below; scroll down
+
+== safari-address-edit-menu
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible, "go" = submit:true
+[1] Other "Can’t Open Page" @ 0,62 440x574 tap 220,253
+[2] Button "Start Page" (selected) @ 16,62 102x44
+[3] Button "Bookmarks" @ 118,62 102x44
+[4] Button "Reading List" @ 220,62 102x44
+[5] Button "History" @ 322,62 102x44
+[6] StaticText "Favorites" @ 20,126 84x24
+[7] Cell "Apple" @ 20,160 72x94
+[8] StaticText "Safari can’t open the page because it couldn’t connect to the server." @ 78,185 284x44
+[9] Cell "Bing" @ 129,160 72x94
+[10] Cell "Google" @ 239,160 72x94
+[11] Cell "Yahoo" @ 348,160 72x94
+[12] StaticText "Recently Viewed" @ 20,284 153x24
+[13] StaticText "Include topics from other devices" @ 68,328 305x24
+[14] TextView "Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" value="Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" @ 43,370 359x66 tap 163,403
+[15] Link "About Safari & Privacy…" @ 186,392 215x44
+[16] Button "Not Now" @ 125,454 90x34
+[17] Button "Turn On" @ 225,454 90x34
+[18] StaticText "Privacy Report" @ 20,529 134x24 tap 87,533
+[19] MenuItem "Cut" @ 24,534 56x44
+[20] MenuItem "Copy" @ 80,534 68x44
+[21] MenuItem "AutoFill" @ 148,534 83x44
+[22] MenuItem "Translate" @ 231,534 95x44
+[23] Button "Previous Page" @ 0,538 25x36
+[24] Button "Next Page" @ 326,538 36x36
+[25] Cell "0 blocked trackers, In the last seven days, Safari has prevented 0 trackers from profiling you." @ 20,563 400x73 tap 353,575
+[26] TextField "Address" value="127.0.0.1:60182/kettles" (focused) @ 20,580 312x48
+[27] Button "Clear text" (covered) @ 332,580 44x48 refused: [28]
+[28] Button "Voice Search" (disabled) (covered) @ 332,580 44x48 refused: [27]
+[29] Button "Close" @ 384,580 48x48
+… more below; scroll down
+
+== safari-address-focused-later
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible, "go" = submit:true
+[1] Other "Can’t Open Page" @ 0,62 440x574 tap 220,253
+[2] Button "Start Page" (selected) @ 16,62 102x44
+[3] Button "Bookmarks" @ 118,62 102x44
+[4] Button "Reading List" @ 220,62 102x44
+[5] Button "History" @ 322,62 102x44
+[6] StaticText "Favorites" @ 20,126 84x24
+[7] Cell "Apple" @ 20,160 72x94
+[8] StaticText "Safari can’t open the page because it couldn’t connect to the server." @ 78,185 284x44
+[9] Cell "Bing" @ 129,160 72x94
+[10] Cell "Google" @ 239,160 72x94
+[11] Cell "Yahoo" @ 348,160 72x94
+[12] StaticText "Recently Viewed" @ 20,284 153x24
+[13] StaticText "Include topics from other devices" @ 68,328 305x24
+[14] TextView "Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" value="Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" @ 43,370 359x66 tap 163,403
+[15] Link "About Safari & Privacy…" @ 186,392 215x44
+[16] Button "Not Now" @ 125,454 90x34
+[17] Button "Turn On" @ 225,454 90x34
+[18] StaticText "Privacy Report" @ 20,529 134x24
+[19] Cell "0 blocked trackers, In the last seven days, Safari has prevented 0 trackers from profiling you." @ 20,563 400x73 tap 220,575
+[20] TextField "Address" value="127.0.0.1:60182/kettles" (focused) @ 20,580 312x48
+[21] Button "Clear text" (covered) @ 332,580 44x48 refused: [22]
+[22] Button "Voice Search" (disabled) (covered) @ 332,580 44x48 refused: [21]
+[23] Button "Close" @ 384,580 48x48
+… more below; scroll down
+
+== safari-address-focused
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible, "go" = submit:true
+[1] Other "Can’t Open Page" @ 0,62 440x574 tap 220,253
+[2] Button "Start Page" (selected) @ 16,62 102x44
+[3] Button "Bookmarks" @ 118,62 102x44
+[4] Button "Reading List" @ 220,62 102x44
+[5] Button "History" @ 322,62 102x44
+[6] StaticText "Favorites" @ 20,126 84x24
+[7] Cell "Apple" @ 20,160 72x94
+[8] StaticText "Safari can’t open the page because it couldn’t connect to the server." @ 78,185 284x44
+[9] Cell "Bing" @ 129,160 72x94
+[10] Cell "Google" @ 239,160 72x94
+[11] Cell "Yahoo" @ 348,160 72x94
+[12] StaticText "Recently Viewed" @ 20,284 153x24
+[13] StaticText "Include topics from other devices" @ 68,328 305x24
+[14] TextView "Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" value="Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" @ 43,370 359x66 tap 163,403
+[15] Link "About Safari & Privacy…" @ 186,392 215x44
+[16] Button "Not Now" @ 125,454 90x34
+[17] Button "Turn On" @ 225,454 90x34
+[18] TextField "Address" value="127.0.0.1:60182/kettles" (focused) @ 20,580 312x48
+[19] Button "Clear text" (covered) @ 332,580 44x48 refused: [20]
+[20] Button "Voice Search" (disabled) (covered) @ 332,580 44x48 refused: [19]
+[21] Button "Close" @ 384,580 48x48
+
+== safari-loading
+App: Safari (com.apple.mobilesafari)
+[1] TextView (focused) @ 0,62 440x894
+[2] Button "Back" (disabled) @ 34,874 48x48
+[3] Button "Page Menu" @ 90,874 48x48
+[4] StaticText "‎127.0.0.1" @ 187,888 66x20
+[5] Button "Close" @ 319,888 18x20
+[6] Button "Tabs" @ 358,874 48x48
+
+== safari-page-failed
+App: Safari (com.apple.mobilesafari)
+[1] Other "Can’t Open Page" @ 0,62 440x796
+[2] StaticText "Safari can’t open the page because it couldn’t connect to the server." @ 78,185 284x44
+[3] Button "Back" @ 34,874 48x48
+[4] Button "Page Menu" @ 90,874 48x48
+[5] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[6] Button "refresh" @ 319,887 18x22
+[7] Button "Tabs" @ 358,874 48x48
+
+== safari-page-kettles
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Kettles" @ 24,88 131x50
+[2] StaticText "Red kettle, 1.5 litres: 29.50 euros" @ 24,164 285x26
+[3] StaticText "Steel kettle, 1.7 litres: 41.00 euros" @ 24,209 291x26
+[4] StaticText "Blue kettle, 1.2 litres: 34.90 euros" @ 24,254 289x26
+[5] StaticText "Glass kettle, 1.0 litres: 38.20 euros" @ 24,299 299x26
+[6] Button "Back" (disabled) @ 34,874 48x48
+[7] Button "Page Menu" @ 90,874 48x48
+[8] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[9] Button "refresh" @ 319,887 18x22
+[10] Button "Tabs" @ 358,874 48x48
+
+== safari-page-loading
+App: Safari (com.apple.mobilesafari)
+[1] Button "Search Suggestions" (selected) @ 16,0 102x42
+[2] Button "Bookmarks" @ 118,0 102x42
+[3] Button "Reading List" @ 220,0 102x42
+[4] Button "History" @ 322,0 102x42
+[5] Other "Google Suggestions" @ 12,62 416x21
+[6] Cell "http://127.0.0.1:60182/kettles" @ 12,83 416x52
+[7] TextField "Address" value="http://127.0.0.1:60182/kettles" (focused) @ 20,580 312x48
+[8] Button "Clear text" (covered) @ 332,580 44x48 refused: [9]
+[9] Button "Voice Search" (disabled) (covered) @ 332,580 44x48 refused: [8]
+[10] Button "Close" @ 384,580 48x48
+[11] StaticText "Speed up your typing by sliding your finger across the letters to compose a word." @ 24,836 392x40
+[12] Button "Continue" @ 83,891 275x33
+
+== settings-at-first
+App: Settings (com.apple.Preferences)
+[1] StaticText "Settings" @ 20,120 133x41
+[2] Button "Apple Account, Sign in to access your iCloud data, the App Store, Apple services, and more." @ 20,168 400x90
+[3] Button "General" @ 20,293 400x52
+[4] Button "Accessibility" @ 20,345 400x52
+[5] Button "Action Button" @ 20,397 400x52
+[6] Button "Appearance" @ 20,449 400x52
+[7] Button "Camera" @ 20,501 400x52
+[8] Button "Home Screen & App Library" @ 20,553 400x52
+[9] Button "Search" @ 20,605 400x52
+[10] Button "Siri" @ 20,657 400x52
+[11] Button "StandBy" @ 20,709 400x52
+[12] Button "Screen Time" @ 20,796 400x52
+[13] Button "Passcode" (under the toolbar: scroll) @ 20,883 400x52 refused: the toolbar
+[14] SearchField "Search" @ 28,890 384x28
+[15] Button "Dictate" @ 380,893 17x22
+[16] Button "Privacy & Security" (under the toolbar: scroll) @ 20,935 400x21 refused: the toolbar
+… more below; scroll down
+
+== settings-language-region
+App: Settings (com.apple.Preferences)
+[1] Button "General" (back) @ 20,62 44x44
+[2] StaticText "Language & Region" @ 143,74 154x21
+[3] Other "Preferred Languages" @ 20,116 400x55
+[4] Cell "English" value="iPhone Language" @ 20,171 400x62
+[5] Button "Reorder English" @ 373,171 27x62
+[6] Button "Add Language…" @ 40,250 124x20
+[7] Other "Apps and websites will use the first language in this list that they support." @ 20,286 400x46
+[8] Button "Region, United States" @ 40,366 342x20
+[9] Button "Calendar, Gregorian" @ 40,419 342x20
+[10] Button "Temperature, °F" @ 40,472 342x20
+[11] Button "Measurement System, US" @ 40,525 342x20
+[12] Button "First Day of Week, Sunday" @ 40,578 342x20
+[13] Button "Date Format, 8/19/26" @ 40,631 342x20
+[14] Button "Number Format, 1,234,567.89" @ 40,684 342x20
+[15] StaticText "Region Format Example" @ 130,756 180x20
+[16] StaticText "9:41 AM" @ 190,786 60x20
+[17] StaticText "Wednesday, August 19, 2026" @ 109,808 221x20
+[18] StaticText "$12,345.67 4,567.89" @ 136,831 169x20
+
+== settings-optimizing-row
+App: Settings (com.apple.Preferences)
+[1] StaticText "Settings" @ 20,120 133x41
+[2] Button "Apple Account, Sign in to access your iCloud data, the App Store, Apple services, and more." @ 20,168 400x90
+[3] Button "Optimizing Search and Siri" @ 20,293 400x52
+[4] Button "General" @ 20,380 400x52
+[5] Button "Accessibility" @ 20,432 400x52
+[6] Button "Action Button" @ 20,484 400x52
+[7] Button "Appearance" @ 20,536 400x52
+[8] Button "Camera" @ 20,588 400x52
+[9] Button "Home Screen & App Library" @ 20,640 400x52
+[10] Button "Search" @ 20,692 400x52
+[11] Button "Siri" @ 20,744 400x52
+[12] Button "StandBy" @ 20,796 400x52
+[13] Button "Screen Time" (under the toolbar: scroll) @ 20,883 400x52 refused: the toolbar
+[14] SearchField "Search" @ 28,890 384x28
+[15] Button "Dictate" @ 380,893 17x22
+… more below; scroll down
+

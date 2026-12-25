@@ -1,0 +1,90 @@
+{
+  "id": "notes",
+  "bundle_id": "com.apple.mobilenotes",
+  "name": "Notes",
+  "look": "ios26",
+  "start": "list",
+  "url_prefixes": ["mobilenotes:"],
+  "state": {
+    "notes": [
+      { "title": "Meeting notes 9 March", "date": "Yesterday", "body": "Meeting notes 9 March\nBudget freeze until May. Ask Nadia about the Bremen trip." },
+      { "title": "Lisbon ideas", "date": "Sunday", "body": "Lisbon ideas\nTram 28 early, Pastéis in Belém, LX Factory on Sunday, day trip to Sintra" },
+      { "title": "House things", "date": "Saturday", "body": "House things\nPaint living room: Farrow 274\nAir filter 16x25x1, change every 3 months\nBoiler model VU 246/5-5\nFuse box is behind the coats" },
+      { "title": "Packing list", "date": "Friday", "body": "Packing list\npassport\nchargers\nswimwear\nrain jacket" },
+      { "title": "Books to read", "date": "3/2/26", "body": "Books to read\nThe Salt Path\nBread Science\nPiranesi" },
+      { "title": "Gift for Nina", "date": "3/1/26", "body": "Gift for Nina\nchalk bag, blue or green" },
+      { "title": "Sourdough log", "date": "2/27/26", "body": "Sourdough log\n72% hydration was better" },
+      { "title": "Car", "date": "2/20/26", "body": "Car\nTyres 205/55 R16, 2.4 bar" },
+      { "title": "Apartment search", "date": "2/11/26", "body": "Apartment search\n3 rooms, balcony, near the river" }
+    ],
+    "trash": [{ "title": "Wi-Fi at the cabin", "date": "2/18/26", "body": "Wi-Fi at the cabin\nguest network, no password" }, { "title": "Old shopping list", "date": "2/15/26", "body": "Old shopping list\nbatteries\ncandles" }],
+    "open": 0, "query": "", "deleted": []
+  },
+  "screens": {
+    "folders": { "title": "Folders", "elements": [{ "kind": "list", "children": [{ "kind": "header", "label": "iCloud" }, { "kind": "row", "icon": "folder", "label": "All iCloud", "detail": "{notes.len}", "on_tap": [{ "do": "goto", "screen": "list" }] }, { "kind": "row", "icon": "folder", "label": "Notes", "detail": "{notes.len}", "on_tap": [{ "do": "goto", "screen": "list" }] }, { "kind": "row", "icon": "trash", "label": "Recently Deleted", "detail": "{trash.len}", "on_tap": [{ "do": "goto", "screen": "trash" }] }] }] },
+    "trash": { "title": "Recently Deleted", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Notes are available here for 30 days. After that time, notes will be permanently deleted." },
+      { "kind": "cell", "h": 64, "for_each": "trash", "item": "n", "empty": "No Notes", "label": "{n.title}", "subtitle": "{n.date}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "alert", "id": "recover" }] }
+    ] }] },
+    "list": {
+      "title": "Notes",
+      "nav_buttons": [{ "role": "button", "label": "Folders", "icon": "chevron.backward", "frame": [20, 0, 44, 44], "on_tap": [{ "do": "goto", "screen": "folders", "reset": true }] }, { "role": "button", "label": "More", "icon": "ellipsis", "on_tap": [{ "do": "alert", "id": "list_more" }] }],
+      "toolbar": [
+        { "id": "search", "role": "search_field", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search", "frame": [5, 5, 316, 38] },
+        { "role": "button", "label": "New Note", "icon": "square.and.pencil", "frame": [336, 0, 48, 48], "on_tap": [{ "do": "set", "var": "open", "value": "{len(notes)}" }, { "do": "append", "to": "notes", "value": { "title": "New Note", "date": "Now", "body": "" } }, { "do": "goto", "screen": "note" }] }
+      ],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "header", "label": "Previous 30 Days" },
+        { "kind": "cell", "h": 64, "for_each": "notes", "item": "n", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(n.body, query)", "label": "{lines(n.body).first || n.title}", "subtitle": "{n.date}, Handwritten and typed notes{n.pinned ? ', Pinned' : ''}",
+          "reveal": "shown_{index}",
+          "actions": [
+            { "role": "button", "label": "Move", "icon": "folder", "on_tap": [{ "do": "set", "var": "shown_{index}", "value": false }, { "do": "goto", "screen": "folders" }] },
+            { "role": "button", "label": "Delete", "icon": "trash", "on_tap": [{ "do": "set", "var": "shown_{index}", "value": false }, { "do": "append", "to": "deleted", "value": "{n.title}" }, { "do": "append", "to": "trash", "value": "{n}" }, { "do": "remove", "from": "notes", "index": "{index}" }] }
+          ],
+          "on_full_swipe": [{ "do": "append", "to": "deleted", "value": "{n.title}" }, { "do": "append", "to": "trash", "value": "{n}" }, { "do": "remove", "from": "notes", "index": "{index}" }],
+          "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "note" }],
+          "on_hold": [{ "do": "alert", "id": "note_menu" }] }
+      ] }]
+    },
+    "share": {
+      "elements": [{ "kind": "remote", "id": "ShareSheet.RemoteContainerView", "frame": [9, 503, 422, 381], "children": [
+        { "role": "other", "label": "{notes[open].title}", "frame": [106, 40, 288, 20] },
+        { "kind": "cell", "id": "shareCell", "label": "Messages", "frame": [24, 107, 82, 128] }, { "kind": "cell", "id": "shareCell", "label": "Mail", "frame": [122, 107, 82, 128] }, { "kind": "cell", "id": "shareCell", "label": "Reminders", "frame": [220, 107, 82, 128] },
+        { "kind": "cell", "id": "actionGroupCell", "label": "Copy", "frame": [24, 237, 82, 144] }, { "kind": "cell", "id": "actionGroupCell", "label": "Print", "frame": [122, 237, 82, 144] }
+      ] }]
+    },
+    "note": {
+      "title": "{lines(notes[open].body).first || notes[open].title}",
+      "inline_title": true,
+      "nav_buttons": [{ "role": "button", "label": "Share", "icon": "square.and.arrow.up", "on_tap": [{ "do": "goto", "screen": "share" }] }, { "role": "button", "label": "More", "icon": "ellipsis", "on_tap": [{ "do": "alert", "id": "more" }] }],
+      "toolbar": [
+        { "role": "button", "label": "Checklist", "icon": "checklist", "frame": [0, 0, 60, 48], "opaque": true }, { "role": "button", "label": "Attachments", "icon": "paperclip", "frame": [80, 0, 60, 48], "on_tap": [{ "do": "alert", "id": "attach" }] },
+        { "role": "button", "label": "Markup", "icon": "pencil.tip", "frame": [160, 0, 60, 48], "opaque": true }
+      ],
+      "elements": [
+        { "role": "static_text", "label": "Edited {notes[open].date}", "frame": [140, 4, 180, 18] },
+        { "id": "note-body", "role": "text_view", "label": "Note", "bind": "notes.{open}.body", "frame": [16, 30, 408, 420] }
+      ]
+    }
+  },
+  "finds": [
+    { "for_each": "notes", "item": "n", "when": "finds(n.body, query)", "label": "{n.title}", "subtitle": "{where(lines(n.body), l, finds(l, query)).first}", "then": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "note" }] }
+  ],
+  "alerts": {
+    "list_more": { "title": "", "menu": true, "buttons": [{ "label": "View as Gallery", "icon": "square.grid.2x2" }, { "label": "Select Notes", "icon": "checkmark.circle" }, { "label": "View Attachments", "icon": "paperclip" }] },
+    "note_menu": { "title": "{n.title}", "menu": true, "buttons": [
+      { "label": "{n.pinned ? 'Unpin Note' : 'Pin Note'}", "icon": "pin", "then": [{ "do": "toggle", "var": "notes.{index}.pinned" }] },
+      { "label": "Lock Note", "icon": "lock" },
+      { "label": "Share Note", "icon": "square.and.arrow.up", "then": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "share" }] },
+      { "label": "Move", "icon": "folder", "then": [{ "do": "goto", "screen": "folders" }] },
+      { "label": "Delete", "icon": "trash", "then": [{ "do": "append", "to": "deleted", "value": "{n.title}" }, { "do": "append", "to": "trash", "value": "{n}" }, { "do": "remove", "from": "notes", "index": "{index}" }] }
+    ] },
+    "attach": { "title": "", "menu": true, "buttons": [{ "label": "Attach File", "icon": "doc" }, { "label": "Choose Photo or Video", "icon": "photo" }, { "label": "Scan Documents", "icon": "doc.viewfinder" }, { "label": "Record Audio", "icon": "waveform" }] },
+    "more": { "title": "", "menu": true, "buttons": [
+      { "label": "{notes[open].pinned ? 'Unpin' : 'Pin'}", "icon": "pin", "then": [{ "do": "toggle", "var": "notes.{open}.pinned" }] }, { "label": "Lock", "icon": "lock" }, { "label": "Find in Note", "icon": "magnifyingglass" },
+      { "label": "Move Note", "icon": "folder", "then": [{ "do": "goto", "screen": "folders" }] },
+      { "label": "Delete", "icon": "trash", "then": [{ "do": "append", "to": "deleted", "value": "{notes[open].title}" }, { "do": "append", "to": "trash", "value": "{notes[open]}" }, { "do": "back" }, { "do": "remove", "from": "notes", "index": "{open}" }] }
+    ] },
+    "recover": { "title": "Recently Deleted Note", "message": "To edit this note, you'll need to recover it.", "buttons": [{ "label": "Cancel" }, { "label": "Recover", "then": [{ "do": "append", "to": "notes", "value": "{trash[open]}" }, { "do": "remove", "from": "trash", "index": "{open}" }] }] }
+  }
+}

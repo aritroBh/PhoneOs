@@ -1,0 +1,133 @@
+name: ios-build
+
+# Builds the app and Jarvis's own runner for a real iPhone (arm64, unsigned) and keeps both as
+# .ipa files. Two purposes: the quickest answer to "does the Mac-only code compile" (no
+# simulator, no tests), and something to install: sign the .ipa files with your own Apple ID
+# (docs/INSTALL.md). This is the quick one, with Xcode 26 on an Intel Mac: those start within a
+# minute. The packages built with Xcode 27 come from ios27.yml (artifact jarvis-iphone).
+on:
+  push:
+    paths:
+      - "core/**"
+      - "Shell/**"
+      - ".github/workflows/ios-build.yml"
+  workflow_dispatch:
+
+# A build in flight is finished: with several people pushing, cancelling it for each newer push
+# would leave nobody with an answer. The newest push waits, older waiting ones are dropped.
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  device-build:
+    name: device-build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Xcode 26
+            image: macos-26-intel
+            xcode: ""
+            cache: ios-intel
+            options: --with-ui-tests
+            artifact: jarvis-iphone-xcode26
+    if: github.event.repository.private == false || contains(github.event.head_commit.message, '[ios-qa]') || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode 26+
+        env:
+          WANTED: ${{ matrix.xcode }}
+        run: |
+          if [ -n "$WANTED" ] && [ -d "$WANTED" ]; then
+            echo "DEVELOPER_DIR=$WANTED/Contents/Developer" >> "$GITHUB_ENV"
+            DEVELOPER_DIR="$WANTED/Contents/Developer" xcodebuild -version
+            exit 0
+          fi
+          xcodebuild -version
+          major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
+          if [ "${major:-0}" -lt 26 ]; then
+            newest="$(printf '%s\n' /Applications/Xcode_*.app | sed -n 's|.*/Xcode_\([0-9][0-9.]*\)\.app$|\1 &|p' | sort -V | tail -n 1 | cut -d' ' -f2-)"
+            [ -n "$newest" ] || { echo "::error::no Xcode 26+ found under /Applications"; exit 1; }
+            echo "DEVELOPER_DIR=$newest/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+
+      - name: Rust targets
+        working-directory: core
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: ${{ matrix.cache }}
+          save-if: ${{ matrix.cache == 'ios-intel' }}
+          cache-on-failure: true
+
+      - name: Bootstrap (Rust core, bindings, xcframework)
+        timeout-minutes: 40
+        env:
+          JARVIS_DEVICE_ONLY: "1"
+        run: Shell/scripts/bootstrap.sh
+
+      - name: Install xcodegen
+        run: Shell/scripts/install-xcodegen.sh
+
+      - name: Build for iPhone (unsigned)
+        timeout-minutes: 45
+        run: Shell/scripts/device-build.sh --skip-bootstrap ${{ matrix.options }}
+
+      # The same tests as on Linux, here for the Mac's own bash 3.2 and Python. They start
+      # thousands of small programs, which this Mac does slowly: 6 to 10 minutes.
+      - name: Installation and build scripts on this Mac
+        if: always()
+        timeout-minutes: 25
+        run: |
+          /usr/bin/python3 Shell/scripts/tests/test_install_on_iphone.py
+          /usr/bin/python3 Shell/scripts/tests/test_breakit_install.py
+          /usr/bin/python3 Shell/scripts/tests/test_build_scripts.py
+
+      # What Xcode on this machine says about installing and starting apps on an iPhone:
+      # Shell/scripts/install-on-iphone.sh relies on it. Printed, never a reason to fail.
+      - name: Facts for the installation
+        if: always()
+        timeout-minutes: 5
+        continue-on-error: true
+        run: Shell/scripts/device-facts.sh
+
+      # In the log itself: whoever fixes a compile error reads job logs, not artifacts.
+      - name: Compiler errors
+        if: failure()
+        run: |
+          for f in Shell/build/device/*.log; do
+            [ -f "$f" ] || continue
+            echo "::group::errors in $f"
+            grep -E "error:|\*\* (BUILD|TEST BUILD) FAILED" "$f" | sort -u | head -n 120 || true
+            echo "::endgroup::"
+          done
+          exit 0
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          # The first name is what docs/INSTALL.md tells the owner to take: only packages in order.
+          name: ${{ job.status == 'success' && matrix.artifact || 'iphone-build-failed' }}-${{ github.run_number }}
+          path: |
+            Shell/build/device/*.ipa
+            Shell/build/device/*.log
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,178 @@
+name: mutants
+
+# Would a test notice a broken line? cargo-mutants changes one line of the core at a time and
+# runs the tests. A change that no test notices ("missed") is a line nobody checks. How to
+# read and judge the result: docs/TEST-STRENGTH.md.
+#
+# Started by hand only (Actions > mutants > Run workflow), on free Linux machines and at most
+# 8 at a time, so the checks of the pushes keep theirs.
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Crate whose lines are changed
+        type: choice
+        default: jarvis-safety
+        options:
+          - jarvis-safety
+          - jarvis-agent
+          - jarvis-remote
+          - jarvis-runner
+          - jarvis-voice
+          - jarvis-wake
+          - jarvis-memory
+          - jarvis-observe
+          - jarvis-skills
+          - jarvis-backup
+          - jarvis-viewer
+          - jarvis-proto
+          - jarvis-ffi
+          - jarvis-sim
+      files:
+        description: Only these files, names or globs with spaces between (empty = the whole crate)
+        type: string
+        default: ""
+      tests:
+        description: Crates whose tests run, with spaces between (empty = the crate itself)
+        type: string
+        default: ""
+      shards:
+        description: Parts (each at most 5 h 30; 8 run at a time)
+        type: string
+        default: "8"
+
+concurrency:
+  group: mutants-${{ inputs.package }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MUTANTS_VERSION: "27.1.0"
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      shards: ${{ steps.list.outputs.shards }}
+      args: ${{ steps.list.outputs.args }}
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show
+      - uses: actions/cache@v4
+        id: tool
+        with:
+          path: ~/.cargo/bin/cargo-mutants
+          key: cargo-mutants-${{ runner.os }}-${{ env.MUTANTS_VERSION }}
+      - name: Install cargo-mutants
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install cargo-mutants --locked --version "$MUTANTS_VERSION"
+      - name: List the mutants
+        id: list
+        env:
+          PACKAGE: ${{ inputs.package }}
+          FILES: ${{ inputs.files }}
+          TESTS: ${{ inputs.tests }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          set -f # the globs are for cargo-mutants, not for the shell
+          args=(--package "$PACKAGE")
+          for f in $FILES; do args+=(--file "$f"); done
+          cargo mutants --list "${args[@]}" > list.txt
+          count=$(wc -l < list.txt)
+          echo "$count mutants" | tee -a "$GITHUB_STEP_SUMMARY"
+          cut -d: -f1 list.txt | sort | uniq -c
+          test "$count" -gt 0
+          for t in $TESTS; do args+=(--test-package "$t"); done
+          case "$SHARDS" in ""|*[!0-9]*|0) echo "shards must be a number above 0"; exit 1;; esac
+          {
+            echo "args=${args[*]}"
+            echo "shards=[$(seq -s, 0 $((SHARDS - 1)))]"
+          } >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: ${{ fromJSON(needs.list.outputs.shards) }}
+    defaults:
+      run:
+        working-directory: core
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      # The property tests at a tenth of their size: a broken line shows in the first cases,
+      # and every mutant pays for the rest.
+      ACT_FORMS: "200"
+      QUESTION_FORMS: "300"
+      PRESUMED_FORMS: "50"
+      LARGE_PAGES: "1"
+      SEARCH_CASES: "300"
+      FLOW_CASES: "40"
+      FILL_SESSIONS: "30"
+      STALE_SESSIONS: "30"
+      STATE_SESSIONS: "30"
+      SUBMIT_SEQUENCES: "2000"
+      TAP_SCREENS: "5000"
+      TAP_DIFF_SCREENS: "200"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cargo/bin/cargo-mutants
+          key: cargo-mutants-${{ runner.os }}-${{ env.MUTANTS_VERSION }}
+          fail-on-cache-miss: true
+      # The checkout is thrown away afterwards, so the lines are changed in place: one build
+      # directory, and only what a change touches is built again. The skipped tests take
+      # seconds each and hold time bounds or "never panics" over random text; they decide
+      # nothing a smaller test does not.
+      - name: Test the mutants of part ${{ matrix.shard }}
+        env:
+          ARGS: ${{ needs.list.outputs.args }}
+          PART: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          set -f
+          # A mutant that loops and allocates must fail alone, not take the machine with it.
+          ulimit -v $((8 * 1024 * 1024))
+          # Exit codes: 2 = mutants were missed, 3 = some ran into the time limit. Both are
+          # results, not failures of this job; anything else is one.
+          code=0
+          # shellcheck disable=SC2086 # ARGS is a list of words made by the job above.
+          cargo mutants $ARGS --in-place --shard "$PART" --sharding round-robin \
+            --output mutants-part --minimum-test-timeout 60 -- -- \
+            --skip sound_random_unicode --skip sound_arbitrary_unicode \
+            --skip every_code_point --skip cost_several_times --skip costs_what_an_ordinary \
+            --skip time_bounded_by --skip tap_points_match_the_reference \
+            --skip render_matches_the_reference --skip changes_match_the_reference \
+            --skip mixed_up_sound_and_settings_never_panic --skip sound_that_is_no_sound \
+            --skip the_same_sound_gives_the_same_detections \
+            || code=$?
+          case "$code" in 0|2|3) ;; *) exit "$code";; esac
+      - name: Summary
+        if: always()
+        run: |
+          cd mutants-part/mutants.out
+          {
+            for k in caught missed timeout unviable; do echo "- $k: $(wc -l < "$k.txt")"; done
+            echo; echo '```'; cat missed.txt timeout.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-${{ inputs.package }}-${{ matrix.shard }}
+          path: |
+            core/mutants-part/mutants.out/*.txt
+            core/mutants-part/mutants.out/outcomes.json
+          if-no-files-found: warn

@@ -1,0 +1,28 @@
+// The one place that says under which id Jarvis is installed, and who signs it.
+//
+// A bundle id belongs to the first Apple account that registers it, so your own installation
+// needs its own. Do not change this file for that: put your two lines into Local.xcconfig next
+// to it. Git ignores that file, and scripts/install-on-iphone.sh writes it for you.
+//
+//   JARVIS_BUNDLE_ID = com.example.jarvis
+//   DEVELOPMENT_TEAM = ABCDE12345
+//
+// Every target makes its id from JARVIS_BUNDLE_ID (project.yml):
+//   the app           $(JARVIS_BUNDLE_ID)
+//   its extensions    $(JARVIS_BUNDLE_ID).activity
+//   the UI tests      $(JARVIS_BUNDLE_ID).uitests
+//   the runner        $(JARVIS_BUNDLE_ID).runner
+// The app and the runner find each other from it too (Sources/JarvisKit/Support/JarvisBundleIds.swift).
+
+JARVIS_BUNDLE_ID = dev.jarvis.app
+DEVELOPMENT_TEAM =
+
+// What the app asks Apple for when Xcode signs it. scripts/install-on-iphone.sh takes out what an
+// Apple ID is refused.
+JARVIS_ENTITLEMENTS = App/Jarvis/Jarvis.entitlements
+
+// The commit the app is built from (Control > About): scripts/bootstrap.sh writes it.
+JARVIS_COMMIT =
+
+#include? "Build.xcconfig"
+#include? "Local.xcconfig"

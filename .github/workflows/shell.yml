@@ -1,0 +1,129 @@
+name: shell
+
+# Builds and tests the Swift package (JarvisKit) on Linux against the Rust core. The core's
+# own workflow does not compile Swift beyond a smoke test, so a core change that the Swift
+# side has not followed shows up here in minutes instead of on a macOS simulator run.
+on:
+  push:
+    branches: [main]
+    paths: ["core/**", "Shell/**", ".github/workflows/shell.yml"]
+  pull_request:
+    paths: ["core/**", "Shell/**", ".github/workflows/shell.yml"]
+
+# A run in flight is finished; of the waiting ones only the newest stays. The account runs 20 jobs
+# at a time in all: one run per commit, with many people pushing, took every place, and the Macs
+# waited behind outdated Linux runs. A commit's answer is the first finished run at or after it.
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The scripts that build, check and install the iPhone packages, against fake Mac tools.
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: |
+          shellcheck Shell/scripts/install-on-iphone.sh Shell/scripts/device-build.sh Shell/scripts/device-facts.sh Shell/scripts/runner-alone-sim.sh Shell/scripts/phone-test-report.sh
+          git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
+      # Installing, making and checking the packages, building the core, the phone test's report.
+      # Every file of the folder, side by side; an attack that still succeeds is an expected
+      # failure in its file.
+      - name: Script tests
+        run: |
+          printf '%s\n' Shell/scripts/tests/test_*.py | xargs -P 4 -I{} bash -c '
+            log="$(mktemp)"
+            if python3 {} > "$log" 2>&1; then echo "ok      {}: $(grep -E "^(Ran|OK)" "$log" | paste -sd" ")"
+            else echo "FAILED  {}"; cat "$log"; exit 1; fi'
+
+  jarviskit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchains
+        id: tools
+        run: |
+          (cd core && rustup show)
+          if ! command -v swift >/dev/null 2>&1; then
+            echo "::warning::swift not found on this runner; JarvisKit was not built or tested"
+            echo "have_swift=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          swift --version
+          major="$(swift --version 2>&1 | sed -n 's/.*Swift version \([0-9]*\)\..*/\1/p' | head -n 1)"
+          if [ "${major:-0}" -lt 6 ]; then
+            echo "::warning::Swift ${major:-?} on this runner is older than 6; JarvisKit was not built or tested"
+            echo "have_swift=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "have_swift=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache@v4
+        if: steps.tools.outputs.have_swift == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: shell-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
+          restore-keys: shell-${{ runner.os }}-
+      - name: Bindings and host library
+        if: steps.tools.outputs.have_swift == 'true'
+        working-directory: Shell
+        run: scripts/bootstrap.sh
+      - name: Build and test
+        if: steps.tools.outputs.have_swift == 'true'
+        working-directory: Shell
+        # The script also refuses source patterns that only break on the Mac toolchain, and
+        # on a failure reruns each suite alone. Every suite has its own time limit; the
+        # timeout is the backstop for the whole run.
+        run: timeout 900 scripts/host-test.sh
+
+  # The compilers of the two Xcodes (26.6: Swift 6.3.3; 27: Swift 6.4), which are not the one
+  # the tests above run with. 6.3.3 crashed on code that this one took (PhoneTest.deepScreen),
+  # and every Mac build failed for it, an hour later. Optimised too: the package for the
+  # iPhone is, and that runs other parts of the compiler. The app's own code needs a Mac.
+  xcode-compilers:
+    name: compiles with Swift ${{ matrix.swift }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        swift: ["6.3.3", "6.4.3"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift ${{ matrix.swift }}
+        run: |
+          name="swift-${{ matrix.swift }}-RELEASE"
+          mkdir -p "$RUNNER_TEMP/swift"
+          curl -fsSL --retry 5 --retry-all-errors "https://download.swift.org/swift-${{ matrix.swift }}-release/ubuntu2404/$name/$name-ubuntu24.04.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/swift" --strip-components=1
+          "$RUNNER_TEMP/swift/usr/bin/swift" --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: shell-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
+          restore-keys: shell-${{ runner.os }}-
+      - name: Bindings and host library
+        run: Shell/scripts/bootstrap.sh
+      - name: JarvisKit, as Xcode builds it for the simulator and for the iPhone
+        run: |
+          swift="$RUNNER_TEMP/swift/usr/bin/swift"
+          "$swift" build --package-path Shell --scratch-path "$RUNNER_TEMP/debug" --target JarvisKit --jobs 2 > "$RUNNER_TEMP/debug.log" 2>&1 & debug=$!
+          "$swift" build --package-path Shell --scratch-path "$RUNNER_TEMP/release" --target JarvisKit --jobs 2 -c release > "$RUNNER_TEMP/release.log" 2>&1 & release=$!
+          rc=0
+          wait "$debug" || rc=1
+          wait "$release" || rc=1
+          for kind in debug release; do
+            echo "== $kind"; grep -E "error:|Stack dump|While running pass|^ for '" "$RUNNER_TEMP/$kind.log" | head -n 40 || true
+            tail -n 3 "$RUNNER_TEMP/$kind.log"
+          done
+          exit "$rc"

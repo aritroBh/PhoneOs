@@ -1,0 +1,183 @@
+name: sim
+
+# One simulator run (Shell/scripts/sim-qa.sh does the real work, so the same command runs on a
+# developer Mac). Called by ios.yml, gallery.yml and probes.yml; never started on its own. iOS 27
+# has its own job (ios27.yml), which builds once for everything.
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Runner label
+        type: string
+        required: true
+      xcode:
+        description: Path of the Xcode to use when it is installed; empty for the image's own
+        type: string
+        default: ""
+      shard:
+        description: Name of this part; "app" also runs the Swift package tests on the Mac host
+        type: string
+        required: true
+      tests:
+        description: --only-testing / --skip-testing arguments for sim-qa.sh
+        type: string
+        default: ""
+      cache:
+        description: Key of the shared Rust cache
+        type: string
+        default: ios
+      artifact:
+        description: First part of the artifact's name
+        type: string
+        default: ios-qa
+
+permissions:
+  contents: read
+
+jobs:
+  simulator-qa:
+    name: simulator-qa (${{ inputs.shard }}, ${{ inputs.image }})
+    # Images and their Xcode versions: https://github.com/actions/runner-images#available-images
+    runs-on: ${{ inputs.image }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v6
+
+      # Cheap diagnostics first: they show at a glance which image/Xcode/runtimes we got.
+      - name: Environment
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcode-select -p
+          printf '%s\n' /Applications/Xcode*.app
+          xcrun simctl list runtimes
+          xcrun simctl list devices available
+          rustc --version || true
+          cargo --version || true
+          rustup --version || true
+          swift --version || true
+          command -v xcodegen xcbeautify shellcheck python3 || true
+
+      # Package.swift declares iOS 26, so Xcode 26+ is required. The caller may name one; else
+      # the image default is used when it is new enough, otherwise the newest installed 26+.
+      - name: Select Xcode 26+
+        env:
+          WANTED: ${{ inputs.xcode }}
+        run: |
+          if [ -n "$WANTED" ] && [ -d "$WANTED" ]; then
+            echo "DEVELOPER_DIR=$WANTED/Contents/Developer" >> "$GITHUB_ENV"
+            DEVELOPER_DIR="$WANTED/Contents/Developer" xcodebuild -version
+            exit 0
+          fi
+          major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
+          if [ "${major:-0}" -lt 26 ]; then
+            newest="$(printf '%s\n' /Applications/Xcode_*.app | sed -n 's|.*/Xcode_\([0-9][0-9.]*\)\.app$|\1 &|p' | sort -V | tail -n 1 | cut -d' ' -f2-)"
+            echo "default Xcode is $major; selecting $newest"
+            [ -n "$newest" ] || { echo "::error::no Xcode 26+ found under /Applications"; exit 1; }
+            echo "DEVELOPER_DIR=$newest/Contents/Developer" >> "$GITHUB_ENV"
+            DEVELOPER_DIR="$newest/Contents/Developer" xcodebuild -version
+          else
+            echo "keeping the image default Xcode $major"
+          fi
+
+      - name: Rust targets
+        working-directory: core
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+          # An Intel Mac's simulator and host run the other processor's code.
+          if [ "$(uname -m)" = x86_64 ]; then rustup target add x86_64-apple-ios x86_64-apple-darwin; fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: ${{ inputs.cache }}
+          save-if: ${{ inputs.shard == 'app' }}
+          cache-on-failure: true
+
+      # About 4 minutes on Apple silicon; 19 on an Intel Mac that had nothing in its cache. The small
+      # iPhone's pictures need the core for the simulator only, not for an iPhone and the Mac.
+      - name: Bootstrap (Rust core, bindings, xcframework)
+        id: bootstrap
+        timeout-minutes: 45
+        env:
+          JARVIS_SIMULATOR_ONLY: ${{ inputs.shard == 'small' && '1' || '0' }}
+        run: Shell/scripts/bootstrap.sh
+
+      - name: Swift package tests (Mac host)
+        if: inputs.shard == 'app'
+        timeout-minutes: 10
+        working-directory: Shell
+        # On a failure or a crash of the test process the script reruns each suite on its own
+        # and prints the newest crash report, so the log names the suite and the frames.
+        run: scripts/host-test.sh
+
+      # A failed host test makes the job red but does not cost the UI tests: Macs are scarce, and
+      # the two say different things.
+      - name: Install xcodegen
+        id: xcodegen
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
+        run: Shell/scripts/install-xcodegen.sh
+
+      # Generates the project, builds for testing, runs the UI tests on a runtime-picked
+      # simulator, exports attachments/summary to Shell/build/qa and writes the job summary.
+      - name: Simulator QA (xcodegen, build-for-testing, test)
+        if: ${{ !cancelled() && steps.xcodegen.outcome == 'success' }}
+        timeout-minutes: 90
+        run: Shell/scripts/sim-qa.sh --skip-bootstrap ${{ inputs.tests }}
+
+      # The runner started as an app on its own, the way its icon does it on an iPhone. New and
+      # never run before: until it has passed once, it reports and does not fail the job.
+      - name: Runner started alone (no Xcode around it)
+        if: always() && inputs.shard == 'app'
+        timeout-minutes: 12
+        continue-on-error: true
+        run: |
+          mkdir -p Shell/build/qa
+          Shell/scripts/runner-alone-sim.sh 2>&1 | tee Shell/build/qa/runner-alone.txt
+
+      # Failures in the log itself: the planner reads job logs, not artifacts.
+      - name: Failure details
+        if: failure()
+        run: |
+          qa=Shell/build/qa
+          [ -f "$qa/summary.md" ] && cat "$qa/summary.md"
+          for f in "$qa/xcodebuild-build.log" "$qa/xcodebuild-test.log"; do
+            [ -f "$f" ] || continue
+            echo "::group::errors in $f"
+            grep -E "error:|failed|Failing tests|Test Case .* failed|\*\* (BUILD|TEST) FAILED" "$f" | head -n 80 || true
+            echo "::endgroup::"
+            echo "::group::tail of $f"
+            tail -n 80 "$f"
+            echo "::endgroup::"
+          done
+          exit 0
+
+      - name: Zip result bundles
+        if: always()
+        run: |
+          qa=Shell/build/qa
+          for b in "$qa"/*.xcresult; do
+            [ -d "$b" ] || continue
+            ditto -c -k --sequesterRsrc --keepParent "$b" "$b.zip"
+          done
+          exit 0
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ${{ inputs.artifact }}-${{ github.run_number }}-${{ inputs.shard }}
+          path: |
+            Shell/build/qa/**
+            !Shell/build/qa/*.xcresult
+            !Shell/build/qa/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 14

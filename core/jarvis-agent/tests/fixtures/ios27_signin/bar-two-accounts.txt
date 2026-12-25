@@ -1,0 +1,169 @@
+Q: Two passwords are saved for this host: what is above the keyboard?
+capture 08 (bar-two): the raw tree of com.apple.mobilesafari by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 8: com.apple.mobilesafari
+screen 440x956 pt, keyboard visible
+nodes 158, XCUITest snapshot 330 ms
+types without a core role: Other×94
+note: probe round 3 c03-safari-two, capture 08: bar-two
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) id=SafariWindow?View=Narrow&BarsKeptMinimized=false&UUID=F4C7E8F1-1DC6-41D7-8AC1-B8990F52BECB&UsingLoweredBar=true&IsSecure=false&IsTabBarAvailable=true {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+              Other(Other) {{0, 0}, {440, 62}}
+              ScrollView {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 102}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) id=TabDocument?IsLoadedUsingDesktopUserAgent=false&InReaderMode=false&UUID=CCE74C81-851A-4B03-8EB1-6E76BA75BA22&IsPrivate=false&IsPageLoaded=true&WebViewProcessID=38902 {{0, 0}, {440, 956}}
+                  WebView id=WebView {{0, 0}, {440, 956}}
+                    WebView {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                        Other(Other) {{0, 469}, {440, 80}}
+                      WebView {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 62}, {440, 956}}
+                              Other(Other) "Acme sign in" {{0, 62}, {440, 796}}
+                                Other(Other) "Acme sign in" value="1" {{16, 86}, {408, 45}}
+                                  StaticText "Acme sign in" value="Acme sign in" {{16, 86}, {213, 45}}
+                                Other(Other) "form" {{16, 154}, {408, 159}}
+                                  Other(Other) {{16, 154}, {408, 42}}
+                                    TextField "User name" placeholder="User name" {{16, 158}, {347, 34}} [focused]
+                                  Other(Other) {{16, 213}, {408, 42}}
+                                    SecureTextField "Password" placeholder="Password" {{16, 217}, {347, 34}} [secure]
+                                  Other(Other) {{16, 272}, {408, 41}}
+                                    Button "Sign in" {{16, 276}, {92, 33}}
+                                Other(Other) {{16, 330}, {408, 24}}
+                                  StaticText "filled: 0 and 0 characters" value="filled: 0 and 0 characters" {{16, 330}, {199, 24}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 447}}
+                        Other(Other) {{434, 65}, {3, 300.3}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 476}, {316, 30}}
+                        Other(Other) {{65, 503}, {310, 3}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 447}}
+                        Other(Other) {{434, 65}, {3, 300.3}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 476}, {316, 30}}
+                        Other(Other) {{65, 503}, {310, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+          Other(Other) id=CapsuleViewController {{0, 0}, {440, 956}}
+            Other(Other) {{0, 509}, {440, 447}}
+              Other(Other) {{0, 509}, {440, 447}}
+                Other(Other) {{0, 509}, {440, 447}}
+                  Other(Other) {{0, 509}, {440, 447}}
+                    Other(Other) {{0, 509}, {440, 447}}
+                      Other(Other) {{0, 509}, {440, 447}}
+                        Other(Other) {{0, 509}, {440, 98}}
+                    Other(Other) {{0, 509}, {440, 447}}
+                      Other(Other) {{0, 509}, {440, 98}}
+              Other(Other) {{175.7, 509}, {89, 32}}
+                Other(Other) {{175.7, 509}, {89, 32}}
+                  Other(Other) {{175.7, 509}, {89, 32}}
+                    Other(Other) id=CapsuleNavigationBar?isSelected=true&isDistractionControlOverlayUp=false {{175.7, 509}, {89, 32}} [selected]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 509}, {440, 447}}
+        Other(Other) {{0, 509}, {440, 100}}
+          Other(Other) {{0, 541}, {440, 68}}
+            Other(Other) {{0, 541}, {440, 68}}
+              Toolbar "Toolbar" id=Toolbar {{0, 551}, {440, 48}}
+                Other(Other) {{0, 551}, {440, 48}}
+                  Other(Other) {{20, 551}, {400, 48}}
+                    Other(Other) {{20, 551}, {400, 48}}
+                      Other(Other) {{20, 551}, {0, 0}} [hidden]
+                        Other(Other) {{20, 551}, {400, 48}}
+                          Other(Other) {{20, 551}, {50, 48}}
+                            Other(Other) {{25, 556}, {40, 38}}
+                              Other(Other) {{25, 556}, {40, 38}}
+                                Button "Previous" {{25, 556}, {40, 38}} [disabled]
+                          Other(Other) {{74, 551}, {50, 48}}
+                            Other(Other) {{79, 556}, {40, 38}}
+                              Other(Other) {{79, 556}, {40, 38}}
+                                Button "Next" {{79, 556}, {40, 38}}
+                          Other(Other) {{370, 551}, {50, 48}}
+                            Other(Other) {{375, 556}, {40, 38}}
+                              Other(Other) {{375, 556}, {40, 38}}
+                                Button "Done" {{375, 556}, {40, 38}}
+        Other(Other) id=inputView {{0, 609}, {440, 347}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 509}, {440, 447}}
+        Other(Other) {{0, 509}, {440, 100}}
+        Other(Other) id=SystemInputAssistantView {{0, 609}, {440, 44}}
+          Other(Other) {{0, 609}, {440, 44}}
+            Other(Other) id=CenterPageView {{0, 609}, {440, 44}}
+              Other(Other) {{0, 9}, {440, 1244}}
+                ScrollView {{0, 609}, {440, 44}}
+              Other(Other) {{0, 609}, {440, 44}}
+                Other(Other) {{0, 609}, {440, 44}}
+                  Other(Other) "Typing Predictions" {{0, 609}, {440, 44}}
+                    Other(Other) {{0, 609}, {440, 44}}
+                      Other(Other) {{30, 609}, {380, 44}}
+                        Button "Passwords" {{30, 609}, {380, 44}}
+                          Image id=kb-autofill-key {{169.5, 623}, {13, 23}}
+        Other(Other) {{0, 609}, {440, 348}}
+          Other(Other) {{0, 609}, {440, 348}}
+            Other(Other) {{0, 609}, {440, 348}}
+        Other(Other) {{0, 653}, {440, 245}}
+          Keyboard {{0, 653}, {440, 245}}
+            Other(Other) {{0, 653}, {440, 245}}
+              Other(Other) id=UIKeyboardLayoutStar Preview {{0, 653}, {440, 245}}
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "q" {{4.7, 660}, {43, 56}}
+                Key "w" {{47.7, 660}, {43.3, 56}}
+                Key "e" {{91.0, 660}, {43.3, 56}}
+                Key "r" {{134.3, 660}, {43.3, 56}}
+                Key "t" {{177.7, 660}, {43.3, 56}}
+                Key "y" {{221, 660}, {43.3, 56}}
+                Key "u" {{264.3, 660}, {43.3, 56}}
+                Key "i" {{307.7, 660}, {43.3, 56}}
+                Key "o" {{351, 660}, {43.3, 56}}
+                Key "p" {{394.3, 660}, {43.3, 56}}
+                Key "a" {{26.0, 716}, {43.3, 56}}
+                Key "s" {{69.3, 716}, {43.3, 56}}
+                Key "d" {{112.7, 716}, {43.3, 56}}
+                Key "f" {{156, 716}, {43.3, 56}}
+                Key "g" {{199.3, 716}, {43.3, 56}}
+                Key "h" {{242.7, 716}, {43.3, 56}}
+                Key "j" {{286, 716}, {43.3, 56}}
+                Key "k" {{329.3, 716}, {43.3, 56}}
+                Key "l" {{372.7, 716}, {43.3, 56}}
+                Button "shift" id=shift {{4.7, 772}, {56, 56}}
+                Key "z" {{69.3, 772}, {43.3, 56}}
+                Key "x" {{112.7, 772}, {43.3, 56}}
+                Key "c" {{156, 772}, {43.3, 56}}
+                Key "v" {{199.3, 772}, {43.3, 56}}
+                Key "b" {{242.7, 772}, {43.3, 56}}
+                Key "n" {{286, 772}, {43.3, 56}}
+                Key "m" {{329.3, 772}, {43.3, 56}}
+                Key "delete" id=delete {{381.3, 772}, {56.3, 56}}
+                Key "numbers" id=more {{4.7, 828}, {108, 56}}
+                Key "space" id=space {{112.7, 828}, {216.7, 56}}
+                Button "go" id=Go {{329.3, 828}, {108.3, 56}}
+        Other(Other) {{0, 653}, {440, 303}}
+          Button "Emoji" {{2.5, 887.7}, {80.1, 68.7}}
+            StaticText {{2.5, 887.7}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]

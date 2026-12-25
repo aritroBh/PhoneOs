@@ -1,0 +1,160 @@
+== alert_dialog
+App: Jarvis (dev.jarvis.app)
+[1] StaticText "Storage almost full" @ 90,438 260x20
+[2] StaticText "Free up space to keep syncing." @ 90,466 260x18
+[3] Button "Dismiss" @ 76,504 288x48
+… more below; scroll down
+
+== login_keyboard
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible
+[1] Button "Playground" (back) @ 20,62 44x44
+[2] StaticText "Login form" @ 20,120 168x41
+[3] TextField "Username" value="Ada" (focused) @ 40,183 360x22
+[4] SecureTextField "Password" @ 40,236 360x21
+[5] Button "Sign In" @ 20,307 400x52
+[6] Cell "Signed out" @ 20,359 400x52
+
+== long_list_scrolled
+App: Jarvis (dev.jarvis.app)
+… more above; scroll up
+[1] Button "Item 6" @ 20,0 400x24
+[2] Button "Item 7" @ 20,24 400x52
+[3] Button "Playground" (back) @ 20,62 44x44
+[4] StaticText "Long list" @ 186,74 67x21
+[5] Button "Item 8" @ 20,76 400x52 tap 220,119
+[6] Button "Item 9" @ 20,128 400x52
+[7] Button "Item 10" @ 20,180 400x52
+[8] Button "Item 11" @ 20,232 400x52
+[9] Button "Item 12" @ 20,284 400x52
+[10] Button "Item 13" @ 20,336 400x52
+[11] Button "Item 14" @ 20,388 400x52
+[12] Button "Item 15" @ 20,440 400x52
+[13] Button "Item 16" @ 20,492 400x52
+[14] Button "Item 17" @ 20,544 400x52
+[15] Button "Item 18" @ 20,596 400x52
+[16] Button "Item 19" @ 20,648 400x52
+[17] Button "Item 20" @ 20,700 400x52
+[18] Button "Item 21" @ 20,752 400x52
+[19] Button "Item 22" @ 20,804 400x52
+[20] Button "Item 23" @ 20,856 400x52 tap 220,864
+[21] Button "Playground" (selected) @ 25,877 90x54
+[22] Button "Ask" @ 100,877 90x54
+[23] Button "Activity" @ 175,877 90x54
+[24] Button "Apps" @ 250,877 90x54
+[25] Button "Rules" @ 325,877 90x54
+[26] Button "Item 24" (under the tab bar: scroll) @ 20,908 400x48 refused: the tab bar
+… more below; scroll down
+
+== playground_home
+App: Jarvis (dev.jarvis.app)
+[1] StaticText "Playground" @ 20,120 180x41
+[2] Button "Login form" @ 20,168 400x52
+[3] Button "Toggles" @ 20,220 400x52
+[4] Button "Long list" @ 20,272 400x52
+[5] Button "Danger zone" @ 20,324 400x52
+[6] Button "Alerts" @ 20,376 400x52
+[7] Button "Playground" (selected) @ 25,877 90x54
+[8] Button "Ask" @ 100,877 90x54
+[9] Button "Activity" @ 175,877 90x54
+[10] Button "Apps" @ 250,877 90x54
+[11] Button "Rules" @ 325,877 90x54
+
+== safari_start_page
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Start Page" @ 178,102 84x20
+[2] Button "close" @ 381,98 23x23
+[3] StaticText "Customize your wallpaper and sections that appear when creating new tabs." @ 40,276 360x38
+[4] Button "Customize Start Page" @ 40,326 360x34
+[5] StaticText "Favorites" @ 20,411 123x26
+[6] Cell "Apple" @ 20,447 72x94
+[7] Cell "Bing" @ 129,447 72x94
+[8] Cell "Google" @ 239,447 72x94
+[9] Cell "Yahoo" @ 348,447 72x94
+[10] StaticText "Privacy Report" @ 20,571 151x26
+[11] Cell "In the last seven days, Safari has prevented 0 trackers from profiling you." @ 20,608 400x78
+[12] Button "Edit" @ 185,724 71x34
+[13] Button "Back" (disabled) @ 34,874 48x48
+[14] Button "PageFormatMenuButton" @ 94,878 40x40
+[15] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[16] Button "Close" @ 319,888 18x20
+[17] Button "More" @ 358,874 48x48
+
+== settings_about
+App: Settings (com.apple.Preferences)
+[1] Button "General" (back) @ 20,62 44x44
+[2] StaticText "About" @ 196,74 48x21
+[3] Button "Name, iPhone" @ 40,150 360x20
+[4] Button "iOS Version, 26.5" @ 40,203 342x20
+[5] Button "Model Name, iPhone 17 Pro Max" @ 40,256 360x20
+[6] Button "Model Number, A3257LL/A" @ 40,309 360x20
+[7] Button "Serial Number, ZJLGNW7555" @ 40,362 360x20
+[8] Button "Songs, 0" @ 40,450 360x20
+[9] Button "Videos, 0" @ 40,503 360x20
+[10] Button "Photos, 6" @ 40,556 360x20
+[11] Button "Applications, 2" @ 40,609 360x20
+[12] Button "Capacity, 343.07 GB" @ 40,662 360x20
+[13] Button "Available, 97.08 GB" @ 40,715 360x20
+[14] Cell "Certificate Trust Settings" @ 20,822 400x53
+
+== settings_general
+App: Settings (com.apple.Preferences)
+[1] Button "Settings" (back) @ 20,62 44x44
+[2] StaticText "General" @ 189,74 62x21
+[3] Cell "General, Manage your overall setup and preferences for iPhone, such as software updates, device language, CarPlay, AirDrop, and more." @ 20,134 400x201
+[4] Button "About" @ 38,382 88x28
+[5] Button "Screen Capture" @ 38,435 161x28
+[6] Button "AutoFill & Passwords" @ 38,523 200x28
+[7] Button "Dictionary" @ 38,576 120x28
+[8] Button "Fonts" @ 38,629 85x28
+[9] Button "Keyboard" @ 38,682 115x28
+[10] Button "Language & Region" @ 38,735 190x28
+[11] Button "VPN & Device Management" @ 38,823 252x28
+… more below; scroll down
+
+== settings_root
+App: Settings (com.apple.Preferences)
+[1] StaticText "Settings" @ 20,120 133x41
+[2] Button "Apple Account, Sign in to access your iCloud data, the App Store, Apple services, and more." @ 20,168 400x90
+[3] Button "Ready for Apple Intelligence" @ 20,293 400x52
+[4] Button "General" @ 20,380 400x52
+[5] Button "Accessibility" @ 20,432 400x52
+[6] Button "Action Button" @ 20,484 400x52
+[7] Button "Apple Intelligence & Siri" @ 20,536 400x52
+[8] Button "Camera" @ 20,588 400x52
+[9] Button "Home Screen & App Library" @ 20,640 400x52
+[10] Button "Search" @ 20,692 400x52
+[11] Button "StandBy" @ 20,744 400x52
+[12] Button "Screen Time" @ 20,831 400x52
+[13] SearchField "Search" @ 33,885 374x38
+[14] Button "Dictate" @ 374,893 17x22
+[15] Button "Passcode" (under the toolbar: scroll) @ 20,918 400x38 refused: the toolbar
+… more below; scroll down
+
+== springboard_home
+App: com.apple.springboard
+Page 1 of 2 (scroll right for the next page)
+[1] Button "Calendar" value="Sunday, November 22" @ 7,309 72x95
+[2] Button "Photos" @ 108,309 72x95
+[3] Button "Reminders" @ 204,309 82x95
+[4] Button "News" @ 310,309 72x95
+[5] Button "Maps" @ 8,418 72x95
+[6] Button "Health" @ 108,418 72x95
+[7] Button "Wallet" @ 209,418 72x95
+[8] Button "Settings" @ 310,418 72x95
+[9] Image "Search" @ 193,773 11x11
+[10] Button "Safari" @ 136,844 72x72
+[11] Button "Messages" @ 232,844 72x72
+
+== toggles_off
+App: Jarvis (dev.jarvis.app)
+[1] Button "Playground" (back) @ 20,62 44x44
+[2] StaticText "Toggles" @ 20,120 124x41
+[3] Switch "Show tips" (off) @ 339,183 63x28
+[4] Cell "Tips are off" @ 20,226 400x52
+[5] Button "Playground" (selected) @ 25,877 90x54
+[6] Button "Ask" @ 100,877 90x54
+[7] Button "Activity" @ 175,877 90x54
+[8] Button "Apps" @ 250,877 90x54
+[9] Button "Rules" @ 325,877 90x54
+

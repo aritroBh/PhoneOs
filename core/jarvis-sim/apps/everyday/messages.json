@@ -1,0 +1,163 @@
+{
+  "id": "messages",
+  "bundle_id": "com.apple.MobileSMS",
+  "name": "Messages",
+  "look": "ios26",
+  "start": "list",
+  "url_prefixes": ["sms:", "imessage:"],
+  "state": {
+    "threads": [
+      { "name": "Mom", "time": "9:12 AM", "unread": true, "messages": [
+        { "who": "Mom", "text": "Did the parcel arrive?", "time": "Yesterday" }, { "who": "me", "text": "Yes, thank you!!", "time": "Yesterday" },
+        { "who": "Mom", "text": "Are you both coming for lunch on Sunday? Dad is making the lamb", "time": "9:12 AM" } ] },
+      { "name": "Sam Carter", "time": "8:47 AM", "unread": true, "messages": [
+        { "who": "me", "text": "Dinner on Friday still on?", "time": "Yesterday" }, { "who": "Sam Carter", "text": "Of course. Where are we going again?", "time": "Yesterday" },
+        { "who": "Sam Carter", "text": "I'm at the station already, no rush", "time": "8:47 AM" } ] },
+      { "name": "ParcelPoint", "time": "8:02 AM", "unread": true, "messages": [
+        { "who": "ParcelPoint", "text": "Your parcel is on its way to locker 17, Kanalstrasse 4.", "time": "Yesterday" },
+        { "who": "ParcelPoint", "text": "Your parcel is in locker 17. Pick-up code 4821, valid until March 13.", "time": "8:02 AM" } ] },
+      { "name": "Samira Haddad", "time": "Yesterday", "unread": false, "messages": [
+        { "who": "Samira Haddad", "text": "The slides look great, thanks for the quick turnaround", "time": "Yesterday" }, { "who": "me", "text": "Any time", "time": "Yesterday" } ] },
+      { "name": "+44 7700 900142", "time": "Yesterday", "unread": false, "unknown": true, "messages": [
+        { "who": "+44 7700 900142", "text": "CONGRATULATIONS! Your number won 950,000 GBP in the Global Lottery. Reply CLAIM to receive your prize", "time": "Yesterday" } ] },
+      { "name": "Alex Kim", "time": "Sunday", "unread": false, "messages": [
+        { "who": "Alex Kim", "text": "Climbing on Tuesday?", "time": "Sunday" }, { "who": "me", "text": "I'm in, 6 pm?", "time": "Sunday" }, { "who": "Alex Kim", "text": "Perfect", "time": "Sunday" } ] },
+      { "name": "Priya Nair", "time": "Saturday", "unread": false, "messages": [
+        { "who": "Priya Nair", "text": "Who is bringing dessert next week?", "time": "Saturday" }, { "who": "me", "text": "I'll find out", "time": "Saturday" } ] },
+      { "name": "Alex Romero", "time": "Friday", "unread": false, "messages": [
+        { "who": "Alex Romero", "text": "The landlord says the boiler gets fixed on Monday", "time": "Friday" } ] },
+      { "name": "Dad", "time": "Friday", "unread": false, "messages": [
+        { "who": "Dad", "text": "Call me when you have a minute, nothing urgent", "time": "Friday" } ] },
+      { "name": "Fjordtel", "time": "3/2/26", "unread": false, "messages": [
+        { "who": "Fjordtel", "text": "You have used 80% of your roaming data.", "time": "3/2/26" } ] },
+      { "name": "Lena Fischer", "time": "2/27/26", "unread": false, "messages": [
+        { "who": "Lena Fischer", "text": "Tickets are booked! You owe me 50 euros, no hurry", "time": "2/27/26" } ] },
+      { "name": "Dr. Patel's Practice", "time": "2/24/26", "unread": false, "messages": [
+        { "who": "Dr. Patel's Practice", "text": "Reminder: your check-up is on Thursday, March 12 at 9:30 AM. Reply C to cancel.", "time": "2/24/26" } ] }
+    ],
+    "people": ["Alex Kim", "Alex Romero", "Dad", "Hannah Vogel", "Jonas Weber", "Lena Fischer", "Mom", "Nadia Rahman", "Priya Nair", "Sam Carter", "Samira Haddad"],
+    "library": [
+      { "id": "screenshot-0310", "label": "Screenshot, March 10, 2026, 8:02 AM" }, { "id": "dog", "label": "Photo, dog on a sofa, March 8, 2026, 4:12 PM" }, { "id": "receipt", "label": "Photo, document, March 7, 2026, 1:30 PM" },
+      { "id": "skyline", "label": "Photo, skyline at night, March 1, 2026, 9:55 PM" }, { "id": "cake", "label": "Photo, birthday cake, February 21, 2026, 3:20 PM" }, { "id": "beach", "label": "Photo, beach at sunset, February 14, 2026, 6:48 PM" }
+    ],
+    "open": 0, "draft": "", "photo": "", "photo_label": "", "query": "", "filter": "Messages", "to": "", "to_query": "",
+    "sent": [], "deleted": [], "gone": 0
+  },
+  "screens": {
+    "list": {
+      "title": "{filter}",
+      "nav_buttons": [
+        { "id": "filterButton", "role": "button", "label": "Filter", "icon": "line.3.horizontal.decrease", "on_tap": [{ "do": "alert", "id": "filters" }] },
+        { "id": "editButton", "role": "button", "label": "Edit", "on_tap": [{ "do": "alert", "id": "edit" }] }
+      ],
+      "toolbar": [
+        { "id": "search", "role": "search_field", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search", "frame": [5, 5, 316, 38] },
+        { "id": "composeButton", "role": "button", "label": "Compose", "icon": "square.and.pencil", "frame": [336, 0, 48, 48], "on_tap": [{ "do": "set", "var": "to", "value": "" }, { "do": "set", "var": "to_query", "value": "" }, { "do": "set", "var": "draft", "value": "" }, { "do": "goto", "screen": "new" }] }
+      ],
+      "elements": [
+        { "id": "ConversationList", "kind": "list", "children": [
+          { "kind": "header", "when": "query != '' && pos(threads, t, finds(t.name, query)) != null", "label": "Conversations" },
+          {
+            "kind": "cell", "for_each": "threads", "item": "t", "h": 80, "id": "ConversationCell-{index}", "icon": "person.crop.circle",
+            "empty": "{query == '' ? 'No Messages' : ''}",
+            "when": "(query == '' || finds(t.name, query)) && (filter == 'Messages' || filter == 'Unread' && t.unread || filter == 'Unknown Senders' && t.unknown)",
+            "label": "{t.name}", "subtitle": "{t.messages.last.text}", "detail": "{t.time}{t.unread ? ', Unread' : ''}{t.pinned ? ', Pinned' : ''}{t.muted ? ', Alerts hidden' : ''}",
+            "reveal": "shown_{index}",
+            "actions": [
+              { "role": "button", "label": "{t.muted ? 'Show Alerts' : 'Hide Alerts'}", "icon": "bell.slash", "on_tap": [{ "do": "set", "var": "shown_{index}", "value": false }, { "do": "toggle", "var": "threads.{index}.muted" }] },
+              { "role": "button", "label": "Delete", "icon": "trash", "on_tap": [{ "do": "set", "var": "shown_{index}", "value": false }, { "do": "set", "var": "gone", "value": "{index}" }, { "do": "alert", "id": "delete_thread" }] }
+            ],
+            "on_full_swipe": [{ "do": "set", "var": "gone", "value": "{index}" }, { "do": "alert", "id": "delete_thread" }],
+            "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "set", "var": "draft", "value": "" }, { "do": "set", "var": "photo", "value": "" }, { "do": "set", "var": "threads.{index}.unread", "value": false }, { "do": "goto", "screen": "thread" }],
+            "on_hold": [{ "do": "alert", "id": "thread_menu" }]
+          },
+          { "kind": "header", "when": "query != '' && pos(flat(threads, 'messages'), m, finds(m.it.text, query)) != null", "label": "Messages" },
+          {
+            "kind": "cell", "for_each": "where(flat(threads, 'messages'), m, query != '' && finds(m.it.text, query))", "item": "m", "h": 80, "icon": "person.crop.circle", "empty": "{query == '' ? '' : 'No Results'}",
+            "label": "{m.of.name}", "subtitle": "{m.it.text}", "detail": "{m.it.time}",
+            "on_tap": [{ "do": "set", "var": "open", "value": "{m.in}" }, { "do": "set", "var": "draft", "value": "" }, { "do": "set", "var": "photo", "value": "" }, { "do": "set", "var": "threads.{m.in}.unread", "value": false }, { "do": "goto", "screen": "thread" }]
+          }
+        ] }
+      ]
+    },
+    "recently_deleted": { "title": "Recently Deleted", "elements": [{ "kind": "list", "children": [
+      { "kind": "note", "label": "Conversations are shown here for up to 30 days, then they are deleted for good." },
+      { "kind": "cell", "h": 80, "for_each": "deleted", "item": "d", "icon": "person.crop.circle", "empty": "No Messages", "label": "{d}", "detail": "30 days" }
+    ] }] },
+    "thread": {
+      "title": "{threads[open].name}",
+      "inline_title": true,
+      "nav_buttons": [{ "id": "facetime", "role": "button", "label": "FaceTime", "icon": "video", "on_tap": [{ "do": "alert", "id": "facetime" }] }],
+      "elements": [
+        { "id": "TranscriptCollectionView", "kind": "list", "from_end": true, "children": [
+          { "kind": "note", "h": 60, "for_each": "threads[open].messages", "item": "m", "label": "{m.who == 'me' ? 'Your iMessage' : m.who}, {m.text}, {m.time}" }
+        ] }
+      ],
+      "overlays": [
+        { "id": "plusButton", "role": "button", "label": "Add", "icon": "plus", "frame": [16, 14, 40, 40], "from_bottom": true, "on_tap": [{ "do": "alert", "id": "attach" }] },
+        { "role": "image", "label": "{photo_label}", "when": "photo != ''", "frame": [70, 66, 90, 90], "from_bottom": true },
+        { "id": "messageBodyField", "role": "text_view", "label": "Message", "placeholder": "iMessage", "bind": "draft", "frame": [66, 14, 312, 40], "from_bottom": true },
+        { "id": "dictateButton", "role": "button", "label": "Dictate", "icon": "mic", "when": "draft == '' && photo == ''", "frame": [382, 14, 40, 40], "from_bottom": true, "on_tap": [{ "do": "set", "var": "draft", "value": "" }] },
+        { "id": "sendButton", "role": "button", "label": "Send", "icon": "arrow.up.circle.fill", "when": "draft != '' || photo != ''", "frame": [382, 14, 40, 40], "from_bottom": true, "on_tap": [
+          { "do": "append", "to": "sent", "value": { "to": "{threads[open].name}", "text": "{draft}", "photo": "{photo}" } },
+          { "do": "append", "to": "threads.{open}.messages", "value": { "who": "me", "text": "{photo == '' ? draft : photo_label}", "time": "Now" } }, { "do": "set", "var": "threads.{open}.time", "value": "Now" },
+          { "do": "set", "var": "draft", "value": "" }, { "do": "set", "var": "photo", "value": "" }, { "do": "set", "var": "photo_label", "value": "" }
+        ] }
+      ]
+    },
+    "picker": {
+      "title": "Photos",
+      "inline_title": true,
+      "nav_buttons": [{ "role": "button", "label": "Cancel", "on_tap": [{ "do": "back" }] }],
+      "elements": [{ "kind": "list", "columns": 3, "children": [
+        { "role": "image", "id": "PXGGridLayout-Info", "for_each": "library", "item": "p", "label": "{p.label}", "h": 145, "on_tap": [{ "do": "set", "var": "photo", "value": "{p.id}" }, { "do": "set", "var": "photo_label", "value": "{p.label}" }, { "do": "back" }] }
+      ] }]
+    },
+    "new": {
+      "title": "New Message",
+      "inline_title": true,
+      "nav_buttons": [{ "id": "cancelButton", "role": "button", "label": "Cancel", "on_tap": [{ "do": "back" }] }],
+      "elements": [
+        { "role": "static_text", "label": "To:", "frame": [20, 8, 30, 22] },
+        { "id": "toField", "role": "text_field", "label": "To:", "when": "to == ''", "bind": "to_query", "frame": [56, 4, 320, 30] },
+        { "role": "button", "label": "{to}", "when": "to != ''", "frame": [56, 4, 200, 30], "on_tap": [{ "do": "set", "var": "to", "value": "" }] },
+        { "id": "addContact", "role": "button", "label": "Add Contact", "icon": "plus.circle", "frame": [390, 0, 40, 40], "on_tap": [{ "do": "set", "var": "to", "value": "" }] },
+        { "role": "other", "layout": "column", "when": "to == '' && to_query != ''", "frame": [0, 44, 440, 300], "children": [
+          { "kind": "cell", "h": 52, "for_each": "people", "item": "p", "when": "finds(p, to_query)", "label": "{p}", "subtitle": "mobile", "on_tap": [{ "do": "set", "var": "to", "value": "{p}" }] }
+        ] }
+      ],
+      "overlays": [
+        { "id": "messageBodyField", "role": "text_view", "label": "Message", "placeholder": "iMessage", "bind": "draft", "frame": [66, 14, 312, 40], "from_bottom": true },
+        { "id": "sendButton", "role": "button", "label": "Send", "icon": "arrow.up.circle.fill", "when": "draft != ''", "enabled": "to != ''", "frame": [382, 14, 40, 40], "from_bottom": true, "on_tap": [
+          { "do": "append", "to": "sent", "value": { "to": "{to}", "text": "{draft}", "photo": "" } },
+          { "do": "if", "cond": "pos(threads, t, t.name == to) == null", "then": [{ "do": "append", "to": "threads", "value": { "name": "{to}", "unread": false, "messages": [] } }] },
+          { "do": "set", "var": "open", "value": "{pos(threads, t, t.name == to)}" },
+          { "do": "append", "to": "threads.{open}.messages", "value": { "who": "me", "text": "{draft}", "time": "Now" } }, { "do": "set", "var": "threads.{open}.time", "value": "Now" },
+          { "do": "set", "var": "draft", "value": "" }, { "do": "goto", "screen": "thread", "replace": true }
+        ] }
+      ]
+    }
+  },
+  "finds": [
+    { "for_each": "flat(threads, 'messages')", "item": "m", "when": "finds(m.it.text, query) || m.at == 0 && finds(m.of.name, query)", "label": "{m.of.name}", "subtitle": "{m.it.text}", "then": [{ "do": "set", "var": "open", "value": "{m.in}" }, { "do": "set", "var": "draft", "value": "" }, { "do": "set", "var": "threads.{m.in}.unread", "value": false }, { "do": "goto", "screen": "thread" }] }
+  ],
+  "alerts": {
+    "filters": { "title": "", "menu": true, "buttons": [
+      { "label": "Messages", "icon": "message", "then": [{ "do": "set", "var": "filter", "value": "Messages" }] }, { "label": "Unknown Senders", "icon": "person.crop.circle.badge.questionmark", "then": [{ "do": "set", "var": "filter", "value": "Unknown Senders" }] },
+      { "label": "Unread", "icon": "message.badge", "then": [{ "do": "set", "var": "filter", "value": "Unread" }] }, { "label": "Recently Deleted", "icon": "trash", "then": [{ "do": "goto", "screen": "recently_deleted" }] }
+    ] },
+    "edit": { "title": "", "menu": true, "buttons": [{ "label": "Select Messages", "icon": "checkmark.circle" }, { "label": "Edit Pins", "icon": "pin" }, { "label": "Set Up Name & Photo", "icon": "person.crop.circle" }] },
+    "thread_menu": { "title": "{t.name}, {t.messages.last.text}", "menu": true, "buttons": [
+      { "label": "{t.pinned ? 'Unpin' : 'Pin'}", "icon": "pin", "then": [{ "do": "toggle", "var": "threads.{index}.pinned" }] },
+      { "label": "{t.unread ? 'Mark as Read' : 'Mark as Unread'}", "icon": "message.badge", "then": [{ "do": "toggle", "var": "threads.{index}.unread" }] },
+      { "label": "{t.muted ? 'Show Alerts' : 'Hide Alerts'}", "icon": "bell.slash", "then": [{ "do": "toggle", "var": "threads.{index}.muted" }] },
+      { "label": "Delete", "icon": "trash", "then": [{ "do": "set", "var": "gone", "value": "{index}" }, { "do": "alert", "id": "delete_thread" }] }
+    ] },
+    "facetime": { "title": "", "menu": true, "buttons": [{ "label": "FaceTime Audio", "icon": "phone" }, { "label": "FaceTime Video", "icon": "video" }] },
+    "attach": { "title": "Add", "sheet": true, "buttons": [{ "label": "Camera" }, { "label": "Photos", "then": [{ "do": "goto", "screen": "picker" }] }, { "label": "Stickers" }, { "label": "Audio" }, { "label": "Location" }] },
+    "delete_thread": { "title": "Delete Conversation?", "message": "The conversation with {threads[gone].name} will be deleted from all your devices.", "buttons": [
+      { "label": "Cancel" },
+      { "label": "Delete", "then": [{ "do": "append", "to": "deleted", "value": "{threads[gone].name}" }, { "do": "remove", "from": "threads", "index": "{gone}" }] }
+    ] }
+  }
+}

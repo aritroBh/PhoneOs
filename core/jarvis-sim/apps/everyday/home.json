@@ -1,0 +1,47 @@
+{
+  "id": "home",
+  "bundle_id": "com.apple.springboard",
+  "name": "Home",
+  "look": "ios26",
+  "start": "home",
+  "state": {
+    "clock": "9:41",
+    "page": 0, "removed": [], "deleted": [],
+    "pages": [
+      [
+        { "name": "Calendar", "app": "calendar" }, { "name": "Photos", "app": "photos" }, { "name": "Reminders", "app": "reminders", "badge": "2 new items" }, { "name": "Clock", "app": "clock" },
+        { "name": "Mail", "app": "mail", "badge": "5 new items" }, { "name": "Notes", "app": "notes" }, { "name": "Camera" }, { "name": "Weather" },
+        { "name": "Settings", "app": "settings" }, { "name": "App Store", "badge": "3 updates available" }, { "name": "Chatter", "app": "chat", "badge": "4 new items" }, { "name": "Dishy", "app": "food" },
+        { "name": "Hopper", "app": "ride" }, { "name": "Northbank", "app": "bank" }, { "name": "Podcasts" }, { "name": "Health" },
+        { "name": "Wallet" }, { "name": "Home" }, { "name": "Find My" }, { "name": "FaceTime" }
+      ],
+      [
+        { "name": "Files" }, { "name": "Translate" }, { "name": "Measure" }, { "name": "Compass" },
+        { "name": "Voice Memos" }, { "name": "Passwords" }, { "name": "Tips" }, { "name": "Stocks" }, { "name": "Contacts", "app": "people" }
+      ]
+    ],
+    "dock": [
+      { "name": "Phone", "app": "contacts" }, { "name": "Safari", "app": "safari" }, { "name": "Messages", "app": "messages", "badge": "3 new items" }, { "name": "Music" }
+    ]
+  },
+  "screens": { "home": {} },
+  "alerts": {
+    "icon": { "title": "{icon.name}", "menu": true, "buttons": [
+      { "label": "Bluetooth", "icon": "bluetooth", "when": "icon.app == 'settings'", "then": [{ "do": "launch", "app": "settings", "then": [{ "do": "goto", "screen": "bluetooth" }] }] },
+      { "label": "Wi-Fi", "icon": "wifi", "when": "icon.app == 'settings'", "then": [{ "do": "launch", "app": "settings", "then": [{ "do": "goto", "screen": "wifi" }] }] },
+      { "label": "Cellular", "icon": "antenna.radiowaves.left.and.right", "when": "icon.app == 'settings'", "then": [{ "do": "launch", "app": "settings", "then": [{ "do": "goto", "screen": "cellular" }] }] },
+      { "label": "Battery", "icon": "battery.100", "when": "icon.app == 'settings'", "then": [{ "do": "launch", "app": "settings", "then": [{ "do": "goto", "screen": "battery" }] }] },
+      { "label": "Edit Home Screen", "icon": "apps.iphone" },
+      { "label": "Remove App", "icon": "minus.circle", "then": [{ "do": "alert", "id": "remove" }] }
+    ] },
+    "remove": { "title": "Remove \"{icon.name}\"?", "message": "Removing from Home Screen will keep the app in your App Library.", "buttons": [
+      { "label": "Delete App", "then": [{ "do": "alert", "id": "delete" }] },
+      { "label": "Remove from Home Screen", "then": [{ "do": "append", "to": "removed", "value": "{icon.name}" }, { "do": "remove", "from": "pages.{page}", "index": "{pos(pages[page], i, i.name == icon.name)}" }] },
+      { "label": "Cancel" }
+    ] },
+    "delete": { "title": "Delete \"{icon.name}\"?", "message": "Deleting this app will also delete its data.", "buttons": [
+      { "label": "Cancel" },
+      { "label": "Delete", "then": [{ "do": "append", "to": "deleted", "value": "{icon.name}" }, { "do": "remove", "from": "pages.{page}", "index": "{pos(pages[page], i, i.name == icon.name)}" }] }
+    ] }
+  }
+}

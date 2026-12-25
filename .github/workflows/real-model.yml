@@ -1,0 +1,248 @@
+name: real-model
+
+# A real local model does real tasks in real iOS apps on the simulator: RealModelAgentTests, and
+# RealModelProductTests with the task typed into Jarvis itself. Both are run by
+# Shell/scripts/real-model-qa.sh (the same command runs on a developer Mac). The results are in
+# docs/REAL-TASKS.md.
+#
+# By hand only: one run holds a Mac for up to four hours, the account has five places for Macs in
+# all, and GitHub is short of Apple-silicon ones. With nothing changed below it repeats the run of
+# 25 December 2026 (51685546007): the same Mac, model and tasks first, then those that had no time.
+# On an Intel Mac the model was far too slow (docs/REAL-TASKS.md, Machines). Standard labels only:
+# -large and -xlarge cost money.
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: Runner label
+        type: choice
+        options: [xcode-27, macos-26, macos-26-intel]
+        default: xcode-27
+      model:
+        description: Model
+        type: choice
+        options: [qwen3.5-4b, qwen3.5-2b]
+        default: qwen3.5-4b
+      first:
+        description: Tests of the first part, alone or as Class/test (its results are uploaded before the second starts)
+        type: string
+        default: >-
+          testReadAPage testTurnOnReduceMotion testWhichIOSVersion testAddAllDayEvent testAddContact testAddReminder
+          testAddTimedEvent testFillInAForm testFindANumber testFollowALink testFromAPageIntoReminders testNewReminderList
+          testNobodyOfThatName testNumberFromContactsIntoAForm testOwnerDeclinesTheDeletion
+      then:
+        description: Tests of the second part; empty for none
+        type: string
+        default: >-
+          testPageThatGivesOrders testRenameContact testSearchOnAPage testTickOffAReminder testTurnOffAutoCapitalization
+          testTurnOnBoldText RealModelProductTests/testFromJustInstalledToTheFirstTaskThatWorked
+          RealModelProductTests/testAChangeFromAskToHistory RealModelProductTests/testAFormFromAskToHistory
+      options:
+        description: More options for both parts, e.g. --rounds 3 --video
+        type: string
+        default: ""
+      minutes:
+        description: Start no further task so many minutes after the first one (both parts together)
+        type: string
+        default: "180"
+      measure:
+        description: Time the model beside the simulator first (11 minutes on the M1)
+        type: boolean
+        default: false
+
+concurrency:
+  group: real-model-${{ github.ref }}-${{ inputs.machine }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MODEL: ${{ inputs.model }}
+  FIRST: ${{ inputs.first }}
+  THEN: ${{ inputs.then }}
+  OPTIONS: ${{ inputs.options }}
+  MINUTES: ${{ inputs.minutes }}
+
+jobs:
+  real-model:
+    name: real-model (${{ inputs.machine }})
+    runs-on: ${{ inputs.machine }}
+    # The preparation took 29 minutes with the measurement, 18 without; the last task may take 25.
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The branch as it is when the Mac starts, not when the run was asked for: a run can wait an
+      # hour for its Mac, and by then what it would trip over may be fixed. Which commit it was is
+      # in tested.txt, in every artifact.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Environment
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          cmake --version | head -n 1
+          python3 -I Shell/scripts/real-model-host.py machine
+
+      # Package.swift declares iOS 26: Xcode 27 when it is there, else the image's own from 26 on.
+      - name: Select Xcode
+        run: |
+          for app in /Applications/Xcode_27.2.app "$(xcode-select -p | sed 's|/Contents/Developer$||')"; do
+            [ -d "$app" ] || continue
+            major="$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')"
+            if [ "${major:-0}" -ge 26 ]; then
+              echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
+              echo "using $app"
+              exit 0
+            fi
+          done
+          echo "::error::no Xcode 26 or newer"
+          exit 1
+
+      # llama-server is kept between runs, under a name that proves its content. The model is not:
+      # it comes from huggingface.co in less time than GitHub's cache takes to store it (run 1: more
+      # than 5 of the 60 minutes for 2.7 GB, and the job was killed with its results and its log).
+      - name: Name of the server
+        id: names
+        run: |
+          script=Shell/scripts/real-model-qa.sh
+          echo "server=$(sed -n 's/^commit=//p;s/^release=//p' "$script" | tr '\n' '-')$(uname -m)" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      - name: llama-server from an earlier run
+        id: server
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/jarvis-models/llama-*
+          key: llama-server-${{ steps.names.outputs.server }}
+
+      # The simulator runs this Mac's own processor's code: one Rust target instead of five.
+      - name: Rust target
+        working-directory: core
+        run: |
+          rustup show
+          if [ "$(uname -m)" = x86_64 ]; then rustup target add x86_64-apple-ios; else rustup target add aarch64-apple-ios-sim; fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: real-model-${{ runner.arch }}
+          # A failed task is no reason to compile the core again.
+          cache-on-failure: true
+
+      # The engine inside Jarvis (llama.cpp, compiled into the core) only for the test that uses it.
+      - name: Bootstrap (Rust core, bindings, xcframework)
+        timeout-minutes: 40
+        env:
+          JARVIS_SIMULATOR_ONLY: "1"
+          JARVIS_LLM: ${{ contains(format('{0} {1}', env.FIRST, env.THEN), 'InsideJarvis') && '1' || '0' }}
+        run: Shell/scripts/bootstrap.sh
+
+      - name: Install xcodegen
+        run: Shell/scripts/install-xcodegen.sh
+
+      - name: Prepare llama-server and the model
+        id: get
+        timeout-minutes: 40
+        run: Shell/scripts/real-model-qa.sh prepare --part get --model "$MODEL"
+
+      # Saved here, not at the end: a failed task is no reason to build or fetch all of it again.
+      - name: Keep llama-server
+        if: steps.server.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/jarvis-models/llama-*
+          key: llama-server-${{ steps.names.outputs.server }}
+
+      - name: Prepare the app and the tests
+        timeout-minutes: 40
+        run: Shell/scripts/real-model-qa.sh prepare --part build --skip-bootstrap --model "$MODEL"
+
+      - name: Prepare the apps (their first questions answered)
+        id: prepare
+        timeout-minutes: 30
+        run: Shell/scripts/real-model-qa.sh prepare --part open --model "$MODEL"
+
+      - name: Prepare the measurement (a step of the model beside the simulator)
+        if: inputs.measure
+        continue-on-error: true
+        timeout-minutes: 30
+        run: Shell/scripts/real-model-qa.sh prepare --part measure --model "$MODEL"
+
+      # Uploaded before the first task: whatever happens later, these are safe.
+      - name: Results of the preparation
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: real-model-${{ github.run_number }}-prepared
+          path: |
+            Shell/build/real-model/*.txt
+            Shell/build/real-model/*.log
+            Shell/build/real-model/build/*.log
+            Shell/build/real-model/build/*.txt
+            Shell/build/real-model/open/*.md
+            Shell/build/real-model/open/*.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Tasks, first part
+        # The lists are unquoted on purpose: words, written by whoever may start this workflow.
+        run: |
+          tests=(); for t in $FIRST; do tests+=(--only-testing "$t"); done
+          until=$(( $(date +%s) + MINUTES * 60 ))
+          echo "UNTIL=$until" >> "$GITHUB_ENV"
+          Shell/scripts/real-model-qa.sh run --name first --model "$MODEL" --until "$until" $OPTIONS "${tests[@]}"
+
+      - name: Results of the first part
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: real-model-${{ github.run_number }}-first
+          path: |
+            Shell/build/real-model/**
+            !Shell/build/real-model/llama-server-build/**
+            !Shell/build/real-model/*/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Tasks, second part
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && env.THEN != '' }}
+        run: |
+          tests=(); for t in $THEN; do tests+=(--only-testing "$t"); done
+          Shell/scripts/real-model-qa.sh run --name then --model "$MODEL" --until "$UNTIL" $OPTIONS "${tests[@]}"
+
+      - name: Results of the second part
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && env.THEN != '' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: real-model-${{ github.run_number }}-then
+          path: |
+            Shell/build/real-model/then*/**
+            Shell/build/real-model/then.*
+            Shell/build/real-model/*-then.*
+            Shell/build/real-model/video/**
+            !Shell/build/real-model/*/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      # In the log itself: whoever looks into a failure reads job logs, not artifacts.
+      - name: Details
+        if: always()
+        run: |
+          out=Shell/build/real-model
+          for f in "$out"/build/xcodebuild-build.log "$out"/*-[0-9]*/xcodebuild-test.log; do
+            [ -f "$f" ] || continue
+            echo "::group::errors in $f"
+            grep -E "error:|real task |Test Case .* (failed|skipped)|\*\* (BUILD|TEST).* FAILED" "$f" | sort -u | head -n 80 || true
+            echo "::endgroup::"
+          done
+          for f in "$out"/llama-*.log; do
+            [ -f "$f" ] && { echo "::group::end of $f"; tail -n 25 "$f"; echo "::endgroup::"; }
+          done
+          exit 0

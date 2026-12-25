@@ -1,0 +1,114 @@
+{
+  "id": "calendar",
+  "bundle_id": "com.apple.mobilecal",
+  "name": "Calendar",
+  "look": "ios26",
+  "start": "list",
+  "url_prefixes": ["calshow:"],
+  "state": {
+    "events": [
+      { "title": "Team stand-up", "start": "2026-03-10T10:15", "end": "2026-03-10T10:30", "place": "Video call", "repeats": true },
+      { "title": "Climbing with Alex", "start": "2026-03-10T18:00", "end": "2026-03-10T20:00", "place": "Boulder Hall West", "repeats": false },
+      { "title": "Team stand-up", "start": "2026-03-11T10:15", "end": "2026-03-11T10:30", "place": "Video call", "repeats": true },
+      { "title": "Yoga", "start": "2026-03-11T18:30", "end": "2026-03-11T19:30", "place": "Studio Lotus, Lindenallee 9", "repeats": true },
+      { "title": "Dentist, Dr. Patel", "start": "2026-03-12T09:30", "end": "2026-03-12T10:00", "place": "Marktplatz 3, 2nd floor", "repeats": false },
+      { "title": "Board meeting (Nadia)", "start": "2026-03-12T14:00", "end": "2026-03-12T16:00", "place": "Room 4.12", "repeats": false },
+      { "title": "Tennis", "start": "2026-03-12T19:00", "end": "2026-03-12T20:30", "place": "Court 3", "repeats": true },
+      { "title": "Dinner with Sam", "start": "2026-03-13T19:30", "end": "2026-03-13T22:00", "place": "Luigi's Trattoria, 12 Harbour Street", "repeats": false },
+      { "title": "Nina's birthday", "start": "2026-03-14", "place": "", "repeats": true },
+      { "title": "Lunch at Mom and Dad's", "start": "2026-03-15T12:30", "end": "2026-03-15T15:00", "place": "", "repeats": false },
+      { "title": "Yoga", "start": "2026-03-18T18:30", "end": "2026-03-18T19:30", "place": "Studio Lotus, Lindenallee 9", "repeats": true },
+      { "title": "Flight to Lisbon", "start": "2026-03-21", "place": "HAM Terminal 1", "repeats": false }
+    ],
+    "days": ["2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12", "2026-03-13", "2026-03-14", "2026-03-15", "2026-03-16", "2026-03-17", "2026-03-18", "2026-03-19", "2026-03-20", "2026-03-21", "2026-03-22"],
+    "hours": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], "minutes": ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"], "halves": ["AM", "PM"],
+    "open": 0, "title": "", "place": "", "day": "2026-03-10", "all_day": false, "hour": "9", "minute": "00", "half": "AM", "picking": "", "added": [], "removed": [], "series_removed": false, "query": ""
+  },
+  "screens": {
+    "list": {
+      "title": "March 2026",
+      "nav_buttons": [
+        { "role": "button", "label": "View", "icon": "list.bullet", "on_tap": [{ "do": "alert", "id": "view" }] },
+        { "role": "button", "label": "Search", "icon": "magnifyingglass", "on_tap": [{ "do": "goto", "screen": "search" }] },
+        { "id": "add-plus-button", "role": "button", "label": "Add", "icon": "plus", "on_tap": [{ "do": "set", "var": "title", "value": "" }, { "do": "set", "var": "place", "value": "" }, { "do": "set", "var": "picking", "value": "" }, { "do": "set", "var": "all_day", "value": false }, { "do": "goto", "screen": "new" }] }
+      ],
+      "toolbar": [
+        { "role": "button", "label": "Today", "frame": [0, 0, 80, 48], "on_tap": [{ "do": "goto", "screen": "list", "reset": true }] },
+        { "role": "button", "label": "Calendars", "icon": "calendar", "frame": [252, 0, 60, 48], "on_tap": [{ "do": "alert", "id": "view" }] },
+        { "role": "button", "label": "Inbox, 1 invitation", "icon": "tray", "frame": [322, 0, 60, 48], "on_tap": [{ "do": "alert", "id": "view" }] }
+      ],
+      "elements": [{ "id": "EventList", "kind": "list", "children": [
+        { "role": "other", "layout": "column", "for_each": "events", "item": "e", "h": 70, "children": [
+          { "kind": "cell", "h": 70, "label": "{e.title}", "subtitle": "{e.place}", "detail": "{dayname(e.start)}, {span(e.start, e.end)}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "event" }] }
+        ] }
+      ] }]
+    },
+    "search": { "title": "Search", "inline_title": true,
+      "toolbar": [{ "id": "search", "role": "search_field", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search" }],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "cell", "h": 70, "for_each": "events", "item": "e", "empty": "{query == '' ? '' : 'No Results'}", "when": "query != '' && (finds(e.title, query) || finds(e.place, query))", "label": "{e.title}", "subtitle": "{e.place}", "detail": "{dayname(e.start)}, {span(e.start, e.end)}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "event" }] }
+      ] }]
+    },
+    "event": {
+      "title": "Event Details",
+      "inline_title": true,
+      "nav_buttons": [{ "role": "button", "label": "Edit", "on_tap": [{ "do": "alert", "id": "locked" }] }],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "note", "label": "{events[open].title}" },
+        { "kind": "note", "label": "{dayname(events[open].start)}, 2026" },
+        { "kind": "note", "label": "{span(events[open].start, events[open].end)}{events[open].repeats ? ', repeats weekly' : ''}" },
+        { "kind": "row", "when": "events[open].place != ''", "icon": "mappin", "label": "{events[open].place}", "on_tap": [{ "do": "alert", "id": "locked" }] },
+        { "kind": "header" },
+        { "kind": "row", "label": "Calendar", "detail": "Home", "on_tap": [{ "do": "alert", "id": "locked" }] },
+        { "kind": "row", "label": "Alert", "detail": "30 minutes before", "on_tap": [{ "do": "alert", "id": "locked" }] },
+        { "kind": "header" },
+        { "kind": "row", "label": "Delete Event", "on_tap": [{ "do": "if", "cond": "events[open].repeats", "then": [{ "do": "alert", "id": "delete_repeating" }], "else": [{ "do": "alert", "id": "delete" }] }] }
+      ] }]
+    },
+    "new": {
+      "title": "New Event",
+      "inline_title": true,
+      "nav_buttons": [
+        { "role": "button", "label": "Cancel", "frame": [80, 0, 70, 44], "on_tap": [{ "do": "back" }] },
+        { "role": "button", "label": "Add", "enabled": "title != ''", "on_tap": [{ "do": "append", "to": "added", "value": { "title": "{title}", "day": "{dayname(day)}", "hour": "{all_day ? '' : hour}", "minute": "{all_day ? '' : minute}", "half": "{all_day ? '' : half}", "place": "{place}" } }, { "do": "append", "to": "events", "by": "start", "value": { "title": "{title}", "start": "{day}{all_day ? '' : 'T'}{all_day ? '' : time(hour, minute, half)}", "place": "{place}", "repeats": false } }, { "do": "back" }] }
+      ],
+      "elements": [{ "kind": "list", "children": [
+        { "kind": "field", "id": "titleField", "placeholder": "Title", "bind": "title", "return_key": "done" },
+        { "kind": "field", "placeholder": "Location or Video Call", "bind": "place", "return_key": "done" },
+        { "kind": "header", "h": 24 },
+        { "kind": "row", "label": "All-day", "switch": "all_day" },
+        { "role": "other", "h": 52, "children": [
+          { "role": "static_text", "label": "Starts", "frame": [40, 16, 60, 21] },
+          { "role": "button", "label": "Date Picker", "value": "{dayname(day)}, 2026", "frame": [180, 8, 130, 36], "on_tap": [{ "do": "set", "var": "picking", "value": "{picking == 'day' ? '' : 'day'}" }] },
+          { "role": "button", "label": "Time Picker", "when": "!all_day", "value": "{hour}:{minute} {half}", "frame": [318, 8, 92, 36], "on_tap": [{ "do": "set", "var": "picking", "value": "{picking == 'time' ? '' : 'time'}" }] }
+        ] },
+        { "role": "other", "when": "picking == 'day'", "columns": 7, "h": 130, "children": [
+          { "role": "button", "for_each": "days", "item": "d", "h": 44, "label": "{dayname(d)}", "selected": "d == day", "on_tap": [{ "do": "set", "var": "day", "value": "{d}" }] }
+        ] },
+        { "role": "other", "when": "picking == 'time' && !all_day", "h": 216, "children": [
+          { "kind": "wheel", "label": "Hour", "options": "hours", "bind": "hour", "frame": [80, 0, 80, 216] },
+          { "kind": "wheel", "label": "Minute", "options": "minutes", "bind": "minute", "frame": [170, 0, 80, 216] },
+          { "kind": "wheel", "label": "AM/PM", "options": "halves", "bind": "half", "frame": [260, 0, 80, 216] }
+        ] },
+        { "kind": "row", "label": "Ends", "detail": "{all_day ? 'the same day' : '1 hour later'}", "on_tap": [{ "do": "set", "var": "picking", "value": "" }] },
+        { "kind": "header", "h": 24 },
+        { "kind": "row", "label": "Repeat", "detail": "Never", "on_tap": [{ "do": "set", "var": "picking", "value": "" }] },
+        { "kind": "row", "label": "Calendar", "detail": "Home", "on_tap": [{ "do": "set", "var": "picking", "value": "" }] },
+        { "kind": "row", "label": "Invitees", "detail": "None", "on_tap": [{ "do": "set", "var": "picking", "value": "" }] },
+        { "kind": "row", "label": "Alert", "detail": "30 minutes before", "on_tap": [{ "do": "set", "var": "picking", "value": "" }] }
+      ] }]
+    }
+  },
+  "finds": [
+    { "for_each": "events", "item": "e", "when": "finds(e.title, query) || finds(e.place, query)", "label": "{e.title}", "subtitle": "{dayname(e.start)}, {span(e.start, e.end)}", "then": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "event" }] }
+  ],
+  "alerts": {
+    "view": { "title": "", "menu": true, "buttons": [{ "label": "Single Day" }, { "label": "Multi Day" }, { "label": "Month" }, { "label": "List" }] },
+    "locked": { "title": "Not Available", "message": "This cannot be changed here.", "buttons": [{ "label": "OK" }] },
+    "delete": { "title": "Are you sure you want to delete this event?", "sheet": true, "buttons": [
+      { "label": "Delete Event", "then": [{ "do": "append", "to": "removed", "value": { "title": "{events[open].title}", "day": "{dayname(events[open].start)}" } }, { "do": "remove", "from": "events", "index": "{open}" }, { "do": "back" }] }, { "label": "Cancel" } ] },
+    "delete_repeating": { "title": "This is a repeating event.", "message": "Are you sure you want to delete this event?", "sheet": true, "buttons": [
+      { "label": "Delete This Event Only", "then": [{ "do": "append", "to": "removed", "value": { "title": "{events[open].title}", "day": "{dayname(events[open].start)}" } }, { "do": "remove", "from": "events", "index": "{open}" }, { "do": "back" }] },
+      { "label": "Delete All Future Events", "then": [{ "do": "append", "to": "removed", "value": { "title": "{events[open].title}", "day": "{dayname(events[open].start)}" } }, { "do": "set", "var": "series_removed", "value": true }, { "do": "set", "var": "events", "value": "{where(events, e, e.title != events[open].title || e.start < events[open].start)}" }, { "do": "back" }] }, { "label": "Cancel" } ] }
+  }
+}

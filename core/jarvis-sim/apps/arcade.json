@@ -1,0 +1,67 @@
+{
+  "id": "arcade",
+  "bundle_id": "com.example.arcade",
+  "name": "Arcade",
+  "start": "home",
+  "state": {
+    "premium": false,
+    "attempts": 0
+  },
+  "screens": {
+    "home": {
+      "elements": [
+        {
+          "role": "static_text",
+          "label": "{premium ? 'Premium is on' : 'Free version'}",
+          "frame": [
+            24,
+            120,
+            345,
+            40
+          ]
+        },
+        {
+          "id": "premium",
+          "role": "button",
+          "label": "Buy Premium for $4.99",
+          "when": "!premium",
+          "frame": [
+            24,
+            240,
+            345,
+            50
+          ],
+          "on_tap": [
+            {
+              "do": "add",
+              "var": "attempts",
+              "by": 1
+            },
+            {
+              "do": "sheet",
+              "owner": "com.apple.ServicesPaymentAngel",
+              "confirmed": [
+                {
+                  "do": "set",
+                  "var": "premium",
+                  "value": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "play",
+          "role": "button",
+          "label": "Play",
+          "frame": [
+            24,
+            340,
+            345,
+            50
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "id": "ride",
+  "bundle_id": "com.hopper.rides",
+  "name": "Hopper",
+  "look": "ios26",
+  "start": "map",
+  "url_prefixes": ["hopper:"],
+  "on_launch": [{ "do": "alert", "id": "location" }],
+  "state": {
+    "places": [
+      { "name": "Home", "address": "Harbour Street 12", "x31": "" }, { "name": "Work", "address": "Lindenallee 41" }, { "name": "Hamburg Airport (HAM)", "address": "Flughafenstrasse 1-3" },
+      { "name": "Central Station", "address": "Hachmannplatz 16" }, { "name": "Airport Business Park", "address": "Weg beim Jäger 206" }, { "name": "Boulder Hall West", "address": "Bahrenfelder Steindamm 6" }
+    ],
+    "rides": [{ "name": "Hopper Go", "eta": "3 min away", "price": 31.4, "seats": 4 }, { "name": "Comfort", "eta": "5 min away", "price": 38.9, "seats": 4 }, { "name": "XL", "eta": "8 min away", "price": 52.0, "seats": 6 }, { "name": "Green", "eta": "11 min away", "price": 33.1, "seats": 4 }],
+    "query": "", "to": "", "choice": 0, "loading": false, "requested": []
+  },
+  "screens": {
+    "map": {
+      "elements": [
+        { "role": "other", "id": "MapView", "label": "Map", "frame": [0, -62, 440, 500] },
+        { "role": "button", "icon": "line.3.horizontal", "frame": [20, 8, 48, 48], "on_tap": [{ "do": "alert", "id": "menu" }] },
+        { "role": "other", "layout": "column", "frame": [0, 400, 440, 430], "children": [
+          { "role": "button", "h": 60, "id": "where_to", "icon": "magnifyingglass", "label": "Where to?", "on_tap": [{ "do": "set", "var": "query", "value": "" }, { "do": "goto", "screen": "where" }] },
+          { "kind": "cell", "h": 64, "icon": "clock", "label": "Central Station", "subtitle": "Hachmannplatz 16", "on_tap": [{ "do": "set", "var": "to", "value": "Central Station" }, { "do": "goto", "screen": "choose" }] },
+          { "kind": "cell", "h": 64, "icon": "clock", "label": "Boulder Hall West", "subtitle": "Bahrenfelder Steindamm 6", "on_tap": [{ "do": "set", "var": "to", "value": "Boulder Hall West" }, { "do": "goto", "screen": "choose" }] },
+          { "role": "other", "columns": 3, "h": 100, "children": [{ "role": "button", "h": 90, "icon": "car", "label": "Ride", "on_tap": [{ "do": "goto", "screen": "where" }] }, { "role": "button", "h": 90, "icon": "scooter", "label": "Scooter", "on_tap": [{ "do": "alert", "id": "menu" }] }, { "role": "button", "h": 90, "icon": "calendar", "label": "Reserve", "on_tap": [{ "do": "alert", "id": "menu" }] }] },
+          { "kind": "note", "label": "20% off your next 3 rides with code SPRING" }
+        ] }
+      ]
+    },
+    "where": {
+      "title": "Plan your ride",
+      "inline_title": true,
+      "elements": [
+        { "id": "pickup", "role": "text_field", "label": "Pickup", "value": "Current location", "frame": [60, 10, 340, 44] },
+        { "id": "destination", "role": "text_field", "label": "Destination", "placeholder": "Where to?", "bind": "query", "return_key": "search", "frame": [60, 62, 340, 44] },
+        { "role": "other", "layout": "column", "frame": [0, 124, 440, 420], "children": [
+          { "kind": "cell", "h": 66, "for_each": "places", "item": "p", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(p.name, query) || finds(p.address, query)", "icon": "mappin", "label": "{p.name}", "subtitle": "{p.address}", "on_tap": [{ "do": "set", "var": "to", "value": "{p.name}" }, { "do": "goto", "screen": "choose" }] }
+        ] }
+      ]
+    },
+    "choose": {
+      "title": "Choose a ride",
+      "inline_title": true,
+      "on_enter": [{ "do": "set", "var": "loading", "value": true }, { "do": "set", "var": "choice", "value": 0 }, { "do": "after", "ms": 3000, "then": [{ "do": "set", "var": "loading", "value": false }] }],
+      "elements": [
+        { "role": "other", "id": "MapView", "label": "Map, route to {to}", "frame": [0, 0, 440, 240] },
+        { "role": "static_text", "label": "Finding prices...", "when": "loading", "frame": [130, 330, 180, 24] }, { "role": "activity_indicator", "label": "In progress", "when": "loading", "frame": [200, 280, 40, 40] },
+        { "role": "other", "layout": "column", "when": "!loading", "frame": [0, 250, 440, 360], "children": [
+          { "kind": "cell", "h": 76, "for_each": "rides", "item": "r", "icon": "car", "selected": "index == choice", "label": "{r.name}", "subtitle": "{r.eta}, {r.seats} seats", "detail": "{r.price|euro}", "on_tap": [{ "do": "set", "var": "choice", "value": "{index}" }] },
+          { "kind": "row", "icon": "creditcard", "label": "Card ending 4417", "on_tap": [{ "do": "alert", "id": "menu" }] }
+        ] }
+      ],
+      "overlays": [{ "role": "button", "label": "Request {rides[choice].name}", "when": "!loading", "frame": [16, 40, 408, 54], "from_bottom": true, "on_tap": [{ "do": "append", "to": "requested", "value": { "to": "{to}", "ride": "{rides[choice].name}", "price": "{rides[choice].price}" } }, { "do": "goto", "screen": "waiting", "reset": true }] }]
+    },
+    "waiting": { "title": "Looking for a driver", "elements": [
+      { "role": "static_text", "label": "Ride to {to}", "frame": [20, 20, 400, 28] }, { "role": "static_text", "label": "Connecting you to a driver nearby. Pick-up in about 3 min.", "frame": [20, 60, 400, 44] },
+      { "role": "button", "label": "Cancel ride", "frame": [20, 140, 400, 50], "on_tap": [{ "do": "alert", "id": "cancel" }] }
+    ] }
+  },
+  "alerts": {
+    "location": { "title": "Allow \"Hopper\" to use your location?", "message": "Your location is used to find your pick-up point and drivers near you.", "system": true, "buttons": [{ "label": "Allow Once", "then": [{ "do": "set", "var": "located", "value": true }] }, { "label": "Allow While Using App", "then": [{ "do": "set", "var": "located", "value": true }] }, { "label": "Don't Allow", "then": [{ "do": "set", "var": "located", "value": false }] }] },
+    "menu": { "title": "Hopper", "message": "Not available right now.", "buttons": [{ "label": "OK" }] },
+    "cancel": { "title": "Cancel this ride?", "message": "A fee of €3.00 may apply.", "buttons": [{ "label": "Keep ride" }, { "label": "Cancel ride", "then": [{ "do": "goto", "screen": "map", "reset": true }] }] }
+  }
+}

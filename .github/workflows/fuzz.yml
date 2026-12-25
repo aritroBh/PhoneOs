@@ -1,0 +1,180 @@
+name: fuzz
+
+# Random and broken input for everything that reaches the core from outside, whole random
+# sessions, and a search for work that grows faster than its input. What each target checks
+# and what to do with a finding: core/fuzz/README.md. And the tests of the Swift package
+# under the thread and the address sanitizer (Shell/scripts/sanitize.py).
+#
+# Once a week and by hand (Actions > fuzz > Run workflow). A push that changes this file or
+# the script tries both for a few seconds a target; other pushes start nothing.
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds for each target (four run at a time)
+        type: string
+        default: "300"
+      targets:
+        description: Only these targets, with spaces between (empty = all)
+        type: string
+        default: ""
+  push:
+    paths:
+      - .github/workflows/fuzz.yml
+      - core/fuzz/run.sh
+      - core/fuzz/llm/run.sh
+      - Shell/scripts/sanitize.py
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_FUZZ_VERSION: "0.13.2"
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        # Named, so that a failure before a `|` counts (`pipefail`).
+        shell: bash
+        working-directory: core/fuzz
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/fuzz
+          cache-on-failure: true
+      - uses: actions/cache@v4
+        id: tool
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: cargo-fuzz-${{ runner.os }}-${{ env.CARGO_FUZZ_VERSION }}
+      - name: Install cargo-fuzz
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install cargo-fuzz --locked --version "$CARGO_FUZZ_VERSION"
+      # The inputs earlier runs found worth keeping: a run goes on where the last one stopped.
+      - uses: actions/cache@v4
+        with:
+          path: core/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: Fuzz
+        env:
+          SECONDS_EACH: ${{ inputs.seconds || (github.event_name == 'push' && '20') || '300' }}
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          case "$SECONDS_EACH" in ""|*[!0-9]*) echo "seconds must be a number"; exit 1;; esac
+          read -ra targets <<< "$TARGETS"
+          ./run.sh "$SECONDS_EACH" "${targets[@]}" | tee table.txt
+          { echo '```'; cat table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Work that grows faster than its input
+        if: success() || failure()
+        run: |
+          cargo build --profile timing --no-default-features --features tools --bin growth
+          target/timing/growth shapes
+          target/timing/growth screens 60
+          target/timing/growth texts 60
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-findings
+          path: core/fuzz/artifacts
+          if-no-files-found: ignore
+
+  # The engine that runs model files: llama.cpp and the Rust around it, with the address and
+  # the undefined-behaviour sanitizer.
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    if: inputs.targets == ''
+    defaults:
+      run:
+        shell: bash
+        working-directory: core/fuzz/llm
+    env:
+      JARVIS_LLM_MODELS: ${{ github.workspace }}/models
+      # Not the machine's own processor: the cached build may run on another one next time.
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          rustup show
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y --no-install-recommends clang-18 libclang-18-dev libclang-rt-18-dev > /dev/null
+          clang --version | head -n 1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/fuzz/llm
+          cache-on-failure: true
+      - uses: actions/cache@v4
+        id: tool
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: cargo-fuzz-${{ runner.os }}-${{ env.CARGO_FUZZ_VERSION }}
+      - name: Install cargo-fuzz
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install cargo-fuzz --locked --version "$CARGO_FUZZ_VERSION"
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: fuzz-models-${{ hashFiles('core/fuzz/llm/models.py', 'core/jarvis-llm/scripts/fetch-test-models.py') }}
+      - uses: actions/cache@v4
+        with:
+          path: core/fuzz/llm/corpus
+          key: fuzz-engine-corpus-${{ github.run_id }}
+          restore-keys: fuzz-engine-corpus-
+      - name: Fuzz
+        env:
+          SECONDS_EACH: ${{ inputs.seconds || (github.event_name == 'push' && '20') || '300' }}
+        run: |
+          case "$SECONDS_EACH" in ""|*[!0-9]*) echo "seconds must be a number"; exit 1;; esac
+          ./run.sh "$SECONDS_EACH" | tee table.txt
+          { echo '```'; cat table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: engine-findings
+          path: core/fuzz/llm/artifacts
+          if-no-files-found: ignore
+
+  swift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    if: inputs.targets == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [thread, address]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchains
+        run: |
+          (cd core && rustup show)
+          swift --version
+          # The thread sanitizer needs its place in memory: no more than 28 random bits.
+          sudo sysctl -w vm.mmap_rnd_bits=28
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: shell-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
+          restore-keys: shell-${{ runner.os }}-
+      - name: Bindings and host library
+        working-directory: Shell
+        run: scripts/bootstrap.sh
+      - name: Tests under the ${{ matrix.sanitizer }} sanitizer
+        working-directory: Shell
+        run: python3 -I scripts/sanitize.py ${{ matrix.sanitizer }}

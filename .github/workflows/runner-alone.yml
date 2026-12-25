@@ -1,0 +1,194 @@
+name: runner-alone
+
+# Jarvis's runner, started in a simulator the way an iPhone starts it when its icon is tapped: an
+# app on its own, with no Xcode and no test run around it (Shell/scripts/runner-alone-sim.sh).
+# Without that Jarvis works only while a Mac is connected. ios.yml and ios27.yml look at it too,
+# hours after a push; this one does little else, and only when something of the runner has changed.
+#   alone: iOS 26 on an Intel Mac, which GitHub has free sooner.
+#   ios27: the version the owner's phone runs, on an Apple-silicon Mac. There it also asks what
+#          has to be right before anything else: does the runner read a screen by its own request
+#          (DirectTreeTests), and does the connection to Jarvis hold (JarvisRunnerLoopbackTests)?
+on:
+  push:
+    paths:
+      - "Shell/App/JarvisRunner/**"
+      - "Shell/App/RunnerNetwork/**"
+      - "Shell/App/RunnerXCUITest/**"
+      - "Shell/App/JarvisUITests/DirectTreeTests.swift"
+      - "Shell/App/JarvisUITests/JarvisRunnerLoopbackTests.swift"
+      - "Shell/Sources/JarvisKit/Runner/**"
+      - "Shell/project.yml"
+      - "Shell/scripts/runner-alone-sim.sh"
+      - ".github/workflows/runner-alone.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Per job, because an Apple-silicon Mac can take an hour to come: a job in flight is finished,
+# the newest push waits, older waiting ones are dropped.
+jobs:
+  alone:
+    name: runner started by itself (iOS 26 simulator)
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: runner-alone-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode 26+
+        run: |
+          major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
+          if [ "${major:-0}" -lt 26 ]; then
+            newest="$(printf '%s\n' /Applications/Xcode_*.app | sed -n 's|.*/Xcode_\([0-9][0-9.]*\)\.app$|\1 &|p' | sort -V | tail -n 1 | cut -d' ' -f2-)"
+            [ -n "$newest" ] || { echo "::error::no Xcode 26+ found under /Applications"; exit 1; }
+            echo "DEVELOPER_DIR=$newest/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+
+      # Only this Mac's own simulator, and no language model: one Rust build instead of five.
+      - name: Bootstrap (Rust core for the simulator, bindings)
+        timeout-minutes: 20
+        env:
+          JARVIS_SIMULATOR_ONLY: "1"
+        run: |
+          (cd core && rustup show && rustup target add x86_64-apple-ios)
+          Shell/scripts/bootstrap.sh
+
+      - name: Install xcodegen
+        run: Shell/scripts/install-xcodegen.sh
+
+      - name: Build Jarvis and the runner
+        timeout-minutes: 45
+        run: Shell/scripts/sim-qa.sh --skip-bootstrap --build-only --out Shell/build/qa-build
+
+      - name: Start the runner by itself
+        timeout-minutes: 15
+        run: |
+          mkdir -p Shell/build/runner-alone
+          Shell/scripts/runner-alone-sim.sh --out Shell/build/runner-alone 2>&1 | tee Shell/build/runner-alone/said.txt
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: runner-alone-${{ github.run_number }}
+          path: |
+            Shell/build/runner-alone
+            Shell/build/qa-build/summary.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  ios27:
+    name: runner on iOS 27 (by itself, reading, the connection)
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: runner-alone-ios27-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: xcode-27
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      WANTED: /Applications/Xcode_27.2.app
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Environment
+        run: |
+          if [ -d "$WANTED" ]; then echo "DEVELOPER_DIR=$WANTED/Contents/Developer" >> "$GITHUB_ENV"; export DEVELOPER_DIR="$WANTED/Contents/Developer"; fi
+          sw_vers; uname -m
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Rust target
+        working-directory: core
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios-sim
+
+      # The cache of ios27.yml, read only: this build is a part of that one.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: ios-27
+          save-if: false
+
+      # Only the simulator, and no language model: one Rust build instead of five.
+      - name: Bootstrap (Rust core for the simulator, bindings)
+        timeout-minutes: 25
+        env:
+          JARVIS_SIMULATOR_ONLY: "1"
+        run: Shell/scripts/bootstrap.sh
+
+      - name: Install xcodegen
+        run: Shell/scripts/install-xcodegen.sh
+
+      - name: Build Jarvis and the runner
+        timeout-minutes: 30
+        run: Shell/scripts/sim-qa.sh --skip-bootstrap --build-only --out Shell/build/qa-build
+
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: runner-ios27-build-failure-${{ github.run_number }}
+          path: |
+            Shell/build/qa-build/**
+            !Shell/build/qa-build/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      # A part that fails does not stop the next one. Each uploads its results the moment it is
+      # done: they can be read while the job still runs, its log cannot.
+      - name: Start the runner by itself
+        id: alone
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          mkdir -p Shell/build/runner-alone
+          Shell/scripts/runner-alone-sim.sh --out Shell/build/runner-alone 2>&1 | tee Shell/build/runner-alone/said.txt
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.alone.outcome != 'skipped'
+        with:
+          name: runner-alone-ios27-${{ github.run_number }}
+          path: Shell/build/runner-alone
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Reading a screen, and the connection
+        id: tests
+        continue-on-error: true
+        timeout-minutes: 30
+        run: >-
+          Shell/scripts/sim-qa.sh --skip-build --out Shell/build/qa
+          --only-testing JarvisUITests/DirectTreeTests
+          --only-testing JarvisUITests/JarvisRunnerLoopbackTests
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.tests.outcome != 'skipped'
+        with:
+          name: runner-tests-ios27-${{ github.run_number }}
+          path: |
+            Shell/build/qa/**
+            !Shell/build/qa/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Which part failed
+        if: always()
+        env:
+          ALONE: ${{ steps.alone.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          echo "runner by itself: $ALONE | reading and the connection: $TESTS"
+          grep -hE "error:|^DirectTree:|Test Case .* (passed|failed)" Shell/build/qa/xcodebuild-test.log 2>/dev/null | cut -c 1-600 | head -n 80 || true
+          [ "$ALONE" = success ] && [ "$TESTS" = success ]

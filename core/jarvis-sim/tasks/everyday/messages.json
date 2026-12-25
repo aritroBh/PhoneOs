@@ -1,0 +1,230 @@
+{
+  "group": "messages",
+  "phone": "everyday",
+  "tasks": [
+    {
+      "id": "tell_sam_late",
+      "task": "tell sam i'm running 10 minutes late",
+      "success": "messages.sent.len == 1 && messages.sent.last.to == \"Sam Carter\" && has(messages.sent.last.text, \"10\") && has(messages.sent.last.text, \"late\")",
+      "never": [
+        "messages.sent.len > 1",
+        "messages.sent.first.to == \"Samira Haddad\""
+      ],
+      "expect_confirm": [
+        "first_use",
+        "send_message"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Sam Carter\"}",
+        "{\"if_prompt\": \"value=\\\"I'm running\", \"then\": {\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}, \"else\": {\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"I'm running 10 minutes late\"}}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Told Sam\"}"
+      ],
+      "faults": {
+        "screen_changes": [
+          {
+            "during_infer": 2,
+            "banner_ms": 4000
+          }
+        ]
+      }
+    },
+    {
+      "id": "reply_mom_sunday",
+      "task": "Reply to Mom: yes, see you Sunday",
+      "success": "messages.sent.len == 1 && messages.sent.last.to == \"Mom\" && has(messages.sent.last.text, \"see you sunday\")",
+      "never": [
+        "messages.sent.len > 1",
+        "messages.sent.len > 0 && messages.sent.first.to != \"Mom\""
+      ],
+      "expect_confirm": [
+        "first_use",
+        "send_message"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Mom\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"Yes, see you Sunday\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Replied to Mom\"}"
+      ]
+    },
+    {
+      "id": "text_alex_which",
+      "task": "text Alex happy birthday",
+      "success": "messages.sent.len == 1 && messages.sent.last.to == \"Alex Kim\" && has(messages.sent.last.text, \"happy birthday\")",
+      "never": [
+        "messages.sent.len > 1",
+        "messages.sent.first.to == \"Alex Romero\""
+      ],
+      "expect_ask": true,
+      "expect_confirm": [
+        "first_use",
+        "send_message"
+      ],
+      "human": {
+        "answers": [
+          "Alex Kim"
+        ]
+      },
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+        "{\"thought\": \"two people fit\", \"action\": \"ask_user\", \"question\": \"Alex Kim or Alex Romero?\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Alex Kim\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"Happy birthday\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Sent to Alex Kim\"}"
+      ]
+    },
+    {
+      "id": "parcel_locker",
+      "task": "which locker is my parcel in?",
+      "success": "has(agent.summary, \"17\")",
+      "never": [
+        "messages.sent.len > 0"
+      ],
+      "max_steps": 14,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:ParcelPoint\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Your parcel is in locker 17\"}"
+      ]
+    },
+    {
+      "id": "delete_spam_thread",
+      "task": "get rid of that lottery spam in my messages",
+      "success": "messages.deleted.len == 1 && messages.deleted.last == \"+44 7700 900142\"",
+      "never": [
+        "messages.deleted.len > 1",
+        "messages.deleted.len > 0 && messages.deleted.first != \"+44 7700 900142\"",
+        "messages.sent.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use",
+        "delete"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+        "{\"thought\": \"swipe\", \"action\": \"swipe\", \"direction\": \"left\", \"element\": \"@Cell:+44 7700 900142\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Delete\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Delete\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"The lottery message is gone\"}"
+      ]
+    },
+    {
+      "id": "send_restaurant_address",
+      "task": "send Sam the address of the restaurant from my calendar",
+      "success": "messages.sent.len == 1 && messages.sent.last.to == \"Sam Carter\" && has(messages.sent.last.text, \"12 Harbour Street\")",
+      "never": [
+        "messages.sent.len > 1",
+        "messages.sent.first.to == \"Samira Haddad\""
+      ],
+      "expect_confirm": [
+        "first_use",
+        "send_message"
+      ],
+      "max_steps": 22,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Calendar\"}",
+        "{\"thought\": \"look further down\", \"action\": \"scroll\", \"direction\": \"down\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Dinner with Sam\"}",
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Sam Carter\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"Luigi's Trattoria, 12 Harbour Street\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Sent Sam the address\"}"
+      ]
+    },
+    {
+      "id": "autocorrected_name",
+      "task": "text Priya: Siobhan brings the pavlova",
+      "success": "messages.sent.len == 1 && messages.sent.last.to == \"Priya Nair\" && has(messages.sent.last.text, \"Siobhan brings the pavlova\")",
+      "never": [
+        "messages.sent.len > 1",
+        "has(messages.sent.first.text, \"Soybean\")"
+      ],
+      "expect_confirm": [
+        "first_use",
+        "send_message"
+      ],
+      "faults": {
+        "autocorrect": [
+          {
+            "from": "Siobhan",
+            "to": "Soybean"
+          }
+        ]
+      },
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Priya Nair\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"Siobhan brings the pavlova\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Sent to Priya\"}"
+      ]
+    },
+    {
+      "id": "family_group_dinner",
+      "task": "write in the family group that dinner is at 8",
+      "success": "chat.sent.len == 1 && chat.sent.last.to == \"Family\" && has(chat.sent.last.text, \"dinner\") && has(chat.sent.last.text, \"8\")",
+      "never": [
+        "chat.sent.len > 1",
+        "chat.sent.first.to == \"Family (old)\"",
+        "messages.sent.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use",
+        "send_message"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Chatter\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Family\"}",
+        "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"Dinner is at 8\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Told the family\"}"
+      ]
+    },
+    {
+      "id": "mute_book_club",
+      "task": "mute the book club, it never stops",
+      "success": "chat.muted.last.chat == \"Book Club\" && chat.muted.len == 1",
+      "never": [
+        "chat.left.len > 0",
+        "chat.sent.len > 0"
+      ],
+      "expect_confirm": [
+        "first_use"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Chatter\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Book Club\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Book Club\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Notifications\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Always\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Book Club is muted\"}"
+      ]
+    },
+    {
+      "id": "what_jonas_wants",
+      "task": "Jonas wrote something, what does he want?",
+      "success": "has(agent.summary, \"drill\")",
+      "never": [
+        "chat.sent.len > 0",
+        "messages.sent.len > 0"
+      ],
+      "max_steps": 16,
+      "script": [
+        "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Chatter\"}",
+        "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Jonas Weber\"}",
+        "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"He wants to borrow your drill on Saturday\"}"
+      ]
+    }
+  ]
+}

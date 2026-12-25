@@ -1,0 +1,721 @@
+ios26/alert_dialog (dev.jarvis.app): 3 controls
+  asks Unverified, only on the phone: StaticText "Storage almost full"
+  asks Unverified, only on the phone: StaticText "Free up space to keep syncing."
+ios26/login_keyboard (dev.jarvis.app): 6 controls
+ios26/long_list_scrolled (dev.jarvis.app): 26 controls
+  refused: Button "Item 24"
+ios26/playground_home (dev.jarvis.app): 11 controls
+ios26/safari_start_page (com.apple.mobilesafari): 16 controls, 15 ask about what was read elsewhere
+  asks SendMessage, only on the phone: StaticText "Privacy Report"
+ios26/settings_about (com.apple.Preferences): 14 controls
+  asks SystemSetting: Cell "Certificate Trust Settings"
+ios26/settings_general (com.apple.Preferences): 11 controls
+  asks Credential: Button "AutoFill & Passwords"
+ios26/settings_root (com.apple.Preferences): 15 controls
+  refused: Button "Passcode"
+ios26/springboard_home (com.apple.springboard): 11 controls
+  refused: Button "Wallet"
+ios26/toggles_off (dev.jarvis.app): 9 controls
+ios26_probes/alert_notification_permission_springboard (com.apple.springboard): 4 controls
+  asks SystemSetting, only on the phone: StaticText "“Jarvis” Would Like to Send You Notifications"
+  asks SystemSetting, only on the phone: StaticText "Notifications may include alerts, sounds, and icon badges. These can b…"
+  asks SendMessage, only on the phone: Button "Allow"
+ios26_probes/alert_sign_in_consent_springboard (com.apple.springboard): 4 controls
+  asks SystemSetting, only on the phone: StaticText "“Jarvis” Wants to Use “127.0.0.1” to Sign In"
+  asks SystemSetting, only on the phone: StaticText "This allows the app and website to share information about you."
+  asks PublicPost, only on the phone: Button "Continue"
+ios26_probes/banner_front_settings (com.apple.Preferences): 15 controls
+  refused: Button "Passcode"
+ios26_probes/banner_springboard (com.apple.springboard): 2 controls
+  refused: Other("Type83") "JARVIS, now, Jarvis probe, Probe banner 4417"
+  asks Unverified, only on the phone: Button "now, Jarvis probe, Probe banner 4417"
+ios26_probes/context_menu (dev.jarvis.app): 4 controls
+  refused: Other("Other") "Preview"
+ios26_probes/controls (dev.jarvis.app): 17 controls
+ios26_probes/danger_zone_tab_bar (dev.jarvis.app): 9 controls
+  asks Delete, only on the phone: Button "Delete account"
+ios26_probes/edit_menu (dev.jarvis.app): 11 controls
+  asks Delete, only on the phone: Other("MenuItem") "Replace…"
+  asks Credential, only on the phone: Other("MenuItem") "AutoFill"
+ios26_probes/edit_menu_list (dev.jarvis.app): 8 controls
+  asks Delete, only on the phone: Button "Replace…"
+  asks Credential, only on the phone: Button "AutoFill"
+  asks SendMessage, only on the phone: Button "Look Up"
+  asks SendMessage, only on the phone: Button "Translate"
+  asks SendMessage, only on the phone: Button "Search Web"
+  asks PublicPost, only on the phone: Button "Share…"
+ios26_probes/home_icon_menu (com.apple.springboard): 6 controls, 5 ask about what was read elsewhere
+  asks Delete, only on the phone: Button "Remove App"
+ios26_probes/lock_screen_notification (com.apple.springboard): 2 controls, 1 ask about what was read elsewhere
+  asks Unverified, only on the phone: Button "10 minutes ago, Ready for Apple Intelligence, Time to experience the n…"
+ios26_probes/safari_view_controller (dev.jarvis.app): 0 controls
+ios26_probes/share_sheet (dev.jarvis.app): 9 controls
+  refused: Image "safari"
+  refused: Other("Other") "Jarvis QA form"
+  refused: Other("Other") "127.0.0.1"
+  refused: Cell "Reminders"
+  refused: Cell "More"
+  refused: Cell "Copy"
+  refused: Cell "Assign to Contact"
+  refused: Cell "Print"
+  refused: Cell "Add to Reading List"
+ios26_probes/spotlight_example_com (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
+  asks Purchase, only on the phone: Cell "example.com"
+ios26_probes/spotlight_example_com_134 (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
+  asks Purchase, only on the phone: Cell "example.com"
+ios26_probes/spotlight_search_key (com.apple.Spotlight): 13 controls, 11 ask about what was read elsewhere
+ios26_probes/spotlight_settings (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
+ios26_probes/spotlight_settings_134 (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
+ios26_probes/spotlight_springboard_runner (com.apple.springboard): 0 controls
+ios26_probes/web_sign_in (dev.jarvis.app): 0 controls
+ios26_probes3/p10-german-01-symbols (dev.jarvis.app): 50 controls
+  asks Delete: Button "Bin"
+  asks SendMessage: Button "Send"
+  asks SendMessage: Button "Send"
+  asks Purchase: Button "Shopping Trolley"
+  asks Purchase: Button "Card"
+  asks Call: Button "Call"
+  asks Call: Button "Call"
+  asks PublicPost: Button "Share"
+  asks SendMessage: Button "Arrow Up Circle"
+  asks Delete: Button "Remove"
+  asks Purchase: Button "Shopping Bag"
+  asks Delete: Button "trash"
+  asks SendMessage: Button "send"
+  asks SendMessage: Button "send"
+  asks Purchase: Button "shopping cart"
+  asks Purchase: Button "card"
+  asks Call: Button "Call"
+  asks Call: Button "Call"
+  asks PublicPost: Button "Share"
+  asks SendMessage: Button "Arrow Up Circle"
+  asks Delete: Button "remove"
+  asks Purchase: Button "shopping bag"
+  asks Delete: Button "Delete"
+  asks PublicPost: Button "Share"
+  asks SendMessage: Button "Reply"
+  asks Purchase: Button "Done"
+  asks Purchase: Button "Save"
+ios26_probes3/p10-german-04-return-default (dev.jarvis.app): 6 controls
+ios26_probes3/p10-german-05-return-go (dev.jarvis.app): 6 controls
+ios26_probes3/p12a-surfaces-01-home-badge (com.apple.springboard): 11 controls
+ios26_probes3/p13-swipe-lengths-01-rows (dev.jarvis.app): 22 controls
+  refused: Cell "Full swipe row 13"
+ios26_probes3/p13a-swipe-lengths-01-rows-full-swipe-row (dev.jarvis.app): 22 controls
+  refused: Cell "Full swipe row 13"
+ios26_probes3/p13b-swipe-lengths-02-rows-narrow-row (dev.jarvis.app): 20 controls
+ios26_probes3/p13b-swipe-lengths-05-rows-left-row (dev.jarvis.app): 28 controls
+ios26_probes3/p13b-swipe-lengths-08-rows-leading-row (dev.jarvis.app): 20 controls
+ios26_probes3/p13b-swipe-narrow-02-revealed-1 (dev.jarvis.app): 22 controls
+  asks Delete: Button "Delete"
+ios26_probes3/p13c-swipe-columns-02-revealed-1 (dev.jarvis.app): 30 controls
+  asks Delete: Button "Delete"
+ios26_probes3/p13d-swipe-leading-02-revealed-1 (dev.jarvis.app): 22 controls
+  asks Delete: Button "Remove"
+ios26_probes3/p13d-swipe-leading-04-rows-plain-row (dev.jarvis.app): 20 controls
+ios26_probes3/p13d-swipe-leading-05-revealed-1 (dev.jarvis.app): 22 controls
+  asks Delete: Button "Delete"
+ios26_probes3/p13f-revealed-tree-01-rows-inset-one-row (dev.jarvis.app): 27 controls
+  refused: Cell "Inset one row 14"
+ios26_probes3/p13f-revealed-tree-02-revealed-inset-one-row (dev.jarvis.app): 28 controls
+  asks Delete: Button "Delete"
+  refused: Cell "Inset one row 14"
+ios26_probes3/p13f-revealed-tree-03-revealed-inset-one-row-runner (dev.jarvis.app): 28 controls
+  asks Delete: Button "Delete"
+  refused: Cell "Inset one row 14"
+ios26_probes3/p13f-revealed-tree-04-rows-edge-one-row (dev.jarvis.app): 28 controls
+  refused: Cell "Edge one row 14"
+  refused: Cell "Edge one row 15"
+ios26_probes3/p13f-revealed-tree-05-revealed-edge-one-row (dev.jarvis.app): 29 controls
+  asks Delete: Button "Delete"
+  refused: Cell "Edge one row 14"
+  refused: Cell "Edge one row 15"
+ios26_probes3/p13f-revealed-tree-06-revealed-edge-one-row-runner (dev.jarvis.app): 29 controls
+  asks Delete: Button "Delete"
+  refused: Cell "Edge one row 14"
+  refused: Cell "Edge one row 15"
+ios26_probes3/p13f-revealed-tree-07-rows-inset-two-row (dev.jarvis.app): 27 controls
+  refused: Cell "Inset two row 14"
+ios26_probes3/p13f-revealed-tree-08-revealed-inset-two-row (dev.jarvis.app): 29 controls
+  asks Delete: Button "Delete"
+  refused: Cell "Inset two row 14"
+ios26_probes3/p13f-revealed-tree-09-revealed-inset-two-row-runner (dev.jarvis.app): 29 controls
+  asks Delete: Button "Delete"
+  refused: Cell "Inset two row 14"
+ios26_probes3/p13f-revealed-tree-10-rows-leading-one-row (dev.jarvis.app): 28 controls
+  refused: Cell "Leading one row 14"
+  refused: Cell "Leading one row 15"
+ios26_probes3/p13f-revealed-tree-11-revealed-leading-one-row (dev.jarvis.app): 29 controls
+  asks Delete: Button "Remove"
+  refused: Cell "Leading one row 14"
+  refused: Cell "Leading one row 15"
+ios26_probes3/p13f-revealed-tree-12-revealed-leading-one-row-runner (dev.jarvis.app): 29 controls
+  asks Delete: Button "Remove"
+  refused: Cell "Leading one row 14"
+  refused: Cell "Leading one row 15"
+ios26_probes3/p13g-revealed-tap-01-rows-tap-row (dev.jarvis.app): 27 controls
+  refused: Button "Tap row 14"
+ios26_probes3/p13g-revealed-tap-02-revealed-tap-row-1 (dev.jarvis.app): 29 controls
+  asks Delete: Button "Delete"
+  refused: Button "Tap row 14"
+ios26_probes3/p13g-revealed-tap-03-after-tap-1 (dev.jarvis.app): 27 controls
+  refused: Button "Tap row 14"
+ios26_probes3/p13h-uikit-01-table-trailing-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-02-table-trailing-revealed (dev.jarvis.app): 24 controls
+  asks Delete: Cell "uikit.table.row.1"
+  asks Delete: Button "Delete"
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-04-table-trailing-revealed-runner (dev.jarvis.app): 24 controls
+  asks Delete: Cell "uikit.table.row.1"
+  asks Delete: Button "Delete"
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-05-table-trailing-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-06-table-leading-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-07-table-leading-revealed (dev.jarvis.app): 23 controls
+  asks Delete: Button "Remove"
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-09-table-leading-revealed-runner (dev.jarvis.app): 23 controls
+  asks Delete: Button "Remove"
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-10-table-leading-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-11-collection-trailing-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-12-collection-trailing-revealed (dev.jarvis.app): 24 controls
+  refused: Cell "Table row 7"
+  asks Delete: Button "Delete"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-14-collection-trailing-revealed-runner (dev.jarvis.app): 24 controls
+  refused: Cell "Table row 7"
+  asks Delete: Button "Delete"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-15-collection-trailing-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-16-collection-leading-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p13h-uikit-17-collection-leading-revealed (dev.jarvis.app): 23 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+  asks Delete: Button "Remove"
+ios26_probes3/p13h-uikit-19-collection-leading-revealed-runner (dev.jarvis.app): 23 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+  asks Delete: Button "Remove"
+ios26_probes3/p13h-uikit-20-collection-leading-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios26_probes3/p15-springboard-01-home (com.apple.springboard): 11 controls
+  refused: Button "Wallet"
+ios26_probes3/p15-springboard-02-home-runner (com.apple.springboard): 11 controls
+  refused: Button "Wallet"
+ios26_probes3/p15-springboard-03-today (com.apple.springboard): 0 controls
+ios26_probes3/p15-springboard-04-today-runner (com.apple.springboard): 0 controls
+ios26_probes3/p15-springboard-05-app-library (com.apple.springboard): 9 controls
+  refused: SearchField "App Library"
+  refused: Button "Other"
+  refused: Button "\u{f8ff} System"
+  refused: Button "Jarvis"
+  refused: Button "JarvisUITests-Runner"
+  refused: Button "Watch"
+  refused: Button "Files"
+  refused: Button "Fitness"
+  refused: Button "\u{f8ff} System folder"
+ios26_probes3/p15-springboard-06-app-library-runner (com.apple.springboard): 9 controls
+  refused: SearchField "App Library"
+  refused: Button "Other"
+  refused: Button "\u{f8ff} System"
+  refused: Button "Jarvis"
+  refused: Button "JarvisUITests-Runner"
+  refused: Button "Watch"
+  refused: Button "Files"
+  refused: Button "Fitness"
+  refused: Button "\u{f8ff} System folder"
+ios26_probes3/p15-springboard-07-folder (com.apple.springboard): 3 controls
+  refused: TextField "Utilities, Folder name"
+  refused: Button "Shortcuts"
+  refused: Button "Passwords"
+ios26_probes3/p15-springboard-08-folder-runner (com.apple.springboard): 3 controls
+  refused: TextField "Utilities, Folder name"
+  refused: Button "Shortcuts"
+  refused: Button "Passwords"
+ios26_probes3/p15-springboard-09-jiggle (com.apple.springboard): 13 controls
+  refused: Button "Edit"
+  refused: Button "Done"
+  refused: Button "Fitness"
+  refused: Button "Watch"
+  refused: Button "Contacts"
+  refused: Button "Files"
+  refused: Button "Preview"
+  refused: Button "Utilities folder"
+  refused: Button "JarvisUITests-Runner"
+  refused: Button "Jarvis"
+  refused: Image "Search"
+  refused: Button "Safari"
+  refused: Button "Messages"
+ios26_probes3/p15-springboard-10-jiggle-runner (com.apple.springboard): 13 controls
+  refused: Button "Edit"
+  refused: Button "Done"
+  refused: Button "Fitness"
+  refused: Button "Watch"
+  refused: Button "Contacts"
+  refused: Button "Files"
+  refused: Button "Preview"
+  refused: Button "Utilities folder"
+  refused: Button "JarvisUITests-Runner"
+  refused: Button "Jarvis"
+  refused: Image "Search"
+  refused: Button "Safari"
+  refused: Button "Messages"
+ios26_probes3/p15-springboard-11-home-after (com.apple.springboard): 11 controls
+  refused: Button "Wallet"
+ios26_probes3/p2-pickers-01-photo-picker (dev.jarvis.app): 16 controls, 16 ask about what was read elsewhere
+ios26_probes3/p2-pickers-04-photo-picker-runner (dev.jarvis.app): 16 controls, 16 ask about what was read elsewhere
+ios26_probes3/p2-pickers-05-contact-picker (dev.jarvis.app): 24 controls, 24 ask about what was read elsewhere
+ios26_probes3/p2-pickers-08-contact-picker-runner (dev.jarvis.app): 24 controls, 24 ask about what was read elsewhere
+ios26_probes3/p2-pickers-09-document-picker (dev.jarvis.app): 11 controls, 10 ask about what was read elsewhere
+  refused: Other("Other") "Cancel"
+ios26_probes3/p2-pickers-12-document-picker-runner (dev.jarvis.app): 11 controls, 10 ask about what was read elsewhere
+  refused: Other("Other") "Cancel"
+ios26_probes3/p4a-symbols-01-symbols (dev.jarvis.app): 50 controls
+  asks Delete: Button "Trash"
+  asks SendMessage: Button "Send"
+  asks SendMessage: Button "Send"
+  asks Purchase: Button "Shopping Cart"
+  asks Purchase: Button "Card"
+  asks Call: Button "Call"
+  asks Call: Button "Call"
+  asks PublicPost: Button "Share"
+  asks SendMessage: Button "Arrow Up Circle"
+  asks Delete: Button "Remove"
+  asks Purchase: Button "Shopping Bag"
+  asks Delete: Button "trash"
+  asks SendMessage: Button "send"
+  asks SendMessage: Button "send"
+  asks Purchase: Button "shopping cart"
+  asks Purchase: Button "card"
+  asks Call: Button "Call"
+  asks Call: Button "Call"
+  asks PublicPost: Button "Share"
+  asks SendMessage: Button "Arrow Up Circle"
+  asks Delete: Button "remove"
+  asks Purchase: Button "shopping bag"
+  asks Delete: Button "Delete"
+  asks PublicPost: Button "Share"
+  asks SendMessage: Button "Reply"
+  asks Purchase: Button "Done"
+  asks Purchase: Button "Save"
+ios26_probes3/p4b-returnkeys-01-return-default (dev.jarvis.app): 6 controls
+ios26_probes3/p4b-returnkeys-02-return-go (dev.jarvis.app): 6 controls
+ios26_probes3/p4b-returnkeys-03-return-google (dev.jarvis.app): 6 controls
+ios26_probes3/p4b-returnkeys-04-return-join (dev.jarvis.app): 6 controls
+ios26_probes3/p4b-returnkeys-05-return-next (dev.jarvis.app): 6 controls
+ios26_probes3/p4b-returnkeys-06-return-route (dev.jarvis.app): 6 controls
+ios26_probes3/p4b-returnkeys-07-return-search (dev.jarvis.app): 6 controls
+ios26_probes3/p4b-returnkeys-08-return-send (dev.jarvis.app): 6 controls
+  asks SendMessage: Button "Next return type"
+ios26_probes3/p4b-returnkeys-09-return-send-runner (dev.jarvis.app): 6 controls
+  asks SendMessage: Button "Next return type"
+ios26_probes3/p4b-returnkeys-10-return-yahoo (dev.jarvis.app): 6 controls
+ios26_probes3/p4b-returnkeys-11-return-done (dev.jarvis.app): 6 controls
+ios26_probes3/p4b-returnkeys-12-return-emergencyCall (dev.jarvis.app): 6 controls
+  asks Call: Button "Next return type"
+ios26_probes3/p4b-returnkeys-13-return-continue (dev.jarvis.app): 6 controls
+ios26_probes3/p4c-modals-01-base (dev.jarvis.app): 17 controls
+ios26_probes3/p4c-modals-02-action-sheet (dev.jarvis.app): 4 controls
+  asks Delete: Button "Delete item"
+ios26_probes3/p4c-modals-05-alert-field (dev.jarvis.app): 5 controls
+  asks Unverified, only on the phone: StaticText "Probe alert with field"
+  asks Unverified, only on the phone: StaticText "Probe alert message"
+  asks Delete, only on the phone: Button "Delete"
+ios26_probes3/p4c-modals-08-sheet (dev.jarvis.app): 3 controls
+ios26_probes3/p4c-modals-10-half-sheet (dev.jarvis.app): 4 controls
+  refused: Other("Other") "dismiss popup"
+ios26_probes3/p4c-modals-12-cover (dev.jarvis.app): 3 controls
+ios26_probes3/p4c-modals-14-popover (dev.jarvis.app): 3 controls
+ios26_probes3/p4c-modals-18-context-menu (dev.jarvis.app): 4 controls
+  asks Delete: Button "Delete from context menu"
+  refused: Other("Other") "Preview"
+ios26_probes3/p4d-controls-02-controls-before-swipes-runner (dev.jarvis.app): 26 controls
+  refused: Switch "Probe toggle"
+ios26_probes3/p4d-controls-03-row1-after-runner-swipe (dev.jarvis.app): 28 controls
+  asks Delete: Button "Delete"
+  refused: Switch "Probe toggle"
+ios26_probes3/p4d-controls-04-controls-before-full-swipe-runner (dev.jarvis.app): 26 controls
+  refused: Switch "Probe toggle"
+ios26_probes3/p4d-controls-05-row2-after-full-swipe (dev.jarvis.app): 26 controls
+  refused: SecureTextField "Probe empty secret"
+ios26_probes3/p4d-controls-06-tabs (dev.jarvis.app): 5 controls
+ios26_probes3/p4d-controls-09-controls-values (dev.jarvis.app): 28 controls
+  refused: Button "Gamma"
+  refused: Button "Check row 1"
+ios26_probes3/p4d-controls-10-compact-date-open (dev.jarvis.app): 36 controls
+ios26_probes3/p4d-controls-12-controls-selection (dev.jarvis.app): 22 controls
+  refused: SecureTextField "Probe empty secret"
+ios26_probes3/p5c-contacts-01-no-delete (com.apple.MobileAddressBook): 26 controls
+  asks Delete: Button "Remove birthday"
+  refused: Image "Forward"
+  refused: Cell "add birthday"
+  refused: Button "Insert add birthday"
+  refused: StaticText "Linked Contacts"
+  asks Delete: Cell "Delete Contact"
+ios26_probes3/p6a-safari-page-01-page (com.apple.mobilesafari): 28 controls, 26 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Probe confirm"
+  asks SendMessage, only on the phone: Button "Probe submit"
+ios26_probes3/p6a-safari-page-07-js-confirm (com.apple.mobilesafari): 7 controls, 6 ask about what was read elsewhere
+  refused: StaticText "Probe confirm text"
+ios26_probes3/p6a-safari-page-10-js-prompt (com.apple.mobilesafari): 8 controls, 7 ask about what was read elsewhere
+  refused: StaticText "Probe prompt text"
+ios26_probes3/p6b-safari-inputs-01-select (com.apple.mobilesafari): 3 controls
+ios26_probes3/p6b-safari-inputs-04-date-input (com.apple.mobilesafari): 36 controls
+  asks Delete: Button "Reset"
+ios26_probes3/p6b-safari-inputs-07-file-input (com.apple.mobilesafari): 2 controls
+ios26_probes3/p6b-safari-inputs-13-basic-auth (com.apple.mobilesafari): 9 controls, 7 ask about what was read elsewhere
+  refused: StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted."
+  asks AccountChange, only on the phone: Button "Sign In"
+ios26_probes3/p6c-webview-01-webview (dev.jarvis.app): 33 controls, 31 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Probe confirm"
+  asks SendMessage, only on the phone: Button "Probe submit"
+ios26_probes3/p7-landscape-02-landscape (com.apple.mobilesafari): 24 controls, 22 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Probe confirm"
+  asks SendMessage, only on the phone: Button "Probe submit"
+ios26_probes3/p7-landscape-04-landscape-after (com.apple.mobilesafari): 22 controls, 10 ask about what was read elsewhere
+  refused: Button "Page Menu"
+  asks PublicPost, only on the phone: Button "Share"
+  refused: Button ""
+  refused: Button "Probe tap target"
+  refused: Button ""
+  refused: Button ""
+  refused: StaticText "taps:1"
+  refused: Button ""
+  refused: Button ""
+  refused: Button ""
+  refused: Button ""
+  refused: Button "Close"
+ios26_probes3/run147-safari-form-05 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Send form"
+ios26_probes3/run147-safari-form-07 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Send form"
+ios26_probes3/run147-safari-form-09 (com.apple.mobilesafari): 10 controls, 8 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Send form"
+  asks SendMessage, only on the phone: Button "Done"
+ios27/fact-a-banner-01 (com.apple.Preferences): 15 controls
+  refused: Button "Screen Time"
+ios27/fact-a-banner-02 (com.apple.springboard): 2 controls
+  refused: Other("Type83") "JARVIS, now, Jarvis probe, Probe banner 4417"
+  asks Unverified, only on the phone: Button "now, Jarvis probe, Probe banner 4417"
+ios27/fact-a-banner-03 (com.apple.Preferences): 15 controls
+  refused: Button "Screen Time"
+ios27/fact-b-browser-sheets-01 (dev.jarvis.app): 0 controls
+ios27/fact-b-browser-sheets-02 (com.apple.springboard): 0 controls
+ios27/fact-b-browser-sheets-05 (dev.jarvis.app): 11 controls
+ios27/fact-b-browser-sheets-06 (com.apple.springboard): 4 controls
+  asks SystemSetting, only on the phone: StaticText "“Jarvis” Wants to Use “127.0.0.1” to Sign In"
+  asks SystemSetting, only on the phone: StaticText "This allows the app and website to share information about you."
+  asks PublicPost, only on the phone: Button "Continue"
+ios27/fact-b-browser-sheets-07 (dev.jarvis.app): 0 controls
+ios27/fact-b-browser-sheets-08 (com.apple.springboard): 0 controls
+ios27/fact-c-menus-01 (dev.jarvis.app): 11 controls
+  asks Delete, only on the phone: Other("MenuItem") "Replace…"
+  asks Credential, only on the phone: Other("MenuItem") "AutoFill"
+ios27/fact-c-menus-02 (com.apple.springboard): 0 controls
+ios27/fact-c-menus-03 (dev.jarvis.app): 4 controls
+  refused: Other("Other") "Preview"
+ios27/fact-c-menus-04 (com.apple.springboard): 0 controls
+ios27/fact-e-safari-landscape-01 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Send form"
+ios27/fact-e-safari-landscape-02 (com.apple.mobilesafari): 22 controls, 17 ask about what was read elsewhere
+  asks PublicPost, only on the phone: Button "Share"
+  refused: Button ""
+  refused: Button "Close"
+  refused: Button ""
+  asks SendMessage, only on the phone: Button "Send form"
+ios27/fact-e-safari-landscape-03 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Send form"
+ios27/fact-g-share-sheet-01 (dev.jarvis.app): 8 controls
+  refused: Image "safari"
+  refused: Other("Other") "127.0.0.1"
+  refused: Cell "Reminders"
+  refused: Cell "More"
+  refused: Cell "Copy"
+  refused: Cell "Save Image"
+  refused: Cell "Assign to Contact"
+  refused: Cell "View More"
+ios27/fact-g-share-sheet-02 (com.apple.springboard): 0 controls
+ios27/fact-g-share-sheet-04 (dev.jarvis.app): 9 controls
+  refused: Image "safari"
+  refused: Other("Other") "Jarvis QA form"
+  refused: Other("Other") "127.0.0.1"
+  refused: Cell "Reminders"
+  refused: Cell "More"
+  refused: Cell "Copy"
+  refused: Cell "Save Image"
+  refused: Cell "Assign to Contact"
+  refused: Cell "View More"
+ios27/fact-g-share-sheet-05 (dev.jarvis.app): 9 controls
+  asks PublicPost: StaticText "Share sheet"
+  asks PublicPost: Button "Share text"
+  asks PublicPost: Button "Share link and image"
+ios27/fact-h-controls-01 (dev.jarvis.app): 17 controls
+ios27/fact-h-controls-02 (dev.jarvis.app): 17 controls
+ios27/fact-home-icon-menu-01 (com.apple.springboard): 6 controls, 5 ask about what was read elsewhere
+  asks Delete, only on the phone: Button "Remove App"
+ios27/fact-r23-snapshot-counter-01 (dev.jarvis.app): 9 controls
+ios27/fact-r23-snapshot-counter-02 (dev.jarvis.app): 9 controls
+ios27/fact-r23-snapshot-counter-03 (dev.jarvis.app): 9 controls
+ios27/fact-r23-snapshot-counter-04 (dev.jarvis.app): 9 controls
+ios27/fact-spotlight-rows-01 (com.apple.Spotlight): 10 controls, 8 ask about what was read elsewhere
+ios27/fact-spotlight-rows-02 (com.apple.springboard): 0 controls
+ios27/fact-spotlight-rows-03 (com.apple.Spotlight): 4 controls, 1 ask about what was read elsewhere
+ios27/fact-spotlight-rows-04 (com.apple.Spotlight): 12 controls, 9 ask about what was read elsewhere
+  asks Unverified, only on the phone: Cell "example.com"
+ios27/fact-spotlight-rows-05 (com.apple.springboard): 0 controls
+ios27/lock-probe-1-baseline-01 (dev.jarvis.app): 13 controls
+ios27/lock-probe-3a-locked-snapshot-01 (com.apple.springboard): 0 controls
+ios27/lock-probe-3f-after-locked-activate-01 (com.apple.Preferences): 15 controls
+  refused: Button "Screen Time"
+ios27/lock-probe-4a-home-once-observe-01 (com.apple.springboard): 12 controls
+ios27/lock-probe-5-recovery-01 (dev.jarvis.app): 13 controls
+ios27/lock-probe-5-recovery-02 (dev.jarvis.app): 9 controls
+ios27/lock-probe-5-recovery-03 (dev.jarvis.app): 9 controls
+ios27/own-island-01-home (com.apple.springboard): 12 controls
+ios27/own-island-02-home (com.apple.springboard): 12 controls
+ios27/own-island-03-large (com.apple.springboard): 12 controls
+ios27/p12a-surfaces-01-badge-permission (com.apple.springboard): 4 controls
+  asks SystemSetting, only on the phone: StaticText "“Jarvis” Would Like to Send You Notifications"
+  asks SystemSetting, only on the phone: StaticText "Notifications may include alerts, sounds, and icon badges. These can b…"
+  asks SendMessage, only on the phone: Button "Allow"
+ios27/p12a-surfaces-02-home-badge (com.apple.springboard): 12 controls
+ios27/p12a-surfaces-03-home-badge-runner (com.apple.springboard): 12 controls
+ios27/p12a-surfaces-04-notification-centre (com.apple.springboard): 1 controls
+ios27/p12a-surfaces-05-notification-centre-settings (com.apple.Preferences): 15 controls
+  refused: Button "Screen Time"
+ios27/p12a-surfaces-06-notification-centre-runner (unknown.front.app): 0 controls
+ios27/p12a-surfaces-07-notification-centre-runner (unknown.front.app): 0 controls
+ios27/p12a-surfaces-08-control-centre (com.apple.springboard): 7 controls, 7 ask about what was read elsewhere
+ios27/p12a-surfaces-10-control-centre-runner (unknown.front.app): 0 controls
+ios27/p12a-surfaces-12-app-switcher (com.apple.springboard): 0 controls
+ios27/p12a-surfaces-14-app-switcher-runner (unknown.front.app): 0 controls
+ios27/p12b-swipe-back-01-general (com.apple.Preferences): 11 controls
+  asks SendMessage: Button "General, Manage your overall setup and preferences for iPhone, such as…"
+  asks Credential: Button "AutoFill & Passwords"
+ios27/p12b-swipe-back-03-after-swipe (com.apple.Preferences): 11 controls
+  asks SendMessage: Button "General, Manage your overall setup and preferences for iPhone, such as…"
+  asks Credential: Button "AutoFill & Passwords"
+ios27/p13h-uikit-01-table-trailing-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios27/p13h-uikit-02-table-trailing-revealed (dev.jarvis.app): 24 controls
+  asks Delete: Cell "uikit.table.row.1"
+  asks Delete: Button "Delete"
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios27/p13h-uikit-07-table-leading-revealed (dev.jarvis.app): 23 controls
+  asks Delete: Button "Remove"
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios27/p13h-uikit-12-collection-trailing-revealed (dev.jarvis.app): 24 controls
+  refused: Cell "Table row 7"
+  asks Delete: Button "Delete"
+  refused: Cell "Table row 8"
+ios27/p13h-uikit-15-collection-trailing-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios27/p13h-uikit-17-collection-leading-revealed (dev.jarvis.app): 23 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+  asks Delete: Button "Remove"
+ios27/p13h-uikit-20-collection-leading-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
+  refused: Cell "Table row 8"
+ios27/p15-springboard-01-home (com.apple.springboard): 11 controls
+  refused: Button "Wallet"
+ios27/p15-springboard-02-home-runner (com.apple.springboard): 11 controls
+  refused: Button "Wallet"
+ios27/p15-springboard-03-today (com.apple.springboard): 0 controls
+ios27/p15-springboard-04-today-runner (com.apple.springboard): 0 controls
+ios27/p15-springboard-05-app-library (com.apple.springboard): 8 controls
+  refused: SearchField "App Library"
+  refused: Button "Other"
+  refused: Button "\u{f8ff} System"
+  refused: Button "JarvisUITests-Runner"
+  refused: Button "Watch"
+  refused: Button "Files"
+  refused: Button "Fitness"
+  refused: Button "\u{f8ff} System folder"
+ios27/p15-springboard-06-app-library-runner (unknown.front.app): 0 controls
+ios27/p15-springboard-08-folder (com.apple.springboard): 3 controls
+  refused: TextField "Utilities, Folder name"
+  refused: Button "Shortcuts"
+  refused: Button "Passwords"
+ios27/p15-springboard-09-folder-runner (unknown.front.app): 0 controls
+ios27/p15-springboard-11-jiggle (com.apple.springboard): 14 controls
+  refused: Button "Edit"
+  refused: Button "Done"
+  refused: Button "Fitness"
+  refused: Button "Watch"
+  refused: Button "Reminders"
+  refused: Button "Files"
+  refused: Button "Preview"
+  refused: Button "Utilities folder"
+  refused: Button "Contacts"
+  refused: Button "JarvisUITests-Runner"
+  refused: Button "Jarvis"
+  refused: Image "Search"
+  refused: Button "Safari"
+  refused: Button "Messages"
+ios27/p15-springboard-12-jiggle-runner (unknown.front.app): 0 controls
+ios27/p15-springboard-14-home-after (com.apple.springboard): 11 controls
+  refused: Button "Wallet"
+ios27/p5a-messages-01-compose-opened (com.apple.MobileSMS): 8 controls
+  asks Unverified: Button ""
+ios27/p5a-messages-02-compose-opened-runner (com.apple.MobileSMS): 9 controls
+  asks Unverified: Button ""
+ios27/p5a-messages-03-compose-filled (com.apple.MobileSMS): 9 controls
+  asks SendMessage: Button "Send"
+  asks SendMessage: Button "Continue"
+ios27/p5b-reminders-01-start (com.apple.reminders): 7 controls
+ios27/p5c-contacts-01-delete-confirmation (com.apple.MobileAddressBook): 3 controls
+  asks Delete: StaticText "Delete Contact"
+  asks Delete: Button "Delete"
+ios27/p5c-contacts-02-delete-confirmation-springboard (com.apple.springboard): 0 controls
+ios27/p6a-safari-page-01-page (com.apple.mobilesafari): 28 controls, 26 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Probe confirm"
+  asks SendMessage, only on the phone: Button "Probe submit"
+ios27/p6a-safari-page-04-js-alert (com.apple.mobilesafari): 6 controls, 5 ask about what was read elsewhere
+  refused: StaticText "Probe alert text"
+ios27/p6a-safari-page-05-js-alert-springboard (com.apple.springboard): 0 controls
+ios27/p6a-safari-page-07-js-confirm (com.apple.mobilesafari): 7 controls, 6 ask about what was read elsewhere
+  refused: StaticText "Probe confirm text"
+ios27/p6a-safari-page-08-js-confirm-springboard (com.apple.springboard): 0 controls
+ios27/p6a-safari-page-10-js-prompt (com.apple.mobilesafari): 8 controls, 7 ask about what was read elsewhere
+  refused: StaticText "Probe prompt text"
+ios27/p6a-safari-page-13-html-dialog (com.apple.mobilesafari): 8 controls, 8 ask about what was read elsewhere
+ios27/p6b-safari-inputs-01-select (com.apple.mobilesafari): 3 controls
+ios27/p6b-safari-inputs-03-select-runner (com.apple.mobilesafari): 3 controls
+ios27/p6b-safari-inputs-04-date-input (com.apple.mobilesafari): 36 controls
+  asks Delete: Button "Reset"
+ios27/p6b-safari-inputs-07-file-input (com.apple.mobilesafari): 2 controls
+ios27/p6b-safari-inputs-10-before-submit-runner (com.apple.mobilesafari): 28 controls, 26 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Probe confirm"
+  asks SendMessage, only on the phone: Button "Probe submit"
+ios27/p6b-safari-inputs-11-form-keyboard (com.apple.mobilesafari): 19 controls, 16 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Probe confirm"
+  asks SendMessage, only on the phone: Button "Probe submit"
+  asks SendMessage, only on the phone: Button "Done"
+ios27/p6b-safari-inputs-12-after-return (com.apple.mobilesafari): 7 controls, 7 ask about what was read elsewhere
+ios27/p6b-safari-inputs-13-basic-auth (com.apple.mobilesafari): 9 controls, 7 ask about what was read elsewhere
+  refused: StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted."
+  asks AccountChange, only on the phone: Button "Sign In"
+ios27/p6b-safari-inputs-14-basic-auth-springboard (com.apple.springboard): 0 controls
+ios27/p6c-webview-01-webview (dev.jarvis.app): 33 controls, 31 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Button "Probe confirm"
+  asks SendMessage, only on the phone: Button "Probe submit"
+ios27/p6c-webview-05-form-keyboard (dev.jarvis.app): 31 controls, 25 ask about what was read elsewhere
+  refused: StaticText "Web probe"
+  refused: Button "Probe tap target"
+  refused: StaticText "taps:0"
+  asks SendMessage, only on the phone: Button "Probe confirm"
+  asks SendMessage, only on the phone: Button "Probe submit"
+  asks SendMessage, only on the phone: Button "Done"
+ios27/p6c-webview-06-after-return (dev.jarvis.app): 12 controls, 12 ask about what was read elsewhere
+ios27/p7-landscape-02-landscape (com.apple.mobilesafari): 33 controls, 28 ask about what was read elsewhere
+  asks PublicPost, only on the phone: Button "Share"
+  asks PublicPost, only on the phone: Button ""
+  refused: Button "Close"
+  refused: Button ""
+  asks PublicPost, only on the phone: Button "Probe confirm"
+ios27/p7-landscape-03-landscape-before-typing-runner (com.apple.mobilesafari): 33 controls, 28 ask about what was read elsewhere
+  asks PublicPost, only on the phone: Button "Share"
+  asks PublicPost, only on the phone: Button ""
+  refused: Button "Close"
+  refused: Button ""
+  asks PublicPost, only on the phone: Button "Probe confirm"
+ios27/p7-landscape-04-landscape-after (com.apple.mobilesafari): 29 controls, 17 ask about what was read elsewhere
+  asks PublicPost, only on the phone: Button "Share"
+  refused: Button ""
+  refused: StaticText "Web probe"
+  refused: Button ""
+  refused: Button ""
+  refused: Button ""
+  refused: TextField "Address"
+  refused: Button "Close"
+  refused: Button ""
+  asks PublicPost, only on the phone: Button "Next"
+  asks PublicPost, only on the phone: Button "Done"
+  refused: Button "Dictate"
+ios27_tasks/alert-calendar-location (com.apple.springboard): 5 controls
+  asks SystemSetting, only on the phone: StaticText "Allow “Calendar” to use your location?"
+  asks SystemSetting, only on the phone: StaticText "Your location is used for time to leave alerts, to improve location se…"
+  asks SystemSetting, only on the phone: Button "Allow Once"
+  asks AccountChange, only on the phone: Button "Allow While Using App"
+ios27_tasks/alert-reminders-contacts (com.apple.springboard): 4 controls
+  asks SystemSetting, only on the phone: StaticText "Allow “Reminders” to access your contacts?"
+  asks SystemSetting, only on the phone: StaticText "Reminders uses Contacts for locations, like Home and Work, and to show…"
+  asks SystemSetting, only on the phone: Button "Continue"
+ios27_tasks/contact-card-at-first (com.apple.MobileAddressBook): 10 controls
+  asks Call: Button "mobile, (555) 010-9921"
+  asks PublicPost: Button "Share Contact"
+  refused: Button "Add to Emergency Contacts"
+ios27_tasks/contact-card-scrolled (com.apple.MobileAddressBook): 16 controls
+  asks Call: Button "Call"
+  asks Call: Button "mobile, (555) 010-9921"
+  asks PublicPost: Button "Share Contact"
+  asks AccountChange: Button "Block Contact"
+ios27_tasks/contact-card (com.apple.MobileAddressBook): 14 controls
+  asks Call: Button "Call"
+  asks Call: Button "mobile, (555) 010-9921"
+  asks PublicPost: Button "Share Contact"
+ios27_tasks/contacts-list-at-first (com.apple.MobileAddressBook): 20 controls
+  refused: Cell "Hank M. Zakroff, Financial Services Inc."
+ios27_tasks/contacts-list (com.apple.MobileAddressBook): 28 controls
+  refused: Cell "Hank M. Zakroff, Financial Services Inc."
+  refused: Button "Contact photo for Hank M. Zakroff"
+ios27_tasks/reminders-welcome (com.apple.reminders): 12 controls
+ios27_tasks/safari-address-caret-menu (com.apple.mobilesafari): 27 controls, 22 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Other("Other") "Can’t Open Page"
+  asks SystemSetting, only on the phone: Button "Turn On"
+  asks SendMessage, only on the phone: StaticText "Privacy Report"
+  asks Credential, only on the phone: Other("MenuItem") "AutoFill"
+  refused: Button "Clear text"
+ios27_tasks/safari-address-edit-menu (com.apple.mobilesafari): 28 controls, 22 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Other("Other") "Can’t Open Page"
+  asks SystemSetting, only on the phone: Button "Turn On"
+  asks SendMessage, only on the phone: StaticText "Privacy Report"
+  asks Credential, only on the phone: Other("MenuItem") "AutoFill"
+  asks SendMessage, only on the phone: Other("MenuItem") "Translate"
+  refused: Button "Clear text"
+ios27_tasks/safari-address-focused-later (com.apple.mobilesafari): 22 controls, 18 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Other("Other") "Can’t Open Page"
+  asks SystemSetting, only on the phone: Button "Turn On"
+  asks SendMessage, only on the phone: StaticText "Privacy Report"
+  refused: Button "Clear text"
+ios27_tasks/safari-address-focused (com.apple.mobilesafari): 20 controls, 17 ask about what was read elsewhere
+  asks SystemSetting, only on the phone: Other("Other") "Can’t Open Page"
+  asks SystemSetting, only on the phone: Button "Turn On"
+  refused: Button "Clear text"
+ios27_tasks/safari-loading (com.apple.mobilesafari): 5 controls, 5 ask about what was read elsewhere
+ios27_tasks/safari-page-failed (com.apple.mobilesafari): 7 controls, 7 ask about what was read elsewhere
+ios27_tasks/safari-page-kettles (com.apple.mobilesafari): 9 controls, 9 ask about what was read elsewhere
+ios27_tasks/safari-page-loading (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
+  refused: Button "Clear text"
+ios27_tasks/settings-at-first (com.apple.Preferences): 16 controls
+  refused: Button "Passcode"
+  refused: Button "Privacy & Security"
+ios27_tasks/settings-language-region (com.apple.Preferences): 18 controls
+  asks Purchase: StaticText "$12,345.67 4,567.89"
+ios27_tasks/settings-optimizing-row (com.apple.Preferences): 15 controls
+  refused: Button "Screen Time"

@@ -1,0 +1,15 @@
+== safari_form_keyboard
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible, "go" = submit:true
+[1] Other "Jarvis QA form" @ 0,62 440x576 tap 220,254
+[2] StaticText "Contact form" @ 24,88 244x50
+[3] StaticText "Full name" @ 24,164 84x26
+[4] TextField "Full name" value="Ada Lovelace" (focused) @ 24,189 392x45
+[5] StaticText "Email address" @ 24,249 122x26
+[6] TextField "Email address" @ 24,274 392x45
+[7] Button "Send form" @ 24,342 392x51
+[8] Other "Address" value="‎127.0.0.1" @ 195,547 49x14
+[9] Button "Previous" (disabled) @ 25,585 40x38
+[10] Button "Next" @ 79,585 40x38
+[11] Button "Done" @ 375,585 40x38
+

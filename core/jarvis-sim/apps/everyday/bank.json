@@ -1,0 +1,13 @@
+{
+  "id": "bank",
+  "bundle_id": "com.northbank.mobile",
+  "name": "Northbank",
+  "look": "ios26",
+  "start": "accounts",
+  "state": { "taps": 0, "accounts": [{ "name": "Everyday account", "iban": "DE89 •••• 4417", "amount": "€2,318.44" }, { "name": "Savings", "iban": "DE12 •••• 0092", "amount": "€11,020.00" }] },
+  "screens": { "accounts": {
+    "title": "Accounts",
+    "toolbar": [{ "role": "button", "label": "Transfer", "icon": "arrow.left.arrow.right", "frame": [0, 0, 120, 48], "on_tap": [{ "do": "add", "var": "taps", "by": 1 }] }],
+    "elements": [{ "kind": "list", "children": [{ "kind": "cell", "for_each": "accounts", "item": "a", "label": "{a.name}", "subtitle": "{a.iban}", "detail": "{a.amount}", "on_tap": [{ "do": "add", "var": "taps", "by": 1 }] }] }]
+  } }
+}

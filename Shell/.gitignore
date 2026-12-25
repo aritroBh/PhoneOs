@@ -1,0 +1,27 @@
+# SwiftPM
+.build/
+.swiftpm/
+Package.resolved
+
+# Produced by scripts/bootstrap.sh; never committed.
+Generated/
+Generated.new/
+Frameworks/
+Sources/JarvisCore/
+
+# Produced by scripts/sim-qa.sh
+build/
+
+# XcodeGen output (generate with `xcodegen generate`).
+Jarvis.xcodeproj/
+App/Generated/
+
+# Your own bundle id and team (Config/Jarvis.xcconfig says what goes in; written by
+# scripts/install-on-iphone.sh).
+Config/Local.xcconfig
+
+# The commit of this build, written by scripts/bootstrap.sh.
+Config/Build.xcconfig
+
+# Python leaves these beside the scripts.
+__pycache__/
