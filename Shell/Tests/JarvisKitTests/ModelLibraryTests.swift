@@ -788,6 +788,38 @@ struct ModelFilesOnDiskTests {
         try await locked.waitFor("the model") { $0 == .installed }
     }
 
+    /// ENT-6 (docs/reviews/2026-12-24/entrances.md): a shortcut starts Jarvis and asks for the
+    /// model in the same moment; and after the first unlock nobody may have opened Jarvis.
+    @Test("an installed model is known at once, at launch and as soon as the list can be read")
+    func listAtOnce() async throws {
+        let h = try await installed("list-at-once")
+        defer { h.cleanUp() }
+        var settings = JarvisSettings()
+        settings.modelBackend = .onDevice
+        settings.onDeviceModel = h.entry.id
+        func phoneModels(_ library: ModelLibrary) -> PhoneModels { PhoneModels(library: library, runtime: LocalModelRuntime(engine: FakeEngine())) }
+
+        let fresh = phoneModels(h.reopened().library)
+        fresh.library.readList()
+        #expect(fresh.refusal(for: settings) == nil, "refused although it is installed")
+
+        // Before the first unlock: a folder at the file's place cannot be read.
+        let list = try Data(contentsOf: h.files.index)
+        try FileManager.default.removeItem(at: h.files.index)
+        try FileManager.default.createDirectory(at: h.files.index, withIntermediateDirectories: false)
+        let locked = phoneModels(h.reopened().library)
+        #expect(!locked.library.readList())
+        await locked.library.start()
+        #expect(locked.refusal(for: settings) == ModelLibrary.unreadable)
+        try FileManager.default.removeItem(at: h.files.index)
+        try list.write(to: h.files.index)
+        // What the unlock, or the next shortcut, calls (`AppModel.readModelsIfBlocked`).
+        #expect(locked.library.readList())
+        #expect(locked.refusal(for: settings) == nil, "still refused on the unlocked phone")
+        await locked.library.reloadIfBlocked()
+        #expect(locked.library.usable(h.entry.id) != nil && locked.library.problem == nil)
+    }
+
     @Test("an installed model keeps its own record when the catalog moves on")
     func installedOutlivesCatalog() async throws {
         let h = try await installed("outlives-catalog")

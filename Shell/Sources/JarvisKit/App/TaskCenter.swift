@@ -390,11 +390,24 @@ public final class TaskCenter {
 }
 
 extension TaskRunOutcome {
-    /// The core's outcome; a run that could not start reads as Failed with the reason.
+    /// The core's outcome; a run that could not start reads as Failed with the reason, and one that
+    /// was stopped before it began as stopped, like one that was stopped a moment later.
     public var outcome: Outcome {
         switch self {
         case .finished(_, let result): result.outcome
         case .notStarted(let why): Outcome(status: .failed, summary: why, steps: 0, durationMs: 0)
+        case .stoppedBeforeStart: Outcome(status: .cancelled, summary: "Stopped before it began.", steps: 0, durationMs: 0)
         }
+    }
+
+    /// The last event of a run that never began: nothing else tells the run view of its end.
+    /// `nil` when the run itself has reported it.
+    public var endOfNoRun: RunEvent? {
+        if case .finished = self { return nil }
+        let outcome = outcome
+        return .update(.finished(RunResult(
+            outcome: outcome, endReason: outcome.status == .cancelled ? .cancelled : .sessionFinished,
+            memory: .unavailable(outcome.summary), effectCount: 0, modelCalls: 0
+        )))
     }
 }

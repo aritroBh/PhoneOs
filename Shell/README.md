@@ -239,7 +239,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   file with more than 500,000 values (a full memory has about 170,000) counts as damaged
   before it is read: reading millions of them takes gigabytes and ended the app at every task.
 - **`ModelLibrary`** (`Models/models.json`): while unreadable no task starts on a model file
-  and nothing is downloaded; `reloadIfBlocked()` reads it again. A damaged list is set aside
+  and nothing is downloaded. `readList()` reads the list at once, at launch and again with
+  `AppModel.reloadSettings()` (the first unlock, a shortcut); `reloadIfBlocked()` does the rest. A damaged list is set aside
   and the model files are recognised by reading them (`docs/ARCHITECTURE.md`, On-device model).
 - **`SkillLibrary` / `WorkflowLibrary`**: a file unreadable at launch leaves the library empty
   and saving blocked; `reloadIfBlocked()` (called with `AppModel.reloadSettings()`) reads it
@@ -519,12 +520,17 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   where it taps, and step captions. Never pictures of the screen, passwords or the lock
   screen.", a "Watching now" line while it watches), the core's never-remote list, rename,
   remove, lockout, audit log (watch start/stop/refusal and the permission's changes in
-  words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (`openAppWhenRun = false`);
+  words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (behind; to the front
+  for a workflow with a task in it, `ExternalDesk.needsFront`);
   both go through `ExternalDesk` (JarvisKit, tested), wait up to 25 s for the outcome with
   `value(of:within:)` (returns `nil` at the limit without cancelling the task) and otherwise
-  answer that it is still running; an automation is answered with the rules problem or "cannot read its workflows
+  answer that it is still running. Where there is no result the action ends with an error that
+  shows the words, so no later action of the shortcut takes them for one (`ExternalAnswer.isProblem`:
+  a refusal, a failed run, a task that takes longer; not a workflow that does). An automation is
+  answered with the rules problem or "cannot read its workflows
   until the phone has been unlocked once" (`WorkflowLibrary.externalUnavailable`) rather than
-  "there is no workflow". Adapters in `Platform/`: `KeychainSecretStore`
+  "there is no workflow". The red line on Ask and Workflows is a `StandingProblem`: it goes when
+  its reason has gone. Adapters in `Platform/`: `KeychainSecretStore`
   (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synchronizable),
   `SecureRandomSource` (`SecRandomCopyBytes`), `NetworkRemoteTransport` (`NWListener`, TCP,
   Bonjour `_jarvis-remote._tcp`, no cellular interface; Info.plist
