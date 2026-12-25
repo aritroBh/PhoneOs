@@ -656,6 +656,9 @@ pub struct Session {
     /// On this phone a text that is sent as a whole loses characters, also when it is sent
     /// again: what is missing is typed key by key (`next_repair_by_keys`).
     loses_text: bool,
+    /// The app in front when the owner was asked last, until something is sent to the phone or
+    /// a look after the answer was taken ([`Self::bring_back`]).
+    left_app: Option<String>,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
     /// The current wait for an unlock so far (forward time only).
@@ -980,6 +983,7 @@ impl Session {
             evidence: Evidence::default(),
             in_field: None,
             loses_text: false,
+            left_app: None,
             truncation_retried: false,
             lock_wait_ms: 0,
             lock_last_ms: 0,
@@ -1290,6 +1294,7 @@ impl Session {
                 fresh,
             } => self.on_act(now, queue, pending, fresh, event, state_name),
             State::AwaitingRelook { look } => self.on_relook(now, look, event, state_name),
+            State::AwaitingReturn => self.on_return(now, event, state_name),
             State::AwaitingTypeWait { pending } => {
                 self.on_type_wait(now, pending, event, state_name)
             }
@@ -1447,6 +1452,11 @@ impl Session {
         }
         if let Some(need) = self.sheet {
             return self.on_sheet(now, need, purpose);
+        }
+        if matches!(purpose, ObservePurpose::Decide) {
+            if let Some(out) = self.bring_back() {
+                return out;
+            }
         }
         match purpose {
             ObservePurpose::Owner(wait) => self.owner_look(now, wait),
@@ -1985,6 +1995,7 @@ impl Session {
         flow: Option<&FlowAsk>,
     ) {
         self.recorder.spoil("the owner declined a step");
+        self.left_app = None;
         // Doing it a second time was declined: that denies nothing that the first time did.
         let again = approves.is_none()
             && !flow.is_some_and(|f| f.only)
@@ -2208,6 +2219,8 @@ impl Session {
             // The settle wait before one more look for a learned routine's next step: as a
             // lock during that look (nothing was done).
             State::AwaitingRoutineWait => (Resume::Decide, by_event.then_some(Late::Act)),
+            // Bringing back the app the owner was asked in: as a lock during the look after it.
+            State::AwaitingReturn => (Resume::Decide, by_event.then_some(Late::Act)),
             State::AwaitingTool { pending } => (Resume::Decide, Some(Late::Tool(pending))),
             State::AwaitingConfirm {
                 pending,
@@ -2657,6 +2670,47 @@ impl Session {
             );
         }
         self.approval_stale(now, &look.pending)
+    }
+
+    /// The app in front, when a task can be in the middle of something there: not Jarvis
+    /// itself, the Home Screen, Spotlight or an app that cannot be named.
+    fn app_in_use(&self) -> Option<String> {
+        let app = self.current.screen.app_bundle_id.trim();
+        let none = app.is_empty()
+            || is_unidentified_app(app)
+            || is_springboard(app)
+            || is_spotlight(app)
+            || self.is_agent_app(app);
+        (!none).then(|| app.to_owned())
+    }
+
+    /// Brings back the app the owner was asked in, when the look after their answer (or after a
+    /// tool they approved) shows Jarvis itself or the Home Screen instead: they answered in
+    /// Jarvis. Once, as [`Self::act_approved`] does for an approved touch; it is no step, and
+    /// neither the model nor the answer decides about it, so it carries nothing of either. Not
+    /// when the owner is somewhere else, and not after a "no".
+    fn bring_back(&mut self) -> Option<Out> {
+        let asked = self.left_app.take()?;
+        let front = self.current.screen.app_bundle_id.trim();
+        let left = (is_springboard(front) && self.here != FlowContext::SystemAlert)
+            || self.is_agent_app(front);
+        if !left || check_app(&self.config.policy, &asked).is_denied() || self.app_declined(&asked)
+        {
+            return None;
+        }
+        self.state = State::AwaitingReturn;
+        Some(self.emit(RunnerCommand::LaunchApp { bundle_id: asked }, None))
+    }
+
+    /// The runner's reply to that: look, whatever it says.
+    fn on_return(&mut self, now: u64, event: Event, state: &str) -> Out {
+        let Event::ActResult(result) = event else {
+            return self.protocol_error(now, &event, state);
+        };
+        if result.is_device_locked() {
+            return self.interrupt(now, State::AwaitingReturn, LockSignal::Reply, false);
+        }
+        self.observe(Owed::AfterCommand, ObservePurpose::Decide)
     }
 
     /// The runner's reply to the activation or settle wait before a look after an approval:
@@ -4584,6 +4638,7 @@ impl Session {
                 question,
                 described,
             }) => {
+                self.left_app = self.app_in_use();
                 if let Some(step) = self.chosen_step(action).filter(|_| source == Source::Model) {
                     let before = self.current.safe.clone();
                     self.next_round(step, &described, before, action);
@@ -4735,6 +4790,7 @@ impl Session {
             );
             return self.finish(now, OutcomeStatus::Blocked, &summary);
         }
+        self.left_app = self.app_in_use();
         self.state = State::AwaitingConfirm {
             pending: Box::new(pending),
             request: request.clone(),
@@ -6832,6 +6888,7 @@ impl Session {
         // stale-screen guard's looks and failures.
         self.stale_looks = 0;
         self.stale_failures = 0;
+        self.left_app = None;
         self.act
             .emit(cmd, pending, &self.current.screen.app_bundle_id)
     }
