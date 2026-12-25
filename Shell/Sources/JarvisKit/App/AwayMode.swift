@@ -31,7 +31,8 @@ public protocol AwayDisplay: AnyObject {
 ///   show, docs/spikes/S7-away-mode.md.) When the run has ended and Jarvis is in front, the black
 ///   screen is back; when Jarvis could not come back, the owner's brightness is.
 /// - An owner who opens Jarvis in the middle of a run is there: Away mode ends. Jarvis says
-///   before it opens itself (`opensItself`).
+///   before it opens itself (`opensItself`). After a suspension (`stillRuns`) nobody knows who
+///   opened it, the owner or the runner (`RunnerHost`), and it stays dark.
 @MainActor
 public final class AwayModeController {
     public enum Phase: Sendable, Equatable {
@@ -65,6 +66,8 @@ public final class AwayModeController {
     private var wasBehind = false
     /// Jarvis said that it opens itself; counts for `arrival`.
     private var openedItselfAtMs: UInt64?
+    /// When Jarvis was last known to run.
+    private var ranAtMs: UInt64 = 0
     /// Between Jarvis opening its own app and that app being in front: a second or two, more on a
     /// busy phone.
     static let arrival: Duration = .seconds(10)
@@ -134,7 +137,8 @@ public final class AwayModeController {
             wasBehind = false
             let byItself = openedItselfAtMs.map { clock.nowMs() &- $0 < Self.arrival.wholeMilliseconds } ?? false
             openedItselfAtMs = nil
-            if !byItself { return exit() }
+            let wasSuspended = clock.nowMs() &- ranAtMs > SuspensionWatch.threshold.wholeMilliseconds
+            if !byItself, !wasSuspended { return exit() }
         }
         if phase == .on && !dimmed { dim() }
     }
@@ -148,6 +152,7 @@ public final class AwayModeController {
             phase = .off
         case .on:
             (wasBehind, openedItselfAtMs) = (false, nil)
+            stillRuns()
             // It would switch the display off, and touches with it, under whatever is worked in.
             if dimmed { display.isProximityMonitoringEnabled = false }
             phase = .working
@@ -155,6 +160,9 @@ public final class AwayModeController {
             break
         }
     }
+
+    /// Called about once a second in the middle of a run.
+    public func stillRuns() { ranAtMs = clock.nowMs() }
 
     /// Another app is in front now, or the phone is locked.
     public func appWentBehind() { wasBehind = true }
