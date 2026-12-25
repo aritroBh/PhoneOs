@@ -140,27 +140,28 @@ use jarvis_observe::{
 use std::collections::VecDeque;
 
 use jarvis_proto::{
-    render_rows, Action, Answerer, AppInfo, BarNode, CompactScreen, ConfirmRequest, ConfirmStage,
-    ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation, Outcome,
-    OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode, RequestKind,
-    RiskCategory, Role, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall,
-    ToolResult, ToolSpec,
+    render_rows, Action, Answerer, AppInfo, BarNode, CatalogApp, CompactScreen, ConfirmRequest,
+    ConfirmStage, ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation,
+    Outcome, OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode,
+    RequestKind, RiskCategory, Role, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent,
+    ToolCall, ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
     copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
-    first_use_request, flow_checked, flow_note_in, handoff_control, handoff_note, home_view,
-    in_alert, insert_control, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
-    label_names_denied_app, leaves_out, link_app, names_the_flow, not_owner_note, observed_places,
-    paste_note, plain_app_name, point_is_clear, question_noted_unreadable, quoted_text, redact,
-    redact_screen, return_question_noted_unreadable, sanitize_screen_text,
-    sanitize_screen_text_with_limit, search_names_denied_app, sensitive_note, tool_place,
-    touches_screen, url_destination, verb_of, wait_level, widget_names_denied_app, Budget,
-    BudgetVerdict, Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, FlowRoom,
-    InputKind, PointError, ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL,
-    COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS,
-    SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
+    first_use_request, flow_checked, flow_note_in, fold_char, handoff_control, handoff_note,
+    home_view, in_alert, insert_control, is_invisible, is_launcher, is_spotlight, is_springboard,
+    is_unidentified_app, label_names_denied_app, leaves_out, link_app, names_the_flow,
+    not_owner_note, observed_places, paste_note, plain_app_name, point_is_clear,
+    question_noted_unreadable, quoted_text, redact, redact_screen,
+    return_question_noted_unreadable, sanitize_screen_text, sanitize_screen_text_with_limit,
+    search_names_denied_app, sensitive_note, tool_place, touches_screen, url_destination, verb_of,
+    wait_level, widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
+    Decision, FirstUse, FlowContext, FlowRoom, InputKind, PointError, ScreenPlaces, ScreenSource,
+    ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ,
+    MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT,
+    UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
 };
 
 use crate::act::{Out, TypedState};
@@ -7484,8 +7485,25 @@ fn words(text: &str) -> String {
         .join(" ")
 }
 
+/// Whether two display names read the same: capitals, look-alike letters and invisible
+/// characters aside.
+fn same_name(a: &str, b: &str) -> bool {
+    fn read(s: &str) -> impl Iterator<Item = char> + '_ {
+        let shown = s.trim().chars().filter(|c| !is_invisible(*c));
+        shown.map(fold_char)
+    }
+    read(a).eq(read(b))
+}
+
 /// `config.known_apps`, then each app rule that carries a display name and whose prefix is a
 /// whole bundle id (at least two dot-separated parts, no wildcard) and is not known yet.
+///
+/// What an app is called here is what `open_app` finds it by, what makes an icon a known one
+/// and what the questions say, and the name of a rule can come from a file that somebody else
+/// made. So an app of the catalog has the catalog's name, and a name that is another app's (of
+/// this list, or of the catalog, aliases included) is left out: "WhatsApp" never opens
+/// Telegram. A denied app keeps the name of its rule: every app called so is refused
+/// ([`check_app_name`]).
 fn named_apps(config: &SessionConfig) -> Vec<AppInfo> {
     // Front app: the runner's synthetic id for an app it cannot identify is never a known
     // app (no name, nothing to launch), whatever the shell passes.
@@ -7507,12 +7525,30 @@ fn named_apps(config: &SessionConfig) -> Vec<AppInfo> {
         let id = rule.bundle_id_prefix.trim();
         let whole =
             id.split('.').count() >= 2 && id.split('.').all(|p| !p.is_empty()) && !id.contains('*');
-        if whole
-            && !apps
-                .iter()
-                .any(|a| a.bundle_id.trim().eq_ignore_ascii_case(id))
-        {
+        let is_it = |other: &str| other.trim().eq_ignore_ascii_case(id);
+        if !whole || apps.iter().any(|a| is_it(&a.bundle_id)) {
+            continue;
+        }
+        if check_app(&config.policy, id).is_denied() {
             apps.push(AppInfo::new(id, name));
+            continue;
+        }
+        let listed = config.catalog.iter().find(|a| is_it(&a.bundle_id));
+        let app = listed.map_or_else(
+            || AppInfo::new(id, name),
+            |a| AppInfo::new(a.bundle_id.trim(), a.name.trim()),
+        );
+        let is_called = |a: &CatalogApp| {
+            let mut names = std::iter::once(&a.name).chain(&a.aliases);
+            names.any(|n| same_name(n, &app.name))
+        };
+        let taken = apps.iter().any(|a| same_name(&a.name, &app.name))
+            || config
+                .catalog
+                .iter()
+                .any(|a| !is_it(&a.bundle_id) && is_called(a));
+        if !taken {
+            apps.push(app);
         }
     }
     apps
