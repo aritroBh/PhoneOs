@@ -4590,6 +4590,11 @@ impl Session {
 
     /// Whether the owner approved `first` (in memory or in this session), or it is acting in
     /// the agent's own app.
+    ///
+    /// SEC-15: a tool the owner approved in an earlier task is approved for their own tasks
+    /// only. A call of it need not hold a word that would show whose request it is (a Shortcut
+    /// without text), so in a task the microphone heard or a device sent nothing else would
+    /// ask. The yes given in such a task covers it (`task_uses`).
     fn use_approved(&self, first: &FirstUse) -> bool {
         // Front app: no approval ever covers an app the runner cannot identify, nor a site
         // Jarvis cannot read.
@@ -4599,7 +4604,9 @@ impl Session {
         let remembered = match first {
             FirstUse::App(app) => self.memory.is_app_approved(app) || self.is_agent_app(app),
             FirstUse::Site(host) => self.memory.is_site_approved(host),
-            FirstUse::Tool(name) => self.memory.is_tool_approved(name),
+            FirstUse::Tool(name) => {
+                self.task.origin.is_owner_words() && self.memory.is_tool_approved(name)
+            }
             FirstUse::UnreadableSite => false,
         };
         remembered || self.approved_uses.contains(first) || self.task_uses.contains(first)

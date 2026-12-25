@@ -20,7 +20,7 @@ What forty passes on the safety gate and twelve reviews of single areas had not 
 | SEC-12 | low | A paired device can wipe the page 'What devices did' within seconds, and with it the only record of the questions it approved | reported |
 | SEC-13 | low | A device that 'only learns that a task runs' can fetch the names of all your skills and workflows, unmasked, and the phone does not note it | reported |
 | SEC-14 | low | Paired devices are told what Jarvis needs you for (a password, Apple Pay, a purchase) and in which app, although they are only meant to hear that it waits | reported |
-| SEC-15 | medium | Anybody's voice (a visitor, a video, somebody at the window) can run the owner's Shortcuts and use his switched-off questions, with no question on the phone | reported |
+| SEC-15 | medium | Anybody's voice (a visitor, a video, somebody at the window) can run the owner's Shortcuts and use his switched-off questions, with no question on the phone | fixed in `ebb9869b` |
 | SEC-16 | medium | Somebody who holds the unlocked phone for a minute can leave lasting access behind (a paired device, switched-off questions, a backup taken along); Jarvis never checks that it is the owner and never tells him | reported |
 | SEC-17 | low | After your yes, a lock and an unlock, Jarvis does the step without asking again, although it promises to ask | reported |
 | SEC-18 | low | A reminder, a calendar entry, a deletion or a Shortcut can still happen after you pressed Stop | fixed in `5fe4a231` (music too; a Shortcut was never opened after a stop) |
