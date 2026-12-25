@@ -3,6 +3,14 @@ import Network
 import Synchronization
 import JarvisKit
 
+extension LocalNetwork {
+    /// Whether `error` says that iOS keeps Jarvis out of the local network.
+    static func isRefusal(_ error: NWError) -> Bool {
+        if case .dns(let code) = error { return isRefusal(dnsError: code) }
+        return false
+    }
+}
+
 /// The local listener: TCP on the port it had last time (`ListenerPortPolicy`; any free one
 /// when there is none or it is taken), advertised over Bonjour as `_jarvis-remote._tcp`
 /// (declared in `NSBonjourServices`) under the phone's own name, with a mark in its TXT record
@@ -206,12 +214,12 @@ final class NetworkRemoteTransport: RemoteTransport, @unchecked Sendable {
         case .failed(let error):
             noteBusyPort(error)
             readyPort.withLock { $0 = nil }
-            continuation?.yield(.failed("the listener stopped (\(error))"))
+            continuation?.yield(LocalNetwork.isRefusal(error) ? .networkRefused : .failed("the listener stopped (\(error))"))
             listener?.cancel()
             listener = nil
             scheduleRebuild()
         case .waiting(let error):
-            continuation?.yield(.failed("waiting for the network (\(error))"))
+            continuation?.yield(LocalNetwork.isRefusal(error) ? .networkRefused : .failed("waiting for the network (\(error))"))
         default:
             break
         }

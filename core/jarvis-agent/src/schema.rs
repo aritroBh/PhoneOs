@@ -417,6 +417,8 @@ pub struct Offer {
     pub vision: bool,
     /// A screenshot is attached (`tap_point`).
     pub picture: bool,
+    /// A short thought comes before the action.
+    pub thought: bool,
 }
 
 impl Offer {
@@ -427,6 +429,7 @@ impl Offer {
             tools: true,
             vision: true,
             picture: true,
+            thought: true,
         }
     }
 
@@ -494,11 +497,16 @@ pub fn action_json_schema_for(offer: &Offer) -> String {
     let variants: Vec<String> = offer
         .actions()
         .map(|(action, fields)| {
-            let mut properties = vec![
-                format!(r#""thought":{{"type":"string","maxLength":{MAX_THOUGHT_CHARS}}}"#),
-                format!(r#""action":{{"const":"{}"}}"#, action.name),
-            ];
-            let mut required = vec![r#""thought""#.to_owned(), r#""action""#.to_owned()];
+            let mut properties = Vec::new();
+            let mut required = Vec::new();
+            if offer.thought {
+                properties.push(format!(
+                    r#""thought":{{"type":"string","maxLength":{MAX_THOUGHT_CHARS}}}"#
+                ));
+                required.push(r#""thought""#.to_owned());
+            }
+            properties.push(format!(r#""action":{{"const":"{}"}}"#, action.name));
+            required.push(r#""action""#.to_owned());
             for f in fields {
                 properties.push(format!(r#""{}":{}"#, f.name, field_schema(f.kind, offer)));
                 if f.need != Need::Optional {
@@ -605,15 +613,21 @@ pub fn action_gbnf() -> String {
     action_gbnf_for(&Offer::any())
 }
 
-/// GBNF grammar (llama.cpp dialect) of the canonical action object, one line, no extra
-/// whitespace beyond single optional spaces. What the actions have in common stands before
-/// the choice between them, so that only one path is followed until the action's name.
+/// GBNF grammar (llama.cpp dialect) of the canonical action object, written the one way the
+/// prompt shows it: no space outside of a text. So what the model decides is the action and
+/// its values, and the engine writes everything between them itself (`jarvis-llm`,
+/// `forced.rs`). What the actions have in common stands before the choice between them, so
+/// that only one path is followed until the action's name.
 pub fn action_gbnf_for(offer: &Offer) -> String {
     let mut out = String::new();
-    out.push_str("root ::= \"{\" ws thought \"\\\"action\\\"\" ws \":\" ws action ws \"}\"\n");
-    out.push_str(&format!(
-        "thought ::= \"\\\"thought\\\"\" ws \":\" ws \"\\\"\" char{{0,{MAX_THOUGHT_CHARS}}} \"\\\"\" ws \",\" ws\n"
-    ));
+    if offer.thought {
+        out.push_str("root ::= \"{\" thought \"\\\"action\\\":\" action \"}\"\n");
+        out.push_str(&format!(
+            "thought ::= \"\\\"thought\\\":\\\"\" char{{0,{MAX_THOUGHT_CHARS}}} \"\\\",\"\n"
+        ));
+    } else {
+        out.push_str("root ::= \"{\\\"action\\\":\" action \"}\"\n");
+    }
     let names: Vec<String> = offer
         .actions()
         .map(|(a, _)| gbnf_rule_name(a.name))
@@ -626,11 +640,7 @@ pub fn action_gbnf_for(offer: &Offer) -> String {
             action.name
         );
         for f in fields {
-            let part = format!(
-                "ws \",\" ws \"\\\"{}\\\"\" ws \":\" ws {}",
-                f.name,
-                gbnf_value(f.kind)
-            );
+            let part = format!("\",\\\"{}\\\":\" {}", f.name, gbnf_value(f.kind));
             if f.need == Need::Optional {
                 rule.push_str(&format!(" ( {part} )?"));
             } else {
@@ -655,8 +665,8 @@ pub fn action_gbnf_for(offer: &Offer) -> String {
     }
     if offer.tools {
         out.push_str(concat!(
-            "object ::= \"{\" ws ( string ws \":\" ws value ( ws \",\" ws string ws \":\" ws value )* )? ws \"}\"\n",
-            "array ::= \"[\" ws ( value ( ws \",\" ws value )* )? ws \"]\"\n",
+            "object ::= \"{\" ( string \":\" value ( \",\" string \":\" value )* )? \"}\"\n",
+            "array ::= \"[\" ( value ( \",\" value )* )? \"]\"\n",
             "value ::= object | array | string | number | boolean | \"null\"\n",
             "number ::= \"-\"? (\"0\" | [1-9] [0-9]{0,15}) (\".\" [0-9]{1,15})?\n",
         ));
@@ -670,7 +680,6 @@ pub fn action_gbnf_for(offer: &Offer) -> String {
         // character.
         "unit ::= [0-9a-cA-CeEfF] hex{3} | [dD] ([0-7] hex{2} | [89abAB] hex{2} \"\\\\u\" [dD] [c-fC-F] hex{2})\n",
         "hex ::= [0-9a-fA-F]\n",
-        "ws ::= \" \"?\n",
     ));
     out
 }

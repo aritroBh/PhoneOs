@@ -684,7 +684,8 @@ fn every_place_an_approval_allows_is_named() {
 // ---- learned flows record their place ------------------------------------------------------
 
 /// A recorded step stores the place its input went to (app and site), so a replay can tell
-/// whether it runs where it was recorded.
+/// whether it runs where it was recorded. Only a hash of it: a stored address would say which
+/// sites the owner uses.
 #[test]
 fn recorded_steps_store_their_place() {
     let notes = simple(NOTES, "Notes");
@@ -697,10 +698,8 @@ fn recorded_steps_store_their_place() {
         Script::model(&[&tap(go), DONE]),
     );
     let flow = r.memory.flows.flows().first().expect("a learned flow");
-    assert_eq!(
-        flow.steps[0].place.as_deref(),
-        Some("app:com.apple.mobilenotes")
-    );
+    let place = jarvis_memory::fnv1a64(b"app:com.apple.mobilenotes");
+    assert_eq!(flow.steps[0].place, Some(format!("{place:016x}")));
 }
 
 // ---- Jarvis's own id is an OS fact -----------------------------------------------------------

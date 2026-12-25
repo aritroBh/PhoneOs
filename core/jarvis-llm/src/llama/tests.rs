@@ -3,13 +3,15 @@
 
 use std::cell::Cell;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use super::*;
 use crate::backend::Grammar;
 use crate::engine::Engine;
+use crate::pace::Control;
 use crate::prompt;
 use crate::template::{self, frame, Frame};
-use crate::types::{PrefixReuse, Request, Stop, Template, Turn};
+use crate::types::{Phase, PrefixReuse, Request, Stop, Template, Turn};
 
 /// 260 000 parameters, 512 tokens, ordinary attention. It goes on with a children's story
 /// whatever it is told: enough for everything but the meaning of a reply.
@@ -463,6 +465,84 @@ fn a_reply_follows_its_grammar_and_ends_where_the_grammar_does() {
     let r = constrained(&mut e, "root ::= \"a\" [bc]+", "Say it.");
     assert_eq!(r.stop, Stop::MaxTokens);
     assert!(r.text[1..].chars().all(|c| c == 'b' || c == 'c'), "{r:?}");
+}
+
+/// Counts the evaluations of a call.
+#[derive(Default)]
+struct Evaluations(Cell<usize>);
+
+impl Control for Evaluations {
+    fn cancelled(&self) -> bool {
+        false
+    }
+    fn begins(&self, _: Phase, _: usize, _: usize) {}
+    fn before(&self, _: usize) -> Result<(), LlmError> {
+        self.0.set(self.0.get() + 1);
+        Ok(())
+    }
+    fn after(&self, _: usize) {}
+    fn waited(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+/// What the engine writes itself, because the grammar leaves no choice, is what the model
+/// writes when it is asked for every token: the same text in the same tokens. (A character no
+/// rule names, `.`, is something the engine does not read: then it asks for all of it.)
+#[test]
+fn a_model_writes_by_itself_what_is_forced() {
+    const ACTIONS: &str = r#"root ::= "{\"action\":" action "}"
+action ::= tap | type | open | home
+tap ::= "\"tap\"" ",\"element\":" element
+type ::= "\"type\"" ",\"element\":" element ",\"text\":" string ( ",\"submit\":" ("true" | "false") )?
+open ::= "\"open_app\"" ",\"app\":" string
+home ::= "\"press_home\""
+element ::= [1-9] | "1" [0-2]
+string ::= "\"" [^"\\\x7F\x00-\x1F]{0,40} "\""
+"#;
+    const SYSTEM: &str = r#"You operate a phone. Reply with one JSON object and nothing else:
+{"action":"tap","element":17}
+{"action":"type","element":4,"text":"<text>","submit":false}
+{"action":"open_app","app":"<app name>"}
+{"action":"press_home"}"#;
+    let screen = "[1] Cell \"Wi-Fi\"\n[2] Cell \"Bluetooth\"\n[3] TextField \"Search\"\n[12] Button \"Done\"";
+    for name in [QWEN3, QWEN35] {
+        let mut e = real(name, Template::ChatMlNoThink, 512);
+        let (mut same, mut kinds) = (0, Vec::new());
+        for task in [
+            "Tap Wi-Fi.",
+            "Tap the button Done.",
+            "Type hello world into Search.",
+            "Open the app Maps.",
+            "Press home.",
+        ] {
+            let mut write = |grammar: String| {
+                let request = Request {
+                    system: SYSTEM.to_owned(),
+                    grammar: Some(grammar),
+                    max_reply_tokens: 40,
+                    ..ask(&format!("Task: {task}\n{screen}"))
+                };
+                let count = Evaluations::default();
+                (e.generate(&request, &count).unwrap(), count.0.get())
+            };
+            let (asked, all) = write(format!("{ACTIONS}unused ::= .\n"));
+            let (forced, fewer) = write(ACTIONS.to_owned());
+            println!("{name}: {} in {fewer} instead of {all}", forced.text);
+            assert!(fewer < all, "{name}: {fewer} and {all}");
+            // Sums are added up in another order, so a model that wavers can choose otherwise.
+            if asked.text == forced.text {
+                same += 1;
+                assert_eq!(asked.reply_tokens, forced.reply_tokens, "{}", forced.text);
+            }
+            kinds.push(forced.text);
+        }
+        kinds.dedup();
+        assert!(
+            same >= 4 && kinds.len() >= 3,
+            "{name}: {same} the same of {kinds:?}"
+        );
+    }
 }
 
 /// Everything a grammar leaves open is found by asking about single bytes.

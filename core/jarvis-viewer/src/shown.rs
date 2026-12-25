@@ -17,14 +17,20 @@
 //! - a field for a password or a code as a secure field that holds nothing, as the session
 //!   reads it (`signin::holds_secret`).
 //!
-//! A step's target is looked up on the list the core makes of that screen, with
-//! `jarvis_safety::control_at`, which is what the core itself asks where a point lands. The
-//! deepest node of the tree under the point is another thing: under a tab bar it is the row
-//! scrolled behind it.
+//! A step's target is looked up on the list the core makes of that screen, among what the core
+//! itself would tap at that point (`jarvis_safety::point_is_clear`). The deepest node of the
+//! tree under the point is another thing: under a tab bar it is the row scrolled behind it.
 
 use jarvis_observe::{compact_view, is_input_assistant, offered, CompactView};
 use jarvis_proto as p;
-use jarvis_safety::{check_app, control_at, home_screen_mode, home_view, signin, ScreenTree};
+use jarvis_safety::{
+    check_app, control_at, home_screen_mode, home_view, point_is_clear, signin, takes_taps,
+    PointError, ScreenTree,
+};
+
+/// Of the elements at one point, this many are looked at for the one on top, which reads every
+/// node of the tree for each. A real screen has a handful; a page can pile up thousands.
+const MAX_TRIED: usize = 32;
 
 /// How much of an observed screen the view shows.
 #[derive(Debug, Clone)]
@@ -174,28 +180,24 @@ impl List {
     }
 
     fn at(&self, point: p::Point) -> Option<Touched> {
-        let element = match self.control(point) {
-            Some(control) => control?,
-            // No control there: what the model tapped is a text or a picture of its list.
-            None => self
-                .seen
-                .screen
-                .elements
-                .iter()
-                .filter(|e| e.frame.contains(point))
-                .min_by(|a, b| a.frame.area().total_cmp(&b.frame.area()))?,
-        };
-        Some(self.outline(element))
+        self.under(point).map(|e| self.outline(e))
     }
 
     fn along(&self, from: p::Point, to: p::Point) -> Option<Touched> {
-        let (start, end) = (self.control(from)??, self.control(to)??);
+        let control = |at| self.under(at).filter(|e| takes_taps(&e.role));
+        let (start, end) = (control(from)?, control(to)?);
         (start.index == end.index).then(|| self.outline(start))
     }
 
-    /// The listed control at `point`: `None` when there is none, `Some(None)` on the keyboard
-    /// or on something drawn over a control (the core touches neither).
-    fn control(&self, point: p::Point) -> Option<Option<&p::Element>> {
+    /// The listed element a touch at `point` lands on: the smallest control the core would tap
+    /// there, or, where there is none, the smallest text, picture or group. `None` on the
+    /// keyboard, which the core never touches.
+    ///
+    /// Elements lie in each other (a group and the texts in it, a month and its "Next Month")
+    /// and over each other (Spotlight's field over its results), so the smallest one at a
+    /// point need not be on top, and of two with the same frame the one listed later is the
+    /// inner one.
+    fn under(&self, point: p::Point) -> Option<&p::Element> {
         let v = &self.seen;
         let tree = ScreenTree {
             sources: &v.sources,
@@ -206,10 +208,26 @@ impl List {
             inputs: &v.inputs,
         };
         match control_at(point, &v.screen, Some(&tree)) {
-            Ok(Some(control)) => Some(Some(control)),
-            Ok(None) => None,
-            Err(_) => Some(None),
+            Ok(Some(control)) => return Some(control),
+            Err(PointError::Keyboard) => return None,
+            Ok(None) | Err(PointError::Covered(_)) => {}
         }
+        let mut there: Vec<&p::Element> = v
+            .screen
+            .elements
+            .iter()
+            .filter(|e| e.frame.contains(point) && !v.screen.cues.is_unplaced(e.index))
+            .collect();
+        there.sort_by(|a, b| {
+            takes_taps(&b.role)
+                .cmp(&takes_taps(&a.role))
+                .then(a.frame.area().total_cmp(&b.frame.area()))
+                .then(b.index.cmp(&a.index))
+        });
+        there
+            .into_iter()
+            .take(MAX_TRIED)
+            .find(|e| point_is_clear(point, e, &v.screen, Some(&tree)).is_ok())
     }
 
     fn outline(&self, element: &p::Element) -> Touched {

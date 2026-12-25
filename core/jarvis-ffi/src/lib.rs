@@ -53,6 +53,9 @@
 //!   `plan(stores:nowMs:)`, `merge(stores:take:nowMs:)`), with its own error enum
 //!   `BackupFileError` ([`JarvisBackup`]; the logic is the `jarvis-backup` crate, shell duties
 //!   in `backup.rs`).
+//! - The owner's list of learned routines: `learnedRoutines(memoryJson:appNames:)`,
+//!   `memoryWithoutRoutines(memoryJson:ids:)` and `cleanedMemory(memoryJson:)` ([`RoutineInfo`];
+//!   the shell saves the text they return).
 //! - Free functions: `actionJsonSchema()`, `actionGbnf()`, `systemPrompt()`,
 //!   `coreVersion()`, `parseRunnerTextToScreen(snapshot:)`, `defaultPolicy()`,
 //!   `defaultModelProfile()`, `defaultSessionConfig()`, and for the Live view
@@ -90,6 +93,7 @@ mod guard;
 mod live_remote;
 mod llm;
 mod remote;
+mod routines;
 mod runner;
 mod runner_channel;
 mod session;
@@ -119,6 +123,9 @@ pub use remote::{
     never_remote_approve, new_device_remote_permissions, remote_heartbeat, remote_min_entropy_len,
     remote_phone_recognised, remote_protocol_version, remote_task_problem, remotely_approvable,
     JarvisRemoteClient, JarvisRemoteHub,
+};
+pub use routines::{
+    cleaned_memory, learned_routines, memory_without_routines, routines_of_skill, RoutineInfo,
 };
 pub use runner_channel::{
     runner_protocol_version, JarvisRunnerClientChannel, JarvisRunnerServerChannel,

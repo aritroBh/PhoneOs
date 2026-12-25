@@ -6,8 +6,10 @@ use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
-use crate::flow::{flow_id_under, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS};
-use crate::intent::{intent_key, is_slotted, match_slotted, renormalize_key};
+use crate::flow::{
+    flow_id_under, place_hash, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS,
+};
+use crate::intent::{intent_key, is_slotted, match_slotted, renormalize_key, says_more};
 use crate::log::{LogEntry, TaskLog};
 use crate::look::{said_of, Own};
 use crate::private::{holds_value, is_private};
@@ -127,7 +129,8 @@ impl FlowStore {
     /// with bindings, learned under the same skill with the same values, or under none.
     ///
     /// Nothing is found, and the model decides, when:
-    /// * the flow is retired, or several match (the same task learned in two apps);
+    /// * the flow is retired, or several match and none of them says more of the request's
+    ///   words than the others (the same task learned in two apps);
     /// * a value holds more than the values the flow was taught with (a day, a number, a
     ///   second request: "remind me to {1}" does not swallow "take my pills tomorrow at 9"),
     ///   or goes on with a name in front of it ("text Anna {1}" and "Text Anna Smith ...");
@@ -154,7 +157,15 @@ impl FlowStore {
                 found.push((f, values));
             }
         }
-        let (flow, values) = found.pop().filter(|_| found.is_empty())?;
+        // Of several the one that says more of the request's words than every other.
+        let says_most = |f: &Flow| {
+            let others = found.iter().filter(|(o, _)| o.id != f.id);
+            others
+                .map(|(o, _)| o)
+                .all(|o| says_more(&f.intent_key, &o.intent_key))
+        };
+        let at = found.iter().position(|(f, _)| says_most(f))?;
+        let (flow, values) = found.swap_remove(at);
         let fits = values.iter().all(|(slot, value)| {
             request.value_fits(value, flow.takes.get(slot).copied().unwrap_or(0))
         });
@@ -180,19 +191,46 @@ impl FlowStore {
     /// that stays may take every value that was typed whole for this request. The id is
     /// recomputed. Over the cap, the least recently used flow (never the one just stored) is
     /// evicted.
+    ///
+    /// Flows for the same words in two apps are not replayed, as nothing says which is meant
+    /// ([`FlowStore::find_for`]). When the words were meant for the same app twice in a row,
+    /// they are not meant for the other one any more.
+    ///
+    /// A flow for one text only is not kept beside one for any text that does the same request:
+    /// the run did not have to type, because the text stood there, and the next time it will not.
     pub fn upsert(&mut self, mut flow: Flow) -> UpsertOutcome {
         flow.id = flow_id_under(&flow.intent_key, &flow.app_bundle_id, flow.context);
+        let does_it_for_any_text = |f: &&Flow| {
+            !f.retired
+                && f.context == flow.context
+                && is_slotted(&f.intent_key)
+                && (f.reach().0 || !flow.reach().0)
+                && match_slotted(&f.intent_key, &flow.intent_key).is_some()
+        };
+        if !is_slotted(&flow.intent_key) && self.flows.iter().any(|f| does_it_for_any_text(&f)) {
+            return UpsertOutcome::Kept;
+        }
         let Some(old) = self.flows.iter_mut().find(|f| f.id == flow.id) else {
             return self.insert(flow, UpsertOutcome::Inserted);
         };
+        let last = std::mem::replace(&mut old.last_used_ms, flow.last_used_ms);
         flow.open_the_app_like(old);
-        if !is_better(&flow, old) {
+        let outcome = if is_better(&flow, old) {
+            flow.also_takes(old);
+            *old = flow.clone();
+            UpsertOutcome::Replaced
+        } else {
             old.also_takes(&flow);
-            return UpsertOutcome::Kept;
-        }
-        flow.also_takes(old);
-        *old = flow.clone();
-        self.insert(flow, UpsertOutcome::Replaced)
+            UpsertOutcome::Kept
+        };
+        self.flows.retain(|f| {
+            f.id == flow.id
+                || f.last_used_ms > last
+                || f.intent_key != flow.intent_key
+                || f.context != flow.context
+        });
+        self.evict(Some(&flow.id));
+        outcome
     }
 
     /// Learns `flow` from a run in which a replay of the flow `old_id` did not fit. The way
@@ -203,12 +241,18 @@ impl FlowStore {
     ///   today, and will not be the next time.
     ///
     /// Once the old one is retired, the new one replaces it in any case. A flow with another
-    /// key is stored beside it.
+    /// key is stored beside it, or in its place when the old one was for one text only and the
+    /// new one is for any.
     pub fn learn_after_a_miss(&mut self, old_id: &str, flow: Flow) {
         let Some(old) = self.get(old_id) else {
             return;
         };
         if flow.intent_key != old.intent_key {
+            // One for any text does what the one for this text alone did, and it worked.
+            let does_as_much = flow.reach().0 && (flow.opens_its_app() || !old.opens_its_app());
+            if does_as_much && match_slotted(&flow.intent_key, &old.intent_key).is_some() {
+                self.remove(old_id);
+            }
             self.upsert(flow);
             return;
         }
@@ -264,6 +308,20 @@ impl FlowStore {
         let before = self.flows.len();
         self.flows.retain(|f| f.id != flow_id);
         self.flows.len() < before
+    }
+
+    /// The ids of the flows that go with the skill of this id, in whatever app: those learned
+    /// under it, and those for the words it was made from (`keys`, `Skill::flow_keys`).
+    pub fn of_skill(&self, skill: &str, keys: &[String]) -> Vec<String> {
+        let keys: BTreeSet<String> = keys.iter().map(|k| renormalize_key(k)).collect();
+        self.flows
+            .iter()
+            .filter(|f| {
+                f.skill.as_deref() == Some(skill)
+                    || (f.context.is_none() && keys.contains(&f.intent_key))
+            })
+            .map(|f| f.id.clone())
+            .collect()
     }
 
     /// Removes every flow; how many there were.
@@ -375,7 +433,8 @@ fn is_better(new: &Flow, old: &Flow) -> bool {
 /// A stored flow without what a flow must not hold. Older versions kept typed codes and
 /// passwords, replies the model had written and labels from screens. A flow whose request is
 /// private is dropped. One that types a text or opens an address that is not in its request
-/// ends before that step. Of a label only the owner's own words stay.
+/// ends before that step. Of a label only the owner's own words stay, of a website's address
+/// a hash.
 fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
     let private = |text: &str| is_private(text) || holds_value(text, sensitive);
     if private(&flow.intent_key) || private(&flow.request) {
@@ -409,6 +468,7 @@ fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
     let own = Own::new(&flow.intent_key, &Bindings::new());
     let words: BTreeSet<String> = key.iter().cloned().collect();
     for step in &mut flow.steps {
+        step.place = step.place.as_deref().map(place_hash);
         let label = std::mem::take(&mut step.label);
         if step.called.is_empty() && !label.is_empty() {
             step.called = said_of(&label, false, &own, |w| mentions(&words, w));

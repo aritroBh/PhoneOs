@@ -1,0 +1,83 @@
+observation 12: com.apple.mobilesafari
+screen 440x956 pt, keyboard hidden
+nodes 77, XCUITest snapshot 360 ms
+types without a core role: Other×59
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) id=SafariWindow?View=Narrow&BarsKeptMinimized=false&UUID=080ED3EF-9268-4BEE-8196-9441C0544CD6&UsingLoweredBar=true&IsSecure=false&IsTabBarAvailable=true {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+              Other(Other) {{0, 0}, {440, 62}}
+              ScrollView {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 102}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) id=TabDocument?IsLoadedUsingDesktopUserAgent=false&InReaderMode=false&UUID=29EBD56F-1ACE-4EE7-B181-CFD34ECBC7F7&IsPrivate=false&IsPageLoaded=true&WebViewProcessID=63969 {{0, 0}, {440, 956}}
+                  WebView id=WebView {{0, 0}, {440, 956}}
+                    WebView {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                        Other(Other) {{0, 818}, {440, 138}}
+                      WebView {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 62}, {440, 956}}
+                              Other(Other) "Kettles" {{0, 62}, {440, 796}}
+                                Other(Other) "Kettles" value="1" {{24, 88}, {392, 50}}
+                                  StaticText "Kettles" value="Kettles" {{24, 88}, {131, 50}}
+                                Other(Other) {{24, 164}, {392, 26}}
+                                  StaticText "Red kettle, 1.5 litres: 29.50 euros" value="Red kettle, 1.5 litres: 29.50 euros" {{24, 164}, {285, 26}}
+                                Other(Other) {{24, 209}, {392, 26}}
+                                  StaticText "Steel kettle, 1.7 litres: 41.00 euros" value="Steel kettle, 1.7 litres: 41.00 euros" {{24, 209}, {291, 26}}
+                                Other(Other) {{24, 254}, {392, 26}}
+                                  StaticText "Blue kettle, 1.2 litres: 34.90 euros" value="Blue kettle, 1.2 litres: 34.90 euros" {{24, 254}, {289, 26}}
+                                Other(Other) {{24, 299}, {392, 26}}
+                                  StaticText "Glass kettle, 1.0 litres: 38.20 euros" value="Glass kettle, 1.0 litres: 38.20 euros" {{24, 299}, {299, 26}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 832}}
+                        Other(Other) {{434, 65}, {3, 826}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                        Other(Other) {{65, 950}, {310, 3}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 832}}
+                        Other(Other) {{434, 65}, {3, 826}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                        Other(Other) {{65, 950}, {310, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+          Other(Other) id=CapsuleViewController {{0, 0}, {440, 956}}
+            Other(Other) {{0, 858}, {440, 98}}
+              Other(Other) {{0, 858}, {440, 98}}
+                Other(Other) {{0, 858}, {440, 98}}
+                  Other(Other) {{0, 858}, {440, 98}}
+                    Other(Other) {{0, 858}, {440, 98}}
+                      Other(Other) {{0, 858}, {440, 98}}
+                        Other(Other) {{0, 858}, {440, 98}}
+                    Other(Other) {{0, 858}, {440, 98}}
+                      Other(Other) {{0, 858}, {440, 98}}
+              Other(Other) {{34, 874}, {48, 48}}
+                Other(Other) {{34, 874}, {48, 48}}
+                  Button "Back" id=BackButton {{34, 874}, {48, 48}} [disabled]
+              Other(Other) {{90, 874}, {260, 48}}
+                Other(Other) {{90, 874}, {260, 48}}
+                  Other(Other) {{90, 874}, {260, 48}}
+                    Other(Other) id=CapsuleNavigationBar?isSelected=true&isDistractionControlOverlayUp=false {{90, 874}, {260, 48}} [selected]
+                      Button "Page Menu" id=MoreMenuButton {{90, 874}, {48, 48}}
+                        StaticText {{90, 874}, {0, 0}} [hidden]
+                      TextField "Address" value="‎127.0.0.1" id=TabBarItemTitle {{187, 888}, {66, 20.3}}
+                      Button "refresh" id=ReloadButton {{319.3, 887.3}, {17.7, 21.7}}
+              Other(Other) {{358, 874}, {48, 48}}
+                Other(Other) {{358, 874}, {48, 48}}
+                  Button "Tabs" id=TabOverviewButton {{358, 874}, {48, 48}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}

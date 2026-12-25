@@ -42,24 +42,38 @@ pub fn words_of(flow: &Flow) -> String {
     })
 }
 
-/// What the routine does, one line per step.
-pub fn steps_of(flow: &Flow) -> Vec<String> {
+/// What the routine does, one line per step, and what it leaves to the model at the end.
+/// `name_of`: what the owner calls an app, by its id; an app without a name is shown as its id.
+pub fn steps_of(flow: &Flow, name_of: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let called = |app: &str| shown(name_of(app).as_deref().unwrap_or(app));
     let mut lines = Vec::with_capacity(flow.steps.len());
     let mut app = "";
     for step in &flow.steps {
-        let what = line(step);
+        let what = line(step, &called);
         // Which app a step works in, said once until it changes.
         if step.action.acts_on_screen() && step.app_bundle_id != app {
             app = &step.app_bundle_id;
-            lines.push(format!("{what} (in {})", shown(app)));
+            lines.push(format!("{what} (in {})", called(app)));
         } else {
             lines.push(what);
         }
     }
+    let hands_back = matches!(
+        flow.steps.last(),
+        Some(FlowStep {
+            action: FlowAction::HandBack { .. },
+            ..
+        })
+    );
+    if !hands_back && flow.asks {
+        lines.push("Let the model read the answer".to_owned());
+    } else if !hands_back && flow.end.is_none() {
+        lines.push("Let the model look whether it is done".to_owned());
+    }
     lines
 }
 
-fn line(step: &FlowStep) -> String {
+fn line(step: &FlowStep, called: &dyn Fn(&str) -> String) -> String {
     match &step.action {
         FlowAction::Tap => format!("Tap {}", target(step)),
         FlowAction::LongPress { .. } => format!("Press and hold {}", target(step)),
@@ -76,7 +90,7 @@ fn line(step: &FlowStep) -> String {
         FlowAction::Scroll { direction } => format!("Scroll {}", way(*direction)),
         FlowAction::Swipe { direction } => format!("Swipe {}", way(*direction)),
         FlowAction::PressHome => "Go to the Home Screen".to_owned(),
-        FlowAction::OpenApp { app } => format!("Open the app {}", shown(app)),
+        FlowAction::OpenApp { app } => format!("Open the app {}", called(app)),
         FlowAction::OpenUrl { url } => format!("Open the link {}", shown(url)),
         FlowAction::Wait { .. } => "Wait".to_owned(),
         FlowAction::HandBack { .. } => "Let the model go on".to_owned(),
