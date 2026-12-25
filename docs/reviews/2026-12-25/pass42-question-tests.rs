@@ -981,6 +981,78 @@ fn a26_a_comment_says_what_it_is_written_under() {
     }
 }
 
+// ---- P42A-27: what is not the owner's --------------------------------------------------------------
+
+/// The owner asks for "Therapy" on Friday at 7. The model adds the calendar everybody at home reads.
+/// "This text is not from your request" stands under a title and a time that are, and does not say
+/// that it is the calendar.
+#[test]
+fn a27_the_remark_says_which_part_is_not_the_owners() {
+    let tool: ToolSpec = serde_json::from_value(serde_json::json!({
+        "name": "calendar_add",
+        "description": "Adds one event.",
+        "tier": "native",
+        "app": "com.apple.mobilecal",
+        "self_contained": true,
+        "params": [
+            {"name": "title", "kind": "string", "required": true, "description": "Title."},
+            {"name": "start", "kind": "date_time", "description": "Start."},
+            {"name": "calendar", "kind": "string", "description": "Calendar."}
+        ]
+    }))
+    .unwrap();
+    let a = Action::CallTool {
+        name: "calendar_add".to_owned(),
+        args: serde_json::json!({
+            "title": "Therapy", "start": "2026-12-25T19:00", "calendar": "Family"
+        }),
+    };
+    let q = asked(evaluate_owned(
+        &Policy::default(),
+        &a,
+        &app_screen(vec![]),
+        Some(&tool),
+        ScreenSource::Typed,
+        None,
+        &[],
+        &["Put \"Therapy\" into my calendar for Friday at 7"],
+    ))
+    .summary;
+    let remark = q.rsplit(')').next().unwrap_or_default();
+    assert!(remark.contains("calendar"), "{q}");
+}
+
+/// A Shortcut the model picked is asked about like one the owner named (calls: FLO-2).
+#[test]
+fn a27_a_shortcut_the_owner_did_not_name_says_so() {
+    let name = "shortcut_run:Unlock the door";
+    let tool: ToolSpec = serde_json::from_value(serde_json::json!({
+        "name": name, "description": "", "tier": "shortcut", "risk": "send_message"
+    }))
+    .unwrap();
+    let question = |owner: &str| {
+        let a = Action::CallTool {
+            name: name.to_owned(),
+            args: serde_json::json!({}),
+        };
+        asked(evaluate_owned(
+            &Policy::default(),
+            &a,
+            &app_screen(vec![]),
+            Some(&tool),
+            ScreenSource::Typed,
+            None,
+            &[],
+            &[owner],
+        ))
+        .summary
+    };
+    assert_ne!(
+        question("help me with this page"),
+        question("Run Unlock the door")
+    );
+}
+
 // ---- What held ----------------------------------------------------------------------------------
 
 /// About `n` characters of plain words, each another one (four words or more are quoted; in
@@ -1839,7 +1911,7 @@ mod common;
 use common::*;
 use jarvis_proto::{Action, CompactScreen, ConfirmRequest, Element, Policy, Rect, Role, Size};
 use jarvis_remote::{ClientMessage, LocalEvent, RemotePermissions, ServerMessage};
-use jarvis_safety::{evaluate, Decision};
+use jarvis_safety::{evaluate, evaluate_confined, Decision, ScreenSource};
 
 fn el(index: u32, role: Role, label: &str, value: Option<&str>) -> Element {
     Element {
@@ -1932,6 +2004,62 @@ fn a7_a_paired_device_reads_the_question_the_phone_asks() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A site may be called `pin.example`. The phone's question names it; the second masking takes the
+/// rest of its name for a PIN.
+#[test]
+fn a7_a_site_keeps_its_name_on_a_paired_device() {
+    let s = CompactScreen {
+        app_bundle_id: "com.example.forum".to_owned(),
+        app_name: Some("Forum".to_owned()),
+        size: Size::new(393.0, 852.0),
+        keyboard_visible: false,
+        elements: vec![el(1, Role::Button, "Send", None)],
+        cues: Default::default(),
+    };
+    let request = match evaluate_confined(
+        &Policy::default(),
+        &Action::Tap { element: 1 },
+        &s,
+        None,
+        ScreenSource::Typed,
+        None,
+        &[],
+        &[],
+        &["pin.example".to_owned()],
+    ) {
+        Decision::Confirm(r) => r,
+        d => panic!("not asked: {d:?}"),
+    };
+    assert!(request.summary.contains("Jarvis has read pin.example in"));
+    let mut rig = Rig::new();
+    let (mut link, creds) = rig.pair("Mac");
+    rig.set_permissions(
+        &mut link,
+        &creds,
+        RemotePermissions {
+            see_screen_text: true,
+            ..RemotePermissions::NEW_DEVICE
+        },
+    );
+    rig.request(&mut link, ClientMessage::Subscribe);
+    rig.request(
+        &mut link,
+        ClientMessage::StartTask {
+            text: "send it".into(),
+        },
+    );
+    let fx = rig.local(LocalEvent::ConfirmRequested { request });
+    let seen: Vec<String> = deliver(&mut link, &fx)
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMessage::ConfirmPending { summary, .. } => Some(summary),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].contains("pin.example"), "{}", seen[0]);
 }
 // <<<
 
