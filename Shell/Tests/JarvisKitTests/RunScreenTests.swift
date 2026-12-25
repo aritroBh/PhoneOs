@@ -220,7 +220,7 @@ struct LongSessionTests {
         let center = TaskCenter(coordinator: coordinator, broker: ScriptedOwner().broker, settings: { settings })
         let screen = RunScreen()
         var viewers: [Weak] = []
-        coordinator.viewerFrames.isShown = true
+        coordinator.viewerFrames.show(true, by: UUID())
         center.observe { event in
             switch event {
             case .sessionStarted(let session):

@@ -44,7 +44,7 @@ public final class ViewerFrameStore: Sendable {
         var entries: [Entry] = []
         var bytes = 0
         var enabled = true
-        var shown = false
+        var shownBy: Set<UUID> = []
     }
 
     /// At most this many frames are kept (at least 1).
@@ -109,11 +109,16 @@ public final class ViewerFrameStore: Sendable {
     /// Encoded bytes held.
     public var byteCount: Int { state.withLock { $0.bytes } }
 
-    /// Whether a Live view showing these frames is on screen now (the run view is up and
-    /// the app is active). The app sets it; nothing else depends on it.
-    public var isShown: Bool {
-        get { state.withLock { $0.shown } }
-        set { state.withLock { $0.shown = newValue } }
+    /// Whether a Live view showing these frames is on screen now (its page is up and the app is
+    /// active).
+    public var isShown: Bool { state.withLock { !$0.shownBy.isEmpty } }
+
+    /// The Live view `view` is on screen from now on, or no longer. A task's page and a workflow's
+    /// both have one: when one page goes and the other comes, both report, in either order.
+    public func show(_ on: Bool, by view: UUID) {
+        state.withLock { s in
+            if on { s.shownBy.insert(view) } else { s.shownBy.remove(view) }
+        }
     }
 
     /// A run ended: when no Live view is on screen (a run started remotely or by a schedule
@@ -122,7 +127,7 @@ public final class ViewerFrameStore: Sendable {
     @discardableResult
     public func runEnded() -> Bool {
         state.withLock { s in
-            guard !s.shown else { return false }
+            guard s.shownBy.isEmpty else { return false }
             s.entries.removeAll()
             s.bytes = 0
             return true

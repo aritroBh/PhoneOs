@@ -24,7 +24,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use jarvis_observe::{is_input_assistant, offered};
 use jarvis_proto::{OfferKind, OwnerNeed, Rect, Screen, UiNode};
-use jarvis_safety::{owner_sheet, shown_place, signin, SecretField, Suggestion, MAX_SUMMARY_CHARS};
+use jarvis_safety::{
+    owner_sheet, shown_place, signin, SecretField, Suggestion, INCOMPLETE_SCREEN_WARNING,
+    MAX_SUMMARY_CHARS,
+};
 
 use super::*;
 use crate::state::{FormField, OwnerWait, SecretStep, SignIn, SignInKey, Until};
@@ -606,7 +609,16 @@ impl Session {
             ..s.clone()
         }
         .asked(names);
-        let mut rows = vec![row(
+        let mut rows = Vec::new();
+        // Review pass 30 (M1): what every question about a touch begins with on a screen that
+        // was not read completely (FLO-6: this one did not).
+        if self.current.source == ScreenSource::Incomplete {
+            rows.push(row(
+                QuestionRowKind::Warning,
+                INCOMPLETE_SCREEN_WARNING.to_owned(),
+            ));
+        }
+        rows.push(row(
             QuestionRowKind::Action,
             match s.kind {
                 OfferKind::Password | OfferKind::Passkey => {
@@ -614,7 +626,7 @@ impl Session {
                 }
                 OfferKind::Code => format!("Fill in {what} iOS offers for {shown}?"),
             },
-        )];
+        ));
         let flow_row = flow.map(|f| sign_in_flow(&f.note));
         // Asked for the flow alone, it says what goes where; the sign-in has its own question.
         if flow.is_some_and(|f| f.only) {

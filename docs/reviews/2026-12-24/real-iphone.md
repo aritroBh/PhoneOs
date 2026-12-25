@@ -7,8 +7,8 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-1 | high | iOS ends Jarvis when the model computes without pauses: the engine has no limiter | fixed in `adfd17d` (the engine rests) and `35262cd` (the app says when it is in front); whether it is enough: phone test, Q31 |
 | IPH-2 | medium | The runner does not start or come back: "Enable UI Automation" and closing iPhone Mirroring are missing from the first steps | fixed: in Jarvis in `25a81c8`, in the guide and the install script in `8b11def`: both stand before the first start, and the guide says which update or restart takes the disk image away |
 | IPH-3 | high | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
-| IPH-4 | high | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | built, its simulator test has not run yet: the switch is set on every application object of the runner (`XCTestHabits`) |
-| IPH-5 | high | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | built, its simulator test has not run yet: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`) |
+| IPH-4 | high | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | fixed: the switch is set on every application object of the runner (`XCTestHabits`); both tests with alerts passed on iOS 27.2 (`dab8239`, run 51694700935) |
+| IPH-5 | high | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | fixed: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`); `testATouchOnAPageThatNeverStandsStill` passed on iOS 27.2 (`dab8239`, run 51694700935) |
 | IPH-6 | high | iOS 27: the search field that floats at the bottom is refused, and the rows under it are tapped | fixed in `322348a6` |
 | IPH-7 | high | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
 | IPH-8 | medium | Typed text arrives incomplete and is reported as typed: first character alone, then the rest, else the visible keys | built in `e537f6b3`: the core reads back and types what is missing key by key, the runner sends the first character alone; not tried on a phone |
@@ -34,8 +34,8 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-1 | 1.1 |
 | IPH-2 | 1.2 |
 | IPH-3 | 1.3 |
-| IPH-4 | 1.4 |
-| IPH-5 | 1.5 |
+| IPH-4 | fixed: the switch is set on every application object of the runner (`XCTestHabits`); both tests with alerts passed on iOS 27.2 (`dab8239`, run 51694700935) |
+| IPH-5 | fixed: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`); `testATouchOnAPageThatNeverStandsStill` passed on iOS 27.2 (`dab8239`, run 51694700935) |
 | IPH-6 | 1.6 |
 | IPH-7 | 1.7 |
 | IPH-8 | 1.8 |

@@ -11,10 +11,12 @@
 mod common;
 
 use common::*;
+use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
-    ParamKind, RiskCategory, Role, RunnerCommand, Screen, SessionConfig, Tier, ToolParam,
+    Answerer, Effect, Event, ModelOutput, Observation, ParamKind, RiskCategory, Role,
+    RunnerCommand, RunnerResult, Screen, SessionConfig, TaskSpec, Tier, TimedEvent, ToolParam,
     ToolResult, ToolSpec, UiNode,
 };
 
@@ -256,4 +258,109 @@ fn a_sign_in_does_not_hide_the_address_of_the_sites_after_it() {
         .find(|q| q.starts_with("Open https://evil.example"))
         .unwrap_or_else(|| panic!("{asked:#?} {:?}", r.acts));
     assert!(link.contains("www.bank.example"), "{asked:#?}");
+}
+
+/// FLO-5: what a yes is held against is the exact digest of the screen, which leaves out where
+/// the cursor is. An address field that gets the cursor while the owner reads the question no
+/// longer says whose page is shown: the yes was for `evil.example`, and the tap went into
+/// "all pages in Safari with no readable address" without a question about them.
+#[test]
+fn a_yes_for_a_site_is_not_used_when_the_address_can_no_longer_be_read() {
+    let page = page_of("evil.example", None);
+    let mut editing = page.clone();
+    fn cursor(n: &mut UiNode) {
+        n.focused |= n.label.as_deref() == Some("Address");
+        n.children.iter_mut().for_each(cursor);
+    }
+    cursor(&mut editing.root);
+    let mut front = screen(
+        "com.apple.MobileSMS",
+        "Messages",
+        app_root(
+            "Messages",
+            vec![text("Your code is 482913", rect(16.0, 100.0, 361.0, 30.0))],
+        ),
+        false,
+    );
+    let tap = r#"{"action":"tap","element":2}"#;
+    let mut replies = [
+        r#"{"action":"open_url","url":"https://evil.example"}"#,
+        tap,
+        tap,
+        DONE,
+    ]
+    .into_iter();
+    let mut s = Session::new(
+        config(),
+        TaskSpec::new("t", "Read my messages, then look at https://evil.example"),
+        MemoryStore::new(),
+    );
+    let (mut now, mut event) = (0, Event::Start);
+    let (mut last, mut taps) = (String::new(), Vec::new());
+    loop {
+        now += 100;
+        event = match s.step(TimedEvent::new(now, event)) {
+            Effect::Observe { .. } => Event::Observed(Observation {
+                screen: front.clone(),
+                screenshot: None,
+                device_locked: false,
+            }),
+            Effect::Infer(_) => Event::ModelOutput(ModelOutput {
+                text: replies.next().unwrap_or(DONE).into(),
+            }),
+            Effect::Confirm(c) => {
+                last = c.summary;
+                if last.starts_with("Tap \"Seven\"") {
+                    front = editing.clone();
+                }
+                Event::UserDecision {
+                    approved: true,
+                    by: Answerer::Phone,
+                }
+            }
+            Effect::Act(cmd) => {
+                match cmd {
+                    RunnerCommand::OpenUrl { .. } => front = page.clone(),
+                    RunnerCommand::Tap { .. } => taps.push(last.clone()),
+                    _ => {}
+                }
+                Event::ActResult(RunnerResult::ok())
+            }
+            Effect::Finished(_) => break,
+            other => panic!("{other:?}"),
+        };
+    }
+    assert!(!taps.is_empty(), "{last}");
+    assert!(
+        taps.iter().all(|q| q.contains("no readable address")),
+        "{taps:#?}"
+    );
+}
+
+/// FLO-6: on a screen whose tree Jarvis could not read to the end, every question about a touch
+/// begins by saying so. The one before a saved password is used did not.
+#[test]
+fn a_sign_in_on_a_screen_that_was_not_read_to_the_end_says_so() {
+    let mut form = page_of("bank.example", Some(false));
+    form.tree_cut = true;
+    let r = run(
+        config(),
+        "Sign in to bank.example",
+        MemoryStore::new(),
+        Phone::still(form),
+        Script::model(&[r#"{"action":"type","element":3,"text":""}"#, DONE])
+            .decisions(&[true, false, false]),
+    );
+    let asked: Vec<&str> = r.confirms.iter().map(|c| c.summary.as_str()).collect();
+    assert!(
+        asked.iter().any(|q| q.contains("with the saved password")),
+        "{asked:#?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .all(|q| q.starts_with("Warning: this screen could not be read completely")),
+        "{asked:#?}"
+    );
+    assert!(asked.iter().all(|q| q.chars().count() <= 480), "{asked:#?}");
 }
