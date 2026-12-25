@@ -2,7 +2,8 @@ import AppIntents
 import SwiftUI
 
 /// "Ask Jarvis": runs a task and returns its summary. Opens the app, because the run view
-/// and the confirmation sheets live there (a risky step must be approved on screen).
+/// and the confirmation sheets live there (a risky step must be approved on screen). Without a
+/// summary (refused, failed, or not done yet) it is an error (`ExternalAnswer.isProblem`).
 struct AskJarvisIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Jarvis"
     static let openAppWhenRun: Bool = true
@@ -12,9 +13,17 @@ struct AskJarvisIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let summary = await AppModel.shared.runAndWait(task)
-        return .result(value: summary, dialog: "\(summary)")
+        let reply = await AppModel.shared.runAndWait(task)
+        if reply.isProblem { throw NoResult(words: reply.dialog) }
+        return .result(value: reply.value, dialog: "\(reply.dialog)")
     }
+}
+
+/// An action of a shortcut ends here without a result. The shortcut shows the words, Siri says
+/// them, and no later action takes them for an answer.
+struct NoResult: Error, CustomLocalizedStringResourceConvertible {
+    let words: String
+    var localizedStringResource: LocalizedStringResource { "\(words)" }
 }
 
 /// Siri, Shortcuts and the Action Button. Phrases cannot carry a free-text parameter, so

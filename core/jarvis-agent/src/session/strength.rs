@@ -8,6 +8,7 @@ use jarvis_proto::{AppRule, ModelProfile, Policy, Rect, Role, TrustLevel};
 
 mod steps;
 mod turns;
+mod writing;
 
 /// A change made to a screen, and its name.
 type Change<'a, T> = (&'a str, &'a dyn Fn(&mut T));
@@ -413,6 +414,7 @@ fn typing(before: CompactScreen, into: Option<u32>, text: &str) -> Pending {
         covers_return: None,
         flow: None,
         places: Vec::new(),
+        around: routine::nothing_around(),
         settle_looked: false,
         asked: None,
         unanswered: false,

@@ -108,6 +108,7 @@ fn drive(
             text: "probe".to_owned(),
             remote: false,
             voice: false,
+            wants_answer: false,
         },
         String::new(),
     )

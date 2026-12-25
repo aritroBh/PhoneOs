@@ -50,7 +50,10 @@ struct BackupVersionTests {
         #expect(preview.settings?.map(\.id) == ["policy_mode", "never.payment", "max_steps", "app_trust.com.example.garden"])
         #expect(preview.settings?.filter(\.loosens).map(\.title) == ["Garden (com.example.garden)"])
         #expect(preview.routines.map(\.words) == ["open page 1 0"])
-        #expect(preview.routines.first?.steps == ["Tap \u{201C}Wi-Fi\u{201D} (in com.apple.Preferences)"])
+        // The file has the button's whole label ("Wi-Fi"), and this expected it. A label is a
+        // screen's text, which a routine does not keep any more: only the owner's own words of it
+        // stay, and "open page 1 0" holds none of this one.
+        #expect(preview.routines.first?.steps == ["Tap a button whose name is not kept (in com.apple.Preferences)"])
         #expect(preview.skills.map(\.wasOn) == [true] && preview.workflows.map(\.wasOn) == [true])
 
         _ = try phone.service.restore(opened, shown: preview, choice: .all(of: preview))

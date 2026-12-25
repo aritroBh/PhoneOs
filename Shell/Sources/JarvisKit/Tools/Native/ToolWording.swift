@@ -21,8 +21,24 @@ struct ToolWording: Equatable {
             return
         }
         guard let tool = Self.questions[String(rest.prefix { $0 != " " && $0 != "." })] else { return nil }
-        question = tool.question
+        question = Self.wider(String(rest)) ?? tool.question
         group = tool.group.title
+    }
+
+    /// The question of a call that does more than the tool's own question says: it ends an alarm
+    /// for all days, or other people hear of it. The core lists the values of a call by their
+    /// names, and these stand before a title, so nothing in a title can pose as one of them.
+    private static func wider(_ call: String) -> String? {
+        let ends = [AlarmDays.daily: "every day", .weekdays: "Monday to Friday", .weekends: "Saturday and Sunday", .weekly: "every week"]
+        for (often, words) in ends where call.hasPrefix("\(S.alarmCancel.name) (repeats: \(often.rawValue)") {
+            return "Cancel this alarm for \(words)?"
+        }
+        // The day is ten characters long: the core has checked it.
+        let start = "\(S.calendarDelete.name) (day: "
+        if call.hasPrefix(start), call.dropFirst(start.count + 10).hasPrefix(", notify: true") {
+            return "Delete this event and tell everyone invited?"
+        }
+        return nil
     }
 
     private static let run = "Run "

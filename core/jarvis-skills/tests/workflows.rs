@@ -854,6 +854,53 @@ fn out_of_range_schedules_and_times_are_errors() {
     assert!(!is_due(&schedules()[0], Weekday::Mon, 0, 0).unwrap());
 }
 
+/// FLOW-1 for workflows: a session whose summary a later step reads is told so, so that a
+/// learned routine does not end it with "Done (saved routine).".
+#[test]
+fn a_session_whose_summary_is_read_is_told_so() {
+    let reads = |text: &str| Step::StopUnless {
+        condition: Condition::LastSummaryContains { text: text.into() },
+    };
+    let task = |text: &str| Step::RunTask { text: text.into() };
+    let skills = store_with(vec![]);
+    let mut run = WorkflowRun::new(
+        Workflow {
+            id: "rain".into(),
+            name: "Rain".into(),
+            steps: vec![
+                task("Look at the weather for tomorrow"),
+                Step::Notify {
+                    text: "Looked.".into(),
+                },
+                reads("rain"),
+                task("Turn on the umbrella reminder"),
+                Step::StopUnless {
+                    condition: Condition::LastSucceeded,
+                },
+                task("Close the blinds"),
+            ],
+            ..Workflow::default()
+        },
+        RunLimits::default(),
+    );
+    let done = |summary: &str| WorkflowEvent::SessionFinished {
+        status: OutcomeStatus::Success,
+        summary: summary.into(),
+    };
+    assert!(!run.answer_needed(), "nothing runs yet");
+    run.step(0, WorkflowEvent::Start, &skills).unwrap();
+    assert!(run.answer_needed(), "a condition reads the forecast");
+    run.step(1, done("Rain, 12 degrees"), &skills).unwrap();
+    assert!(!run.answer_needed(), "no session runs");
+    run.step(2, WorkflowEvent::Notified, &skills).unwrap();
+    assert!(
+        !run.answer_needed(),
+        "whether it worked is enough for the next step"
+    );
+    run.step(3, done("On"), &skills).unwrap();
+    assert!(!run.answer_needed(), "nobody reads the last one");
+}
+
 /// WF-9: waits that use up the hour a run may take were saved without a word, and the run
 /// failed at the wait every time.
 #[test]

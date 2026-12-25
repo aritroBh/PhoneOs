@@ -122,7 +122,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use jarvis_memory::{LogEntry, LogStep, MemoryStore, Next, RecordedStep, Recorder, Replayer};
+use jarvis_memory::{Around, LogEntry, LogStep, MemoryStore, RecordedStep, Recorder, Replayer};
 use jarvis_observe::{
     compact_view, diff, estimate_tokens, marks, screen_digest, screen_hash, InputText, ScreenDigest,
 };
@@ -178,6 +178,14 @@ use crate::tools::{check_call, date_note, relevant, signature, MAX_TOOLS, MAX_TO
 use crate::typing::{
     arrived_inside, begins_like, check_typed, may_go_on, repair, MismatchKind, Repair, TypedVerdict,
 };
+
+mod routine;
+
+use routine::Fit;
+
+/// How a task ends that met nothing but a notification nobody swiped away.
+pub const BANNER_IN_THE_WAY: &str =
+    "Gave up: a notification stayed on the screen and was in the way.";
 
 /// Stale-screen guard: fresh looks in a row, for one step, that may send the model back to
 /// decide again because the screen changed before its action; the next change is a failed
@@ -298,6 +306,8 @@ pub(crate) struct Current {
     /// (`jarvis_observe::CompactView::inputs`), with the owner's profile values masked like
     /// `masked`: a submit's summary names its form's unlisted fields.
     inputs: Vec<RawInput>,
+    /// What learned routines read beside the element list (rows, twins, the title's place).
+    around: Arc<Around>,
     /// What those inputs hold, character for character (unmasked, like `screen`): for reading
     /// back what was typed.
     texts: Vec<InputText>,
@@ -376,6 +386,7 @@ impl Default for Current {
             bars: Vec::new(),
             nodes: Vec::new(),
             inputs: Vec::new(),
+            around: routine::nothing_around(),
             texts: Vec::new(),
             position: 0,
             source: ScreenSource::Typed,
@@ -411,6 +422,19 @@ fn is_echo(task: &str, summary: &str) -> bool {
             .collect()
     };
     task.trim_end().ends_with('?') && words(task) == words(summary)
+}
+
+/// Whether `event` is the model saying that the task is over, done or given up. That asks for
+/// nothing more on the phone, so it counts after the task's time is up too: with a model on the
+/// phone up to a minute lies between the look at the finished task and these words, and a task
+/// reported as out of time is done a second time by hand. Any other reply, and one that cannot be
+/// read, comes too late.
+fn is_last_word(state: &State, event: &Event) -> bool {
+    let (State::AwaitingModel { .. }, Event::ModelOutput(reply)) = (state, event) else {
+        return false;
+    };
+    parse_model_output(&reply.text)
+        .is_ok_and(|reply| matches!(reply.action, Action::Done { .. } | Action::Fail { .. }))
 }
 
 /// The number of the field a `type` or `clear` names.
@@ -516,7 +540,10 @@ pub struct Session {
     recorder: Recorder,
     replay: Option<Replayer>,
     replayed_flow: Option<String>,
-    replay_diverged: bool,
+    /// What the replay says about the replayed routine.
+    fit: Fit,
+    /// The routine's step (by place) that already got its one more look after a settle wait.
+    routine_settled: Option<usize>,
     declined: BTreeSet<RiskCategory>,
     app_denials: u32,
     /// How often each action was chosen on each exact screen.
@@ -534,6 +561,8 @@ pub struct Session {
     last_request_vision: bool,
     parse_retries: u32,
     total_parse_retries: u32,
+    /// How many failures in a row there were when a notification last was in the way.
+    banner_failures: u32,
     model_calls: u32,
     model_failures: u32,
     last_request: Option<ModelRequest>,
@@ -806,7 +835,7 @@ fn prompt_safe(screen: &CompactScreen, memory: &MemoryStore) -> CompactScreen {
 impl Session {
     /// Creates a session for `task`. Nothing happens until `step(Start)`.
     pub fn new(config: SessionConfig, task: TaskSpec, memory: MemoryStore) -> Session {
-        let mut recorder = Recorder::new(task.text.clone());
+        let mut recorder = Recorder::new(Self::request(&task, &config));
         recorder.set_sensitive_values(sensitive_texts(&memory.profile));
         let budget = Budget::new(&config.policy, 0);
         let apps = named_apps(&config);
@@ -831,7 +860,8 @@ impl Session {
             recorder,
             replay: None,
             replayed_flow: None,
-            replay_diverged: false,
+            fit: Fit::default(),
+            routine_settled: None,
             declined: BTreeSet::new(),
             app_denials: 0,
             tries: BTreeMap::new(),
@@ -843,6 +873,7 @@ impl Session {
             last_request_vision: false,
             parse_retries: 0,
             total_parse_retries: 0,
+            banner_failures: 0,
             model_calls: 0,
             model_failures: 0,
             last_request: None,
@@ -1117,7 +1148,9 @@ impl Session {
         }
         if self.started && !locked {
             self.budget.observe(now);
-            if self.budget.elapsed_ms(now) >= self.config.policy.max_duration_ms {
+            if self.budget.elapsed_ms(now) >= self.config.policy.max_duration_ms
+                && !is_last_word(&state, &event)
+            {
                 return self.finish(now, OutcomeStatus::Failed, "Time budget used up.");
             }
         }
@@ -1149,6 +1182,7 @@ impl Session {
             State::AwaitingVerifyWait { pending } => {
                 self.on_verify_wait(now, pending, event, state_name)
             }
+            State::AwaitingRoutineWait => self.on_routine_wait(now, event, state_name),
             State::AwaitingFocusRetry { check } => {
                 self.on_focus_retry(now, check, event, state_name)
             }
@@ -1238,10 +1272,7 @@ impl Session {
                 if let Some(problem) = prompt::request_problem(&self.task.text, skill, model) {
                     return self.finish(now, OutcomeStatus::Failed, &problem);
                 }
-                if let Some((flow, bindings)) = self.memory.flows.find(&self.task.text) {
-                    self.replayed_flow = Some(flow.id.clone());
-                    self.replay = Some(Replayer::new(flow, bindings));
-                }
+                self.start_routine();
                 self.observe(Owed::FirstLook, ObservePurpose::Decide)
             }
             other => self.protocol_error(now, &other, state),
@@ -1505,6 +1536,9 @@ impl Session {
         }
         if result.is_stale() {
             return self.runner_stale(&pending, fresh);
+        }
+        if result.is_banner_in_the_way() {
+            return self.banner_stays(&pending, fresh);
         }
         // What became of the command is not known. After a focusing tap the look at where
         // the focus went tells it, as after one that was answered; anything else ends the
@@ -1803,6 +1837,7 @@ impl Session {
         stage: Stage,
         flow: Option<&FlowAsk>,
     ) {
+        self.recorder.spoil("the owner declined a step");
         let weight = match action {
             _ if approves.is_some() => Weight::Reached,
             Action::CallTool { .. } => Weight::Did,
@@ -1996,6 +2031,9 @@ impl Session {
                 self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
+            // The settle wait before one more look for a learned routine's next step: as a
+            // lock during that look (nothing was done).
+            State::AwaitingRoutineWait => (Resume::Decide, by_event.then_some(Late::Act)),
             State::AwaitingTool { pending } => (Resume::Decide, Some(Late::Tool(pending))),
             State::AwaitingConfirm {
                 pending,
@@ -2403,6 +2441,7 @@ impl Session {
             fresh.expect_change = should_change(&pending.action, screen);
             fresh.described = describe(&pending.action, &self.current.safe);
             fresh.before = screen.clone();
+            fresh.around = self.current.around.clone();
             fresh.before_safe = self.current.safe.clone();
             fresh.bound = screen.clone();
             fresh.bound_safe = self.current.safe.clone();
@@ -2505,6 +2544,7 @@ impl Session {
             fresh.expect_change = should_change(&pending.action, screen);
             fresh.described = describe(&pending.action, &self.current.safe);
             fresh.before = screen.clone();
+            fresh.around = self.current.around.clone();
             fresh.before_safe = self.current.safe.clone();
         }
         fresh.bound = screen.clone();
@@ -2572,7 +2612,7 @@ impl Session {
         self.log_step(&pending.action, false);
         self.result_unknown = true;
         if pending.source == Source::Replay {
-            self.diverge(why.ends_replay());
+            self.hand_over(why.ends_replay(), Fit::Unknown);
         }
     }
 
@@ -2633,7 +2673,7 @@ impl Session {
         self.log_step(&pending.action, true);
         self.result_unknown = true;
         if pending.source == Source::Replay {
-            self.diverge(Silence::Runner.ends_replay());
+            self.hand_over(Silence::Runner.ends_replay(), Fit::Unknown);
         }
     }
 
@@ -2717,6 +2757,7 @@ impl Session {
     ) -> Out {
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
+        self.recorder.step_refused();
         self.evidence
             .failed(format!("{described} -> {}", clean(&result, 120)));
         self.history
@@ -2848,6 +2889,26 @@ impl Session {
                 &prompt::screen_changed_failed("another app came to the front"),
             );
         }
+        self.observe(Owed::AfterCommand, ObservePurpose::Decide)
+    }
+
+    /// The runner refused the command of `pending` because a notification lies over the app and
+    /// has outlived the runner's wait. Unlike another app in front, no look and no other plan
+    /// gets past it: a failed step at once, with the reason, so that a task whose owner is away
+    /// ends soon and says why ([`Self::budget_stop`]).
+    fn banner_stays(&mut self, pending: &Pending, fresh: bool) -> Out {
+        let result = if fresh {
+            prompt::RESULT_BANNER_STAYS
+        } else {
+            prompt::RESULT_BANNER_PART
+        };
+        // Chosen again it is no circle: the screen is the same because of the notification, and
+        // the task must not end with "Stuck", which says nothing of it.
+        if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
+            tries.times = tries.times.saturating_sub(1);
+        }
+        self.record_failure(pending, result);
+        self.banner_failures = self.budget.consecutive_failures();
         self.observe(Owed::AfterCommand, ObservePurpose::Decide)
     }
 
@@ -3064,6 +3125,9 @@ impl Session {
         }
         if result.is_stale() {
             return self.runner_stale(&check.pending, false);
+        }
+        if result.is_banner_in_the_way() {
+            return self.banner_stays(&check.pending, false);
         }
         if check.retapped {
             // An unanswered tap is judged by the look, like an answered one.
@@ -3302,7 +3366,9 @@ impl Session {
             view.texts.clear();
             view.position = 0;
             view.bars.clear();
+            view.front = None;
         }
+        let around = Arc::new(routine::around(&mut view));
         let screen = view.screen;
         // Review pass 30 (M1): a typed tree deeper than the core reads is incomplete: every
         // action on it asks with a warning (none runs while a category is denied), and the
@@ -3332,6 +3398,7 @@ impl Session {
             bars: view.bars,
             nodes: view.nodes,
             inputs: masked_inputs(view.inputs, &self.memory),
+            around,
             texts: view.texts,
             position: view.position,
             source,
@@ -3546,6 +3613,12 @@ impl Session {
                 format!("Step budget used up ({} steps).", self.budget.steps())
             }
             BudgetVerdict::TimeExceeded => "Time budget used up.".to_owned(),
+            // The last of them met the notification: that is what the owner has to know.
+            BudgetVerdict::TooManyFailures
+                if self.banner_failures == self.budget.consecutive_failures() =>
+            {
+                BANNER_IN_THE_WAY.to_owned()
+            }
             BudgetVerdict::TooManyFailures => format!(
                 "Gave up after {} failed actions in a row.",
                 self.budget.consecutive_failures()
@@ -3567,22 +3640,8 @@ impl Session {
         if let Some(stop) = self.budget_stop(now) {
             return stop;
         }
-        // Review pass 31 (M1): a learned flow is not replayed on a screen Jarvis could not
-        // read completely (what it matches the step against is only part of the screen): the
-        // replay stops there and the model decides, through the incomplete-screen rules.
-        if self.replay.is_some()
-            && jarvis_safety::incomplete(&self.current.screen, self.current.source)
-        {
-            self.diverge("the screen could not be read completely");
-        }
-        if let Some(replayer) = &self.replay {
-            match replayer.next(&self.current.screen) {
-                Next::Action(action) => return self.propose(now, action, Source::Replay),
-                Next::Complete => {
-                    return self.finish(now, OutcomeStatus::Success, "Done (saved routine).")
-                }
-                Next::Diverged { reason } => self.diverge(&reason.to_string()),
-            }
+        if let Some(out) = self.routine_step(now) {
+            return out;
         }
         // Twenty-fourth review (F3): the fallback's screenshot is a look the session chooses
         // (refused while the screen is restricted: the model is asked on the element list).
@@ -3606,15 +3665,6 @@ impl Session {
             && !self.own_hidden
             && jarvis_safety::few_actionable(&self.current.screen)
             && self.vision_hash != Some(self.current.hash)
-    }
-
-    /// Hands control from a learned flow to the model.
-    fn diverge(&mut self, reason: &str) {
-        if self.replay.take().is_some() {
-            self.replay_diverged = true;
-            let note = self.safe_text(&prompt::divergence_note(reason), prompt::MAX_NOTE_CHARS);
-            self.notes.push(note);
-        }
     }
 
     /// Asks the model for the next action; ends the task when the question does not fit it.
@@ -3691,14 +3741,30 @@ impl Session {
         prompt::does_not_fit(request, blind, self.config.model.context_tokens)
     }
 
-    /// The tools this step's prompt lists.
+    /// The tools this step's prompt lists: those that fit the request and the instructions of
+    /// the skill that runs, without the ones the next step would refuse.
     fn offered_tools(&self) -> Vec<&ToolSpec> {
+        let skill = self.config.skill.as_ref();
         relevant(
-            &self.config.tools,
+            self.config.tools.iter().filter(|t| !self.refuses_tool(t)),
             &self.current.screen.app_bundle_id,
             &self.task.text,
+            skill.map_or("", |s| s.instructions.as_str()),
             MAX_TOOLS,
         )
+    }
+
+    /// Whether every call of `tool` would be refused, whatever it says: its app is on the
+    /// owner's deny list, or the skill that runs stays out of it.
+    fn refuses_tool(&self, tool: &ToolSpec) -> bool {
+        let denied = |app: &String| check_app(&self.config.policy, app).is_denied();
+        let call = Action::CallTool {
+            name: tool.name.clone(),
+            args: serde_json::Value::Null,
+        };
+        let skill = self.config.skill.as_ref();
+        tool.app.as_ref().is_some_and(denied)
+            || check_confinement(skill, &call, &self.current.screen, Some(tool)).is_denied()
     }
 
     /// Talks to the model in one conversation: a later prompt goes on from the one before and
@@ -3927,11 +3993,11 @@ impl Session {
         if let Some(stop) = self.round_check(now, &action, source) {
             return stop;
         }
-        // Sixteenth review (Rule T): a replayed typing's recorded text (from an earlier task)
-        // enters this task's history: what the model reads next includes it.
-        if source == Source::Replay
-            && matches!(&action, Action::Type { text, .. } if !text.trim().is_empty())
-        {
+        // Sixteenth review (Rule T): a replayed typing's recorded text enters this task's
+        // history: what the model reads next includes it. The words of this very request
+        // bring nothing from an earlier task (a routine types no others; a stored one that
+        // was tampered with might).
+        if source == Source::Replay && self.types_foreign_text(&action) {
             self.exposed.insert(FlowContext::Memory);
         }
         self.last_try = None;
@@ -3980,6 +4046,7 @@ impl Session {
                     .to_owned(),
                 );
                 self.budget.record_failure();
+                self.recorder.step_refused();
                 self.log_step(&action, false);
                 if source == Source::Replay {
                     self.diverge("a saved step repeated");
@@ -4261,6 +4328,7 @@ impl Session {
         self.history
             .push(described, result, source == Source::Replay);
         self.budget.record_failure();
+        self.recorder.step_refused();
         self.log_step(action, false);
         if source == Source::Replay {
             self.diverge("a saved step is not possible here");
@@ -4654,6 +4722,7 @@ impl Session {
             stage,
             source,
             before: screen.clone(),
+            around: self.current.around.clone(),
             before_safe: self.current.safe.clone(),
             bound: screen.clone(),
             bound_safe: self.current.safe.clone(),
@@ -6501,21 +6570,8 @@ impl Session {
             did.retain(|d| *d != pending.described);
             did.push(pending.described.clone());
         }
-        let element = pending.action.element().and_then(|i| pending.before.get(i));
         let place = (!pending.places.is_empty()).then(|| place_key(&pending.places));
-        self.recorder.record_at(
-            RecordedStep {
-                action: pending.action.clone(),
-                element,
-                screen: &pending.before,
-            },
-            place,
-        );
-        if pending.source == Source::Replay {
-            if let Some(r) = &mut self.replay {
-                r.advance();
-            }
-        }
+        self.step_learned(pending, place);
     }
 
     fn record_failure(&mut self, pending: &Pending, result: &str) {
@@ -6523,6 +6579,7 @@ impl Session {
         self.not_submitted(pending);
         // Reaching the end of a list is information, not a failed attempt.
         if result != prompt::RESULT_SCROLL_END {
+            self.recorder.step_failed();
             let told = in_words_for(pending, result);
             self.evidence
                 .failed(format!("{} -> {}", pending.described, clean(&told, 120)));
@@ -6607,43 +6664,7 @@ impl Session {
                 FirstUse::UnreadableSite => false,
             };
         }
-        let success = outcome.status == OutcomeStatus::Success;
-        let failed = matches!(
-            outcome.status,
-            OutcomeStatus::Failed | OutcomeStatus::Blocked
-        );
-        let recorder = std::mem::replace(&mut self.recorder, Recorder::new(String::new()));
-        let recorded = if success {
-            recorder.finish(true, now)
-        } else {
-            None
-        };
-        // Voice break-it fixes: a task that is not the owner's words (heard by the
-        // microphone, asked by a paired device) teaches nothing: no learned flow (what it
-        // did would be replayed for the owner's own later task with the same words) and no
-        // result counted on a flow it replayed (failures retire the owner's flow, successes
-        // keep one alive and refresh its last use, which decides eviction).
-        let owner = self.task.origin.is_owner_words();
-        match (&self.replayed_flow, self.replay_diverged) {
-            (Some(id), false) if success => {
-                if owner {
-                    self.memory.flows.record_result(id, true, now);
-                }
-            }
-            (Some(id), _) if failed => {
-                if owner {
-                    self.memory.flows.record_result(id, false, now);
-                }
-            }
-            _ => {
-                // A lock, or a runner that never answered, that left a step's result unknown
-                // makes the recording unreliable (it may lack a step that did happen): learn
-                // nothing from this session.
-                if let Some(flow) = recorded.filter(|_| !self.result_unknown && owner) {
-                    self.memory.flows.upsert(flow);
-                }
-            }
-        }
+        self.learn_from_run(outcome.status, &outcome.summary);
         let entry = LogEntry {
             task: self.log_text(&self.task.text),
             steps: std::mem::take(&mut self.log_steps),

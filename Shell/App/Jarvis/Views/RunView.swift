@@ -13,7 +13,8 @@ struct RunView: View {
     var body: some View {
         VStack(spacing: Theme.gutter) {
             HStack {
-                StatusPill(status: live.status, ended: live.result.map { TaskRecord.Status($0.outcome.status) })
+                StatusPill(status: live.status, ended: live.result.map { TaskRecord.Status($0.outcome.status) },
+                           isStarting: live.isStarting)
                 Spacer(minLength: 0)
             }
             // The task's words scroll with the rest: a long task must not push everything else
@@ -283,6 +284,8 @@ private struct ResultCard: View {
         .card()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run.resultCard")
+        // Who does not see the card come up hears it.
+        .onAppear { announce("\(status.title). \(model.outcomeText(result.outcome.summary))") }
     }
 }
 
