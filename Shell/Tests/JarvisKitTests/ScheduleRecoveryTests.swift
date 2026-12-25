@@ -67,6 +67,40 @@ struct ScheduleRecoveryTests {
         #expect(s.problem == nil, "it says so until the next run: \(s.problem ?? "")")
     }
 
+    @Test("the runner did not answer at the minute of a schedule: it is tried again every few minutes, runs once, and not after the window (TIME-12)")
+    func silentRunner() async throws {
+        func block(_ runner: RunnerReadiness) -> ReadinessBlock {
+            ReadinessBlock(use: .task, missing: [ReadinessRow(id: .runner, title: "Runner", noun: "the runner", purpose: "Taps.",
+                                                              needs: ReadinessNeeds(required: [.task]), state: RunnerCheck.state(runner))])!
+        }
+        // (the runner at 7:30, the minute from which it answers, the minute in which the workflow
+        // starts: tried at 7:30, 33, 36, 39, and at 40, because Jarvis was opened again then)
+        for (runner, answers, runs) in [(RunnerReadiness.silent, 31, 33), (.stuck, 40, 40), (.silent, 41, 43), (.silent, 99, nil), (.notRunning, 31, nil)]
+            as [(RunnerReadiness, Int, Int?)] {
+            let gate = StartGate(block(runner))
+            let h = AppHarness("sched-silent", rules: ScriptedOwner.Rules(approve: [.firstUse]), libraryNow: { Self.start }, gate: gate)
+            defer { h.cleanUp() }
+            let w = try h.library.save(WorkflowDraft(name: "Wi-Fi", trigger: TriggerDraft(kind: .schedule, days: [.mon], hour: 7, minute: 30),
+                                                     steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+            let url = h.coordinator.paths.workflowSchedule
+            var now = at(0, 7, 30)
+            var s = WorkflowScheduler(library: h.library, stateURL: url)
+            h.center.observe { s.heard($0, at: now) }
+            var began: [Int] = []
+            for minute in 30..<60 {
+                now = at(0, 7, minute)
+                if minute == answers { gate.block = nil }
+                let looked = gate.block == nil
+                if s.tick(at: now, runner: h.runner) == w.id, looked { began.append(minute) }
+                try await eventually("the start to come to its end") { !h.runner.isRunning && !h.center.isBusy }
+                // Closed and opened again now and then: nothing of it is lost, and nothing doubled.
+                if minute % 10 == 9 { s = WorkflowScheduler(library: h.library, stateURL: url) }
+            }
+            #expect(began == (runs.map { [$0] } ?? []), "\(runner), answers from 7:\(answers): started at \(began)")
+            #expect(h.library.workflow(id: w.id)?.runs == (runs == nil ? 0 : 1))
+        }
+    }
+
     @Test("a damaged record, and Jarvis is ended (or the disk is full) before the new one is written: what ran does not run again (START-6)",
           arguments: [FaultyFiles.Fault.kill, .full])
     func damagedThenEnded(fault: FaultyFiles.Fault) async throws {

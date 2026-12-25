@@ -208,20 +208,23 @@ public final class WorkflowRunner {
 
     // MARK: - The loop
 
-    /// `untilMs`: when the time a run may take is up.
+    /// `untilMs`: when the time a run may take is up. That time leaves out what a task's own
+    /// time leaves out: waiting for the owner to unlock, and being suspended by iOS. The core
+    /// is given a clock without it.
     private func drive(_ run: JarvisWorkflowRun, slot: TaskCenter.WorkflowSlot, untilMs: UInt64) async -> WorkflowOutcome {
         var event: WorkflowEvent = .start
+        var leftOutMs: UInt64 = 0
         while true {
             if Task.isCancelled { event = .cancel }
             let effect: WorkflowEffect
             do {
-                let nowMs = clock.nowMs()
+                let nowMs = clock.nowMs() &- leftOutMs
                 let next = event
                 effect = try library.skills.withStore { try run.step(nowMs: nowMs, event: next, skills: $0) }
             } catch {
                 // A protocol error cannot happen with this loop; a poisoned run ends here.
                 let message = CoreErrorMessage(error).message
-                return (try? run.finish(nowMs: clock.nowMs()))
+                return (try? run.finish(nowMs: clock.nowMs() &- leftOutMs))
                     ?? WorkflowOutcome(status: .failed, stepsRun: 0, summary: "The workflow run failed: \(message)", failedStep: nil)
             }
             moveTo((try? run.currentStep()).flatMap { $0 }.map(Int.init))
@@ -232,7 +235,9 @@ public final class WorkflowRunner {
                 setActivity(.session(text))
                 let tag = WorkflowRunTag(runId: slot.runId, workflowId: slot.workflowId, name: slot.name,
                                          step: progress?.current ?? 0)
-                switch await center.run(text, skill: skill, origin: .workflow(tag)) {
+                let began = clock.nowMs()
+                let ended = await center.run(text, skill: skill, origin: .workflow(tag))
+                switch ended {
                 case .failure(let refusal):
                     markCurrent(.failed)
                     event = .sessionFinished(status: .failed, summary: refusal.description)
@@ -241,10 +246,13 @@ public final class WorkflowRunner {
                     let o = outcome.outcome
                     markCurrent(o.status == .success ? .done : .failed)
                     event = .sessionFinished(status: o.status, summary: o.summary)
+                    let took = clock.nowMs() &- began
+                    leftOutMs &+= took > o.durationMs ? took - o.durationMs : 0
                 }
             case .askOwner(let question):
                 setActivity(.asking(question))
-                let yes = await answer(to: question, untilMs: untilMs)
+                let (yes, suspendedMs) = await answer(to: question, untilMs: untilMs &+ leftOutMs)
+                leftOutMs &+= suspendedMs
                 if Task.isCancelled {
                     event = .cancel
                 } else if let yes {
@@ -259,7 +267,8 @@ public final class WorkflowRunner {
                 try? await notifier.post(text, workflow: slot.name)
                 markCurrent(.done)
                 event = .notified
-            case .wait(let untilMs):
+            case .wait(let runMs):
+                let untilMs = runMs &+ leftOutMs
                 setActivity(.waiting(untilMs: untilMs))
                 let now = clock.nowMs()
                 do {
@@ -275,13 +284,25 @@ public final class WorkflowRunner {
 
     /// The owner's answer to `question`; `nil` when there is none within `askLimit` or within
     /// the time the run has left (an answer after that could only end it as failed). The
-    /// question then leaves the screen.
-    private func answer(to question: String, untilMs: UInt64) async -> Bool? {
+    /// question then leaves the screen. The time iOS keeps Jarvis suspended meanwhile (a long
+    /// call) is not the owner's: it does not count, and is returned.
+    private func answer(to question: String, untilMs: UInt64) async -> (yes: Bool?, suspendedMs: UInt64) {
         let nowMs = clock.nowMs()
         let left = Duration.milliseconds(Int64(clamping: untilMs > nowMs ? untilMs - nowMs : 0))
         let limit = askLimit.map { min($0, left) } ?? left
         let broker = center.broker
-        return try? await IORace<Bool>().run(kind: .answer, timeout: limit) { try await broker.askYesNo(question) }
+        let watch = SuspensionWatch(clock: clock)
+        let beat = Task {
+            while !Task.isCancelled {
+                watch.check()
+                try? await Task.sleep(for: watch.beat)
+            }
+        }
+        defer { beat.cancel() }
+        let yes = try? await IORace<Bool>().run(kind: .answer, timeout: limit, suspendedMs: { watch.check().totalMs }) {
+            try await broker.askYesNo(question)
+        }
+        return (yes, watch.check().totalMs)
     }
 
     /// The Wait step's sleep; throws when the run is cancelled.
