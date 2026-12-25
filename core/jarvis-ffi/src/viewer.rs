@@ -72,7 +72,8 @@ pub struct CoreViewerConfig {
 pub enum CoreViewerUpdate {
     /// `.started(spec)`: a run began.
     Started { task_id: String },
-    /// The user part of a model request (the coordinator's prompt tap).
+    /// The user parts of a model request's conversation, one after the other (the
+    /// coordinator's prompt tap): the turns, then `ModelRequest.user`.
     Prompt { text: String },
     /// `.effect(effect, number)`.
     Effect { effect: Effect, number: u64 },

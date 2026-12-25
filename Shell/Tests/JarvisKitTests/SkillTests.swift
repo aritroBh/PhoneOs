@@ -265,7 +265,7 @@ struct SkillRoutingTests {
         let live = Mutex(LiveRun(task: "Turn off Wi-Fi", maxSteps: 40, skillName: context.name))
         let outcome = await coordinator.run(task: "Turn off Wi-Fi", settings: settings, skill: context,
                                             human: HumanPromptBroker()) { e in
-            if case .prompt(let p) = e { prompts.withLock { $0.append(p) } }
+            if case .prompt(let p) = e { prompts.withLock { $0.append(p.joined(separator: "\n")) } }
             live.withLock { $0.apply(e) }
         }
         #expect(live.withLock { $0.skillName } == "Wi-Fi off", "the run view lost the skill name")
@@ -285,7 +285,7 @@ struct SkillRoutingTests {
         try FileManager.default.removeItem(at: coordinator.memoryURL)
         let plainPrompts = Mutex<[String]>([])
         _ = await coordinator.run(task: "Turn off Wi-Fi", settings: settings, skill: nil, human: HumanPromptBroker()) { e in
-            if case .prompt(let p) = e { plainPrompts.withLock { $0.append(p) } }
+            if case .prompt(let p) = e { plainPrompts.withLock { $0.append(p.joined(separator: "\n")) } }
         }
         let plain = plainPrompts.withLock { $0.first } ?? ""
         #expect(!plain.isEmpty)

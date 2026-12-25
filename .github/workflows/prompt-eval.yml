@@ -1,0 +1,91 @@
+name: prompt-eval
+
+# How many of Jarvis's tasks a real model finishes, and what that costs, with one way to write
+# the prompts and with another: the app's own engine on an Arm processor, every task of the
+# simulator several times. tools/prompt-eval/plan.json says which models, ways and seeds.
+# Starts only when that plan or the tool changes. The Arm machines are free for a public
+# repository. docs/MODEL-EVAL.md has the results.
+on:
+  push:
+    paths:
+      - ".github/workflows/prompt-eval.yml"
+      - "tools/prompt-eval/**"
+
+# A run takes hours: a later push that wants something else measured does not end it.
+concurrency:
+  group: prompt-eval-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      # What every Arm machine of GitHub has; it brings dotprod and i8mm, like the iPhone.
+      RUSTFLAGS: -C target-cpu=neoverse-n2
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: plan
+        run: echo "plan=$(jq -c . tools/prompt-eval/plan.json)" >> "$GITHUB_OUTPUT"
+      - working-directory: core
+        run: |
+          rustup show
+          cargo build -q --release -p jarvis-sim --features jarvis-llm/llama
+          mkdir -p ../bin && cp target/release/jarvis-sim ../bin/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: prompt-eval-bin
+          path: bin
+          retention-days: 7
+
+  tasks:
+    needs: build
+    strategy:
+      fail-fast: false
+      # Leaves places for the other workflows.
+      max-parallel: 8
+      matrix:
+        model: ${{ fromJSON(needs.build.outputs.plan).models }}
+        way: ${{ fromJSON(needs.build.outputs.plan).ways }}
+        run: ${{ fromJSON(needs.build.outputs.plan).runs }}
+    name: ${{ matrix.model.model }}, ${{ matrix.way.way }}, ${{ matrix.run.run }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: prompt-eval-bin
+          path: bin
+      - run: |
+          chmod +x bin/*
+          BIN=$PWD/bin tools/prompt-eval/run.sh out "${{ matrix.model.model }}" "${{ matrix.model.weights }}" \
+            "${{ matrix.model.template }}" "${{ matrix.way.way }}" "${{ matrix.way.flags }}" \
+            "${{ matrix.run.run }}" "${{ matrix.run.temperature }}" "${{ matrix.run.seed }}"
+      - if: always()
+        run: python3 tools/prompt-eval/report.py out | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: prompt-eval-${{ matrix.model.model }}-${{ matrix.way.way }}-${{ matrix.run.run }}
+          path: out
+          retention-days: 30
+
+  report:
+    needs: tasks
+    if: always() && needs.tasks.result != 'skipped'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: prompt-eval-*-*
+          path: all
+      - run: python3 tools/prompt-eval/report.py all | tee -a "$GITHUB_STEP_SUMMARY"

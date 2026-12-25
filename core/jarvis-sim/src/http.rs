@@ -173,12 +173,15 @@ impl HttpModel {
     }
 
     fn body_with(&self, req: &ModelRequest, format: ResponseFormat) -> String {
+        let mut messages = vec![json!({"role": "system", "content": req.system})];
+        for turn in &req.turns {
+            messages.push(json!({"role": "user", "content": turn.user}));
+            messages.push(json!({"role": "assistant", "content": turn.reply}));
+        }
+        messages.push(json!({"role": "user", "content": req.user}));
         let mut body = json!({
             "model": self.model,
-            "messages": [
-                {"role": "system", "content": req.system},
-                {"role": "user", "content": req.user},
-            ],
+            "messages": messages,
             "max_tokens": req.max_tokens,
             "temperature": 0,
             "stream": false,

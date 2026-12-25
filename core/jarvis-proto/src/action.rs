@@ -159,6 +159,19 @@ impl Action {
         }
     }
 
+    /// The same, to change it.
+    pub fn element_mut(&mut self) -> Option<&mut u32> {
+        match self {
+            Action::Tap { element }
+            | Action::LongPress { element, .. }
+            | Action::Clear { element } => Some(element),
+            Action::Type { element, .. }
+            | Action::Scroll { element, .. }
+            | Action::Swipe { element, .. } => element.as_mut(),
+            _ => None,
+        }
+    }
+
     /// True for actions that end the task (`Done`, `Fail`).
     pub fn is_terminal(&self) -> bool {
         matches!(self, Action::Done { .. } | Action::Fail { .. })

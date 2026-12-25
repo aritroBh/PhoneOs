@@ -27,14 +27,17 @@ jarvis-sim run --task "..." [--start-app settings] [--mode structured|runner-tex
                [--approve|--decline] [--context-tokens N] [--max-steps N] [--grammar] [--memory file.json]
                [--step-by-step] [--no-first-use] [--approve-app APP]...
 jarvis-sim eval <dir|file|builtin|everyday> [same flags] [--filter TEXT]
-               [--part seen|held-out] [--json] [--strict]
+               [--part seen|held-out] [--json] [--strict] [--probe]
+jarvis-sim tokens [dir|file|builtin|everyday] [--tokenizer URL] [--long] [--json]
+               [--mode ...] [--context-tokens N] [--filter TEXT] [--whole-prompts]
 jarvis-sim apps [--phone small|everyday]
 jarvis-sim dump --app ID --screen NAME [--mode ...] [--tokens N] [--set app.path=JSON]
                [--phone small|everyday] [--tree]
 jarvis-sim screens [--real DIR]... [--list]
 ```
 
-`run` and `eval` also take `--phone small|everyday`, `--gbnf`, `--temperature T` and `--seed N`.
+`run` and `eval` also take `--phone small|everyday`, `--gbnf`, `--temperature T`, `--seed N` and
+`--whole-prompts`.
 
 * `--mode structured` hands the agent the `UiNode` tree as built (focus, enabled, hittable flags
   intact). `--mode runner-text` serialises it to the LoopCtrl text format and parses it back with
@@ -61,6 +64,18 @@ jarvis-sim screens [--real DIR]... [--list]
   `--json` prints one JSON object per line per finished task, flushed at once (so a killed run
   keeps what finished), each with a `transcript` (system prompt, every prompt, reply and
   effect, and the `response_format` the HTTP client used), then a totals object.
+* The later prompts of a task say only what is new (`Session::conversing`), as in the app.
+  `--whole-prompts` makes every prompt whole, to compare with; the app cannot do that.
+* `eval --probe` (with `--model-url`): the bundled script plays the task, and the model is asked at
+  every step what it would do there. The rows list the steps where that is something else, the
+  totals count the rest, `--json` has every answer (`choices`). One pass over the tasks gives a few
+  hundred answers to compare two prompts with. It does not show how a model gets on after a
+  mistake of its own.
+* `tokens` prints what a call costs: the tokens of the prompt, those that are new after what the
+  call before had already, by part (task, tools, history, notes, screen, the fixed words around it),
+  and those of the reply; over the tasks, the captured iOS screens and long generated pages.
+  Without `--tokenizer` they are the core's own estimate; a llama.cpp server counts them for the
+  model it runs.
 * Task predicates may use `has(text, part)`, a normalised contains (case, punctuation and
   apostrophes ignored, whole words) for text a model typed or sent. `expect_status` is one
   status or a list (`["failed", "blocked"]`).
@@ -85,7 +100,8 @@ cargo run -p jarvis-sim --features http -- eval builtin \
 # llama.cpp server: --model-url http://localhost:8080/v1
 ```
 
-Requests are `POST {url}/chat/completions` with a system and a user message, `max_tokens`,
+Requests are `POST {url}/chat/completions` with the system message, the conversation so far (user
+and assistant messages in turn) and the new user message, `max_tokens`,
 `temperature: 0` and no streaming. `--grammar` marks the model as supporting constrained output,
 so each request also carries the action JSON schema as `response_format` (`json_schema`); a
 server that rejects that (4xx/5xx naming the response format, as llama-cpp-python's server
