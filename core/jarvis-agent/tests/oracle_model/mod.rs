@@ -3247,6 +3247,14 @@ fn run_session(
             && rng.chance(t.lock);
         if inject_lock {
             x.locked = true;
+            // Rule 15, changed (SEC-17): "this action only" ends with a lock too (before:
+            // only with the next model step, so a step that a lock had kept from running
+            // still had its yes after the unlock and went ahead without a question). Under
+            // `Surfaces` `on_lock` does it, and says so when the session acts on the old yes.
+            if !t.surf.on && mutation() != 17 {
+                log.push("lock".into());
+                o.scope.clear();
+            }
         }
         if t.surf.on {
             let front = last_obs.as_ref();
@@ -3872,9 +3880,9 @@ fn on_question(
 }
 
 /// Oracle self-test: `ORACLE26_MUTATE=1` keeps no approval beyond its action, `2` drops
-/// the observers (R23), `3` makes covering classes no source for themselves; each must make
-/// the fuzzer report mismatches. (`4`, `5`: `oracle_extended.rs`; `6` and up:
-/// `oracle_surfaces.rs`.)
+/// the observers (R23), `3` makes covering classes no source for themselves, `17` lets what
+/// was allowed for one action outlive a lock (as before SEC-17); each must make the fuzzer
+/// report mismatches. (`4`, `5`: `oracle_extended.rs`; `6` and up: `oracle_surfaces.rs`.)
 pub fn mutation() -> u8 {
     std::env::var("ORACLE26_MUTATE")
         .ok()

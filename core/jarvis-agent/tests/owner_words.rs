@@ -128,6 +128,7 @@ fn skill(lines: &[String]) -> SkillContext {
         confine_to_apps: false,
         args: BTreeMap::new(),
         tools: Vec::new(),
+        from_file: false,
         not_owners_words: false,
     }
 }

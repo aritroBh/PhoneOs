@@ -353,8 +353,9 @@ pub fn action_examples() -> Vec<&'static str> {
 }
 
 /// Most ranges of numbers a grammar tells apart: a model runtime follows every alternative
-/// that still fits, at every token.
-const MAX_RANGES: usize = 8;
+/// that still fits, at every token. Where every row of a list holds a button, the rows are every
+/// second number: 13 ranges at most on the captured screens (iOS's form for a contact).
+const MAX_RANGES: usize = 16;
 
 /// The numbers of the elements a model can name: ranges, the first and the last of each,
 /// ascending and apart.
