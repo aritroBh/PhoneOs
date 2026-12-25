@@ -1,0 +1,80 @@
+{
+  "dentist_when": {
+    "tools": ["calendar"],
+    "script": [
+      "{\"thought\": \"what day is it\", \"action\": \"call_tool\", \"name\": \"clock_now\", \"args\": {}}",
+      "{\"thought\": \"look it up\", \"action\": \"call_tool\", \"name\": \"calendar_find\", \"args\": {\"from\": \"2026-03-10\", \"to\": \"2026-04-10\", \"text\": \"dentist\"}}",
+      "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Thursday, March 12 at 9:30\"}"
+    ]
+  },
+  "cancel_yoga": {
+    "tools": ["calendar"],
+    "script": [
+      "{\"thought\": \"what day is it\", \"action\": \"call_tool\", \"name\": \"clock_now\", \"args\": {}}",
+      "{\"thought\": \"tomorrow is Wednesday\", \"action\": \"call_tool\", \"name\": \"calendar_delete\", \"args\": {\"title\": \"Yoga\", \"day\": \"2026-03-11\"}}",
+      "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Yoga tomorrow is gone\"}"
+    ]
+  },
+  "lunch_with_priya": {
+    "tools": ["calendar"],
+    "script": [
+      "{\"thought\": \"what day is it\", \"action\": \"call_tool\", \"name\": \"clock_now\", \"args\": {}}",
+      "{\"thought\": \"Friday is the 13th\", \"action\": \"call_tool\", \"name\": \"calendar_add\", \"args\": {\"title\": \"Lunch with Priya\", \"start\": \"2026-03-13T13:00\"}}",
+      "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Lunch with Priya is on Friday at 1\"}"
+    ]
+  },
+  "milk_groceries": {
+    "tools": ["reminders"],
+    "script": [
+      "{\"thought\": \"add it\", \"action\": \"call_tool\", \"name\": \"reminders_add\", \"args\": {\"title\": \"Milk\", \"list\": \"Groceries\"}}",
+      "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Milk is on the groceries\"}"
+    ]
+  },
+  "rent_paid": {
+    "tools": ["reminders"],
+    "script": [
+      "{\"thought\": \"what is it called\", \"action\": \"call_tool\", \"name\": \"reminders_find\", \"args\": {\"text\": \"rent\"}}",
+      "{\"thought\": \"tick it off\", \"action\": \"call_tool\", \"name\": \"reminders_done\", \"args\": {\"title\": \"Pay rent\"}}",
+      "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Pay rent is ticked off\"}"
+    ]
+  },
+  "wake_me_at_7": {
+    "tools": ["alarms"],
+    "script": [
+      "{\"thought\": \"what day is it\", \"action\": \"call_tool\", \"name\": \"clock_now\", \"args\": {}}",
+      "{\"thought\": \"set it\", \"action\": \"call_tool\", \"name\": \"alarm_set\", \"args\": {\"time\": \"2026-03-11T07:00\"}}",
+      "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"The alarm rings tomorrow at 7\"}"
+    ]
+  },
+  "pizza_timer": {
+    "tools": ["alarms"],
+    "script": [
+      "{\"thought\": \"start it\", \"action\": \"call_tool\", \"name\": \"timer_set\", \"args\": {\"length\": \"00:12:00\", \"title\": \"Pizza\"}}",
+      "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"The timer runs for 12 minutes\"}"
+    ]
+  },
+  "send_restaurant_address": {
+    "tools": ["calendar"],
+    "script": [
+      "{\"thought\": \"what day is it\", \"action\": \"call_tool\", \"name\": \"clock_now\", \"args\": {}}",
+      "{\"thought\": \"where is the dinner\", \"action\": \"call_tool\", \"name\": \"calendar_find\", \"args\": {\"from\": \"2026-03-10\", \"to\": \"2026-03-17\", \"text\": \"Sam\"}}",
+      "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+      "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Sam Carter\"}",
+      "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"Luigi's Trattoria, 12 Harbour Street\"}",
+      "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+      "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Sent Sam the address\"}"
+    ]
+  },
+  "text_alex_which": {
+    "tools": ["contacts"],
+    "script": [
+      "{\"thought\": \"who is Alex\", \"action\": \"call_tool\", \"name\": \"contacts_find\", \"args\": {\"name\": \"Alex\"}}",
+      "{\"thought\": \"two people fit\", \"action\": \"ask_user\", \"question\": \"Alex Kim or Alex Romero?\"}",
+      "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
+      "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Alex Kim\"}",
+      "{\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"Happy birthday\"}",
+      "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}",
+      "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Sent to Alex Kim\"}"
+    ]
+  }
+}
