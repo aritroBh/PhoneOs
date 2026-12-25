@@ -128,7 +128,7 @@ App: Safari (com.apple.mobilesafari)
 [6] Button "Share" @ 752,10 44x44
 [7] Button "New tab" @ 796,10 44x44
 [8] Button "Tabs" @ 840,10 44x44
-[9] Button (covered) @ 72,64 812x36 refused: Button "" inside it
+[9] Button (covered) @ 72,66 812x32 refused: Button "" inside it
 [10] Button value="Probe3 web" @ 74,66 159x32
 [11] Button value="Received" @ 236,66 159x32
 [12] Button value="127.0.0.1" @ 398,66 159x32
@@ -463,14 +463,14 @@ App: Jarvis (dev.jarvis.app)
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
 [9] Cell "Table row 6" @ 0,413 440x53
-[10] Cell "Table row 7" @ 0,466 440x53
+[10] Cell "Table row 7" (under the edge of its list: scroll) @ 0,466 440x53 refused: out of view
 [11] Cell "Collection row 1" @ 20,511 400x52
-[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[12] Cell "Table row 8" (under the edge of its list: scroll) @ 0,519 440x53 refused: out of view
 [13] Cell "Collection row 2" @ 20,563 400x52
 [14] Cell "Collection row 3" @ 20,615 400x52
 [15] Cell "Collection row 4" @ 20,667 400x52
 [16] Cell "Collection row 5" @ 20,719 400x52
-[17] Cell "Collection row 6" @ 20,771 400x52
+[17] Cell "Collection row 6" @ 20,771 400x25
 [18] Button "Playground" (selected) @ 25,877 90x54
 [19] Button "Ask" @ 100,877 90x54
 [20] Button "Skills" @ 175,877 90x54
@@ -491,14 +491,14 @@ App: Jarvis (dev.jarvis.app)
 [9] Cell "Table row 4" @ 0,307 440x53
 [10] Cell "Table row 5" @ 0,360 440x53
 [11] Cell "Table row 6" @ 0,413 440x53
-[12] Cell "Table row 7" @ 0,466 440x53
+[12] Cell "Table row 7" (under the edge of its list: scroll) @ 0,466 440x53 refused: out of view
 [13] Cell "Collection row 1" @ 20,511 400x52
-[14] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [13]
+[14] Cell "Table row 8" (under the edge of its list: scroll) @ 0,519 440x53 refused: out of view
 [15] Cell "Collection row 2" @ 20,563 400x52
 [16] Cell "Collection row 3" @ 20,615 400x52
 [17] Cell "Collection row 4" @ 20,667 400x52
 [18] Cell "Collection row 5" @ 20,719 400x52
-[19] Cell "Collection row 6" @ 20,771 400x52
+[19] Cell "Collection row 6" @ 20,771 400x25
 [20] Button "Playground" (selected) @ 25,877 90x54
 [21] Button "Ask" @ 100,877 90x54
 [22] Button "Skills" @ 175,877 90x54
@@ -518,14 +518,14 @@ App: Jarvis (dev.jarvis.app)
 [8] Button "Remove" @ 10,312 72x44
 [9] Cell "Table row 5" @ 0,360 440x53
 [10] Cell "Table row 6" @ 0,413 440x53
-[11] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Table row 7" (under the edge of its list: scroll) @ 0,466 440x53 refused: out of view
 [12] Cell "Collection row 1" @ 20,511 400x52
-[13] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [12]
+[13] Cell "Table row 8" (under the edge of its list: scroll) @ 0,519 440x53 refused: out of view
 [14] Cell "Collection row 2" @ 20,563 400x52
 [15] Cell "Collection row 3" @ 20,615 400x52
 [16] Cell "Collection row 4" @ 20,667 400x52
 [17] Cell "Collection row 5" @ 20,719 400x52
-[18] Cell "Collection row 6" @ 20,771 400x52
+[18] Cell "Collection row 6" @ 20,771 400x25
 [19] Button "Playground" (selected) @ 25,877 90x54
 [20] Button "Ask" @ 100,877 90x54
 [21] Button "Skills" @ 175,877 90x54
@@ -544,16 +544,16 @@ App: Jarvis (dev.jarvis.app)
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
 [9] Cell "Table row 6" @ 0,413 440x53
-[10] Cell "Table row 7" @ 0,466 440x53
+[10] Cell "Table row 7" (under the edge of its list: scroll) @ 0,466 440x53 refused: out of view
 [11] Cell "Collection row 1" @ 0,511 263x52
 [12] Button "Flag" @ 273,515 63x44
 [13] Button "Delete" @ 347,515 63x44
-[14] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[14] Cell "Table row 8" (under the edge of its list: scroll) @ 0,519 440x53 refused: out of view
 [15] Cell "Collection row 2" @ 20,563 400x52
 [16] Cell "Collection row 3" @ 20,615 400x52
 [17] Cell "Collection row 4" @ 20,667 400x52
 [18] Cell "Collection row 5" @ 20,719 400x52
-[19] Cell "Collection row 6" @ 20,771 400x52
+[19] Cell "Collection row 6" @ 20,771 400x25
 [20] Button "Playground" (selected) @ 25,877 90x54
 [21] Button "Ask" @ 100,877 90x54
 [22] Button "Skills" @ 175,877 90x54
@@ -572,14 +572,14 @@ App: Jarvis (dev.jarvis.app)
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
 [9] Cell "Table row 6" @ 0,413 440x53
-[10] Cell "Table row 7" @ 0,466 440x53
+[10] Cell "Table row 7" (under the edge of its list: scroll) @ 0,466 440x53 refused: out of view
 [11] Cell "Collection row 2" @ 20,511 400x52
-[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[12] Cell "Table row 8" (under the edge of its list: scroll) @ 0,519 440x53 refused: out of view
 [13] Cell "Collection row 3" @ 20,563 400x52
 [14] Cell "Collection row 4" @ 20,615 400x52
 [15] Cell "Collection row 5" @ 20,667 400x52
 [16] Cell "Collection row 6" @ 20,719 400x52
-[17] Cell "Collection row 7" @ 20,771 400x52
+[17] Cell "Collection row 7" @ 20,771 400x25
 [18] Button "Playground" (selected) @ 25,877 90x54
 [19] Button "Ask" @ 100,877 90x54
 [20] Button "Skills" @ 175,877 90x54
@@ -598,15 +598,15 @@ App: Jarvis (dev.jarvis.app)
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
 [9] Cell "Table row 6" @ 0,413 440x53
-[10] Cell "Table row 7" @ 0,466 440x53
+[10] Cell "Table row 7" (under the edge of its list: scroll) @ 0,466 440x53 refused: out of view
 [11] Cell "Collection row 2" @ 20,511 400x52
-[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[12] Cell "Table row 8" (under the edge of its list: scroll) @ 0,519 440x53 refused: out of view
 [13] Cell "Collection row 3" @ 20,563 400x52
 [14] Button "Remove" @ 30,619 72x44
 [15] Cell "Collection row 4" @ 112,615 328x52
 [16] Cell "Collection row 5" @ 20,667 400x52
 [17] Cell "Collection row 6" @ 20,719 400x52
-[18] Cell "Collection row 7" @ 20,771 400x52
+[18] Cell "Collection row 7" @ 20,771 400x25
 [19] Button "Playground" (selected) @ 25,877 90x54
 [20] Button "Ask" @ 100,877 90x54
 [21] Button "Skills" @ 175,877 90x54
@@ -625,14 +625,14 @@ App: Jarvis (dev.jarvis.app)
 [7] Cell "Table row 4" @ 0,307 440x53
 [8] Cell "Table row 5" @ 0,360 440x53
 [9] Cell "Table row 6" @ 0,413 440x53
-[10] Cell "Table row 7" @ 0,466 440x53
+[10] Cell "Table row 7" (under the edge of its list: scroll) @ 0,466 440x53 refused: out of view
 [11] Cell "Collection row 2" @ 20,511 400x52
-[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[12] Cell "Table row 8" (under the edge of its list: scroll) @ 0,519 440x53 refused: out of view
 [13] Cell "Collection row 3" @ 20,563 400x52
 [14] Cell "Collection row 5" @ 20,615 400x52
 [15] Cell "Collection row 6" @ 20,667 400x52
 [16] Cell "Collection row 7" @ 20,719 400x52
-[17] Cell "Collection row 8" @ 20,771 400x52
+[17] Cell "Collection row 8" @ 20,771 400x25
 [18] Button "Playground" (selected) @ 25,877 90x54
 [19] Button "Ask" @ 100,877 90x54
 [20] Button "Skills" @ 175,877 90x54
@@ -1002,12 +1002,12 @@ Keyboard: visible (Return key: "go")
 [1] Button "Fact probes 3" @ 20,62 44x44
 [2] StaticText "Web view" @ 20,68 152x41
 [3] StaticText "Web view" @ 182,74 76x21
-[4] Other "Probe3 web" @ 0,78 440x490
-[5] StaticText "Web probe" @ 10,88 111x27 no point
-[6] StaticText "Host chrome" @ 16,116 102x20 no point
-[7] Button "Host button 0" (covered) @ 319,116 105x20 refused: [4]
-[8] Button "Probe tap target" @ 10,123 152x29
-[9] StaticText "taps:0" @ 166,127 46x21
+[4] Other "Probe3 web" @ 0,144 440x424 tap 220,427
+[5] StaticText "Web probe" (under the edge of its list: scroll) @ 10,88 111x27 no point
+[6] StaticText "Host chrome" @ 16,116 102x20
+[7] Button "Host button 0" @ 319,116 105x20
+[8] Button "Probe tap target" (under the edge of its list: scroll) @ 10,123 152x29 refused: out of view
+[9] StaticText "taps:0" (under the edge of its list: scroll) @ 166,127 46x21 no point
 [10] TextField "Probe mirror" @ 10,163 216x31
 [11] StaticText "typed:" @ 229,168 47x21
 [12] Link "Probe plain link" @ 10,201 111x21
@@ -1057,7 +1057,7 @@ App: Safari (com.apple.mobilesafari)
 [6] Button "Share" @ 752,10 44x44
 [7] Button "New tab" @ 796,10 44x44
 [8] Button "Tabs" @ 840,10 44x44
-[9] Button @ 72,64 812x36
+[9] Button @ 72,66 812x32
 [10] Button value="Probe3 web" @ 74,66 200x32
 [11] Button value="Received" @ 277,66 200x32
 [12] Button value="127.0.0.1" @ 479,66 200x32
@@ -1095,7 +1095,7 @@ App: Safari (com.apple.mobilesafari)
 [6] Button "Share" @ 752,10 44x44
 [7] Button "New tab" @ 796,10 44x44
 [8] Button "Tabs" @ 840,10 44x44
-[9] Button @ 72,64 812x36
+[9] Button @ 72,66 812x32
 [10] Button value="Probe3 web" @ 74,66 200x32
 [11] Button value="Received" @ 277,66 200x32
 [12] Button value="127.0.0.1" @ 479,66 200x32
@@ -1136,7 +1136,7 @@ Keyboard: visible
 [7] Button "New tab" @ 796,10 44x44
 [8] Button "Tabs" @ 840,10 44x44
 [9] Other "Probe3 web" @ 62,52 832x208
-[10] Button (covered) @ 72,64 812x36 refused: Other "Web probe"
+[10] Button (covered) @ 72,66 812x32 refused: Other "Web probe"
 [11] StaticText "Web probe" @ 72,62 111x27 no point
 [12] Button value="Probe3 web" (covered) @ 74,66 200x32 refused: [11]
 [13] Button value="Received" (covered) @ 277,66 200x32 refused: Other "Web probe"

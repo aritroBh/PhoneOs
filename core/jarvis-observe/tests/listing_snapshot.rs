@@ -82,6 +82,7 @@ fn cover(by: CoveredBy, v: &CompactView) -> String {
         CoveredBy::Control(i) => format!("[{i}]"),
         CoveredBy::Bar(b) => b.name().to_owned(),
         CoveredBy::Keyboard => "the keyboard".to_owned(),
+        CoveredBy::OutOfView => "out of view".to_owned(),
         CoveredBy::Node(i) => node(i),
         CoveredBy::Inner(i) => format!("{} inside it", node(i)),
     }

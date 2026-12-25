@@ -1285,3 +1285,45 @@ fn a_real_switch_row_is_tapped_on_its_switch() {
     // The label stays the row's, once.
     assert!(render(&v.screen, u32::MAX).contains("] Switch \"Probe switch\" (off)"));
 }
+
+/// Review of 2026-12-24, OBS-7: a list that ends in the middle of the screen has rows below
+/// its edge in the tree. A tap there went to whatever lies under the list. It is not sent, the
+/// model reads why, and the list names the row with a mark.
+#[test]
+fn a_session_does_not_tap_a_row_its_list_does_not_show() {
+    let s = ios::capture("ios27/p13h-uikit-01-table-trailing-rest");
+    let (below, last) = (index_of(&s, "Table row 7"), index_of(&s, "Table row 6"));
+    let r = run(
+        config(),
+        "Open the seventh row",
+        MemoryStore::new(),
+        Phone::still(s),
+        Script::model(&[
+            &format!(r#"{{"action":"tap","element":{below}}}"#),
+            &format!(r#"{{"action":"tap","element":{last}}}"#),
+            r#"{"action":"done","summary":"ok"}"#,
+        ])
+        .decisions(&[true; 3]),
+    );
+    let all = r.all_prompt_text();
+    assert!(
+        all.contains("Cell \"Table row 7\" (under the edge of its list: scroll)"),
+        "{all}"
+    );
+    assert!(
+        all.contains("(Table row 7) is covered by the edge of its list"),
+        "{all}"
+    );
+    let taps: Vec<_> = r
+        .acts
+        .iter()
+        .filter_map(|a| match a {
+            RunnerCommand::Tap { y, .. } => Some(*y),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !taps.is_empty() && taps.iter().all(|y| (148.3..468.3).contains(y)),
+        "{taps:?}"
+    );
+}

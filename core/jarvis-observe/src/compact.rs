@@ -46,8 +46,8 @@ use std::ptr;
 use std::sync::Arc;
 
 use jarvis_proto::{
-    BarNode, CompactScreen, Element, NamedBy, RawInput, RawNode, Rect, Role, Screen, ScreenCues,
-    UiNode,
+    BarNode, CompactScreen, CoverKind, CoveredControl, CutElement, Element, NamedBy, RawInput,
+    RawNode, Rect, Role, Screen, ScreenCues, UiNode,
 };
 
 use jarvis_safety::{floating_bar, system_bar, takes_taps, tallest_bottom_bar};
@@ -75,6 +75,8 @@ struct Cand {
     value: Option<String>,
     placeholder: Option<String>,
     frame: Rect,
+    /// The node whose frame that is ([`addr`]).
+    place: usize,
     enabled: bool,
     focused: bool,
     selected: bool,
@@ -619,6 +621,8 @@ impl<'a> Summaries<'a> {
 /// one level down when the node is only a wrapper around it (see [`Target::of`]).
 struct Target {
     frame: Rect,
+    /// The node whose frame that is ([`addr`]).
+    place: usize,
     /// When the target was refined to an inner control: the labels and image names of the
     /// wrapper's subtree drawn inside the inner control's frame (ninth review: what the tap
     /// lands on says what it does; an unlabelled trash button inside a labelled wrapper).
@@ -689,6 +693,7 @@ impl Target {
         Target {
             extra: Vec::new(),
             frame: node.frame,
+            place: addr(node),
             label: None,
             value,
             placeholder: None,
@@ -740,6 +745,7 @@ impl Target {
                 break;
             }
             t.frame = inner.frame;
+            t.place = addr(inner);
             t.label = t.label.or_else(|| non_empty(&inner.label));
             t.value = t.value.or_else(|| shown_value(inner));
             t.placeholder = t.placeholder.or_else(|| non_empty(&inner.placeholder));
@@ -1207,6 +1213,7 @@ impl<'a> Walker<'a> {
             placeholder: placeholder.filter(|_| role.is_text_input()),
             role,
             frame,
+            place: target.as_ref().map_or_else(|| addr(node), |t| t.place),
             enabled,
             focused,
             selected,
@@ -1691,6 +1698,12 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                     .on_screen(node.frame)
                     .and_then(|f| v.quiet_clip.map_or(Some(f), |c| f.intersection(&c)))
             };
+            // A row scrolled out of its list takes no touch beside the list (OBS-17). It stays
+            // here without height: the gate reads what it is and what it says.
+            let drawn = drawn.map(|f| match v.quiet {
+                Quiet::No => layout.in_view(addr(node), f),
+                _ => f,
+            });
             if let Some(frame) = drawn {
                 let label = if v.quiet == Quiet::No {
                     non_empty(&node.label)
@@ -1849,6 +1862,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut sources = Vec::with_capacity(slots.len());
     let mut rows = Vec::with_capacity(slots.len());
     let mut twins = Vec::new();
+    let (mut out_of_view, mut cut) = (Vec::new(), Vec::new());
     let mut groups = Vec::with_capacity(slots.len());
     for i in reading_order(&frames) {
         if let Some((c, frame)) = slots.get_mut(i).and_then(Option::take) {
@@ -1859,13 +1873,27 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                 twins.push(index);
             }
             groups.push((!within(&in_bars, c.source)).then_some(c.group));
+            // Of a row at the edge of its list the part that shows is tapped (OBS-7).
+            let seen = layout.seen(c.place, frame);
+            match seen {
+                None => out_of_view.push(CoveredControl {
+                    index,
+                    by: CoverKind::OutOfView,
+                }),
+                Some(part) if part != frame => cut.push(CutElement {
+                    index,
+                    from: frame.y.floor() as i32,
+                    to: frame.max_y().ceil() as i32,
+                }),
+                Some(_) => {}
+            }
             elements.push(Element {
                 index,
                 role: c.role,
                 label: c.label,
                 value: c.value,
                 placeholder: c.placeholder,
-                frame,
+                frame: seen.unwrap_or(frame),
                 enabled: c.enabled,
                 focused: c.focused,
                 selected: c.selected,
@@ -1904,8 +1932,11 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         .map(|(e, _)| e.index)
         .collect();
     screen_out.cues.named_by = row_names(&screen_out.elements, &groups);
-    // Which listed controls a tap would be refused for (the tap path's own decision).
-    screen_out.cues.covered = crate::cover::covered_controls(
+    screen_out.cues.cut = cut;
+    // Which listed elements a tap would be refused for: what is out of view, and then the
+    // controls that something covers (the tap path's own decision).
+    screen_out.cues.covered = out_of_view;
+    let covered = crate::cover::covered_controls(
         &screen_out,
         &crate::cover::Shape {
             sources: &sources,
@@ -1915,6 +1946,8 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             nodes: &nodes,
         },
     );
+    screen_out.cues.covered.extend(covered);
+    screen_out.cues.covered.sort_by_key(|c| c.index);
     // Eighteenth review (E4): per raw node, whether it is content of its own (a label, a
     // shown value or a control; a web view is not), for the structural-wrapper test. Only
     // a screen with two web views or more needs it (one more walk, O(nodes)).

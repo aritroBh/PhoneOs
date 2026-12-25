@@ -6131,6 +6131,12 @@ impl Session {
     /// reviews), naming the target and what covers it from the prompt-safe screen: another
     /// listed element, a bar, the keyboard, or an unlisted node by its label.
     fn covered_message(&self, c: Covered) -> String {
+        if c.by == CoveredBy::OutOfView {
+            return format!(
+                "not done: {} is covered by the edge of its list: a tap there would land beside the list, so nothing was sent; scroll first",
+                self.element_name(c.target)
+            );
+        }
         format!(
             "not done: {} is covered by {}: a tap there could land on it instead, so nothing was sent; choose another control or scroll first",
             self.element_name(c.target),
@@ -6158,6 +6164,7 @@ impl Session {
         match by {
             CoveredBy::Control(i) => self.element_name(i),
             CoveredBy::Bar(bar) => bar.name().to_owned(),
+            CoveredBy::OutOfView => "the edge of its list".to_owned(),
             CoveredBy::Keyboard => "the keyboard".to_owned(),
             CoveredBy::Inner(n) => match self.node_label(n) {
                 Some(l) => format!("a control inside it labelled \"{l}\""),

@@ -59,6 +59,10 @@
 //!   could be tapped wherever the list stood. The row under such a control is contested by
 //!   it as before, and so is a control listed before the page: what comes later may be a
 //!   sheet over it.
+//! * **What a scroll view does not show** (review of 2026-12-24, OBS-7, OBS-17). A row above
+//!   or below the edge of its list takes no touch: it is refused at every point
+//!   ([`CoveredBy::OutOfView`], decided by `jarvis_observe` from the frames of the scroll
+//!   views around it), and it covers nothing ([`RawNode::frame`] is the part they show).
 //! * **Bar precedence** (ninth review). iOS draws navigation, tab and bottom tool bars
 //!   above the page content that scrolls under them, and that is the one thing a bar's
 //!   precedence is for. A *system bar* is a raw `NavigationBar`, `TabBar` or `Toolbar` node
@@ -230,6 +234,9 @@ pub enum CoveredBy {
     /// A control nested inside the target, which is never listed (its index in the raw
     /// tree; its label, if any, is in [`ScreenTree::nodes`]).
     Inner(u32),
+    /// Nothing: the scroll view it is in does not show it ([`CoverKind::OutOfView`]), and what
+    /// lies beside that scroll view would take the touch.
+    OutOfView,
 }
 
 /// A tap that would not land on its control alone: the target (compact index) and what
@@ -653,6 +660,11 @@ fn top_path(n: u32, tree: &ScreenTree<'_>) -> (Option<u32>, Option<u32>) {
     (window, child)
 }
 
+/// Whether the scroll view `target` is in does not show it (see the module docs).
+fn out_of_view(target: &Element, screen: &CompactScreen) -> bool {
+    screen.cues.cover_of(target.index) == Some(CoverKind::OutOfView)
+}
+
 /// Whether raw node `n` contests a point for `target` (compact element, raw node `own`)
 /// under `rule` (see the module docs).
 fn contests(
@@ -773,6 +785,9 @@ fn blocker(
     tree: Option<&ScreenTree<'_>>,
     rule: OccluderRule,
 ) -> Option<CoveredBy> {
+    if out_of_view(target, screen) {
+        return Some(CoveredBy::OutOfView);
+    }
     let all = tree.map(|t| t.nodes.iter());
     blocker_among(p, target, screen, tree, rule, all, Ask::Which).map(|b| b.cover(target, tree))
 }
@@ -869,6 +884,7 @@ fn blocker_among<'n>(
                 && e.frame.contains(p)
                 // Probe run 134: an element with no known position covers nothing.
                 && !screen.cues.is_unplaced(e.index)
+                && !out_of_view(e, screen)
                 && !related(target, e, tree)
                 && tree.is_none_or(|t| t.source(e).is_none_or(|n| yields(n, t)))
         })
@@ -950,6 +966,7 @@ pub fn cover_near(
             Bar::Tab => CoverKind::TabBar,
             Bar::Tool => CoverKind::Toolbar,
         },
+        Some(Blocker::Cover(CoveredBy::OutOfView)) => CoverKind::OutOfView,
         Some(Blocker::Node(n)) if n.keyboard => CoverKind::Keyboard,
         _ => CoverKind::Other,
     })
@@ -966,6 +983,9 @@ fn spot_among<'n>(
     preferred: Option<Point>,
     drawn: Option<impl Iterator<Item = &'n RawNode> + Clone>,
 ) -> Result<Point, Option<Blocker<'n>>> {
+    if out_of_view(target, screen) {
+        return Err(Some(Blocker::Cover(CoveredBy::OutOfView)));
+    }
     let f = target.frame;
     let first = preferred
         .filter(|p| f.contains(*p))
@@ -1043,8 +1063,10 @@ pub fn control_at<'a>(
     let Some(smallest) = screen
         .elements
         .iter()
-        // Probe run 134: an element with no known position is never what a point lands on.
+        // Probe run 134: an element with no known position is never what a point lands on,
+        // nor is one that its scroll view does not show.
         .filter(|e| takes_taps(&e.role) && e.frame.contains(p) && !screen.cues.is_unplaced(e.index))
+        .filter(|e| !out_of_view(e, screen))
         .filter(|e| over.is_none_or(|b| tree.is_some_and(|t| t.inside(e, b.node))))
         .min_by(|a, b| a.frame.area().total_cmp(&b.frame.area()))
     else {
@@ -1074,6 +1096,9 @@ pub mod reference {
         tree: Option<&ScreenTree<'_>>,
         rule: OccluderRule,
     ) -> Option<CoveredBy> {
+        if out_of_view(target, screen) {
+            return Some(CoveredBy::OutOfView);
+        }
         let home = bar_of(target, screen, tree).filter(|(h, _)| h.frame.contains(p));
         if let Some((_, kind, _)) = system_bars(screen, tree).find(|(b, _, edge)| {
             (b.frame.contains(p) || in_reach(p, b, *edge, target, screen, tree))
@@ -1109,6 +1134,7 @@ pub mod reference {
                     && (e.enabled || rule != OccluderRule::V0)
                     && takes_taps(&e.role)
                     && e.frame.contains(p)
+                    && !out_of_view(e, screen)
                     && !related(target, e, tree)
                     && tree.is_none_or(|t| t.source(e).is_none_or(|n| yields(n, t)))
             })

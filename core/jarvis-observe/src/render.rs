@@ -159,7 +159,8 @@ pub fn switch_state(e: &Element) -> Option<&'static str> {
     }
 }
 
-/// The marker after a covered control's line: a tap on it would be refused (see
+/// The marker after a covered control's line, or that of an element its scroll view does not
+/// show: a tap on it would be refused (see
 /// `jarvis_observe::compact`'s `cues.covered`). Fixed text; the cover is named by its role
 /// only, never by its label.
 pub fn cover_marker(by: CoverKind) -> &'static str {
@@ -169,6 +170,7 @@ pub fn cover_marker(by: CoverKind) -> &'static str {
         CoverKind::Toolbar => " (under the toolbar: scroll)",
         CoverKind::Keyboard => " (under the keyboard)",
         CoverKind::Other => " (covered)",
+        CoverKind::OutOfView => " (under the edge of its list: scroll)",
     }
 }
 
