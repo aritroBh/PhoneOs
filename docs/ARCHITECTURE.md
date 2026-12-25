@@ -889,7 +889,7 @@ Decisions are in `Shell/Sources/JarvisKit/Background` (tested on Linux over simu
 
 | Claimed for | Category | Other apps' sound |
 |---|---|---|
-| listening (with anything else) | play and record, loudspeaker | stops |
+| listening (with anything else) | play and record, loudspeaker or headphones | stops |
 | speaking, nothing listens | playback | goes on, lowered |
 | staying awake alone | playback | goes on unchanged |
 
