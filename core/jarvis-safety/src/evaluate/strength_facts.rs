@@ -799,8 +799,8 @@ fn a_filled_field_out_of_sight_makes_a_sign_in_form_send() {
 fn return_alone_always_says_how_much_it_sends() {
     let p = on(vec![field("Message", "see you on Friday", 100.0)]);
     let t = p.find("Message");
-    let sent = Sent {
-        fields: vec![sent_field(t, "", 17, true)],
+    let sent = |open| Sent {
+        fields: vec![sent_field(t, "", ValueLen { chars: 17, open }, true)],
         total: 1,
         listed: vec![t],
         mode: SendMode::ReturnAlone,
@@ -815,8 +815,11 @@ fn return_alone_always_says_how_much_it_sends() {
         (59, least),
         (0, least),
     ] {
-        assert_eq!(sends_slot(&sent, &[], room), shown, "{room}");
+        assert_eq!(sends_slot(&sent(false), &[], room), shown, "{room}");
     }
+    // iOS gave only the beginning of the text: no count is the whole count.
+    let more = ", which sends the field's whole content (at least 17 characters not shown)";
+    assert_eq!(sends_slot(&sent(true), &[], 0), more);
     assert_eq!(largest_fitting(1, 1, |_| true), Some(1));
     assert_eq!(largest_fitting(1, 9, |v| v <= 3), Some(3));
     assert_eq!(largest_fitting(1, 9, |v| v <= 9), Some(9));

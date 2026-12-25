@@ -298,7 +298,7 @@ private struct DeviceCard: View {
             permissionRow("See what Jarvis sees", isOn: device.permissions.seeScreenText, id: "seeScreen") { p, on in
                 p.seeScreenText = on
             }
-            note("Sends this device the text on the screen, what Jarvis asks you, and the result. When it is off, the device only learns that a task runs, waits for you or is over.")
+            note("Sends this device the text on the screen, what Jarvis asks you, and the result. With this and Watch the screen layout off, it only learns that a task runs, waits for you or is over.")
                 .padding(.bottom, Theme.gap)
                 .accessibilityIdentifier("\(prefix).seeScreenNote")
             Divider().overlay(Theme.bezel)
@@ -356,7 +356,7 @@ private struct DeviceCard: View {
             .padding(.horizontal, Theme.gutter)
             .frame(minHeight: 52)
             .accessibilityIdentifier("\(prefix).watchScreen")
-            note("Shows this device what Jarvis is doing: a drawing of the screen, where it taps, and each step in words. Never pictures of the screen, passwords or the lock screen.")
+            note("Shows this device your screen as a drawing, with the words on it (shortened), where Jarvis taps and what it types. Never pictures, and never the lock screen.")
                 .padding(.bottom, Theme.gap)
                 .accessibilityIdentifier("\(prefix).watchScreenNote")
             if watching {
