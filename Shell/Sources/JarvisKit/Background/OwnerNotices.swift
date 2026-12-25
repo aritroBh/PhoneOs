@@ -22,6 +22,10 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     case done = "jarvis.done"
     case stopped = "jarvis.stopped"
     case failed = "jarvis.failed"
+    /// The owner lets Jarvis listen while other apps are used, and it does not any more: something
+    /// took the microphone (a call, another app), and iOS opens it again in front only. Not after a
+    /// lock, which always ends it (`ListeningNotice`).
+    case notListening = "jarvis.not-listening"
 
     /// The ones that tell of an end.
     static let ends: [OwnerNotice] = [.done, .stopped, .failed]
@@ -50,11 +54,13 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
         case .done: "Jarvis is done."
         case .stopped: "Jarvis stopped."
         case .failed: "Jarvis could not finish."
+        case .notListening: "Jarvis does not hear you now. It listens again when you open it."
         }
     }
 
-    /// The owner stops a run themselves: they need to see that it worked, not to be called.
-    public var makesSound: Bool { self != .stopped }
+    /// The owner stops a run themselves: they need to see that it worked, not to be called. That
+    /// Jarvis does not listen is told during their call, perhaps.
+    public var makesSound: Bool { self != .stopped && self != .notListening }
 }
 
 /// The system's notifications. The app's adapter is `UNUserNotificationCenter`; it posts

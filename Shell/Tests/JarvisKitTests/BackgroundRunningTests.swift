@@ -538,7 +538,7 @@ struct EndNoticeTests {
     func words() {
         #expect(OwnerNotice.ends.map(\.text) == ["Jarvis is done.", "Jarvis stopped.", "Jarvis could not finish."])
         #expect(RunActivityState.Phase.allCases.filter { OwnerNotice.end($0) == nil } == [.working, .resting, .cooling, .needsOK, .needsUnlock, .needsYou])
-        #expect(OwnerNotice.allCases.filter { !$0.makesSound } == [.stopped])
+        #expect(OwnerNotice.allCases.filter { !$0.makesSound } == [.stopped, .notListening])
     }
 
     @Test("told once, behind another app; gone when Jarvis is opened")
