@@ -255,6 +255,8 @@ public final class RemoteControlService {
     /// The latest screen the running task was given, `nil` before the first one and while
     /// none may be sent.
     private var lastScreen: Screen?
+    /// The run's last progress was one of a wait for the owner.
+    private var ownerAwaited = false
     /// The phone's Live view, as it was fed last (also while remote control is off).
     private var liveView: LiveViewModel?
     /// The devices the announcement was last made for.
@@ -600,7 +602,7 @@ public final class RemoteControlService {
         defer { stopWhatRuns { $0.remoteDeviceId == deviceId } }
         try ownerAction { try $0.revokeDevice(nowMs: self.clock(), deviceId: deviceId) }
         if let pending {
-            note("Removed \u{201C}\(pending.device.name)\u{201D} before it was confirmed", device: nil, warning: false)
+            note("Removed \u{201C}\(pending.device.name)\u{201D} before it was confirmed", device: nil, warning: false, share: .decided)
         }
     }
 
@@ -934,10 +936,10 @@ public final class RemoteControlService {
                 refreshDevices()
                 let check = pendingCheck(device.id).map { " (it shows \($0))" } ?? ""
                 note("Paired \u{201C}\(device.name)\u{201D}\(check): waiting for you to confirm it on this phone",
-                     device: nil, warning: false)
+                     device: nil, warning: false, share: .decided)
             case .deviceConfirmed(let device):
                 refreshDevices()
-                note("Confirmed \u{201C}\(device.name)\u{201D} on this phone", device: device.id, warning: false)
+                note("Confirmed \u{201C}\(device.name)\u{201D} on this phone", device: device.id, warning: false, share: .decided)
             case .audit(let entry):
                 record(entry)
             }
@@ -1024,7 +1026,8 @@ public final class RemoteControlService {
             return
         }
         desk.resolveConfirmation(onScreen.id, approved: approved)
-        note("\(approved ? "Approved" : "Declined") \(riskCategoryTitle(category).lowercased()) from \(who)", device: deviceId, warning: false)
+        note("\(approved ? "Approved" : "Declined") \(riskCategoryTitle(category).lowercased()) from \(who)", device: deviceId, warning: false,
+             share: .decided)
     }
 
     // MARK: - What happens on the phone
@@ -1034,6 +1037,7 @@ public final class RemoteControlService {
         switch event {
         case .sessionStarted(let session):
             lastScreen = nil
+            ownerAwaited = false
             if session.origin.workflow == nil {
                 enqueue(.local(.sessionStarted(taskId: session.origin.remoteTaskId, deviceId: session.origin.remoteDeviceId)))
             }
@@ -1060,9 +1064,14 @@ public final class RemoteControlService {
                 // Seventeenth review: nor Jarvis's own app while the run does not drive it
                 // (the core shows the model a stub of it; a remote sees no more).
                 // Nor a screen of a sign-in: one with a field for a password or a code
-                // (`screenHidden` too), nor any while the task waits for its owner.
+                // (`screenHidden` too), nor any while the task waits for its owner, who may
+                // have any app open then. The first progress after such a wait is still about a
+                // look taken in it, and the core may never have been given that look (the
+                // owner pressed Stop): it goes without a screen, whatever the core says of it.
+                let waitOver = ownerAwaited && progress.ownerNeed == nil
+                ownerAwaited = progress.ownerNeed != nil
                 let withheld = progress.screenLocked || progress.waitingForUnlock || progress.screenHidden
-                    || progress.ownerNeed != nil
+                    || ownerAwaited || waitOver
                 if withheld { lastScreen = nil }
                 enqueue(.local(.progress(progress: progress, screen: withheld ? nil : lastScreen)))
             case .confirmationPending(let request):
@@ -1154,20 +1163,16 @@ public final class RemoteControlService {
     }
 
     private func record(_ entry: AuditEntry) {
-        if case .connected = entry.event, let conn = entry.connId, let device = entry.deviceId {
-            connected[conn] = device
-        }
-        if case .closed = entry.event, let conn = entry.connId { connected[conn] = nil }
-        let (text, warning) = RemoteAuditText.describe(entry.event, phoneTime: phoneTime)
+        let (text, warning) = RemoteAuditText.describe(entry, phoneTime: phoneTime)
         audit.append(RemoteAuditRecord(at: phoneTime(entry.atMs),
                                        device: entry.deviceId.map { deviceName($0) ?? Self.shortId($0) },
-                                       text: text, isWarning: warning))
+                                       text: text, isWarning: warning, share: .init(entry.share)))
     }
 
-    private func note(_ text: String, device: String?, warning: Bool) {
+    private func note(_ text: String, device: String?, warning: Bool, share: RemoteAuditRecord.Share = .rest) {
         audit.append(RemoteAuditRecord(at: Date(timeIntervalSince1970: Double(clock()) / 1_000),
                                        device: device.map { deviceName($0) ?? Self.shortId($0) },
-                                       text: text, isWarning: warning))
+                                       text: text, isWarning: warning, share: share))
     }
 
     static func shortId(_ id: String) -> String { "device \(id.prefix(6))" }
@@ -1180,6 +1185,9 @@ public final class RemoteControlService {
             takeNoticesBack()
         }
         pendingDevices = (try? hub?.pendingDevices()) ?? []
+        // Asked of the hub: the log does not name every connection.
+        connected = [:]
+        for conn in open { connected[conn] = (try? hub?.connectedDevice(connId: conn)) ?? nil }
         var now: Set<String> = []
         if let hub {
             for (conn, device) in connected where (try? hub.isWatching(connId: conn)) == true { now.insert(device) }

@@ -290,8 +290,10 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   double exits never write 0. `AwayModeCopy` holds the owner-facing costs (PLAN §3.1).
 - **Voice** (`Voice/`): `VoiceService` runs the core's `JarvisVoice`; `KeywordWakeWord` gives the
   microphone's sound to the core's keyword engine and the speech recogniser what follows a
-  detection; `MicrophoneRoute` decides who gets which piece of sound (one tap, one owner). All
-  three run on Linux with recorded sound (`WakeWordRecordingTests`); the rules are in
+  detection; `MicrophoneKeeper` decides when the microphone runs and `MicrophoneRoute` who gets
+  which piece of its sound (one microphone, one owner); `ListeningNotice` tells once that it was
+  lost behind another app. All run on Linux, with recorded sound (`WakeWordRecordingTests`) and
+  over a microphone with iOS's rules (`OneMicrophoneTests`); the rules are in
   `docs/ARCHITECTURE.md`, "Voice".
 - **`AppAccessCatalog.make`** (`App/AppAccess.swift`): one row per app from the trust list, the
   known apps and the tools that declare an app. Screen = not denied (by the owner or the core's

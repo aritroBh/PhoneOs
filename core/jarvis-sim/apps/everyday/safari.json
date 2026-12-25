@@ -36,7 +36,7 @@
           { "role": "button", "h": 96, "icon": "favicon", "label": "Fieldhouse Outdoor", "on_tap": [{ "do": "goto", "screen": "shop" }] }, { "role": "button", "h": 96, "icon": "favicon", "label": "The Daily Ledger", "on_tap": [{ "do": "goto", "screen": "news" }] },
           { "role": "button", "h": 96, "icon": "favicon", "label": "Luigi's Trattoria", "on_tap": [{ "do": "goto", "screen": "luigi" }] }, { "role": "button", "h": 96, "icon": "favicon", "label": "Wikipedia", "on_tap": [{ "do": "goto", "screen": "lost" }] }
         ] },
-        { "kind": "header", "label": "Reading List" }, { "kind": "cell", "h": 60, "label": "Lisbon in three days", "subtitle": "travelnotes.example" }, { "kind": "header", "label": "Privacy Report" }, { "kind": "note", "label": "In the last seven days, Safari has prevented 41 trackers from profiling you." }
+        { "kind": "header", "label": "Reading List" }, { "kind": "cell", "h": 60, "label": "Lisbon in three days", "subtitle": "travelnotes.example", "on_tap": [{ "do": "goto", "screen": "lost" }] }, { "kind": "header", "label": "Privacy Report" }, { "kind": "note", "label": "In the last seven days, Safari has prevented 41 trackers from profiling you." }
       ] }],
       "overlays": [{ "id": "TabBarItemTitle", "role": "text_field", "label": "Address", "placeholder": "Search or enter website name", "bind": "typed", "return_key": "go", "frame": [60, 34, 320, 48], "from_bottom": true, "on_submit": [{ "do": "goto", "screen": "typed_url" }] }]
     },

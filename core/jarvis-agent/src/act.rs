@@ -83,12 +83,14 @@ impl Out {
     /// `Effect::AwaitOwner`: the sentence is the need's own, with what `Session` adds to it.
     pub(crate) fn await_owner(
         need: OwnerNeed,
+        app: String,
         place: String,
         reason: String,
         waited_ms: u64,
     ) -> Out {
         Out(Effect::AwaitOwner {
             need,
+            app,
             place,
             reason,
             waited_ms,

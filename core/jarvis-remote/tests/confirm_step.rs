@@ -82,8 +82,11 @@ fn a_pending_device_is_told_only_that_it_waits_and_every_function_is_refused() {
         "the question reached a pending device"
     );
     let request_id = rig.hub.pending_request_id().unwrap();
+    let mut log = Vec::new();
+    let mut asked = 0;
     for msg in every_request(request_id) {
         rig.now += 100;
+        asked += 1;
         let (fx, msgs) = rig.request(&mut link, msg.clone());
         assert!(actions(&fx).is_empty(), "{msg:?} was carried out: {fx:?}");
         assert_eq!(
@@ -93,10 +96,13 @@ fn a_pending_device_is_told_only_that_it_waits_and_every_function_is_refused() {
             }],
             "{msg:?}"
         );
-        assert!(audits(&fx)
-            .iter()
-            .any(|a| matches!(a, AuditEvent::Denied { .. })));
+        log.extend(fx);
     }
+    // Every refusal is in the log; before SEC-12 each had an entry of its own, now those of
+    // one kind within a minute are one entry with their number.
+    log.extend(rig.a_minute_later(&mut link));
+    let refused = times_logged(&log, |a| matches!(a, AuditEvent::Denied { .. }));
+    assert_eq!(refused, asked);
     // Progress, the answer and the finish go nowhere near it.
     for ev in [
         progress_event(1, jarvis_proto::Action::Look, Some("secret screen")),

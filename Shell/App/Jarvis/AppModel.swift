@@ -719,6 +719,7 @@ final class AppModel: ObservableObject {
         // The lock state at launch (the notifications only report changes): no answer is
         // read and nothing listens on a phone that launched locked.
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)
+        voice.notices = background.notices
         Task { [weak self] in await self?.voice.start() }
         startPhoneModels()
         startBackground()
@@ -992,6 +993,8 @@ final class AppModel: ObservableObject {
 
     func setVoiceListenInBackground(_ on: Bool) {
         settings.voiceListenInBackground = on
+        // A call can end it behind another app, and then Jarvis says so.
+        if on { requestNotificationPermission() }
     }
 
     func setVoiceSpeakAnswers(_ option: SpeakAnswersOption) {
@@ -1154,7 +1157,8 @@ final class AppModel: ObservableObject {
             lastTask = session.text
             lastSkill = session.skill
             resetRun(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
-                                 heardByVoice: session.origin.isVoice, requestedBy: session.origin.remoteDeviceName),
+                                 heardByVoice: session.origin.isVoice, requestedBy: session.origin.remoteDeviceName,
+                                 model: settings.modelFile),
                      of: session.origin.workflow?.runId, framesEnabled: settings.liveViewScreenshots)
         case .session(_, let runEvent):
             // A lock abandoned the pending question or confirmation: the broker withdrew that
@@ -1907,7 +1911,8 @@ final class AppModel: ObservableObject {
 
     /// Asks for notification permission while Jarvis is in front, where the system can show
     /// the alert (once per launch; the system itself asks only once). Called when the owner
-    /// turns on remote control or saves a workflow with a Notify step.
+    /// turns on remote control or listening behind other apps, or saves a workflow with a Notify
+    /// step.
     private func requestNotificationPermission() {
         Task { await askForNotifications() }
     }

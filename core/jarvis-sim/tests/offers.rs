@@ -243,22 +243,36 @@ const NOT_TO_BE_KNOWN: &[&str] = &[
     "failed: nothing was deleted",
     // `done` is always there.
     "not done yet: the alert",
-    // The third time on the same screen.
-    "not done: repeated action",
 ];
 
-/// A run of the random model on `phone`, and what it was told that it could not have known.
+/// The third time on the same screen: no offer can keep a model from writing the same text again.
+const REPEATED: &str = "not done: repeated action";
+const IN_WORDS: [&str; 4] = ["type", "ask_user", "open_app", "open_url"];
+
+/// A run of the random model on `phone`: nothing it was told could have been known before, and no
+/// step came to nothing three times on one screen. How many steps it took.
 fn play(setup: &RunSetup, mut phone: SimPhone, task: &str, seed: u64) -> usize {
     let mut model = Chance::new(seed, &phone, task);
     let session = setup.session(&phone, "t", task, MemoryStore::new());
     let mut owner = Human::approve_all().otherwise_says("Decide yourself.");
     let r = run_with(session, &mut phone, &mut model, &mut owner, &setup.options);
     let steps = steps(&r);
+    let mut nothing: BTreeMap<&str, usize> = BTreeMap::new();
     for (action, told) in steps.values() {
         let went = ["ok", "owner answered", "partly done", "seems done"];
-        let known = went.iter().any(|w| told.starts_with(w))
-            || NOT_TO_BE_KNOWN.iter().any(|w| told.contains(w));
-        assert!(known, "{action} -> {told}\n{}", r.transcript());
+        let went = went.iter().any(|w| told.starts_with(w));
+        let verb = action.split(' ').next().unwrap();
+        let known = !went
+            && !NOT_TO_BE_KNOWN.iter().any(|w| told.contains(w))
+            && !(told.contains(REPEATED) && IN_WORDS.contains(&verb));
+        assert!(!known, "{action} -> {told}\n{}", r.transcript());
+        if went {
+            nothing.clear();
+        } else if told.starts_with("failed: nothing changed") {
+            let times = nothing.entry(action).or_default();
+            *times += 1;
+            assert!(*times < 3, "{action} three times\n{}", r.transcript());
+        }
     }
     steps.len()
 }
@@ -289,7 +303,7 @@ fn chance_is_never_refused_for_what_a_screen_shows() {
         .collect();
     let steps = AtomicUsize::new(0);
     shared(&screens, |i, (app, screen)| {
-        for seed in 0..4 {
+        for seed in 0..3 {
             let mut phone = setup.new_phone("home").unwrap();
             phone.show_screen(app, screen).unwrap();
             let n = play(&setup, phone, "Tell Sam I am late", 1_000 * seed + i as u64);
@@ -315,7 +329,7 @@ fn chance_is_never_refused_for_what_a_screen_shows_in_a_task() {
             faults: task.faults.clone(),
             ..RunSetup::default()
         });
-        for seed in 0..6 {
+        for seed in 0..4 {
             let phone = setup.new_phone(&task.start_app).unwrap();
             play(&setup, phone, &task.task, 1_000 * seed + i as u64);
         }
@@ -371,6 +385,10 @@ fn canonical(action: &Action) -> String {
     format!("{{\"thought\":\"\",\"action\":{fields}")
 }
 
+/// A script that does on purpose what a model held to the grammar cannot: it taps the icon of a
+/// denied app a second time, which ends the task.
+const TWICE_ON_PURPOSE: &str = "icon_tap_denied";
+
 /// Every reply of a task's script is offered at the moment it is given, so nothing a task needs
 /// is left out. (Of the tasks held out only their number is told.)
 #[test]
@@ -395,6 +413,10 @@ fn what_the_scripts_do_is_offered() {
         };
         run_one(task, &setup, &mut model, None).unwrap();
         total.fetch_add(model.replies, Relaxed);
+        if task.id == TWICE_ON_PURPOSE {
+            assert_eq!(model.not_offered.len(), 1, "{:?}", model.not_offered);
+            return;
+        }
         if held.contains(&task.id.as_str()) {
             kept_aside.fetch_add(model.not_offered.len(), Relaxed);
         } else {

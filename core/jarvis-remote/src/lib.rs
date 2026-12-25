@@ -100,10 +100,13 @@
 //!   [`HANDSHAKE_TIMEOUT_MS`] and an [`IDLE_TIMEOUT_MS`]. Every time check uses the
 //!   hub's own monotonic clock, which a backwards step of the shell's clock neither
 //!   rewinds nor stops (see [`hub`]).
-//! * Every refused request yields a [`HubEffect::Audit`] entry. Rate-limited messages get
-//!   one entry per window; network-driven events before authentication are merged into
-//!   one detailed entry plus one [`AuditEvent::PreAuthSuppressed`] count per
-//!   [`PREAUTH_AUDIT_WINDOW_MS`], so an attacker cannot grow the log without bound.
+//! * What a device started or decided, and what the owner decided about it, yields a
+//!   [`HubEffect::Audit`] entry each time. What else it does or is refused is merged for each
+//!   device and kind of entry: the first in [`DEVICE_AUDIT_WINDOW_MS`] in full, the rest as one
+//!   entry with their number ([`AuditEntry`]'s `more`). Network-driven events before
+//!   authentication are merged into one detailed entry plus one
+//!   [`AuditEvent::PreAuthSuppressed`] count per [`PREAUTH_AUDIT_WINDOW_MS`]. So neither a
+//!   stranger nor a paired device can grow the log without bound.
 //!
 //! # Finding the phone again
 //!
@@ -236,10 +239,10 @@ pub use codec::{
 pub use crypto::{PairingSecret, Secret32, MIN_ENTROPY_LEN};
 pub use error::{ClientError, CodeError, EntropyError, HubError, MessageError, PersistError};
 pub use hub::{
-    task_text, AuditEntry, AuditEvent, CloseReason, ConnId, HubEffect, LocalEvent,
-    PendingDeviceInfo, RemoteHub, TaskTextProblem, ANSWER_TIMEOUT_MS, FAILURE_MEMORY_MS,
-    HANDSHAKE_TIMEOUT_MS, IDLE_TIMEOUT_MS, LOCKOUT_BASE_MS, LOCKOUT_MAX_MS, LOCKOUT_THRESHOLD,
-    MAX_CATALOG_ENTRIES, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_DEVICE,
+    task_text, AuditEntry, AuditEvent, AuditShare, CloseReason, ConnId, HubEffect, LocalEvent,
+    PendingDeviceInfo, RemoteHub, TaskTextProblem, ANSWER_TIMEOUT_MS, DEVICE_AUDIT_WINDOW_MS,
+    FAILURE_MEMORY_MS, HANDSHAKE_TIMEOUT_MS, IDLE_TIMEOUT_MS, LOCKOUT_BASE_MS, LOCKOUT_MAX_MS,
+    LOCKOUT_THRESHOLD, MAX_CATALOG_ENTRIES, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_DEVICE,
     MAX_CONNECTIONS_PER_PENDING_DEVICE, MAX_HANDSHAKES, MAX_ID_CHARS, MAX_SCREEN_TEXT_CHARS,
     MAX_SKILL_ARGS, MAX_SKILL_ARGS_TOTAL_CHARS, MAX_SKILL_ARG_KEY_CHARS, MAX_SKILL_ARG_VALUE_CHARS,
     MAX_SUMMARY_CHARS, MAX_TASK_TEXT_CHARS, MAX_UNANSWERED_PINGS, NONCE_LEASE_BLOCK,

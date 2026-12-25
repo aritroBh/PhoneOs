@@ -502,6 +502,14 @@ impl JarvisRemoteHub {
         })
     }
 
+    /// The device on `connId` (32 hex characters), once it is one the phone keeps. Ask this
+    /// for who is connected: the log does not say it of every connection.
+    pub fn connected_device(&self, conn_id: u64) -> Result<Option<String>, JarvisError> {
+        self.with("connected_device", |h| {
+            Ok(h.connected_device(conn_id).map(|d| d.to_hex()))
+        })
+    }
+
     /// Whether `connId` finished its handshake.
     pub fn is_authenticated(&self, conn_id: u64) -> Result<bool, JarvisError> {
         self.with("is_authenticated", |h| Ok(h.is_authenticated(conn_id)))
