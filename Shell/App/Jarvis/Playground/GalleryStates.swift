@@ -52,6 +52,9 @@ struct GalleryStates {
     var longTapGuard = false
     /// `-jarvis-owner-refuses`: whatever takes the owner's check is refused (`PlaygroundOwnerCheck`).
     var ownerRefuses = false
+    /// `-jarvis-camera <state>` (`PairingCameraState`): how the camera of the pairing scanner
+    /// stands. The playground never opens one; without this there is none.
+    var camera = PairingCameraState.missing
 
     init(arguments: [String]) {
         guard arguments.contains("-jarvis-playground") else { return }
@@ -72,6 +75,9 @@ struct GalleryStates {
         asksLongQuestion = arguments.contains("-jarvis-ask-long-question")
         longTapGuard = arguments.contains("-jarvis-long-tap-guard")
         ownerRefuses = arguments.contains("-jarvis-owner-refuses")
+        if let option = arguments.firstIndex(of: "-jarvis-camera"), arguments.indices.contains(option + 1) {
+            camera = PairingCameraState(rawValue: arguments[option + 1]) ?? .missing
+        }
     }
 
     /// Time the demo phone spends in each call.

@@ -20,11 +20,11 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [~] Killed at any moment, failing runner, failing model, odd clocks and disks
 - [~] 49 everyday tasks on realistic screens, with real models: 26 finished with Gemma 4 E4B (one run, 25 December; `docs/EVERYDAY-EVAL.md`)
 - [x] Pass 41's findings (below)
-- [~] Pass 42: 54 findings on `bf535a1`, 11 of them high (the question's words 24, how controls are recognised and hit 15, what happens without a question 15); being fixed by their finders. The independent flow checker with the new actions found four more, one high, fixed (`60b3b42`). Then pass 43 by someone new
+- [~] Pass 42: 57 findings on `bf535a1`, 12 of them high (the question's words 26, how controls are recognised and hit 15, what happens without a question 16); being fixed by their finders. The independent flow checker with the new actions found four more, one high, fixed (`60b3b42`). Then pass 43 by someone new
 - [~] First-run setup: what is missing, and a fix for each line
 - [~] A real model finishing 12 or more tasks in real iOS apps on the simulator: 2 of 15 in the first run (it counted 3, one was right for the wrong reason); its eleven findings are being fixed
 - [~] The same UI tests and tree probes on iOS 27, the version the owner's phone runs: 95 of 112 app tests passed on 27.2 (`dab8239`, 25 December); 13 of the 17 failures are fixed since, four have one cause in the runner (RUN-24) that is in work
-- [~] Fuzzing of every parser, random sessions with faults, sanitizers
+- [x] Fuzzing of every parser (16 targets, 72 million inputs), 1.76 million random sessions with faults, sanitizers; the weekly GitHub run has not been green yet
 - [x] Mutation testing of the core: does a test fail when a line is broken (`docs/TEST-STRENGTH.md`)
 - [x] Every assumption about a real iPhone researched and attacked; twelve areas outside the gate reviewed
 - [~] The reviews' findings fixed: `python3 docs/reviews/status.py` counts them, `--open` lists the rest
@@ -39,7 +39,7 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [~] One phone test that answers everything only the iPhone can answer, with one report
 - [x] Tests that do not depend on the machine's speed (`jarvis-testkit`; Swift tests in groups)
 - [~] Each landed part attacked by someone who did not build it (installer and runner, all surfaces together, twelve areas; the last parts follow)
-- [~] The new surfaces attacked together: 137 attacks stopped, 18 findings, none high (`docs/reviews/2026-12-24/together.md`); their fixes are being built
+- [~] The new surfaces attacked together: 137 attacks stopped, 18 findings, none high (`docs/reviews/2026-12-24/together.md`); 16 fixed, two being built
 - [~] The whole product on the simulator: task typed into Jarvis, Jarvis behind the other app, the model inside the app. Its first run was started on 25 December at 04:53 (`real-model`, run 51727627887)
 
 ## Planning
