@@ -228,6 +228,14 @@ fn summary_condition_is_case_insensitive() {
         ok(&mut run, 1, session_done(true, "RAIN expected at 4pm")),
         WorkflowEffect::Notify { .. }
     ));
+    // Also when it stands at the end of a long answer.
+    let mut run = R::new(wf.clone(), &skills, RunLimits::default());
+    ok(&mut run, 0, WorkflowEvent::Start);
+    let long = format!("{}Then rain.", "Sunny until noon. ".repeat(40));
+    assert!(matches!(
+        ok(&mut run, 1, session_done(true, &long)),
+        WorkflowEffect::Notify { .. }
+    ));
     let mut run = R::new(wf, &skills, RunLimits::default());
     ok(&mut run, 0, WorkflowEvent::Start);
     let e = ok(&mut run, 1, session_done(true, "Sunny all day"));
@@ -1574,6 +1582,7 @@ fn a_notification_says_what_came_out() {
     let long = "ä".repeat(900);
     let (text, _) = told_once("Weather", Success, &long);
     assert_eq!(text.chars().count(), "Weather: ".len() + 300);
+    assert!(text.ends_with('\u{2026}'), "that it goes on can be seen");
 }
 
 /// It says that a task did not work and never why: the reason can quote a screen.

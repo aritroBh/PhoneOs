@@ -166,7 +166,9 @@ use jarvis_safety::{
 };
 
 use crate::act::{Out, TypedState};
-use crate::changes::{describe_change, describe_return, place};
+use crate::changes::{
+    describe_change, describe_change_since, describe_own_change, describe_return, place,
+};
 use crate::commands::{
     by_keys, home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
     spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_BY_KEYS,
@@ -176,7 +178,9 @@ use crate::conversation::Conversation;
 use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
 use crate::history::{clean, describe, Entry, History, MAX_SHOWN, OPEN_URL};
 use crate::owner::OwnerWords;
-use crate::parser::{open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS};
+use crate::parser::{
+    cut_off_answer, open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS,
+};
 use crate::profile::{
     mask, owner_values, sanitize_keys, sensitive_keys_in, sensitive_texts, substitute,
 };
@@ -251,6 +255,10 @@ pub const APPROVAL_SETTLE_MS: u64 = 500;
 /// Most looks at the home screen's search results before a held-back Return: it is pressed
 /// once two looks in a row show the same results, and not at all if they keep changing.
 pub const MAX_SETTLE_LOOKS: u32 = 3;
+/// Longest summary of a task, in characters. The final answer is one, so it is as long as what
+/// the owner may write; the longest reply has room for about 500 words. Whoever shows it in less
+/// room cuts it there: the history, a paired device and the voice do.
+const MAX_SUMMARY_CHARS: usize = 2_000;
 /// Most extra looks at a typed field that does not match yet (each after
 /// [`TYPING_LOOK_MS`]): a correction needs two equal mismatching readings in a row, and a
 /// field still changing after these looks is reported, not corrected.
@@ -1746,6 +1754,13 @@ impl Session {
     /// ([`prompt::reply_tokens`]): a long text is not a mistake in the format.
     fn unusable_reply(&mut self, now: u64, kind: RequestKind, reply: &str, e: &ParseError) -> Out {
         let cut_off = *e == ParseError::Truncated;
+        // The answer did not fit the longer reply either, though the model was told what was too
+        // long: the owner gets it as far as it came, which is better than none.
+        if let Some(answer) = cut_off_answer(reply).filter(|_| cut_off && self.truncation_retried) {
+            self.model_failures = 0;
+            self.notes.clear();
+            return self.act_on_reply(now, Action::Done { summary: answer }, Source::Model);
+        }
         if cut_off && !self.truncation_retried {
             self.truncation_retried = true;
         } else if self.parse_retries < self.config.policy.max_parse_retries {
@@ -7272,6 +7287,7 @@ impl Session {
         }
         let is = &self.current.safe;
         let change = describe_change(&pending.action, &pending.before_safe, is);
+        let own_change = describe_own_change(&pending.action, &pending.before_safe, is);
         let mut remark = String::new();
         let unsent = pending.note.is_none() && left_unsent(&pending.action, &change);
         let here = place(is);
@@ -7286,6 +7302,7 @@ impl Session {
         }
         remark.push_str(&self.went_round(&pending));
         self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
+        self.history.mark_own_change(own_change);
         self.history.mark_unsent(unsent);
         if pending.unseen && !(is_return && changed) {
             let what = clean(&pending.described, 120);
@@ -7458,6 +7475,7 @@ impl Session {
         action: &Action,
     ) -> Option<String> {
         let what = described.to_owned();
+        let chosen_on = Arc::clone(&before);
         if self.rounds.took(step, what, before, &self.current.screen) {
             // What works on this screen may come again in the next round of a task that goes
             // on. What did nothing here stays counted: it will do nothing again.
@@ -7476,7 +7494,8 @@ impl Session {
         };
         let (note, words) = match circle.steps.as_slice() {
             [one] => {
-                let since = describe_change(action, circle.since, &self.current.safe);
+                let now = &self.current.safe;
+                let since = describe_change_since(action, &chosen_on, circle.since, now);
                 let note = prompt::repeat_note(one, times, &since, last);
                 (note, format!(" (done {times} times in a row)"))
             }
@@ -7509,6 +7528,7 @@ impl Session {
             action: pending.described.clone(),
             result: result.to_owned(),
             change,
+            own_change: None,
             remark,
             unsent: false,
             replayed: pending.source == Source::Replay,
@@ -7612,7 +7632,7 @@ impl Session {
     fn finish(&mut self, now: u64, status: OutcomeStatus, summary: &str) -> Out {
         let outcome = Outcome {
             status,
-            summary: clean(summary, 300),
+            summary: clean(summary, MAX_SUMMARY_CHARS),
             steps: self.budget.steps(),
             duration_ms: if self.started {
                 self.budget.elapsed_ms(now)

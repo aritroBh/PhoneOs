@@ -261,6 +261,9 @@ public final class RemoteControlService {
     private var liveView: LiveViewModel?
     /// The devices the announcement was last made for.
     private var announcedFor: Set<String>?
+    /// The mark this phone announces now, `nil` for none: by it "Control another phone" knows this
+    /// phone among those it finds.
+    public private(set) var announcedMark: String?
     private var lastCatalog: (skills: [CatalogEntry], workflows: [CatalogEntry])?
 
     public init(
@@ -419,7 +422,8 @@ public final class RemoteControlService {
         guard let hub, let transport else { return }
         announcedFor = knownDevices
         let entropy = try? random.bytes(count: Int(remoteMinEntropyLen()))
-        transport.announce(entropy.flatMap { try? hub.announcement(entropy: $0) })
+        announcedMark = entropy.flatMap { try? hub.announcement(entropy: $0) }
+        transport.announce(announcedMark)
     }
 
     private var knownDevices: Set<String> { Set(devices.map(\.id) + pendingDevices.map(\.device.id)) }
@@ -529,6 +533,7 @@ public final class RemoteControlService {
         hubConfirm = nil
         lastScreen = nil
         announcedFor = nil
+        announcedMark = nil
         inbox = []
         ready = []
         changesUnsaved = false

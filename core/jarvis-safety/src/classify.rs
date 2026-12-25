@@ -8,13 +8,14 @@ use jarvis_proto::{
 };
 
 use crate::gestures::{drag_gesture, finger_direction, GestureKind};
-use crate::norm::{intruder_of, Intruder};
+use crate::norm::{intruder_of, is_bidi_control, is_thin_space, Intruder};
 use crate::phrases::{
     action_tables, covers_all, in_app, match_label, match_label_read, match_tokens, match_whole,
     max_risk, severity, sf_symbol_risk, Categories, LabelRisk, Phrase, RuleTarget, ACTION_PHRASES,
-    APP_RULES, COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES, CREDENTIAL_FIELD_PHRASES,
-    NAVIGATION_PHRASES, PRICE_VERB_PHRASES, SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID,
-    SETTINGS_CONTEXT_PHRASES, SHARE_SAFE_PHRASES, SIGN_IN_PHRASES, WHOLE_LABEL_PHRASES,
+    APP_RULES, CALLS_NOBODY_PHRASES, COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES,
+    CREDENTIAL_FIELD_PHRASES, NAVIGATION_PHRASES, PRICE_VERB_PHRASES, SETTINGS_ACTION_PHRASES,
+    SETTINGS_BUNDLE_ID, SETTINGS_CONTEXT_PHRASES, SHARE_SAFE_PHRASES, SIGN_IN_PHRASES,
+    WHOLE_LABEL_PHRASES,
 };
 use crate::redact::contains_secret;
 use crate::sets::{any_units, hard_words, match_sets_whole, match_units, whole_units, with_units};
@@ -61,9 +62,9 @@ pub(crate) const MAX_TOOL_STRINGS: usize = 64;
 ///   Photos"}` is `Delete`); URL arguments are classified like `OpenUrl`. Without a spec
 ///   the call is `Unverified` at least (and `evaluate` denies it).
 /// * Taps and long presses read the target's label (and value, for non-inputs) through the
-///   phrase tables, with app-specific rows (`APP_PHRASES`) and rules (`APP_RULES`: Phone
-///   and FaceTime rows and phone numbers are `Call`, Home tiles operate accessories,
-///   Settings/Control Center switches). Generic
+///   phrase tables, with app-specific rows (`APP_PHRASES`) and rules (`APP_RULES`: whoever
+///   stands on a control of Phone or FaceTime and phone numbers are `Call`, Home tiles operate
+///   accessories, Settings/Control Center switches). Generic
 ///   confirmations ("OK", "Continue"), unlabeled buttons and unknown SF Symbol names take
 ///   on the riskiest signal elsewhere on the screen (prices, "Delete 3 photos?", a Send
 ///   button). A price in a button label is at least a `Purchase` (a list or product row
@@ -98,7 +99,20 @@ pub(crate) const MAX_TOOL_STRINGS: usize = 64;
 ///   the owner did not give to at least `SendMessage`, see `evaluate_owned`).
 /// * Everything else is `None`. An element index that does not exist falls back to the
 ///   screen context (and is rejected by `validate_action` anyway).
+///
+/// What it reads is the screen as it is drawn; a control that hides a character inside a word is
+/// at least [`UNREADABLE_RISK`] ([`crate::unseen`]).
 pub fn classify(action: &Action, screen: &CompactScreen, tool: Option<&ToolSpec>) -> RiskCategory {
+    let hidden = crate::unseen::hidden_risk(action, screen);
+    crate::unseen::as_drawn!(screen);
+    max_risk(hidden, classify_drawn(action, screen, tool))
+}
+
+fn classify_drawn(
+    action: &Action,
+    screen: &CompactScreen,
+    tool: Option<&ToolSpec>,
+) -> RiskCategory {
     let r = Reader::new(screen);
     match action {
         Action::Tap { element } | Action::LongPress { element, .. } => match screen.get(*element) {
@@ -229,8 +243,8 @@ fn matches_any(toks: &[String], table: &[Phrase]) -> bool {
     crate::phrases::any_tokens(toks, table)
 }
 
-/// True when the text contains a phone-number-like run: 7–15 digits joined by spaces,
-/// dashes, dots, parentheses or a leading `+`.
+/// True when the text contains a phone-number-like run: 7–15 digits joined by spaces (thin
+/// ones too), dashes, dots, parentheses or a leading `+`.
 fn has_phone_number(text: &str) -> bool {
     let mut digits = 0usize;
     for c in text
@@ -240,7 +254,10 @@ fn has_phone_number(text: &str) -> bool {
     {
         if c.is_ascii_digit() {
             digits += 1;
-        } else if matches!(c, ' ' | '-' | '.' | '(' | ')' | '+' | '\u{a0}') {
+        } else if matches!(c, ' ' | '-' | '.' | '(' | ')' | '+' | '\u{a0}')
+            || is_thin_space(c)
+            || is_bidi_control(c)
+        {
             continue;
         } else {
             if (7..=15).contains(&digits) {
@@ -543,8 +560,27 @@ pub(crate) const MAX_ROW_LABEL_WORDS: usize = 3;
 
 /// Whether the role usually carries content (message previews, notes, search results)
 /// rather than a control name.
+/// Whether `text` is what stands on a key of the number pad: a digit or a sign, perhaps with
+/// the letters printed under it (`2 ABC`).
+fn is_dial_key(text: &str) -> bool {
+    let mut chars = text.trim().chars();
+    matches!(chars.next(), Some('0'..='9' | '*' | '#' | '+')) && {
+        let rest: Vec<char> = chars.filter(|c| !matches!(c, ' ' | ',')).collect();
+        rest.len() <= 4 && rest.iter().all(char::is_ascii_uppercase)
+    }
+}
+
 fn is_free_text_role(role: &Role) -> bool {
     matches!(role, Role::Cell | Role::StaticText | Role::Image)
+}
+
+/// Whether `el` is a long free-text row: content, whose words name no action.
+pub(crate) fn is_content_row(el: &Element) -> bool {
+    is_free_text_role(&el.role) && {
+        let text = element_text(el);
+        tokens(&text).len() > MAX_ROW_LABEL_WORDS
+            && crate::text::row_words(&text) > MAX_ROW_LABEL_WORDS
+    }
 }
 
 /// For a long free-text row, the tokens of its first comma-separated segment when that
@@ -558,13 +594,25 @@ fn row_command_tokens(el: &Element, screen: &CompactScreen) -> Option<Vec<String
     (lr.category != RiskCategory::None || lr.generic).then_some(seg)
 }
 
+/// [`sf_symbol_risk`] of a label, whose direction controls are no part of the name. The name of
+/// an icon holds no space: one with a thin space in it (`arrow.up<U+2009>.circle.fill`) is read
+/// as the name it is but for that, when that is one of a risk.
+fn symbol_risk(label: &str) -> Option<RiskCategory> {
+    if label.is_ascii() {
+        return sf_symbol_risk(label);
+    }
+    let name: String = label.chars().filter(|c| !is_bidi_control(*c)).collect();
+    let dense: String = name.chars().filter(|c| !is_thin_space(*c)).collect();
+    sf_symbol_risk(&name).or_else(|| sf_symbol_risk(&dense).filter(|c| *c != RiskCategory::None))
+}
+
 fn own_label_risk(
     el: &Element,
     toks: &[String],
     screen: &CompactScreen,
     label_toks: Option<&Vec<String>>,
 ) -> (LabelRisk, bool) {
-    if let Some(cat) = sf_symbol_risk(&el.label) {
+    if let Some(cat) = symbol_risk(&el.label) {
         // A symbol name: its meaning, or "unlabeled" when unknown.
         let generic = cat == RiskCategory::None;
         let mut all = Categories::default();
@@ -849,7 +897,7 @@ fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool, found: &mu
     if el.role.is_text_input()
         || too_long(&el.label)
         || el.value.as_deref().is_some_and(too_long)
-        || sf_symbol_risk(&el.label).is_some()
+        || symbol_risk(&el.label).is_some()
     {
         return;
     }
@@ -1071,6 +1119,14 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>, found: &mut ElementRisks) ->
             RuleTarget::Cell => el.role == Role::Cell,
             RuleTarget::Switch => el.role == Role::Switch,
             RuleTarget::PhoneNumber => pressable && has_phone_number(&text),
+            RuleTarget::Person => {
+                el.role == Role::Cell
+                    || !(matches!(el.role, Role::Tab | Role::Key)
+                        || navigation
+                        || said.leaves
+                        || is_dial_key(&text)
+                        || covers_all(&toks, CALLS_NOBODY_PHRASES))
+            }
         };
         if applies {
             risk = max_risk(risk, rule.category);
