@@ -305,7 +305,7 @@ public final class ScriptedModel: ModelProvider {
     public var completedSteps: Int { state.withLock { $0.cursor } }
 
     public func generate(_ request: ModelRequest) async throws -> String {
-        let screen = PromptScreen(prompt: request.user)
+        let screen = PromptScreen(request: request)
         return state.withLock { s in
             let call = s.decisions.count + 1
             let number = screen.historyNumber

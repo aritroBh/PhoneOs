@@ -376,7 +376,11 @@ extension PhoneTest {
         let began = now()
         do {
             let look = try await runner.look()
-            keep(PhoneTestReading("deep_seen", look.level ?? 0), PhoneTestReading("deep_ms", look.milliseconds))
+            keep(
+                PhoneTestReading("deep_seen", look.level ?? 0), PhoneTestReading("deep_ms", look.milliseconds),
+                PhoneTestReading("deep_requests", look.requests ?? 1)
+            )
+            if let levels = look.levels { keep(PhoneTestReading("deep_request_levels", levels)) }
         } catch let problem as PhoneTestProblem where [.refused, .failed, .tookTooLong].contains(problem) {
             keep(PhoneTestReading("deep_seen", 0), PhoneTestReading("deep_ms", seconds(since: began) * 1_000))
         }

@@ -76,13 +76,13 @@ struct LocalModelCatalogTests {
 
     @Test("a window planned full by the core's estimate fits the one the model is opened with")
     func window() {
-        // Measured (LocalModelEntry.windowTokens): the system prompt is 573 tokens by the
-        // core's estimate and up to 628 in the model; a screen takes up to 1.63 tokens for
-        // each estimated one; 256 are kept for the reply; the template adds about 20.
+        // Measured (LocalModelEntry.windowTokens): a prompt takes up to 1.09 tokens for each
+        // estimated one; 256 are kept for the reply; a conversation's marks are part of what
+        // the core plans, the template's opening and closing ones about 20 more.
         for entry in LocalModelCatalog.standard {
             // In typed steps: see `AppleModelTests.window`.
-            let screen: Double = Double(entry.contextTokens) - 256 - 573
-            let tokens: Double = screen * 1.63 + 628 + 256 + 20
+            let prompt: Double = Double(entry.contextTokens) - 256
+            let tokens: Double = prompt * 1.09 + 256 + 20
             #expect(tokens <= Double(entry.windowTokens))
         }
     }
@@ -906,7 +906,7 @@ struct OwnModelFileTests {
         let id = try await h.library.importFile(try file(h, "a.gguf", modelBytes(2_000, seed: 1)), name: "a.gguf").get()
         #expect(h.item(id)?.entry.memoryBytes == 612_000_000)
         let asked = try #require(engine.state.withLock { $0.asked.first })
-        #expect(asked.options == LocalModelOptions(contextTokens: 6_400, threads: 0, template: .fromFile))
+        #expect(asked.options == LocalModelOptions(contextTokens: 4_608, threads: 0, template: .fromFile))
         #expect(asked.path.hasPrefix(h.files.incoming.path), "asked about a file outside Jarvis's own folder")
 
         let refusals: [(LocalModelError, String)] = [

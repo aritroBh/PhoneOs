@@ -342,14 +342,17 @@ public final class OpenAICompatibleModel: ModelProvider, PromptWarming {
                 throw ModelError.invalidSchema(String(describing: error))
             }
         }
-        // The system prompt stays first, byte-for-byte as given, so the server's prefix
-        // cache matches at every step.
+        // The system prompt first, then the conversation so far, each byte for byte as given
+        // and as replied, so the server's prefix cache matches all of it at every step.
+        var messages: [JSONValue] = [["role": "system", "content": .string(request.system)]]
+        for turn in request.turns {
+            messages.append(["role": "user", "content": .string(turn.user)])
+            messages.append(["role": "assistant", "content": .string(turn.reply)])
+        }
+        messages.append(["role": "user", "content": userContent])
         return chatRequest(fields: [
             "model": .string(configuration.model),
-            "messages": [
-                ["role": "system", "content": .string(request.system)],
-                ["role": "user", "content": userContent],
-            ],
+            "messages": .array(messages),
             "max_tokens": .number(Double(request.maxTokens)),
             "temperature": .number(configuration.temperature),
             "stream": false,

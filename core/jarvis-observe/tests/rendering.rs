@@ -11,15 +11,27 @@ use jarvis_observe::{compact, estimate_tokens, render};
 use jarvis_proto::fixtures::{compose_screen, login_screen, settings_screen, text};
 use jarvis_proto::{CompactScreen, Role, UiNode};
 
+/// The estimate follows what tokenizers do (Qwen3.5 and Gemma 4): a common word is one token,
+/// long ones a little more, every digit, bracket, quote and line break one. Before it was
+/// bytes / 4, which made half as many of a row as it has.
 #[test]
-fn token_estimate_is_ceil_bytes_over_four() {
+fn token_estimate_counts_words_digits_and_signs() {
     assert_eq!(estimate_tokens(""), 0);
-    assert_eq!(estimate_tokens("a"), 1);
-    assert_eq!(estimate_tokens("abcd"), 1);
-    assert_eq!(estimate_tokens("abcde"), 2);
-    // Bytes, not chars: the ellipsis is three bytes.
+    assert_eq!(estimate_tokens("a"), 2, "rounded up");
+    assert_eq!(estimate_tokens(" "), 1, "never nothing for something");
+    assert_eq!(estimate_tokens("2026"), 4);
+    // `[`, `1`, `7`, `]`, ` Button`, ` "`, `Sign`, ` in`, `"`, line break: 10 tokens.
+    assert_eq!(estimate_tokens("[17] Button \"Sign in\"\n"), 10);
+    // ` Static` and `Text`.
+    assert_eq!(estimate_tokens("StaticText") - estimate_tokens("Static"), 1);
+    // Characters, not bytes: one sign each.
     assert_eq!(estimate_tokens("…"), 1);
     assert_eq!(estimate_tokens("……"), 2);
+    // Joined at a line break, texts add up (up to the rounding).
+    let (a, b) = ("[1] Cell \"Milk, $3\"\n", "[2] Cell \"Eggs\"");
+    let whole = estimate_tokens(&format!("{a}{b}"));
+    assert!(whole <= estimate_tokens(a) + estimate_tokens(b));
+    assert!(whole + 1 >= estimate_tokens(a) + estimate_tokens(b));
 }
 
 #[test]
@@ -181,7 +193,8 @@ fn stage_one_truncates_labels_only() {
 #[test]
 fn stage_two_drops_far_statics_before_any_interactive_element() {
     let c = busy_screen();
-    let got = render(&c, 100);
+    // 137 tokens for the same rows (97 while four bytes counted as one, and a budget of 100).
+    let got = render(&c, 140);
     let want = "\
 App: Example (com.example.app)
 [1] Button \"Action numb…\"
@@ -197,13 +210,14 @@ App: Example (com.example.app)
 [11] StaticText \"Footnote 4:…\"
 … 5 static texts omitted";
     assert_eq!(got, want);
-    assert!(tokens(&got) <= 100);
+    assert!(tokens(&got) <= 140);
 }
 
 #[test]
 fn stage_three_drops_from_the_bottom_and_says_how_many() {
     let c = busy_screen();
-    let got = render(&c, 50);
+    // 57 tokens for the same rows (46 while four bytes counted as one, and a budget of 50).
+    let got = render(&c, 60);
     let want = "\
 App: Example (com.example.app)
 [1] Button \"Action numb…\"
@@ -212,7 +226,7 @@ App: Example (com.example.app)
 … 10 static texts omitted
 … 3 more elements below; scroll down";
     assert_eq!(got, want);
-    assert!(tokens(&got) <= 50);
+    assert!(tokens(&got) <= 60);
 }
 
 #[test]
