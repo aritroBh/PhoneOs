@@ -1,0 +1,75 @@
+observation 3: com.apple.mobilesafari
+screen 440x956 pt, keyboard hidden
+nodes 69, XCUITest snapshot 620 ms
+types without a core role: Other×55
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) id=SafariWindow?View=Narrow&BarsKeptMinimized=false&UUID=080ED3EF-9268-4BEE-8196-9441C0544CD6&UsingLoweredBar=true&IsSecure=false&IsTabBarAvailable=true {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+              Other(Other) {{0, 0}, {440, 62}}
+              ScrollView {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 102}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) id=TabDocument?IsLoadedUsingDesktopUserAgent=false&InReaderMode=false&UUID=29EBD56F-1ACE-4EE7-B181-CFD34ECBC7F7&IsPrivate=false&IsPageLoaded=true&WebViewProcessID=28559 {{0, 0}, {440, 956}}
+                  WebView id=WebView {{0, 0}, {440, 956}}
+                    WebView {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                        Other(Other) {{0, 818}, {440, 138}}
+                      WebView {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 62}, {440, 956}}
+                              Other(Other) "Can’t Open Page" {{0, 62}, {440, 796}}
+                                Other(Other) {{0, 185}, {440, 44}}
+                                  StaticText "Safari can’t open the page because it couldn’t connect to the server." value="Safari can’t open the page because it couldn’t connect to the server." {{78, 185}, {284, 44}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 832}}
+                        Other(Other) {{434, 65}, {3, 826}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                        Other(Other) {{65, 950}, {310, 3}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 832}}
+                        Other(Other) {{434, 65}, {3, 826}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                        Other(Other) {{65, 950}, {310, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+          Other(Other) id=CapsuleViewController {{0, 0}, {440, 956}}
+            Other(Other) {{0, 858}, {440, 98}}
+              Other(Other) {{0, 858}, {440, 98}}
+                Other(Other) {{0, 858}, {440, 98}}
+                  Other(Other) {{0, 858}, {440, 98}}
+                    Other(Other) {{0, 858}, {440, 98}}
+                      Other(Other) {{0, 858}, {440, 98}}
+                        Other(Other) {{0, 858}, {440, 98}}
+                    Other(Other) {{0, 858}, {440, 98}}
+                      Other(Other) {{0, 858}, {440, 98}}
+              Other(Other) {{34, 874}, {48, 48}}
+                Other(Other) {{34, 874}, {48, 48}}
+                  Button "Back" id=BackButton {{34, 874}, {48, 48}}
+              Other(Other) {{90, 874}, {260, 48}}
+                Other(Other) {{90, 874}, {260, 48}}
+                  Other(Other) {{90, 874}, {260, 48}}
+                    Other(Other) id=CapsuleNavigationBar?isSelected=true&isDistractionControlOverlayUp=false {{90, 874}, {260, 48}} [selected]
+                      Button "Page Menu" id=MoreMenuButton {{90, 874}, {48, 48}}
+                        StaticText {{90, 874}, {0, 0}} [hidden]
+                      TextField "Address" value="‎127.0.0.1" id=TabBarItemTitle {{187, 888}, {66, 20.3}}
+                      Button "refresh" id=ReloadButton {{319.3, 887.3}, {17.7, 21.7}}
+              Other(Other) {{358, 874}, {48, 48}}
+                Other(Other) {{358, 874}, {48, 48}}
+                  Button "Tabs" id=TabOverviewButton {{358, 874}, {48, 48}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
