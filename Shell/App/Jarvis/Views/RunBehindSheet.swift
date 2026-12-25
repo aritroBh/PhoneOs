@@ -42,7 +42,7 @@ private struct RunBar: View {
     @EnvironmentObject private var model: AppModel
 
     private var bar: RunBarText {
-        RunBarText(isRunning: model.isRunning, live: model.live, workflow: model.covers.shown == .workflow ? model.workflowProgress : nil)
+        RunBarText(isRunning: model.isRunning, startsSoon: model.startsAt != nil, live: model.live, workflow: model.covers.shown == .workflow ? model.workflowProgress : nil)
     }
 
     var body: some View {

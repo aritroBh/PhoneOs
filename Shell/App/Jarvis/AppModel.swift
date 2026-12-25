@@ -387,6 +387,9 @@ final class AppModel: ObservableObject {
             if awayPhase == .on, oldValue != .on { workflowMoment(.away) }
         }
     }
+    /// When a run that nobody touched the phone for takes it, while the owner is being told
+    /// (`BackgroundRunning.startsAt`): the run's page counts down to it.
+    var startsAt: Date?
     /// Away mode was left and the owner has not closed the line about Auto-Lock.
     var remindsOfAutoLock = false
 

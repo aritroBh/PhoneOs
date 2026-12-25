@@ -1014,6 +1014,8 @@ struct WorkflowRunView: View {
                     .accessibilityIdentifier("workflow.run.title")
                 if let outcome = progress.outcome {
                     outcomeCard(outcome)
+                } else if let at = model.startsAt {
+                    StartsSoon(at: at)
                 } else if model.live.waitsForOwner {
                     OwnerWait(live: model.live)
                 } else {
@@ -1023,7 +1025,7 @@ struct WorkflowRunView: View {
                 if case .session = progress.activity, progress.isRunning {
                     VStack(alignment: .leading, spacing: Theme.gapSmall) {
                         TextAndTrailing {
-                            StatusPill(status: now.status, isStarting: model.live.isStarting)
+                            StatusPill(status: now.status, isStarting: model.live.isStarting || model.startsAt != nil)
                         } trailing: {
                             Text(model.live.caption(appName: model.name(ofApp:))).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
                         }

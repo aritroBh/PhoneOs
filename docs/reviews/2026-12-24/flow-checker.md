@@ -5,6 +5,7 @@ Row S4 of `docs/QA.md`. A second implementation of the flow rule, written from t
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | FLO-1 | low | A tool call that got no answer is forgotten once the owner said yes to another call of the same tool: made again, it runs a second time without the warning, and without any question when the owner switched the one for its category off | fixed with its test |
+| FLO-3 | low | While an app shows a sheet or an alert, a touch on a point beside it (a point tap, or a swipe or scroll that begins there) is asked as one into the app only, although a web page is under that point: the page is not named, and one yes covers every later one | fixed with its test |
 | FLO-2 | low | The question before a call to a number that a page or the model came up with reads like the one for the owner's own number; for every other link it says that it was not in the request | reported |
 
 ## FLO-1. A call without an answer is forgotten over another call of the same tool
@@ -28,3 +29,15 @@ Row S4 of `docs/QA.md`. A second implementation of the flow rule, written from t
 **Trace.** `open_url_line` writes those words only for the category `SendMessage`, to which such a link is raised; a call link keeps the category `Call`. The question is still asked every time and on the phone only (checked: every one of them in the runs).
 
 **Proposed fix.** Give `open_url_line` whether the link is the owner's (the gate knows it) instead of reading it off the category, and write "Open a call link that was not in your request, to …" for `tel:` and `facetime:`.
+
+## FLO-3. A touch beside a sheet does not name the page behind it
+
+`core/jarvis-safety/src/flow.rs` (`ScreenPlaces::of_point`), low
+
+**Scenario.** An app shows a web page and, over its lower part, a sheet. The model taps a point on the page (a page-drawn keypad, say) or swipes there. The question reads "Tap at (30%, 38%) in Shop … what it read there could be passed on here": the app alone. The page is told of only as something that "can tell when Jarvis waits, looks or acts". The yes is kept for the app, so the next points go through without a question. If the sheet lets touches beside it through, the page gets every one of them.
+
+**Trace.** Shortest task: a page behind a sheet, one swipe. `of_point` puts every web view whose frame holds the point among the destinations, but looks its frame up among the drawn nodes, and what stands behind an alert or a sheet is not among them: the page is left out without a word. `docs/ARCHITECTURE.md`, threat model (1): "for a swipe or scroll its element's and the places under its start point". Low, because a real `Alert` or `Sheet` of iOS takes the touches beside it itself, and a web page cannot make one; it needs an app whose sheet does not.
+
+**Fix.** A web view that is not among the drawn nodes counts as under the point (fail closed; where it is, is not known). Cost: beside a sheet over a page the question names the page too and its yes covers only that one touch.
+
+**Test.** `oracle_surface_findings.rs::a_point_beside_a_sheet_names_the_page_behind_it` (failed before), and the checker, whose phones now show such a sheet.
