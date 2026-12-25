@@ -20,9 +20,10 @@ func mainScreens(_ m: AppModel) -> [Redraws.Screen] {
             _ = (m.runnerStatus, m.modelStatus, m.runnerReadiness)
         }),
         ("Control", {
-            _ = (m.settings, m.remoteDevices, m.notificationAccess, m.voiceError)
+            _ = (m.settings, m.remoteDevices, m.notificationAccess)
             _ = (m.chosenModelName, m.connectionsDetail, m.setup.shortSummary)
         }),
+        ("Control's listening line", { _ = (m.settings, m.voiceListening, m.voiceTrial, m.voiceCanTry) }),
         ("Activity", { _ = (m.activity, m.memory, m.promotableFlows, m.learnedNames) }),
         ("Run", { _ = (m.live, m.viewerTimeline, m.lastSkill, m.prompt) }),
     ]
