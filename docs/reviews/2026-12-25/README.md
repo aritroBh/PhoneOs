@@ -10,3 +10,4 @@ Findings in the form of [the day before](../2026-12-24/README.md): a table with 
 | Characters nobody sees, in labels and hosts (from the fuzzing) | `hidden-characters.md` |
 | What stops a small model in everyday tasks | [small-model.md](small-model.md) |
 | The engine that runs a model on the phone: Rust, llama.cpp, the bridge, downloads | [engine.md](engine.md) |
+| The Swift shell, read as a whole before the release | [last-shell.md](last-shell.md) |
