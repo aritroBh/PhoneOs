@@ -71,7 +71,7 @@ struct DriverSuspensionTests {
     private func run(
         _ phone: any PhoneRunner, clock: ManualClock, gate: FakeGate = FakeGate(), model: FakeModel = FakeModel(),
         humanTimeout: Duration? = .seconds(600), maxMinutes: UInt64 = 10, maxLockedWaitMs: UInt64 = 1_800_000,
-        beforeLeaving: (@Sendable () async -> Void)? = nil
+        beat: Duration = beat, beforeLeaving: (@Sendable () async -> Void)? = nil
     ) async throws -> (RunResult, [DriverUpdate]) {
         let config = try SessionConfigBuilder.make(
             capabilities: model.capabilities,
@@ -84,7 +84,7 @@ struct DriverSuspensionTests {
         )
         let deps = DriverDependencies(
             runner: phone, model: model, tools: ToolRegistry(), human: gate, memory: RecordingMemory(),
-            screenshots: ScreenshotStore(), clock: clock, suspension: SuspensionWatch(clock: clock, beat: Self.beat),
+            screenshots: ScreenshotStore(), clock: clock, suspension: SuspensionWatch(clock: clock, beat: beat),
             beforeLeaving: beforeLeaving
         )
         let driver = try SessionDriver(
@@ -197,6 +197,61 @@ struct DriverSuspensionTests {
         #expect(!updates.contains { $0.isIOFailure }, "not a failure of the model")
     }
 
+    /// TIME-3 (docs/reviews/2026-12-24/time-limits.md): iOS may deliver the timer late while the
+    /// model computes. Every finished reply was thrown away then, and computed again.
+    @Test("a late timer is no suspension while the model says that it works")
+    func lateTimer() async throws {
+        let clock = ManualClock()
+        let model = FakeModel { request, call in
+            // A reply that takes 19 s, without one beat of the timer.
+            for _ in 0..<19 {
+                clock.advance(by: .seconds(1))
+                WorkBeat.current?()
+            }
+            return try await wifiOffScript(request, call)
+        }
+        let (result, updates) = try await run(EventfulPhone(at: "never") {}, clock: clock, model: model, beat: .seconds(3_600))
+        #expect(result.outcome.status == .success, "\(result.outcome)")
+        #expect(model.callCount == 3, "computed again: \(model.callCount) calls")
+        #expect(notes(updates).isEmpty)
+    }
+
+    /// The same without a word from the model (a server's answer is waited for): each time the
+    /// step begins anew, no step is counted and no time runs. It went on for 999 replies.
+    @Test("a run that is suspended in every step ends the third time, and says why")
+    func neverAStep() async throws {
+        let clock = ManualClock()
+        let model = FakeModel { request, call in
+            clock.advance(by: .seconds(19))
+            return try await wifiOffScript(request, call)
+        }
+        let phone = EventfulPhone(at: "never") {}
+        let (result, updates) = try await run(phone, clock: clock, model: model)
+        #expect(result.outcome.status == .interrupted, "\(result.outcome)")
+        #expect(result.endReason == .sessionFinished)
+        #expect(model.callCount == SessionDriver.mostFruitlessSuspensions)
+        #expect(result.outcome.summary == "Stopped: iOS suspended Jarvis 3 times in a row before it could finish the next step. "
+            + "Nothing went wrong with the task; run it again, with Jarvis open if it happens again.")
+        #expect(result.outcome.durationMs < 60_000, "\(result.outcome.durationMs)")
+        #expect(phone.inner.commands.isEmpty)
+        #expect(!updates.contains { if case .awaitingUnlock = $0 { true } else { false } }, "nobody is asked to unlock")
+    }
+
+    @Test("suspensions between which steps are done do not end the run, however many there are")
+    func stepsInBetween() async throws {
+        let clock = ManualClock()
+        let model = FakeModel { request, call in
+            // Twice in every step; the third reply counts.
+            if call % 3 != 0 { clock.advance(by: .seconds(60)) }
+            return try await wifiOffScript(request, call)
+        }
+        let phone = EventfulPhone(at: "never") {}
+        let (result, updates) = try await run(phone, clock: clock, model: model)
+        #expect(result.outcome.status == .success, "\(result.outcome)")
+        #expect(model.callCount == 9 && notes(updates).count == 6, "\(model.callCount) calls, \(notes(updates).count) suspensions")
+        #expect(phone.inner.page == .wifiOff)
+    }
+
     /// A question stays open: the owner who opens Jarvis from the notification answers what
     /// they see. Its time limit counts the time Jarvis ran.
     @Test("an open question survives, and its time limit does not run while Jarvis is suspended")
@@ -291,6 +346,37 @@ struct DriverSuspensionTests {
         clock.advance(by: .seconds(3_600))
         watch.start()
         #expect(watch.check() == .init(), "the time before the start is nobody's")
+    }
+
+    /// TIME-6 (docs/reviews/2026-12-24/time-limits.md): after a suspension of twenty minutes the
+    /// question stayed open for twenty more, whatever part of its ten minutes was used up.
+    @Test("a wait goes on for the rest of its time, not for as long as the suspension was", arguments: [100, 590] as [UInt64])
+    func restOfTheTime(usedBefore: UInt64) async throws {
+        let clock = ManualClock()
+        let began = clock.nowMs()
+        let suspended = Mutex<UInt64>(0)
+        let sleeps = Mutex<[Duration]>([])
+        // Suspended for 1,200 s in the first sleep, and for eight hours in the second.
+        let gaps: [(after: UInt64, for: UInt64)] = [(usedBefore, 1_200), (1, 8 * 3_600)]
+        try await RunningTime.wait(
+            .seconds(600), suspendedMs: { suspended.withLock { $0 } * 1_000 },
+            elapsed: { .milliseconds(Int64(clock.nowMs())) },
+            sleep: { asked in
+                let number = sleeps.withLock { sleeps in
+                    sleeps.append(asked)
+                    return sleeps.count
+                }
+                // A sleep counts on while the process stands still: it ends when both are over.
+                let seconds = asked.wholeMilliseconds / 1_000
+                guard number <= gaps.count else { return clock.advance(by: asked) }
+                let gap = gaps[number - 1]
+                clock.advance(by: .seconds(Int64(max(seconds, gap.after + gap.for))))
+                suspended.withLock { $0 += gap.for }
+            }
+        )
+        let ran = (clock.nowMs() - began) / 1_000 - suspended.withLock { $0 }
+        #expect(ran == 600, "the owner had \(ran) s of the 600")
+        #expect(sleeps.withLock { $0 } == [.seconds(600), .seconds(600 - Int64(usedBefore)), .seconds(600 - Int64(usedBefore) - 1)])
     }
 
     @Test("times in words", arguments: [

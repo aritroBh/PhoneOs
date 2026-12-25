@@ -59,6 +59,7 @@ mod sampler;
 mod template;
 mod types;
 
+pub use calls::Beat;
 pub use model::{built_in, LocalModel};
 pub use types::{
     CpuLimit, CpuScope, LlmError, MemoryNeed, ModelInfo, ModelOptions, Phase, PrefixReuse,

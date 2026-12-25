@@ -14,6 +14,33 @@ public enum DriverIOError: Error, Equatable, Sendable, CustomStringConvertible {
     }
 }
 
+/// A wait that counts only the time in which the process ran.
+enum RunningTime {
+    /// Waits until the process has run for `limit`. A sleep goes on counting while iOS suspends
+    /// the app, so it is over, or nearly, when the app wakes: what is left then is the limit
+    /// without the time the process ran before.
+    ///
+    /// `suspendedMs`: how long the process has been suspended so far (`nil`: every minute counts).
+    /// `elapsed` and `sleep` are seams for tests.
+    static func wait(
+        _ limit: Duration,
+        suspendedMs: (@Sendable () -> UInt64)? = nil,
+        elapsed: (@Sendable () -> Duration)? = nil,
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil
+    ) async throws {
+        let origin = ContinuousClock.now
+        let elapsed = elapsed ?? { origin.duration(to: .now) }
+        let suspended = { Duration.milliseconds(Int64(clamping: suspendedMs?() ?? 0)) }
+        let (began, suspendedBefore) = (elapsed(), suspended())
+        var left = limit
+        while left > .zero {
+            if let sleep { try await sleep(left) } else { try await Task.sleep(for: left) }
+            let ran = (elapsed() - began) - (suspended() - suspendedBefore)
+            left = min(limit, limit - ran)
+        }
+    }
+}
+
 /// Runs one IO operation against a deadline and cancellation, and returns as soon as the
 /// first of them happens, even when the operation ignores cancellation.
 ///
@@ -66,16 +93,11 @@ final class IORace<Value: Sendable>: Sendable {
                 }]
                 if let timeout {
                     tasks.append(Task { [self] in
-                        var left = timeout
-                        repeat {
-                            let before = suspendedMs?() ?? 0
-                            do {
-                                try await Task.sleep(for: left)
-                            } catch {
-                                return // cancelled: the race is already over
-                            }
-                            left = .milliseconds(Int64(clamping: (suspendedMs?() ?? 0) &- before))
-                        } while left > .zero
+                        do {
+                            try await RunningTime.wait(timeout, suspendedMs: suspendedMs)
+                        } catch {
+                            return // cancelled: the race is already over
+                        }
                         finish(.failure(DriverIOError.timedOut(kind, timeout)))
                     })
                 }
